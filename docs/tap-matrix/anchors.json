@@ -412,7 +412,8 @@
    "DI-X-WORKING"
   ],
   "Shared/CpLiveIslandViews.swift::CpLiveIslandCardKeys.body::key-face::CpLiveIslandKey#2": [
-   "DI-X-KEYS"
+   "DI-X-KEYS",
+   "DI-X-ALL-TEXT"
   ],
   "Shared/CpLiveIslandViews.swift::CpLiveIslandKey.body::hit-shape::contentShape": [
    "DI-X-EDGE"

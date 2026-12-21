@@ -3,7 +3,7 @@
   {
    "context": "",
    "expected": "acts in place: `CpWidgetRefreshIntent`, a brain re-read (plug check when due). The stamp reads \"Checking\", then the fresh card. No app comes forward.",
-   "flag": "MISMATCH (QA-89, observed live)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPW-ALL-REFRESH",
    "section": "1a. Targets on every run stage",
    "target": "↻ (header, a11y \"Check again\")",
@@ -12,7 +12,7 @@
   {
    "context": "",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPW-ALL-SITE",
    "section": "1a. Targets on every run stage",
    "target": "Site name text (\"Harbor Garage\")",
@@ -21,7 +21,7 @@
   {
    "context": "",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPW-ALL-STAMP",
    "section": "1a. Targets on every run stage",
    "target": "\"Checked 9:41 AM\" / \"Checking\" stamp",
@@ -39,7 +39,7 @@
   {
    "context": "",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPW-ALL-TRACKER",
    "section": "1a. Targets on every run stage",
    "target": "Progress tracker (5 circles)",
@@ -48,7 +48,7 @@
   {
    "context": "",
    "expected": "no-op (F-105 Q3: rail, site and account taps do nothing)",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPW-ALL-RAIL",
    "section": "1a. Targets on every run stage",
    "target": "Orange rail: state word, countdown hero, place, unit lines, note, account, Auto dot",
@@ -57,7 +57,7 @@
   {
    "context": "",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPW-ALL-BODY",
    "section": "1a. Targets on every run stage",
    "target": "Body text: levels rows / hero level + charger / status title / \"Go to level\" / port note / excluded warning",
@@ -66,7 +66,7 @@
   {
    "context": "",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPW-ALL-CAPTION",
    "section": "1a. Targets on every run stage",
    "target": "Caption over the keys (\"Tap Accept now again to confirm\", failure line)",
@@ -75,7 +75,7 @@
   {
    "context": "",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPW-ALL-BLANK",
    "section": "1a. Targets on every run stage",
    "target": "Every blank point not on a control: gaps between keys, padding, the empty body, the corners. The harness grid-sweeps them.",
@@ -84,7 +84,7 @@
   {
    "context": "",
    "expected": "no-op (busy; F-105 Q11: drawn inert, never falls through)",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPW-ALL-WORKING",
    "section": "1a. Targets on every run stage",
    "target": "The working key while a command runs (\"Accepting…\", spinner)",
@@ -93,7 +93,7 @@
   {
    "context": "",
    "expected": "no-op (F-105 Q11)",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPW-ALL-OFFKEY",
    "section": "1a. Targets on every run stage",
    "target": "A key drawn \"off\" (no origin, or another command running: `CpKeyRoute.off`)",
@@ -282,7 +282,7 @@
   {
    "context": "13-accepting · \"Accepting…\" key",
    "expected": "no-op (see CPW-ALL-WORKING)",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPW-13-WORKING",
    "section": "1b. Keys per run stage (widget)",
    "target": "",
@@ -444,7 +444,7 @@
   {
    "context": "21-not-charging · I'm done",
    "expected": "opens in-widget step (\"I'm done always confirms\", F-85 / F-105 Q6), then sends `done`",
-   "flag": "MISMATCH (QA-110)",
+   "flag": "OK (fixed on main: QA-110, #284; expected to pass)",
    "id": "CPW-21-DONE",
    "section": "1b. Keys per run stage (widget)",
    "target": "",
@@ -462,7 +462,7 @@
   {
    "context": "22-unplugged · I'm done",
    "expected": "as CPW-21-DONE",
-   "flag": "MISMATCH (QA-110)",
+   "flag": "OK (fixed on main: QA-110, #284; expected to pass)",
    "id": "CPW-22-DONE",
    "section": "1b. Keys per run stage (widget)",
    "target": "",
@@ -660,7 +660,7 @@
   {
    "context": "ALL Beacon states",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPB-ALL-TEXT",
    "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
    "target": "Site, account footer, hero (\"78\", \"Sign in\", \"No answer\"), rail lines, floors, setup sentence, \"Checked\" stamp",
@@ -669,7 +669,7 @@
   {
    "context": "ALL Beacon states",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPB-ALL-BLANK",
    "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
    "target": "every blank point",
@@ -687,7 +687,7 @@
   {
    "context": "Placeholder skeleton (F-75, install time)",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPB-PLACEHOLDER",
    "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
    "target": "anywhere",
@@ -822,7 +822,7 @@
   {
    "context": "Any Beacon step",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-89)",
+   "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPB-STEP-TEXT",
    "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
    "target": "Eyebrow, title, message, the orange top bar, blank",
@@ -948,7 +948,7 @@
   {
    "context": "ALL LA stages (01–28 + extras)",
    "expected": "no-op (stays on the Lock Screen)",
-   "flag": "MISMATCH (QA-109)",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "LA-ALL-TEXT",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
    "target": "Site, stamp, rail, tracker, body, caption",
@@ -957,7 +957,7 @@
   {
    "context": "ALL LA stages",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-109)",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "LA-ALL-BLANK",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
    "target": "every blank point",
@@ -975,7 +975,7 @@
   {
    "context": "13-accepting",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-109)",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "LA-ALL-WORKING",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
    "target": "the working key \"Accepting…\"",
@@ -984,7 +984,7 @@
   {
    "context": "Any stage with no origin (budget-dropped)",
    "expected": "no-op: drawn inert, never falls through (F-105 Q11)",
-   "flag": "MISMATCH (QA-109)",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "LA-ALL-INERT",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
    "target": "Accept / Snooze / Leave / …",
@@ -1218,7 +1218,7 @@
   {
    "context": "19-snoozed",
    "expected": "opens in-card step \"Tap Rejoin again to go back in line\" (F-85), then sends `unsnooze`",
-   "flag": "MISMATCH (QA-109)",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "LA-19-REJOIN",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
    "target": "Rejoin",
@@ -1254,7 +1254,7 @@
   {
    "context": "21-not-charging, 22-unplugged",
    "expected": "acts in place: sends `still` at once (F-105 Q6). Never the app.",
-   "flag": "MISMATCH (QA-109)",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "LA-21-KEEP",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
    "target": "Keep charging",
@@ -1263,7 +1263,7 @@
   {
    "context": "21, 22",
    "expected": "opens in-card step (F-85 \"always needs the confirm\"), then sends `done`",
-   "flag": "MISMATCH (QA-109)",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "LA-21-DONE",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
    "target": "I'm done",
@@ -1272,7 +1272,7 @@
   {
    "context": "23, 24, 25, 26",
    "expected": "opens in-card step \"Tap Stop again to end charging\", then sends `stop`",
-   "flag": "MISMATCH (QA-109)",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "LA-23-STOP",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
    "target": "Stop",
@@ -1299,7 +1299,7 @@
   {
    "context": "Charging, sign-in lapsed",
    "expected": "opens app at the Hearth Brain page (F-105 Q9)",
-   "flag": "MISMATCH (QA-109: lands on CP details) / GAP",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "LA-X-LAPSED-SIGNIN",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
    "target": "Sign in",
@@ -1344,7 +1344,7 @@
   {
    "context": "ALL stages",
    "expected": "no-op (the island stays expanded or collapses; no app)",
-   "flag": "MISMATCH (QA-109); probe P3: a full-bleed no-op holds on the expanded island, so it's fixable",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "DI-X-ALL-TEXT",
    "section": "4a. Expanded (long-press)",
    "target": "Mark, clock, leading and trailing text, time bar, lead line, port note, tracker",
@@ -1353,7 +1353,7 @@
   {
    "context": "ALL stages",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-109)",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "DI-X-ALL-BLANK",
    "section": "4a. Expanded (long-press)",
    "target": "blank",
@@ -1371,7 +1371,7 @@
   {
    "context": "Stages with keys: 04–20 (offer, step, failed, snoozed, held), 21–22, 27–28",
    "expected": "the same as the matching LA-* row (accept, snooze and leave steps; Open app; Rejoin, Keep, Done, Stop)",
-   "flag": "inherits the LA flags: OK for accept, snooze, leave and Open app; MISMATCH (QA-109) for Rejoin, Keep charging, I'm done and Stop",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "DI-X-KEYS",
    "section": "4a. Expanded (long-press)",
    "target": "each key",
@@ -1380,7 +1380,7 @@
   {
    "context": "01–03",
    "expected": "no-op anywhere",
-   "flag": "MISMATCH (QA-109)",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "DI-X-INLINE",
    "section": "4a. Expanded (long-press)",
    "target": "(no keys)",
@@ -1389,7 +1389,7 @@
   {
    "context": "23–26",
    "expected": "no-op anywhere",
-   "flag": "MISMATCH (QA-109)",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "DI-X-CHARGING",
    "section": "4a. Expanded (long-press)",
    "target": "(no keys; no Stop on the island, F-101a)",
@@ -1398,7 +1398,7 @@
   {
    "context": "13-accepting",
    "expected": "no-op",
-   "flag": "MISMATCH (QA-109)",
+   "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "DI-X-WORKING",
    "section": "4a. Expanded (long-press)",
    "target": "the working word",

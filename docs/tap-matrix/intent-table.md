@@ -53,17 +53,17 @@ The Stage column for all of these rows is: ALL run stages (01–28, 02-in-line-l
 
 | ID | Target | Expected outcome | Today | Flag |
 |---|---|---|---|---|
-| CPW-ALL-REFRESH | ↻ (header, a11y "Check again") | acts in place: `CpWidgetRefreshIntent`, a brain re-read (plug check when due). The stamp reads "Checking", then the fresh card. No app comes forward. | `Button(intent: CpWidgetRefreshIntent())` CpCardView.swift:229; LiveActivityIntent, `openAppWhenRun=false`. **The owner saw it open the app in TF 101 (QA-89).** | MISMATCH (QA-89, observed live) |
-| CPW-ALL-SITE | Site name text ("Harbor Garage") | no-op | widgetURL → app, CP details | MISMATCH (QA-89) |
-| CPW-ALL-STAMP | "Checked 9:41 AM" / "Checking" stamp | no-op | widgetURL → app | MISMATCH (QA-89) |
+| CPW-ALL-REFRESH | ↻ (header, a11y "Check again") | acts in place: `CpWidgetRefreshIntent`, a brain re-read (plug check when due). The stamp reads "Checking", then the fresh card. No app comes forward. | `Button(intent: CpWidgetRefreshIntent())` CpCardView.swift:229; LiveActivityIntent, `openAppWhenRun=false`. **The owner saw it open the app in TF 101 (QA-89).** | OK (fixed on main: QA-89, #284; expected to pass) |
+| CPW-ALL-SITE | Site name text ("Harbor Garage") | no-op | widgetURL → app, CP details | OK (fixed on main: QA-89, #284; expected to pass) |
+| CPW-ALL-STAMP | "Checked 9:41 AM" / "Checking" stamp | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
 | CPW-ALL-DOT | Amber failed-check dot on ↻ (04-offer-check-failed) | the same as ↻ (it overlays the ↻ button) | overlay of the ↻ Button | OK (verify the hit area) |
-| CPW-ALL-TRACKER | Progress tracker (5 circles) | no-op | widgetURL → app | MISMATCH (QA-89) |
-| CPW-ALL-RAIL | Orange rail: state word, countdown hero, place, unit lines, note, account, Auto dot | no-op (F-105 Q3: rail, site and account taps do nothing) | widgetURL → app (the code comment says "The site, the account and the rail open the ChargePoint details sheet (Android)") | MISMATCH (QA-89) |
-| CPW-ALL-BODY | Body text: levels rows / hero level + charger / status title / "Go to level" / port note / excluded warning | no-op | widgetURL → app | MISMATCH (QA-89) |
-| CPW-ALL-CAPTION | Caption over the keys ("Tap Accept now again to confirm", failure line) | no-op | widgetURL → app | MISMATCH (QA-89) |
-| CPW-ALL-BLANK | Every blank point not on a control: gaps between keys, padding, the empty body, the corners. The harness grid-sweeps them. | no-op | widgetURL → app | MISMATCH (QA-89) |
-| CPW-ALL-WORKING | The working key while a command runs ("Accepting…", spinner) | no-op (busy; F-105 Q11: drawn inert, never falls through) | drawn as `BeaconPanelKey` with no Button (CpCardView.swift:350), so it falls through to widgetURL → app. `CpConfirmStepView` guards this case (its comment: "rather than falling through to the widget's link and opening the app"); the card doesn't. | MISMATCH (QA-89) |
-| CPW-ALL-OFFKEY | A key drawn "off" (no origin, or another command running: `CpKeyRoute.off`) | no-op (F-105 Q11) | `label()` with no Button (CpCardView.swift:421), so it falls through to widgetURL → app | MISMATCH (QA-89) |
+| CPW-ALL-TRACKER | Progress tracker (5 circles) | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
+| CPW-ALL-RAIL | Orange rail: state word, countdown hero, place, unit lines, note, account, Auto dot | no-op (F-105 Q3: rail, site and account taps do nothing) | widgetURL → app (the code comment says "The site, the account and the rail open the ChargePoint details sheet (Android)") | OK (fixed on main: QA-89, #284; expected to pass) |
+| CPW-ALL-BODY | Body text: levels rows / hero level + charger / status title / "Go to level" / port note / excluded warning | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
+| CPW-ALL-CAPTION | Caption over the keys ("Tap Accept now again to confirm", failure line) | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
+| CPW-ALL-BLANK | Every blank point not on a control: gaps between keys, padding, the empty body, the corners. The harness grid-sweeps them. | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
+| CPW-ALL-WORKING | The working key while a command runs ("Accepting…", spinner) | no-op (busy; F-105 Q11: drawn inert, never falls through) | drawn as `BeaconPanelKey` with no Button (CpCardView.swift:350), so it falls through to widgetURL → app. `CpConfirmStepView` guards this case (its comment: "rather than falling through to the widget's link and opening the app"); the card doesn't. | OK (fixed on main: QA-89, #284; expected to pass) |
+| CPW-ALL-OFFKEY | A key drawn "off" (no origin, or another command running: `CpKeyRoute.off`) | no-op (F-105 Q11) | `label()` with no Button (CpCardView.swift:421), so it falls through to widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
 | CPW-ALL-EDGE | Every point 3 pt outside a key or the ↻, on a side that borders another element (the stamp beside the ↻, the caption or body text above the keys, the gap between two keys) | no-op (F-109b: an enlarged touch area never overlaps another element's text or touch area) | the hit areas match their drawn shapes in code (↻ 26 pt frame and circle; keys 34 pt, fill to frame); not measured live yet | NEW (measured by the harness) |
 
 ### 1b. Keys per run stage (widget)
@@ -89,7 +89,7 @@ The Stage column for all of these rows is: ALL run stages (01–28, 02-in-line-l
 | CPW-11-EARLY | 11-accept-asks, tapped <1.0 s after open | Accept now | no send. The caption reads "Tap again" and the step stays open. | `earlyTapAt` path | OK |
 | CPW-12-ACCEPT | 12-accept-tap-again | Accept now | acts in place: sends `accept` | same | OK |
 | CPW-12-NOTYET | 12-accept-tap-again | Not yet | closes the step; nothing is sent | same | OK |
-| CPW-13-WORKING | 13-accepting | "Accepting…" key | no-op (see CPW-ALL-WORKING) | falls through to widgetURL → app | MISMATCH (QA-89) |
+| CPW-13-WORKING | 13-accepting | "Accepting…" key | no-op (see CPW-ALL-WORKING) | falls through to widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
 | CPW-14-RETRY | 14-accept-failed | Accept now (retry) | acts in place: re-sends `accept` once | `CpConfirmWidgetAnswerIntent` | OK |
 | CPW-14-NOTYET | 14-accept-failed | Not yet | closes the step; the offer card is back | `CpConfirmCancelIntent` | OK |
 | CPW-15-RETRY | 15-no-answer | Accept now (retry) | acts in place: re-sends `accept` once. Accept is safe to repeat. | same | OK |
@@ -105,9 +105,9 @@ The Stage column for all of these rows is: ALL run stages (01–28, 02-in-line-l
 | CPW-20-OPEN | 20-on-hold | Open app | opens ChargePoint app directly (F-105 Q1) | Link | OK pending probe P7 |
 | CPW-20-SNOOZE | 20-on-hold | Snooze | opens in-widget step "Snooze for" | confirm | OK |
 | CPW-21-KEEP | 21-not-charging | Keep charging ("Charge" short form, F-88) | acts in place: sends `still` at once, no confirm (F-105 Q6: not destructive) | `CpCommandIntent("still")`: sent at once, no step | OK |
-| CPW-21-DONE | 21-not-charging | I'm done | opens in-widget step ("I'm done always confirms", F-85 / F-105 Q6), then sends `done` | `CpCommandIntent("done")`: **sent at once, no confirm** | MISMATCH (QA-110) |
+| CPW-21-DONE | 21-not-charging | I'm done | opens in-widget step ("I'm done always confirms", F-85 / F-105 Q6), then sends `done` | `CpCommandIntent("done")`: **sent at once, no confirm** | OK (fixed on main: QA-110, #284; expected to pass) |
 | CPW-22-KEEP | 22-unplugged | Keep charging | acts in place: sends `still` at once (F-105 Q6) | sent at once | OK |
-| CPW-22-DONE | 22-unplugged | I'm done | as CPW-21-DONE | sent at once | MISMATCH (QA-110) |
+| CPW-22-DONE | 22-unplugged | I'm done | as CPW-21-DONE | sent at once | OK (fixed on main: QA-110, #284; expected to pass) |
 | CPW-23-STOP | 23-charging, 24, 25, 26 | Stop | opens in-widget step "Stop charging?" (Not yet / Stop) | `CpConfirmOpenIntent(.stop)` | OK |
 | CPW-23-STOPANS | the Stop step open | Stop (alert) | acts in place: sends `stop` | answer intent | GAP (no catalog stage with the Stop step open) |
 | CPW-27-OPEN | 27-complete | Open app | opens ChargePoint app directly (F-105 Q1) | Link | OK pending probe P7 |
@@ -140,10 +140,10 @@ keys come from `cpPrimaryKeyRoute` (`CpWidgetKeys.swift`) and the Auto pill from
 | ID | State | Target | Expected outcome | Today | Flag |
 |---|---|---|---|---|---|
 | CPB-ALL-REFRESH | ALL Beacon states below | ↻ (header) | acts in place: brain re-read | `BeaconFreshness.swift:57` `CpWidgetRefreshIntent` | OK (verify, see QA-89) |
-| CPB-ALL-TEXT | ALL Beacon states | Site, account footer, hero ("78", "Sign in", "No answer"), rail lines, floors, setup sentence, "Checked" stamp | no-op | widgetURL → app, CP details | MISMATCH (QA-89) |
-| CPB-ALL-BLANK | ALL Beacon states | every blank point | no-op | widgetURL → app | MISMATCH (QA-89) |
+| CPB-ALL-TEXT | ALL Beacon states | Site, account footer, hero ("78", "Sign in", "No answer"), rail lines, floors, setup sentence, "Checked" stamp | no-op | widgetURL → app, CP details | OK (fixed on main: QA-89, #284; expected to pass) |
+| CPB-ALL-BLANK | ALL Beacon states | every blank point | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
 | CPB-ALL-EDGE | ALL Beacon states | Every point 3 pt outside a key or the Auto pill (62×22, drawn to its frame), toward the rail's state word or the body text | no-op (F-109b) | drawn-shape hit areas in code; not measured live yet | NEW (measured by the harness) |
-| CPB-PLACEHOLDER | Placeholder skeleton (F-75, install time) | anywhere | no-op | widgetURL → app | MISMATCH (QA-89) |
+| CPB-PLACEHOLDER | Placeholder skeleton (F-75, install time) | anywhere | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
 | CPB-IDLE-JOIN | Idle, not in line (waitlist open) | Join | opens in-widget step "Join the waitlist?" (Cancel / Auto-run / Join) | `CpConfirmOpenIntent(.join)` | OK |
 | CPB-IDLE-JOINAUTO | Idle | Join + Auto | opens in-widget step "Start auto-run?" (Cancel / Join & start auto) | `cpJoinAutoKeyRoute` → confirm(.auto, .join) | OK |
 | CPB-IDLE-PILL | Idle | Auto pill | opens in-widget step "Start auto-run?" | `cpAutoPillRoute` | OK |
@@ -158,7 +158,7 @@ keys come from `cpPrimaryKeyRoute` (`CpWidgetKeys.swift`) and the Auto pill from
 | CPB-AUTOSTEP-CANCEL | Auto step | Cancel | closes the step | same | OK |
 | CPB-STEP-LOADING | Any Beacon step after a choice ("Joining…") | any key | no-op (busy); the step answers busy | Button(intent) that refuses (CpConfirmStepView.swift:150) | OK |
 | CPB-STEP-FAILED | A step that failed or got no answer | Try again / Cancel | re-sends once / closes | intents | OK |
-| CPB-STEP-TEXT | Any Beacon step | Eyebrow, title, message, the orange top bar, blank | no-op | widgetURL → app | MISMATCH (QA-89) |
+| CPB-STEP-TEXT | Any Beacon step | Eyebrow, title, message, the orange top bar, blank | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
 | CPB-ZERO-STEP | Join step with every charger excluded | Excluded chargers (choice) | opens app at Settings › ChargePoint › Excluded chargers (a setup key) | `Link(cpExcludedChargersLink)` | OK |
 | CPB-SIGNEDOUT | ChargePoint signed out (brain mode) | Sign in | opens app at the Hearth Brain page (HA /dashboard/brain), accepted as an explicit labelled key (F-105 Q9) | `Link(cpBrainPageLink)` | OK |
 | CPB-SIGNEDOUT-PHONE | ChargePoint signed out (phone mode, no brain) | Sign in | opens app at ChargePoint sign-in | `CpSetupIntent("signin")`, `openAppWhenRun=true` | OK |
@@ -186,11 +186,11 @@ There is no ↻ on the Live Activity.
 
 | ID | Stage | Target | Expected outcome | Today | Flag |
 |---|---|---|---|---|---|
-| LA-ALL-TEXT | ALL LA stages (01–28 + extras) | Site, stamp, rail, tracker, body, caption | no-op (stays on the Lock Screen) | widgetURL → app, CP details | MISMATCH (QA-109) |
-| LA-ALL-BLANK | ALL LA stages | every blank point | no-op | widgetURL → app | MISMATCH (QA-109) |
+| LA-ALL-TEXT | ALL LA stages (01–28 + extras) | Site, stamp, rail, tracker, body, caption | no-op (stays on the Lock Screen) | widgetURL → app, CP details | OK (fixed on main: QA-109, #288; expected to pass) |
+| LA-ALL-BLANK | ALL LA stages | every blank point | no-op | widgetURL → app | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-ALL-EDGE | ALL LA stages | Points 3 pt outside the key row (above it, toward the caption and body) | no-op (F-109b) | drawn-shape hit areas in code; Lock Screen taps by position | NEW (measured by the harness) |
-| LA-ALL-WORKING | 13-accepting | the working key "Accepting…" | no-op | not a Button → widgetURL → app | MISMATCH (QA-109) |
-| LA-ALL-INERT | Any stage with no origin (budget-dropped) | Accept / Snooze / Leave / … | no-op: drawn inert, never falls through (F-105 Q11) | `.inert` → label only → widgetURL → app | MISMATCH (QA-109) |
+| LA-ALL-WORKING | 13-accepting | the working key "Accepting…" | no-op | not a Button → widgetURL → app | OK (fixed on main: QA-109, #288; expected to pass) |
+| LA-ALL-INERT | Any stage with no origin (budget-dropped) | Accept / Snooze / Leave / … | no-op: drawn inert, never falls through (F-105 Q11) | `.inert` → label only → widgetURL → app | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-01-LEAVE | 01, 02, 03 (+ long-levels, levelStages) | Leave | opens in-card step "Tap Leave again to give up your place" (Not yet / Leave) | `CpLiveConfirmOpenIntent(.leave)` | OK |
 | LA-02A-NOTYET / -LEAVE | 02-in-line-leave-asks (+6levels) | Not yet / Leave | closes the step / sends `leave` | `CpLiveConfirmCancelIntent` / `CpConfirmAnswerIntent(.liveActivity)` | OK |
 | LA-04-ACCEPT | 04, 05, 06, 08, 09 | Accept now / Accept | opens in-card step "Tap Accept now again to confirm" | `liveAsk(.accept)` | OK |
@@ -205,15 +205,15 @@ There is no ↻ on the Live Activity.
 | LA-16-NOTYET / -10 / -30 / -60 | 16-snooze-asks | the same | closes / sends `snooze` 10/30/60 | same | OK |
 | LA-17-NOTYET / -LEAVE | 17-leave-asks | the same | closes / sends `leave` | same | OK |
 | LA-18-OPEN / -LEAVE | 18-offer-time-up | Open app / Leave | opens ChargePoint app / opens in-card step Leave | Link / liveAsk | OK |
-| LA-19-REJOIN | 19-snoozed | Rejoin | opens in-card step "Tap Rejoin again to go back in line" (F-85), then sends `unsnooze` | `.openHearth` → **opens Hearth at CP details** | MISMATCH (QA-109) |
+| LA-19-REJOIN | 19-snoozed | Rejoin | opens in-card step "Tap Rejoin again to go back in line" (F-85), then sends `unsnooze` | `.openHearth` → **opens Hearth at CP details** | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-19-LEAVE | 19-snoozed | Leave | opens in-card step Leave | liveAsk | OK |
 | LA-20-OPEN / -SNOOZE | 20-on-hold | Open app / Snooze | opens ChargePoint app / opens in-card step Snooze | Link / liveAsk | OK |
-| LA-21-KEEP | 21-not-charging, 22-unplugged | Keep charging | acts in place: sends `still` at once (F-105 Q6). Never the app. | `.openHearth` → **opens Hearth** | MISMATCH (QA-109) |
-| LA-21-DONE | 21, 22 | I'm done | opens in-card step (F-85 "always needs the confirm"), then sends `done` | `.openHearth` → **opens Hearth** | MISMATCH (QA-109) |
-| LA-23-STOP | 23, 24, 25, 26 | Stop | opens in-card step "Tap Stop again to end charging", then sends `stop` | `.openHearth` → **opens Hearth** | MISMATCH (QA-109) |
+| LA-21-KEEP | 21-not-charging, 22-unplugged | Keep charging | acts in place: sends `still` at once (F-105 Q6). Never the app. | `.openHearth` → **opens Hearth** | OK (fixed on main: QA-109, #288; expected to pass) |
+| LA-21-DONE | 21, 22 | I'm done | opens in-card step (F-85 "always needs the confirm"), then sends `done` | `.openHearth` → **opens Hearth** | OK (fixed on main: QA-109, #288; expected to pass) |
+| LA-23-STOP | 23, 24, 25, 26 | Stop | opens in-card step "Tap Stop again to end charging", then sends `stop` | `.openHearth` → **opens Hearth** | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-27-OPEN | 27-complete, 28-overdue | Open app | opens ChargePoint app directly (F-105 Q1) | Link | OK pending probe P7 |
 | LA-X-OFFERNODEADLINE | Offer, deadline unknown | Check again / Leave | acts in place: a brain re-read / opens in-card step Leave | `.check` → `CpWidgetRefreshIntent`; liveAsk | GAP |
-| LA-X-LAPSED-SIGNIN | Charging, sign-in lapsed | Sign in | opens app at the Hearth Brain page (F-105 Q9) | `.openHearth` → CP **details** sheet, not sign-in | MISMATCH (QA-109: lands on CP details) / GAP |
+| LA-X-LAPSED-SIGNIN | Charging, sign-in lapsed | Sign in | opens app at the Hearth Brain page (F-105 Q9) | `.openHearth` → CP **details** sheet, not sign-in | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-X-LAPSED-OPEN | the same | Open app | opens ChargePoint app | Link | GAP |
 | LA-X-CANSTOPFALSE | Charging, canStop false | Open app | opens ChargePoint app | Link | GAP |
 | LA-X-PROMPTUP | Not charging past the deadline | Open app | opens ChargePoint app | Link | GAP |
@@ -229,13 +229,13 @@ each does, follows the Live Activity rows above (F-101), so every LA-* key row h
 
 | ID | Stage | Target | Expected outcome | Today | Flag |
 |---|---|---|---|---|---|
-| DI-X-ALL-TEXT | ALL stages | Mark, clock, leading and trailing text, time bar, lead line, port note, tracker | no-op (the island stays expanded or collapses; no app) | widgetURL → app | MISMATCH (QA-109); probe P3: a full-bleed no-op holds on the expanded island, so it's fixable |
-| DI-X-ALL-BLANK | ALL stages | blank | no-op | widgetURL → app | MISMATCH (QA-109) |
+| DI-X-ALL-TEXT | ALL stages | Mark, clock, leading and trailing text, time bar, lead line, port note, tracker | no-op (the island stays expanded or collapses; no app) | widgetURL → app | OK (fixed on main: QA-109, #288; expected to pass) |
+| DI-X-ALL-BLANK | ALL stages | blank | no-op | widgetURL → app | OK (fixed on main: QA-109, #288; expected to pass) |
 | DI-X-EDGE | ALL stages with keys | Points 3 pt outside each island key (its contentShape is its drawn rounded rectangle) | no-op (F-109b) | `contentShape(RoundedRectangle)` = the drawn key (CpLiveIslandViews.swift) | NEW (measured by the harness) |
-| DI-X-KEYS | Stages with keys: 04–20 (offer, step, failed, snoozed, held), 21–22, 27–28 | each key | the same as the matching LA-* row (accept, snooze and leave steps; Open app; Rejoin, Keep, Done, Stop) | `CpLiveIslandCardKeys` → `CpCardKeyButton` | inherits the LA flags: OK for accept, snooze, leave and Open app; MISMATCH (QA-109) for Rejoin, Keep charging, I'm done and Stop |
-| DI-X-INLINE | 01–03 | (no keys) | no-op anywhere | widgetURL → app | MISMATCH (QA-109) |
-| DI-X-CHARGING | 23–26 | (no keys; no Stop on the island, F-101a) | no-op anywhere | widgetURL → app | MISMATCH (QA-109) |
-| DI-X-WORKING | 13-accepting | the working word | no-op | not a Button → app | MISMATCH (QA-109) |
+| DI-X-KEYS | Stages with keys: 04–20 (offer, step, failed, snoozed, held), 21–22, 27–28 | each key | the same as the matching LA-* row (accept, snooze and leave steps; Open app; Rejoin, Keep, Done, Stop) | `CpLiveIslandCardKeys` → `CpCardKeyButton` | OK (fixed on main: QA-109, #288; expected to pass) |
+| DI-X-INLINE | 01–03 | (no keys) | no-op anywhere | widgetURL → app | OK (fixed on main: QA-109, #288; expected to pass) |
+| DI-X-CHARGING | 23–26 | (no keys; no Stop on the island, F-101a) | no-op anywhere | widgetURL → app | OK (fixed on main: QA-109, #288; expected to pass) |
+| DI-X-WORKING | 13-accepting | the working word | no-op | not a Button → app | OK (fixed on main: QA-109, #288; expected to pass) |
 | DI-X-TAPAGAIN | 12-accept-tap-again | "Tap again" caption, then the keys | as LA-12 | same | OK |
 
 ### 4b. Compact and minimal

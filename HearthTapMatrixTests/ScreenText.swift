@@ -64,9 +64,35 @@ enum ScreenText {
         }
     }
 
-    /// Whether every word in `words` is drawn among `lines`.
+    /// Whether `text` holds `phrase` as whole words ("Tap Leave again" holds "Leave"; "Leaves" doesn't).
+    static func holds(_ text: String, phrase: String) -> Bool {
+        let t = normalized(text), p = normalized(phrase)
+        guard !p.isEmpty else { return false }
+        let pattern = "(^|[^a-z0-9])" + NSRegularExpression.escapedPattern(for: p) + "([^a-z0-9]|$)"
+        return t.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    /// Whether an OCR line IS the key `label` (the whole line, nothing else): a key is drawn alone in
+    /// its slot, so "1 snooze left" or "Tap Leave again" never count as the Snooze or Leave key
+    /// (re-review C-1).
+    static func isKey(_ text: String, label: String) -> Bool {
+        let t = normalized(text), l = normalized(label)
+        return !l.isEmpty && t == l
+    }
+
+    /// Where the key `label` is drawn: every line that is exactly it.
+    static func keys(_ label: String, in lines: [Line]) -> [CGRect] {
+        lines.filter { isKey($0.text, label: label) }.map(\.frame)
+    }
+
+    /// Whether every phrase in `words` is drawn among `lines`, as whole words.
     static func drawsAll(_ words: [String], in lines: [Line]) -> Bool {
-        words.allSatisfy { !find($0, in: lines).isEmpty }
+        words.allSatisfy { w in lines.contains { holds($0.text, phrase: w) } }
+    }
+
+    /// Whether any phrase in `words` is drawn among `lines`, as whole words.
+    static func drawsAny(_ words: [String], in lines: [Line]) -> Bool {
+        words.contains { w in lines.contains { holds($0.text, phrase: w) } }
     }
 
     static func describe(_ lines: [Line]) -> String { lines.map(\.text).joined(separator: " | ") }

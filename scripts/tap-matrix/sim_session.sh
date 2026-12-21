@@ -19,7 +19,7 @@ udid="$(cat "$work/udid" 2>/dev/null || true)"
 # I4: the harness only ever drives a Simulator it created. A UDID that isn't a Simulator (a
 # physical device, a stale id) is refused before any install or test; nothing here can reach one.
 assert_simulator() {
-  python3 -I "$here/sim_only.py" "$1" --name "tapmatrix-$TAPMATRIX_SHORT" || { log "REFUSED: $1 is not a Simulator this run created"; exit 3; }
+  python3 -I "$here/sim_only.py" "$1" --name "tapmatrix-$TAPMATRIX_RUN" || { log "REFUSED: $1 is not a Simulator this run created"; exit 3; }
 }
 
 case "${1:-}" in
@@ -28,7 +28,7 @@ setup)
 import json,sys; rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"]]
 print(sorted(rs,key=lambda r:r["version"])[-1]["identifier"])')"
   echo "$runtime_id" > "$work/runtime"
-  udid="$(xcrun simctl create "tapmatrix-$TAPMATRIX_SHORT" "$TAPMATRIX_DEVICE" "$runtime_id")" || { log "simctl create failed"; exit 1; }
+  udid="$(xcrun simctl create "tapmatrix-$TAPMATRIX_RUN" "$TAPMATRIX_DEVICE" "$runtime_id")" || { log "simctl create failed"; exit 1; }
   echo "$udid" > "$work/udid"
   assert_simulator "$udid"
   log "Simulator $udid ($TAPMATRIX_DEVICE)"

@@ -169,6 +169,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
       "outcome": "closes"
      },
      "id": "cpw:02-in-line#1",
@@ -621,6 +624,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
       "outcome": "closes"
      },
      "id": "cpw:04-offer#3",
@@ -691,6 +697,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
       "outcome": "closes"
      },
      "id": "cpw:04-offer#6",
@@ -745,6 +754,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
       "outcome": "closes"
      },
      "id": "cpw:04-offer#8",
@@ -1436,6 +1448,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
       "outcome": "closes"
      },
      "id": "cpw:07-offer-no-snoozes#2",
@@ -4635,6 +4650,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
       "outcome": "closes"
      },
      "id": "cpw:04-offer:fail#1",
@@ -4702,6 +4720,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
       "outcome": "closes"
      },
      "id": "cpw:04-offer:hang#1",
@@ -5950,6 +5971,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
       "outcome": "closes"
      },
      "id": "la:02-in-line#2",
@@ -6084,6 +6108,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
       "outcome": "closes"
      },
      "id": "la:04-offer#3",
@@ -6223,6 +6250,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
       "outcome": "closes"
      },
      "id": "la:04-offer#9",
@@ -6250,6 +6280,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
       "outcome": "closes"
      },
      "id": "la:04-offer#10",
@@ -6368,6 +6401,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
       "outcome": "closes"
      },
      "id": "la:07-offer-no-snoozes#2",
@@ -7383,6 +7419,9 @@
    "cases": [
     {
      "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
       "outcome": "closes"
      },
      "id": "la:04-offer:stale#0",
@@ -7392,6 +7431,12 @@
       "steps": [
        {
         "tap": "Accept now"
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
        },
        {
         "wait": 40
@@ -7470,6 +7515,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
       "outcome": "closes"
      },
      "id": "la:04-offer:fail#1",
@@ -7541,6 +7589,9 @@
     },
     {
      "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
       "outcome": "closes"
      },
      "id": "la:04-offer:hang#1",
@@ -11134,5 +11185,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "f21e6d9835fa31c5adf53c94b187606a235eb88f574b6d8a6f25f1ea2f4d7014"
+ "tableSha256": "7dd35d6d341e4960560a305b70e22ac8afb5baf2ac904f5964933a98999f46ce"
 }

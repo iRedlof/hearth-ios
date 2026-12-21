@@ -21,6 +21,13 @@ for o in ("inPlace", "busy"):
     print(f"ok   review I10: {o} with no words or send fails")
 assert any("NEGATIVE" in p for p in cases.lint_specific(g(("R", k("A"), {"outcome": "refused"}))))
 print("ok   review I10: a refusal that names no words fails")
+assert any("NEGATIVE" in p for p in cases.lint_specific(g(("R", k("A"), {"outcome": "busy", "command": "x"}))))
+print("ok   busy with only a send fails the lint, as the judge (it needs its drawn label)")
+import re
+eng = open(sys.argv[1] + "/../../HearthTapMatrixTests/TapMatrixEngine.swift").read()
+body = eng[eng.index("private func runCase("):][:400]
+assert 'currentCase = c["id"]' in body, "runCase doesn't tag its result with the case id"
+print("ok   re-review I-3: runCase tags every result with its case id")
 assert not cases.lint_specific(g(("R", k("A"), {"outcome": "busy", "all": ["Working…"]})))
 print("ok   busy with its drawn label passes the lint")
 print("cases lint: all tests passed")

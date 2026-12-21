@@ -50,3 +50,7 @@ jobs:
         run: bash scripts/tap-matrix/test_cases.sh
       - name: A record is made only from a fresh tree that is exactly the commit (review I3)
         run: bash scripts/tap-matrix/test_run_tree.sh
+      - name: The scope's pinned files match their approved changes
+        run: |
+          git fetch --no-tags --depth=0 origin a47564848ef5279657612f0babb31e2e048df955 2>/dev/null || git fetch --unshallow --no-tags origin || true
+          python3 -I scripts/tap-matrix/scope_pins.py

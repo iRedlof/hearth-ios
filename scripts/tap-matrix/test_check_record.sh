@@ -25,7 +25,7 @@ r = {"sha": x, "result": "passed", "harness": "1", "cases": {"total": 3, "passed
      "counts": {"passed": 2, "substitute": 1}, "coverage": {"unmapped": 0}, "drawnWithoutRow": [], "harnessFaults": [],
      "table": {"sha256": th, "rows": 3}, "endedAt": "t",
      "build": {"builtFrom": x, "tree": tree, "app": h, "widgets": h, "testBundle": h},
-     "mode": {"clean": True, "only": "", "noBuild": False, "overrides": ""},
+     "mode": {"clean": True, "only": "", "noBuild": False, "overrides": "", "freshTree": True},
      "rows": [{"id": "R-1", "result": "passed"}, {"id": "R-2", "result": "passed"}, {"id": "R-3", "result": "substitute"}]}
 for expr in sys.argv[6:]:
     exec(expr)
@@ -38,6 +38,11 @@ expect() {
   if [ "$got" = "$1" ]; then echo "ok   $3"; else echo "FAIL $3 (exit $got, wanted $1)"; cat "$o/out.txt"; exit 1; fi
 }
 reset() { git checkout -q "$x" 2>/dev/null; git checkout -q -B "case-$RANDOM"; mkdir -p releases/ios; }
+# expect_why <exit> <sha> <label> <reason>: refused, and for THIS reason (re-review I-6: no passing for the wrong one).
+expect_why() {
+  expect "$1" "$2" "$3"
+  grep -q -- "$4" "$o/out.txt" && echo "ok   ($3: for its own reason)" || { echo "FAIL $3: refused, but not for '$4'"; cat "$o/out.txt"; exit 1; }
+}
 
 expect 1 "$x" "no record is refused"
 reset; rec "releases/ios/$x.json"; y="$(commit_rec record)"
@@ -65,6 +70,7 @@ reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="substitute"'; expect 
 reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="unexpectedPass"'; expect 1 "$(commit_rec r2a)" "review 2: an open-bug row that passed (unexpectedPass) is refused"
 reset; rec "releases/ios/$x.json" 'r["mode"]["clean"]=False; r["mode"]["only"]="testCpWidget00"'; expect 1 "$(commit_rec r3a)" "review 3: a run with --only is refused"
 reset; rec "releases/ios/$x.json" 'del r["mode"]'; expect 1 "$(commit_rec r3b)" "review 3: a record with no run mode is refused"
+reset; rec "releases/ios/$x.json" 'del r["mode"]["freshTree"]'; expect 1 "$(commit_rec r3c)" "I-1: a record not run from a fresh tree is refused"
 # A substitute with no sign-off (who and when) in cases.json is refused.
 reset; echo '{"notAutomated":{"R-3":{"why":"approved substitute","substitute":true}}}' > docs/tap-matrix/cases.json
 git add -A; git commit -qm unsigned; xu="$(git rev-parse HEAD)"; xs="$x"; ts="$tree"; x="$xu"; tree="$(git rev-parse "$x^{tree}")"
@@ -105,15 +111,32 @@ echo x > releases/ios/notes.json; expect 1 "$(commit_rec sc-later)" "scoped: reu
 git checkout -q "$ys"; git checkout -q -B "case-$RANDOM"; echo more >> app.swift; git add -A; git commit -qm code2; x3="$(git rev-parse HEAD)"
 xo="$x"; x="$x3"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" "$SC" "$AP"; expect 1 "$(commit_rec sc-twice)" "scoped: a second record citing the same approval is refused (one use)"
-x="$xo"
+x="$xo"; tree="$(git rev-parse "$x^{tree}")"
 # Review I5: pinned to the scope definition; out of scope must be unchanged since the baseline; once by history.
-reset; rec "releases/ios/$x.json" "$SC" "$AP" 'r["scopeSha256"]="0"*64'; expect 1 "$(commit_rec sc-sha)" "I5: a record for another scope definition is refused"
+reset; rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-sha-control)" "I5: (control) the same record with its own scope definition is accepted"
+reset; rec "releases/ios/$x.json" "$SC" "$AP" 'r["scopeSha256"]="0"*64'
+expect_why 1 "$(commit_rec sc-sha)" "I5: a record for another scope definition is refused" "scope definition isn't the one"
 reset; echo other > other.swift; git add -A; git commit -qm other; xb="$(git rev-parse HEAD)"; xs2="$x"; x="$xb"; tree="$(git rev-parse "$x^{tree}")"
-rec "releases/ios/$x.json" "$SC" "$AP"; expect 1 "$(commit_rec sc-stray)" "I5: an out-of-scope app file changed since the baseline is refused"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-stray)" "I5: an out-of-scope app file changed since the baseline is refused" "out-of-scope app file"
 x="$xs2"; tree="$(git rev-parse "$x^{tree}")"
 reset; rec "releases/ios/$x.json" "$SC" "$AP"; y1="$(commit_rec sc-first)"
 git rm -q "releases/ios/$x.json"; git commit -qm "drop the record"
 echo again >> app.swift; git add -A; git commit -qm code3; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; mkdir -p releases/ios
-rec "releases/ios/$x.json" "$SC" "$AP"; expect 1 "$(commit_rec sc-reuse)" "I5: a second use is refused even after the first record was deleted (history)"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-reuse)" "I5: a second use is refused even after the first record was deleted (history)" "already used by"
+x="$xs2"; tree="$(git rev-parse "$x^{tree}")"
+# A pinned (mixed) file: accepted with exactly its approved change; any other change to it is refused.
+reset
+python3 -I - "$base0" <<'PY'
+import hashlib, json, subprocess, sys
+base = sys.argv[1]; d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]
+raw = subprocess.run(["git", "-c", "core.quotepath=off", "diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0", base, "HEAD", "--", "app.swift"],
+                     capture_output=True).stdout
+s["paths"] = []; s["pinned"] = {"app.swift": hashlib.sha256(raw).hexdigest()}
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm pin; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-pin-ok)" "pinned: a mixed file with exactly its approved change is accepted"
+xp="$x"; reset; echo later >> app.swift; git add -A; git commit -qm edit-pinned; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-pin-bad)" "pinned: a later edit to a pinned file is refused" "pinned file app.swift changed"
 x="$xs2"
 echo "check_record: all gate tests passed"

@@ -46,6 +46,8 @@ printf '{"group":"g","case":"g#0","row":"R-OK","target":"a","result":"passed"}\n
 got="$(run)"; [ "${got%% *}" = "failed" ] && echo "ok   C2: a case with no result (a partial method) fails the record" || { echo "FAIL C2 partial: $got"; exit 1; }
 printf '{"group":"g","case":"g#0","row":"R-OK","target":"a","result":"passed"}\n{"group":"g","case":"g#0","row":"R-OK","target":"a","result":"passed"}\n{"group":"g","case":"g#1","row":"R-BUG","target":"b","result":"failed"}\n' > "$t/r.jsonl"
 got="$(run)"; [ "${got%% *}" = "failed" ] && echo "ok   C2: a case answered twice fails the record" || { echo "FAIL C2 duplicate: $got"; exit 1; }
+printf '{"group":"g","case":"g#0","row":"R-BUG","target":"a","result":"passed"}\n{"group":"g","case":"g#1","row":"R-BUG","target":"b","result":"failed"}\n' > "$t/r.jsonl"
+got="$(run)"; [ "${got%% *}" = "failed" ] && echo "ok   C2: a result naming another row than its case's fails the record" || { echo "FAIL C2 row: $got"; exit 1; }
 echo '{"groups":[{"id":"g","method":"m1","discover":{"rules":[{"row":"R-OK"}]},"cases":[{"id":"g#0","row":"R-OK"},{"id":"g#1","row":"R-BUG"}]}],"notAutomated":{}}' > docs/tap-matrix/cases.json
 res failed;  check "failed knownFailing"   "C2: a discovering group with no DISCOVERY result (it read nothing) fails the record"
 printf '{"group":"g","row":"DISCOVERY","target":"labels","result":"passed"}\n' >> "$t/r.jsonl"

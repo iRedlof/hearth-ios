@@ -80,22 +80,29 @@ def scope_refusals(repo, sha, x, rec, scopes, names):
     if not base:
         out.append("the scope names no baselineCommit")
     else:
-        d = git(repo, "diff", "--no-renames", "--name-only", base, sha, check=False)
+        d = git(repo, "diff", "--no-renames", "-z", "--name-only", base, sha, check=False)
         if d.returncode != 0:
             out.append(f"the baseline {base[:12]} isn't in this repository")
         else:
+            pinned = spec.get("pinned") or {}
             allowed = spec.get("paths", []) + spec.get("notApp", [])
-            stray = [f for f in d.stdout.split() if not any(fnmatch.fnmatchcase(f, p) for p in allowed)]
+            stray = [f for f in d.stdout.split("\0") if f and f not in pinned and not any(fnmatch.fnmatchcase(f, p) for p in allowed)]
             if stray:
                 out.append(f"{len(stray)} out-of-scope app file(s) changed since the baseline (e.g. {stray[0]}): "
                            "the scope no longer covers what changed")
+            # A mixed file counts only with exactly the change that was approved (scope_pins.py's digest).
+            for f, want in sorted(pinned.items()):
+                raw = subprocess.run(["git", "-C", repo, "-c", "core.quotepath=off", "diff", "--no-color", "--no-ext-diff",
+                                      "--no-renames", "-U0", base, sha, "--", f], capture_output=True).stdout
+                if hashlib.sha256(raw).hexdigest() != want:
+                    out.append(f"the pinned file {f} changed since its approval (a new approval is needed)")
     cited = rec.get("scopeApproval") or {}
     if cited.get("id") != approval["id"] or cited.get("text") != approval["text"]:
         out.append(f"its scope approval isn't the owner's ({approval['text']!r})")
     if (rec.get("mode") or {}).get("scope") != name:
         out.append("its run mode doesn't name the scope")
     # Once: only on the commit it ran, or that commit plus its own record file (no later commit).
-    changed = git(repo, "diff", "--no-renames", "--name-only", x, sha).stdout.split() if x != sha else []
+    changed = [f for f in git(repo, "diff", "--no-renames", "-z", "--name-only", x, sha).stdout.split("\0") if f] if x != sha else []
     if any(c != f"releases/ios/{x}.json" for c in changed):
         out.append("a scoped record covers only the commit it ran (it is not reused for a later commit)")
     # Once, by history (review I5): every record ever added under releases/ios/ in S's history, even
@@ -126,8 +133,8 @@ def main():
     sha = args[0]
     if "--repo" in sys.argv:
         args = [a for a in args if a != repo]
-    listing = git(repo, "ls-tree", "--name-only", f"{sha}:releases/ios", check=False)
-    names = [n for n in listing.stdout.split() if n.endswith(".json")] if listing.returncode == 0 else []
+    listing = git(repo, "ls-tree", "-z", "--name-only", f"{sha}:releases/ios", check=False)
+    names = [n for n in listing.stdout.split("\0") if n.endswith(".json")] if listing.returncode == 0 else []
     table = git(repo, "show", f"{sha}:docs/tap-matrix/intent-table.md", check=False)
     if table.returncode != 0:
         return refuse(f"{sha[:12]} has no docs/tap-matrix/intent-table.md")
@@ -143,7 +150,7 @@ def main():
             candidates.append(x); continue
         if git(repo, "merge-base", "--is-ancestor", x, sha, check=False).returncode != 0:
             continue
-        changed = git(repo, "diff", "--no-renames", "--name-only", x, sha).stdout.split()
+        changed = [f for f in git(repo, "diff", "--no-renames", "-z", "--name-only", x, sha).stdout.split("\0") if f]
         if all(c.startswith("releases/ios/") for c in changed):
             candidates.append(x)
     if not candidates:
@@ -174,6 +181,9 @@ def main():
         # Review item 3: only a clean gating run counts.
         if (rec.get("mode") or {}).get("clean") is not True:
             why.append(f"not a clean gating run (mode {rec.get('mode')!r})")
+        # Review I-1: built and tested from a fresh detached tree of the commit.
+        if (rec.get("mode") or {}).get("freshTree") is not True:
+            why.append("not run from a fresh tree of the commit")
         # C1: bound to the build that ran.
         b = rec.get("build") or {}
         x_tree = git(repo, "rev-parse", f"{x}^{{tree}}", check=False).stdout.strip()

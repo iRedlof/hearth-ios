@@ -260,7 +260,8 @@ LA_KEYS = {
     "X-prompt-up": [("LA-X-PROMPTUP", key(OPEN), OPEN_CP)],
 }
 # The step's own expiry: an open step reverts to the keys by itself (CpLiveContent.stepUntil).
-LA_STALE = [("LA-X-STALE", flow(TAP("Accept now"), WAIT(40)), expect("closes"))]
+LA_STALE = [("LA-X-STALE", flow(TAP("Accept now"), {"expectDrawn": [ACCEPT_STEP["all"][0], "Not yet"]}, WAIT(40)),
+              dict(expect("closes"), absent=[ACCEPT_STEP["all"][0]]))]
 # An activity whose origin was dropped (the seam's -cpCardStage stages carry none): its keys are inert.
 LA_INERT = [("LA-ALL-INERT", key("Accept now"), expect("noop"))]
 LA_FAIL = {
@@ -610,7 +611,19 @@ APPROVED = {
 def cases():
     out, groups = [], []
 
+    captions = {"Accept now": ACCEPT_STEP, "Accept": ACCEPT_STEP_OFF, "Snooze": SNOOZE_STEP, "Snooze now": SNOOZE_STEP,
+                "Leave": LEAVE_STEP, "Rejoin": REJOIN_STEP, "Stop": STOP_STEP}
+
+    def closing(t, e):
+        """A close must also find its step's caption gone (re-review C-1), named by the key that opened it."""
+        if e.get("outcome") != "closes" or e.get("absent") or t.get("kind") != "flow":
+            return e
+        first = next((st["tap"] for st in t["steps"] if "tap" in st), None)
+        cap = captions.get(first)
+        return dict(e, absent=[cap["all"][0]]) if cap else e
+
     def add_group(gid, method, surface, seed, items, rules=None, extra=None):
+        items = [(r, t, closing(t, e)) for r, t, e in items]
         # Review C2: every case has an id the run must answer exactly once.
         g = {"id": gid, "method": method, "surface": surface, "seed": seed,
              "cases": [{"id": f"{gid}#{i}", "row": r, "target": t, "expect": e} for i, (r, t, e) in enumerate(items)]}
@@ -753,8 +766,11 @@ def lint_specific(groups):
             # Review I10: an outcome that only says what did NOT happen needs positive evidence too.
             if o == "refused" and not e.get("contains"):
                 out.append(f"NEGATIVE {g['id']} {row}: a refusal must name the words that say so")
-            if o in ("busy", "inPlace") and not (e.get("all") or e.get("command") or e.get("service")):
-                out.append(f"NEGATIVE {g['id']} {row}: {o} must name the words drawn or the send")
+            # As the judge: busy needs its drawn label; inPlace its words or its send.
+            if o == "busy" and not e.get("all"):
+                out.append(f"NEGATIVE {g['id']} {row}: busy must name the label still drawn")
+            if o == "inPlace" and not (e.get("all") or e.get("command") or e.get("service")):
+                out.append(f"NEGATIVE {g['id']} {row}: inPlace must name the words drawn or the send")
             if o == "opensUrl" and not e.get("url"):
                 out.append(f"GENERIC {g['id']} {row}: opens which URL?")
             if o in ("step", "sends") and target.get("kind") == "key" and not e.get("sameStepAs"):
@@ -801,18 +817,29 @@ final class TapMatrixTests: XCTestCase {{
         let none: ([String]) -> Bool = {{ _ in false }}, every: ([String]) -> Bool = {{ _ in true }}
         let words = ["Not yet", "Accept now"], keys = ["Accept now", "Snooze"]
         func pass(_ o: String, quiet: Bool = true, changed: Bool = true, draws: @escaping ([String]) -> Bool,
+                  any: @escaping ([String]) -> Bool = {{ _ in false }}, keyCount: @escaping (String) -> Int = {{ _ in 1 }},
                   all: [String] = words, open: Bool = false) -> Bool {{
-            TapMatrix.lockPass(o, quiet: quiet, changed: changed, reads: 0, drawsAll: draws, all: all, stageKeys: keys, provenOpen: open)
+            TapMatrix.lockPass(o, quiet: quiet, changed: changed, reads: 0, drawsAll: draws, drawsAny: any, keyCount: keyCount,
+                               all: all, absent: ["Not yet", "Tap Accept now again to confirm"], stageKeys: keys, provenOpen: open)
         }}
         XCTAssertFalse(pass("step", draws: none), "pixels changed with none of the step's words passed")
         XCTAssertFalse(pass("step", draws: every, all: []), "a step that names no words passed")
         XCTAssertFalse(pass("step", quiet: false, draws: every), "a step that sent or opened something passed")
         XCTAssertTrue(pass("step", draws: every), "a drawn step failed")
         XCTAssertFalse(pass("closes", changed: false, draws: every, open: false), "a close with no proven-open step passed")
-        XCTAssertFalse(pass("closes", changed: false, draws: none, open: true), "a close whose keys didn't come back passed")
+        XCTAssertFalse(pass("closes", changed: false, draws: every, keyCount: {{ _ in 0 }}, open: true), "a close whose keys didn't come back passed")
+        XCTAssertFalse(pass("closes", changed: false, draws: every, keyCount: {{ _ in 2 }}, open: true), "a close with a key drawn twice passed")
+        XCTAssertFalse(pass("closes", changed: false, draws: every, any: {{ $0.contains("Not yet") }}, open: true),
+                       "re-review C-1: the stage keys drawn while Not yet is still drawn passed as a close")
         XCTAssertTrue(pass("closes", changed: false, draws: every, open: true), "a proven close failed")
         XCTAssertFalse(pass("early", draws: none), "Tap again not drawn, but early passed")
         XCTAssertFalse(pass("noop", changed: true, draws: every), "a no-op that changed the card passed")
+        // Re-review C-1: keys are whole lines, phrases whole words.
+        XCTAssertFalse(ScreenText.isKey("1 snooze left", label: "Snooze"), "'1 snooze left' counted as the Snooze key")
+        XCTAssertFalse(ScreenText.isKey("Tap Leave again to give up your place", label: "Leave"), "a caption counted as the Leave key")
+        XCTAssertTrue(ScreenText.isKey("Snooze", label: "Snooze"), "the Snooze key wasn't found")
+        XCTAssertTrue(ScreenText.holds("Tap Leave again to give up your place", phrase: "Leave"), "a whole word wasn't found")
+        XCTAssertFalse(ScreenText.holds("Leaves soon", phrase: "Leave"), "part of a word counted as the word")
     }}
 
     /// Review C1: OCR finds the words a card draws, and where.
@@ -829,6 +856,9 @@ final class TapMatrixTests: XCTestCase {{
         let lines = ScreenText.recognize(cg, region: CGRect(origin: .zero, size: size))
         XCTAssertTrue(ScreenText.drawsAll(["Not yet", "Accept now"], in: lines), ScreenText.describe(lines))
         XCTAssertFalse(ScreenText.drawsAll(["Stop"], in: lines), "a word not drawn was found")
+        XCTAssertFalse(ScreenText.drawsAll(["Not yet", "Stop"], in: lines), "drawsAll passed with one of its words missing")
+        XCTAssertTrue(ScreenText.drawsAny(["Not yet", "Stop"], in: lines), "drawsAny missed a drawn word")
+        XCTAssertEqual(ScreenText.keys("Accept now", in: lines).count, 1, "the drawn key wasn't found exactly once")
         let at = try XCTUnwrap(ScreenText.find("Accept now", in: lines).first)
         XCTAssertGreaterThan(at.midX, 160, "a word found in the wrong place")
         XCTAssertEqual(ScreenText.normalized("I\\u{{2019}}m done\\u{{2026}}"), "i'm done...")

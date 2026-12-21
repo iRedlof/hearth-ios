@@ -55,20 +55,15 @@
    "HearthKit/Sources/HearthKit/Cp*",
    "HearthCore/Sources/HearthCore/Cp*",
    "HearthWidgets/CpLiveActivityWidget.swift",
-   "HearthWidgets/HearthWidgetBundle.swift",
    "CpCardStages/*",
    "CpCardRender/*",
    "Hearth/Cp*",
    "Hearth/TapMatrixSeams.swift",
    "Hearth/AvoidSharedFixture.swift",
-   "Hearth/HearthApp.swift",
-   "Hearth/Home/HomeView.swift",
    "Hearth/Widgets/AddWidgetGallery.swift",
    "Hearth/Widgets/CardStylePreview.swift",
-   "HearthKit/Sources/HearthKit/CardStyle/CardSmallPrint.swift",
    "Shared/BeaconFreshness.swift",
-   "Shared/ParityCatalog.swift",
-   "project.yml"
+   "HearthWidgets/CpWidget.swift"
   ],
   "notApp": [
    "brain/*",
@@ -79,9 +74,19 @@
    "releases/*",
    "HearthTapMatrixTests/*",
    "HearthRenderTests/*",
-   "*/Tests/*",
    "README.md",
-   "AGENTS.md"
-  ]
+   "AGENTS.md",
+   "HearthKit/Tests/*",
+   "HearthCore/Tests/*"
+  ],
+  "pinned": {
+   "project.yml": "",
+   "Hearth/HearthApp.swift": "",
+   "Hearth/Home/HomeView.swift": "",
+   "Shared/ParityCatalog.swift": "",
+   "HearthKit/Sources/HearthKit/CardStyle/CardSmallPrint.swift": "",
+   "HearthWidgets/HearthWidgetBundle.swift": ""
+  },
+  "_pinned": "Files mixing gated and ungated code: each is pinned by the sha256 of `git diff --no-renames -U0 <baseline> <S> -- <file>` (scope_pins.py); any later edit needs a new approval."
  }
 }

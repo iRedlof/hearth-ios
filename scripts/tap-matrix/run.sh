@@ -18,21 +18,31 @@ set -euo pipefail
 
 # Review I3: the run builds and tests a fresh detached worktree of the commit (never the caller's
 # tree, which may be dirty or move mid-run); the record goes back to the caller's releases/ios/.
+# The nested run proves it is the one this outer run made: a nonce only the outer run wrote, outside
+# the tree, naming the fresh tree's path (review I-1: TAPMATRIX_FRESH can't be set from outside).
+run_id="$(date +%m%d%H%M%S)-$RANDOM"
 if [ -z "${TAPMATRIX_FRESH:-}" ]; then
   origin="$(git rev-parse --show-toplevel)"; cd "$origin"; sha="$(git rev-parse HEAD)"
   if [ -n "$(git status --porcelain --untracked-files=all)" ] && ! printf '%s\n' "$@" | grep -qx -- '--no-record'; then
     echo "run.sh: the worktree has changes (tracked or untracked); a record must describe a commit exactly (use --no-record to try)"; exit 2
   fi
-  src="/tmp/tapmatrix-src-${sha:0:10}"
-  git worktree remove --force "$src" >/dev/null 2>&1 || true
+  src="/tmp/tapmatrix-src-${sha:0:10}-$run_id"
   git worktree add -q --detach "$src" "$sha"
+  nonce="$(openssl rand -hex 16)"; umask 077; echo "$nonce $(cd "$src" && pwd -P)" > "/tmp/tapmatrix-fresh-$run_id"
   set +e
-  TAPMATRIX_FRESH=1 TAPMATRIX_ORIGIN="$origin" TAPMATRIX_SHA="$sha" bash "$src/scripts/tap-matrix/run.sh" "$@"; rc=$?
+  # cd into the fresh tree: the build, the guard, the cases and record.py all come from it (review I-1).
+  (cd "$src" && TAPMATRIX_FRESH="$nonce" TAPMATRIX_RUN="$run_id" TAPMATRIX_ORIGIN="$origin" TAPMATRIX_SHA="$sha" \
+     bash "$src/scripts/tap-matrix/run.sh" "$@"); rc=$?
   set -e
+  rm -f "/tmp/tapmatrix-fresh-$run_id"
   git worktree remove --force "$src" >/dev/null 2>&1 || true
   exit $rc
 fi
+run_id="${TAPMATRIX_RUN:?}"
 repo="$(git rev-parse --show-toplevel)"; cd "$repo"
+if [ "$(cat "/tmp/tapmatrix-fresh-$run_id" 2>/dev/null)" != "$TAPMATRIX_FRESH $(pwd -P)" ]; then
+  echo "run.sh: not a fresh tree made by this run (TAPMATRIX_FRESH can't be set by hand)"; exit 2
+fi
 sha="$(git rev-parse HEAD)"; short="${sha:0:10}"
 [ "$sha" = "$TAPMATRIX_SHA" ] || { echo "run.sh: the fresh tree is at $sha, not $TAPMATRIX_SHA"; exit 2; }
 # The tree is exactly the commit: nothing changed, nothing untracked (ignored build output aside).
@@ -60,7 +70,8 @@ tree_clean || { echo "run.sh: the fresh tree isn't exactly $sha"; exit 2; }
 if [ -n "$scope" ] && ! python3 -I -c 'import json,sys; a=(json.load(open(sys.argv[1])).get(sys.argv[2]) or {}).get("approval") or {}; sys.exit(0 if a.get("text") and a.get("id") else 1)' docs/tap-matrix/scopes.json "$scope"; then
   echo "run.sh: scope '$scope' has no owner approval in docs/tap-matrix/scopes.json"; exit 2
 fi
-work="/tmp/tapmatrix-run-$short"; dd="$work/dd"; data="$work/data"; certs="$work/certs"
+# Per run (two runs of one commit never share a Simulator or state); the DerivedData per commit.
+work="/tmp/tapmatrix-run-$run_id"; dd="/tmp/tapmatrix-dd-$short"; data="$work/data"; certs="$work/certs"
 evidence="${TAPMATRIX_EVIDENCE_ROOT:-/Volumes/xHome/Github/hearth-task-artifacts/tap-matrix/runs}/$short"
 device_type="${TAPMATRIX_DEVICE:-iPhone 17 Pro}"
 mkdir -p "$work" "$evidence" /tmp/hearth-locks
@@ -72,6 +83,7 @@ log() { echo "[tap-matrix $(date +%H:%M:%S)] $*"; }
 python3 -I scripts/tap-matrix/coverage.py --json "$work/coverage.json" | tail -3
 python3 -I scripts/tap-matrix/cases.py --check
 python3 -I scripts/tap-matrix/table.py --check
+tree_clean || { log "the tree changed while the guard ran: not exactly $sha"; exit 2; }
 
 # 2. Build (one heavy job).
 # Every heavy step takes the build lock, THEN the sim lock (the Mac's one order: never the reverse).
@@ -111,7 +123,7 @@ xcode="$(xcodebuild -version | tr '\n' ' ' | sed 's/ *$//')"
 
 # 3. The Simulator session (its own lock), torn down whatever happens.
 export TAPMATRIX_WORK="$work" TAPMATRIX_APP="$app" TAPMATRIX_XCTESTRUN="$xctestrun" TAPMATRIX_RESULTS_FILE="$results" \
-       TAPMATRIX_EVIDENCE="$evidence" TAPMATRIX_ONLY="$only" TAPMATRIX_DEVICE="$device_type" TAPMATRIX_SHORT="$short"
+       TAPMATRIX_EVIDENCE="$evidence" TAPMATRIX_ONLY="$only" TAPMATRIX_DEVICE="$device_type" TAPMATRIX_SHORT="$short" TAPMATRIX_RUN="$run_id"
 # The Simulator steps: setup, each method, teardown. Each heavy step holds both locks (build, then
 # sim) for its own length only, so other lanes interleave and no lock order is ever inverted.
 methods="$(python3 -I -c '
@@ -148,7 +160,7 @@ python3 -I scripts/tap-matrix/build_identity.py --dd "$dd" --out "$work/build.js
 clean=true; { [ -n "$only" ] || [ "$build" = 0 ] || [ -n "$overrides" ]; } && clean=false
 # Review I3: still exactly the commit after the build and the run (HEAD, tracked and untracked files).
 tree_clean || { log "the tree changed during the run (HEAD or files): the record can't be clean"; clean=false; }
-printf '{"clean":%s,"only":"%s","noBuild":%s,"overrides":"%s","scope":"%s"}\n' "$clean" "$only" "$([ "$build" = 0 ] && echo true || echo false)" "${overrides% }" "$scope" > "$work/mode.json"
+printf '{"clean":%s,"only":"%s","noBuild":%s,"overrides":"%s","scope":"%s","freshTree":true}\n' "$clean" "$only" "$([ "$build" = 0 ] && echo true || echo false)" "${overrides% }" "$scope" > "$work/mode.json"
 if [ "$record" = 1 ]; then
   python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
     --out "$TAPMATRIX_ORIGIN/releases/ios/$sha.json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \

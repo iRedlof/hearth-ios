@@ -69,15 +69,32 @@ final class TapMatrix {
         "label CONTAINS[c] 'Hearth' AND (label CONTAINS[c] 'Notifications' OR label CONTAINS[c] 'Live Activities')")
 
     static func answerHearthPermissions(_ springboard: XCUIApplication, wait: TimeInterval) {
-        let asks = springboard.alerts.matching(hearthPermissionAsk)
         let deadline = Date().addingTimeInterval(wait)
         repeat {
-            let ask = asks.firstMatch
-            if ask.exists {
-                let allow = ask.buttons["Allow"]
-                if allow.exists { allow.tap(); Thread.sleep(forTimeInterval: 1) } else { return }
+            if let allow = hearthAllow(springboard) {
+                allow.tap(); Thread.sleep(forTimeInterval: 1)
             } else if Date() >= deadline { return } else { Thread.sleep(forTimeInterval: 0.5) }
         } while true
+    }
+
+    /// The Allow of Hearth's own ask, wherever SpringBoard draws it: an alert, or (the Lock Screen's
+    /// "Allow Live Activities from Hearth?", re-review I-5) a card that isn't an XCUI alert. The ask is
+    /// found only by the one predicate; its Allow is the single Allow button inside the ask's own
+    /// container, never any Allow on screen.
+    static func hearthAllow(_ springboard: XCUIApplication) -> XCUIElement? {
+        let alert = springboard.alerts.matching(hearthPermissionAsk).firstMatch
+        if alert.exists { let allow = alert.buttons["Allow"]; return allow.exists ? allow : nil }
+        let ask = springboard.descendants(matching: .any).matching(hearthPermissionAsk).firstMatch
+        guard ask.exists else { return nil }
+        let container = springboard.otherElements.containing(hearthPermissionAsk)
+        for i in 0..<min(container.count, 12) {
+            let c = container.element(boundBy: i)
+            guard c.exists, c.frame.height < 500 else { continue }   // the ask's own card, not the whole screen
+            let allows = c.buttons.matching(NSPredicate(format: "label == 'Allow'"))
+            if allows.count == 1, allows.firstMatch.isHittable { return allows.firstMatch }
+        }
+        NSLog("TAPMATRIX Hearth's ask is drawn but its own Allow wasn't found: %@", ask.label)
+        return nil
     }
 
     private func runGroup(_ group: [String: Any]) {
@@ -222,6 +239,7 @@ final class TapMatrix {
     // MARK: - One case
 
     private func runCase(_ c: [String: Any], gid: String, frame: () -> CGRect, base: String, reseed: () -> Void) {
+        currentCase = c["id"] as? String   // every runner's cases answer by id (re-review I-3: the CP card's did not)
         let row = c["row"] as? String ?? "?"
         let target = c["target"] as? [String: Any] ?? [:]
         let expect = c["expect"] as? [String: Any] ?? [:]
@@ -517,13 +535,16 @@ final class TapMatrix {
             pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && (changed || before.isEmpty) && words
         case "closes":
             let scoped = labels(in: frame()).map(\.label)
-            pass = front == "springboard" && sent.isEmpty && !scoped.contains("Not yet") && !scoped.contains("Cancel")
+            let absent = ["Not yet", "Cancel"] + (expect["absent"] as? [String] ?? [])
+            pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && !scoped.contains { l in absent.contains { l.hasPrefix($0) } }
         case "early": pass = front == "springboard" && sent.isEmpty && drawn(["Tap again"], contains: true)
         case "refused":
             // The key is refused where it is: nothing sent, and the card says so in its own words.
             let words = expect["contains"] as? [String] ?? []
+            // On the card itself (minor: never anywhere on screen).
+            let scoped = labels(in: frame()).map(\.label)
             pass = front == "springboard" && log.commands.isEmpty && log.opens.isEmpty && !words.isEmpty
-                && words.allSatisfy { drawn([$0], contains: true) }
+                && words.allSatisfy { w in scoped.contains { $0.contains(w) } }
         case "busy":
             // Positive evidence (review I10): the busy label is still drawn, and nothing new happened.
             let want = expect["all"] as? [String] ?? []
@@ -545,8 +566,9 @@ final class TapMatrix {
         case "opensApp", "exception":
             let want = expect["screen"] as? String ?? ""
             pass = front == "hearth" && screen == want
-            if pass, let title = expect["title"] as? String {   // APP-SHEETS: its own title is drawn
-                pass = hearth.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title))
+            if pass, let title = expect["title"] as? String {   // APP-SHEETS: its own title, inside that sheet
+                let sheet = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", "screen.\(want)")).firstMatch
+                pass = sheet.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title))
                     .firstMatch.waitForExistence(timeout: 3)
             }
             if pass, let absent = expect["absentText"] as? String {
@@ -680,7 +702,8 @@ final class TapMatrix {
         let baseRow = regionHash(keyRow(card))
         // The stage's own keys must be drawn (by OCR) before anything is judged on it.
         let drawnBase = ScreenText.read(card)
-        guard ScreenText.drawsAll(stageKeys, in: drawnBase) else {
+        let baseRowText = ScreenText.read(keyRow(card))
+        guard stageKeys.allSatisfy({ ScreenText.keys($0, in: baseRowText).count == 1 }) else {
             Render.shot("tapmatrix__\(gid)__keys-not-drawn", group: "tap-matrix", reached: gid, shows: ScreenText.describe(drawnBase), source: "SpringBoard")
             unlock()
             return record(gid: gid, row: "*", target: "stage keys", pass: false,
@@ -696,7 +719,7 @@ final class TapMatrix {
                 : [["tap": target["label"] as? String ?? ""]]
             // Every key, the first and each later one, is found where the card draws its word (OCR):
             // a later key found proves the step before it opened (review C1: no predicted key rows).
-            var failure: String?, taps: [String] = []
+            var failure: String?, taps: [String] = [], provenByWords = false
             for step in steps where failure == nil {
                 if let label = step["tap"] as? String {
                     guard let at = lockKey(label, in: card) else {
@@ -706,6 +729,14 @@ final class TapMatrix {
                     tap(CGPoint(x: at.midX, y: at.midY)); taps.append(label)
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
+                } else if let words = step["expectDrawn"] as? [String] {
+                    // The step is proven open by its own words before anything else (LA-X-STALE, re-review I-4).
+                    let drawn = ScreenText.read(card)
+                    guard ScreenText.drawsAll(words, in: drawn) else {
+                        failure = "the step isn't drawn after \(taps): no \(words) (OCR read: \(ScreenText.describe(drawn)))"
+                        break
+                    }
+                    provenByWords = true
                 }
             }
             if let failure {
@@ -715,7 +746,7 @@ final class TapMatrix {
             }
             // A close is judged only after a step was proven open: its answer key was found drawn and
             // is not one of the stage's own keys.
-            let provenOpen = taps.count >= 2 && !(stageKeys.contains(taps.last ?? ""))
+            let provenOpen = provenByWords || (taps.count >= 2 && !(stageKeys.contains(taps.last ?? "")))
             judgeLock(gid: gid, row: row, target: describe(target), expect: c["expect"] as? [String: Any] ?? [:], seq: seq,
                       before: before, card: card, stageKeys: stageKeys, provenOpen: provenOpen)
             if frontmost() != "springboard" { home(); lockAndWake() }
@@ -784,8 +815,7 @@ final class TapMatrix {
     private func lockKey(_ label: String, in card: CGRect) -> CGRect? {
         let deadline = Date().addingTimeInterval(3)
         repeat {
-            let hits = ScreenText.find(label, in: ScreenText.read(keyRow(card)))
-                .filter { ScreenText.normalized(label).count > 3 || $0.width < 120 }
+            let hits = ScreenText.keys(label, in: ScreenText.read(keyRow(card)))
             if hits.count == 1 { return hits[0] }
             if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: '\(label)' drawn \(hits.count) times in the key row"; return nil }
             Thread.sleep(forTimeInterval: 0.5)
@@ -806,7 +836,7 @@ final class TapMatrix {
             if outcome == "sends", log.matches(expect) { break }
             Thread.sleep(forTimeInterval: 0.3)
         }
-        if front == "springboard" { Thread.sleep(forTimeInterval: 1.2) }
+        if front == "springboard" { Thread.sleep(forTimeInterval: outcome == "sends" ? 2.5 : 1.2) }   // a duplicate is seen
         log = stubLog(since: seq)
         let after = front == "springboard" ? regionHash(keyRow(card)) : ""
         let changed = after != before
@@ -818,9 +848,13 @@ final class TapMatrix {
         let pass: Bool
         switch outcome {
         case "noop", "reads", "step", "early", "closes":
+            let row = front == "springboard" ? ScreenText.read(keyRow(card)) : []
             pass = Self.lockPass(outcome, quiet: quiet, changed: changed, reads: log.reads,
                                  drawsAll: { ScreenText.drawsAll($0, in: drawn) },
-                                 all: expect["all"] as? [String] ?? [], stageKeys: stageKeys, provenOpen: provenOpen)
+                                 drawsAny: { ScreenText.drawsAny($0, in: drawn) },
+                                 keyCount: { ScreenText.keys($0, in: row).count },
+                                 all: expect["all"] as? [String] ?? [], absent: ["Not yet"] + (expect["absent"] as? [String] ?? []),
+                                 stageKeys: stageKeys, provenOpen: provenOpen)
         case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
         case "opensUrl": pass = log.opens.contains { $0.hasPrefix(expect["url"] as? String ?? "") }
         case "opensApp", "exception": pass = front == "hearth" && screen == expect["screen"] as? String
@@ -839,15 +873,18 @@ final class TapMatrix {
     /// (`TapMatrixTests.testLockScreenJudgeRules`) proves each failure mode without a Simulator.
     /// `quiet`: Home Screen in front, nothing sent or opened.
     static func lockPass(_ outcome: String, quiet: Bool, changed: Bool, reads: Int, drawsAll: ([String]) -> Bool,
-                         all: [String], stageKeys: [String], provenOpen: Bool) -> Bool {
+                         drawsAny: ([String]) -> Bool, keyCount: (String) -> Int, all: [String], absent: [String],
+                         stageKeys: [String], provenOpen: Bool) -> Bool {
         switch outcome {
         case "noop": return quiet && !changed
         case "reads": return quiet && reads > 0
         // Every word the step draws (its caption and answers); pixels alone never prove a step.
         case "step": return quiet && !all.isEmpty && drawsAll(all)
         case "early": return quiet && drawsAll(["Tap again"])
-        // Only after the step was proven open; then the stage's own keys are drawn again.
-        case "closes": return quiet && provenOpen && !stageKeys.isEmpty && drawsAll(stageKeys)
+        // Only after the step was proven open; then each stage key is drawn exactly once in the key
+        // row, as itself, and the step's "Not yet" and caption are gone (re-review C-1).
+        case "closes": return quiet && provenOpen && !stageKeys.isEmpty && stageKeys.allSatisfy { keyCount($0) == 1 }
+            && !drawsAny(absent)
         default: return false
         }
     }
@@ -1164,9 +1201,17 @@ final class TapMatrix {
                                : NSPredicate(format: "label CONTAINS[c] %@", marker)
         // Any element type (a fitted line can be an "other"); never isHittable (a widget's remote
         // content may report false while drawn).
-        let text = springboard.descendants(matching: .any).matching(predicate).firstMatch
-        guard text.exists else { return nil }
-        let center = CGPoint(x: text.frame.midX, y: text.frame.midY)
+        // Debug run 2026-12-21: the Live Activity in the Dynamic Island also starts "ChargePoint…",
+        // and its top-of-screen container was taken for the card (so the card was never placed and
+        // blank taps hit the island and the Maps widget). Only text below the status bar and
+        // island counts, inside a widget-sized container that also lies below it.
+        let texts = springboard.descendants(matching: .any).matching(predicate)
+        var center: CGPoint?
+        for i in 0..<min(texts.count, 8) {
+            let t = texts.element(boundBy: i)
+            if t.exists, t.frame.midY > Self.homeTop { center = CGPoint(x: t.frame.midX, y: t.frame.midY); break }
+        }
+        guard let center else { return nil }
         // Widget-sized, filtered here: XCUI query predicates can't read into `frame` (a key path like
         // frame.size.height is refused at run time: XCTElementQueryInvalidPredicate, full run 2).
         let containers = springboard.otherElements.containing(predicate)
@@ -1175,7 +1220,7 @@ final class TapMatrix {
             let c = containers.element(boundBy: i)
             guard c.exists else { continue }
             let f = c.frame
-            guard f.height > 100, f.height < 420, f.width > 130 else { continue }
+            guard f.height > 100, f.height < 420, f.width > 130, f.minY >= Self.homeTop else { continue }
             guard f.contains(center), springboard.frame.contains(CGPoint(x: f.midX, y: f.midY)) else { continue }
             if f.width * f.height < bestArea { best = c; bestArea = f.width * f.height }
         }
@@ -1183,6 +1228,10 @@ final class TapMatrix {
         scope = best
         return best.frame
     }
+
+    /// Where the Home Screen's pages start (iPhone 17 Pro): above it are the status bar and the Dynamic
+    /// Island, whose Live Activity draws the same words as the card.
+    static let homeTop: CGFloat = 58
 
     /// A flow's `mark` step: what is judged starts there (the steps before it set the state up).
     private var markSeq: Int?

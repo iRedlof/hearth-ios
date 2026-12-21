@@ -59,11 +59,17 @@ def completeness(args, cases, results, in_scope):
             faults.append({"group": m, "target": "method",
                            "detail": f"xcodebuild exit {s.get('rc')}" + (", stopped by the watchdog" if s.get("watchdog") else "")})
     groups = [g for g in cases.get("groups", []) if g.get("method") in meant]
-    expected = {c["id"]: g["id"] for g in groups for c in g.get("cases", []) if in_scope(c["row"])}
+    expected = {c["id"]: (g["id"], c["row"]) for g in groups for c in g.get("cases", []) if in_scope(c["row"])}
     seen = collections.Counter(r.get("case") for r in results if r.get("case"))
-    for cid, gid in sorted(expected.items()):
+    for cid, (gid, row) in sorted(expected.items()):
         if seen[cid] != 1:
             faults.append({"group": gid, "target": cid, "detail": f"{seen[cid]} results for this case (exactly 1 needed)"})
+    # Each case's result is its own: the group and the row it was written for (minor, re-review).
+    for r in results:
+        cid = r.get("case")
+        if cid in expected and (r.get("group"), r.get("row")) != expected[cid]:
+            faults.append({"group": r.get("group"), "target": cid,
+                           "detail": f"a result for {cid} names {r.get('group')}/{r.get('row')}, not {expected[cid][0]}/{expected[cid][1]}"})
     for cid in sorted(set(seen) - set(expected)):
         faults.append({"group": "*", "target": cid, "detail": "a result for a case this run didn't mean to run"})
     discovered = {r.get("group") for r in results if r.get("row") == "DISCOVERY" and r.get("result") == "passed"}

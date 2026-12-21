@@ -28,18 +28,29 @@ final class TapMatrixTests: XCTestCase {
         let none: ([String]) -> Bool = { _ in false }, every: ([String]) -> Bool = { _ in true }
         let words = ["Not yet", "Accept now"], keys = ["Accept now", "Snooze"]
         func pass(_ o: String, quiet: Bool = true, changed: Bool = true, draws: @escaping ([String]) -> Bool,
+                  any: @escaping ([String]) -> Bool = { _ in false }, keyCount: @escaping (String) -> Int = { _ in 1 },
                   all: [String] = words, open: Bool = false) -> Bool {
-            TapMatrix.lockPass(o, quiet: quiet, changed: changed, reads: 0, drawsAll: draws, all: all, stageKeys: keys, provenOpen: open)
+            TapMatrix.lockPass(o, quiet: quiet, changed: changed, reads: 0, drawsAll: draws, drawsAny: any, keyCount: keyCount,
+                               all: all, absent: ["Not yet", "Tap Accept now again to confirm"], stageKeys: keys, provenOpen: open)
         }
         XCTAssertFalse(pass("step", draws: none), "pixels changed with none of the step's words passed")
         XCTAssertFalse(pass("step", draws: every, all: []), "a step that names no words passed")
         XCTAssertFalse(pass("step", quiet: false, draws: every), "a step that sent or opened something passed")
         XCTAssertTrue(pass("step", draws: every), "a drawn step failed")
         XCTAssertFalse(pass("closes", changed: false, draws: every, open: false), "a close with no proven-open step passed")
-        XCTAssertFalse(pass("closes", changed: false, draws: none, open: true), "a close whose keys didn't come back passed")
+        XCTAssertFalse(pass("closes", changed: false, draws: every, keyCount: { _ in 0 }, open: true), "a close whose keys didn't come back passed")
+        XCTAssertFalse(pass("closes", changed: false, draws: every, keyCount: { _ in 2 }, open: true), "a close with a key drawn twice passed")
+        XCTAssertFalse(pass("closes", changed: false, draws: every, any: { $0.contains("Not yet") }, open: true),
+                       "re-review C-1: the stage keys drawn while Not yet is still drawn passed as a close")
         XCTAssertTrue(pass("closes", changed: false, draws: every, open: true), "a proven close failed")
         XCTAssertFalse(pass("early", draws: none), "Tap again not drawn, but early passed")
         XCTAssertFalse(pass("noop", changed: true, draws: every), "a no-op that changed the card passed")
+        // Re-review C-1: keys are whole lines, phrases whole words.
+        XCTAssertFalse(ScreenText.isKey("1 snooze left", label: "Snooze"), "'1 snooze left' counted as the Snooze key")
+        XCTAssertFalse(ScreenText.isKey("Tap Leave again to give up your place", label: "Leave"), "a caption counted as the Leave key")
+        XCTAssertTrue(ScreenText.isKey("Snooze", label: "Snooze"), "the Snooze key wasn't found")
+        XCTAssertTrue(ScreenText.holds("Tap Leave again to give up your place", phrase: "Leave"), "a whole word wasn't found")
+        XCTAssertFalse(ScreenText.holds("Leaves soon", phrase: "Leave"), "part of a word counted as the word")
     }
 
     /// Review C1: OCR finds the words a card draws, and where.
@@ -56,6 +67,9 @@ final class TapMatrixTests: XCTestCase {
         let lines = ScreenText.recognize(cg, region: CGRect(origin: .zero, size: size))
         XCTAssertTrue(ScreenText.drawsAll(["Not yet", "Accept now"], in: lines), ScreenText.describe(lines))
         XCTAssertFalse(ScreenText.drawsAll(["Stop"], in: lines), "a word not drawn was found")
+        XCTAssertFalse(ScreenText.drawsAll(["Not yet", "Stop"], in: lines), "drawsAll passed with one of its words missing")
+        XCTAssertTrue(ScreenText.drawsAny(["Not yet", "Stop"], in: lines), "drawsAny missed a drawn word")
+        XCTAssertEqual(ScreenText.keys("Accept now", in: lines).count, 1, "the drawn key wasn't found exactly once")
         let at = try XCTUnwrap(ScreenText.find("Accept now", in: lines).first)
         XCTAssertGreaterThan(at.midX, 160, "a word found in the wrong place")
         XCTAssertEqual(ScreenText.normalized("I\u{2019}m done\u{2026}"), "i'm done...")
