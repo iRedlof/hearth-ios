@@ -52,7 +52,7 @@ All DEBUG only. The `-demo…` ones do nothing without `-demoHouse`.
 | `-demoPickerSearch <text>` | In a picker: the search already typed |
 | `-cardStyle`, `-cardStyle <kind>` | Card style for All cards, or for one widget |
 | `-demoCardStyle <value>` | The Card style the launch starts in, e.g. `colour:ocean` or `black,text=larger` (the `-parityCardStyle` syntax, see `CARD-STYLE-IOS.md`) |
-| `-addGallery`, `-goodnight`, `-routines`, `-leaveBy`, `-travelDays`, `-safetyAlerts`, `-morningCommute`, `-houseConfirm` | Those pages |
+| `-addGallery`, `-goodnight`, `-routines`, `-leaveBy`, `-travelDays`, `-safetyAlerts`, `-morningCommute` | Those pages |
 | `-demoThermostatDetail` | Thermostat controls |
 | `-renderColorScheme light\|dark` | Draws the app in that appearance |
 | `-renderSignedOut` | Without `-demoHouse`: the fresh sign-in screen (signs the stored accounts out; simulator only) |
