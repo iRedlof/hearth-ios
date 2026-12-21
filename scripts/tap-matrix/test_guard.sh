@@ -8,6 +8,8 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
 fresh() { rm -rf "$t/r"; mkdir -p "$t/r"; cp -R "$repo/Shared" "$repo/HearthWidgets" "$repo/CpCardStages" "$t/r/";
           mkdir -p "$t/r/HearthCore/Sources/HearthCore"; cp "$repo/HearthCore/Sources/HearthCore/ChargePoint.swift" "$t/r/HearthCore/Sources/HearthCore/";
+          for f in Hearth/Home/HomeFooter.swift HearthKit/Sources/HearthKit/Home/UpdateSource.swift HearthKit/Tests/HearthKitTests/UpdateSourceTests.swift; do
+            mkdir -p "$t/r/$(dirname "$f")"; cp "$repo/$f" "$t/r/$f"; done;
           mkdir -p "$t/r/docs" "$t/r/scripts"; cp -R "$repo/docs/tap-matrix" "$t/r/docs/"; cp -R "$repo/scripts/tap-matrix" "$t/r/scripts/"; }
 guard() { python3 -I "$t/r/scripts/tap-matrix/coverage.py" --repo "$t/r" > "$t/out.txt" 2>&1; }
 expect_fail() { if guard; then echo "FAIL $1 (the guard passed)"; exit 1; fi
@@ -52,4 +54,10 @@ a = "content.widgetURL(thermostatReadingsURL(for: entry.payload?.destination ?? 
 assert a in s; open(p, "w").write(s.replace(a, "content", 1))
 PY
 expect_fail "W-THERMO-LOCK*: the accessory losing its readings widgetURL fails" "SUBSTITUTE W-THERMO-LOCKCIRC"
+fresh; python3 -I - "$t/r/Hearth/Home/HomeFooter.swift" <<'PY'
+import sys; p = sys.argv[1]; s = open(p).read()
+a = "if let url = updateSource.url {"
+assert a in s; open(p, "w").write(s.replace(a, 'if let url = URL(string: "itms-beta://") {', 1))
+PY
+expect_fail "APP-HOME-UPDATE: an update control not gated by UpdateSource fails" "SUBSTITUTE APP-HOME-UPDATE"
 echo "coverage guard: all guard tests passed"

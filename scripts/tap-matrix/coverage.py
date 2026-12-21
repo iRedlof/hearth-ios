@@ -59,6 +59,14 @@ SUBSTITUTE_GUARDS = [
 
 # (row, file, pattern, what): an approved substitute that is valid only while the pattern is present.
 SUBSTITUTE_REQUIRES = [
+    # APP-HOME-UPDATE (glimpse-82): the update control only where UpdateSource has a URL, and that URL
+    # is TestFlight's only for a TestFlight install; its unit test says so.
+    ("APP-HOME-UPDATE", "Hearth/Home/HomeFooter.swift", r"if let url = updateSource\.url \{\s*Link\(destination: url\)",
+     "the update Link drawn only when UpdateSource has a URL"),
+    ("APP-HOME-UPDATE", "HearthKit/Sources/HearthKit/Home/UpdateSource.swift",
+     r'case \.testFlight: return URL\(string: "itms-beta://"\)\s*case \.none: return nil', "itms-beta:// for TestFlight, nothing else"),
+    ("APP-HOME-UPDATE", "HearthKit/Tests/HearthKitTests/UpdateSourceTests.swift", r'itms-beta://.*HearthUpdateSource\.none\.url == nil',
+     "UpdateSourceTests' TestFlight and no-update assertions"),
     # A ruling, not a substitute: CPB-SOON-JOIN asserts today's Join (F-105 Q7) only while there is no
     # opens-later waitlist state; a new CpWaitlist case means the row must be re-ruled.
     ("CPB-SOON-JOIN", "HearthCore/Sources/HearthCore/ChargePoint.swift",

@@ -77,8 +77,13 @@ def main():
         # or, if every case passed, it is an unexpected pass: the fix landed and the table must say so,
         # or the assertion is blind. Either way the record can't pass until a human looks.
         bug = re.search(r"QA-\d+", t.get("flag", "")) if "MISMATCH" in t.get("flag", "").upper() else None
+        approval = (not_auto.get(rid) or {}).get("approval") or {}
+        signed_sub = bool((not_auto.get(rid) or {}).get("substitute") and approval.get("by"))
         if not in_scope(rid):
             entry = {"id": rid, "result": "outOfScope", "why": scope["outOfScope"]}
+        elif got and signed_sub and all(g.get("result") == "passed" for g in got):
+            # An approved substitute backed by a live case (APP-HOME-UPDATE): the substitute, with its sign-off.
+            entry = {"id": rid, "result": "substitute", "why": not_auto[rid].get("why"), "cases": len(got), "approval": approval}
         elif got:
             failed = [g for g in got if g.get("result") != "passed"]
             entry = {"id": rid, "result": "failed" if failed else "passed", "cases": len(got), "failedCases": len(failed)}

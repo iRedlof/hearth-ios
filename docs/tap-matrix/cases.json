@@ -9234,6 +9234,23 @@
     },
     {
      "expect": {
+      "all": [
+       "Check for updates"
+      ],
+      "outcome": "appAbsent"
+     },
+     "row": "APP-HOME-UPDATE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 2
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
       "outcome": "appReads"
      },
      "row": "APP-HOME-PULL",
@@ -9315,7 +9332,15 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "app:0",
+   "method": "testAppScreens00",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "all": [
@@ -9335,15 +9360,7 @@
        }
       ]
      }
-    }
-   ],
-   "id": "app:0",
-   "method": "testAppScreens00",
-   "seed": {},
-   "surface": "app"
-  },
-  {
-   "cases": [
+    },
     {
      "expect": {
       "outcome": "opensUrl",
@@ -9440,7 +9457,15 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "app:1",
+   "method": "testAppScreens01",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "all": [
@@ -9461,15 +9486,7 @@
        }
       ]
      }
-    }
-   ],
-   "id": "app:1",
-   "method": "testAppScreens01",
-   "seed": {},
-   "surface": "app"
-  },
-  {
-   "cases": [
+    },
     {
      "expect": {
       "outcome": "opensApp",
@@ -9570,7 +9587,15 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "app:2",
+   "method": "testAppScreens02",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "outcome": "opensApp",
@@ -9585,15 +9610,7 @@
        }
       ]
      }
-    }
-   ],
-   "id": "app:2",
-   "method": "testAppScreens02",
-   "seed": {},
-   "surface": "app"
-  },
-  {
-   "cases": [
+    },
     {
      "expect": {
       "outcome": "opensApp",
@@ -9694,7 +9711,15 @@
       "kind": "flow",
       "steps": []
      }
-    },
+    }
+   ],
+   "id": "app:3",
+   "method": "testAppScreens03",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "outcome": "opensApp",
@@ -9713,15 +9738,7 @@
        }
       ]
      }
-    }
-   ],
-   "id": "app:3",
-   "method": "testAppScreens03",
-   "seed": {},
-   "surface": "app"
-  },
-  {
-   "cases": [
+    },
     {
      "expect": {
       "contains": "Wants to Use",
@@ -9842,7 +9859,15 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "app:4",
+   "method": "testAppScreens04",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "all": [
@@ -9867,15 +9892,7 @@
        }
       ]
      }
-    }
-   ],
-   "id": "app:4",
-   "method": "testAppScreens04",
-   "seed": {},
-   "surface": "app"
-  },
-  {
-   "cases": [
+    },
     {
      "expect": {
       "outcome": "opensApp",
@@ -9960,16 +9977,31 @@
  ],
  "notAutomated": {
   "APP-CP-PHONE-*": {
-   "substitute": false,
-   "why": "awaiting the coordinator's sign-off: SUBSTITUTE (platform limit, as CPB-SIGNEDOUT-PHONE): phone-mode ChargePoint needs a phone session the Simulator and Debug refuse (CpSignInView); phone mode is legacy"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved (the same platform limit as CPB-SIGNEDOUT-PHONE)"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (platform limit, as CPB-SIGNEDOUT-PHONE): phone-mode ChargePoint needs a phone session the Simulator and Debug refuse (CpSignInView); phone mode is legacy"
   },
   "APP-HOME-UPDATE": {
-   "substitute": false,
-   "why": "awaiting the coordinator's sign-off: SUBSTITUTE: 'Check for updates' exists only on a TestFlight install (sandbox receipt, no profile; UpdateSource.swift:22); it is a SwiftUI Link to itms-beta://, checked on the device after each TestFlight"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved with source tests instead of a device check: the Link's destination is itms-beta:// (UpdateSourceTests), the control is drawn only when UpdateSource reports TestFlight (coverage.py), and on Debug / the Simulator it isn't drawn and no tap target exists (the live case APP-HOME-UPDATE)"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE, by source tests and a live absence check: 'Check for updates' is drawn only on a TestFlight install (sandbox receipt, no profile; UpdateSource.swift:22) as a Link to itms-beta://; coverage.py requires both, UpdateSourceTests asserts them, and the live case proves no tap target on Debug / the Simulator"
   },
   "APP-LABELS": {
-   "substitute": false,
-   "why": "awaiting the coordinator's sign-off: SUBSTITUTE: covered row by row (every APP-* case asserts its control's effect under its label)"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE: covered row by row (every APP-* case asserts its control's effect under its label)"
   },
   "CPB-CHECKING": {
    "approval": {
@@ -10071,12 +10103,22 @@
    "why": "decided by probe P7 and the Open app key rows (CPW-*-OPEN, LA-*-OPEN): a system open of chargepoint:// never reaches Hearth"
   },
   "DL-CPSETUP": {
-   "substitute": false,
-   "why": "awaiting the coordinator's sign-off: SUBSTITUTE (platform limit, as CPB-SIGNEDOUT-PHONE): CpSetupIntent's keys draw only in phone mode"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (platform limit, as CPB-SIGNEDOUT-PHONE): CpSetupIntent's keys draw only in phone mode"
   },
   "DL-TESLA": {
-   "substitute": false,
-   "why": "awaiting the coordinator's sign-off: SUBSTITUTE (as DL-CPOPEN): the Open Tesla key is a system Link (W-CAR-TESLA asserts it opens tesla://); probe P7 decides the hop, and the Tesla app can't be installed on a Simulator"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (as DL-CPOPEN): the Open Tesla key is a system Link (W-CAR-TESLA asserts it opens tesla://); probe P7 decides the hop, and the Tesla app can't be installed on a Simulator"
   },
   "LA-02A-NOTYET": {
    "approval": {
@@ -10097,8 +10139,13 @@
    "why": "not built: the Alarm widget has no details page or title link; the guard fails the day one is drawn"
   },
   "W-ALL-PLACEHOLDER": {
-   "substitute": false,
-   "why": "awaiting the coordinator's sign-off: SUBSTITUTE: no seam reaches these providers' placeholders (their placeholder is the gallery sample; the skeletons are hidden from accessibility); the ChargePoint placeholder case (CPB-PLACEHOLDER) proves the same skeleton body, and QA-94's fix adds the no-open catcher to every widget"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "provisional: QA-94's fix must add a test that each provider's placeholder body sits on the no-open catcher"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE: no seam reaches these providers' placeholders (their placeholder is the gallery sample; the skeletons are hidden from accessibility); the ChargePoint placeholder case (CPB-PLACEHOLDER) proves the same skeleton body, and QA-94's fix adds the no-open catcher to every widget"
   },
   "W-DBG-CARPROBE": {
    "approval": {
@@ -10146,8 +10193,13 @@
    "why": "EXCEPTION, substitute: a Lock Screen accessory can't be placed by a test (probe P9); its landing is DL-THERMO's (asserted), and coverage.py requires the accessory's widgetURL to stay the readings URL"
   },
   "W-THERMO-REFRESH-NOORIGIN": {
-   "substitute": false,
-   "why": "awaiting the coordinator's sign-off: SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved as unreachable"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
  "tableSha256": "d69b5545d82fac6e9d67a1c1bcdf50ae7761235d035b8700654b81943db80146"

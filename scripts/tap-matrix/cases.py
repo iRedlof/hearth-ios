@@ -459,6 +459,8 @@ DEEP = [
 A = lambda *steps, **opts: dict(flow(*steps), **opts)   # an app flow; opts: args (launch), stage, background
 APP_EXTRA = [
     ("APP-HOME-STRIP", A({"appTap": "Alarm"}), expect("opensApp", screen="widgetPage")),
+    # Backs the approved substitute: on Debug / the Simulator the footer draws no update control at all.
+    ("APP-HOME-UPDATE", A({"wait": 2}), expect("appAbsent", all=["Check for updates"])),
     ("APP-HOME-PULL", A({"wait": 3}, MARK, {"pull": True}), expect("appReads")),
     ("APP-HOME-BANNER", A({"appTap": "Sign in"}, args=["-tapMatrixSignedOut"]), expect("opensApp", screen="reconnect")),
     ("APP-HA-*", A({"appTap": "Home Assistant"}, {"appTap": "Sign-in"}, {"appTap": "Sign out"}),
@@ -529,8 +531,9 @@ NOT_AUTOMATED = {
     "CPB-CHECKING": ("SUBSTITUTE: the home-check card is drawn only inside the app's Settings check, never on the widget", True),
     "LA-02A-NOTYET": ("covered by LA-11-NOTYET and LA-16-NOTYET (the same cancel intent)", True),
     # Proposed substitutes (each needs the coordinator's sign-off; unsigned they count as notRun).
-    "APP-HOME-UPDATE": ("SUBSTITUTE: 'Check for updates' exists only on a TestFlight install (sandbox receipt, no profile; "
-                        "UpdateSource.swift:22); it is a SwiftUI Link to itms-beta://, checked on the device after each TestFlight", True),
+    "APP-HOME-UPDATE": ("SUBSTITUTE, by source tests and a live absence check: 'Check for updates' is drawn only on a TestFlight "
+                        "install (sandbox receipt, no profile; UpdateSource.swift:22) as a Link to itms-beta://; coverage.py "
+                        "requires both, UpdateSourceTests asserts them, and the live case proves no tap target on Debug / the Simulator", True),
     "APP-LABELS": ("SUBSTITUTE: covered row by row (every APP-* case asserts its control's effect under its label)", True),
     "APP-CP-PHONE-*": ("SUBSTITUTE (platform limit, as CPB-SIGNEDOUT-PHONE): phone-mode ChargePoint needs a phone session the "
                        "Simulator and Debug refuse (CpSignInView); phone mode is legacy", True),
@@ -556,6 +559,13 @@ APPROVED = {
     "CPL-CIRC": "approved (not shipped)", "CPL-INLINE": "approved (not shipped)", "CPL-RECT": "approved (not shipped)",
     "CPS-ALL": "approved (not shipped)", "W-DBG-CARPROBE": "approved (DEBUG only)", "W-DBG-READABLE": "approved (DEBUG only)",
     "CPW-ALL-DOT": "approved", "CPW-X-STOP-STEP": "approved", "LA-02A-NOTYET": "approved", "DL-CPOPEN": "approved",
+    "APP-HOME-UPDATE": ("approved with source tests instead of a device check: the Link's destination is itms-beta:// "
+                        "(UpdateSourceTests), the control is drawn only when UpdateSource reports TestFlight (coverage.py), and "
+                        "on Debug / the Simulator it isn't drawn and no tap target exists (the live case APP-HOME-UPDATE)"),
+    "APP-LABELS": "approved", "APP-CP-PHONE-*": "approved (the same platform limit as CPB-SIGNEDOUT-PHONE)",
+    "DL-CPSETUP": "approved", "DL-TESLA": "approved",
+    "W-ALL-PLACEHOLDER": "provisional: QA-94's fix must add a test that each provider's placeholder body sits on the no-open catcher",
+    "W-THERMO-REFRESH-NOORIGIN": "approved as unreachable",
 }
 # The rest of the Live Activity / island / widget / app rows not listed above or as cases are
 # filled in below by `remaining()`.
