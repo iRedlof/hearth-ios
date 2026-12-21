@@ -14,8 +14,7 @@
      "row": "CPW-01-LEAVE",
      "target": {
       "kind": "key",
-      "label": "Leave",
-      "nth": 0
+      "label": "Leave"
      }
     }
    ],
@@ -134,8 +133,7 @@
      "row": "CPW-02-LEAVE",
      "target": {
       "kind": "key",
-      "label": "Leave",
-      "nth": 0
+      "label": "Leave"
      }
     },
     {
@@ -295,8 +293,7 @@
      "row": "CPW-02-LEAVE",
      "target": {
       "kind": "key",
-      "label": "Leave",
-      "nth": 0
+      "label": "Leave"
      }
     }
    ],
@@ -415,8 +412,7 @@
      "row": "CPW-03-LEAVE",
      "target": {
       "kind": "key",
-      "label": "Leave",
-      "nth": 0
+      "label": "Leave"
      }
     }
    ],
@@ -535,8 +531,7 @@
      "row": "CPW-04-ACCEPT",
      "target": {
       "kind": "key",
-      "label": "Accept now",
-      "nth": 0
+      "label": "Accept now"
      }
     },
     {
@@ -553,8 +548,7 @@
      "row": "CPW-04-SNOOZE",
      "target": {
       "kind": "key",
-      "label": "Snooze",
-      "nth": 0
+      "label": "Snooze"
      }
     },
     {
@@ -899,8 +893,7 @@
      "row": "CPW-04-ACCEPT",
      "target": {
       "kind": "key",
-      "label": "Accept now",
-      "nth": 0
+      "label": "Accept now"
      }
     },
     {
@@ -917,8 +910,7 @@
      "row": "CPW-04-SNOOZE",
      "target": {
       "kind": "key",
-      "label": "Snooze",
-      "nth": 0
+      "label": "Snooze"
      }
     }
    ],
@@ -1037,8 +1029,7 @@
      "row": "CPW-05-ACCEPT",
      "target": {
       "kind": "key",
-      "label": "Accept",
-      "nth": 0
+      "label": "Accept"
      }
     },
     {
@@ -1055,8 +1046,7 @@
      "row": "CPW-05-SNOOZE",
      "target": {
       "kind": "key",
-      "label": "Snooze",
-      "nth": 0
+      "label": "Snooze"
      }
     }
    ],
@@ -1175,8 +1165,7 @@
      "row": "CPW-04-ACCEPT",
      "target": {
       "kind": "key",
-      "label": "Accept now",
-      "nth": 0
+      "label": "Accept now"
      }
     },
     {
@@ -1193,8 +1182,7 @@
      "row": "CPW-04-SNOOZE",
      "target": {
       "kind": "key",
-      "label": "Snooze",
-      "nth": 0
+      "label": "Snooze"
      }
     }
    ],
@@ -1313,8 +1301,7 @@
      "row": "CPW-07-ACCEPT",
      "target": {
       "kind": "key",
-      "label": "Accept now",
-      "nth": 0
+      "label": "Accept now"
      }
     },
     {
@@ -1329,8 +1316,7 @@
      "row": "CPW-07-LEAVE",
      "target": {
       "kind": "key",
-      "label": "Leave",
-      "nth": 0
+      "label": "Leave"
      }
     },
     {
@@ -1490,8 +1476,7 @@
      "row": "CPW-08-ACCEPT",
      "target": {
       "kind": "key",
-      "label": "Accept now",
-      "nth": 0
+      "label": "Accept now"
      }
     },
     {
@@ -1508,8 +1493,7 @@
      "row": "CPW-08-SECOND",
      "target": {
       "kind": "key",
-      "label": "Snooze",
-      "nth": 0
+      "label": "Snooze"
      }
     }
    ],
@@ -1628,8 +1612,7 @@
      "row": "CPW-04-ACCEPT",
      "target": {
       "kind": "key",
-      "label": "Accept now",
-      "nth": 0
+      "label": "Accept now"
      }
     },
     {
@@ -1646,8 +1629,7 @@
      "row": "CPW-04-SNOOZE",
      "target": {
       "kind": "key",
-      "label": "Snooze",
-      "nth": 0
+      "label": "Snooze"
      }
     }
    ],
@@ -1768,8 +1750,7 @@
      "row": "CPW-10-SNOOZE",
      "target": {
       "kind": "key",
-      "label": "Snooze",
-      "nth": 0
+      "label": "Snooze"
      }
     }
    ],
@@ -1884,8 +1865,7 @@
      "row": "CPW-18-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app",
-      "nth": 0
+      "label": "Open app"
      }
     },
     {
@@ -1900,8 +1880,7 @@
      "row": "CPW-18-LEAVE",
      "target": {
       "kind": "key",
-      "label": "Leave",
-      "nth": 0
+      "label": "Leave"
      }
     }
    ],
@@ -2020,8 +1999,7 @@
      "row": "CPW-19-REJOIN",
      "target": {
       "kind": "key",
-      "label": "Rejoin",
-      "nth": 0
+      "label": "Rejoin"
      }
     },
     {
@@ -2036,8 +2014,7 @@
      "row": "CPW-19-LEAVE",
      "target": {
       "kind": "key",
-      "label": "Leave",
-      "nth": 0
+      "label": "Leave"
      }
     },
     {
@@ -2173,8 +2150,7 @@
      "row": "CPW-20-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app",
-      "nth": 0
+      "label": "Open app"
      }
     },
     {
@@ -2191,8 +2167,7 @@
      "row": "CPW-20-SNOOZE",
      "target": {
       "kind": "key",
-      "label": "Snooze",
-      "nth": 0
+      "label": "Snooze"
      }
     }
    ],
@@ -2307,8 +2282,7 @@
      "row": "CPW-21-KEEP",
      "target": {
       "kind": "key",
-      "label": "Keep charging",
-      "nth": 0
+      "label": "Keep charging"
      }
     },
     {
@@ -2322,8 +2296,7 @@
      "row": "CPW-21-DONE",
      "target": {
       "kind": "key",
-      "label": "I'm done",
-      "nth": 0
+      "label": "I'm done"
      }
     }
    ],
@@ -2438,8 +2411,7 @@
      "row": "CPW-22-KEEP",
      "target": {
       "kind": "key",
-      "label": "Keep charging",
-      "nth": 0
+      "label": "Keep charging"
      }
     },
     {
@@ -2453,8 +2425,7 @@
      "row": "CPW-22-DONE",
      "target": {
       "kind": "key",
-      "label": "I'm done",
-      "nth": 0
+      "label": "I'm done"
      }
     }
    ],
@@ -2573,8 +2544,7 @@
      "row": "CPW-23-STOP",
      "target": {
       "kind": "key",
-      "label": "Stop",
-      "nth": 0
+      "label": "Stop"
      }
     },
     {
@@ -2714,8 +2684,7 @@
      "row": "CPW-23-STOP",
      "target": {
       "kind": "key",
-      "label": "Stop",
-      "nth": 0
+      "label": "Stop"
      }
     }
    ],
@@ -2834,8 +2803,7 @@
      "row": "CPW-23-STOP",
      "target": {
       "kind": "key",
-      "label": "Stop",
-      "nth": 0
+      "label": "Stop"
      }
     }
    ],
@@ -2954,8 +2922,7 @@
      "row": "CPW-23-STOP",
      "target": {
       "kind": "key",
-      "label": "Stop",
-      "nth": 0
+      "label": "Stop"
      }
     }
    ],
@@ -3070,8 +3037,7 @@
      "row": "CPW-27-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app",
-      "nth": 0
+      "label": "Open app"
      }
     }
    ],
@@ -3186,8 +3152,7 @@
      "row": "CPW-28-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app",
-      "nth": 0
+      "label": "Open app"
      }
     }
    ],
@@ -3437,8 +3402,7 @@
      "row": "CPB-IDLE-JOIN",
      "target": {
       "kind": "key",
-      "label": "Join",
-      "nth": 0
+      "label": "Join"
      }
     },
     {
@@ -3453,8 +3417,7 @@
      "row": "CPB-IDLE-JOINAUTO",
      "target": {
       "kind": "key",
-      "label": "Join + Auto",
-      "nth": 0
+      "label": "Join + Auto"
      }
     },
     {
@@ -3631,8 +3594,7 @@
      "row": "CPB-SIGNEDOUT",
      "target": {
       "kind": "key",
-      "label": "Open Hearth Brain",
-      "nth": 0
+      "label": "Open Hearth Brain"
      }
     }
    ],
@@ -3686,8 +3648,7 @@
      "row": "CPB-SETUP",
      "target": {
       "kind": "key",
-      "label": "Open Hearth Brain",
-      "nth": 0
+      "label": "Open Hearth Brain"
      }
     }
    ],
@@ -3741,8 +3702,7 @@
      "row": "CPB-NOTALLOWED",
      "target": {
       "kind": "key",
-      "label": "Open",
-      "nth": 0
+      "label": "Open"
      }
     }
    ],
@@ -3797,8 +3757,7 @@
      "row": "CPB-HASIGNIN",
      "target": {
       "kind": "key",
-      "label": "Open Hearth",
-      "nth": 0
+      "label": "Open Hearth"
      }
     }
    ],
@@ -3857,8 +3816,7 @@
      "row": "LA-01-LEAVE",
      "target": {
       "kind": "key",
-      "label": "Leave",
-      "nth": 0
+      "label": "Leave"
      }
     },
     {
@@ -3968,8 +3926,7 @@
      "row": "LA-04-ACCEPT",
      "target": {
       "kind": "key",
-      "label": "Accept now",
-      "nth": 0
+      "label": "Accept now"
      }
     },
     {
@@ -3986,8 +3943,7 @@
      "row": "LA-04-SNOOZE",
      "target": {
       "kind": "key",
-      "label": "Snooze",
-      "nth": 0
+      "label": "Snooze"
      }
     },
     {
@@ -4257,8 +4213,7 @@
      "row": "LA-07-LEAVE",
      "target": {
       "kind": "key",
-      "label": "Leave",
-      "nth": 0
+      "label": "Leave"
      }
     },
     {
@@ -4371,8 +4326,7 @@
      "row": "LA-08-SECOND",
      "target": {
       "kind": "key",
-      "label": "Snooze",
-      "nth": 0
+      "label": "Snooze"
      }
     }
    ],
@@ -4444,8 +4398,7 @@
      "row": "LA-10-SNOOZE",
      "target": {
       "kind": "key",
-      "label": "Snooze",
-      "nth": 0
+      "label": "Snooze"
      }
     }
    ],
@@ -4510,8 +4463,7 @@
      "row": "LA-18-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app",
-      "nth": 0
+      "label": "Open app"
      }
     },
     {
@@ -4526,8 +4478,7 @@
      "row": "LA-18-LEAVE",
      "target": {
       "kind": "key",
-      "label": "Leave",
-      "nth": 0
+      "label": "Leave"
      }
     }
    ],
@@ -4597,8 +4548,7 @@
      "row": "LA-19-REJOIN",
      "target": {
       "kind": "key",
-      "label": "Rejoin",
-      "nth": 0
+      "label": "Rejoin"
      }
     },
     {
@@ -4613,8 +4563,7 @@
      "row": "LA-19-LEAVE",
      "target": {
       "kind": "key",
-      "label": "Leave",
-      "nth": 0
+      "label": "Leave"
      }
     }
    ],
@@ -4680,8 +4629,7 @@
      "row": "LA-20-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app",
-      "nth": 0
+      "label": "Open app"
      }
     },
     {
@@ -4698,8 +4646,7 @@
      "row": "LA-20-SNOOZE",
      "target": {
       "kind": "key",
-      "label": "Snooze",
-      "nth": 0
+      "label": "Snooze"
      }
     }
    ],
@@ -4765,8 +4712,7 @@
      "row": "LA-21-KEEP",
      "target": {
       "kind": "key",
-      "label": "Keep charging",
-      "nth": 0
+      "label": "Keep charging"
      }
     },
     {
@@ -4780,8 +4726,7 @@
      "row": "LA-21-DONE",
      "target": {
       "kind": "key",
-      "label": "I'm done",
-      "nth": 0
+      "label": "I'm done"
      }
     }
    ],
@@ -4851,8 +4796,7 @@
      "row": "LA-23-STOP",
      "target": {
       "kind": "key",
-      "label": "Stop",
-      "nth": 0
+      "label": "Stop"
      }
     }
    ],
@@ -4917,8 +4861,7 @@
      "row": "LA-27-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app",
-      "nth": 0
+      "label": "Open app"
      }
     }
    ],
@@ -5202,8 +5145,7 @@
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
-      "label": "Accept now",
-      "nth": 0
+      "label": "Accept now"
      }
     }
    ],
@@ -5284,8 +5226,7 @@
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
-      "label": "Rejoin",
-      "nth": 0
+      "label": "Rejoin"
      }
     }
    ],
@@ -5538,8 +5479,7 @@
      "row": "W-THERMO-TITLE",
      "target": {
       "kind": "key",
-      "label": "Readings ›",
-      "nth": 0
+      "label": "Readings ›"
      }
     }
    ],
@@ -5904,8 +5844,7 @@
      "row": "W-CAR-TITLE",
      "target": {
       "kind": "key",
-      "label": "Readings ›",
-      "nth": 0
+      "label": "Readings ›"
      }
     }
    ],

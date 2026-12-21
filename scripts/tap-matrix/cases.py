@@ -54,8 +54,10 @@ STOP_STEP = step("Tap Stop again to end charging", "Not yet", "Stop")
 DONE_STEP = step("Not yet", "I'm done")   # F-85: no step exists today; its words aren't decided yet
 
 
-def key(label, nth=0):
-    return {"kind": "key", "label": label, "nth": nth}
+def key(label, nth=None):
+    """A key by its label. Two keys with one label in one card are AMBIGUOUS (a failure) unless the
+    case names which one (`nth`, in reading order)."""
+    return {"kind": "key", "label": label} if nth is None else {"kind": "key", "label": label, "nth": nth}
 
 
 def flow(*steps):

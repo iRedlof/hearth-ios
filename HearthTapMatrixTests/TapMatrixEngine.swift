@@ -168,6 +168,9 @@ final class TapMatrix {
         let before = bodyHash(f)
         let seq = stubSeq()
         lastAmbiguity = nil
+        if let overlay = systemOverlay() {
+            return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
+        }
         guard perform(target, frame: f) else {
             return record(gid: gid, row: row, target: describe(target), pass: false,
                           detail: lastAmbiguity ?? "target not found on the card")
@@ -180,7 +183,7 @@ final class TapMatrix {
         switch target["kind"] as? String {
         case "key":
             let label = target["label"] as? String ?? ""
-            guard let el = button(label, in: frame) else { return false }
+            guard let el = button(label, in: frame, nth: target["nth"] as? Int) else { return false }
             el.tap(); return true
         case "point":
             let x = target["x"] as? Double ?? 0.5, y = target["y"] as? Double ?? 0.5
@@ -259,8 +262,13 @@ final class TapMatrix {
             }
             let row = rule["row"] as? String ?? "?"
             ensureBase(frame: frame, base: base, reseed: reseed)
-            guard case .one(let f) = Self.resolve(item.label, button: item.isButton, in: labels(in: frame())) else {
-                record(gid: gid, row: row, target: item.label, pass: false, detail: "not drawn (once) after the reset"); continue
+            if let overlay = systemOverlay() {
+                record(gid: gid, row: row, target: item.label, pass: false, detail: "OVERLAY: \(overlay)"); continue
+            }
+            let resolved = Self.resolve(item.label, button: item.isButton, in: labels(in: frame()))
+            guard case .one(let f) = resolved else {
+                record(gid: gid, row: row, target: item.label, pass: false,
+                       detail: resolved == .covered ? "COVERED: under a higher layer" : "not drawn (once) after the reset"); continue
             }
             let before = bodyHash(frame()), seq = stubSeq()
             tap(CGPoint(x: f.midX, y: f.midY))
@@ -795,6 +803,8 @@ final class TapMatrix {
         let label: String
         let isButton: Bool
         let frame: CGRect
+        /// Whether the element would take a tap at its point (not under a higher layer).
+        var hittable = true
         func hash(into h: inout Hasher) { h.combine(label); h.combine(isButton) }
         static func == (a: Item, b: Item) -> Bool { a.label == b.label && a.isButton == b.isButton }
     }
@@ -879,7 +889,7 @@ final class TapMatrix {
                     guard el.exists else { continue }
                     let label = el.label
                     guard !label.isEmpty else { continue }
-                    out.append(Item(label: label, isButton: isButton, frame: el.frame))
+                    out.append(Item(label: label, isButton: isButton, frame: el.frame, hittable: el.isHittable))
                 }
             }
             return out
@@ -897,17 +907,24 @@ final class TapMatrix {
 
     /// How a locator resolved: exactly one element, none, or several (review: a locator that matches
     /// more than one element is an ERROR, never "the first match").
-    enum Resolution: Equatable { case one(CGRect), none, ambiguous(Int) }
+    enum Resolution: Equatable { case one(CGRect), none, ambiguous(Int), covered }
 
     /// Resolves `label` among `items` (one scope: one card, one island): exactly one element of that
     /// kind, else none or ambiguous. Pure, so it is tested (`resolverSelfTest`).
-    static func resolve(_ label: String, button: Bool, in items: [Item]) -> Resolution {
+    static func resolve(_ label: String, button: Bool, in items: [Item], nth: Int? = nil) -> Resolution {
+        // In reading order, so a named index is stable (top to bottom, then left to right).
         let hits = items.filter { $0.label == label && $0.isButton == button }
-        switch hits.count {
-        case 0: return .none
-        case 1: return .one(hits[0].frame)
-        default: return .ambiguous(hits.count)
+            .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        let pick: Item
+        switch (hits.count, nth) {
+        case (0, _): return .none
+        case (1, nil), (1, 0?): pick = hits[0]
+        case (_, let i?) where i >= 0 && i < hits.count: pick = hits[i]   // the case names which one
+        case (let n, nil): return .ambiguous(n)
+        default: return .none
         }
+        // A covered element (under a sheet, an alert, a step drawn over it) never counts as tappable.
+        return pick.hittable ? .one(pick.frame) : .covered
     }
 
     /// The resolver's own test: run at the start of every method (a harness fault if it fails).
@@ -915,9 +932,22 @@ final class TapMatrix {
         let a = Item(label: "Leave", isButton: true, frame: CGRect(x: 0, y: 0, width: 10, height: 10))
         let b = Item(label: "Leave", isButton: true, frame: CGRect(x: 20, y: 0, width: 10, height: 10))
         let t = Item(label: "Leave", isButton: false, frame: CGRect(x: 40, y: 0, width: 10, height: 10))
-        guard resolve("Leave", button: true, in: [a, b]) == .ambiguous(2) else { return "two matches did not refuse" }
+        var under = a; under.hittable = false
+        guard resolve("Leave", button: true, in: [a, b]) == .ambiguous(2) else { return "two matches in one scope did not refuse" }
+        guard resolve("Leave", button: true, in: [b, a], nth: 1) == .one(b.frame) else { return "a named index did not pick in reading order" }
         guard resolve("Leave", button: true, in: [a, t]) == .one(a.frame) else { return "a button and a text with one label are not one button" }
         guard resolve("Stop", button: true, in: [a]) == .none else { return "a missing label resolved" }
+        guard resolve("Leave", button: true, in: [under]) == .covered else { return "a covered element counted as tappable" }
+        return nil
+    }
+
+    /// A system overlay up (an alert, the keyboard, a notification banner): no tap is judged under it.
+    func systemOverlay() -> String? {
+        if springboard.alerts.firstMatch.exists { return "an alert is up" }
+        if springboard.keyboards.firstMatch.exists || hearth.keyboards.firstMatch.exists { return "the keyboard is up" }
+        let banner = springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier CONTAINS[c] 'ShortLook' OR identifier CONTAINS[c] 'NotificationBanner'")).firstMatch
+        if banner.exists { return "a notification banner is up" }
         return nil
     }
 
@@ -939,10 +969,11 @@ final class TapMatrix {
     /// The last locator that matched several elements (recorded by the case that used it).
     private var lastAmbiguity: String?
 
-    private func button(_ label: String, in frame: CGRect) -> Target? {
-        switch Self.resolve(label, button: true, in: labels(in: frame)) {
+    private func button(_ label: String, in frame: CGRect, nth: Int? = nil) -> Target? {
+        switch Self.resolve(label, button: true, in: labels(in: frame), nth: nth) {
         case .one(let f): return Target(engine: self, frame: f)
-        case .ambiguous(let n): lastAmbiguity = "AMBIGUOUS: \(n) buttons '\(label)' in one card"; return nil
+        case .ambiguous(let n): lastAmbiguity = "AMBIGUOUS: \(n) buttons '\(label)' in one card (name an index)"; return nil
+        case .covered: lastAmbiguity = "COVERED: '\(label)' is under a higher layer"; return nil
         case .none: return nil
         }
     }
