@@ -142,7 +142,7 @@ struct ContentView: View {
     @ObservedObject private var climateGate = ClimateGate.shared
     @ObservedObject private var garageGate = GarageGate.shared
     @ObservedObject private var cpSetup = CpSetupGate.shared
-    @ObservedObject private var cpPage = CpPageRequest.shared
+    @ObservedObject private var cpDetails = CpDetailsRequest.shared
     @ObservedObject private var haSetup = HaSetupGate.shared
     @ObservedObject private var carReadings = CarReadingsGate.shared
     @State private var presentedSheet: HearthSheet?
@@ -196,13 +196,14 @@ struct ContentView: View {
             retireThermostat()
             presentedSheet = .chargePointPage(route, UUID())
         }
-        .onChange(of: cpPage.request, initial: true) {
-            // A tap on a Hearth Brain alert: the ChargePoint page.
-            guard cpPage.request != nil else { return }
-            cpPage.request = nil
+        .onChange(of: cpDetails.request, initial: true) {
+            // A tap on a ChargePoint notification, Hearth Brain's or the phone's own: the
+            // ChargePoint details sheet (F-104, F-107, QA-106).
+            guard cpDetails.request != nil else { return }
+            cpDetails.request = nil
             guard !inertTabs else { return }
             retireThermostat()
-            presentedSheet = .chargePointPage(nil, UUID())
+            presentedSheet = .chargePointDetails(UUID())
         }
         .onChange(of: carReadings.request, initial: true) {
             guard let request = carReadings.request else { return }

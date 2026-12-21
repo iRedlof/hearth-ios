@@ -445,11 +445,12 @@ private final class CpPushCenterState: @unchecked Sendable {
     var observedIds: Set<String> { lock.withLock { observed } }
 }
 
-// MARK: - Opening the ChargePoint page from a pushed alert (I6)
+// MARK: - Opening the ChargePoint details from an alert (I6, QA-106)
 
-/// A tap on a Hearth Brain alert asks Home for the ChargePoint page.
-@MainActor final class CpPageRequest: ObservableObject {
-    static let shared = CpPageRequest()
+/// A tap on a ChargePoint notification, pushed by Hearth Brain or made by the phone, asks Home for
+/// the ChargePoint details sheet (F-104, F-107).
+@MainActor final class CpDetailsRequest: ObservableObject {
+    static let shared = CpDetailsRequest()
     @Published var request: UUID?
 }
 
@@ -480,15 +481,17 @@ final class HearthAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
+        let request = response.notification.request
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              Self.isBrainAlert(response.notification) else { return }
-        await MainActor.run { CpPageRequest.shared.request = UUID() }
+              CpBrainPushAlerts.opensChargePoint(threadId: request.content.threadIdentifier,
+                                                 identifier: request.identifier) else { return }
+        await MainActor.run { CpDetailsRequest.shared.request = UUID() }
     }
 
     private nonisolated static func isBrainAlert(_ notification: UNNotification) -> Bool {
         let request = notification.request
-        return CpBrainPushAlerts.opensChargePoint(threadId: request.content.threadIdentifier,
-                                                  identifier: request.identifier,
-                                                  pushed: request.trigger is UNPushNotificationTrigger)
+        return CpBrainPushAlerts.isBrainAlert(threadId: request.content.threadIdentifier,
+                                              identifier: request.identifier,
+                                              pushed: request.trigger is UNPushNotificationTrigger)
     }
 }
