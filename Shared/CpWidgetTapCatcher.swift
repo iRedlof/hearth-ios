@@ -36,6 +36,11 @@ enum CpWidgetBlankTapStore {
     private static let countKey = "cp.widget.blankTaps"
     static var count: Int { defaults?.integer(forKey: countKey) ?? 0 }
 
+    /// The Live Activity's blank taps so far (its catcher stamps nothing else).
+    private static let liveCountKey = "cp.live.blankTaps"
+    static var liveCount: Int { defaults?.integer(forKey: liveCountKey) ?? 0 }
+    static func countLiveTap() { defaults.map { $0.set($0.integer(forKey: liveCountKey) + 1, forKey: liveCountKey) } }
+
     /// Whether the reload asked at `now` follows a blank tap; the stamp is spent either way, so one
     /// tap spares one read.
     static func spend(now: Date) -> Bool {
@@ -74,6 +79,7 @@ struct CpLiveBlankTapIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         CpWidgetBlankTapStore.log.notice("live blank tap: nothing to do")
+        CpWidgetBlankTapStore.countLiveTap()
         return .result()
     }
 }

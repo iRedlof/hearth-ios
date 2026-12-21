@@ -76,14 +76,12 @@ import HearthKit
         }
     }
 
-    /// The Live Activity's Stop origin with the session the kept answer names; with no kept answer
-    /// for it (none, or an older one), the brain is read once first, so Stop is never refused for
-    /// want of a fresh read (#288 review).
+    /// The Live Activity's Stop origin with the session the kept answer names, the brain read once
+    /// first when it has none (`CpBrainCard.liveStopOrigin`). The read is the brain cache's own
+    /// (read-only: never Auto, never the Morning commute arming a full fetch can start).
     private static func liveStopOrigin(_ origin: String) async -> String {
-        let kept = CpBrainCard.stopOrigin(origin, record: CpBrainViewCache.current())
-        guard kept == origin, CpBrainKeyOrigin.decode(origin) != nil else { return kept }
-        _ = await CpLiveSnapshot.fetchReporting(advanceAuto: false)
-        return CpBrainCard.stopOrigin(origin, record: CpBrainViewCache.current())
+        await CpBrainCard.liveStopOrigin(origin, kept: { CpBrainViewCache.current() },
+                                         read: { _ = await CpBrainViewCache.read() })
     }
 
     /// The card as last read, from the App Group (no network): Hearth Brain's kept answer in brain

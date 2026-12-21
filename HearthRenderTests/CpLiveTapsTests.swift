@@ -51,8 +51,10 @@ final class CpLiveTapsTests: XCTestCase {
         lockScreen()
         let word = springboard.staticTexts.matching(NSPredicate(format: "label == %@", "You're up")).firstMatch
         if word.waitForExistence(timeout: 4) {
+            let countdown = CGPoint(x: word.frame.midX, y: word.frame.maxY + 22)
             tapStays("ls__04__word", element: word)
-            tapStays("ls__04__countdown", at: CGPoint(x: word.frame.midX, y: word.frame.maxY + 22))
+            // The system's countdown: proved to land on the catcher, no step, no command.
+            liveTapDoesNothing("ls__04__countdown", at: countdown, on: lockScreen)
         } else {
             shot("ls__04__no-word"); XCTFail("the offer card isn't on the Lock Screen")
         }
@@ -95,10 +97,12 @@ final class CpLiveTapsTests: XCTestCase {
         start("04-offer")
         expand()
         shot("di__04__expanded")
-        for (name, point) in [("di__04__clock", islandPoint(dx: 0.2, dy: 0.08)),
-                              ("di__04__word", islandPoint(dx: 0.3, dy: 0.055)),
+        // The system timers: proved to land on the catcher, open no step and send no command.
+        liveTapDoesNothing("di__04__clock", at: islandPoint(dx: 0.2, dy: 0.08), on: expand)
+        liveTapDoesNothing("di__04__time-bar", at: islandPoint(dx: 0.5, dy: 0.111), on: expand)
+        expand()
+        for (name, point) in [("di__04__word", islandPoint(dx: 0.3, dy: 0.055)),
                               ("di__04__level", islandPoint(dx: 0.8, dy: 0.08)),
-                              ("di__04__time-bar", islandPoint(dx: 0.5, dy: 0.111)),
                               ("di__04__bottom-edge", islandPoint(dx: 0.07, dy: 0.125))] {
             tapStays(name, at: point)
             expand()
@@ -106,6 +110,8 @@ final class CpLiveTapsTests: XCTestCase {
         // The gap beside the camera, between the leading and trailing regions: no region is drawn
         // there, so nothing can catch it (PLATFORM). Recorded, not asserted.
         tapStays("di__04__between", at: islandPoint(dx: 0.5, dy: 0.07), asserted: false)
+        // A fresh activity for the compact island's tap (the gap's tap may have opened Hearth).
+        start("04-offer")
         XCUIDevice.shared.press(.home)
         Render.settle(2)
         springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).tap()
@@ -169,6 +175,38 @@ final class CpLiveTapsTests: XCTestCase {
         Render.settle(2.5)
         springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).press(forDuration: 1.2)
         Render.settle(1.5)
+    }
+
+    /// A tap that must do nothing on the activity: it stays out of Hearth, lands on the catcher
+    /// (one more Live Activity blank tap), opens no step ("Not yet" never shows, the step store is
+    /// unchanged) and sends no command. `on`: brings the activity back after the proof's launch.
+    private func liveTapDoesNothing(_ name: String, at point: CGPoint, on show: () -> Void) {
+        let before = lastProof ?? proof()
+        show()
+        tapStays(name, at: point)
+        let notYet = springboard.buttons.matching(NSPredicate(format: "label == %@", "Not yet")).firstMatch
+        XCTAssertFalse(notYet.waitForExistence(timeout: 2), "\(name): a step opened")
+        let after = proof()
+        NSLog("CPLATAP %@ liveBlank=%d→%d liveStep=%@→%@ command=%@→%@", name, before.liveBlank, after.liveBlank,
+              before.liveStep, after.liveStep, before.command, after.command)
+        XCTAssertEqual(after.liveBlank, before.liveBlank + 1, "\(name): the tap did not land on the catcher")
+        XCTAssertEqual(after.liveStep, before.liveStep, "\(name): a step opened")
+        XCTAssertEqual(after.command, before.command, "\(name): a command was sent")
+        lastProof = after
+    }
+
+    private var lastProof: (liveBlank: Int, liveStep: String, command: String)?
+
+    /// What taps have done so far, from the App Group (`-cpCardWidgetStage turns`).
+    private func proof() -> (liveBlank: Int, liveStep: String, command: String) {
+        let app = Render.launch(["-cpCardWidgetStage", "turns"], appearance: .dark, demoHouse: false)
+        let status = app.staticTexts["cp-card-widget-stage"]
+        let shown = NSPredicate(format: "label BEGINSWITH 'cp-card-widget-stage turns'")
+        XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: shown, object: status)], timeout: 15)
+        let words = status.label.split(separator: " ").map(String.init)
+        func value(_ key: String) -> String { words.firstIndex(of: key).flatMap { words.indices.contains($0 + 1) ? words[$0 + 1] : nil } ?? "?" }
+        app.terminate()
+        return (Int(value("liveBlank")) ?? -1, value("liveStep"), value("command"))
     }
 
     /// The key's step opened in the row (#288 review: a step that never draws is a dead key): its

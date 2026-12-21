@@ -163,6 +163,43 @@ struct CpLiveTapTargetsTests {
         #expect(CpBrainCard.stopOrigin(origin, record: nil) == origin)
         #expect(CpBrainCard.stopOrigin("phone-origin", record: Self.record()) == "phone-origin", "the phone's own origin")
     }
+
+    /// A counter the read closure bumps, so a test sees how often the brain was read.
+    final class Reads: @unchecked Sendable {
+        var count = 0
+        var record: CpBrainViewRecord?
+        init(_ record: CpBrainViewRecord?) { self.record = record }
+    }
+
+    @Test("Stop's session: from the kept answer with no read; with none, the brain read once first")
+    func liveStopOriginReadsOnlyWhenItMust() async throws {
+        let origin = try #require(CpBrainKeyOrigin(scope: "s", target: Self.target).encoded)
+        // Kept: no read.
+        let kept = Reads(Self.record())
+        let fromKept = await CpBrainCard.liveStopOrigin(origin, kept: { kept.record }, read: { kept.count += 1 })
+        #expect(CpBrainKeyOrigin.decode(fromKept)?.stopIsLive == true && kept.count == 0)
+        // None kept: read once, then the fresh answer's session.
+        let fresh = Reads(nil)
+        let afterRead = await CpBrainCard.liveStopOrigin(origin, kept: { fresh.record },
+                                                         read: { fresh.count += 1; fresh.record = Self.record() })
+        #expect(CpBrainKeyOrigin.decode(afterRead)?.stopIsLive == true && fresh.count == 1)
+        // Still none after the read: unchanged (the route then says why), one read only.
+        let never = Reads(nil)
+        #expect(await CpBrainCard.liveStopOrigin(origin, kept: { never.record }, read: { never.count += 1 }) == origin)
+        #expect(never.count == 1)
+        // The phone's own origin, or one that already names its session: no read.
+        let none = Reads(nil)
+        #expect(await CpBrainCard.liveStopOrigin("phone-origin", kept: { none.record }, read: { none.count += 1 }) == "phone-origin")
+        let live = try #require(CpBrainKeyOrigin(scope: "s", target: Self.target, canStop: true, stopTarget: Self.stop).encoded)
+        #expect(await CpBrainCard.liveStopOrigin(live, kept: { none.record }, read: { none.count += 1 }) == live)
+        #expect(none.count == 0)
+    }
+
+    @Test("Keep charging's working word on the Live Activity")
+    func keepChargingWorkingWord() {
+        #expect(cpLiveWorkingWord("still") == "Keeping on…")
+        #expect(cpConfirmWorkingLabel(.perform("still")) == "Keeping on…")
+    }
 }
 
 /// QA-109's source guards: the Lock Screen card and the expanded island open nothing by themselves;
