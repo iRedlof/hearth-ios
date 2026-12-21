@@ -146,6 +146,8 @@ struct ContentView: View {
     @ObservedObject private var haSetup = HaSetupGate.shared
     @ObservedObject private var carReadings = CarReadingsGate.shared
     @State private var presentedSheet: HearthSheet?
+    /// The legacy confirm sheet's send failed: its line, shown once (QA-101 DL-CONFIRM).
+    @State private var cpConfirmFailure: String?
     /// The widget page opens scrolled to its Uses (opened from a widget's Choose key).
     @State private var widgetPageFocusesUses = false
     @State private var thermostatAdmission = ThermostatRouteAdmission()
@@ -239,9 +241,17 @@ struct ContentView: View {
                 presentedSheet = .chargePointPage(.excludedChargers, UUID())
                 return
             }
-            // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page.
+            // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page; with no
+            // Home Assistant address yet, Settings › Home Assistant (QA-101 DL-BRAIN).
             if cpIsBrainPageLink(url) {
-                if let page = HaConfigStore.load().flatMap({ cpBrainPageURL(baseUrl: $0.baseUrl) }) { openFirst([page]) }
+                land(cpBrainPageLanding(baseUrl: HaConfigStore.load()?.baseUrl, homeShown: config?.carReady == true))
+                return
+            }
+            // "Open Hearth" on a ChargePoint card: Home Assistant's sign-in, or with it signed in the
+            // ChargePoint page, where Hearth Brain's account is set up (QA-101 DL-HOME).
+            if cpIsHearthHomeLink(url) {
+                land(cpHearthHomeLanding(homeShown: config?.carReady == true,
+                                         ha: HaConfigStore.load().map(haConnectionStatus)))
                 return
             }
             if let destination = thermostatDestination(from: url) {
@@ -319,6 +329,10 @@ struct ContentView: View {
             if let config { DemoHousePickerHost(picker: picker, config: config) }
         }
         #endif
+        .alert(cpConfirmFailure ?? "", isPresented: Binding(
+            get: { cpConfirmFailure != nil }, set: { if !$0 { cpConfirmFailure = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
         .sheet(item: $presentedSheet) { sheet in
             switch sheet {
             case .reconnect(_, let original):
@@ -423,7 +437,11 @@ struct ContentView: View {
                         presentedSheet = .chargePointPage(.excludedChargers, UUID())
                         return
                     }
-                    Task { await CpCardSource.send(step, origin: request.origin, via: .widget) }
+                    Task {
+                        // A refused or failed send says why, never vanishes (QA-101 DL-CONFIRM).
+                        let result = await CpCardSource.send(step, origin: request.origin, via: .widget)
+                        if let line = cpConfirmSheetFailureLine(result) { cpConfirmFailure = line }
+                    }
                 }
                 .id(sheet.id)
             case .chargePointDetails(_):
@@ -658,6 +676,23 @@ struct ContentView: View {
             presentedSheet = .devicePicks(UUID())
         } catch {
             NSLog("[FirstRun] device look after sign-in failed: \(friendlyError(error))")
+        }
+    }
+
+    /// Lands a ChargePoint card's Hearth link where `cpBrainPageLanding` / `cpHearthHomeLanding`
+    /// say (QA-101).
+    private func land(_ landing: CpLinkLanding) {
+        switch landing {
+        case .open(let url): openFirst([url])
+        case .homeAssistantPage:
+            guard !inertTabs else { return }
+            retireThermostat()
+            presentedSheet = .homeAssistantPage(UUID())
+        case .chargePointPage:
+            guard !inertTabs else { return }
+            retireThermostat()
+            presentedSheet = .chargePointPage(nil, UUID())
+        case .stay: break   // the first screen is already Home Assistant's sign-in
         }
     }
 
