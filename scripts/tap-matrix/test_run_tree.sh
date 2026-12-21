@@ -9,11 +9,10 @@ t="$(mktemp -d)"
 # Everything it makes is its own and is removed (portable: Linux CI and macOS).
 export TAPMATRIX_EVIDENCE_ROOT="$t/evidence"
 tmp_real="$(cd /tmp && pwd -P)"
-before="$(ls -d /tmp/tapmatrix-run-* /tmp/tapmatrix-src-* 2>/dev/null | sort || true)"
-cleanup() {   # this test's own leftovers only: never another run's
-  rm -rf "$t" /tmp/tapmatrix-fresh-test-*
-  comm -13 <(echo "$before") <(ls -d /tmp/tapmatrix-run-* /tmp/tapmatrix-src-* 2>/dev/null | sort) | while read -r d; do
-    [ -n "$d" ] && rm -rf "$d"; done
+made="$t.made"; : > "$made"   # every dir a run here made, by its exact name (run.sh prints TAPMATRIX-DIR)
+cleanup() {
+  [ -f "$made" ] && while read -r d; do case "$d" in /tmp/tapmatrix-*) rm -rf "$d" ;; esac; done < "$made"
+  rm -rf "$t" "$made"
 }
 trap cleanup EXIT
 
@@ -29,6 +28,7 @@ fails=0
 check() {   # check <label> <want exit> <want words> <forbid words|-> -- cmd…
   local label="$1" want="$2" words="$3" forbid="$4"; shift 5
   out="$("$@" 2>&1)"; rc=$?
+  echo "$out" | sed -n 's/^TAPMATRIX-DIR //p' >> "$made"
   if [ "$rc" = "$want" ] && echo "$out" | grep -q -- "$words" && { [ "$forbid" = - ] || ! echo "$out" | grep -q -- "$forbid"; }; then
     [ -n "${VERBOSE:-}" ] && echo "ok   $label"
   else
@@ -53,14 +53,14 @@ suite() {   # suite <run.sh>: the number of failed checks
   check "TAPMATRIX_FRESH set by hand is refused" 2 "can't be set by hand" REACHED-GUARD -- \
     env TAPMATRIX_FRESH=x TAPMATRIX_RUN=test-1 TAPMATRIX_SHA="$(git rev-parse HEAD)" TAPMATRIX_ORIGIN="$t/r" bash scripts/tap-matrix/run.sh --no-record
   # A genuine nonce (as the outer run writes it) but the wrong commit: the SHA check must refuse.
-  src="/tmp/tapmatrix-src-x-test-$$"; git worktree add -q --detach "$src" HEAD
-  echo "n0 $(cd "$src" && pwd -P)" > /tmp/tapmatrix-fresh-test-2
+  src="/tmp/tapmatrix-src-x-test-$$"; git worktree add -q --detach "$src" HEAD; echo "$src" >> "$made"
+  echo "n0 $(cd "$src" && pwd -P)" > /tmp/tapmatrix-fresh-test-2; echo /tmp/tapmatrix-fresh-test-2 >> "$made"
   check "a fresh tree not at the commit is refused" 2 "is at" REACHED-GUARD -- \
     bash -c "cd '$src' && TAPMATRIX_FRESH=n0 TAPMATRIX_RUN=test-2 TAPMATRIX_SHA=0000000000000000000000000000000000000000 TAPMATRIX_ORIGIN='$t/r' bash scripts/tap-matrix/run.sh --no-record"
   # The tree changing while the run goes (an untracked file appears) must stop it.
   check "an untracked file appearing during the run stops it" 2 "tree changed" - -- \
     bash -c "cd '$src' && STUB_TOUCH=1 TAPMATRIX_FRESH=n0 TAPMATRIX_RUN=test-2 TAPMATRIX_SHA=$(git rev-parse HEAD) TAPMATRIX_ORIGIN='$t/r' bash scripts/tap-matrix/run.sh --no-record"
-  rm -f /tmp/tapmatrix-fresh-test-2; git worktree remove --force "$src" >/dev/null 2>&1
+  git worktree remove --force "$src" >/dev/null 2>&1
   cd "$here"; return $fails
 }
 VERBOSE=1 suite "$here/run.sh"; real=$?

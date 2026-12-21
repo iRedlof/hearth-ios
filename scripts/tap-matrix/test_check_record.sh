@@ -100,9 +100,12 @@ J
 approve() { python3 -I - "$here" "$@" <<'PY'
 import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
 d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]
+old = s["approval"].get("definitionDigest")
 for expr in sys.argv[2:]:
     exec(expr)
-s["approval"]["definitionDigest"] = scope_pins.definition_digest(s)
+new = scope_pins.definition_digest(s); s["approval"]["definitionDigest"] = new
+if old and old != new:   # a visible, attributable re-digest (round-4)
+    s["approval"].setdefault("reconfirmations", []).append({"old": old, "new": new, "by": "glimpse-82", "date": "2026-12-21", "reason": "test re-pin"})
 json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
 PY
 }
@@ -163,5 +166,33 @@ import json; d = json.load(open("docs/tap-matrix/scopes.json")); d["s"]["notApp"
 PY
 git add -A; git commit -qm widen-silently; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-def)" "I-2: a scope definition changed without a new approval is refused" "isn't the one its approval was given for"
+# Round-4: a re-digest needs a reconfirmation added in the same commit.
+x="$xs2"; tree="$(git rev-parse "$x^{tree}")"; reset
+python3 -I - "$here" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]; s["paths"].append("other.swift")
+s["approval"]["definitionDigest"] = scope_pins.definition_digest(s)   # re-digested, no reconfirmation
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "re-digest with no reconfirmation"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xr="$x"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-redigest)" "a re-digested approval with no reconfirmation is refused" "with no reconfirmation added"
+x="$xs2"; reset
+python3 -I - "$here" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]; old = s["approval"]["definitionDigest"]
+s["paths"].append("other.swift"); new = scope_pins.definition_digest(s); s["approval"]["definitionDigest"] = new
+s["approval"]["reconfirmations"] = [{"old": old, "new": new, "by": "glimpse-82", "date": "2026-12-21", "reason": "test"}]
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "re-digest with its reconfirmation"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-reconfirmed)" "a re-digest with its reconfirmation (same commit) is accepted"
+x="$xr"; reset
+python3 -I - "$here" <<'PY'
+import json, sys; d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]
+s["approval"]["reconfirmations"] = [{"old": "x", "new": s["approval"]["definitionDigest"], "by": "late", "date": "2026-12-21", "reason": "added later"}]
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "reconfirmation added a commit late"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-late)" "a reconfirmation added after the re-digest commit doesn't cover it" "with no reconfirmation added"
 x="$xs2"
 echo "check_record: all gate tests passed"

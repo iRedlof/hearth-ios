@@ -96,6 +96,7 @@ def scope_refusals(repo, sha, x, rec, scopes, names):
             # A mixed file counts only with exactly the content that was approved, and the approval
             # only for the definition it was given for (scope_pins.py, the one shared check).
             out += scope_pins.problems(repo, sha, spec)
+            out += scope_pins.redigest_problems(repo, sha, name, approval["id"])
     cited = rec.get("scopeApproval") or {}
     if cited.get("id") != approval["id"] or cited.get("text") != approval["text"]:
         out.append(f"its scope approval isn't the owner's ({approval['text']!r})")

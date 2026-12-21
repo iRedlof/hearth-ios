@@ -28,6 +28,7 @@ if [ -z "${TAPMATRIX_FRESH:-}" ]; then
   fi
   src="/tmp/tapmatrix-src-${sha:0:10}-$run_id"
   git worktree add -q --detach "$src" "$sha"
+  echo "TAPMATRIX-DIR $src"; echo "TAPMATRIX-DIR /tmp/tapmatrix-fresh-$run_id"   # what this run made (its tests remove exactly these)
   nonce="$(openssl rand -hex 16)"; umask 077; echo "$nonce $(cd "$src" && pwd -P)" > "/tmp/tapmatrix-fresh-$run_id"
   set +e
   # cd into the fresh tree: the build, the guard, the cases and record.py all come from it (review I-1).
@@ -72,6 +73,7 @@ if [ -n "$scope" ] && ! python3 -I -c 'import json,sys; a=(json.load(open(sys.ar
 fi
 # Per run (two runs of one commit never share a Simulator or state); the DerivedData per commit.
 work="/tmp/tapmatrix-run-$run_id"; dd="/tmp/tapmatrix-dd-$short"; data="$work/data"; certs="$work/certs"
+echo "TAPMATRIX-DIR $work"
 evidence="${TAPMATRIX_EVIDENCE_ROOT:-/Volumes/xHome/Github/hearth-task-artifacts/tap-matrix/runs}/$short"
 device_type="${TAPMATRIX_DEVICE:-iPhone 17 Pro}"
 mkdir -p "$work" "$evidence" /tmp/hearth-locks
@@ -138,7 +140,7 @@ if sys.argv[3]:   # a scope: the methods of its groups (by surface, or named)
     seen=[m for m in seen if m in keep]
 print("\n".join(m for m in seen if not only or m in only))' docs/tap-matrix/cases.json "$only" "$scope" docs/tap-matrix/scopes.json)"
 # The harness's own self-tests run first, every run: a resolver, Lock Screen judge or OCR fault fails it.
-methods="testSelfResolver testSelfLockJudge testSelfCardJudge testSelfScreenText $methods"
+methods="testSelfResolver testSelfLockJudge testSelfCardJudge testSelfStubLog testSelfScreenText $methods"
 printf '%s\n' $methods > "$work/expected-methods.txt"; rm -f "$work/methods.jsonl"
 trap 'bash scripts/tap-matrix/sim_session.sh teardown' EXIT
 trap 'bash scripts/tap-matrix/sim_session.sh teardown; trap - EXIT; exit 143' TERM INT   # a stopped run leaves no Simulator

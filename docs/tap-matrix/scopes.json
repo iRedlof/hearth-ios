@@ -30,7 +30,16 @@
    "uses": 1,
    "definitionDigest": "c6eef24eae83884efa3591afe234e78732ceb3902c0e900840e175e8f4e3075e",
    "_definitionDigest": "sha256 of the scope definition the approval covers (scope_pins.definition_digest): rows, surfaces, groups, baseline, paths, notApp, pins.",
-   "digestConfirmed": "digest confirmed by glimpse-82 2026-12-21 against ce9f40ae"
+   "digestConfirmed": "digest confirmed by glimpse-82 2026-12-21 against ce9f40ae",
+   "reconfirmations": [
+    {
+     "old": "b5e72936bfdcc764a050b3b0033f02f16e3bd4dad6ef17963e547debd664e628",
+     "new": "c6eef24eae83884efa3591afe234e78732ceb3902c0e900840e175e8f4e3075e",
+     "by": "glimpse-82",
+     "date": "2026-12-21",
+     "reason": "round-3 C-1: the six mixed files re-pinned by content (git ls-tree mode + blob id) instead of a clone-dependent diff digest; no file, path or row changed; confirmed against ce9f40ae"
+    }
+   ]
   },
   "groups": [
    "w:Home Alarm",

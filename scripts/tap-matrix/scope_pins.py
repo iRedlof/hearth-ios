@@ -22,6 +22,8 @@ def pin(repo, sha, path):
     """`<mode> blob <full id>` of `path` at `sha` ("" when it doesn't exist there)."""
     out = subprocess.run(["git", "-C", repo, "ls-tree", "--full-tree", sha, "--", path],
                          capture_output=True, text=True, check=True).stdout.strip()
+    if "\n" in out:   # a directory or a pattern: a pin names exactly one file (round-4 minor)
+        raise ValueError(f"pin: {path} is not one file at {sha[:12]} ({out.count(chr(10)) + 1} entries)")
     return out.split("\t", 1)[0] if out else ""
 
 
@@ -39,6 +41,34 @@ def problems(repo, sha, scope):
             out.append(f"the pinned file {f} changed since its approval (a new approval is needed)")
     if (scope.get("approval") or {}).get("definitionDigest") != definition_digest(scope):
         out.append("the scope's definition (rows, paths, notApp, pins…) isn't the one its approval was given for")
+    return out
+
+
+def redigest_problems(repo, sha, name, approval_id):
+    """Round-4 review: once the approval carries a definitionDigest, every later change of that digest
+    in history must come with a `reconfirmations` entry {old, new, by, date, reason} added IN THE SAME
+    commit, so each re-digest is a visible, attributable edit."""
+    log = subprocess.run(["git", "-C", repo, "log", "--reverse", "--format=%H", sha, "--", "docs/tap-matrix/scopes.json"],
+                         capture_output=True, text=True).stdout.split()
+    out, prev_digest, prev_entries = [], None, []
+    for commit in log:
+        raw = subprocess.run(["git", "-C", repo, "show", f"{commit}:docs/tap-matrix/scopes.json"], capture_output=True, text=True)
+        try:
+            scope = json.loads(raw.stdout).get(name) if raw.returncode == 0 else None
+        except ValueError:
+            scope = None
+        approval = (scope or {}).get("approval") or {}
+        if approval.get("id") != approval_id:
+            prev_digest, prev_entries = None, []
+            continue
+        digest, entries = approval.get("definitionDigest"), approval.get("reconfirmations") or []
+        if prev_digest and digest != prev_digest:
+            ok = any(e.get("old") == prev_digest and e.get("new") == digest and e.get("by") and e.get("date") and e.get("reason")
+                     and e not in prev_entries for e in entries)
+            if not ok:
+                out.append(f"the approval's definition digest changed in {commit[:12]} ({prev_digest[:12]} -> {str(digest)[:12]}) "
+                           "with no reconfirmation added in that commit")
+        prev_digest, prev_entries = digest, entries
     return out
 
 

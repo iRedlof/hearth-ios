@@ -68,10 +68,32 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(TapMatrix.cardCloses([item("Accept now"), item("Snooze"), item("Tap Accept now again to confirm", false)],
                                             baseKeys: base, absent: absent), "a close with the step's caption still drawn passed")
         XCTAssertFalse(TapMatrix.cardCloses([item("Accept now")], baseKeys: [], absent: absent), "a close with no base keys passed")
+        XCTAssertFalse(TapMatrix.cardCloses([item("Accept now", false), item("Snooze")], baseKeys: base, absent: absent),
+                       "a key's words drawn as text (not a key) counted as the key being back")
         XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: ["Discard changes?"], drawnNow: true),
                        "a proof already drawn before the action counted")
         XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: [], drawnNow: false), "a proof not drawn (or covered) counted")
         XCTAssertTrue(TapMatrix.proofIsNew("Discard changes?", before: [], drawnNow: true), "a new proof didn't count")
+    }
+
+    /// Round-4 review: the plug re-check is a send (allowed only beside a read) and never the read itself.
+    func testSelfStubLog() {
+        let recheck: [String: Any] = ["method": "POST", "path": "/api/hearth_brain/sandbox/phone/command", "body": ["command": "checkPlugs"]]
+        let snapshot: [String: Any] = ["method": "GET", "path": "/api/hearth_brain/sandbox/phone/snapshot"]
+        let join: [String: Any] = ["method": "POST", "path": "/api/hearth_brain/sandbox/phone/command", "body": ["command": "join"]]
+        let only = TapMatrix.StubLog(entries: [recheck])
+        XCTAssertEqual(only.reads, 0, "the plug re-check alone counted as a read")
+        XCTAssertEqual(only.commands.map { $0.0 }, ["checkPlugs"], "the plug re-check wasn't counted as a send")
+        XCTAssertTrue(only.commandsBesidesRecheck.isEmpty, "the re-check wasn't the one send a read allows")
+        let both = TapMatrix.StubLog(entries: [recheck, snapshot])
+        XCTAssertEqual(both.reads, 1, "the snapshot re-read wasn't counted")
+        XCTAssertFalse(TapMatrix.StubLog(entries: [recheck, join]).commandsBesidesRecheck.isEmpty, "a join beside the re-check passed as a read")
+        XCTAssertFalse(TapMatrix.StubLog(entries: [recheck]).matches(["command": "join"]), "a re-check matched a join")
+        XCTAssertFalse(TapMatrix.StubLog(entries: [recheck, join]).matches(["command": "join"]), "a join with a re-check beside it matched exactly")
+        // Round-4 minor: a widget's family decides its size.
+        XCTAssertTrue(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "small"))
+        XCTAssertFalse(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "medium"), "a small widget fit a medium")
+        XCTAssertFalse(TapMatrix.fits(CGRect(x: 0, y: 80, width: 364, height: 170), family: "small"), "a medium widget fit a small")
     }
 
     /// Review C1: OCR finds the words a card draws, and where.

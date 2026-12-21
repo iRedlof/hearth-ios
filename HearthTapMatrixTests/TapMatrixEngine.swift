@@ -240,6 +240,7 @@ final class TapMatrix {
 
     private func runCase(_ c: [String: Any], gid: String, frame: () -> CGRect, base: String, reseed: () -> Void) {
         currentCase = c["id"] as? String   // every runner's cases answer by id (re-review I-3: the CP card's did not)
+        proofWords = []; proofBefore = nil   // a widget case never inherits an app case's proofs
         let row = c["row"] as? String ?? "?"
         let target = c["target"] as? [String: Any] ?? [:]
         let expect = c["expect"] as? [String: Any] ?? [:]
@@ -299,7 +300,7 @@ final class TapMatrix {
                     Target(engine: self, frame: hit.frame).tap()
                 } else if step["mark"] as? Bool == true {
                     markSeq = stubSeq(); markHash = bodyHash(frame)
-                    proofBefore = proofWords.filter(appShowsHittable)   // re-review I-4: absent before the action
+                    proofBefore = proofWords.filter(appHasText)   // absent before the action: not drawn ANYWHERE (round-4)
                 } else if let control = step["stub"] as? [String: Any] {
                     // The brain changes its answer mid-case (e.g. stops answering after a good read).
                     guard stubPost("/_stub/stage", control) else { return false }
@@ -529,7 +530,9 @@ final class TapMatrix {
         var pass: Bool
         switch outcome {
         case "noop": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && !changed
-        case "reads": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && log.reads > 0
+        case "reads":   // a real re-read; the plug re-check is the only send allowed beside it
+            pass = front == "springboard" && (log.commandsBesidesRecheck.map { $0.0 } + log.services).isEmpty
+                && log.opens.isEmpty && log.reads > 0
         case "step":
             // Every word the step draws (its caption and answers), not one of a generic list.
             let all = expect["all"] as? [String] ?? []
@@ -611,7 +614,10 @@ final class TapMatrix {
         let query = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'screen.' AND NOT (identifier == 'screen.home')"))
         let homeQuery = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'screen.home'"))
         func read() -> String? {
-            if query.firstMatch.exists { return String(query.firstMatch.identifier.dropFirst("screen.".count)) }
+            // The topmost presented sheet (round-4 minor): of the screens drawn, the one that takes taps;
+            // nested sheets list under their presenter, so the last one when several do.
+            let shown = (0..<min(query.count, 6)).map { query.element(boundBy: $0) }.filter(\.exists)
+            if let top = shown.last(where: \.isHittable) ?? shown.last { return String(top.identifier.dropFirst("screen.".count)) }
             return homeQuery.firstMatch.exists ? "home" : nil
         }
         let deadline = Date().addingTimeInterval(4)
@@ -875,7 +881,11 @@ final class TapMatrix {
         switch outcome {
         case "noop", "reads", "step", "early", "closes":
             let row = front == "springboard" ? ScreenText.read(keyRow(card)) : []
-            pass = Self.lockPass(outcome, quiet: quiet, changed: changed, reads: log.reads,
+            // The plug re-check is allowed only beside a read (round-4 review); anything else sent is a send.
+            let calm = outcome == "reads"
+                ? front == "springboard" && (log.commandsBesidesRecheck.map { $0.0 } + log.services).isEmpty && log.opens.isEmpty
+                : quiet
+            pass = Self.lockPass(outcome, quiet: calm, changed: changed, reads: log.reads,
                                  drawsAll: { ScreenText.drawsAll($0, in: drawn) },
                                  drawsAny: { ScreenText.drawsAny($0, in: drawn) },
                                  keyCount: { ScreenText.keys($0, in: row).count },
@@ -1081,7 +1091,7 @@ final class TapMatrix {
             let ex = c["expect"] as? [String: Any] ?? [:]
             proofWords = (ex["all"] as? [String] ?? []) + (ex["resultAny"] as? [String] ?? [])
             proofBefore = nil
-            let startShown = proofWords.filter(appShowsHittable)
+            let startShown = proofWords.filter(appHasText)
             guard perform(target, frame: .zero) else {
                 record(gid: gid, row: row, target: describe(c["target"] as? [String: Any] ?? [:]), pass: false,
                        detail: "the app control wasn't found"); hearth.terminate(); continue
@@ -1130,7 +1140,7 @@ final class TapMatrix {
         // Effects that must NOT happen are judged at the end of the window.
         switch outcome {
         case "appNoSend": pass = frontmost() == "hearth" && stubLog(since: seq).services.isEmpty
-        case "appAbsent": pass = frontmost() == "hearth" && !(expect["all"] as? [String] ?? []).contains(where: appShowsHittable)
+        case "appAbsent": pass = frontmost() == "hearth" && !(expect["all"] as? [String] ?? []).contains(where: appHasText)   // anywhere, even below the fold
         default: break
         }
         if outcome == "appSends" || outcome == "appReads" || outcome == "appShows" { pass = pass && frontmost() == "hearth" }
@@ -1252,13 +1262,23 @@ final class TapMatrix {
             let c = containers.element(boundBy: i)
             guard c.exists else { continue }
             let f = c.frame
-            guard f.height > 100, f.height < 420, f.width > 130, f.minY >= Self.homeTop else { continue }
+            guard f.minY >= Self.homeTop, Self.fits(f, family: family) else { continue }
             guard centers.contains(where: f.contains), springboard.frame.contains(CGPoint(x: f.midX, y: f.midY)) else { continue }
             if f.width * f.height < bestArea { best = c; bestArea = f.width * f.height }
         }
         guard let best else { return nil }
         scope = best
         return best.frame
+    }
+
+    /// A container the size of a `family` widget (iPhone 17 Pro: small ≈ 170 pt square, medium ≈ 364 × 170,
+    /// large ≈ 364 × 382; generous bounds), so a small widget is never taken for a medium one (round-4 minor).
+    static func fits(_ f: CGRect, family: String) -> Bool {
+        switch family {
+        case "small": return f.width > 120 && f.width < 220 && f.height > 120 && f.height < 220
+        case "large": return f.width > 280 && f.height > 300 && f.height < 460
+        default: return f.width > 280 && f.height > 120 && f.height < 220
+        }
     }
 
     /// Where the Home Screen's pages start (iPhone 17 Pro): above it are the status bar and the Dynamic
@@ -1269,6 +1289,12 @@ final class TapMatrix {
     /// already drawn at the mark (or before the action): a proof must be caused by the action.
     private var proofWords: [String] = []
     private var proofBefore: [String]?
+
+    /// A text anywhere in the app (any layer, scrolled out of view or not).
+    func appHasText(_ text: String) -> Bool {
+        hearth.state == .runningForeground
+            && hearth.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists
+    }
 
     /// A text drawn in the app's topmost layer: it exists and takes a tap (nothing covers it).
     func appShowsHittable(_ text: String) -> Bool {
@@ -1465,9 +1491,10 @@ final class TapMatrix {
 
     struct StubLog {
         let entries: [[String: Any]]
-        /// The brain's read-only command: it re-reads the plugs and never reaches ChargePoint
-        /// (HearthKit CpBrainPlugCheck.swift: "read-only, taken while watch-only is on, no target").
-        /// A ↻ is allowed to send it; it counts as a read, never as an action.
+        /// The brain's plug re-check: it changes nothing at ChargePoint, but it is NOT traffic-free (it
+        /// makes a ChargePoint stations call, spends the brain's 8/h budget and pulls the run's next read
+        /// forward; round-4 review). So it is a send everywhere, allowed only where a row expects a read
+        /// (the ↻ keys: `reads`), and never counted as the read itself.
         static let readOnlyCommands: Set<String> = ["checkPlugs"]
         private var allCommands: [(String, Int?)] {
             entries.compactMap { e in
@@ -1476,7 +1503,10 @@ final class TapMatrix {
                 return (c, body["minutes"] as? Int)
             }
         }
-        var commands: [(String, Int?)] { allCommands.filter { !Self.readOnlyCommands.contains($0.0) } }
+        /// Every command sent, the plug re-check included.
+        var commands: [(String, Int?)] { allCommands }
+        /// What a `reads` row may send beside its read: nothing but the plug re-check.
+        var commandsBesidesRecheck: [(String, Int?)] { allCommands.filter { !Self.readOnlyCommands.contains($0.0) } }
         var services: [String] {
             entries.compactMap { e in
                 guard e["method"] as? String == "POST", let p = e["path"] as? String, p.hasPrefix("/api/services/") else { return nil }
@@ -1494,7 +1524,6 @@ final class TapMatrix {
                 e["method"] as? String == "GET" && ((e["path"] as? String)?.contains("/phone/snapshot") == true
                     || (e["path"] as? String)?.hasPrefix("/api/states") == true)
             }.count + entries.filter { $0["method"] as? String == "POST" && $0["path"] as? String == "/api/template" }.count
-                + allCommands.filter { Self.readOnlyCommands.contains($0.0) }.count
         }
         var widgetReads: Int {
             entries.filter { e in

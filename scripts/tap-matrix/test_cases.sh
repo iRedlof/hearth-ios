@@ -28,6 +28,12 @@ eng = open(sys.argv[1] + "/../../HearthTapMatrixTests/TapMatrixEngine.swift").re
 body = eng[eng.index("private func runCase("):][:400]
 assert 'currentCase = c["id"]' in body, "runCase doesn't tag its result with the case id"
 print("ok   re-review I-3: runCase tags every result with its case id")
+for needle, why in [('proofBefore = proofWords.filter(appHasText)', "the mark's before-set is built from existence anywhere"),
+                    ('let startShown = proofWords.filter(appHasText)', "the before-action set is built from existence anywhere"),
+                    ('contains(where: appHasText)   // anywhere', "appAbsent is plain existence"),
+                    ('proofWords = []; proofBefore = nil', "runCase resets the proof state")]:
+    assert needle in eng, why
+    print(f"ok   round-4: {why}")
 assert not cases.lint_specific(g(("R", k("A"), {"outcome": "busy", "all": ["Working…"]})))
 print("ok   busy with its drawn label passes the lint")
 print("cases lint: all tests passed")
