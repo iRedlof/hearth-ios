@@ -22,6 +22,10 @@ LA_ASK = ["LA-01-LEAVE", "LA-04-ACCEPT", "LA-04-SNOOZE", "LA-07-LEAVE", "LA-10-S
 LA_OPEN = ["LA-18-OPEN", "LA-20-OPEN", "LA-27-OPEN", "LA-X-LAPSED-OPEN", "LA-X-CANSTOPFALSE", "LA-X-PROMPTUP"]
 RULES = [
     # --- the one card (widget + Live Activity) ---
+    ("CpLiveIslandViews.swift::CpLiveIslandKey.body::hit-shape", ["DI-X-EDGE"]),
+    ("CpCard/CpCardParts.swift::CpLiveAutoPill.body::hit-shape", ["CPW-ALL-RAIL", "CPW-ALL-EDGE", "LA-ALL-EDGE"]),
+    ("WidgetGalleryView.swift::", ["APP-GALLERY", "W-ALL-EDGE"]),
+    ("::hit-shape::", ["W-ALL-EDGE"]),
     ("CpCardView.swift::CpCardView.refresh::invalidatable-label", ["CPW-ALL-REFRESH"]),
     ("BeaconFreshness.swift::BeaconFreshness.refreshLabel::invalidatable-label", ["W-ALL-REFRESH", "CPB-ALL-REFRESH"]),
     ("CpConfirmStepView.swift::CpConfirmStepView.body::invalidatable-label", ["CPB-STEP-LOADING", "CPB-JOINSTEP-JOIN", "CPB-JOINSTEP-AUTORUN"]),

@@ -81,6 +81,7 @@ CARD_RULES = [
     {"zone": "rail", "type": "text", "row": "CPW-ALL-RAIL", "expect": expect("noop")},
     {"zone": "body", "type": "text", "row": "CPW-ALL-BODY", "expect": expect("noop")},
     {"blank": True, "row": "CPW-ALL-BLANK", "expect": expect("noop")},
+    {"edge": True, "row": "CPW-ALL-EDGE", "expect": expect("noop")},
 ]
 
 OPEN_CP = expect("opensUrl", url="chargepoint://")
@@ -154,6 +155,7 @@ BEACON_RULES = [
     {"match": "^Check again$", "type": "button", "row": "CPB-ALL-REFRESH", "expect": expect("reads")},
     {"type": "text", "row": "CPB-ALL-TEXT", "expect": expect("noop")},
     {"blank": True, "row": "CPB-ALL-BLANK", "expect": expect("noop")},
+    {"edge": True, "row": "CPB-ALL-EDGE", "expect": expect("noop")},
 ]
 BEACON = {
     "B-idle": [("CPB-IDLE-JOIN", key("Join"), step("Join the waitlist?", "Cancel", "Auto-run", "Join")),
@@ -178,6 +180,7 @@ LA_RULES = [
     {"match": "…$", "type": "text", "row": "LA-ALL-WORKING", "expect": expect("noop")},
     {"type": "text", "row": "LA-ALL-TEXT", "expect": expect("noop")},
     {"blank": True, "row": "LA-ALL-BLANK", "expect": expect("noop")},
+    {"edge": True, "row": "LA-ALL-EDGE", "expect": expect("noop")},
 ]
 LA_KEYS = {
     "02-in-line": [("LA-01-LEAVE", key("Leave"), LEAVE_STEP),
@@ -228,6 +231,7 @@ LA_STAGE_KEYS = {
 ISLAND_RULES = [
     {"type": "text", "row": "DI-X-ALL-TEXT", "expect": expect("noop")},
     {"blank": True, "row": "DI-X-ALL-BLANK", "expect": expect("noop")},
+    {"edge": True, "row": "DI-X-EDGE", "expect": expect("noop")},
 ]
 ISLAND = {  # expanded: the stages whose island differs (keys or none)
     "02-in-line": [("DI-X-INLINE", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
@@ -249,7 +253,8 @@ WIDGETS = {
         {"match": "^Close$", "row": "W-GARAGE-CLOSE", "expect": expect("sends", service="cover.close_cover")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
-        {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")}]},
+        {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
+        {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
     "Thermostat": {"family": "medium", "marker": "Hallway", "rules": [
         {"match": "(?i)(lower|down|−|-)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
         {"match": "(?i)(raise|up|\\+)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
@@ -257,45 +262,53 @@ WIDGETS = {
         {"match": "(?i)^resume", "type": "button", "row": "W-THERMO-RESUME", "expect": expect("sends", service="button.press")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "text", "row": "W-THERMO-BLANK", "expect": expect("noop")},
-        {"blank": True, "row": "W-THERMO-BLANK", "expect": expect("noop")}]},
+        {"blank": True, "row": "W-THERMO-BLANK", "expect": expect("noop")},
+        {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
     "Thermostat#small": {"family": "small", "gallery": "Thermostat", "marker": "Hallway", "rules": [
         {"match": "(?i)(lower|down|−|-)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
         {"match": "(?i)(raise|up|\\+)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
         {"match": "(?i)^(heat|cool|off)$", "type": "button", "row": "W-THERMO-MODEKEY", "expect": expect("sends", service="climate.set_hvac_mode")},
         {"type": "text", "row": "W-THERMO-BLANK", "expect": expect("noop")},
-        {"blank": True, "row": "W-THERMO-BLANK", "expect": expect("noop")}]},
+        {"blank": True, "row": "W-THERMO-BLANK", "expect": expect("noop")},
+        {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
     "Lights": {"family": "medium", "marker": "Kitchen", "rules": [
         {"match": "^Lights", "row": "W-LIGHTS-TITLE", "expect": expect("opensApp", screen="allLights")},
         {"match": "(?i)(previous|next|page|▲|▼)", "type": "button", "row": "W-LIGHTS-PAGE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "button", "row": "W-LIGHTS-TILE", "expect": expect("sends", service="light.")},
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
-        {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")}]},
+        {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
+        {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
     "Favourites": {"family": "medium", "marker": "Coffee", "rules": [
         {"match": "more$", "row": "W-ALL-MORE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "button", "row": "W-FAV-TILE", "expect": expect("sends", service=".turn_")},
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
-        {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")}]},
+        {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
+        {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
     "Quick": {"family": "medium", "marker": "Movie", "rules": [
         {"match": "more$", "row": "W-ALL-MORE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "button", "row": "W-QUICK-TILE", "expect": expect("sends", service="script.turn_on")},
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
-        {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")}]},
+        {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
+        {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
     "Car": {"family": "medium", "marker": None, "rules": [
         {"match": "Tesla", "row": "W-CAR-TESLA", "expect": expect("opensUrl", url="tesla://")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "text", "row": "W-CAR-BLANK", "expect": expect("noop")},
-        {"blank": True, "row": "W-CAR-BLANK", "expect": expect("noop")}]},
+        {"blank": True, "row": "W-CAR-BLANK", "expect": expect("noop")},
+        {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
     "Activity": {"family": "medium", "marker": None, "rules": [
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "text", "row": "W-ACTIVITY-ROWS", "expect": expect("noop")},
-        {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")}]},
+        {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
+        {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
     "Batteries": {"family": "medium", "marker": None, "rules": [
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "text", "row": "W-BATTERY-ROWS", "expect": expect("noop")},
-        {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")}]},
+        {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
+        {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
 }
 
 # Explicit widget cases: affordances that must exist (absent = the row fails), and double taps.

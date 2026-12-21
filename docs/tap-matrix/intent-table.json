@@ -100,6 +100,15 @@
    "today": "`label()` with no Button (CpCardView.swift:421), so it falls through to widgetURL → app"
   },
   {
+   "context": "",
+   "expected": "no-op (F-109b: an enlarged touch area never overlaps another element's text or touch area)",
+   "flag": "NEW (measured by the harness)",
+   "id": "CPW-ALL-EDGE",
+   "section": "1a. Targets on every run stage",
+   "target": "Every point 3 pt outside a key or the ↻, on a side that borders another element (the stamp beside the ↻, the caption or body text above the keys, the gap between two keys)",
+   "today": "the hit areas match their drawn shapes in code (↻ 26 pt frame and circle; keys 34 pt, fill to frame); not measured live yet"
+  },
+  {
    "context": "01-joined-no-place · Leave",
    "expected": "opens in-widget step \"Leave the waitlist?\" (Not yet / Leave)",
    "flag": "OK",
@@ -667,6 +676,15 @@
    "today": "widgetURL → app"
   },
   {
+   "context": "ALL Beacon states",
+   "expected": "no-op (F-109b)",
+   "flag": "NEW (measured by the harness)",
+   "id": "CPB-ALL-EDGE",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Every point 3 pt outside a key or the Auto pill (62×22, drawn to its frame), toward the rail's state word or the body text",
+   "today": "drawn-shape hit areas in code; not measured live yet"
+  },
+  {
    "context": "Placeholder skeleton (F-75, install time)",
    "expected": "no-op",
    "flag": "MISMATCH (QA-89)",
@@ -944,6 +962,15 @@
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
    "target": "every blank point",
    "today": "widgetURL → app"
+  },
+  {
+   "context": "ALL LA stages",
+   "expected": "no-op (F-109b)",
+   "flag": "NEW (measured by the harness)",
+   "id": "LA-ALL-EDGE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Points 3 pt outside the key row (above it, toward the caption and body)",
+   "today": "drawn-shape hit areas in code; Lock Screen taps by position"
   },
   {
    "context": "13-accepting",
@@ -1333,6 +1360,15 @@
    "today": "widgetURL → app"
   },
   {
+   "context": "ALL stages with keys",
+   "expected": "no-op (F-109b)",
+   "flag": "NEW (measured by the harness)",
+   "id": "DI-X-EDGE",
+   "section": "4a. Expanded (long-press)",
+   "target": "Points 3 pt outside each island key (its contentShape is its drawn rounded rectangle)",
+   "today": "`contentShape(RoundedRectangle)` = the drawn key (CpLiveIslandViews.swift)"
+  },
+  {
    "context": "Stages with keys: 04–20 (offer, step, failed, snoozed, held), 21–22, 27–28",
    "expected": "the same as the matching LA-* row (accept, snooze and leave steps; Open app; Rejoin, Keep, Done, Stop)",
    "flag": "inherits the LA flags: OK for accept, snooze, leave and Open app; MISMATCH (QA-109) for Rejoin, Keep charging, I'm done and Stop",
@@ -1457,6 +1493,15 @@
    "section": "6a. Targets every non-ChargePoint widget shares",
    "target": "every blank point, header title, rail, row text",
    "today": "iOS opens Hearth at its last screen"
+  },
+  {
+   "context": "every widget",
+   "expected": "no-op (F-109b)",
+   "flag": "NEW (measured by the harness)",
+   "id": "W-ALL-EDGE",
+   "section": "6a. Targets every non-ChargePoint widget shares",
+   "target": "Every point 3 pt outside a key, tile or ↻, toward neighbouring text",
+   "today": "not measured live yet"
   },
   {
    "context": "Car",

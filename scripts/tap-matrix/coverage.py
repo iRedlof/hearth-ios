@@ -18,6 +18,8 @@ intent table (`docs/tap-matrix/intent-table.md`), through `docs/tap-matrix/ancho
 5. F-103 (fail closed): a `.widgetURL(` or `Link(` in a ChargePoint widget / Live Activity source must
    map to a row whose expected outcome opens an app (an explicit key), an EXCEPTION row, or a
    MISMATCH row (a filed bug, reported as known-failing).
+5c. Every `.contentShape(` and `.frame(min…:)` (F-109b: an enlarged touch area) is an anchor that
+   must map to an EDGE row (taps 3 pt outside the control expect nothing).
 5b. Every `.invalidatableContent()` (QA-89's root cause: on a control's label it lost the tap to the
    widget's URL) is an anchor naming the rows whose taps it can steal; the harness proves them.
 6. `docs/tap-matrix/intent-table.json` must equal the compiled table (`table.py`).
@@ -94,6 +96,10 @@ def scan(repo):
                         # QA-89's root cause (fix lane, proven on the Simulator): `.invalidatableContent()`
                         # on a widget control's label leaves WidgetKit no control there, so the tap falls
                         # to the widget's URL. Any occurrence inside a Button/Link body is an anchor.
+                        # F-109b: a hit area larger than the drawn shape may overlap a neighbour. Every
+                        # .contentShape( and frame(min…) is an anchor that must name its EDGE row.
+                        if re.search(r"\.contentShape\(|\.frame\(\s*min(Width|Height):", line):
+                            hits.append(("hit-shape", "contentShape" if "contentShape" in line else "frameMin"))
                         if ".invalidatableContent(" in line:
                             hits.append(("invalidatable-label", "invalidatableContent"))
                         face = KEY_FACES.search(line)
@@ -186,6 +192,10 @@ def main():
                 problems.append(f"UNKNOWN row {rid} in anchors.json for {key}")
     # 5. F-103, fail closed
     for key, a in code_keys.items():
+        if a["mechanism"] == "hit-shape":
+            if key in mapped and not any(r.endswith("-EDGE") for r in mapped.get(key, [])):
+                problems.append(f"F-109b {a['file']}:{a['line']}: an enlarged touch area must map to an EDGE row")
+            continue
         if a["mechanism"] == "invalidatable-label":
             # It must name the rows whose taps it can steal; the harness proves those rows on the
             # Simulator (QA-89: on the ChargePoint ↻ it sent the tap to the widget's URL).

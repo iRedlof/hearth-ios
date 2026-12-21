@@ -36,4 +36,6 @@ s = s.replace('CpCardStageInput(id: "28-overdue"', 'CpCardStageInput(id: "29-inj
 open(p, "w").write(s)
 PY
 expect_fail "a new card stage fails until it has rows" "STAGE 29-injected"
+fresh; inject Shared/CpCard/CpCardView.swift "    private var refresh: some View {" "    private var injectedHit: some View { Text(\"x\").frame(minHeight: 44).contentShape(Rectangle()) }"
+expect_fail "F-109b: a new enlarged touch area (contentShape / frame(min…)) fails until it has an EDGE row" "hit-shape"
 echo "coverage guard: all guard tests passed"

@@ -64,6 +64,7 @@ The Stage column for all of these rows is: ALL run stages (01–28, 02-in-line-l
 | CPW-ALL-BLANK | Every blank point not on a control: gaps between keys, padding, the empty body, the corners. The harness grid-sweeps them. | no-op | widgetURL → app | MISMATCH (QA-89) |
 | CPW-ALL-WORKING | The working key while a command runs ("Accepting…", spinner) | no-op (busy; F-105 Q11: drawn inert, never falls through) | drawn as `BeaconPanelKey` with no Button (CpCardView.swift:350), so it falls through to widgetURL → app. `CpConfirmStepView` guards this case (its comment: "rather than falling through to the widget's link and opening the app"); the card doesn't. | MISMATCH (QA-89) |
 | CPW-ALL-OFFKEY | A key drawn "off" (no origin, or another command running: `CpKeyRoute.off`) | no-op (F-105 Q11) | `label()` with no Button (CpCardView.swift:421), so it falls through to widgetURL → app | MISMATCH (QA-89) |
+| CPW-ALL-EDGE | Every point 3 pt outside a key or the ↻, on a side that borders another element (the stamp beside the ↻, the caption or body text above the keys, the gap between two keys) | no-op (F-109b: an enlarged touch area never overlaps another element's text or touch area) | the hit areas match their drawn shapes in code (↻ 26 pt frame and circle; keys 34 pt, fill to frame); not measured live yet | NEW (measured by the harness) |
 
 ### 1b. Keys per run stage (widget)
 
@@ -141,6 +142,7 @@ keys come from `cpPrimaryKeyRoute` (`CpWidgetKeys.swift`) and the Auto pill from
 | CPB-ALL-REFRESH | ALL Beacon states below | ↻ (header) | acts in place: brain re-read | `BeaconFreshness.swift:57` `CpWidgetRefreshIntent` | OK (verify, see QA-89) |
 | CPB-ALL-TEXT | ALL Beacon states | Site, account footer, hero ("78", "Sign in", "No answer"), rail lines, floors, setup sentence, "Checked" stamp | no-op | widgetURL → app, CP details | MISMATCH (QA-89) |
 | CPB-ALL-BLANK | ALL Beacon states | every blank point | no-op | widgetURL → app | MISMATCH (QA-89) |
+| CPB-ALL-EDGE | ALL Beacon states | Every point 3 pt outside a key or the Auto pill (62×22, drawn to its frame), toward the rail's state word or the body text | no-op (F-109b) | drawn-shape hit areas in code; not measured live yet | NEW (measured by the harness) |
 | CPB-PLACEHOLDER | Placeholder skeleton (F-75, install time) | anywhere | no-op | widgetURL → app | MISMATCH (QA-89) |
 | CPB-IDLE-JOIN | Idle, not in line (waitlist open) | Join | opens in-widget step "Join the waitlist?" (Cancel / Auto-run / Join) | `CpConfirmOpenIntent(.join)` | OK |
 | CPB-IDLE-JOINAUTO | Idle | Join + Auto | opens in-widget step "Start auto-run?" (Cancel / Join & start auto) | `cpJoinAutoKeyRoute` → confirm(.auto, .join) | OK |
@@ -186,6 +188,7 @@ There is no ↻ on the Live Activity.
 |---|---|---|---|---|---|
 | LA-ALL-TEXT | ALL LA stages (01–28 + extras) | Site, stamp, rail, tracker, body, caption | no-op (stays on the Lock Screen) | widgetURL → app, CP details | MISMATCH (QA-109) |
 | LA-ALL-BLANK | ALL LA stages | every blank point | no-op | widgetURL → app | MISMATCH (QA-109) |
+| LA-ALL-EDGE | ALL LA stages | Points 3 pt outside the key row (above it, toward the caption and body) | no-op (F-109b) | drawn-shape hit areas in code; Lock Screen taps by position | NEW (measured by the harness) |
 | LA-ALL-WORKING | 13-accepting | the working key "Accepting…" | no-op | not a Button → widgetURL → app | MISMATCH (QA-109) |
 | LA-ALL-INERT | Any stage with no origin (budget-dropped) | Accept / Snooze / Leave / … | no-op: drawn inert, never falls through (F-105 Q11) | `.inert` → label only → widgetURL → app | MISMATCH (QA-109) |
 | LA-01-LEAVE | 01, 02, 03 (+ long-levels, levelStages) | Leave | opens in-card step "Tap Leave again to give up your place" (Not yet / Leave) | `CpLiveConfirmOpenIntent(.leave)` | OK |
@@ -228,6 +231,7 @@ each does, follows the Live Activity rows above (F-101), so every LA-* key row h
 |---|---|---|---|---|---|
 | DI-X-ALL-TEXT | ALL stages | Mark, clock, leading and trailing text, time bar, lead line, port note, tracker | no-op (the island stays expanded or collapses; no app) | widgetURL → app | MISMATCH (QA-109); probe P3: a full-bleed no-op holds on the expanded island, so it's fixable |
 | DI-X-ALL-BLANK | ALL stages | blank | no-op | widgetURL → app | MISMATCH (QA-109) |
+| DI-X-EDGE | ALL stages with keys | Points 3 pt outside each island key (its contentShape is its drawn rounded rectangle) | no-op (F-109b) | `contentShape(RoundedRectangle)` = the drawn key (CpLiveIslandViews.swift) | NEW (measured by the harness) |
 | DI-X-KEYS | Stages with keys: 04–20 (offer, step, failed, snoozed, held), 21–22, 27–28 | each key | the same as the matching LA-* row (accept, snooze and leave steps; Open app; Rejoin, Keep, Done, Stop) | `CpLiveIslandCardKeys` → `CpCardKeyButton` | inherits the LA flags: OK for accept, snooze, leave and Open app; MISMATCH (QA-109) for Rejoin, Keep charging, I'm done and Stop |
 | DI-X-INLINE | 01–03 | (no keys) | no-op anywhere | widgetURL → app | MISMATCH (QA-109) |
 | DI-X-CHARGING | 23–26 | (no keys; no Stop on the island, F-101a) | no-op anywhere | widgetURL → app | MISMATCH (QA-109) |
@@ -273,6 +277,7 @@ Every row below applies to every family the widget has.
 | W-ALL-REFRESH | Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites | ↻ | acts in place: `WidgetRefreshIntent(kind)`, a reload with no service call | `BeaconFreshness.swift:59` | OK |
 | W-THERMO-REFRESH-NOORIGIN | Thermostat medium with `evidence.origin == nil` | ↻ (drawn) | acts in place (re-read) | not a control, so it falls through to widgetURL → readings | MISMATCH (QA-94) |
 | W-ALL-BLANK | Alarm, Batteries, Activity, Lights, Quick, Favourites | every blank point, header title, rail, row text | no-op | iOS opens Hearth at its last screen | MISMATCH (QA-94) |
+| W-ALL-EDGE | every widget | Every point 3 pt outside a key, tile or ↻, toward neighbouring text | no-op (F-109b) | not measured live yet | NEW (measured by the harness) |
 | W-CAR-BLANK | Car | rail, photo, charge bar, header, "Open · Details" | no-op (F-105 Q13). Readings are reached through the new "Readings ›" title link, W-CAR-TITLE. | widgetURL → Car readings | MISMATCH (QA-94) |
 | W-THERMO-BLANK | Thermostat medium and small | rail, header, setpoint text, "Off / Choose a mode" well | no-op (F-105 Q13). Readings are reached through W-THERMO-TITLE. | widgetURL → Thermostat readings | MISMATCH (QA-94) |
 | W-ALL-PLACEHOLDER | every widget's placeholder or skeleton | anywhere | no-op | no widgetURL (Car and Thermostat are `.inert`), so it opens Hearth at its last screen. Alarm ↻ is live even here (no `interactionsEnabled` gate). | MISMATCH (QA-94) |

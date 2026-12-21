@@ -267,6 +267,29 @@ final class TapMatrix {
                   expect: rule["expect"] as? [String: Any] ?? [:], seq: seq, before: before, frame: frame)
             restore(frame: frame, base: base, reseed: reseed)
         }
+        // F-109b: an enlarged touch area may never overlap a neighbour: 3 pt outside every control,
+        // on each side that stays inside the card and off every other control, nothing may happen.
+        if let edge = rules.first(where: { $0["edge"] as? Bool == true }) {
+            let buttons = items.filter(\.isButton)
+            var points: [(String, CGPoint)] = []
+            for b in buttons {
+                let r = b.frame
+                for (side, p) in [("left", CGPoint(x: r.minX - 3, y: r.midY)), ("right", CGPoint(x: r.maxX + 3, y: r.midY)),
+                                  ("above", CGPoint(x: r.midX, y: r.minY - 3)), ("below", CGPoint(x: r.midX, y: r.maxY + 3))] {
+                    guard f.insetBy(dx: 2, dy: 2).contains(p),
+                          !buttons.contains(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(p) }) else { continue }
+                    points.append(("\(b.label) \(side)", p))
+                }
+            }
+            for (name, p) in points.prefix(10) {
+                ensureBase(frame: frame, base: base, reseed: reseed)
+                let before = bodyHash(frame()), seq = stubSeq()
+                tap(p)
+                judge(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)",
+                      expect: edge["expect"] as? [String: Any] ?? ["outcome": "noop"], seq: seq, before: before, frame: frame)
+                restore(frame: frame, base: base, reseed: reseed)
+            }
+        }
         if let blank = rules.first(where: { $0["blank"] as? Bool == true }) {
             for (i, p) in blankPoints(in: f, items: items).enumerated() {
                 ensureBase(frame: frame, base: base, reseed: reseed)
@@ -280,7 +303,7 @@ final class TapMatrix {
     }
 
     private func matches(_ rule: [String: Any], item: Item, zone: String) -> Bool {
-        if rule["blank"] as? Bool == true { return false }
+        if rule["blank"] as? Bool == true || rule["edge"] as? Bool == true { return false }
         if let type = rule["type"] as? String, type != (item.isButton ? "button" : "text") { return false }
         if let z = rule["zone"] as? String, z != zone { return false }
         if let pattern = rule["match"] as? String {
@@ -494,6 +517,8 @@ final class TapMatrix {
             ("LA-ALL-TEXT", "body", CGPoint(x: card.minX + 230, y: card.minY + 70)),
             ("LA-ALL-BLANK", "top-right", CGPoint(x: card.maxX - 12, y: card.minY + 40)),
             ("LA-ALL-BLANK", "under-rail", CGPoint(x: card.minX + 20, y: card.maxY - 8)),
+            // F-109b: 3 pt above the key row, toward the caption and body.
+            ("LA-ALL-EDGE", "above-keys", CGPoint(x: keyPoint(0, of: max(1, stageKeys.count), in: card).x, y: card.maxY - 4 - 34 - 3)),
         ]
         for (row, name, p) in points {
             if regionHash(keyRow(card)) != baseRow { reseed() }

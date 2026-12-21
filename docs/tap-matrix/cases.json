@@ -103,6 +103,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -257,6 +264,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -370,6 +384,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -483,6 +504,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -840,6 +868,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -971,6 +1006,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -1102,6 +1144,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -1233,6 +1282,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -1403,6 +1459,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -1534,6 +1597,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -1665,6 +1735,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -1780,6 +1857,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -1905,6 +1989,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -2055,6 +2146,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -2182,6 +2280,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -2306,6 +2411,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -2430,6 +2542,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -2564,6 +2683,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -2677,6 +2803,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -2790,6 +2923,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -2903,6 +3043,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -3012,6 +3159,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -3121,6 +3275,13 @@
        "outcome": "noop"
       },
       "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
      }
     ]
    },
@@ -3443,6 +3604,13 @@
        "outcome": "noop"
       },
       "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
      }
     ]
    },
@@ -3491,6 +3659,13 @@
        "outcome": "noop"
       },
       "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
      }
     ]
    },
@@ -3539,6 +3714,13 @@
        "outcome": "noop"
       },
       "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
      }
     ]
    },
@@ -3587,6 +3769,13 @@
        "outcome": "noop"
       },
       "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
      }
     ]
    },
@@ -3636,6 +3825,13 @@
        "outcome": "noop"
       },
       "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
      }
     ]
    },
@@ -3738,6 +3934,13 @@
        "outcome": "noop"
       },
       "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
      }
     ]
    },
@@ -4019,6 +4222,13 @@
        "outcome": "noop"
       },
       "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
      }
     ]
    },
@@ -4124,6 +4334,13 @@
        "outcome": "noop"
       },
       "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
      }
     ]
    },
@@ -4190,6 +4407,13 @@
        "outcome": "noop"
       },
       "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
      }
     ]
    },
@@ -4256,6 +4480,13 @@
        "outcome": "noop"
       },
       "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
      }
     ]
    },
@@ -4331,6 +4562,13 @@
        "outcome": "noop"
       },
       "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
      }
     ]
    },
@@ -4411,6 +4649,13 @@
        "outcome": "noop"
       },
       "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
      }
     ]
    },
@@ -4489,6 +4734,13 @@
        "outcome": "noop"
       },
       "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
      }
     ]
    },
@@ -4564,6 +4816,13 @@
        "outcome": "noop"
       },
       "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
      }
     ]
    },
@@ -4628,6 +4887,13 @@
        "outcome": "noop"
       },
       "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
      }
     ]
    },
@@ -4687,6 +4953,13 @@
        "outcome": "noop"
       },
       "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
      }
     ]
    },
@@ -4867,6 +5140,13 @@
        "outcome": "noop"
       },
       "row": "DI-X-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-EDGE"
      }
     ]
    },
@@ -4942,6 +5222,13 @@
        "outcome": "noop"
       },
       "row": "DI-X-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-EDGE"
      }
     ]
    },
@@ -5017,6 +5304,13 @@
        "outcome": "noop"
       },
       "row": "DI-X-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-EDGE"
      }
     ]
    },
@@ -5087,6 +5381,13 @@
        "outcome": "noop"
       },
       "row": "DI-X-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-EDGE"
      }
     ]
    },
@@ -5208,6 +5509,13 @@
        "outcome": "noop"
       },
       "row": "W-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "W-ALL-EDGE"
      }
     ]
    },
@@ -5295,6 +5603,13 @@
        "outcome": "noop"
       },
       "row": "W-THERMO-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "W-ALL-EDGE"
      }
     ]
    },
@@ -5353,6 +5668,13 @@
        "outcome": "noop"
       },
       "row": "W-THERMO-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "W-ALL-EDGE"
      }
     ]
    },
@@ -5437,6 +5759,13 @@
        "outcome": "noop"
       },
       "row": "W-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "W-ALL-EDGE"
      }
     ]
    },
@@ -5488,6 +5817,13 @@
        "outcome": "noop"
       },
       "row": "W-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "W-ALL-EDGE"
      }
     ]
    },
@@ -5539,6 +5875,13 @@
        "outcome": "noop"
       },
       "row": "W-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "W-ALL-EDGE"
      }
     ]
    },
@@ -5596,6 +5939,13 @@
        "outcome": "noop"
       },
       "row": "W-CAR-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "W-ALL-EDGE"
      }
     ]
    },
@@ -5632,6 +5982,13 @@
        "outcome": "noop"
       },
       "row": "W-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "W-ALL-EDGE"
      }
     ]
    },
@@ -5668,6 +6025,13 @@
        "outcome": "noop"
       },
       "row": "W-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "W-ALL-EDGE"
      }
     ]
    },
@@ -6422,5 +6786,5 @@
    "why": "no case yet"
   }
  },
- "tableSha256": "59271cdbae1b8373528ffbec00686a6da1515ea3b642984ce328ef16f7ff8599"
+ "tableSha256": "c02d0ee58d1a575ac52cfca513b2ba9664a5d28ee357650c8683ff4dd1cf02db"
 }

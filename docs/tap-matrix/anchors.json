@@ -81,6 +81,9 @@
   "Shared/AlarmBeaconView.swift::AlarmBeaconView.recoveryKey::button-intent::HaSetupIntent": [
    "W-ALL-SETUP"
   ],
+  "Shared/AlarmCompactDoorRow.swift::AlarmCompactDoorLabel.body::hit-shape::frameMin": [
+   "W-ALL-EDGE"
+  ],
   "Shared/AlarmGarageRowView.swift::AlarmGarageRowView.control::button-intent::DoorActionIntent": [
    "W-GARAGE-OPEN",
    "W-GARAGE-STOP"
@@ -129,6 +132,9 @@
    "W-THERMO-STEP",
    "W-THERMO-MODEKEY",
    "W-THERMO-LITKEY"
+  ],
+  "Shared/CompactThermostat/CompactThermostatParts.swift::CtKey.body::hit-shape::contentShape": [
+   "W-ALL-EDGE"
   ],
   "Shared/CpBeaconView.swift::CpBeaconView.openKey::link::URL(string: \"chargepoint://\")!": [
    "CPB-IDLE-OPEN",
@@ -185,6 +191,16 @@
    "CPB-HASIGNIN",
    "CPB-NOTLINKED",
    "DL-HOME"
+  ],
+  "Shared/CpCard/CpCardParts.swift::CpLiveAutoPill.body::hit-shape::frameMin": [
+   "CPW-ALL-RAIL",
+   "CPW-ALL-EDGE",
+   "LA-ALL-EDGE"
+  ],
+  "Shared/CpCard/CpCardParts.swift::CpLiveAutoPill.body::hit-shape::frameMin#2": [
+   "CPW-ALL-RAIL",
+   "CPW-ALL-EDGE",
+   "LA-ALL-EDGE"
   ],
   "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::bare-label::": [
    "LA-ALL-INERT"
@@ -412,6 +428,12 @@
   "Shared/CpLiveIslandViews.swift::CpLiveIslandCardKeys.body::key-face::CpLiveIslandKey#2": [
    "DI-X-KEYS"
   ],
+  "Shared/CpLiveIslandViews.swift::CpLiveIslandKey.body::hit-shape::contentShape": [
+   "DI-X-EDGE"
+  ],
+  "Shared/Panels/BeaconPanelHeader.swift::BeaconPanelHeader.row::hit-shape::frameMin": [
+   "W-ALL-EDGE"
+  ],
   "Shared/Panels/BeaconPanelMore.swift::BeaconPanelMore.body::button-intent::HaSetupIntent": [
    "W-ALL-MORE"
   ],
@@ -465,6 +487,9 @@
    "W-THERMO-STEP",
    "W-ALL-DISABLED"
   ],
+  "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.setpointRow::hit-shape::frameMin": [
+   "W-ALL-EDGE"
+  ],
   "Shared/ThermostatBeaconView.swift::ThermostatFocusedCard.accessibilityBands::link::destination": [
    "W-THERMO-XXXL",
    "DL-THERMO"
@@ -472,6 +497,10 @@
   "Shared/ThermostatBeaconView.swift::ThermostatFocusedCard.panel::link::destination": [
    "W-THERMO-XXXL",
    "DL-THERMO"
+  ],
+  "Shared/WidgetGalleryView.swift::WidgetGalleryView.selectorLabel::hit-shape::contentShape": [
+   "APP-GALLERY",
+   "W-ALL-EDGE"
   ]
  },
  "stages": [
