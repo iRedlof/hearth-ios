@@ -44,6 +44,8 @@ struct CpWidgetTapTargetsTests {
         // The explicit keys that open an app, by their own words.
         case .openApp: return key.title == cpOpenAppKeyLabel
         case .brainPage: return key.title == "Sign in"
+        // Update Hearth (QA-105): TestFlight / the App Store, by its own words.
+        case .updateHearth: return key.title == CpPrimaryAction.updateHearth.label
         case .openHearth, .excludedChargers, .off: return false
         }
     }
@@ -179,7 +181,7 @@ struct CpWidgetTapSourceTests {
         let linkCases = cases.filter { $0.contains("Link(") }.map { String($0.split(separator: ":")[0]) }
         // Open app (ChargePoint's app) and the explicit sign-in/setup pages: by their own words.
         #expect(Set(linkCases.map { $0.trimmingCharacters(in: .whitespaces) })
-            .isSubset(of: ["case .brainPage", "case .openHearth", "case .excludedChargers"]))
+            .isSubset(of: ["case .brainPage", "case .openHearth", "case .excludedChargers", "case .updateHearth"]))
         #expect(body[..<end.lowerBound].contains("case .openApp:\n            Link(destination: URL(string: \"chargepoint://\")!)"))
         for intentCase in ["case .confirm", "case .checkAgain", "case .signIn", "case .location"] {
             let line = try #require(cases.first { $0.contains(intentCase) }, "\(intentCase) missing")
