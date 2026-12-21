@@ -148,7 +148,7 @@ struct CpWidgetTapSourceTests {
 
     @Test("The ChargePoint widget has no widgetURL, and its body sits on the blank-tap catcher")
     func noWidgetURL() throws {
-        let widget = try Self.block(try Self.source("HearthWidgets/HearthWidgetBundle.swift"),
+        let widget = try Self.block(try Self.source("HearthWidgets/CpWidget.swift"),
                                     from: "struct ChargePointWidget: Widget {")
         #expect(!widget.contains(".widgetURL("), "a widgetURL opens Hearth on any tap that misses a key")
         #expect(!widget.contains("Link("))
@@ -190,7 +190,7 @@ struct CpWidgetTapSourceTests {
 
     @Test("The reload after a blank tap draws the kept card, before any read")
     func blankTapReloadReadsNothing() throws {
-        let bundle = try Self.source("HearthWidgets/HearthWidgetBundle.swift")
+        let bundle = try Self.source("HearthWidgets/CpWidget.swift")
         let timeline = try #require(bundle.range(of: "func getTimeline(in context: Context"))
         let body = bundle[timeline.lowerBound...]
         let spend = try #require(body.range(of: "CpWidgetBlankTapStore.spend(now: askedAt)"))

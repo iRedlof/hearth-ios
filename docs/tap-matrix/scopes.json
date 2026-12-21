@@ -27,7 +27,9 @@
    "text": "scoped gate approved by owner 2026-12-20 for QA-89/109/110 TF",
    "by": "owner (relayed by glimpse-82)",
    "date": "2026-12-20",
-   "uses": 1
+   "uses": 1,
+   "definitionDigest": "c6eef24eae83884efa3591afe234e78732ceb3902c0e900840e175e8f4e3075e",
+   "_definitionDigest": "sha256 of the scope definition the approval covers (scope_pins.definition_digest): rows, surfaces, groups, baseline, paths, notApp, pins."
   },
   "groups": [
    "w:Home Alarm",
@@ -80,13 +82,13 @@
    "HearthCore/Tests/*"
   ],
   "pinned": {
-   "Hearth/HearthApp.swift": "433715c39c6cb03633aa0eb01d7ce914ecd42f7297d125c088033eec3d3d33d0",
-   "Hearth/Home/HomeView.swift": "9e12e6c66e6be1193d5cd45f5f0d9b6d993e295592a6a04050dbe151fa278468",
-   "HearthKit/Sources/HearthKit/CardStyle/CardSmallPrint.swift": "ed4c6e4339863693d7e1fc441cdeadcf745a320ea56d84657d13a35f091d8daf",
-   "HearthWidgets/HearthWidgetBundle.swift": "1ee4516d606e69a17dba479e051daf52c36ac789d1234684692f857bdd589c57",
-   "Shared/ParityCatalog.swift": "b7efc38e8fac8c5c9a73cf9c8ec4f86bf800d99af4e0f3d9829ca806996364ad",
-   "project.yml": "cc5f255dcfc6354494ee5fb7dedfe158eccb7c7957cb4d2260ef0e6f2cfcd64d"
+   "Hearth/HearthApp.swift": "100644 blob b7439172e587091b978d34b071de7b96e25d8fa5",
+   "Hearth/Home/HomeView.swift": "100644 blob c1e58375d5b6f0a6d2a80d8786ee9b39ae417d9c",
+   "HearthKit/Sources/HearthKit/CardStyle/CardSmallPrint.swift": "100644 blob 490fd658d32dc2b88d2697772c005c8f884b6d06",
+   "HearthWidgets/HearthWidgetBundle.swift": "100644 blob e87e22b00670d383338621b32efda7b3cd07484a",
+   "Shared/ParityCatalog.swift": "100644 blob 26749e31d37b2372cc0ec3e01c347bb6d3d3d2e8",
+   "project.yml": "100644 blob 8b4c60085197225719ccc0106b22e762cc7a1540"
   },
-  "_pinned": "Files mixing gated and ungated code: each is pinned by the sha256 of `git diff --no-renames -U0 <baseline> <S> -- <file>` (scope_pins.py); any later edit needs a new approval."
+  "_pinned": "Files mixing gated and ungated code, pinned by `git ls-tree <S> -- <file>` (mode + full blob id) at the approved commit; any later edit needs a new approval."
  }
 }

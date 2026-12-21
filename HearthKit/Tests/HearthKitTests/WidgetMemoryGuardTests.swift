@@ -52,8 +52,9 @@ struct WidgetMemoryGuardTests {
     @Test("ChargePoint and Thermostat placeholders are the skeleton; their gallery previews are not",
           arguments: ["CpProvider", "ThermostatProvider"])
     func placeholdersAreSkeletons(_ provider: String) throws {
-        let text = try String(contentsOf: Self.root.appendingPathComponent("HearthWidgets/HearthWidgetBundle.swift"),
-                              encoding: .utf8)
+        // The ChargePoint widget has its own file; the others are in the bundle.
+        let file = provider == "CpProvider" ? "HearthWidgets/CpWidget.swift" : "HearthWidgets/HearthWidgetBundle.swift"
+        let text = try String(contentsOf: Self.root.appendingPathComponent(file), encoding: .utf8)
         let start = try #require(text.range(of: "struct \(provider): TimelineProvider"))
         let rest = text[start.upperBound...]
         let body = rest[..<(rest.range(of: "\nstruct ")?.lowerBound ?? rest.endIndex)]

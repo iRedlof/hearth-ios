@@ -5,7 +5,17 @@
 # run against mutated copies of run.sh: each mutant must make at least one check fail.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-t="$(mktemp -d)"; trap 'rm -rf "$t"; rm -rf /tmp/tapmatrix-src-*-test-*' EXIT
+t="$(mktemp -d)"
+# Everything it makes is its own and is removed (portable: Linux CI and macOS).
+export TAPMATRIX_EVIDENCE_ROOT="$t/evidence"
+tmp_real="$(cd /tmp && pwd -P)"
+before="$(ls -d /tmp/tapmatrix-run-* /tmp/tapmatrix-src-* 2>/dev/null | sort || true)"
+cleanup() {   # this test's own leftovers only: never another run's
+  rm -rf "$t" /tmp/tapmatrix-fresh-test-*
+  comm -13 <(echo "$before") <(ls -d /tmp/tapmatrix-run-* /tmp/tapmatrix-src-* 2>/dev/null | sort) | while read -r d; do
+    [ -n "$d" ] && rm -rf "$d"; done
+}
+trap cleanup EXIT
 
 setup() {   # setup <run.sh to test>
   rm -rf "$t/r"; mkdir -p "$t/r/scripts/tap-matrix"; cd "$t/r"; git init -q; git config user.email t@e; git config user.name t
@@ -34,18 +44,22 @@ suite() {   # suite <run.sh>: the number of failed checks
   rm untracked.txt; echo more >> app.swift
   check "a tracked change in the caller's tree refuses a recorded run" 2 "has changes" REACHED-GUARD -- bash scripts/tap-matrix/run.sh
   git checkout -q app.swift
-  check "a clean commit reaches the guard, inside the fresh tree (not the caller's)" 99 "REACHED-GUARD /private/tmp/tapmatrix-src-" - -- \
+  # (--no-record: TAPMATRIX_EVIDENCE_ROOT, set above, is an override a recorded run refuses.)
+  check "a clean commit reaches the guard, inside the fresh tree (not the caller's)" 99 "REACHED-GUARD $tmp_real/tapmatrix-src-" - -- \
+    bash scripts/tap-matrix/run.sh --no-record
+  # The outer run's own tree check happens before anything else, whatever the mode.
+  check "a recorded run with an override (the evidence root) is refused" 2 "a recorded run is a clean run" REACHED-GUARD -- \
     bash scripts/tap-matrix/run.sh
   check "TAPMATRIX_FRESH set by hand is refused" 2 "can't be set by hand" REACHED-GUARD -- \
-    env TAPMATRIX_FRESH=x TAPMATRIX_RUN=test-1 TAPMATRIX_SHA="$(git rev-parse HEAD)" TAPMATRIX_ORIGIN="$t/r" bash scripts/tap-matrix/run.sh
+    env TAPMATRIX_FRESH=x TAPMATRIX_RUN=test-1 TAPMATRIX_SHA="$(git rev-parse HEAD)" TAPMATRIX_ORIGIN="$t/r" bash scripts/tap-matrix/run.sh --no-record
   # A genuine nonce (as the outer run writes it) but the wrong commit: the SHA check must refuse.
   src="/tmp/tapmatrix-src-x-test-$$"; git worktree add -q --detach "$src" HEAD
   echo "n0 $(cd "$src" && pwd -P)" > /tmp/tapmatrix-fresh-test-2
   check "a fresh tree not at the commit is refused" 2 "is at" REACHED-GUARD -- \
-    bash -c "cd '$src' && TAPMATRIX_FRESH=n0 TAPMATRIX_RUN=test-2 TAPMATRIX_SHA=0000000000000000000000000000000000000000 TAPMATRIX_ORIGIN='$t/r' bash scripts/tap-matrix/run.sh"
+    bash -c "cd '$src' && TAPMATRIX_FRESH=n0 TAPMATRIX_RUN=test-2 TAPMATRIX_SHA=0000000000000000000000000000000000000000 TAPMATRIX_ORIGIN='$t/r' bash scripts/tap-matrix/run.sh --no-record"
   # The tree changing while the run goes (an untracked file appears) must stop it.
   check "an untracked file appearing during the run stops it" 2 "tree changed" - -- \
-    bash -c "cd '$src' && STUB_TOUCH=1 TAPMATRIX_FRESH=n0 TAPMATRIX_RUN=test-2 TAPMATRIX_SHA=$(git rev-parse HEAD) TAPMATRIX_ORIGIN='$t/r' bash scripts/tap-matrix/run.sh"
+    bash -c "cd '$src' && STUB_TOUCH=1 TAPMATRIX_FRESH=n0 TAPMATRIX_RUN=test-2 TAPMATRIX_SHA=$(git rev-parse HEAD) TAPMATRIX_ORIGIN='$t/r' bash scripts/tap-matrix/run.sh --no-record"
   rm -f /tmp/tapmatrix-fresh-test-2; git worktree remove --force "$src" >/dev/null 2>&1
   cd "$here"; return $fails
 }
@@ -59,6 +73,7 @@ PY
   suite "$t/mutant.sh" >/dev/null 2>&1; n=$?
   [ "$n" -gt 0 ] && echo "ok   mutant caught ($n checks fail): $1" || { echo "FAIL mutant NOT caught: $1"; exit 1; }
 }
+mutant "the evidence root not an override" 'TAPMATRIX_ONLY|TAPMATRIX_EVIDENCE_ROOT)' 'TAPMATRIX_ONLY)'
 mutant "the caller's untracked files ignored" 'git status --porcelain --untracked-files=all)" ] && ! printf' 'git status --porcelain --untracked-files=no)" ] && ! printf'
 mutant "no cd into the fresh tree" '(cd "$src" && TAPMATRIX_FRESH' '(TAPMATRIX_FRESH'
 mutant "no SHA check" '[ "$sha" = "$TAPMATRIX_SHA" ] ||' 'true ||'

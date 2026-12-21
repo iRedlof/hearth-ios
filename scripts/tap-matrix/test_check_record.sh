@@ -96,6 +96,17 @@ cat > docs/tap-matrix/scopes.json <<J
        "baselineCommit": "$base0", "paths": ["app.swift"], "notApp": ["docs/*", "releases/*"],
        "approval": {"id": "TF-1", "text": "scoped gate approved by owner", "by": "owner", "date": "2026-12-20", "uses": 1}}}
 J
+# approve <scope edits as python on s>: edit the scope, then bind its approval to the new definition.
+approve() { python3 -I - "$here" "$@" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]
+for expr in sys.argv[2:]:
+    exec(expr)
+s["approval"]["definitionDigest"] = scope_pins.definition_digest(s)
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+}
+approve
 git add -A; git commit -qm scopes; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
 SC='import hashlib; r["scope"]="s"; r["mode"]["scope"]="s"; r["rows"][1]["result"]="outOfScope"; r["outOfScope"]={"surfaces":["b"],"why":"unchanged since TF 101, not gated","rows":1}; r["scopeSha256"]=hashlib.sha256(json.dumps(json.load(open("docs/tap-matrix/scopes.json"))["s"],sort_keys=True,ensure_ascii=False).encode()).hexdigest()'
 AP='r["scopeApproval"]={"id":"TF-1","text":"scoped gate approved by owner","by":"owner","date":"2026-12-20","uses":1}'
@@ -132,19 +143,25 @@ expect 0 "$(commit_rec sc-known)" "a known-failing row bound to the scope's appr
 x="$xk"; reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="knownFailing"'
 expect_why 1 "$(commit_rec full-known)" "a known-failing row bound to a scope approval is refused in a full record" "row R-1: verdict 'knownFailing' is not allowed"
 x="$xs2"; tree="$(git rev-parse "$x^{tree}")"
-# A pinned (mixed) file: accepted with exactly its approved change; any other change to it is refused.
-reset
-python3 -I - "$base0" <<'PY'
-import hashlib, json, subprocess, sys
-base = sys.argv[1]; d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]
-raw = subprocess.run(["git", "-c", "core.quotepath=off", "diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0", base, "HEAD", "--", "app.swift"],
-                     capture_output=True).stdout
-s["paths"] = []; s["pinned"] = {"app.swift": hashlib.sha256(raw).hexdigest()}
-json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+# A pinned (mixed) file (re-review I-3): a REAL change to a file outside `paths`, pinned by content.
+reset; echo "mixed code" > mixed.swift; git add -A; git commit -qm "a mixed file changes"
+approve 's["pinned"] = {"mixed.swift": scope_pins.pin(".", "HEAD", "mixed.swift")}'
+git add -A; git commit -qm pin; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xp="$x"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-pin-ok)" "pinned: a changed mixed file with exactly its approved content is accepted"
+# Mutant: without `f not in pinned` the path check refuses the pinned file, so this test must catch it.
+sed 's/if f and f not in pinned and not any/if f and not any/' "$here/check_record.py" > "$o/mut.py"; cp "$here/scope_pins.py" "$o/"
+grep -q 'if f and not any' "$o/mut.py" || { echo "FAIL the mutant wasn't made"; exit 1; }
+x="$xp"; reset; rec "releases/ios/$x.json" "$SC" "$AP"; ym="$(commit_rec sc-pin-mut)"
+if python3 -I "$o/mut.py" "$ym" --repo "$t" > /dev/null 2>&1; then echo "FAIL mutant (pinned files not exempt from the path check) not caught"; exit 1
+else echo "ok   mutant caught: a pinned file not exempted from the path check is refused"; fi
+x="$xp"; reset; echo later >> mixed.swift; git add -A; git commit -qm edit-pinned; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-pin-bad)" "pinned: a later edit to a pinned file is refused" "pinned file mixed.swift changed"
+# Re-review I-2: changing the pins (or any of the definition) without a new approval is refused.
+x="$xp"; reset
+python3 -I - <<'PY'
+import json; d = json.load(open("docs/tap-matrix/scopes.json")); d["s"]["notApp"].append("mixed.swift"); json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
 PY
-git add -A; git commit -qm pin; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
-rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-pin-ok)" "pinned: a mixed file with exactly its approved change is accepted"
-xp="$x"; reset; echo later >> app.swift; git add -A; git commit -qm edit-pinned; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
-rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-pin-bad)" "pinned: a later edit to a pinned file is refused" "pinned file app.swift changed"
+git add -A; git commit -qm widen-silently; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-def)" "I-2: a scope definition changed without a new approval is refused" "isn't the one its approval was given for"
 x="$xs2"
 echo "check_record: all gate tests passed"

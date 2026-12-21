@@ -24,6 +24,9 @@ Standard library only (the self-hosted runner needs nothing installed).
 """
 import fnmatch, hashlib, json, os, subprocess, sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scope_pins  # noqa: E402  (the pins and the approval's binding: one function for both scripts)
+
 HARNESS_VERSION = "1"
 
 
@@ -90,12 +93,9 @@ def scope_refusals(repo, sha, x, rec, scopes, names):
             if stray:
                 out.append(f"{len(stray)} out-of-scope app file(s) changed since the baseline (e.g. {stray[0]}): "
                            "the scope no longer covers what changed")
-            # A mixed file counts only with exactly the change that was approved (scope_pins.py's digest).
-            for f, want in sorted(pinned.items()):
-                raw = subprocess.run(["git", "-C", repo, "-c", "core.quotepath=off", "diff", "--no-color", "--no-ext-diff",
-                                      "--no-renames", "-U0", base, sha, "--", f], capture_output=True).stdout
-                if hashlib.sha256(raw).hexdigest() != want:
-                    out.append(f"the pinned file {f} changed since its approval (a new approval is needed)")
+            # A mixed file counts only with exactly the content that was approved, and the approval
+            # only for the definition it was given for (scope_pins.py, the one shared check).
+            out += scope_pins.problems(repo, sha, spec)
     cited = rec.get("scopeApproval") or {}
     if cited.get("id") != approval["id"] or cited.get("text") != approval["text"]:
         out.append(f"its scope approval isn't the owner's ({approval['text']!r})")

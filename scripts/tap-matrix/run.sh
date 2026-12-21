@@ -62,7 +62,7 @@ while [ $# -gt 0 ]; do
 done
 # Review item 3: a gating (recorded) run takes no debug or tracing modes. --only, --no-build and every
 # override env (slots, list top, device, stub delay) change what or how it tests, so they refuse.
-overrides="$(env | { grep -E '^(TAPMATRIX_SLOT_|TAPMATRIX_LOCK_LIST_TOP|TAPMATRIX_DEVICE|STUB_DELAY|TAPMATRIX_ONLY)' || true; } | cut -d= -f1 | tr '\n' ' ')"
+overrides="$(env | { grep -E '^(TAPMATRIX_SLOT_|TAPMATRIX_LOCK_LIST_TOP|TAPMATRIX_DEVICE|STUB_DELAY|TAPMATRIX_ONLY|TAPMATRIX_EVIDENCE_ROOT)' || true; } | cut -d= -f1 | tr '\n' ' ')"
 if [ "$record" = 1 ] && { [ -n "$only" ] || [ "$build" = 0 ] || [ -n "$overrides" ]; }; then
   echo "run.sh: a recorded run is a clean run: no --only, no --no-build, no overrides (${overrides:-none}); use --no-record to try"; exit 2
 fi
@@ -138,7 +138,7 @@ if sys.argv[3]:   # a scope: the methods of its groups (by surface, or named)
     seen=[m for m in seen if m in keep]
 print("\n".join(m for m in seen if not only or m in only))' docs/tap-matrix/cases.json "$only" "$scope" docs/tap-matrix/scopes.json)"
 # The harness's own self-tests run first, every run: a resolver, Lock Screen judge or OCR fault fails it.
-methods="testSelfResolver testSelfLockJudge testSelfScreenText $methods"
+methods="testSelfResolver testSelfLockJudge testSelfCardJudge testSelfScreenText $methods"
 printf '%s\n' $methods > "$work/expected-methods.txt"; rm -f "$work/methods.jsonl"
 trap 'bash scripts/tap-matrix/sim_session.sh teardown' EXIT
 trap 'bash scripts/tap-matrix/sim_session.sh teardown; trap - EXIT; exit 143' TERM INT   # a stopped run leaves no Simulator

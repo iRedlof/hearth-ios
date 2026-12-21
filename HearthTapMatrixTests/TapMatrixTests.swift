@@ -53,6 +53,27 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(ScreenText.holds("Leaves soon", phrase: "Leave"), "part of a word counted as the word")
     }
 
+    /// Re-review I-4: a widget close needs its keys back and the step gone; an app proof must be new.
+    func testSelfCardJudge() {
+        func item(_ l: String, _ b: Bool = true) -> TapMatrix.Item { TapMatrix.Item(label: l, isButton: b, frame: .zero) }
+        let base = ["Accept now", "Snooze"], absent = ["Not yet", "Cancel", "Tap Accept now again to confirm"]
+        XCTAssertTrue(TapMatrix.cardCloses([item("Accept now"), item("Snooze"), item("Harbor Garage", false)], baseKeys: base, absent: absent),
+                      "a proven close failed")
+        XCTAssertFalse(TapMatrix.cardCloses([], baseKeys: base, absent: absent), "an unread (empty) card passed as closed")
+        XCTAssertFalse(TapMatrix.cardCloses([item("Accept now")], baseKeys: base, absent: absent), "a close with a key missing passed")
+        XCTAssertFalse(TapMatrix.cardCloses([item("Accept now"), item("Accept now"), item("Snooze")], baseKeys: base, absent: absent),
+                       "a close with a key drawn twice passed")
+        XCTAssertFalse(TapMatrix.cardCloses([item("Accept now"), item("Snooze"), item("Not yet")], baseKeys: base, absent: absent),
+                       "a close with Not yet still drawn passed")
+        XCTAssertFalse(TapMatrix.cardCloses([item("Accept now"), item("Snooze"), item("Tap Accept now again to confirm", false)],
+                                            baseKeys: base, absent: absent), "a close with the step's caption still drawn passed")
+        XCTAssertFalse(TapMatrix.cardCloses([item("Accept now")], baseKeys: [], absent: absent), "a close with no base keys passed")
+        XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: ["Discard changes?"], drawnNow: true),
+                       "a proof already drawn before the action counted")
+        XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: [], drawnNow: false), "a proof not drawn (or covered) counted")
+        XCTAssertTrue(TapMatrix.proofIsNew("Discard changes?", before: [], drawnNow: true), "a new proof didn't count")
+    }
+
     /// Review C1: OCR finds the words a card draws, and where.
     func testSelfScreenText() throws {
         let size = CGSize(width: 320, height: 60)

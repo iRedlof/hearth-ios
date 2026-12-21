@@ -80,7 +80,7 @@ struct CpWidgetReloadHintSourceTests {
     @Test("A draw spends hints by when WidgetKit asked for it, not when its reads end")
     func drawIsDatedWhenAsked() throws {
         let sources = try Self.sources()
-        let bundle = try #require(sources.first { $0.path == "HearthWidgets/HearthWidgetBundle.swift" })
+        let bundle = try #require(sources.first { $0.path == "HearthWidgets/CpWidget.swift" })
             .lines.joined(separator: "\n")
         let entry = try #require(bundle.range(of: "func getTimeline(in context: Context, completion: @escaping (Timeline<CpEntry>) -> Void) {"))
         let body = String(bundle[entry.upperBound...].prefix(2_400))
