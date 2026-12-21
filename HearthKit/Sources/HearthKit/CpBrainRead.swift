@@ -209,7 +209,8 @@ public enum CpBrainNotice {
         return card
     }
     public static func updateHearth(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.updateHearth, hero: "Update", action: .open, from: last, checkedAt: checkedAt)
+        // Its key updates Hearth (TestFlight / App Store), never the ChargePoint app (QA-105).
+        notice(CpBrainText.updateHearth, hero: "Update", action: .updateHearth, from: last, checkedAt: checkedAt)
     }
     public static func updateBrain(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
         notice(CpBrainText.updateBrain, hero: "Update", action: .open, from: last, checkedAt: checkedAt)
