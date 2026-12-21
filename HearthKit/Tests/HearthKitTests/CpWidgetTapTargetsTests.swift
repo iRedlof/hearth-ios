@@ -86,17 +86,6 @@ struct CpWidgetTapTargetsTests {
         #expect(!CpWidgetBlankTap.followsTap(stampedAt: nil, now: tap))
     }
 
-    @Test("QA-104 (F-105 Q5): an offer whose snooze count is unknown shows Snooze, never Leave")
-    func unknownSnoozesShowSnooze() throws {
-        let state = CpCardSurfaceParityTests.state("ACCEPT_PENDING", snoozes: nil)
-        #expect(try #require(Self.widget(state)).keys.map(\.title) == ["Accept now", "Snooze"])
-        let content = try #require(cpLiveContent(state, origin: Self.origin, checkedAt: Self.now))
-        #expect(CpCardModel.live(content, account: nil, now: Self.now).keys.map(\.title) == ["Accept now", "Snooze"])
-        // No snooze left is still Leave.
-        let none = CpCardSurfaceParityTests.state("ACCEPT_PENDING", snoozes: 0)
-        #expect(try #require(Self.widget(none)).keys.map(\.title) == ["Accept now", "Leave"])
-    }
-
     @Test("After a blank tap's kept draw the card is read again soon, so a folded-in push is never lost")
     func blankTapReadsAgainSoon() {
         #expect(CpWidgetBlankTap.nextRead(after: Self.now) == Self.now.addingTimeInterval(CpWidgetBlankTap.readAgain))

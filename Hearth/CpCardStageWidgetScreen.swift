@@ -35,7 +35,11 @@ struct CpCardStageWidgetScreen: View {
         // `turns`: how many ↻ refreshes have run (`RefreshTurnsStore`, bumped in the intent's own
         // run): the tap proof's evidence that a ↻ ran its refresh, not just woke the app.
         guard stageID != "turns" else {
-            return "cp-card-widget-stage turns \(RefreshTurnsStore.turns(kind: CpWidgetRefreshIntent.kind))"
+            // And what else a tap could have done: the blank taps, an open step, the last command.
+            let step = CpPendingConfirmStore.load(.widget)?.kind.rawValue ?? "none"
+            let command = CpBrainCommands.latestFeedback()?.requestId ?? "none"
+            return "cp-card-widget-stage turns \(RefreshTurnsStore.turns(kind: CpWidgetRefreshIntent.kind)) "
+                + "blank \(CpWidgetBlankTapStore.count) step \(step) command \(command)"
         }
         guard stageID != "clear" else {
             CpWidgetStageSeam.clear()

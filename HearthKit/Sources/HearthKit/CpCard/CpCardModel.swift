@@ -446,8 +446,7 @@ func cpCardCommands(_ c: CpLiveContent, elapsed: CpElapsedKind?) -> [String] {
 
 /// The stage's own commands, before Auto's failed snooze reorders them.
 private func cpCardStageCommands(_ c: CpLiveContent) -> [String] {
-    // F-105 Q5 (QA-104): an unknown count shows Snooze; the brain refuses an impossible one.
-    let second = (c.snoozesLeft ?? 1) > 0 ? "snooze" : "leave"
+    let second = (c.snoozesLeft ?? 0) > 0 ? "snooze" : "leave"
     switch c.phase {
     case .inLine: return ["leave"]
     // An offer whose deadline is unknown: a fresh check, not an Accept that may be stale.

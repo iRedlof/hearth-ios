@@ -50,25 +50,58 @@ final class CpWidgetTapsTests: XCTestCase {
     /// The system timers (#284 review): the rail's countdown and a working key's ring take a tap
     /// past a control under them in a Live Activity; on the widget they must not open Hearth either.
     /// And the keys that are no controls: the working key, and keys with no origin (drawn off).
+    /// Each tap must land on the catcher (one more blank tap), open no step and send no command.
     func testTimersWorkingAndOffKeysStayOnTheHomeScreen() {
         let placed = showWidget("04-offer")
         let word = springboard.staticTexts.matching(NSPredicate(format: "label == %@", "You're up")).firstMatch
         if word.waitForExistence(timeout: 6) {
-            tapStays("timer__countdown", at: CGPoint(x: word.frame.minX + 30, y: word.frame.maxY + 24))
+            tapDoesNothing("timer__countdown", at: CGPoint(x: word.frame.minX + 30, y: word.frame.maxY + 24))
         } else {
             XCTFail("the offer card isn't on the Home Screen")
         }
         reseed("13-accepting")
         Render.shot("taps__13-accepting__before", group: "cp-widget-taps", reached: "-cpCardWidgetStage 13-accepting",
                     shows: "the working key and its ring", source: "WidgetKit")
-        tapStays("timer__working-key", element: springboard.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH 'Accepting'")).firstMatch)
+        // The ring sits before the working word, inside the key.
+        let working = springboard.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Accepting'")).firstMatch
+        if working.waitForExistence(timeout: 6) {
+            tapDoesNothing("timer__working-ring", at: CGPoint(x: working.frame.minX - 12, y: working.frame.midY))
+            tapDoesNothing("timer__working-key", at: CGPoint(x: working.frame.midX, y: working.frame.midY))
+        } else {
+            XCTFail("13-accepting's working key isn't on the Home Screen")
+        }
         seed("04-offer", liveKeys: false)
         home()
-        tapStays("off-key__accept-now", element: springboard.staticTexts.matching(
-            NSPredicate(format: "label IN %@", ["Accept now", "Accept"])).firstMatch)
+        let off = springboard.staticTexts.matching(NSPredicate(format: "label IN %@", ["Accept now", "Accept"])).firstMatch
+        if off.waitForExistence(timeout: 6) {
+            tapDoesNothing("off-key__accept-now", at: CGPoint(x: off.frame.midX, y: off.frame.midY))
+        } else {
+            XCTFail("the off key isn't on the Home Screen")
+        }
         finish(removing: placed)
     }
+
+    /// A tap that must do nothing: it stays on the Home Screen, lands on the catcher (the blank-tap
+    /// count goes up by one), opens no step ("Not yet" never shows, the step store is unchanged)
+    /// and sends no command (the last command is unchanged).
+    private func tapDoesNothing(_ name: String, at point: CGPoint) {
+        // The last tap's proof is this one's before (seeding a stage changes none of its counts).
+        let before = lastProof ?? proof()
+        home()
+        tapStays(name, at: point)
+        let notYet = springboard.buttons.matching(NSPredicate(format: "label == %@", "Not yet")).firstMatch
+        XCTAssertFalse(notYet.waitForExistence(timeout: 2), "\(name): a step opened")
+        let after = proof()
+        home()
+        NSLog("CPTAP %@ blank=%d→%d step=%@→%@ command=%@→%@", name, before.blank, after.blank,
+              before.step, after.step, before.command, after.command)
+        XCTAssertEqual(after.blank, before.blank + 1, "\(name): the tap did not land on the catcher")
+        XCTAssertEqual(after.step, before.step, "\(name): a step opened")
+        XCTAssertEqual(after.command, before.command, "\(name): a command was sent")
+        lastProof = after
+    }
+
+    private var lastProof: (turns: Int, blank: Int, step: String, command: String)?
 
     /// The Beacon card the widget draws for a state the one card doesn't show (idle: Join), and an
     /// open step's question over it (`CpConfirmStepView`), lie on the same catcher.
@@ -104,25 +137,29 @@ final class CpWidgetTapsTests: XCTestCase {
     /// The ↻: stays on the Home Screen, and its refresh runs, in Hearth's process in the background
     /// (a LiveActivityIntent): a ↻ whose tap fell to the card would run nothing there.
     private func refreshes(_ name: String) {
-        let before = refreshTurns()
+        let before = proof()
         home()
         tapStays(name, element: springboard.buttons["Check again"].firstMatch)
         Render.settle(3)   // the intent's own run, in Hearth's process
-        let after = refreshTurns()
+        let after = proof()
         home()
-        NSLog("CPTAP %@ refreshTurns=%d→%d", name, before, after)
-        XCTAssertEqual(after, before + 1, "\(name): the ↻ ran no refresh (the tap fell to the card)")
+        NSLog("CPTAP %@ refreshTurns=%d→%d blank=%d→%d", name, before.turns, after.turns, before.blank, after.blank)
+        XCTAssertEqual(after.turns, before.turns + 1, "\(name): the ↻ ran no refresh (the tap fell to the card)")
+        XCTAssertEqual(after.blank, before.blank, "\(name): the ↻ tap landed on the catcher")
     }
 
-    /// The ↻ refreshes run so far (`-cpCardWidgetStage turns`, the App Group's `RefreshTurnsStore`).
-    private func refreshTurns() -> Int {
+    /// What taps have done so far (`-cpCardWidgetStage turns`, from the App Group): the ↻ refreshes
+    /// run (`RefreshTurnsStore`), the blank taps caught, the open widget step, the last command.
+    private func proof() -> (turns: Int, blank: Int, step: String, command: String) {
         let app = Render.launch(["-cpCardWidgetStage", "turns"], appearance: .dark, demoHouse: false)
         let status = app.staticTexts["cp-card-widget-stage"]
         let shown = NSPredicate(format: "label BEGINSWITH 'cp-card-widget-stage turns'")
         XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: shown, object: status)], timeout: 15)
-        let turns = Int(status.label.split(separator: " ").last ?? "") ?? -1
+        // "cp-card-widget-stage turns R blank B step S command C"
+        let words = status.label.split(separator: " ").map(String.init)
+        func value(_ key: String) -> String { words.firstIndex(of: key).flatMap { words.indices.contains($0 + 1) ? words[$0 + 1] : nil } ?? "?" }
         app.terminate()
-        return turns
+        return (Int(value("turns")) ?? -1, Int(value("blank")) ?? -1, value("step"), value("command"))
     }
 
     private func key(_ title: String) -> XCUIElement {

@@ -29,7 +29,12 @@ enum CpWidgetBlankTapStore {
     static func stamp(at date: Date) {
         guard let defaults else { return log.error("blank tap not stamped: no App Group") }
         defaults.set(date.timeIntervalSince1970, forKey: key)
+        defaults.set(defaults.integer(forKey: countKey) + 1, forKey: countKey)
     }
+
+    /// Blank taps so far (the tap proof's evidence that a tap landed on the catcher).
+    private static let countKey = "cp.widget.blankTaps"
+    static var count: Int { defaults?.integer(forKey: countKey) ?? 0 }
 
     /// Whether the reload asked at `now` follows a blank tap; the stamp is spent either way, so one
     /// tap spares one read.
