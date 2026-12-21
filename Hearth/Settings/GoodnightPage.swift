@@ -333,6 +333,8 @@ struct GoodnightPage: View {
 private struct HoursPickerSheet: View {
     @State private var startHour: Int
     @State private var endHour: Int
+    /// The hours as saved: a change asks before a swipe drops it (A10).
+    private let saved: (start: Int, end: Int)
     let onSave: (Int, Int) -> Void
     let onCancel: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -340,6 +342,7 @@ private struct HoursPickerSheet: View {
     init(startHour: Int, endHour: Int, onSave: @escaping (Int, Int) -> Void, onCancel: @escaping () -> Void) {
         _startHour = State(initialValue: startHour)
         _endHour = State(initialValue: endHour)
+        saved = (startHour, endHour)
         self.onSave = onSave
         self.onCancel = onCancel
     }
@@ -355,6 +358,7 @@ private struct HoursPickerSheet: View {
             .hearthCloseButton("Cancel", action: onCancel)
             .hearthSaveButton { onSave(startHour, endHour) }
         }
+        .hearthDiscardGuard(hasChanges: startHour != saved.start || endHour != saved.end, onDiscard: onCancel)
     }
 
     private func hourRow(_ title: String, icon: String, selection: Binding<Int>) -> some View {
@@ -380,11 +384,14 @@ private struct HoursPickerSheet: View {
 @MainActor
 private struct ArmModePickerSheet: View {
     @State private var armMode: GoodnightArmMode
+    /// The mode as saved (A10).
+    private let saved: GoodnightArmMode
     let onSave: (GoodnightArmMode) -> Void
     let onCancel: () -> Void
 
     init(armMode: GoodnightArmMode, onSave: @escaping (GoodnightArmMode) -> Void, onCancel: @escaping () -> Void) {
         _armMode = State(initialValue: armMode)
+        saved = armMode
         self.onSave = onSave
         self.onCancel = onCancel
     }
@@ -403,6 +410,7 @@ private struct ArmModePickerSheet: View {
             .hearthCloseButton("Cancel", action: onCancel)
             .hearthSaveButton { onSave(armMode) }
         }
+        .hearthDiscardGuard(hasChanges: armMode != saved, onDiscard: onCancel)
     }
 
     private func choice(_ title: String, _ mode: GoodnightArmMode) -> some View {
@@ -419,6 +427,8 @@ private struct ArmModePickerSheet: View {
 @MainActor
 private struct KeepOnLightsSheet: View {
     @State private var selectedLights: [String]
+    /// The lights as saved; their order isn't a change (A10).
+    private let saved: Set<String>
     let allLights: [String]
     let onSave: ([String]) -> Void
     let onCancel: () -> Void
@@ -426,6 +436,7 @@ private struct KeepOnLightsSheet: View {
     init(selectedLights: [String], allLights: [String], onSave: @escaping ([String]) -> Void,
          onCancel: @escaping () -> Void) {
         _selectedLights = State(initialValue: selectedLights)
+        saved = Set(selectedLights)
         self.allLights = allLights
         self.onSave = onSave
         self.onCancel = onCancel
@@ -457,6 +468,7 @@ private struct KeepOnLightsSheet: View {
             .hearthCloseButton("Cancel", action: onCancel)
             .hearthSaveButton { onSave(selectedLights) }
         }
+        .hearthDiscardGuard(hasChanges: Set(selectedLights) != saved, onDiscard: onCancel)
     }
 
     private func lightName(_ entityId: String) -> String {

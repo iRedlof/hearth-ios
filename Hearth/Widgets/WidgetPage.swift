@@ -127,7 +127,8 @@ struct WidgetPage: View {
             else if arguments.contains("-widgetShowRemove") { showRemove = true }
         }
         #endif
-        .sheet(isPresented: $showRename) {
+        // However it closes, an unsaved name never stays on the page (a swipe skipped Cancel's reset).
+        .sheet(isPresented: $showRename, onDismiss: { customName = WidgetNameStore.name(for: kind) }) {
             renameSheet
         }
         .sheet(isPresented: $showAdd) { addSheet }
@@ -520,6 +521,13 @@ struct WidgetPage: View {
             .onAppear { renameFocused = true }
         }
         .presentationDetents([.medium])
+        // A10: a changed name asks before a swipe or a tap outside drops it; Cancel never asks.
+        .hearthDiscardGuard(hasChanges: renameHasChanges) { showRename = false }
+    }
+
+    /// The name in the field differs from the saved one (or the widget's type, with none saved).
+    private var renameHasChanges: Bool {
+        hearthTextChanged(customName ?? kind.displayName, from: WidgetNameStore.name(for: kind) ?? kind.displayName)
     }
 
     /// How to remove it: a large illustration beside two numbered steps, straight on the sheet.

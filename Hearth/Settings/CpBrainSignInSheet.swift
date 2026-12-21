@@ -68,6 +68,8 @@ struct CpBrainSignInSheet: View {
                 Text(CpBrainSignInText.forgetMessage)
             }
         }
+        // A10: typed details ask before a swipe drops them; Cancel never asks.
+        .hearthDiscardGuard(hasChanges: hasChanges) { dismiss() }
         .onAppear { focus = saved ? nil : .email }
         // Closed any way (Cancel, a swipe, the page leaving brain mode): nothing typed survives.
         .onDisappear { clear() }
@@ -99,6 +101,9 @@ struct CpBrainSignInSheet: View {
         .padding(.horizontal, HearthMetrics.rowSidePadding)
         .frame(minHeight: HearthMetrics.rowMinHeight)
     }
+
+    /// Anything typed: the sheet always opens empty (the brain never sends the saved email back).
+    private var hasChanges: Bool { !email.isEmpty || !password.isEmpty }
 
     private var canSave: Bool {
         !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty
