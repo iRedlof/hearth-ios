@@ -123,10 +123,11 @@ struct CpWidgetTapSourceTests {
     /// open an app (Open app: ChargePoint; the sign-in/setup pages; Hearth; Excluded chargers).
     static let viewLinks: [String: Set<String>] = [
         // (No `cpDetailsLink`: the Live Activity's keys no longer open Hearth's details, QA-109.)
+        // `cpUpdateHearthLink`: "Update Hearth", by its own words (QA-105).
         "Shared/CpCard/CpCardView.swift": ["URL(string: \"chargepoint://\")!", "cpExcludedChargersLink", "cpBrainPageLink",
-                                           "cpHearthHomeLink"],
+                                           "cpHearthHomeLink", "cpUpdateHearthLink"],
         "Shared/CpBeaconView.swift": ["URL(string: \"chargepoint://\")!", "cpBrainPageLink", "cpHearthHomeLink",
-                                      "cpExcludedChargersLink"],
+                                      "cpExcludedChargersLink", "cpUpdateHearthLink"],
         "Shared/CpConfirmStepView.swift": ["cpExcludedChargersLink"],
         "Shared/CpCard/CpWidgetEntryBody.swift": [],
     ]
