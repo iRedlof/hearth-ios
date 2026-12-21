@@ -5,6 +5,31 @@
     {
      "expect": {
       "all": [
+       "Hide"
+      ],
+      "outcome": "appShows"
+     },
+     "row": "APP-HOME-GETSTARTED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "How"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:first-run",
+   "method": "testAppFirstRun",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
        "Tap Leave again to give up your place",
        "Not yet",
        "Leave"
@@ -7674,6 +7699,30 @@
       "kind": "key",
       "label": "Readings ›"
      }
+    },
+    {
+     "expect": {
+      "outcome": "appSends",
+      "service": "climate.set_temperature"
+     },
+     "row": "APP-THERMO",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Readings ›"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true
+       },
+       {
+        "appTap": "Raise"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -8039,6 +8088,29 @@
       "kind": "key",
       "label": "Readings ›"
      }
+    },
+    {
+     "expect": {
+      "outcome": "appReads"
+     },
+     "row": "APP-CAR",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Readings ›"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true
+       },
+       {
+        "appTap": "Refresh"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -8173,6 +8245,674 @@
     "family": "medium",
     "gallery": "Batteries",
     "marker": null
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "reconnect"
+     },
+     "row": "DL-HASETUP",
+     "target": {
+      "kind": "key",
+      "label": "Sign in"
+     }
+    }
+   ],
+   "id": "w:Home Alarm:ha-401:setup-intent",
+   "method": "testWidgetSetupIntent",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "ha": 401,
+    "marker": "Home Alarm"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "sends",
+      "service": "alarm_control_panel.alarm_arm_home"
+     },
+     "row": "W-ALARM-RETRY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Arm home"
+       },
+       {
+        "wait": 26
+       },
+       {
+        "mark": true
+       },
+       {
+        "tap": "Try again: Arm home"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-unconfirmed",
+   "method": "testWidgetState00",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "row": "W-ALARM-CHECK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Arm home"
+       },
+       {
+        "wait": 26
+       },
+       {
+        "mark": true
+       },
+       {
+        "tap": "Check again: Arm home"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-noanswer",
+   "method": "testWidgetState00",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door",
+    "serviceMode": "fail"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "busy"
+     },
+     "row": "W-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Arm home"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true
+       },
+       {
+        "tapText": "^Working…"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-working",
+   "method": "testWidgetState01",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door",
+    "serviceMode": "hang"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage"
+     },
+     "row": "W-ALARM-NODOOR",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapText": "^No door selected"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-nodoor",
+   "method": "testWidgetState01",
+   "seed": {
+    "args": [
+     "-tapMatrixNoDoor"
+    ],
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Home Alarm"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "row": "W-LOCK-CHECK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Lock Front Door"
+       },
+       {
+        "wait": 33
+       },
+       {
+        "mark": true
+       },
+       {
+        "tap": "Check again Front Door"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "busy"
+     },
+     "row": "W-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Lock Front Door"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true
+       },
+       {
+        "tapText": "^Locking…$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lock-held",
+   "method": "testWidgetState02",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "sends",
+      "service": "lock.unlock"
+     },
+     "row": "W-LOCK-RETRY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Unlock Front Door"
+       },
+       {
+        "wait": 2
+       },
+       {
+        "stub": {
+         "haPatch": {
+          "lock.front_door": {
+           "state": "jammed"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "wait": 31
+       },
+       {
+        "mark": true
+       },
+       {
+        "tap": "Try again, Unlock Front Door"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lock-jammed",
+   "method": "testWidgetState02",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "sends",
+      "service": "cover.stop_cover"
+     },
+     "row": "W-GARAGE-STOP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Open Garage"
+       },
+       {
+        "wait": 2.5
+       },
+       {
+        "mark": true
+       },
+       {
+        "tap": "Stop Garage"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "row": "W-GARAGE-CHECK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Open Garage"
+       },
+       {
+        "wait": 63
+       },
+       {
+        "mark": true
+       },
+       {
+        "tap": "Check again Garage"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:garage-moving",
+   "method": "testWidgetState03",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "sends",
+      "service": "climate.set_hvac_mode"
+     },
+     "row": "W-THERMO-CHOICE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Mode, Heat"
+       },
+       {
+        "wait": 2.5
+       },
+       {
+        "mark": true
+       },
+       {
+        "tap": "Set mode to Cool"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "ha": 500,
+         "id": "B-idle"
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true
+       },
+       {
+        "tapKey": "^Raise heat setpoint"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:thermo-choices",
+   "method": "testWidgetState03",
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "marker": "Hallway"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "W-THERMO-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapKey": "^Raise heat setpoint"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true
+       },
+       {
+        "tapText": "^Home Assistant replied 500$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:thermo-failed",
+   "method": "testWidgetState04",
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "marker": "Hallway",
+    "serviceMode": "fail"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "W-THERMO-LITKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapText": "^Heat, on$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:thermo-small-lit",
+   "method": "testWidgetState04",
+   "seed": {
+    "family": "small",
+    "gallery": "Thermostat",
+    "marker": "Hallway"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "thermostat"
+     },
+     "row": "W-THERMO-XXXL",
+     "target": {
+      "kind": "key",
+      "label": "Open Thermo readings and controls"
+     }
+    }
+   ],
+   "id": "ws:thermo-xxxl",
+   "method": "testWidgetState05",
+   "seed": {
+    "contentSize": "accessibility-extra-extra-extra-large",
+    "family": "medium",
+    "gallery": "Thermostat",
+    "marker": "Hallway"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "car"
+     },
+     "row": "W-CAR-XXXL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapKey": "^Stargate\\. .*Open this widget's saved readings"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Check again",
+       "Open Tesla"
+      ],
+      "outcome": "drawn"
+     },
+     "row": "W-CAR-XXXL-REFRESH",
+     "target": {
+      "kind": "none"
+     }
+    }
+   ],
+   "id": "ws:car-xxxl",
+   "method": "testWidgetState05",
+   "seed": {
+    "contentSize": "accessibility-extra-extra-extra-large",
+    "family": "medium",
+    "gallery": "Car",
+    "marker": "Stargate"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage"
+     },
+     "row": "W-CAR-SETTINGS",
+     "target": {
+      "kind": "key",
+      "label": "Open Settings"
+     }
+    }
+   ],
+   "id": "ws:car-settings",
+   "method": "testWidgetState06",
+   "seed": {
+    "family": "medium",
+    "gallery": "Car",
+    "ha": 404,
+    "marker": "Stargate"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "W-TILE-UNAVAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapText": "^Coffee maker, Unavailable$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:tiles-unavailable",
+   "method": "testWidgetState06",
+   "seed": {
+    "family": "medium",
+    "gallery": "Favourites",
+    "haPatch": {
+     "switch.coffee_maker": {
+      "state": "unavailable"
+     }
+    },
+    "marker": "Coffee"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "W-TILE-UNAVAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapText": "^Movie time, Unavailable$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:quick-unavailable",
+   "method": "testWidgetState07",
+   "seed": {
+    "family": "medium",
+    "gallery": "Quick",
+    "haPatch": {
+     "script.movie_time": {
+      "state": "unavailable"
+     }
+    },
+    "marker": "Movie"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "key",
+      "label": "Previous page"
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "W-LIGHTS-UNAVAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "ha": 500,
+         "id": "B-idle"
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true
+       },
+       {
+        "tapText": "^Kitchen, Unavailable$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lights-unavailable",
+   "method": "testWidgetState07",
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "marker": "Kitchen"
    },
    "surface": "widget"
   },
@@ -8474,124 +9214,762 @@
    "method": "testApp",
    "seed": {},
    "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage"
+     },
+     "row": "APP-HOME-STRIP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Alarm"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "appReads"
+     },
+     "row": "APP-HOME-PULL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 3
+       },
+       {
+        "mark": true
+       },
+       {
+        "pull": true
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "reconnect"
+     },
+     "row": "APP-HOME-BANNER",
+     "target": {
+      "args": [
+       "-tapMatrixSignedOut"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Sign in"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Sign out of Home Assistant?"
+      ],
+      "outcome": "appShows"
+     },
+     "row": "APP-HA-*",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Home Assistant"
+       },
+       {
+        "appTap": "Sign-in"
+       },
+       {
+        "appTap": "Sign out"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Connection OK"
+      ],
+      "outcome": "appShows"
+     },
+     "row": "APP-HA-*",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Home Assistant"
+       },
+       {
+        "mark": true
+       },
+       {
+        "appTap": "Check connection"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Copy diagnostics"
+      ],
+      "outcome": "appShows"
+     },
+     "row": "APP-CP-HELP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Help and diagnostics"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:0",
+   "method": "testAppScreens00",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "https://"
+     },
+     "row": "APP-CP-BRAINPAGE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Hearth Brain page"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "chargepoint://"
+     },
+     "row": "APP-CP-OPENCP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Open the ChargePoint app"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "chargePointPage"
+     },
+     "row": "APP-CPDETAILS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "url": "hearth://chargepoint-details"
+       },
+       {
+        "appTap": "ChargePoint settings"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "cardStylePage"
+     },
+     "row": "APP-WIDGETPAGE-*",
+     "target": {
+      "args": [
+       "-widgetPage",
+       "alarm"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Card style"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "goodnight"
+     },
+     "row": "APP-WIDGETPAGE-*",
+     "target": {
+      "args": [
+       "-widgetPage",
+       "alarm"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Goodnight key"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Widget name"
+      ],
+      "outcome": "appShows"
+     },
+     "row": "APP-WIDGETPAGE-*",
+     "target": {
+      "args": [
+       "-widgetPage",
+       "alarm"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Rename"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:1",
+   "method": "testAppScreens01",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage"
+     },
+     "row": "APP-GALLERY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTapId": "plus"
+       },
+       {
+        "appTap": "Lights"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "appNoSend"
+     },
+     "row": "APP-CARDSTYLE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Card style"
+       },
+       {
+        "mark": true
+       },
+       {
+        "appTap": "Colour"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "appSends",
+      "service": "light.turn_off"
+     },
+     "row": "APP-LIGHTS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "url": "hearth://lights"
+       },
+       {
+        "wait": 2
+       },
+       {
+        "mark": true
+       },
+       {
+        "appSwitch": "Kitchen"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "appNoSend"
+     },
+     "row": "APP-HIDDEN",
+     "target": {
+      "args": [
+       "-widgetPage",
+       "lights"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Hidden lights"
+       },
+       {
+        "mark": true
+       },
+       {
+        "appSwitch": "Kitchen"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "routines"
+     },
+     "row": "APP-EVERYDAY-*",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Routines"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "leaveBy"
+     },
+     "row": "APP-EVERYDAY-*",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Leave-by"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:2",
+   "method": "testAppScreens02",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "safetyAlerts"
+     },
+     "row": "APP-EVERYDAY-*",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Safety alerts"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "home"
+     },
+     "row": "APP-PICKS",
+     "target": {
+      "args": [
+       "-devicePicks"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Skip"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "appSends",
+      "service": ""
+     },
+     "row": "APP-HOUSECONFIRM",
+     "target": {
+      "args": [
+       "-houseConfirm"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "appTap": "Confirm"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?"
+      ],
+      "outcome": "appShows"
+     },
+     "row": "APP-TEXT-DISCARD",
+     "target": {
+      "args": [
+       "-widgetPage",
+       "alarm"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Rename"
+       },
+       {
+        "type": [
+         "Widget name",
+         "x"
+        ]
+       },
+       {
+        "appTap": "Cancel"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Remove from home screen"
+      ],
+      "outcome": "appAbsent"
+     },
+     "row": "APP-WIDGET-REMOVE",
+     "target": {
+      "args": [
+       "-widgetPage",
+       "alarm"
+      ],
+      "kind": "flow",
+      "steps": []
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage"
+     },
+     "row": "APP-GOODNIGHT-ADDALARM",
+     "target": {
+      "args": [
+       "-tapMatrixStubOff",
+       "-goodnight"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Add Alarm"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:3",
+   "method": "testAppScreens03",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "contains": "Wants to Use",
+      "outcome": "systemAlert"
+     },
+     "row": "APP-SIGNIN-GO",
+     "target": {
+      "args": [
+       "-tapMatrixStubOff",
+       "-haDiscoverFixture",
+       "two"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Our Home"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Let Hearth Brain act on your account?"
+      ],
+      "outcome": "appShows"
+     },
+     "row": "APP-CPB-*",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Watch-only"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Save"
+      ],
+      "outcome": "appShows"
+     },
+     "row": "APP-CPB-*",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Excluded chargers"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?"
+      ],
+      "outcome": "appShows"
+     },
+     "row": "APP-CPEXCLUDED-BACK",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Excluded chargers"
+       },
+       {
+        "appSwitch": "HBR7-14"
+       },
+       {
+        "appTapId": "BackButton"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "join",
+      "outcome": "appSends",
+      "resultAny": [
+       "Joined",
+       "In line",
+       "Sent",
+       "wasn't sent",
+       "Couldn't",
+       "No answer"
+      ]
+     },
+     "row": "DL-CONFIRM",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "confirmLink": "join"
+       },
+       {
+        "wait": 2
+       },
+       {
+        "mark": true
+       },
+       {
+        "appTap": "Join"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "widgets live again"
+      ],
+      "outcome": "appAbsent"
+     },
+     "row": "APP-HOME-TOAST",
+     "target": {
+      "args": [
+       "-tapMatrixSignedOut",
+       "-tapMatrixSignInAfter",
+       "3"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 6
+       },
+       {
+        "appTap": "OK"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:4",
+   "method": "testAppScreens04",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "chargePointPage"
+     },
+     "row": "N-CP-BRAIN",
+     "target": {
+      "background": true,
+      "kind": "flow",
+      "stage": "04-offer",
+      "steps": [
+       {
+        "push": {
+         "aps": {
+          "alert": {
+           "body": "I'll accept your charger at the deadline.",
+           "title": "Your turn"
+          },
+          "sound": "default",
+          "thread-id": "cp"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "chargePointPage"
+     },
+     "row": "N-CP-LOCAL",
+     "target": {
+      "background": true,
+      "kind": "flow",
+      "stage": "04-offer",
+      "steps": [
+       {
+        "push": {
+         "aps": {
+          "alert": {
+           "body": "Accept before the deadline.",
+           "title": "Your turn again"
+          },
+          "sound": "default"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "home"
+     },
+     "row": "N-SAFETY",
+     "target": {
+      "background": true,
+      "kind": "flow",
+      "steps": [
+       {
+        "push": {
+         "aps": {
+          "alert": {
+           "body": "Tap to check",
+           "title": "Garage didn't close"
+          },
+          "sound": "default"
+         }
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:5",
+   "method": "testAppScreens05",
+   "seed": {},
+   "surface": "app"
   }
  ],
  "notAutomated": {
-  "APP-CAR": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-CARDSTYLE": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-CP-BRAINPAGE": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-CP-HELP": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-CP-OPENCP": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
   "APP-CP-PHONE-*": {
    "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-CPB-*": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-CPDETAILS": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-CPEXCLUDED-BACK": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-EVERYDAY-*": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-GALLERY": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-GOODNIGHT-ADDALARM": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-HA-*": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-HIDDEN": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-HOME-BANNER": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-HOME-GETSTARTED": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-HOME-PULL": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-HOME-STRIP": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-HOME-TOAST": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
+   "why": "awaiting the coordinator's sign-off: SUBSTITUTE (platform limit, as CPB-SIGNEDOUT-PHONE): phone-mode ChargePoint needs a phone session the Simulator and Debug refuse (CpSignInView); phone mode is legacy"
   },
   "APP-HOME-UPDATE": {
    "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-HOUSECONFIRM": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
+   "why": "awaiting the coordinator's sign-off: SUBSTITUTE: 'Check for updates' exists only on a TestFlight install (sandbox receipt, no profile; UpdateSource.swift:22); it is a SwiftUI Link to itms-beta://, checked on the device after each TestFlight"
   },
   "APP-LABELS": {
    "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-LIGHTS": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-PICKS": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-SIGNIN-GO": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-TEXT-DISCARD": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-THERMO": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-WIDGET-REMOVE": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "APP-WIDGETPAGE-*": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
+   "why": "awaiting the coordinator's sign-off: SUBSTITUTE: covered row by row (every APP-* case asserts its control's effect under its label)"
   },
   "CPB-CHECKING": {
    "approval": {
@@ -8683,10 +10061,6 @@
    "substitute": true,
    "why": "covered by CPW-23-STOPANS (the same Stop step)"
   },
-  "DL-CONFIRM": {
-   "substitute": false,
-   "why": "no case yet"
-  },
   "DL-CPOPEN": {
    "approval": {
     "by": "glimpse-82",
@@ -8698,15 +10072,11 @@
   },
   "DL-CPSETUP": {
    "substitute": false,
-   "why": "no case yet"
-  },
-  "DL-HASETUP": {
-   "substitute": false,
-   "why": "no case yet"
+   "why": "awaiting the coordinator's sign-off: SUBSTITUTE (platform limit, as CPB-SIGNEDOUT-PHONE): CpSetupIntent's keys draw only in phone mode"
   },
   "DL-TESLA": {
    "substitute": false,
-   "why": "no case yet"
+   "why": "awaiting the coordinator's sign-off: SUBSTITUTE (as DL-CPOPEN): the Open Tesla key is a system Link (W-CAR-TESLA asserts it opens tesla://); probe P7 decides the hop, and the Tesla app can't be installed on a Simulator"
   },
   "LA-02A-NOTYET": {
    "approval": {
@@ -8717,30 +10087,6 @@
    "substitute": true,
    "why": "covered by LA-11-NOTYET and LA-16-NOTYET (the same cancel intent)"
   },
-  "N-CP-BRAIN": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "N-CP-LOCAL": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "N-SAFETY": {
-   "substitute": false,
-   "why": "an app screen or notification row: needs its flow in APP (not written yet)"
-  },
-  "W-ALARM-CHECK": {
-   "substitute": false,
-   "why": "no case yet"
-  },
-  "W-ALARM-NODOOR": {
-   "substitute": false,
-   "why": "no case yet"
-  },
-  "W-ALARM-RETRY": {
-   "substitute": false,
-   "why": "no case yet"
-  },
   "W-ALARM-TITLE": {
    "approval": {
     "by": "glimpse-82",
@@ -8750,29 +10096,9 @@
    "substitute": true,
    "why": "not built: the Alarm widget has no details page or title link; the guard fails the day one is drawn"
   },
-  "W-ALL-DISABLED": {
-   "substitute": false,
-   "why": "no case yet"
-  },
   "W-ALL-PLACEHOLDER": {
    "substitute": false,
-   "why": "no case yet"
-  },
-  "W-ALL-WORKING": {
-   "substitute": false,
-   "why": "no case yet"
-  },
-  "W-CAR-SETTINGS": {
-   "substitute": false,
-   "why": "no case yet"
-  },
-  "W-CAR-XXXL": {
-   "substitute": false,
-   "why": "no case yet"
-  },
-  "W-CAR-XXXL-REFRESH": {
-   "substitute": false,
-   "why": "no case yet"
+   "why": "awaiting the coordinator's sign-off: SUBSTITUTE: no seam reaches these providers' placeholders (their placeholder is the gallery sample; the skeletons are hidden from accessibility); the ChargePoint placeholder case (CPB-PLACEHOLDER) proves the same skeleton body, and QA-94's fix adds the no-open catcher to every widget"
   },
   "W-DBG-CARPROBE": {
    "approval": {
@@ -8801,38 +10127,6 @@
    "substitute": true,
    "why": "N/A on iOS: there is no Doors widget (an Android routine)"
   },
-  "W-GARAGE-CHECK": {
-   "substitute": false,
-   "why": "no case yet"
-  },
-  "W-GARAGE-STOP": {
-   "substitute": false,
-   "why": "no case yet"
-  },
-  "W-LIGHTS-UNAVAIL": {
-   "substitute": false,
-   "why": "no case yet"
-  },
-  "W-LOCK-CHECK": {
-   "substitute": false,
-   "why": "no case yet"
-  },
-  "W-LOCK-RETRY": {
-   "substitute": false,
-   "why": "no case yet"
-  },
-  "W-THERMO-CHOICE": {
-   "substitute": false,
-   "why": "no case yet"
-  },
-  "W-THERMO-FAILED": {
-   "substitute": false,
-   "why": "no case yet"
-  },
-  "W-THERMO-LITKEY": {
-   "substitute": false,
-   "why": "no case yet"
-  },
   "W-THERMO-LOCKCIRC": {
    "approval": {
     "by": "glimpse-82",
@@ -8853,15 +10147,7 @@
   },
   "W-THERMO-REFRESH-NOORIGIN": {
    "substitute": false,
-   "why": "no case yet"
-  },
-  "W-THERMO-XXXL": {
-   "substitute": false,
-   "why": "no case yet"
-  },
-  "W-TILE-UNAVAIL": {
-   "substitute": false,
-   "why": "no case yet"
+   "why": "awaiting the coordinator's sign-off: SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
  "tableSha256": "d69b5545d82fac6e9d67a1c1bcdf50ae7761235d035b8700654b81943db80146"

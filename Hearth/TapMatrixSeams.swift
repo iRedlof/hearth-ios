@@ -20,6 +20,9 @@ enum TapMatrixSeams {
     static let stubFlag = "-tapMatrixStub"
     static let stubOffFlag = "-tapMatrixStubOff"
     static let placeholderFlag = "-tapMatrixPlaceholder"
+    static let noDoorFlag = "-tapMatrixNoDoor"
+    static let signedOutFlag = "-tapMatrixSignedOut"
+    static let signInAfterFlag = "-tapMatrixSignInAfter"
     static let exportFlag = "-tapMatrixExport"
     private static let stubKey = "tapMatrix.stub"
     static let stubToken = "tap-matrix-stub-token"
@@ -64,6 +67,11 @@ enum TapMatrixSeams {
         var config = DemoHouseCatalog.config
         config.baseUrl = url.absoluteString.hasSuffix("/") ? String(url.absoluteString.dropLast()) : url.absoluteString
         config.token = stubToken
+        if arguments.contains(signedOutFlag) { config.refreshToken = "" }   // APP-HOME-BANNER: HA needs sign-in
+        if arguments.contains(noDoorFlag) {   // W-ALARM-NODOOR: no lock and no garage chosen
+            config.lockId = ""; config.garageId = nil
+            config.doorIdsJson = #"["binary_sensor.back_door","binary_sensor.patio_door"]"#
+        }
         do {
             try HaConfigStore.save(config)
             defaults?.set(config.baseUrl, forKey: stubKey)
@@ -71,6 +79,18 @@ enum TapMatrixSeams {
             NSLog("[TapMatrix] saving the stub config failed: \(error)")
         }
         WidgetReloads.all(.app)
+        noteScope()
+        // APP-HOME-TOAST: HA needs sign-in at launch, then is signed in again N s later (as a finished
+        // web sign-in leaves it), while Home is showing.
+        if let i = arguments.firstIndex(of: signInAfterFlag), i + 1 < arguments.count, let delay = Double(arguments[i + 1]) {
+            var signedIn = config
+            signedIn.refreshToken = DemoHouseCatalog.config.refreshToken
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                do { try HaConfigStore.save(signedIn); WidgetReloads.all(.app) } catch {
+                    NSLog("[TapMatrix] signing in again failed: \(error)")
+                }
+            }
+        }
         #else
         NSLog("[TapMatrix] seams run on the Simulator only")
         #endif
@@ -78,11 +98,21 @@ enum TapMatrixSeams {
 
     /// One opened URL, told to the stub (fire and forget: the harness reads the stub's log).
     static func noteOpened(_ url: URL, via: String) {
+        note(["kind": "open", "url": url.absoluteString, "via": via])
+    }
+
+    /// DL-CONFIRM: the request scope this stub config was saved under, so the harness can build the
+    /// brain-mode origin a legacy confirm link carries (CpBrainKeyOrigin). Loopback stub only.
+    static func noteScope() {
+        guard let scope = HaConfigStore.context()?.scope, !scope.isEmpty else { return }
+        note(["kind": "scope", "scope": scope])
+    }
+
+    private static func note(_ body: [String: String]) {
         guard let stub = stubURL else { return }
         var request = URLRequest(url: stub.appendingPathComponent("_stub/event"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: String] = ["kind": "open", "url": url.absoluteString, "via": via]
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         } catch {

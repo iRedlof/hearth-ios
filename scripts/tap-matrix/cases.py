@@ -66,6 +66,7 @@ def flow(*steps):
 
 TAP = lambda label: {"tap": label}
 WAIT = lambda s: {"wait": s}
+MARK = {"mark": True}   # what is judged starts here; the steps before it set the state up
 
 # --- the ChargePoint card's shared targets on every run stage (rows 1a) ---------------------------
 # `discover` taps every static text and every blank point the card draws, and maps each by `rules`
@@ -368,8 +369,12 @@ WIDGETS = {
 
 # Explicit widget cases: affordances that must exist (absent = the row fails), and double taps.
 WIDGET_CASES = {
-    "Car": [("W-CAR-TITLE", key("Readings ›"), expect("opensApp", screen="car"))],
-    "Thermostat": [("W-THERMO-TITLE", key("Readings ›"), expect("opensApp", screen="thermostat"))],
+    "Car": [("W-CAR-TITLE", key("Readings ›"), expect("opensApp", screen="car")),
+            ("APP-CAR", flow(TAP("Readings ›"), WAIT(3), MARK, {"appTap": "Refresh"}), expect("appReads"))],
+    "Thermostat": [("W-THERMO-TITLE", key("Readings ›"), expect("opensApp", screen="thermostat")),
+                   # The thermostat screen needs the widget's own ticket (ThermostatNavigation), so it starts here.
+                   ("APP-THERMO", flow(TAP("Readings ›"), WAIT(3), MARK, {"appTap": "Raise"}),
+                    expect("appSends", service="climate.set_temperature"))],
     "Lights": [("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen"), WAIT(0.4), TAP("Kitchen")),
                 expect("sends", service="light.", count=1, exact=True))],
 }
@@ -382,8 +387,62 @@ SETUP_RULES = [
     {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
     {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
 ]
+# DL-HASETUP: the widget setup keys' intent (no URL, no in-app trigger): its Sign in lands on the sign-in sheet.
+SETUP_INTENT = [("DL-HASETUP", key("Sign in"), expect("opensApp", screen="reconnect"))]
 WIDGETS_SIGNED_OUT = {"Home Alarm": {"marker": "Home Alarm", "rules": SETUP_RULES},
                       "Lights": {"marker": "Lights", "rules": SETUP_RULES}}
+
+# Widget states the demo house doesn't start in (section 6b): Home Assistant states patched in the
+# stub, failing or hanging services, a config seam, another text size. Timers: Alarm reads 10x2 s
+# (AlarmActionRuntime/AlarmCommand), the lock holds 30 s, the garage 60 s (WidgetProgress.swift:114-115).
+STUB = lambda **control: {"stub": dict({"id": "B-idle"}, **control)}
+LOCK, GARAGE, ALARM = "lock.front_door", "cover.garage_door", "alarm_control_panel.home_alarm"
+unlocked = {LOCK: {"state": "unlocked"}}
+WIDGET_STATES = [
+    # (id, gallery, family, marker, seed extras, cases)
+    ("alarm-unconfirmed", "Home Alarm", "medium", "Front door", {}, [
+        ("W-ALARM-RETRY", flow(TAP("Arm home"), WAIT(26), MARK, TAP("Try again: Arm home")),
+         expect("sends", service="alarm_control_panel.alarm_arm_home"))]),
+    ("alarm-noanswer", "Home Alarm", "medium", "Front door", {"serviceMode": "fail"}, [
+        ("W-ALARM-CHECK", flow(TAP("Arm home"), WAIT(26), MARK, TAP("Check again: Arm home")), expect("reads"))]),
+    ("alarm-working", "Home Alarm", "medium", "Front door", {"serviceMode": "hang"}, [
+        ("W-ALL-WORKING", flow(TAP("Arm home"), WAIT(1.5), MARK, {"tapText": "^Working…"}), expect("busy"))]),
+    ("alarm-nodoor", "Home Alarm", "medium", "Home Alarm", {"args": ["-tapMatrixNoDoor"]}, [
+        ("W-ALARM-NODOOR", {"kind": "flow", "steps": [{"tapText": "^No door selected"}]}, expect("opensApp", screen="widgetPage"))]),
+    ("lock-held", "Home Alarm", "medium", "Front door", {"haPatch": unlocked}, [
+        ("W-LOCK-CHECK", flow(TAP("Lock Front Door"), WAIT(33), MARK, TAP("Check again Front Door")), expect("reads")),
+        ("W-ALL-WORKING", flow(TAP("Lock Front Door"), WAIT(1.5), MARK, {"tapText": "^Locking…$"}), expect("busy"))]),
+    ("lock-jammed", "Home Alarm", "medium", "Front door", {}, [
+        ("W-LOCK-RETRY", flow(TAP("Unlock Front Door"), WAIT(2), STUB(haPatch={LOCK: {"state": "jammed"}}), WAIT(31), MARK,
+                              TAP("Try again, Unlock Front Door")), expect("sends", service="lock.unlock"))]),
+    ("garage-moving", "Home Alarm", "medium", "Front door", {}, [
+        ("W-GARAGE-STOP", flow(TAP("Open Garage"), WAIT(2.5), MARK, TAP("Stop Garage")), expect("sends", service="cover.stop_cover")),
+        ("W-GARAGE-CHECK", flow(TAP("Open Garage"), WAIT(63), MARK, TAP("Check again Garage")), expect("reads"))]),
+    ("thermo-choices", "Thermostat", "medium", "Hallway", {}, [
+        ("W-THERMO-CHOICE", flow(TAP("Mode, Heat"), WAIT(2.5), MARK, TAP("Set mode to Cool")), expect("sends", service="climate.set_hvac_mode")),
+        ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), MARK, {"tapKey": "^Raise heat setpoint"}),
+         expect("noop"))]),
+    ("thermo-failed", "Thermostat", "medium", "Hallway", {"serviceMode": "fail"}, [
+        ("W-THERMO-FAILED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(5), MARK, {"tapText": "^Home Assistant replied 500$"}),
+         expect("noop"))]),
+    ("thermo-small-lit", "Thermostat", "small", "Hallway", {}, [
+        ("W-THERMO-LITKEY", flow({"tapText": "^Heat, on$"}), expect("noop"))]),
+    ("thermo-xxxl", "Thermostat", "medium", "Hallway", {"contentSize": "accessibility-extra-extra-extra-large"}, [
+        ("W-THERMO-XXXL", key("Open Thermo readings and controls"), expect("opensApp", screen="thermostat"))]),
+    ("car-xxxl", "Car", "medium", "Stargate", {"contentSize": "accessibility-extra-extra-extra-large"}, [
+        ("W-CAR-XXXL", flow({"tapKey": "^Stargate\\. .*Open this widget's saved readings"}), expect("opensApp", screen="car")),
+        ("W-CAR-XXXL-REFRESH", {"kind": "none"}, expect("drawn", all=["Check again", "Open Tesla"]))]),
+    ("car-settings", "Car", "medium", "Stargate", {"ha": 404}, [
+        ("W-CAR-SETTINGS", key("Open Settings"), expect("opensApp", screen="widgetPage"))]),
+    ("tiles-unavailable", "Favourites", "medium", "Coffee", {"haPatch": {"switch.coffee_maker": {"state": "unavailable"}}}, [
+        ("W-TILE-UNAVAIL", flow({"tapText": "^Coffee maker, Unavailable$"}), expect("noop"))]),
+    ("quick-unavailable", "Quick", "medium", "Movie", {"haPatch": {"script.movie_time": {"state": "unavailable"}}}, [
+        ("W-TILE-UNAVAIL", flow({"tapText": "^Movie time, Unavailable$"}), expect("noop"))]),
+    ("lights-unavailable", "Lights", "medium", "Kitchen", {}, [
+        ("W-ALL-DISABLED", key("Previous page"), expect("noop")),
+        ("W-LIGHTS-UNAVAIL", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), MARK, {"tapText": "^Kitchen, Unavailable$"}),
+         expect("noop"))]),
+]
 
 # --- deep links (section 7): the system opens the URL; the landing is asserted ---------------------
 DEEP = [
@@ -397,6 +456,58 @@ DEEP = [
 ]
 
 # --- the app (section 8): taps from Home on the stub's demo house ---------------------------------
+A = lambda *steps, **opts: dict(flow(*steps), **opts)   # an app flow; opts: args (launch), stage, background
+APP_EXTRA = [
+    ("APP-HOME-STRIP", A({"appTap": "Alarm"}), expect("opensApp", screen="widgetPage")),
+    ("APP-HOME-PULL", A({"wait": 3}, MARK, {"pull": True}), expect("appReads")),
+    ("APP-HOME-BANNER", A({"appTap": "Sign in"}, args=["-tapMatrixSignedOut"]), expect("opensApp", screen="reconnect")),
+    ("APP-HA-*", A({"appTap": "Home Assistant"}, {"appTap": "Sign-in"}, {"appTap": "Sign out"}),
+     expect("appShows", all=["Sign out of Home Assistant?"])),
+    ("APP-HA-*", A({"appTap": "Home Assistant"}, MARK, {"appTap": "Check connection"}), expect("appShows", all=["Connection OK"])),
+    ("APP-CP-HELP", A({"appTap": "ChargePoint"}, {"appTap": "Help and diagnostics"}), expect("appShows", all=["Copy diagnostics"])),
+    ("APP-CP-BRAINPAGE", A({"appTap": "ChargePoint"}, {"appTap": "Hearth Brain page"}), expect("opensUrl", url="https://")),
+    ("APP-CP-OPENCP", A({"stub": {"probe": 503}}, {"appTap": "ChargePoint"}, {"appTap": "Open the ChargePoint app"}),
+     expect("opensUrl", url="chargepoint://")),
+    ("APP-CPDETAILS", A({"url": "hearth://chargepoint-details"}, {"appTap": "ChargePoint settings"}),
+     expect("opensApp", screen="chargePointPage")),
+    ("APP-WIDGETPAGE-*", A({"appTap": "Card style"}, args=["-widgetPage", "alarm"]), expect("opensApp", screen="cardStylePage")),
+    ("APP-WIDGETPAGE-*", A({"appTap": "Goodnight key"}, args=["-widgetPage", "alarm"]), expect("opensApp", screen="goodnight")),
+    ("APP-WIDGETPAGE-*", A({"appTap": "Rename"}, args=["-widgetPage", "alarm"]), expect("appShows", all=["Widget name"])),
+    ("APP-GALLERY", A({"appTapId": "plus"}, {"appTap": "Lights"}), expect("opensApp", screen="widgetPage")),
+    ("APP-CARDSTYLE", A({"appTap": "Card style"}, MARK, {"appTap": "Colour"}), expect("appNoSend")),
+    ("APP-LIGHTS", A({"url": "hearth://lights"}, {"wait": 2}, MARK, {"appSwitch": "Kitchen"}),
+     expect("appSends", service="light.turn_off")),
+    ("APP-HIDDEN", A({"appTap": "Hidden lights"}, MARK, {"appSwitch": "Kitchen"}, args=["-widgetPage", "lights"]), expect("appNoSend")),
+    ("APP-EVERYDAY-*", A({"appTap": "Routines"}), expect("opensApp", screen="routines")),
+    ("APP-EVERYDAY-*", A({"appTap": "Leave-by"}), expect("opensApp", screen="leaveBy")),
+    ("APP-EVERYDAY-*", A({"appTap": "Safety alerts"}), expect("opensApp", screen="safetyAlerts")),
+    ("APP-PICKS", A({"appTap": "Skip"}, args=["-devicePicks"]), expect("opensApp", screen="home")),
+    ("APP-HOUSECONFIRM", A(MARK, {"appTap": "Confirm"}, args=["-houseConfirm"]), expect("appSends", service="")),
+    ("APP-TEXT-DISCARD", A({"appTap": "Rename"}, {"type": ["Widget name", "x"]}, {"appTap": "Cancel"}, args=["-widgetPage", "alarm"]),
+     expect("appShows", all=["Discard changes?"])),
+    ("APP-WIDGET-REMOVE", A(args=["-widgetPage", "alarm"]), expect("appAbsent", all=["Remove from home screen"])),
+    ("APP-GOODNIGHT-ADDALARM", A({"appTap": "Add Alarm"}, args=["-tapMatrixStubOff", "-goodnight"]), expect("opensApp", screen="widgetPage")),
+    ("APP-SIGNIN-GO", A({"appTap": "Our Home"}, args=["-tapMatrixStubOff", "-haDiscoverFixture", "two"]),
+     expect("systemAlert", contains="Wants to Use")),
+    ("APP-CPB-*", A({"appTap": "ChargePoint"}, {"appTap": "Watch-only"}, link="bound"),
+     expect("appShows", all=["Let Hearth Brain act on your account?"])),
+    ("APP-CPB-*", A({"appTap": "ChargePoint"}, {"appTap": "Excluded chargers"}, link="bound"), expect("appShows", all=["Save"])),
+    ("APP-CPEXCLUDED-BACK", A({"appTap": "ChargePoint"}, {"appTap": "Excluded chargers"}, {"appSwitch": "HBR7-14"},
+                              {"appTapId": "BackButton"}, link="bound"), expect("appShows", all=["Discard changes?"])),
+    # DL-CONFIRM (legacy link; QA-101): the sheet's answer sends, and the sheet shows the result.
+    ("DL-CONFIRM", A({"confirmLink": "join"}, {"wait": 2}, MARK, {"appTap": "Join"}),
+     dict(expect("appSends", command="join"), resultAny=["Joined", "In line", "Sent", "wasn't sent", "Couldn't", "No answer"])),
+    ("APP-HOME-TOAST", A({"wait": 6}, {"appTap": "OK"}, args=["-tapMatrixSignedOut", "-tapMatrixSignInAfter", "3"]),
+     expect("appAbsent", all=["widgets live again"])),
+    ("N-CP-BRAIN", A({"push": {"aps": {"alert": {"title": "Your turn", "body": "I'll accept your charger at the deadline."},
+                                        "thread-id": "cp", "sound": "default"}}}, background=True, stage="04-offer"),
+     expect("opensApp", screen="chargePointPage")),
+    ("N-CP-LOCAL", A({"push": {"aps": {"alert": {"title": "Your turn again", "body": "Accept before the deadline."},
+                                        "sound": "default"}}}, background=True, stage="04-offer"),
+     expect("opensApp", screen="chargePointPage")),
+    ("N-SAFETY", A({"push": {"aps": {"alert": {"title": "Garage didn't close", "body": "Tap to check"}, "sound": "default"}}},
+                   background=True), expect("opensApp", screen="home")),
+]
 APP = [
     ("APP-HOME-CONN", flow({"appTap": "Home Assistant"}), expect("opensApp", screen="homeAssistantPage")),
     ("APP-HOME-ADD", flow({"appTapId": "plus"}), expect("opensApp", screen="addWidgetGallery")),
@@ -417,6 +528,20 @@ NOT_AUTOMATED = {
     "CPB-UNREACH": ("SUBSTITUTE: the no-prior-card notice is the same notice view and Open key as CPB-NOTALLOWED (probe 403) with other words; the kept-card case is CPW-X-STALE-KEYS", True),
     "CPB-CHECKING": ("SUBSTITUTE: the home-check card is drawn only inside the app's Settings check, never on the widget", True),
     "LA-02A-NOTYET": ("covered by LA-11-NOTYET and LA-16-NOTYET (the same cancel intent)", True),
+    # Proposed substitutes (each needs the coordinator's sign-off; unsigned they count as notRun).
+    "APP-HOME-UPDATE": ("SUBSTITUTE: 'Check for updates' exists only on a TestFlight install (sandbox receipt, no profile; "
+                        "UpdateSource.swift:22); it is a SwiftUI Link to itms-beta://, checked on the device after each TestFlight", True),
+    "APP-LABELS": ("SUBSTITUTE: covered row by row (every APP-* case asserts its control's effect under its label)", True),
+    "APP-CP-PHONE-*": ("SUBSTITUTE (platform limit, as CPB-SIGNEDOUT-PHONE): phone-mode ChargePoint needs a phone session the "
+                       "Simulator and Debug refuse (CpSignInView); phone mode is legacy", True),
+    "DL-CPSETUP": ("SUBSTITUTE (platform limit, as CPB-SIGNEDOUT-PHONE): CpSetupIntent's keys draw only in phone mode", True),
+    "DL-TESLA": ("SUBSTITUTE (as DL-CPOPEN): the Open Tesla key is a system Link (W-CAR-TESLA asserts it opens tesla://); "
+                 "probe P7 decides the hop, and the Tesla app can't be installed on a Simulator", True),
+    "W-ALL-PLACEHOLDER": ("SUBSTITUTE: no seam reaches these providers' placeholders (their placeholder is the gallery sample; "
+                          "the skeletons are hidden from accessibility); the ChargePoint placeholder case (CPB-PLACEHOLDER) proves the "
+                          "same skeleton body, and QA-94's fix adds the no-open catcher to every widget", True),
+    "W-THERMO-REFRESH-NOORIGIN": ("SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision "
+                                  "(ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either", True),
 }
 # Substitutes count only with the coordinator's sign-off, recorded by row (with the ruling's words).
 APPROVER = {"by": "glimpse-82", "date": "2026-12-20"}
@@ -448,6 +573,9 @@ def cases():
             g.update(extra)
         groups.append(g)
 
+    # First, on the fresh Simulator before any widget is placed: Home's Get started card shows only then.
+    add_group("app:first-run", "testAppFirstRun", "app", {},
+              [("APP-HOME-GETSTARTED", A({"appTap": "How"}), expect("appShows", all=["Hide"]))])
     # ChargePoint widget: one group per stage; two stages per test method (each seed is a launch).
     stages = sorted(set(CP_KEYS) | set(CP_FLOWS))
     for i, sid in enumerate(stages):
@@ -486,11 +614,18 @@ def cases():
     for i, (title, spec) in enumerate(WIDGETS.items()):
         add_group(f"w:{title}", f"testWidget{i:02d}", "widget", {"gallery": spec.get("gallery", title.split("#")[0]),
                   "family": spec["family"], "marker": spec["marker"]}, WIDGET_CASES.get(title, []), spec["rules"])
+    add_group("w:Home Alarm:ha-401:setup-intent", "testWidgetSetupIntent", "widget",
+              {"gallery": "Home Alarm", "family": "medium", "marker": "Home Alarm", "ha": 401}, SETUP_INTENT)
+    for i, (sid, gallery, family, marker, extra, items) in enumerate(WIDGET_STATES):
+        add_group(f"ws:{sid}", f"testWidgetState{i // 2:02d}", "widget",
+                  dict({"gallery": gallery, "family": family, "marker": marker}, **extra), items)
     for i, (title, spec) in enumerate(WIDGETS_SIGNED_OUT.items()):
         add_group(f"w:{title}:ha-401", f"testWidgetSignedOut{i:02d}", "widget",
                   {"gallery": title, "family": "medium", "marker": spec["marker"], "ha": 401}, [], spec["rules"])
     add_group("dl", "testDeepLinks", "deeplink", {}, [(r, {"kind": "url", "url": u}, e) for r, u, e in DEEP])
     add_group("app", "testApp", "app", {}, [(r, t, e) for r, t, e in APP])
+    for i in range(0, len(APP_EXTRA), 6):   # six launches a method (the Simulator's launch budget)
+        add_group(f"app:{i // 6}", f"testAppScreens{i // 6:02d}", "app", {}, APP_EXTRA[i:i + 6])
     return groups
 
 
@@ -620,6 +755,10 @@ def main():
         if rid not in ids:
             problems.append(f"NOT_AUTOMATED names unknown row {rid}")
     problems += lint_specific(groups)
+    sizes = {}
+    for g in groups:   # sim_session.sh sets one text size per method
+        sizes.setdefault(g["method"], set()).add(g["seed"].get("contentSize"))
+    problems += [f"method {m} mixes text sizes {sorted(map(str, v))}" for m, v in sizes.items() if len(v) > 1]
     doc = {"tableSha256": table.table_sha256(os.path.join(DOCS, "intent-table.md")),
            "groups": groups, "notAutomated": remaining(rows, groups)}
     body = json.dumps(doc, indent=1, ensure_ascii=False, sort_keys=True) + "\n"

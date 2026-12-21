@@ -207,11 +207,17 @@ final class TapMatrix {
         if let overlay = systemOverlay() {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
+        markSeq = nil; markHash = nil
         guard perform(target, frame: f) else {
             return record(gid: gid, row: row, target: describe(target), pass: false,
                           detail: lastAmbiguity ?? "target not found on the card")
         }
-        judge(gid: gid, row: row, target: describe(target), expect: expect, seq: seq, before: before, frame: frame)
+        if (expect["outcome"] as? String ?? "").hasPrefix("app") {
+            judgeApp(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq)
+        } else {
+            judge(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq, before: markHash ?? before,
+                  frame: frame)
+        }
         restore(frame: frame, base: base, reseed: reseed)
         let steps = target["steps"] as? [[String: Any]] ?? []
         if steps.contains(where: { $0["stub"] != nil }) { reseed() }
@@ -238,20 +244,43 @@ final class TapMatrix {
                 } else if let pattern = step["tapText"] as? String {
                     guard let el = text(matching: pattern, in: frame) else { return false }
                     el.tap()
+                } else if let pattern = step["tapKey"] as? String {
+                    // A key whose label carries a live value ("Raise heat setpoint, now 72°"): by pattern, one match only.
+                    let hits = labels(in: frame).filter { $0.isButton && $0.label.range(of: pattern, options: .regularExpression) != nil }
+                    if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hits.count) keys match /\(pattern)/ in one card"; return false }
+                    guard let hit = hits.first else { return false }
+                    Target(engine: self, frame: hit.frame).tap()
+                } else if step["mark"] as? Bool == true {
+                    markSeq = stubSeq(); markHash = bodyHash(frame)
                 } else if let control = step["stub"] as? [String: Any] {
                     // The brain changes its answer mid-case (e.g. stops answering after a good read).
                     guard stubPost("/_stub/stage", control) else { return false }
                 } else if let pair = step["tapNth"] as? [Any], let label = pair.first as? String, let nth = pair.last as? Int {
                     guard let el = button(label, in: frame, nth: nth) else { return false }
                     el.tap()
+                } else if let kind = step["confirmLink"] as? String {
+                    // DL-CONFIRM: the legacy link, with the brain-mode origin the app's scope makes
+                    // (CpBrainKeyOrigin: "hearth-brain-v1:" + sorted-keys JSON; no target for join).
+                    let events = (stubGet("/_stub/log?since=0")?["entries"] as? [[String: Any]] ?? [])
+                        .compactMap { $0["event"] as? [String: Any] }
+                    guard let scope = events.last(where: { $0["kind"] as? String == "scope" })?["scope"] as? String else {
+                        lastAmbiguity = "the app didn't report its scope"; return false
+                    }
+                    let origin = "hearth-brain-v1:{\"scope\":\"\(scope)\"}"
+                    let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+                    guard let encoded = origin.addingPercentEncoding(withAllowedCharacters: unreserved),
+                          let u = URL(string: "hearth://chargepoint/\(kind)?origin=\(encoded)") else { return false }
+                    XCUIDevice.shared.system.open(u); Thread.sleep(forTimeInterval: 3)
                 } else if let url = step["url"] as? String, let u = URL(string: url) {
                     XCUIDevice.shared.system.open(u); Thread.sleep(forTimeInterval: 3)
                 } else if let label = step["appTap"] as? String {
                     // The topmost layer first: a presented sheet's own controls, else the page's. More
                     // than one hittable match in that layer is ambiguous, never "the first".
-                    let sheet = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'screen.' AND NOT (identifier == 'screen.home')")).firstMatch
-                    let scope: XCUIElement = sheet.exists ? sheet : hearth
-                    let query = scope.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label))
+                    // Nested sheets and alerts carry no screen id: the whole app, by hittability (what a
+                    // presented layer covers isn't hittable). A row's merged label ("Title, subtitle")
+                    // counts by its title.
+                    let query = hearth.descendants(matching: .any).matching(
+                        NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ", "))
                     guard query.firstMatch.waitForExistence(timeout: 6) else { return false }
                     var hittable: [XCUIElement] = []
                     for i in 0..<min(query.count, 12) {
@@ -261,12 +290,41 @@ final class TapMatrix {
                     if hittable.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hittable.count) hittable '\(label)' in the top layer"; return false }
                     guard let el = hittable.first else { return false }
                     el.tap()
+                } else if let label = step["alertTap"] as? String {
+                    let alert = hearth.alerts.firstMatch.exists ? hearth.alerts.firstMatch
+                        : hearth.sheets.firstMatch.exists ? hearth.sheets.firstMatch : springboard.alerts.firstMatch
+                    let b = alert.buttons[label]
+                    guard b.waitForExistence(timeout: 5) else { return false }
+                    b.tap()
+                } else if let label = step["appSwitch"] as? String {
+                    let sw = hearth.switches.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ", "))
+                    guard sw.firstMatch.waitForExistence(timeout: 6) else { return false }
+                    let hittable = (0..<min(sw.count, 8)).map { sw.element(boundBy: $0) }.filter { $0.exists && $0.isHittable }
+                    if hittable.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hittable.count) switches '\(label)'"; return false }
+                    guard let el = hittable.first else { return false }
+                    el.tap()
+                } else if let pair = step["type"] as? [String], pair.count == 2 {
+                    let field = hearth.textFields.matching(NSPredicate(format: "label == %@ OR placeholderValue == %@", pair[0], pair[0])).firstMatch
+                    guard field.waitForExistence(timeout: 6) else { return false }
+                    field.tap(); field.typeText(pair[1])
+                } else if step["pull"] as? Bool == true {
+                    let start = hearth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                    start.press(forDuration: 0.05, thenDragTo: hearth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
+                } else if let payload = step["push"] as? [String: Any] {
+                    // A notification, delivered by the stub (simctl push on the host), then its banner tapped.
+                    guard stubPost("/_stub/push", payload) else { return false }
+                    let title = ((payload["aps"] as? [String: Any])?["alert"] as? [String: Any])?["title"] as? String ?? ""
+                    let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+                    guard banner.waitForExistence(timeout: 10) else { lastAmbiguity = "no banner '\(title)'"; return false }
+                    banner.tap()
                 } else if let id = step["appTapId"] as? String {
                     let el = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier CONTAINS[c] %@ OR label CONTAINS[c] %@", id, id)).firstMatch
                     guard el.waitForExistence(timeout: 6) else { return false }
                     el.tap()
                 }
             }
+            return true
+        case "none":
             return true
         case "url":
             guard let u = (target["url"] as? String).flatMap(URL.init(string:)) else { return false }
@@ -421,6 +479,12 @@ final class TapMatrix {
             // The key is refused where it is: nothing sent, and the card says so in its own words.
             let words = expect["contains"] as? [String] ?? []
             pass = front == "springboard" && log.commands.isEmpty && log.opens.isEmpty && (words.isEmpty || words.allSatisfy { drawn([$0], contains: true) })
+        case "busy":
+            pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty
+        case "drawn":
+            let want = expect["all"] as? [String] ?? []
+            let scoped = labels(in: frame()).map(\.label)
+            pass = front == "springboard" && !want.isEmpty && want.allSatisfy { w in scoped.contains { $0.hasPrefix(w) } }
         case "inPlace":
             // Acts (sends or refuses) on the card; whatever it does, it never opens anything.
             pass = front == "springboard" && log.opens.isEmpty
@@ -438,7 +502,7 @@ final class TapMatrix {
         }
         // Review item 1: "stays on the Home Screen" is proven, not inferred from which known apps are
         // NOT in front: the card's own marker text must still be on screen and hittable.
-        let onHome = ["noop", "reads", "step", "closes", "early", "sends", "refused", "inPlace"].contains(outcome) ? cardShowing() : true
+        let onHome = ["noop", "reads", "step", "closes", "early", "sends", "refused", "inPlace", "busy", "drawn"].contains(outcome) ? cardShowing() : true
         if !onHome { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome)"
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
@@ -744,7 +808,7 @@ final class TapMatrix {
         let marker = seed["marker"] as? String ?? gallery
         var widgetSeed: [String: Any] = ["stage": "B-idle"]
         if let ha = seed["ha"] as? Int { widgetSeed["ha"] = ha }
-        for k in ["haPatch", "serviceMode"] { if let v = seed[k] { widgetSeed[k] = v } }
+        for k in ["haPatch", "serviceMode", "args"] { if let v = seed[k] { widgetSeed[k] = v } }
         guard seedStage(widgetSeed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stub not seeded") }
         home()
         var frame = findWidget(marker: marker)
@@ -812,17 +876,72 @@ final class TapMatrix {
         guard seedStage(["stage": "B-idle"]) else { return }
         for c in group["cases"] as? [[String: Any]] ?? [] {
             let row = c["row"] as? String ?? "?"
-            _ = Render.launch(["-tapMatrixStub", config.stub.absoluteString], appearance: .dark, demoHouse: false)
-            Thread.sleep(forTimeInterval: 2)
+            let target = c["target"] as? [String: Any] ?? [:]
+            var seed: [String: Any] = ["stage": target["stage"] as? String ?? "B-idle"]
+            if let link = target["link"] { seed["link"] = link }
+            seedStage(seed, foreground: 0.5)
+            if target["background"] as? Bool == true {
+                // A notification case: Hearth launched once (its permission asked and allowed), then sent home.
+                _ = Render.launch(["-tapMatrixStub", config.stub.absoluteString], appearance: .dark, demoHouse: false)
+                let allow = springboard.alerts.buttons["Allow"]
+                if allow.waitForExistence(timeout: 4) { allow.tap() }
+                home()
+            } else {
+                _ = Render.launch(["-tapMatrixStub", config.stub.absoluteString] + (target["args"] as? [String] ?? []),
+                                  appearance: .dark, demoHouse: false)
+                Thread.sleep(forTimeInterval: 2)
+            }
             let seq = stubSeq()
-            guard perform(c["target"] as? [String: Any] ?? [:], frame: .zero) else {
+            markSeq = nil; markHash = nil
+            guard perform(target, frame: .zero) else {
                 record(gid: gid, row: row, target: describe(c["target"] as? [String: Any] ?? [:]), pass: false,
                        detail: "the app control wasn't found"); hearth.terminate(); continue
             }
-            judge(gid: gid, row: row, target: describe(c["target"] as? [String: Any] ?? [:]),
-                  expect: c["expect"] as? [String: Any] ?? [:], seq: seq, before: "", frame: { .zero })
+            let expect = c["expect"] as? [String: Any] ?? [:]
+            if (expect["outcome"] as? String ?? "").hasPrefix("app") || expect["outcome"] as? String == "systemAlert" {
+                judgeApp(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq)
+            } else {
+                judge(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq, before: "", frame: { .zero })
+            }
             hearth.terminate()
         }
+    }
+
+    /// An effect inside the app: judged after its window (Hearth is in front throughout).
+    private func judgeApp(gid: String, row: String, target: String, expect: [String: Any], seq: Int) {
+        let outcome = expect["outcome"] as? String ?? ""
+        let deadline = Date().addingTimeInterval(expect["wait"] as? Double ?? 6)
+        var log = stubLog(since: seq)
+        func shows(_ text: String) -> Bool {
+            hearth.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists
+        }
+        var pass = false
+        repeat {
+            log = stubLog(since: seq)
+            switch outcome {
+            case "appSends":
+                // resultAny: one of these words must be drawn as the send's feedback (DL-CONFIRM, F-104).
+                pass = log.matches(expect) && ((expect["resultAny"] as? [String]).map { $0.contains(where: shows) } ?? true)
+            case "appReads": pass = log.reads > 0 && log.services.isEmpty
+            case "appShows": pass = (expect["all"] as? [String] ?? []).allSatisfy(shows)
+            case "systemAlert":
+                let text = expect["contains"] as? String ?? ""
+                pass = springboard.alerts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists
+            default: pass = false
+            }
+            if pass { break }
+            Thread.sleep(forTimeInterval: 0.5)
+        } while Date() < deadline
+        // Effects that must NOT happen are judged at the end of the window.
+        switch outcome {
+        case "appNoSend": pass = frontmost() == "hearth" && stubLog(since: seq).services.isEmpty
+        case "appAbsent": pass = frontmost() == "hearth" && !(expect["all"] as? [String] ?? []).contains(where: shows)
+        default: break
+        }
+        if outcome == "appSends" || outcome == "appReads" || outcome == "appShows" { pass = pass && frontmost() == "hearth" }
+        let detail = "front=\(frontmost()) services=\(log.services) commands=\(log.commands.map { $0.0 }) reads=\(log.reads) opens=\(log.opens)"
+        record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
+        if !pass { Render.shot("tapmatrix__\(gid)__\(row)", group: "tap-matrix", reached: "\(gid) \(target)", shows: detail, source: "Hearth") }
     }
 
     // MARK: - Seeding
@@ -836,12 +955,13 @@ final class TapMatrix {
         var body: [String: Any] = ["id": stage]
         if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
         body["ha"] = seed["ha"] as? Int ?? 200
-        for k in ["haPatch", "serviceMode"] { if let v = seed[k] { body[k] = v } }
+        for k in ["haPatch", "serviceMode", "link"] { if let v = seed[k] { body[k] = v } }
         guard stubPost("/_stub/stage", body) else { return false }
         _ = stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
         let seq = stubSeq()
         seedLaunches += 1
-        let app = Render.launch(["-tapMatrixStub", config.stub.absoluteString], appearance: .dark, demoHouse: false)
+        let extra = seed["args"] as? [String] ?? []
+        let app = Render.launch(["-tapMatrixStub", config.stub.absoluteString] + extra, appearance: .dark, demoHouse: false)
         Thread.sleep(forTimeInterval: foreground)
         app.terminate()
         let deadline = Date().addingTimeInterval(25)
@@ -934,6 +1054,10 @@ final class TapMatrix {
         scope = best
         return best.frame
     }
+
+    /// A flow's `mark` step: what is judged starts there (the steps before it set the state up).
+    private var markSeq: Int?
+    private var markHash: String?
 
     /// The widget `labels(in:)` reads (its own queries), set by `widgetFrame`.
     private var scope: XCUIElement?

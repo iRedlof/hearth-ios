@@ -48,7 +48,7 @@ stub)
   # the lock's descriptor and hold the build lock for the whole run.
   port=$(( 18400 + RANDOM % 400 ))
   nohup python3 -I "$here/stub_server.py" --port "$port" --cert "$certs/server.pem" --key "$certs/server.key" \
-    --data "$data" --log "$evidence/stub-log.jsonl" --stage B-idle > "$work/stub.out" 2>&1 < /dev/null &
+    --data "$data" --log "$evidence/stub-log.jsonl" --stage B-idle --udid "$udid" > "$work/stub.out" 2>&1 < /dev/null &
   echo $! > "$work/stub.pid"
   for i in $(seq 1 20); do
     curl -s --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/health" >/dev/null && break
@@ -64,6 +64,12 @@ method)
   assert_simulator "$udid"
   xcrun simctl shutdown "$udid" >/dev/null 2>&1; xcrun simctl boot "$udid" >/dev/null 2>&1
   xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1
+  # A method whose groups need another text size (W-*-XXXL) runs at it; every other at the default.
+  size="$(python3 -I -c '
+import json,sys
+d=json.load(open(sys.argv[1])); s={g["seed"].get("contentSize") for g in d["groups"] if g["method"]==sys.argv[2]}-{None}
+print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
+  xcrun simctl ui "$udid" content_size "$size" >/dev/null 2>&1 || log "  $m: text size $size not set"
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
   TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" \
   taskpolicy -b xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \

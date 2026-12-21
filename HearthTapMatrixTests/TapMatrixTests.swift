@@ -21,6 +21,7 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNil(TapMatrix.resolverSelfTest())
     }
 
+    func testAppFirstRun() throws { try run("testAppFirstRun") }
     func testCpWidget00() throws { try run("testCpWidget00") }
     func testCpWidget01() throws { try run("testCpWidget01") }
     func testCpWidget02() throws { try run("testCpWidget02") }
@@ -88,8 +89,23 @@ final class TapMatrixTests: XCTestCase {
     func testWidget06() throws { try run("testWidget06") }
     func testWidget07() throws { try run("testWidget07") }
     func testWidget08() throws { try run("testWidget08") }
+    func testWidgetSetupIntent() throws { try run("testWidgetSetupIntent") }
+    func testWidgetState00() throws { try run("testWidgetState00") }
+    func testWidgetState01() throws { try run("testWidgetState01") }
+    func testWidgetState02() throws { try run("testWidgetState02") }
+    func testWidgetState03() throws { try run("testWidgetState03") }
+    func testWidgetState04() throws { try run("testWidgetState04") }
+    func testWidgetState05() throws { try run("testWidgetState05") }
+    func testWidgetState06() throws { try run("testWidgetState06") }
+    func testWidgetState07() throws { try run("testWidgetState07") }
     func testWidgetSignedOut00() throws { try run("testWidgetSignedOut00") }
     func testWidgetSignedOut01() throws { try run("testWidgetSignedOut01") }
     func testDeepLinks() throws { try run("testDeepLinks") }
     func testApp() throws { try run("testApp") }
+    func testAppScreens00() throws { try run("testAppScreens00") }
+    func testAppScreens01() throws { try run("testAppScreens01") }
+    func testAppScreens02() throws { try run("testAppScreens02") }
+    func testAppScreens03() throws { try run("testAppScreens03") }
+    func testAppScreens04() throws { try run("testAppScreens04") }
+    func testAppScreens05() throws { try run("testAppScreens05") }
 }

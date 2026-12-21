@@ -20,14 +20,16 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
 Every request is logged (Authorization redacted) to memory and to --log as JSONL.
 Standard library only; run with `python3 -I`.
 """
-import argparse, datetime, json, os, re, ssl, sys, threading, time
+import argparse, datetime, json, os, re, ssl, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 LOCK = threading.Lock()
 LOG = []
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "haPatch": {}, "serviceMode": "ok"}
+         "haPatch": {}, "serviceMode": "ok", "link": None}
+# A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
+LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
 SERVICE_HANG_S = 90   # longer than any widget's own hold (it must give up first)
 DELAY = float(os.environ.get("STUB_DELAY", "2"))
 DATA = {"dir": None, "ha": {}}
@@ -229,6 +231,10 @@ class Handler(BaseHTTPRequestHandler):
             # The brain's own reasons where the phone reads them (HaBrain.brainReason).
             reason = {409: "not-bound", 501: "brain-too-old"}.get(probe, f"stub-{probe}")
             return self.reply(probe, {"error": reason})
+        if endpoint == "link" and method == "GET":
+            with LOCK:
+                linked = STATE["link"] == "bound"
+            return self.reply(200, LINK_BOUND if linked else {})
         if endpoint == "snapshot" and method == "GET":
             snap = current_snapshot()
             if snap is None:
@@ -269,11 +275,22 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:   # every stage post sets these (absent = the demo house as is, services answer)
                 STATE["haPatch"] = parsed.get("haPatch") if isinstance(parsed.get("haPatch"), dict) else {}
                 STATE["serviceMode"] = parsed.get("serviceMode") if parsed.get("serviceMode") in ("ok", "fail", "hang") else "ok"
+                STATE["link"] = "bound" if parsed.get("link") == "bound" else None
             if parsed.get("commandMode") in ("ok", "fail", "hang"):
                 with LOCK:
                     STATE["commandMode"] = parsed["commandMode"]
             record({"kind": "control", "stage": parsed.get("id"), "commandMode": STATE["commandMode"]})
             return self.reply(200, {"ok": True, "stage": parsed.get("id")})
+        if p == "/_stub/push" and method == "POST":
+            # A notification for the run's own Simulator (N-* rows): simctl push, on this host.
+            udid = DATA.get("udid")
+            if not udid or not isinstance(parsed, dict) or "aps" not in parsed:
+                return self.reply(400, {"error": "no udid or no aps"})
+            path = os.path.join(DATA["dir"], "push.json")
+            json.dump(parsed, open(path, "w"))
+            rc = subprocess.run(["xcrun", "simctl", "push", udid, "com.rohit.hearth", path], capture_output=True, text=True)
+            record({"kind": "control", "push": parsed["aps"].get("alert"), "rc": rc.returncode})
+            return self.reply(200 if rc.returncode == 0 else 500, {"ok": rc.returncode == 0, "err": rc.stderr[-300:]})
         if p == "/_stub/event" and method == "POST":
             record({"kind": "event", "event": parsed})
             return self.reply(200, {"ok": True})
@@ -290,8 +307,10 @@ def main():
     ap.add_argument("--data", required=True, help="the -tapMatrixExport folder (ha.json, stages/)")
     ap.add_argument("--log", help="JSONL request log")
     ap.add_argument("--stage", help="the first stage to serve")
+    ap.add_argument("--udid", help="the run's Simulator (for /_stub/push)")
     args = ap.parse_args()
     DATA["dir"] = args.data
+    DATA["udid"] = args.udid
     ha_path = os.path.join(args.data, "ha.json")
     DATA["ha"] = json.load(open(ha_path)) if os.path.exists(ha_path) else {}
     LOG_FILE["path"] = args.log
