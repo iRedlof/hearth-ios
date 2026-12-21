@@ -1,31 +1,7 @@
 {
- "note": "Every tappable element -> its intent-table rows. Written by bootstrap_anchors.py from reviewed rules; coverage.py fails on any element missing here.",
  "anchors": {
   "HearthWidgets/CpLiveActivityWidget.swift::CpLiveActivityWidget.body::widget-url::cpDetailsLink": [
-   "LA-ALL-TEXT",
-   "LA-ALL-BLANK",
-   "DL-DETAILS"
-  ],
-  "HearthWidgets/CpLiveActivityWidget.swift::CpLiveActivityWidget.body::widget-url::cpDetailsLink#2": [
-   "DI-X-ALL-TEXT",
-   "DI-X-ALL-BLANK",
-   "DI-X-INLINE",
-   "DI-X-CHARGING",
    "DI-C-TAP",
-   "DL-DETAILS"
-  ],
-  "HearthWidgets/HearthWidgetBundle.swift::ChargePointWidget.body::widget-url::cpDetailsLink": [
-   "CPW-ALL-SITE",
-   "CPW-ALL-STAMP",
-   "CPW-ALL-TRACKER",
-   "CPW-ALL-RAIL",
-   "CPW-ALL-BODY",
-   "CPW-ALL-CAPTION",
-   "CPW-ALL-BLANK",
-   "CPB-ALL-TEXT",
-   "CPB-ALL-BLANK",
-   "CPB-PLACEHOLDER",
-   "CPB-STEP-TEXT",
    "DL-DETAILS"
   ],
   "HearthWidgets/HearthWidgetBundle.swift::CompactThermostatEntryView.body::widget-url::thermostatReadingsURL": [
@@ -102,6 +78,9 @@
   ],
   "Shared/BeaconFreshness.swift::BeaconFreshness.body::button-intent::WidgetRefreshIntent": [
    "W-ALL-REFRESH"
+  ],
+  "Shared/BeaconFreshness.swift::BeaconFreshness.body::invalidatable-label::invalidatableContent": [
+   "CPB-ALL-TEXT"
   ],
   "Shared/BeaconFreshness.swift::BeaconFreshness.refreshLabel::invalidatable-label::invalidatableContent": [
    "W-ALL-REFRESH",
@@ -205,6 +184,13 @@
   "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::bare-label::": [
    "LA-ALL-INERT"
   ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::button-intent::CpCommandIntent": [
+   "LA-19-REJOIN",
+   "LA-21-KEEP",
+   "LA-21-DONE",
+   "LA-23-STOP",
+   "DI-X-KEYS"
+  ],
   "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::button-intent::CpConfirmAnswerIntent": [
    "LA-02A-NOTYET",
    "LA-02A-LEAVE",
@@ -297,13 +283,9 @@
    "LA-X-PROMPTUP",
    "DL-CPOPEN"
   ],
-  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::link::cpDetailsLink": [
-   "LA-19-REJOIN",
-   "LA-21-KEEP",
-   "LA-21-DONE",
-   "LA-23-STOP",
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::link::cpBrainPageLink": [
    "LA-X-LAPSED-SIGNIN",
-   "DI-X-KEYS"
+   "DL-BRAIN"
   ],
   "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::link::cpExcludedChargersLink": [
    "CPB-ZERO-STEP"
@@ -370,6 +352,9 @@
    "CPB-HASIGNIN",
    "DL-HOME"
   ],
+  "Shared/CpCard/CpCardView.swift::CpCardView.header::invalidatable-label::invalidatableContent": [
+   "CPW-ALL-STAMP"
+  ],
   "Shared/CpCard/CpCardView.swift::CpCardView.keyRow::key-face::BeaconPanelKey": [
    "CPW-ALL-WORKING",
    "CPW-13-WORKING",
@@ -379,8 +364,8 @@
    "CPW-ALL-REFRESH",
    "CPW-ALL-DOT"
   ],
-  "Shared/CpCard/CpCardView.swift::CpCardView.refresh::invalidatable-label::invalidatableContent": [
-   "CPW-ALL-REFRESH"
+  "Shared/CpCard/CpCardView.swift::CpCardView.refresh::hit-shape::contentShape": [
+   "CPW-ALL-EDGE"
   ],
   "Shared/CpConfirmStepView.swift::CpConfirmStepKey.body::key-face::BeaconPanelKey": [
    "CPB-JOINSTEP-AUTORUN",
@@ -430,6 +415,36 @@
   ],
   "Shared/CpLiveIslandViews.swift::CpLiveIslandKey.body::hit-shape::contentShape": [
    "DI-X-EDGE"
+  ],
+  "Shared/CpWidgetTapCatcher.swift::CpLiveTapCatcher.body::button-intent::CpLiveBlankTapIntent": [
+   "LA-ALL-TEXT",
+   "LA-ALL-BLANK",
+   "LA-ALL-INERT",
+   "DI-X-ALL-TEXT",
+   "DI-X-ALL-BLANK",
+   "DI-X-INLINE",
+   "DI-X-CHARGING"
+  ],
+  "Shared/CpWidgetTapCatcher.swift::CpLiveTapCatcher.body::hit-shape::contentShape": [
+   "LA-ALL-EDGE",
+   "DI-X-EDGE"
+  ],
+  "Shared/CpWidgetTapCatcher.swift::CpWidgetTapCatcher.body::button-intent::CpWidgetBlankTapIntent": [
+   "CPW-ALL-SITE",
+   "CPW-ALL-STAMP",
+   "CPW-ALL-TRACKER",
+   "CPW-ALL-RAIL",
+   "CPW-ALL-BODY",
+   "CPW-ALL-CAPTION",
+   "CPW-ALL-BLANK",
+   "CPB-ALL-TEXT",
+   "CPB-ALL-BLANK",
+   "CPB-PLACEHOLDER",
+   "CPB-STEP-TEXT"
+  ],
+  "Shared/CpWidgetTapCatcher.swift::CpWidgetTapCatcher.body::hit-shape::contentShape": [
+   "CPW-ALL-EDGE",
+   "CPB-ALL-EDGE"
   ],
   "Shared/Panels/BeaconPanelHeader.swift::BeaconPanelHeader.row::hit-shape::frameMin": [
    "W-ALL-EDGE"
@@ -503,6 +518,7 @@
    "W-ALL-EDGE"
   ]
  },
+ "note": "Every tappable element -> its intent-table rows. Written by bootstrap_anchors.py from reviewed rules; coverage.py fails on any element missing here.",
  "stages": [
   "01-joined-no-place",
   "02-in-line",
@@ -538,13 +554,14 @@
   "28-overdue"
  ],
  "widgets": {
-  "CarWidget": {
+  "ActivityWidget": {
    "families": [
-    "systemMedium"
+    "systemMedium",
+    "systemLarge"
    ],
    "rows": [
-    "W-CAR-BLANK",
-    "W-ALL-REFRESH",
+    "W-ALL-BLANK",
+    "W-ACTIVITY-ROWS",
     "W-ALL-PLACEHOLDER"
    ]
   },
@@ -558,17 +575,32 @@
     "W-ALL-PLACEHOLDER"
    ]
   },
-  "ThermostatWidget": {
+  "BatteryWidget": {
    "families": [
-    "systemMedium",
-    "systemSmall",
-    "accessoryRectangular",
-    "accessoryCircular"
+    "systemMedium"
    ],
    "rows": [
-    "W-THERMO-BLANK",
-    "W-THERMO-LOCKRECT",
-    "W-THERMO-LOCKCIRC",
+    "W-ALL-BLANK",
+    "W-BATTERY-ROWS",
+    "W-ALL-PLACEHOLDER"
+   ]
+  },
+  "CarReadingsRouteProbeWidget": {
+   "debugOnly": true,
+   "families": [
+    "systemMedium"
+   ],
+   "rows": [
+    "W-DBG-CARPROBE"
+   ]
+  },
+  "CarWidget": {
+   "families": [
+    "systemMedium"
+   ],
+   "rows": [
+    "W-CAR-BLANK",
+    "W-ALL-REFRESH",
     "W-ALL-PLACEHOLDER"
    ]
   },
@@ -582,24 +614,24 @@
     "CPB-PLACEHOLDER"
    ]
   },
-  "BatteryWidget": {
+  "CpLiveActivityWidget": {
    "families": [
-    "systemMedium"
+    "activity"
    ],
    "rows": [
-    "W-ALL-BLANK",
-    "W-BATTERY-ROWS",
-    "W-ALL-PLACEHOLDER"
+    "LA-ALL-BLANK",
+    "DI-X-ALL-BLANK",
+    "DI-C-TAP"
    ]
   },
-  "ActivityWidget": {
+  "FavouritesWidget": {
    "families": [
     "systemMedium",
     "systemLarge"
    ],
    "rows": [
     "W-ALL-BLANK",
-    "W-ACTIVITY-ROWS",
+    "W-FAV-TILE",
     "W-ALL-PLACEHOLDER"
    ]
   },
@@ -624,44 +656,28 @@
     "W-ALL-PLACEHOLDER"
    ]
   },
-  "FavouritesWidget": {
-   "families": [
-    "systemMedium",
-    "systemLarge"
-   ],
-   "rows": [
-    "W-ALL-BLANK",
-    "W-FAV-TILE",
-    "W-ALL-PLACEHOLDER"
-   ]
-  },
-  "CpLiveActivityWidget": {
-   "families": [
-    "activity"
-   ],
-   "rows": [
-    "LA-ALL-BLANK",
-    "DI-X-ALL-BLANK",
-    "DI-C-TAP"
-   ]
-  },
   "ReadableConceptWidget": {
+   "debugOnly": true,
    "families": [
     "systemMedium"
    ],
    "rows": [
     "W-DBG-READABLE"
-   ],
-   "debugOnly": true
+   ]
   },
-  "CarReadingsRouteProbeWidget": {
+  "ThermostatWidget": {
    "families": [
-    "systemMedium"
+    "systemMedium",
+    "systemSmall",
+    "accessoryRectangular",
+    "accessoryCircular"
    ],
    "rows": [
-    "W-DBG-CARPROBE"
-   ],
-   "debugOnly": true
+    "W-THERMO-BLANK",
+    "W-THERMO-LOCKRECT",
+    "W-THERMO-LOCKCIRC",
+    "W-ALL-PLACEHOLDER"
+   ]
   }
  }
 }
