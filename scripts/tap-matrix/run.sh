@@ -90,6 +90,7 @@ for g in d["groups"]:
 only=[m for m in sys.argv[2].split(",") if m]
 print("\n".join(m for m in seen if not only or m in only))' docs/tap-matrix/cases.json "$only")"
 trap 'bash scripts/tap-matrix/sim_session.sh teardown' EXIT
+trap 'bash scripts/tap-matrix/sim_session.sh teardown; trap - EXIT; exit 143' TERM INT   # a stopped run leaves no Simulator
 set +e
 session_rc=0
 log "Simulator setup (waiting for the build lock, then the sim lock)"
