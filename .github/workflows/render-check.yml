@@ -1,0 +1,67 @@
+name: Render check (QA-116 / #297, throwaway)
+
+# A one-off render run on the hosted macOS runners (the Mac is on the release gate). Pushed only
+# to render/** branches, never merged. Renders this branch and, as "before", origin/main with this
+# branch's TileFitRenderTests copied in, through scripts/render/run_all.sh.
+
+on:
+  push:
+    branches: ["render/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
+
+jobs:
+  render:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [after, before]
+    name: Render (${{ matrix.side }})
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Before = main with this branch's render class
+        if: matrix.side == 'before'
+        run: |
+          cp HearthRenderTests/TileFitRenderTests.swift "$RUNNER_TEMP/"
+          git checkout --quiet origin/main
+          cp "$RUNNER_TEMP/TileFitRenderTests.swift" HearthRenderTests/
+
+      - name: Tools
+        run: |
+          xcodebuild -version
+          command -v xcodegen >/dev/null || brew install xcodegen
+
+      - name: Simulator
+        id: sim
+        run: |
+          runtime=$(xcrun simctl list runtimes available -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS"]; print(r[-1]["identifier"])')
+          device=$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; d=[x["identifier"] for x in json.load(sys.stdin)["devicetypes"] if "iPhone" in x["name"] and "Pro" in x["name"] and "Max" not in x["name"]]; print(d[-1])')
+          udid=$(xcrun simctl create render "$device" "$runtime")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          echo "runtime $runtime device $device udid $udid"
+
+      - name: Render
+        env:
+          RENDER_ONLY: 'TileFitRenderTests|HearthRenderTests/test01Launch'
+          RENDER_OUT: ${{ runner.temp }}/render-output
+          RENDER_WATCHDOG_SECONDS: "900"
+        run: scripts/render/run_all.sh "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/dd"
+
+      - name: Upload renders
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: renders-${{ matrix.side }}
+          path: ${{ runner.temp }}/render-output
+          retention-days: 7
