@@ -284,7 +284,7 @@ final class TapMatrix {
         case "flow":
             for step in target["steps"] as? [[String: Any]] ?? [] {
                 if let label = step["tap"] as? String {
-                    guard let el = waitButton(label, in: frame, timeout: 4) else { return false }
+                    guard let el = waitButton(label, in: frame, timeout: 8) else { return false }   // reads match live elements: allow for it
                     el.tap()
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
@@ -412,7 +412,11 @@ final class TapMatrix {
             record(gid: gid, row: "*", target: "discovery", pass: false, detail: "card read (\(lastReadPath)): \(fault)")
             return
         }
-        record(gid: gid, row: "DISCOVERY", target: "labels", pass: true, detail: "\(items.count) labels via \(lastReadPath)")
+        let path = lastReadPath, ms = readTimes.last ?? 0
+        let covered = items.filter { !$0.hittable }.map(\.label)
+        record(gid: gid, row: "DISCOVERY", target: "labels", pass: true,
+               detail: "\(items.count) labels via \(path) in \(ms) ms; buttons \(items.filter(\.isButton).count) "
+                   + "(\(items.filter { $0.isButton && !$0.hittable }.count) not hittable); not hittable: \(covered)")
         let railEdge = f.minX + f.width * 0.36
         var done = Set<String>()
         let buttonFrames = items.filter(\.isButton).map(\.frame)
@@ -549,6 +553,7 @@ final class TapMatrix {
         if front == "springboard" { Thread.sleep(forTimeInterval: outcome == "sends" ? 2.5 : 1.2) }
         log = stubLog(since: seq)
         let screen = front == "hearth" ? currentScreen() : nil
+        readFaults = []; lastReadPath = "pre-tap"   // what this judge reads itself, below
         let after = front == "springboard" ? bodyHash(frame()) : ""
         let changed = !before.isEmpty && after != before
         let sent = log.commands.map { $0.0 } + log.services
@@ -629,9 +634,13 @@ final class TapMatrix {
         }
         // Review item 1: "stays on the Home Screen" is proven, not inferred from which known apps are
         // NOT in front: the card's own marker text must still be on screen and hittable.
+        // A card read the judge made that lost elements can't prove anything (quick check of 5e1d4b75:
+        // a fallback that dropped "Not yet" would pass a close).
+        if !readFaults.isEmpty { pass = false }
         let onHome = ["noop", "reads", "step", "closes", "early", "sends", "refused", "inPlace", "busy", "drawn"].contains(outcome) ? cardShowing() : true
         if !onHome { pass = false }
-        let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath)"
+        let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
+            + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))")
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
         if !pass {
             Render.shot("tapmatrix__\(gid)__\(row)__\(Self.slug(target))", group: "tap-matrix", reached: "\(gid) \(target)",
@@ -1381,8 +1390,14 @@ final class TapMatrix {
     /// widget's own buttons and texts by query (`count`, each `exists`-checked before it is read, so a
     /// redraw can't stop the test). Elsewhere (the island): SpringBoard's snapshot.
     func labels(in frame: CGRect) -> [Item] {
+        lastReadFault = nil; lastReadPath = ""
         guard frame.width > 0 else { return [] }
-        lastReadFault = nil
+        let started = Date()
+        defer {
+            let ms = Int(Date().timeIntervalSince(started) * 1000)
+            readTimes.append(ms)
+            if let f = lastReadFault { readFaults.append(f) }
+        }
         if let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3 {
             var snapshotCount = 0
             if let trusted = snapshotLabels(scope, frame: frame, count: &snapshotCount) {
@@ -1403,6 +1418,9 @@ final class TapMatrix {
                         lastReadFault = "an element vanished mid-read (\(isButton ? "button" : "text") \(i))"; continue
                     }
                     guard !snap.label.isEmpty else { continue }
+                    guard frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: snap.frame.midX, y: snap.frame.midY)) else {
+                        lastReadFault = "'\(snap.label)' read outside the card"; continue
+                    }
                     out.append(Item(label: snap.label, isButton: isButton, frame: snap.frame, hittable: el.isHittable))
                 }
             }
@@ -1444,25 +1462,39 @@ final class TapMatrix {
               let live = try? (anchor.isButton ? scope.buttons : scope.staticTexts)
                 .matching(NSPredicate(format: "label == %@", anchor.label)).firstMatch.snapshot() else { return nil }
         let dx = live.frame.minX - anchor.frame.minX, dy = live.frame.minY - anchor.frame.minY
+        // The live elements once per (label, type), not once per item (quick check of 5e1d4b75: cost).
+        var live: [String: [(frame: CGRect, hittable: Bool)]] = [:]
+        func liveFor(_ item: Item) -> [(frame: CGRect, hittable: Bool)] {
+            let key = (item.isButton ? "b:" : "t:") + item.label
+            if let known = live[key] { return known }
+            let q = (item.isButton ? scope.buttons : scope.staticTexts).matching(NSPredicate(format: "label == %@", item.label))
+            var found: [(frame: CGRect, hittable: Bool)] = []
+            for i in 0..<min(q.count, 6) {
+                let el = q.element(boundBy: i)
+                guard let s = try? el.snapshot() else { continue }
+                found.append((s.frame, el.isHittable))
+            }
+            live[key] = found
+            return found
+        }
         var out: [Item] = []
         for item in raw {
             let f = item.frame.offsetBy(dx: dx, dy: dy)
             guard frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: f.midX, y: f.midY)) else { return nil }
-            let q = (item.isButton ? scope.buttons : scope.staticTexts).matching(NSPredicate(format: "label == %@", item.label))
-            var hittable: Bool?
-            for i in 0..<min(q.count, 6) {
-                let el = q.element(boundBy: i)
-                guard let s = try? el.snapshot() else { continue }
-                if abs(s.frame.midX - f.midX) <= 2, abs(s.frame.midY - f.midY) <= 2 { hittable = el.isHittable; break }
+            // Each item still matched to its own live element (label, frame within 2 pt).
+            guard let match = liveFor(item).first(where: { abs($0.frame.midX - f.midX) <= 2 && abs($0.frame.midY - f.midY) <= 2 }) else {
+                return nil   // no live match: the picture isn't trusted
             }
-            guard let hit = hittable else { return nil }   // no live match: the picture isn't trusted
-            out.append(Item(label: item.label, isButton: item.isButton, frame: f, hittable: hit))
+            out.append(Item(label: item.label, isButton: item.isButton, frame: f, hittable: match.hittable))
         }
         return out
     }
 
     /// How the last card read was made ("snapshot", "fallback", "springboard-snapshot"), for the record.
     var lastReadPath = ""
+    /// Every read's fault and time since the judge (or discovery) began (quick check of 5e1d4b75).
+    var readFaults: [String] = []
+    var readTimes: [Int] = []
     /// What went wrong in the last card read (an element vanished, the cap was hit, too few read).
     var lastReadFault: String?
     static let readCap = 60

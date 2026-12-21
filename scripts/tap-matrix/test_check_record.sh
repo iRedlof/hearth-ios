@@ -261,5 +261,30 @@ sed 's/ and e not in prev_entries for e in entries)/ for e in entries)/' "$here/
 [ "$(grep -c 'e not in prev_entries' "$o/mutr/scope_pins.py")" = 0 ] || { echo "FAIL the mutant wasn't made"; exit 1; }
 if python3 -I "$o/mutr/check_record.py" "$REUSE" --repo "$t" > /dev/null 2>&1; then echo "ok   mutant caught: dropping 'e not in prev_entries' (it would pass the record)"
 else echo "FAIL mutant (reused reconfirmation) changes nothing: the test can't tell"; exit 1; fi
+# A broken-then-restored approval that reuses an OLDER reconfirmation (already there before the break): refused.
+x="$xs2"; reset
+for step in a b; do
+python3 -I - "$here" "$step" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]; a = s["approval"]; old = a["definitionDigest"]
+if "other.swift" in s["paths"]: s["paths"].remove("other.swift")
+else: s["paths"].append("other.swift")
+new = scope_pins.definition_digest(s); a["definitionDigest"] = new
+a.setdefault("reconfirmations", []).append({"old": old, "new": new, "by": "glimpse-82", "date": "2026-12-21", "reason": sys.argv[2]})
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "flip $step"
+done
+python3 -I -c 'import json; d=json.load(open("docs/tap-matrix/scopes.json")); d["s"]["approval"]["id"]="TF-gone"; json.dump(d, open("docs/tap-matrix/scopes.json","w"))'
+git add -A; git commit -qm "approval renamed"
+python3 -I - "$here" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]; a = s["approval"]; a["id"] = "TF-1"
+s["paths"].append("other.swift"); a["definitionDigest"] = scope_pins.definition_digest(s)   # back to flip a's digest, its entry reused
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "approval restored, reusing an old reconfirmation"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"
+expect_why 1 "$(commit_rec sc-break-reuse)" "a restored approval that reuses an older reconfirmation is refused" "was broken in"
 x="$xs2"
 echo "check_record: all gate tests passed"
