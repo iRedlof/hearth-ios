@@ -1,0 +1,24 @@
+#if DEBUG
+import SwiftUI
+import HearthKit
+
+/// The tap proof's evidence (DEBUG, `-widgetTapProof`): what taps on the Home Screen widgets have
+/// done so far, from the App Group. "blank" counts taps that landed on a widget's no-op catcher
+/// (`WidgetBlankTapCount`); each "<kind>=N" counts the ↻ reads that ran for that widget
+/// (`RefreshTurnsStore`). `WidgetTapsTests` reads it before and after each tap.
+struct WidgetTapProofScreen: View {
+    static func requested() -> Bool { ProcessInfo.processInfo.arguments.contains("-widgetTapProof") }
+
+    private static let kinds = HomeWidgetKind.allCases.filter { $0 != .chargePoint }
+
+    var body: some View {
+        Text(Self.status()).font(.caption.monospaced()).padding().accessibilityIdentifier("widget-tap-proof")
+    }
+
+    /// "widget-tap-proof blank 3 turns car=1 alarm=0 …"
+    static func status() -> String {
+        let turns = kinds.map { "\($0.rawValue)=\(RefreshTurnsStore.turns(kind: $0.widgetKitKind))" }
+        return (["widget-tap-proof", "blank", String(WidgetBlankTapCount.count), "turns"] + turns).joined(separator: " ")
+    }
+}
+#endif

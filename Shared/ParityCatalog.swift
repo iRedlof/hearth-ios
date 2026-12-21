@@ -8,6 +8,9 @@ struct ParityWidgetSelection: Sendable {
     let run: String
     /// The Card style the fixture draws in (`-parityCardStyle`); nil: the default style.
     let cardStyle: CardStyle?
+    /// `-parityLiveKeys`: the fixture's keys stay controls, so the tap proof (`WidgetTapsTests`) can
+    /// press them on the Home Screen. Off: the fixture takes no tap (a capture).
+    var liveKeys = false
 }
 #endif
 
@@ -27,7 +30,7 @@ struct ParityWidgetSelection: Sendable {
               let id = selection["id"] as? String, let run = selection["run"] as? String,
               id.hasPrefix(prefix + "-") else { return nil }
         let style = (selection["cardStyle"] as? String).flatMap(parityCardStyle)
-        return ParityWidgetSelection(id: id, run: run, cardStyle: style)
+        return ParityWidgetSelection(id: id, run: run, cardStyle: style, liveKeys: selection["liveKeys"] as? Bool ?? false)
     }
     /// `-parityCardStyle <value>`: the Card style `-parityState` fixtures draw in, so every style can
     /// be checked without a real account. Syntax: `parityCardStyle(_:)` in HearthKit.
@@ -62,7 +65,8 @@ struct ParityWidgetSelection: Sendable {
         } else {
             run = ""
         }
-        fixtureStore.set(["id": id, "run": run, "cardStyle": launchCardStyleArgument() ?? ""],
+        fixtureStore.set(["id": id, "run": run, "cardStyle": launchCardStyleArgument() ?? "",
+                          "liveKeys": arguments.contains("-parityLiveKeys")],
                          forKey: "parityWidgetSelection")
         fixtureStore.synchronize()
         WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.\(prefix)")
@@ -156,6 +160,7 @@ struct ParityWidgetSelection: Sendable {
                     destination: .ticket(UUID(uuidString: "11111111-1111-1111-1111-111111111111")!)))))
         ]
         return alarm() + thermostat() + CompactThermostatSnapshotFixture.catalog() + car() + chargePoint() + lights() + quick() + favourites() + activity() + batteries() + placeholders() + readable + nativeReadable + productionCar + disclosureCar + liveActivity()
+            + WidgetFixParityInputs.catalog()
         #else
         alarm() + thermostat() + car() + chargePoint() + lights() + quick() + favourites() + activity() + batteries() + placeholders()
         #endif
@@ -356,7 +361,7 @@ struct ParityWidgetContent<Content: View>: View {
                 let _ = ParityCatalog.recordWidgetFrame(selection, size: geometry.size, dynamicType: dynamicType,
                     sizeCategory: sizeCategory, family: family, bodyPoints: bodyPoints)
                 fixture.cardStyle(selection.cardStyle ?? .default)
-                    .allowsHitTesting(false).accessibilityIdentifier("parity-\(selection.id)")
+                    .allowsHitTesting(selection.liveKeys).accessibilityIdentifier("parity-\(selection.id)")
             }
         } else { content() }
         #else

@@ -46,6 +46,7 @@ struct HearthApp: App {
                 if TapMatrixSeams.exportRequested { TapMatrixExportScreen() }
                 else if let stage = CpCardStageLiveScreen.launch() { CpCardStageLiveScreen(stageID: stage) }
                 else if let stage = CpCardStageWidgetScreen.launch() { CpCardStageWidgetScreen(stageID: stage) }
+                else if WidgetTapProofScreen.requested() { WidgetTapProofScreen() }
                 else if let live = CpLiveFixture.launch() { CpLiveActivityFixtureScreen(fixture: live) }
                 else if let state = Self.carReadingsFixture() { CarReadingsFixtureHost(state: state) }
                 else if let concept = Self.accessibleFixture() { AccessibleBeaconFixtureScreen(concept: concept) }
