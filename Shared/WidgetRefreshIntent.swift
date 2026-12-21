@@ -16,6 +16,11 @@ struct WidgetRefreshIntent: AppIntent {
     init() { kind = ""; thermostatOrigin = "" }
     init(_ kind: String, thermostatOrigin: String = "") { self.kind = kind; self.thermostatOrigin = thermostatOrigin }
 
+    /// A widget's ↻ runs in the widget extension, and WidgetKit reloads the widget after any of its
+    /// intents: a reload asked here too read twice (QA-94 review, the tap proof's read count). From
+    /// the app (its Live view) nothing reloads the widget by itself, so the intent asks.
+    private static var runsInWidgetExtension: Bool { Bundle.main.bundlePath.hasSuffix(".appex") }
+
     @MainActor
     func perform() async throws -> some IntentResult {
         if kind == "com.rohit.hearth.chargepoint" {
@@ -33,7 +38,7 @@ struct WidgetRefreshIntent: AppIntent {
             guard let origin = HearthKit.thermostatOrigin(from: thermostatOrigin),
                   let context = HaConfigStore.context(), origin.matches(context) else { return .result() }
             RefreshTurnsStore.bump(kind: kind)
-            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+            if !Self.runsInWidgetExtension { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
             RefreshSignal.shared.requestThermostatRefresh(ThermostatRefreshRequest(selection: origin))
             return .result()
         }
@@ -41,7 +46,7 @@ struct WidgetRefreshIntent: AppIntent {
         RefreshTurnsStore.bump(kind: kind)
         if kind.isEmpty {
             WidgetReloads.all(.intent)
-        } else {
+        } else if !Self.runsInWidgetExtension {
             WidgetCenter.shared.reloadTimelines(ofKind: kind)
         }
         RefreshSignal.shared.bump()   // so the in-app Live view re-fetches when the glyph is tapped there

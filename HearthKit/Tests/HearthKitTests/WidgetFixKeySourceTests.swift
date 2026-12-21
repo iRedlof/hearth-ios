@@ -115,6 +115,9 @@ struct WidgetFixKeySourceTests {
         #expect(!freshness.contains("HaSetupIntent") && !freshness.contains("Link("))
         let refresh = try Self.block(try Self.source("Shared/WidgetRefreshIntent.swift"), from: "struct WidgetRefreshIntent")
         #expect(!refresh.contains("openAppWhenRun") && !refresh.contains("HaSetupGate") && !refresh.contains("openURL"))
+        // One read per ↻: WidgetKit reloads after a widget's intent, so the extension asks no second reload.
+        #expect(refresh.contains("} else if !Self.runsInWidgetExtension {\n            WidgetCenter.shared.reloadTimelines(ofKind: kind)"))
+        #expect(refresh.contains("if !Self.runsInWidgetExtension { WidgetCenter.shared.reloadTimelines(ofKind: kind) }"))
     }
 
     // MARK: The tap-matrix gate's two checks

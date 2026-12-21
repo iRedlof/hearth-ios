@@ -81,14 +81,12 @@ final class WidgetTapsTests: XCTestCase {
         let placed = center(reading)
         shot("thermostat-square__before", shows: "the compact square with its readings ›")
         dump("thermostat-square")
-        // Every point is read once, up front: each tap redraws the card.
         let lit = springboard.descendants(matching: .any).matching(NSPredicate(format: "label == 'Heat'")).firstMatch
         let status = springboard.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Heating'")).firstMatch
         XCTAssertTrue(lit.exists && status.exists, "the square's lit Heat key or its status isn't drawn")
-        let points = (lit: center(lit), status: center(status), reading: center(reading))
-        tapDoesNothing("thermostat-square__lit-key", at: points.lit)
-        tapDoesNothing("thermostat-square__status-text", at: points.status)
-        opens("thermostat-square__readings", at: points.reading, landing: .thermostatReadings)
+        tapDoesNothing("thermostat-square__lit-key", at: self.center(lit))
+        tapDoesNothing("thermostat-square__status-text", at: self.center(status))
+        opens("thermostat-square__readings", element: reading, landing: .thermostatReadings)
         finish(removing: placed)
     }
 
@@ -120,24 +118,23 @@ final class WidgetTapsTests: XCTestCase {
             XCTFail("the Car card isn't on the Home Screen")
             return finish(removing: nil)
         }
-        // Every point is read once, up front: each tap redraws the card.
-        let frame = tesla.frame
         let placed = center(tesla)
-        let region = widgetRegion(around: tesla)
         // The title is the card's topmost link (WidgetKit may expose a Link as a button): never a key.
-        let keys: Set = ["Open Tesla", "Check again"]
-        let title = (springboard.links.allElementsBoundByIndex + springboard.buttons.allElementsBoundByIndex)
-            .filter { region.contains(center($0)) && !keys.contains($0.label) && $0.frame.maxY < frame.minY }
-            .min { $0.frame.minY < $1.frame.minY }.map(center)
+        func title() -> XCUIElement? {
+            let tesla = key("Open Tesla")
+            guard tesla.waitForExistence(timeout: 12) else { return nil }
+            let region = widgetRegion(around: tesla)
+            let keys: Set = ["Open Tesla", "Check again"]
+            return (springboard.links.allElementsBoundByIndex + springboard.buttons.allElementsBoundByIndex)
+                .filter { region.contains(center($0)) && !keys.contains($0.label) && $0.frame.maxY < tesla.frame.minY }
+                .min { $0.frame.minY < $1.frame.minY }
+        }
+        XCTAssertNotNil(title(), "no \"Car ›\" link on the Car card")
         shot("car__before", shows: "the Car card")
         dump("car")
-        tapDoesNothing("car__blank-above-key", at: CGPoint(x: frame.midX, y: frame.minY - 14))
-        tapDoesNothing("car__rail", at: CGPoint(x: frame.minX - 70, y: frame.midY - 30))
-        guard let title else {
-            XCTFail("no \"Car ›\" link on the Car card")
-            return finish(removing: placed)
-        }
-        opens("car__title-link", at: title, landing: .carReadings)
+        tapDoesNothing("car__blank-above-key", at: CGPoint(x: tesla.frame.midX, y: tesla.frame.minY - 14))
+        tapDoesNothing("car__rail", at: CGPoint(x: tesla.frame.minX - 70, y: tesla.frame.midY - 30))
+        opens("car__title-link", landing: .carReadings, find: title)
         finish(removing: placed)
     }
 
@@ -244,19 +241,31 @@ final class WidgetTapsTests: XCTestCase {
     }
 
     /// The tap brings Hearth forward on the page its words promise; then back to the Home Screen.
+    /// The key is found again once Hearth runs behind the Home Screen: its launch and the Home press
+    /// can show another Home Screen page, where a point read before would hit another app.
     private func opens(_ name: String, element: XCUIElement, landing: Landing) {
-        // The card may still be redrawing after a ↻ or a proof launch.
-        guard element.waitForExistence(timeout: 12) else { return XCTFail("\(name): not on the widget") }
-        opens(name, at: center(element), landing: landing)
+        opens(name, landing: landing) { element.waitForExistence(timeout: 12) ? element : nil }
     }
 
-    private func opens(_ name: String, at point: CGPoint, landing: Landing) {
+    private func opens(_ name: String, landing: Landing, find: () -> XCUIElement?) {
         let before = lastProof ?? proof()
         // Hearth connected to Home Assistant (the demo house), left running behind the Home Screen:
         // the key lands where it does for a signed-in person, not on a signed-out first screen.
         _ = Render.launch([], appearance: .dark)
         home()
-        springboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
+        // Coming back from Hearth, SpringBoard can show another (empty) Home Screen page: a second
+        // Home press brings the first page, where the widgets are.
+        var found = find()
+        if found == nil {
+            dump("\(name) (another page)")
+            home()
+            found = find()
+        }
+        guard let target = found else {
+            dump(name)
+            return XCTFail("\(name): not on the widget")
+        }
+        target.tap()
         let opened = hearth.wait(for: .runningForeground, timeout: opensWithin)
         Render.settle(2)
         shot("\(name)__after", shows: opened ? "Hearth came forward" : "still the Home Screen")
@@ -277,7 +286,10 @@ final class WidgetTapsTests: XCTestCase {
                 format: "label == 'Car readings' OR label BEGINSWITH 'This widget reading'")).firstMatch
             XCTAssertTrue(page.exists, "\(name): not the Car readings page")
         case .thermostatReadings:
-            let page = hearth.staticTexts.matching(NSPredicate(format: "label CONTAINS 'These saved readings'")).firstMatch
+            // The page for a reading with no saved ticket ("These readings weren't saved…" or, once
+            // expired, "These saved readings are unavailable.").
+            let page = hearth.staticTexts.matching(NSPredicate(
+                format: "label BEGINSWITH 'These readings' OR label BEGINSWITH 'These saved readings'")).firstMatch
             XCTAssertTrue(page.exists, "\(name): not the Thermostat readings page")
         }
         hearth.terminate()
@@ -288,10 +300,11 @@ final class WidgetTapsTests: XCTestCase {
 
     /// A tap that must do nothing: it stays on the Home Screen and lands on the catcher (one more
     /// blank tap), and no widget read ran.
-    private func tapDoesNothing(_ name: String, at point: CGPoint) {
+    private func tapDoesNothing(_ name: String, at point: @autoclosure () -> CGPoint) {
         let before = lastProof ?? proof()
         home()
-        tapStays(name, at: point)
+        // Read only now, on the Home Screen as it is (its page can change across launches).
+        tapStays(name, at: point())
         let after = proof()
         NSLog("WTAP %@ blank=%d→%d reads=%@→%@", name, before.blank, after.blank, "\(before.reads)", "\(after.reads)")
         XCTAssertEqual(after.blank, before.blank + 1, "\(name): the tap did not land on the catcher")
