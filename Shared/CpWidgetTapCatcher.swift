@@ -36,6 +36,11 @@ enum CpWidgetBlankTapStore {
     private static let countKey = "cp.widget.blankTaps"
     static var count: Int { defaults?.integer(forKey: countKey) ?? 0 }
 
+    /// The Live Activity's blank taps so far (its catcher stamps nothing else).
+    private static let liveCountKey = "cp.live.blankTaps"
+    static var liveCount: Int { defaults?.integer(forKey: liveCountKey) ?? 0 }
+    static func countLiveTap() { defaults.map { $0.set($0.integer(forKey: liveCountKey) + 1, forKey: liveCountKey) } }
+
     /// Whether the reload asked at `now` follows a blank tap; the stamp is spent either way, so one
     /// tap spares one read.
     static func spend(now: Date) -> Bool {
@@ -52,6 +57,39 @@ enum CpWidgetBlankTapStore {
 struct CpWidgetTapCatcher: View {
     var body: some View {
         Button(intent: CpWidgetBlankTapIntent()) {
+            Rectangle().fill(Color.clear).contentShape(Rectangle())
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - The Live Activity (QA-109)
+
+/// The Live Activity's tap that misses every key (the Lock Screen card, the expanded island): does
+/// nothing. A plain `AppIntent`, run in the extension; it stamps nothing (the activity has no
+/// timeline to spare a read from).
+struct CpLiveBlankTapIntent: AppIntent {
+    static var title: LocalizedStringResource { "ChargePoint Live Activity" }
+    static var isDiscoverable: Bool { false }
+    static var openAppWhenRun: Bool { false }
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        CpWidgetBlankTapStore.log.notice("live blank tap: nothing to do")
+        CpWidgetBlankTapStore.countLiveTap()
+        return .result()
+    }
+}
+
+/// The full-bleed control under the Live Activity's card and each expanded island region (QA-109):
+/// a tap on a blank area, on text, on the tracker or on a key drawn inert lands here and does nothing,
+/// where the activity would otherwise open Hearth. VoiceOver reads the card, never this.
+struct CpLiveTapCatcher: View {
+    var body: some View {
+        Button(intent: CpLiveBlankTapIntent()) {
             Rectangle().fill(Color.clear).contentShape(Rectangle())
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

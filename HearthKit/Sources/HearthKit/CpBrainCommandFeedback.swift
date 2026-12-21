@@ -218,6 +218,31 @@ public enum CpBrainCard {
         guard record.state != nil, let target = record.target else { return nil }
         return CpBrainKeyOrigin(scope: record.scope, target: target).encoded
     }
+
+    /// QA-109: Stop from the Live Activity. Its keys' origin names the scope and the target only
+    /// (`keyOrigin`, and the brain's own pushes alike), and Stop needs the session too. From the kept
+    /// answer, when it is the same scope and target and says Stop goes to this brain: the origin with
+    /// its session. Otherwise `origin` unchanged (the route then says why Stop can't be sent).
+    /// The Live Activity's Stop origin: with the kept answer's session (`stopOrigin`); with no kept
+    /// answer for it (none, or an older one) the brain is read once first (`read`, read-only: no
+    /// Auto, no Morning commute), so Stop is never refused for want of a fresh read (#288 review).
+    /// An origin that already names its session, or the phone's own origin, reads nothing.
+    public static func liveStopOrigin(_ origin: String, kept: @Sendable () -> CpBrainViewRecord?,
+                                      read: @Sendable () async -> Void) async -> String {
+        guard let key = CpBrainKeyOrigin.decode(origin), !key.stopIsLive else { return origin }
+        let first = stopOrigin(origin, record: kept())
+        guard first == origin else { return first }
+        await read()
+        return stopOrigin(origin, record: kept())
+    }
+
+    public static func stopOrigin(_ origin: String, record: CpBrainViewRecord?) -> String {
+        guard let key = CpBrainKeyOrigin.decode(origin), !key.stopIsLive, let record, record.scope == key.scope,
+              record.target == key.target, record.canStop == true, let stopTarget = record.stopTarget,
+              let withStop = CpBrainKeyOrigin(scope: key.scope, target: key.target, canStop: true,
+                                              stopTarget: stopTarget).encoded else { return origin }
+        return withStop
+    }
 }
 
 public extension CpSnapshot {

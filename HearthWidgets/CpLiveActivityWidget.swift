@@ -6,21 +6,31 @@ import HearthKit
 /// The ChargePoint Live Activity. The app starts, updates and ends it; this only draws it, from
 /// `CpLiveContent`: on the Lock Screen the one ChargePoint card (`CpCardView`, QA-73 / F-97, the same
 /// card as the medium widget), in the island its own regions.
-/// A tap anywhere outside its buttons opens the ChargePoint card's details sheet (`cpDetailsLink`),
-/// never just the app's last screen. (The Home Screen widget opens nothing that way, F-103.)
+/// No tap on the Lock Screen card or the expanded island opens Hearth (QA-109, F-103): its keys act
+/// in place, and every other tap lands on the catcher under them (`CpLiveTapCatcher`) and does
+/// nothing. The compact and minimal island are the one exception iOS imposes (F-105 Q2): a tap there
+/// opens the app, on the ChargePoint card's details sheet (`cpDetailsLink`), never just the app's
+/// last screen.
 struct CpLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: CpLiveActivityAttributes.self) { context in
-            CpCardView(card: CpCardModel.live(Self.drawn(context), account: context.attributes.accountName, now: Date()))
-                .frame(height: CpCardView.lockScreenHeight)
-                .activityBackgroundTint(Color(argb: BeaconSurfaceColors.graphiteARGB))
-                .activitySystemActionForegroundColor(CpLiveIsland.orange)
-                .widgetURL(cpDetailsLink)
+            ZStack {
+                CpLiveTapCatcher()
+                CpCardView(card: CpCardModel.live(Self.drawn(context), account: context.attributes.accountName, now: Date()))
+            }
+            .frame(height: CpCardView.lockScreenHeight)
+            .activityBackgroundTint(Color(argb: BeaconSurfaceColors.graphiteARGB))
+            .activitySystemActionForegroundColor(CpLiveIsland.orange)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { CpLiveExpandedLeading(content: context.state) }
-                DynamicIslandExpandedRegion(.trailing) { CpLiveExpandedTrailing(content: context.state) }
-                DynamicIslandExpandedRegion(.bottom) { CpLiveExpandedBottom(content: Self.drawn(context)) }
+                DynamicIslandExpandedRegion(.leading) { Self.caught(CpLiveExpandedLeading(content: context.state)) }
+                DynamicIslandExpandedRegion(.trailing) { Self.caught(CpLiveExpandedTrailing(content: context.state)) }
+                DynamicIslandExpandedRegion(.bottom) {
+                    // The bottom spans the island's width: its catcher fills the region, edges included.
+                    CpLiveExpandedBottom(content: Self.drawn(context))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .background { CpLiveTapCatcher() }
+                }
             } compactLeading: {
                 CpLiveCompactLeading(content: context.state)
             } compactTrailing: {
@@ -29,8 +39,16 @@ struct CpLiveActivityWidget: Widget {
                 CpLiveMinimal(content: context.state)
             }
             .keylineTint(CpLiveIsland.orange)
+            // The compact and minimal island's tap (F-105 Q2); the expanded regions lie on catchers.
             .widgetURL(cpDetailsLink)
         }
+    }
+
+    /// An expanded island region on the catcher, at the region content's own size: a frame that
+    /// fills the region changes how ActivityKit sizes the regions (the clock grew, the trailing
+    /// value shrank, on the Simulator), so the approved layout keeps its sizes.
+    private static func caught(_ region: some View) -> some View {
+        region.background { CpLiveTapCatcher() }
     }
 
     /// The content to draw: a key's confirm step only while the activity is not stale. A step makes

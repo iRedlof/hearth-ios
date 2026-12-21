@@ -247,9 +247,10 @@ public struct CpBeaconView: View {
         }
     }
 
-    /// One key, wired as Android's widget wires it (`cpKeyRoute`): a key Android confirms opens its
-    /// confirm or choice step in the widget itself (`CpConfirmOpenIntent`, never the app); Keep
-    /// charging and I'm done act at once; a key that is off is only drawn.
+    /// One key, wired by `cpKeyRoute`: a key that confirms opens its confirm or choice step in the
+    /// widget itself (`CpConfirmOpenIntent`, never the app), I'm done included (F-85, QA-110); Keep
+    /// charging acts at once (F-105 Q6); a key that is off is only drawn, and its tap lands on the
+    /// widget's catcher (F-103).
     @ViewBuilder private func routed(_ route: CpKeyRoute, @ViewBuilder label: () -> some View) -> some View {
         switch route {
         case .confirm(let request): Button(intent: CpConfirmOpenIntent(request)) { label() }.buttonStyle(.plain)

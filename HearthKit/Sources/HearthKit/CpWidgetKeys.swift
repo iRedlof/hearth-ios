@@ -28,12 +28,14 @@ public enum CpKeyRoute: Equatable, Sendable {
     case off
 }
 
-/// The two keys Android sends without asking: its answer to ChargePoint's "Still need to charge?".
-let cpDirectCommands: Set<String> = ["still", "done"]
+/// The key sent without asking: Keep charging, ChargePoint's "Still need to charge?" answered yes
+/// (F-105 Q6: not destructive). I'm done always asks first (F-85, QA-110), unlike Android's.
+let cpDirectCommands: Set<String> = ["still"]
 
 /// The keys Android confirms first, by the sheet each opens.
 let cpConfirmedCommands: [String: CpConfirmKind] = [
     "accept": .accept, "snooze": .snooze, "leave": .leave, "unsnooze": .unsnooze, "rejoin": .unsnooze, "stop": .stop,
+    "done": .done,
 ]
 
 /// Opens Hearth on Home (the link Hearth itself takes no further).

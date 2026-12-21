@@ -10,6 +10,8 @@ import HearthCore
 /// Which sheet a key opens (Android's `what`).
 public enum CpConfirmKind: String, Codable, Sendable, CaseIterable {
     case join, auto, accept, snooze, leave, unsnooze, stop
+    /// I'm done (not charging or unplugged): always asks first (F-85, QA-110).
+    case done
 }
 
 /// One sheet request, as the widget's key link carries it.
@@ -218,6 +220,10 @@ public func cpConfirmContent(_ request: CpConfirmRequest, context: CpConfirmCont
     case .stop:
         return ask(site, "Stop charging?", "Your session ends; unplug and move your car when you're ready.",
                    CpConfirmChoice(title: "Stop", step: .perform("stop"), destructive: true))
+    case .done:
+        // ChargePoint's "Still need to charge?" answered no: the charger goes to the next person.
+        return ask(site, "Done with this charger?", "ChargePoint ends your session and frees the charger for the next person.",
+                   cancel: "Not yet", CpConfirmChoice(title: "I'm done", step: .perform("done"), destructive: true))
     case .leave:
         return ask(site, "Leave the waitlist?",
                    context.autoArmed ? "You'll lose your place in line, and the auto-run ends with it." : "You'll lose your place in line.",

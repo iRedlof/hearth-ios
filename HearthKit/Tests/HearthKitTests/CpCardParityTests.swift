@@ -58,8 +58,9 @@ import Testing
     static func origins(_ name: String) -> [Bool] { Self.pushCases.contains(name) ? [true] : [false, true] }
 
     /// The stages whose drawn keys ask in the row (`liveAsk`), so the reroute check runs on them.
-    /// (Overdue and charging have none to reroute: Open app; Stop opens Hearth.)
-    static let asking: Set<String> = ["in-line-floors", "blocked", "held-snooze-failed", "in-line", "offer"]
+    /// (Overdue has none to reroute: Open app. Charging's Stop asks in the row since QA-109.)
+    static let asking: Set<String> = ["in-line-floors", "blocked", "held-snooze-failed", "in-line", "offer",
+                                      "charging", "charging-kw-only"]
 
     /// The brain's pushed content and the phone's local start from the same answer, each with its
     /// OWN origin: the push's as the brain sent it, the phone's as its controller gives its keys

@@ -120,8 +120,9 @@ struct CpWidgetTapSourceTests {
     /// Every ChargePoint widget view, and the Links each may hold: only keys whose words say they
     /// open an app (Open app: ChargePoint; the sign-in/setup pages; Hearth; Excluded chargers).
     static let viewLinks: [String: Set<String>] = [
+        // (No `cpDetailsLink`: the Live Activity's keys no longer open Hearth's details, QA-109.)
         "Shared/CpCard/CpCardView.swift": ["URL(string: \"chargepoint://\")!", "cpExcludedChargersLink", "cpBrainPageLink",
-                                           "cpHearthHomeLink", "cpDetailsLink"],
+                                           "cpHearthHomeLink"],
         "Shared/CpBeaconView.swift": ["URL(string: \"chargepoint://\")!", "cpBrainPageLink", "cpHearthHomeLink",
                                       "cpExcludedChargersLink"],
         "Shared/CpConfirmStepView.swift": ["cpExcludedChargersLink"],

@@ -38,8 +38,10 @@ struct CpCardStageWidgetScreen: View {
             // And what else a tap could have done: the blank taps, an open step, the last command.
             let step = CpPendingConfirmStore.load(.widget)?.kind.rawValue ?? "none"
             let command = CpBrainCommands.latestFeedback()?.requestId ?? "none"
+            let liveStep = CpPendingConfirmStore.load(.liveActivity)?.kind.rawValue ?? "none"
             return "cp-card-widget-stage turns \(RefreshTurnsStore.turns(kind: CpWidgetRefreshIntent.kind)) "
-                + "blank \(CpWidgetBlankTapStore.count) step \(step) command \(command)"
+                + "blank \(CpWidgetBlankTapStore.count) step \(step) command \(command) "
+                + "liveBlank \(CpWidgetBlankTapStore.liveCount) liveStep \(liveStep)"
         }
         guard stageID != "clear" else {
             CpWidgetStageSeam.clear()
