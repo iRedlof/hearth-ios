@@ -101,21 +101,16 @@ public func cpLiveLocalWrite(_ content: CpLiveContent, over shown: CpLiveContent
 
 /// The content a step redraw sends: the newest of what the activity shows and what the store now
 /// holds (never older content than is showing), with `step` open on it, or closed (`nil`). A
-/// step whose target is no longer the one shown (`origin`), or whose key the content no longer
-/// draws (`offers`), is not drawn: the key changed under it. `offers`: whether the content draws
-/// the key `command`; nil reads the content's own `keys` (Accept, Snooze, Leave, Open app). The
-/// card passes its one key rule (HearthKit `cpLiveCardStepContent`, QA-109), which also draws
-/// Rejoin, Stop and I'm done.
+/// step whose target is no longer the one shown (`origin`) is not drawn: the key changed under it.
 public func cpLiveStepContent(shown: CpLiveContent, stored: CpLiveContent?, step: CpLiveStep?, origin: String?,
-                              until: Date?, offers: ((CpLiveContent, String) -> Bool)? = nil) -> CpLiveContent {
+                              until: Date?) -> CpLiveContent {
     let base: CpLiveContent
     if let stored, !cpLiveReadIsOlder(stored.checkedAt, updatedAt: stored.updatedAt, than: shown) {
         base = stored
     } else {
         base = shown
     }
-    let draws = offers ?? { content, command in content.keys.contains { $0.command == command } }
-    guard let step, let origin, origin == base.origin, !base.origin.isEmpty, draws(base, step.kind)
-    else { return base.showing(nil, until: nil) }
+    guard let step, let origin, origin == base.origin, !base.origin.isEmpty,
+          base.keys.contains(where: { $0.command == step.kind }) else { return base.showing(nil, until: nil) }
     return base.showing(step, until: until)
 }

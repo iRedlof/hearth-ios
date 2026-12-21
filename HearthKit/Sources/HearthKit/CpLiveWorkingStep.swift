@@ -211,11 +211,19 @@ public func cpLiveOffers(_ content: CpLiveContent, command: String, now: Date?) 
     cpCardCommands(content, elapsed: now.flatMap { cpCardElapsed(content, now: $0) }).contains(command)
 }
 
-/// `cpLiveStepContent` with the card's key rule: a step opens only on a key the card draws.
+/// `cpLiveStepContent` with the card's key rule: a step opens only on a key the card draws
+/// (`cpLiveOffers`), where HearthCore's own check reads the content's older `keys` (QA-109). The
+/// base it opens on is HearthCore's choice (the newest of shown and stored), its other checks the
+/// same: the step's target must be the one shown.
 public func cpLiveCardStepContent(shown: CpLiveContent, stored: CpLiveContent?, step: CpLiveStep?, origin: String?,
                                   until: Date?, now: Date?) -> CpLiveContent {
-    cpLiveStepContent(shown: shown, stored: stored, step: step, origin: origin, until: until,
-                      offers: { cpLiveOffers($0, command: $1, now: now) })
+    let base = cpLiveStepContent(shown: shown, stored: stored, step: nil, origin: origin, until: nil)
+    guard let step, let origin, let until, origin == base.origin, !base.origin.isEmpty,
+          cpLiveOffers(base, command: step.kind, now: now) else { return base }
+    var next = base
+    next.pendingStep = step
+    next.stepUntil = until
+    return next
 }
 
 /// `content` with `step` and no time of its own (it never makes the activity stale).
