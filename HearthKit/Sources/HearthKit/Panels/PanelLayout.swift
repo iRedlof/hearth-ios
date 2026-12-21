@@ -31,3 +31,11 @@ public func panelRecoveryAction(setup: Bool, needsSignIn: Bool) -> PanelAction {
     if needsSignIn { return .signIn }
     return setup ? .connect : .openSettings
 }
+
+/// QA-95 / F-106: the compact Thermostat's key when its card needs the person: Connect before
+/// Home Assistant is, Sign in or Open Settings for a fix; nil when nothing is to fix. Its message
+/// card said "Tap to connect" and had no key at all.
+public func compactThermostatSetupAction(_ snap: ThermostatSnapshot) -> PanelAction? {
+    if snap.setup { return .connect }
+    return snap.needsSettings ? panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn) : nil
+}

@@ -83,6 +83,15 @@ struct WidgetNoOpenSourceTests {
         let end = try #require(freshness[label.upperBound...].range(of: "\n    }\n"))
         #expect(!freshness[label.upperBound..<end.lowerBound].contains(".invalidatableContent("))
         #expect(freshness[..<label.lowerBound].contains(".invalidatableContent()"), "the stamp keeps the waiting look")
+        // For every widget, never only ChargePoint's (#284 made it ChargePoint-only; restored here).
+        #expect(!freshness.contains(".invalidatableContent(isChargePoint)") && !freshness.contains("isChargePoint"))
+        // And the ↻ is a real Button target on every widget: the ring is its label.
+        #expect(freshness.contains("Button(intent: CpWidgetRefreshIntent()) { refreshLabel }.buttonStyle(.plain)"))
+        #expect(freshness.contains("Button(intent: WidgetRefreshIntent(kind, thermostatOrigin: thermostatOriginBinding(thermostatSelection))) { refreshLabel }"))
+        // Every widget header draws this one stamp and ↻.
+        for path in ["Shared/Panels/BeaconPanelHeader.swift", "Shared/Panels/LightsHeader.swift", "Shared/ThermostatBeaconView.swift"] {
+            #expect(try Self.source(path).contains("BeaconFreshness("), "\(path)")
+        }
     }
 
     @Test("The catcher's intent is a plain AppIntent that opens nothing")
@@ -119,5 +128,22 @@ struct WidgetNoOpenSourceTests {
         #expect(summary.contains("Button(intent: WidgetRefreshIntent(Self.kind))"))
         #expect(summary.contains("Link(destination: URL(string: \"tesla://\")!)"))
         #expect(summary.contains("Button(intent: HaSetupIntent(reconnect: payload.snapshot.needsSignIn, kind: Self.kind))"))
+    }
+
+    @Test("The compact Thermostat's message card has a real key when it needs the person (QA-95, F-106)")
+    func compactThermostatKey() throws {
+        var snap = ThermostatSnapshot.sample
+        snap.setup = true
+        #expect(compactThermostatSetupAction(snap) == .connect)
+        snap.setup = false
+        snap.needsSettings = true
+        snap.needsSignIn = true
+        #expect(compactThermostatSetupAction(snap) == .signIn)
+        snap.needsSignIn = false
+        #expect(compactThermostatSetupAction(snap) == .openSettings)
+        snap.needsSettings = false
+        #expect(compactThermostatSetupAction(snap) == nil)
+        let view = try Self.source("Shared/CompactThermostat/CompactThermostatMediumView.swift")
+        #expect(view.contains("Button(intent: HaSetupIntent(reconnect: action == .signIn, kind: \"com.rohit.hearth.thermostat\"))"))
     }
 }

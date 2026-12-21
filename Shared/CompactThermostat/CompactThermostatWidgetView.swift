@@ -49,7 +49,7 @@ struct CompactThermostatWidgetView: View {
                 }
             } else {
                 CompactThermostatMessageView(model: model, message: model.message ?? model.status.word,
-                                             size: size, look: look)
+                                             size: size, look: look, action: compactThermostatSetupAction(snap))
             }
         }
         .frame(width: size.width, height: size.height)

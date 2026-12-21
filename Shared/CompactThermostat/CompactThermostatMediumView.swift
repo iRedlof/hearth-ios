@@ -1,4 +1,5 @@
 import SwiftUI
+import AppIntents
 import HearthKit
 
 /// "D wide" (systemMedium): the readings on the left (outside, the reading, both rooms), the
@@ -87,6 +88,9 @@ struct CompactThermostatMessageView: View {
     let message: String
     let size: CGSize
     let look: CtLook
+    /// The key a card that needs the person shows (Connect, Sign in, Open Settings; QA-95, F-106):
+    /// its one way into Hearth, the rest of the card opening nothing (F-104a).
+    var action: PanelAction? = nil
 
     var body: some View {
         let k = CtScale.home(size, textScale: look.textScale)
@@ -96,7 +100,14 @@ struct CompactThermostatMessageView: View {
             header(k: k, width: text).frame(width: text, height: k.pt(20))
             Spacer(minLength: 0)
             CtWrapped(text: message, maximum: k.type(17), width: text, weight: .semibold, color: look.ink)
-            Spacer(minLength: k.pt(20))
+            Spacer(minLength: k.pt(action == nil ? 20 : 8))
+            if let action {
+                Button(intent: HaSetupIntent(reconnect: action == .signIn, kind: "com.rohit.hearth.thermostat")) {
+                    BeaconPanelKey(title: action.label, icon: "arrow.right")
+                }
+                .buttonStyle(.plain)
+                .frame(width: text)
+            }
         }
         .padding(pad + k.pt(4))
         .frame(width: size.width, height: size.height)
