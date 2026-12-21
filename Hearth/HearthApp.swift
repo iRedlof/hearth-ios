@@ -525,7 +525,16 @@ struct ContentView: View {
                 .id(sheet.id)
             case .goodnight(_):
                 NavigationStack {
-                    GoodnightPage()
+                    GoodnightPage(onAddAlarm: { destination in
+                        guard presentedSheet?.id == sheet.id else { return }
+                        switch destination {
+                        case .widgetPage(let kind):
+                            widgetPageFocusesUses = true
+                            presentedSheet = .widgetPage(kind, UUID())
+                        case .homeAssistant, .signIn:
+                            presentedSheet = .homeAssistantPage(UUID())
+                        }
+                    })
                         .hearthCloseButton {
                             guard presentedSheet?.id == sheet.id else { return }
                             presentedSheet = nil

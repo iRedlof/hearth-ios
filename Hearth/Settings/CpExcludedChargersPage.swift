@@ -23,6 +23,11 @@ struct CpExcludedChargersPage: View {
 
     @State private var model = CpExcludedChargersPageModel.initial
     @State private var busy = false
+    @State private var askingDiscard = false
+    @Environment(\.dismiss) private var dismiss
+
+    /// Switches changed and not saved: Back asks first (A10, QA-103 APP-CPEXCLUDED-BACK).
+    private var hasChanges: Bool { model.draft?.isDirty == true }
 
     var body: some View {
         HearthPage(CpExcludedChargersText.rowTitle,
@@ -42,6 +47,21 @@ struct CpExcludedChargersPage: View {
             }
         }
         .hearthSaveButton(disabled: model.draft?.patch == nil || busy, prominent: true) { saveDraft() }
+        // With unsaved switches the system Back (and its edge swipe) gives way to one that asks.
+        .navigationBarBackButtonHidden(hasChanges)
+        .toolbar {
+            if hasChanges {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { askingDiscard = true } label: { Label("Back", systemImage: "chevron.backward") }
+                        .accessibilityIdentifier("cp.excluded.back")
+                }
+            }
+        }
+        .confirmationDialog(HearthDiscardText.title, isPresented: $askingDiscard, titleVisibility: .visible) {
+            Button(HearthDiscardText.discard, role: .destructive) { dismiss() }
+                .accessibilityIdentifier("cp.excluded.discard")
+            Button(HearthDiscardText.keepEditing, role: .cancel) {}
+        }
         .task { await reload() }
         .onDisappear(perform: onLeave)
         .alert(CpExcludedChargersText.saveFailedTitle, isPresented: Binding(

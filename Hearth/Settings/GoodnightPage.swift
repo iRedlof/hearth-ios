@@ -16,7 +16,12 @@ struct GoodnightPage: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init() {
+    /// "Add Alarm": the Alarm widget's page, or Home Assistant's to connect first
+    /// (`goodnightAddAlarmDestination`, QA-103). Nil (previews): the Home Assistant sheet.
+    private let onAddAlarm: ((WidgetSetupDestination) -> Void)?
+
+    init(onAddAlarm: ((WidgetSetupDestination) -> Void)? = nil) {
+        self.onAddAlarm = onAddAlarm
         let loaded = GoodnightStore.load()
         _config = State(initialValue: loaded)
         _hasAlarm = State(initialValue: HaConfigStore.load()?.isComplete == true)
@@ -156,7 +161,8 @@ struct GoodnightPage: View {
             detail: "Uses the Home key on an Alarm widget",
             actionTitle: "Add Alarm"
         ) {
-            showHomeAssistant = true
+            guard let onAddAlarm else { showHomeAssistant = true; return }
+            onAddAlarm(goodnightAddAlarmDestination(haConnected: HaConfigStore.load()?.carReady == true))
         }
     }
 

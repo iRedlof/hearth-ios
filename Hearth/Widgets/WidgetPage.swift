@@ -484,7 +484,8 @@ struct WidgetPage: View {
     }
 
     private var removeSection: some View {
-        placementRow("Remove from home screen", icon: "minus.circle") { showRemove = true }
+        // It opens the how-to: an app can't remove a widget (F-104, QA-103).
+        placementRow(SettingsLabelText.howToRemoveWidget, icon: "minus.circle") { showRemove = true }
     }
 
     // MARK: - Sheets
