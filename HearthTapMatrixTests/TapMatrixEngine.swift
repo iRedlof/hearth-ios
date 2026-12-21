@@ -1399,11 +1399,20 @@ final class TapMatrix {
             if let f = lastReadFault { readFaults.append(f) }
         }
         if let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3 {
+            // The same picture of the card (pixel hash of the whole card) within 15 s is the same read: a
+            // card read costs ~5 s (probe 4), and discovery reads before every tap.
+            let picture = regionHash(frame)
+            if let cache = readCache, cache.picture == picture, cache.frame == frame, Date().timeIntervalSince(cache.at) < 15 {
+                lastReadPath = "snapshot (same picture)"
+                return cache.items
+            }
             var snapshotCount = 0
             if let trusted = snapshotLabels(scope, frame: frame, count: &snapshotCount) {
                 lastReadPath = "snapshot"
+                readCache = (picture, frame, Date(), trusted)
                 return trusted
             }
+            readCache = nil
             lastReadPath = "fallback"
             // Per-element queries. Each element is confirmed by its own snapshot (which throws, never
             // fails the method) before its hittability is read; one that vanishes mid-read, or more
@@ -1458,48 +1467,41 @@ final class TapMatrix {
         }
         walk(snap)
         count = raw.count
-        // Its frames may be in the widget's own coordinates (debug run 4): the offset from one live element.
-        // (An element's own snapshot gives its frame in the widget's coordinates, probe 3; only the live
-        // element's `frame` is in screen points. The snapshot only proves it still exists.)
-        guard raw.count >= 2, let anchor = raw.first(where: { !$0.isButton }) ?? raw.first else {
-            NSLog("TAPMATRIX snapshot not trusted: %@", "\(raw.count) items"); return nil
-        }
-        let liveAnchor = (anchor.isButton ? scope.buttons : scope.staticTexts).matching(NSPredicate(format: "label == %@", anchor.label)).firstMatch
-        guard (try? liveAnchor.snapshot()) != nil else { NSLog("TAPMATRIX snapshot not trusted: %@", "anchor '\(anchor.label)' gone"); return nil }
-        let liveFrame = liveAnchor.frame
-        let dx = liveFrame.minX - anchor.frame.minX, dy = liveFrame.minY - anchor.frame.minY
-        // The live elements once per (label, type), not once per item (quick check of 5e1d4b75: cost).
-        var liveByLabel: [String: [(frame: CGRect, hittable: Bool)]] = [:]
-        func liveFor(_ item: Item) -> [(frame: CGRect, hittable: Bool)] {
-            let key = (item.isButton ? "b:" : "t:") + item.label
-            if let known = liveByLabel[key] { return known }
-            let q = (item.isButton ? scope.buttons : scope.staticTexts).matching(NSPredicate(format: "label == %@", item.label))
-            var found: [(frame: CGRect, hittable: Bool)] = []
+        guard raw.count >= 2 else { NSLog("TAPMATRIX snapshot not trusted: %@", "\(raw.count) items"); return nil }
+        // The snapshot is the card's SET of elements (one consistent picture). Its frames can't be mapped
+        // to the screen by one offset (probe 4: in a step, its subtrees move differently), so every
+        // element's frame and hittability come from its own live element: for each (label, type), the
+        // live elements must be exactly as many as the snapshot's, paired in reading order, each on the
+        // card. Any mismatch and the snapshot isn't trusted.
+        let groups = Dictionary(grouping: raw) { ($0.isButton ? "b:" : "t:") + $0.label }
+        var out: [Item] = []
+        for (key, items) in groups {
+            let isButton = key.hasPrefix("b:"), label = String(key.dropFirst(2))
+            let q = (isButton ? scope.buttons : scope.staticTexts).matching(NSPredicate(format: "label == %@", label))
+            var live: [(frame: CGRect, hittable: Bool)] = []
             for i in 0..<min(q.count, 6) {
                 let el = q.element(boundBy: i)
                 guard (try? el.snapshot()) != nil else { continue }   // still there (throws, never fails the method)
-                found.append((el.frame, el.isHittable))
+                live.append((el.frame, el.isHittable))
             }
-            liveByLabel[key] = found
-            return found
+            guard live.count == items.count else {
+                NSLog("TAPMATRIX snapshot not trusted: %@", "'\(label)': \(items.count) in the snapshot, \(live.count) live")
+                return nil
+            }
+            let ordered = live.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+            for l in ordered {
+                guard frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: l.frame.midX, y: l.frame.midY)) else {
+                    NSLog("TAPMATRIX snapshot not trusted: %@", "'\(label)' live at \(l.frame), outside the card \(frame)")
+                    return nil
+                }
+                out.append(Item(label: label, isButton: isButton, frame: l.frame, hittable: l.hittable))
+            }
         }
-        var out: [Item] = []
-        for item in raw {
-            let f = item.frame.offsetBy(dx: dx, dy: dy)
-            guard frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: f.midX, y: f.midY)) else {
-                NSLog("TAPMATRIX snapshot not trusted: %@", "'\(item.label)' moved to \(f), outside the card \(frame)"); return nil
-            }
-            // Each item matched to its own live element: same label, screen frame within 2 pt.
-            let candidates = liveFor(item)
-            func near(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.midX - b.midX) <= 2 && abs(a.midY - b.midY) <= 2 }
-            guard let match = candidates.first(where: { near($0.frame, f) }) else {
-                NSLog("TAPMATRIX snapshot not trusted: %@", "'\(item.label)' at \(f) (unmoved \(item.frame)) has no live match among \(candidates.map(\.frame))")
-                return nil   // no live match: the picture isn't trusted
-            }
-            out.append(Item(label: item.label, isButton: item.isButton, frame: f, hittable: match.hittable))
-        }
-        return out
+        return out.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
     }
+
+    /// The last trusted snapshot read, by the card's picture.
+    private var readCache: (picture: String, frame: CGRect, at: Date, items: [Item])?
 
     /// How the last card read was made ("snapshot", "fallback", "springboard-snapshot"), for the record.
     var lastReadPath = ""
