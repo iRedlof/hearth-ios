@@ -80,12 +80,12 @@
    "HearthCore/Tests/*"
   ],
   "pinned": {
-   "project.yml": "",
-   "Hearth/HearthApp.swift": "",
-   "Hearth/Home/HomeView.swift": "",
-   "Shared/ParityCatalog.swift": "",
-   "HearthKit/Sources/HearthKit/CardStyle/CardSmallPrint.swift": "",
-   "HearthWidgets/HearthWidgetBundle.swift": ""
+   "Hearth/HearthApp.swift": "433715c39c6cb03633aa0eb01d7ce914ecd42f7297d125c088033eec3d3d33d0",
+   "Hearth/Home/HomeView.swift": "9e12e6c66e6be1193d5cd45f5f0d9b6d993e295592a6a04050dbe151fa278468",
+   "HearthKit/Sources/HearthKit/CardStyle/CardSmallPrint.swift": "ed4c6e4339863693d7e1fc441cdeadcf745a320ea56d84657d13a35f091d8daf",
+   "HearthWidgets/HearthWidgetBundle.swift": "1ee4516d606e69a17dba479e051daf52c36ac789d1234684692f857bdd589c57",
+   "Shared/ParityCatalog.swift": "b7efc38e8fac8c5c9a73cf9c8ec4f86bf800d99af4e0f3d9829ca806996364ad",
+   "project.yml": "cc5f255dcfc6354494ee5fb7dedfe158eccb7c7957cb4d2260ef0e6f2cfcd64d"
   },
   "_pinned": "Files mixing gated and ungated code: each is pinned by the sha256 of `git diff --no-renames -U0 <baseline> <S> -- <file>` (scope_pins.py); any later edit needs a new approval."
  }
