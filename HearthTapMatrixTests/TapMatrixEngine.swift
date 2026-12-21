@@ -1344,6 +1344,20 @@ final class TapMatrix {
     func labels(in frame: CGRect) -> [Item] {
         guard frame.width > 0 else { return [] }
         if let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3 {
+            // One snapshot of the widget first (debug run 3: an element that existed was gone by the
+            // time its label was read, as the widget redrew, and that read failed the whole method;
+            // a snapshot throws instead, and is one consistent picture).
+            if let snap = try? scope.snapshot() {
+                var out: [Item] = []
+                func walk(_ n: XCUIElementSnapshot) {
+                    if !n.label.isEmpty, n.elementType == .button || n.elementType == .staticText {
+                        out.append(Item(label: n.label, isButton: n.elementType == .button, frame: n.frame))
+                    }
+                    n.children.forEach(walk)
+                }
+                walk(snap)
+                if out.count >= 2 { return out }
+            }
             var out: [Item] = []
             for (query, isButton) in [(scope.buttons, true), (scope.staticTexts, false)] {
                 for i in 0..<min(query.count, 60) {
