@@ -124,6 +124,19 @@ struct LightsHueGroupTests {
         #expect((try? validateLightsReading(old)) != nil)
     }
 
+    /// A reply that is all rooms, zones and groups is no lights (`.empty`), never a ready card of none.
+    @Test func aReplyOfOnlyGroupsIsEmpty() {
+        let config = HaConfig(baseUrl: "https://home.example", token: "inert", entityId: "")
+        let groupsOnly = #"""
+        [{"entity_id":"light.lounge","state":"on","name":"Lounge","brightness":128,"since":"2026-12-20T18:00:00-08:00","group":false,"hue_group":true,"members":true,"rgb":null,"area":"Lounge","dimmable":true},
+         {"entity_id":"light.all_lights","state":"on","name":"All lights","brightness":null,"since":"2026-12-20T18:00:00-08:00","group":true,"hue_group":false,"members":false,"rgb":null,"area":null,"dimmable":true}]
+        """#
+        let snapshot = mapLightsSnapshot(config, reply: .success(groupsOnly))
+        #expect(snapshot.state == .empty)
+        #expect(snapshot.lights.isEmpty)
+        #expect(mapLightsSnapshot(config, reply: .success(Self.hueBridge)).state == .ready)
+    }
+
     /// The template asks Home Assistant for the two keys exactly as Android's does.
     @Test func theTemplateAsksWhatAndroidsDoes() {
         #expect(LIGHTS_TEMPLATE.contains("'hue_group': l.attributes.is_hue_group | default(false) == true"))
