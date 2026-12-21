@@ -1418,10 +1418,11 @@ final class TapMatrix {
                         lastReadFault = "an element vanished mid-read (\(isButton ? "button" : "text") \(i))"; continue
                     }
                     guard !snap.label.isEmpty else { continue }
-                    guard frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: snap.frame.midX, y: snap.frame.midY)) else {
+                    let f = el.frame   // screen points (the element's own snapshot is in widget coordinates)
+                    guard frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: f.midX, y: f.midY)) else {
                         lastReadFault = "'\(snap.label)' read outside the card"; continue
                     }
-                    out.append(Item(label: snap.label, isButton: isButton, frame: snap.frame, hittable: el.isHittable))
+                    out.append(Item(label: snap.label, isButton: isButton, frame: f, hittable: el.isHittable))
                 }
             }
             if snapshotCount > 0, out.count < snapshotCount, lastReadFault == nil {
@@ -1458,10 +1459,15 @@ final class TapMatrix {
         walk(snap)
         count = raw.count
         // Its frames may be in the widget's own coordinates (debug run 4): the offset from one live element.
-        guard raw.count >= 2, let anchor = raw.first(where: { !$0.isButton }) ?? raw.first,
-              let live = try? (anchor.isButton ? scope.buttons : scope.staticTexts)
-                .matching(NSPredicate(format: "label == %@", anchor.label)).firstMatch.snapshot() else { return nil }
-        let dx = live.frame.minX - anchor.frame.minX, dy = live.frame.minY - anchor.frame.minY
+        // (An element's own snapshot gives its frame in the widget's coordinates, probe 3; only the live
+        // element's `frame` is in screen points. The snapshot only proves it still exists.)
+        guard raw.count >= 2, let anchor = raw.first(where: { !$0.isButton }) ?? raw.first else {
+            NSLog("TAPMATRIX snapshot not trusted: %@", "\(raw.count) items"); return nil
+        }
+        let liveAnchor = (anchor.isButton ? scope.buttons : scope.staticTexts).matching(NSPredicate(format: "label == %@", anchor.label)).firstMatch
+        guard (try? liveAnchor.snapshot()) != nil else { NSLog("TAPMATRIX snapshot not trusted: %@", "anchor '\(anchor.label)' gone"); return nil }
+        let liveFrame = liveAnchor.frame
+        let dx = liveFrame.minX - anchor.frame.minX, dy = liveFrame.minY - anchor.frame.minY
         // The live elements once per (label, type), not once per item (quick check of 5e1d4b75: cost).
         var liveByLabel: [String: [(frame: CGRect, hittable: Bool)]] = [:]
         func liveFor(_ item: Item) -> [(frame: CGRect, hittable: Bool)] {
@@ -1471,8 +1477,8 @@ final class TapMatrix {
             var found: [(frame: CGRect, hittable: Bool)] = []
             for i in 0..<min(q.count, 6) {
                 let el = q.element(boundBy: i)
-                guard let s = try? el.snapshot() else { continue }
-                found.append((s.frame, el.isHittable))
+                guard (try? el.snapshot()) != nil else { continue }   // still there (throws, never fails the method)
+                found.append((el.frame, el.isHittable))
             }
             liveByLabel[key] = found
             return found
@@ -1480,7 +1486,9 @@ final class TapMatrix {
         var out: [Item] = []
         for item in raw {
             let f = item.frame.offsetBy(dx: dx, dy: dy)
-            guard frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: f.midX, y: f.midY)) else { return nil }
+            guard frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: f.midX, y: f.midY)) else {
+                NSLog("TAPMATRIX snapshot not trusted: %@", "'\(item.label)' moved to \(f), outside the card \(frame)"); return nil
+            }
             // Each item still matched to its own live element (label, frame within 2 pt). A live element's
             // frame can itself be in the widget's own coordinates (probe of 52b53ed6: the tracker's "0/12"
             // read outside the card), so it matches the item's screen frame OR its own (unmoved) one.
