@@ -151,7 +151,8 @@ final class TapMatrix {
             func walk(_ n: XCUIElementSnapshot) { if n.elementType == .staticText, !n.label.isEmpty { out.append(n.label) }; n.children.forEach(walk) }
             walk(root); return out
         } ?? []
-        let line = "texts: " + texts.prefix(40).joined(separator: " | ")
+        let probe = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'Harbor' OR label CONTAINS[c] 'Leave'"))
+        let line = "texts: " + texts.prefix(40).joined(separator: " | ") + "\nquery: " + String(probe.debugDescription.prefix(2500))
         NSLog("TAPMATRIX widgets (%@)\n%@", why, line)
         Render.shot("tapmatrix__widgets__\(Self.slug(why))", group: "tap-matrix", reached: why, shows: line, source: "SpringBoard")
     }
@@ -842,10 +843,12 @@ final class TapMatrix {
     func widgetFrame(containing marker: String, prefix: Bool = true, family: String = "medium") -> CGRect? {
         let predicate = prefix ? NSPredicate(format: "label BEGINSWITH %@", marker)
                                : NSPredicate(format: "label CONTAINS[c] %@", marker)
-        let text = springboard.staticTexts.matching(predicate).firstMatch
-        guard text.exists, text.isHittable else { return nil }
+        // Any element type (a fitted line can be an "other"); never isHittable (a widget's remote
+        // content may report false while drawn).
+        let text = springboard.descendants(matching: .any).matching(predicate).firstMatch
+        guard text.exists else { return nil }
         let center = CGPoint(x: text.frame.midX, y: text.frame.midY)
-        let containers = springboard.otherElements.containing(.staticText, identifier: text.identifier)
+        let containers = springboard.otherElements.containing(predicate)
             .matching(NSPredicate(format: "frame.size.height < 420 AND frame.size.width > 130 AND frame.size.height > 100"))
         var best: XCUIElement?, bestArea = CGFloat.infinity
         for i in 0..<min(containers.count, 24) {
