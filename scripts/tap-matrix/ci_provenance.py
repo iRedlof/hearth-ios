@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""A hosted run's record is trusted only from GitHub, never from its own words (check_record.py).
+
+A record whose `ci` block says a hosted run (.github/workflows/tap-matrix-sim.yml) made it counts
+only if, checked against GitHub here:
+- its exact bytes carry a build-provenance attestation (actions/attest, Sigstore) that
+  `gh attestation verify` accepts for this repository and that workflow, on a GitHub-hosted runner;
+  and the attestation's certificate names the record's commit as the source AND as the signing
+  workflow's commit, and the record's run id and attempt as the run that signed it;
+- that run attempt is the workflow's, ran on the record's commit, and concluded `success`;
+- its jobs: `plan`, `build` and `assemble` passed, and exactly the record's `shardCount` shard jobs
+  (`shard k/N`) exist, each concluded `success`, the same jobs (ids) the record names.
+So nobody can hand-write a record, or reuse one from another commit, run or attempt.
+Standard library only; it calls `gh` (GH_TOKEN, `actions: read`) and git.
+"""
+import json, os, subprocess, tempfile
+
+WORKFLOW = ".github/workflows/tap-matrix-sim.yml"
+
+
+def _gh(*args):
+    p = subprocess.run(["gh", *args], capture_output=True, text=True)
+    return p.returncode, p.stdout, p.stderr.strip()
+
+
+def _cert(entry):
+    return (((entry or {}).get("verificationResult") or {}).get("signature") or {}).get("certificate") or {}
+
+
+def attestation_refusals(slug, x, ci, raw):
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, f"{x}.json")
+        with open(path, "wb") as f:
+            f.write(raw)
+        rc, out, err = _gh("attestation", "verify", path, "--repo", slug, "--signer-workflow", f"{slug}/{WORKFLOW}",
+                           "--deny-self-hosted-runners", "--format", "json")
+    if rc != 0:
+        return [f"its provenance attestation doesn't verify ({(err or out).splitlines()[-1][:160] if (err or out) else rc})"]
+    try:
+        entries = json.loads(out)
+    except ValueError:
+        return ["gh attestation verify gave no JSON"]
+    run_uri = f"https://github.com/{slug}/actions/runs/{ci.get('runId')}/attempts/{ci.get('runAttempt')}"
+    signer = f"https://github.com/{slug}/{WORKFLOW}@"
+    for e in entries if isinstance(entries, list) else []:
+        c = _cert(e)
+        if (c.get("sourceRepositoryDigest") == x and c.get("buildSignerDigest") == x
+                and c.get("runInvocationURI") == run_uri and str(c.get("buildSignerURI", "")).startswith(signer)
+                and c.get("runnerEnvironment") == "github-hosted"):
+            return []
+    seen = [(_cert(e).get("sourceRepositoryDigest"), _cert(e).get("runInvocationURI")) for e in entries or []]
+    return [f"no attestation of it was signed by {WORKFLOW} at {x[:12]} in run {ci.get('runId')} "
+            f"attempt {ci.get('runAttempt')} on a GitHub-hosted runner (found {seen[:3]})"]
+
+
+def run_refusals(slug, x, ci):
+    out = []
+    base = f"repos/{slug}/actions/runs/{ci.get('runId')}/attempts/{ci.get('runAttempt')}"
+    rc, raw, err = _gh("api", base)
+    if rc != 0:
+        return [f"its run {ci.get('runId')} attempt {ci.get('runAttempt')} can't be read from GitHub ({err[:120]})"]
+    run = json.loads(raw)
+    if run.get("head_sha") != x: out.append(f"its run is on {str(run.get('head_sha'))[:12]}, not {x[:12]}")
+    if run.get("path") != WORKFLOW: out.append(f"its run is of {run.get('path')!r}, not {WORKFLOW}")
+    if run.get("conclusion") != "success": out.append(f"its run concluded {run.get('conclusion')!r}")
+    rc, raw, err = _gh("api", "--paginate", f"{base}/jobs", "--jq", ".jobs[]")
+    if rc != 0:
+        return out + [f"its run's jobs can't be read from GitHub ({err[:120]})"]
+    jobs = [json.loads(line) for line in raw.splitlines() if line.strip()]
+    names = {}
+    for j in jobs:
+        names.setdefault(j.get("name"), []).append(j)
+    for name in ("plan", "build", "assemble"):
+        got = names.get(name, [])
+        if len(got) != 1 or got[0].get("conclusion") != "success":
+            out.append(f"its {name} job didn't pass ({[g.get('conclusion') for g in got] or 'missing'})")
+    n = ci.get("shardCount")
+    listed = {s.get("index"): s for s in ci.get("shards") or []}
+    if not isinstance(n, int) or n < 1 or sorted(listed) != list(range(1, n + 1)) or len(ci.get("shards") or []) != n:
+        return out + [f"its shard list doesn't match its shard count ({n})"]
+    for k in range(1, n + 1):
+        got = names.get(f"shard {k}/{n}", [])
+        if len(got) != 1:
+            out.append(f"shard {k}/{n}: {len(got)} jobs in its run (exactly 1 needed)"); continue
+        if got[0].get("conclusion") != "success":
+            out.append(f"shard {k}/{n}: its job concluded {got[0].get('conclusion')!r}")
+        if listed[k].get("jobId") != got[0].get("id"):
+            out.append(f"shard {k}/{n}: the record's job {listed[k].get('jobId')} isn't the run's ({got[0].get('id')})")
+        elif listed[k].get("conclusion") != "success":
+            out.append(f"shard {k}/{n}: the record says its job concluded {listed[k].get('conclusion')!r}")
+    stray = sorted(nm for nm in names if nm and nm.startswith("shard ") and nm not in {f"shard {k}/{n}" for k in range(1, n + 1)})
+    if stray:
+        out.append(f"its run has shard jobs the record doesn't name: {', '.join(stray)}")
+    return out
+
+
+def refusals(x, rec, raw, slug):
+    """Why a hosted run's record (raw: its exact committed bytes) doesn't count; [] when it does."""
+    ci = rec.get("ci")
+    if not isinstance(ci, dict):
+        return ["it names no hosted run"]
+    if not slug:
+        return ["no repository to check its provenance against (GITHUB_REPOSITORY)"]
+    out = []
+    if ci.get("repository") != slug: out.append(f"its run is in {ci.get('repository')!r}, not {slug}")
+    if ci.get("workflow") != WORKFLOW: out.append(f"its run is of {ci.get('workflow')!r}, not {WORKFLOW}")
+    if not str(ci.get("runId", "")).isdigit() or not str(ci.get("runAttempt", "")).isdigit():
+        return out + ["its run id or attempt isn't a number"]
+    if (rec.get("mode") or {}).get("runner") != "github-actions": out.append("its run mode doesn't name the hosted runner")
+    if out:
+        return out
+    return attestation_refusals(slug, x, ci, raw) + run_refusals(slug, x, ci)

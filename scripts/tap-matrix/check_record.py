@@ -19,7 +19,13 @@ intent table at S (a changed table needs a new run). Checked here, never taken f
   changed), and no other record in releases/ios/ may cite the same approval. Rows outside the scope
   are `outOfScope`; inside it, the same verdicts as a full run.
 
-Usage: check_record.py <sha> [--repo DIR]     Exit 0 covered, 1 refused (with the reason).
+- a record made by the hosted, sharded run (tap-matrix-sim.yml; it has a `ci` block) counts only if
+  ci_provenance.py verifies it against GitHub: its exact bytes attested by that workflow at X, in
+  the run and attempt it names, on a GitHub-hosted runner; that run concluded success, with every
+  one of its shard jobs. --require-attested (or TAPMATRIX_REQUIRE_ATTESTED=1) also refuses a Mac
+  record (one without that provenance).
+
+Usage: check_record.py <sha> [--repo DIR] [--require-attested]     Exit 0 covered, 1 refused (with the reason).
 Standard library only (the self-hosted runner needs nothing installed).
 """
 import fnmatch, hashlib, json, os, subprocess, sys
@@ -165,6 +171,7 @@ def scope_refusals(repo, sha, x, rec, scopes, names):
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    require_attested = "--require-attested" in sys.argv or os.environ.get("TAPMATRIX_REQUIRE_ATTESTED") == "1"
     repo = sys.argv[sys.argv.index("--repo") + 1] if "--repo" in sys.argv else os.getcwd()
     if not args or len(args[0]) != 40:
         return refuse("usage: check_record.py <40-hex sha>")
@@ -206,8 +213,15 @@ def main():
     known = json.loads(known_raw.stdout).get("rows", {}) if known_raw.returncode == 0 else {}
     reasons = []
     for x in candidates:
-        rec = json.loads(git(repo, "show", f"{sha}:releases/ios/{x}.json").stdout)
+        raw = subprocess.run(["git", "-C", repo, "show", f"{sha}:releases/ios/{x}.json"], capture_output=True, check=True).stdout
+        rec = json.loads(raw)
         why = []
+        # A hosted run's record: from GitHub, at its exact bytes. A Mac record only if allowed.
+        if "ci" in rec or str(rec.get("runner", "")).startswith("github-actions"):
+            import ci_provenance  # noqa: E402  (here, so a copy of this script alone still runs a Mac record)
+            why += ci_provenance.refusals(x, rec, raw, os.environ.get("GITHUB_REPOSITORY", ""))
+        elif require_attested:
+            why.append("it has no hosted-run provenance (a Mac record), and attested records are required")
         if rec.get("sha") != x: why.append("its sha field doesn't match its name")
         if rec.get("result") != "passed": why.append(f"result is {rec.get('result')!r}")
         if rec.get("harness") != HARNESS_VERSION: why.append(f"harness {rec.get('harness')!r} is not {HARNESS_VERSION}")

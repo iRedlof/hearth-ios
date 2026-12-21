@@ -155,8 +155,9 @@ def main():
     for a in ("--sha", "--results", "--coverage", "--out"):
         ap.add_argument(a, required=True)
     for a in ("--xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build", "--mode", "--scope",
-              "--methods", "--expected-methods"):
+              "--methods", "--expected-methods", "--ci"):
         ap.add_argument(a, default="")
+    ap.add_argument("--runner", default="scripts/tap-matrix/run.sh")
     args = ap.parse_args()
     docs = os.path.join(REPO, "docs", "tap-matrix")
     # A scoped gate (scopes.json): only the scope's rows get verdicts; the rest are outOfScope.
@@ -196,6 +197,11 @@ def main():
         else:
             by_row[r["row"]].append(r)
     harness += completeness(args, cases, everything, in_scope)
+    # A hosted, sharded run (ci_assemble.py): its integrity faults (a failed or missing shard, a shard
+    # on other products or another commit, a method reported twice) fail the run like any harness fault.
+    ci = json.load(open(args.ci, encoding="utf-8")) if args.ci else None
+    if ci is not None:
+        harness += list(ci.get("faults") or [])
     rows, counts = [], collections.Counter()
     not_auto = cases.get("notAutomated", {})
     for t in table:
@@ -272,7 +278,7 @@ def main():
               and coverage.get("unmapped", 1) == 0 and not coverage.get("problems"))
     times = tile_times.tile_times(everything)
     record = {
-        "sha": args.sha, "result": "passed" if passed else "failed", "runner": "scripts/tap-matrix/run.sh",
+        "sha": args.sha, "result": "passed" if passed else "failed", "runner": args.runner,
         "harness": HARNESS_VERSION, "startedAt": args.started,
         "endedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "xcode": args.xcode, "runtime": args.runtime, "device": args.device,
@@ -296,6 +302,8 @@ def main():
         "tileTimes": times,
         "resets": [{"group": r.get("group"), "detail": r.get("detail"), "facts": r.get("facts")} for r in resets],
     }
+    if ci is not None:   # the workflow run that made it: check_record.py verifies it against GitHub
+        record["ci"] = {k: v for k, v in ci.items() if k != "faults"}
     if scope is not None:
         record["scope"] = args.scope
         record["scopeApproval"] = scope["approval"]

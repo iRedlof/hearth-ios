@@ -31,9 +31,14 @@ print("\n".join(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for
 
 case "${1:-}" in
 setup)
+  # The newest iOS runtime that can run the device (a host may also have device-specific runtimes,
+  # e.g. the hosted image's iOS-27-2-iPhone19-4, which `simctl create` refuses: "Incompatible device").
   runtime_id="$(xcrun simctl list runtimes -j | python3 -I -c '
-import json,sys; rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"]]
-print(sorted(rs,key=lambda r:r["version"])[-1]["identifier"])')"
+import json,sys; dev=sys.argv[1]
+rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"]
+    and any(d.get("name")==dev for d in r.get("supportedDeviceTypes",[]))]
+print(sorted(rs,key=lambda r:tuple(int(x) for x in r["version"].split(".")))[-1]["identifier"])' "$TAPMATRIX_DEVICE")" \
+    || { log "no available iOS runtime runs $TAPMATRIX_DEVICE"; exit 1; }
   echo "$runtime_id" > "$work/runtime"
   : > "$work/creating"   # from here one may exist though its id was never saved (a stop in between): teardown looks
   udid="$(xcrun simctl create "tapmatrix-$TAPMATRIX_RUN" "$TAPMATRIX_DEVICE" "$runtime_id")" || { log "simctl create failed"; exit 1; }
@@ -110,10 +115,13 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   if ! xcrun simctl listapps "$udid" 2>/dev/null | plutil -convert json -o "$work/apps.json" - 2>/dev/null; then
     log "  $m: the Simulator's apps can't be listed"; rm -f "$work/apps.json"
   fi
+  # The shared Mac runs tests at background priority; a GitHub-hosted runner is this run's alone, and
+  # there background throttling only slows every method (scheduling only: nothing tested changes).
+  nice=(taskpolicy -b); [ "${GITHUB_ACTIONS:-}" = true ] && nice=()
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
   TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" TEST_RUNNER_TAPMATRIX_SCOPE_ROWS="${TAPMATRIX_SCOPE_ROWS:-}" \
   TEST_RUNNER_TAPMATRIX_APPS="$work/apps.json" \
-  taskpolicy -b xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
+  ${nice[@]+"${nice[@]}"} xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
     -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$evidence/$m.xcresult" \
     -collect-test-diagnostics never \
     > "$work/test-$m.log" 2>&1 &
