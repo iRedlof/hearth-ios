@@ -29,7 +29,8 @@
    "date": "2026-12-20",
    "uses": 1,
    "definitionDigest": "c6eef24eae83884efa3591afe234e78732ceb3902c0e900840e175e8f4e3075e",
-   "_definitionDigest": "sha256 of the scope definition the approval covers (scope_pins.definition_digest): rows, surfaces, groups, baseline, paths, notApp, pins."
+   "_definitionDigest": "sha256 of the scope definition the approval covers (scope_pins.definition_digest): rows, surfaces, groups, baseline, paths, notApp, pins.",
+   "digestConfirmed": "digest confirmed by glimpse-82 2026-12-21 against ce9f40ae"
   },
   "groups": [
    "w:Home Alarm",
