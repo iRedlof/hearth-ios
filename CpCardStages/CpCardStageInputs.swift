@@ -193,6 +193,19 @@ enum CpCardStageInputs {
     static func homeCard(_ input: CpCardStageInput, now: Date) -> CpSnapshot {
         let checked = now.addingTimeInterval(-readAge)
         let s = input.state
+        let view = brainView(input, now: now)
+        let read = CpBrainReadResult(display: CpBrainNotice.card(for: view, checkedAt: checked), probe: .present,
+                                     state: s, failure: nil, canStop: s.charging != nil)
+        var card = CpBrainCard.actionable(read, scope: scope, feedback: feedback(input.feedback, now: now), now: now)
+        if input.checkFailed { card.stale = true }
+        return card
+    }
+
+    /// The brain's phone view for a stage, exactly as `homeCard` reads it: what a brain (or the
+    /// tap matrix's loopback stub, `-tapMatrixExport`) sends in its snapshot's `phone`.
+    static func brainView(_ input: CpCardStageInput, now: Date) -> CpBrainPhoneView {
+        let checked = now.addingTimeInterval(-readAge)
+        let s = input.state
         var display = cpSnapshot(s, email: email, checkedAt: HearthTimeFormatter.shortTime(checked), now: now)
         let reading = CpStoredReading(CpProviderReading(waitlist: s.waitlist, charging: s.charging, availability: s.now,
                                                         floors: s.floors, snoozesLeft: s.snoozesLeft), observedAt: checked)
@@ -205,13 +218,8 @@ enum CpCardStageInputs {
             display.offerExcluded = true
         }
         if let note = input.portNote { display.portNote = note }
-        let view = CpBrainPhoneView(state: s, display: display, observedAt: checked,
-                                    offerExcluded: input.excluded ? true : nil)
-        let read = CpBrainReadResult(display: CpBrainNotice.card(for: view, checkedAt: checked), probe: .present,
-                                     state: s, failure: nil, canStop: s.charging != nil)
-        var card = CpBrainCard.actionable(read, scope: scope, feedback: feedback(input.feedback, now: now), now: now)
-        if input.checkFailed { card.stale = true }
-        return card
+        return CpBrainPhoneView(state: s, display: display, observedAt: checked,
+                                offerExcluded: input.excluded ? true : nil)
     }
 
     /// The App Group record of an Accept sent from the Live Activity (`CpBrainCommandFeedbackStore`).

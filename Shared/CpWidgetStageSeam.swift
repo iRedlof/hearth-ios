@@ -25,6 +25,8 @@ struct CpWidgetStageSeam: Codable, Equatable {
     static let lifetime: TimeInterval = 30 * 60
     /// The stand-in key target `-cpCardWidgetStageOrigin` seeds.
     static let standInOrigin = "cp-widget-stage-fixture-origin"
+    /// The tap matrix's seed for the provider's placeholder entry (`-tapMatrixPlaceholder`).
+    static let placeholderID = "tap-matrix-placeholder"
     private static let key = "cp.debug.widgetStage"
     private static let log = Logger(subsystem: "com.rohit.hearth", category: "CpWidgetStageSeam")
     private static var defaults: UserDefaults? { UserDefaults(suiteName: HaConfigStore.appGroup) }

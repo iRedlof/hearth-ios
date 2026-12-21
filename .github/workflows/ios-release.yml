@@ -40,6 +40,14 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
         with:
           persist-credentials: false
+          # The tap-matrix gate walks history: a record for an ancestor counts only when nothing but
+          # releases/ios/ changed since.
+          fetch-depth: 0
+
+      # Owner HARD RULE (2026-12-20, QA-89): no TestFlight build without a passing tap-matrix record
+      # for this exact commit (docs/tap-matrix/plan.md §5). First, so nothing is built without one.
+      - name: Tap-matrix pass record for this commit
+        run: python3 -I scripts/tap-matrix/check_record.py "$GITHUB_SHA"
 
       - name: Verify Xcode toolchain
         run: |
@@ -73,6 +81,7 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
         with:
           persist-credentials: false
+          fetch-depth: 0   # the tap-matrix gate before upload walks history
 
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
@@ -237,6 +246,10 @@ jobs:
           [ "$APPEX_APS" = "production" ] \
             || { echo "::error::HearthWidgets.appex has aps-environment '${APPEX_APS:-missing}', not production — widget pushes would go to the wrong APNs gateway."; exit 1; }
           echo "✓ aps-environment is production in HearthWidgets.appex"
+
+      # The same gate again, right before anything leaves the runner (belt and braces).
+      - name: Tap-matrix pass record (before upload)
+        run: python3 -I scripts/tap-matrix/check_record.py "$GITHUB_SHA"
 
       - name: Upload to TestFlight
         env:

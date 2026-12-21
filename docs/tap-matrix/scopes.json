@@ -1,0 +1,104 @@
+{
+ "_doc": "Scoped gates (scripts/tap-matrix/run.sh --scope NAME). A scope gates only its rows; every other row is recorded outOfScope. check_record accepts a scoped record only with the scope's owner approval, once (one record cites the approval id, on the commit it ran), never for a later commit. Every release after a scoped one needs the full matrix.",
+ "cp-surfaces": {
+  "rows": [
+   "CPW-*",
+   "CPB-*",
+   "LA-*",
+   "DI-*",
+   "CPL-*",
+   "CPS-*",
+   "W-ALL-REFRESH",
+   "W-ALL-STAMP",
+   "APP-HOME-STRIP",
+   "APP-GALLERY",
+   "APP-CARDSTYLE",
+   "APP-SHEETS"
+  ],
+  "surfaces": [
+   "cp-widget",
+   "cp-lock",
+   "cp-island",
+   "cp-compact"
+  ],
+  "outOfScope": "unchanged since TF 101, not gated",
+  "approval": {
+   "id": "TF-QA89-109-110",
+   "text": "scoped gate approved by owner 2026-12-20 for QA-89/109/110 TF",
+   "by": "owner (relayed by glimpse-82)",
+   "date": "2026-12-20",
+   "uses": 1,
+   "definitionDigest": "c6eef24eae83884efa3591afe234e78732ceb3902c0e900840e175e8f4e3075e",
+   "_definitionDigest": "sha256 of the scope definition the approval covers (scope_pins.definition_digest): rows, surfaces, groups, baseline, paths, notApp, pins.",
+   "digestConfirmed": "digest confirmed by glimpse-82 2026-12-21 against ce9f40ae",
+   "reconfirmations": [
+    {
+     "old": "b5e72936bfdcc764a050b3b0033f02f16e3bd4dad6ef17963e547debd664e628",
+     "new": "c6eef24eae83884efa3591afe234e78732ceb3902c0e900840e175e8f4e3075e",
+     "by": "glimpse-82",
+     "date": "2026-12-21",
+     "reason": "round-3 C-1: the six mixed files re-pinned by content (git ls-tree mode + blob id) instead of a clone-dependent diff digest; no file, path or row changed; confirmed against ce9f40ae"
+    }
+   ]
+  },
+  "groups": [
+   "w:Home Alarm",
+   "w:Thermostat",
+   "w:Thermostat#small",
+   "w:Lights",
+   "w:Favourites",
+   "w:Quick",
+   "w:Car",
+   "w:Activity",
+   "w:Batteries",
+   "w:Home Alarm:ha-401",
+   "w:Lights:ha-401",
+   "app:0",
+   "app:2",
+   "app:sheets:0",
+   "app:sheets:1",
+   "app:sheets:2",
+   "app:sheets:3"
+  ],
+  "baselineCommit": "a47564848ef5279657612f0babb31e2e048df955",
+  "_baseline": "TestFlight 101 (ios-release run #101). F-110: every app file changed since it must lie in `paths` (gated by this scope) or `notApp` (not shipped in the app); check_record refuses otherwise.",
+  "paths": [
+   "Shared/Cp*",
+   "HearthKit/Sources/HearthKit/Cp*",
+   "HearthCore/Sources/HearthCore/Cp*",
+   "HearthWidgets/CpLiveActivityWidget.swift",
+   "CpCardStages/*",
+   "CpCardRender/*",
+   "Hearth/Cp*",
+   "Hearth/TapMatrixSeams.swift",
+   "Hearth/AvoidSharedFixture.swift",
+   "Hearth/Widgets/AddWidgetGallery.swift",
+   "Hearth/Widgets/CardStylePreview.swift",
+   "Shared/BeaconFreshness.swift",
+   "HearthWidgets/CpWidget.swift"
+  ],
+  "notApp": [
+   "brain/*",
+   "ha/*",
+   "docs/*",
+   "scripts/*",
+   ".github/*",
+   "releases/*",
+   "HearthTapMatrixTests/*",
+   "HearthRenderTests/*",
+   "README.md",
+   "AGENTS.md",
+   "HearthKit/Tests/*",
+   "HearthCore/Tests/*"
+  ],
+  "pinned": {
+   "Hearth/HearthApp.swift": "100644 blob b7439172e587091b978d34b071de7b96e25d8fa5",
+   "Hearth/Home/HomeView.swift": "100644 blob c1e58375d5b6f0a6d2a80d8786ee9b39ae417d9c",
+   "HearthKit/Sources/HearthKit/CardStyle/CardSmallPrint.swift": "100644 blob 490fd658d32dc2b88d2697772c005c8f884b6d06",
+   "HearthWidgets/HearthWidgetBundle.swift": "100644 blob e87e22b00670d383338621b32efda7b3cd07484a",
+   "Shared/ParityCatalog.swift": "100644 blob 26749e31d37b2372cc0ec3e01c347bb6d3d3d2e8",
+   "project.yml": "100644 blob 8b4c60085197225719ccc0106b22e762cc7a1540"
+  },
+  "_pinned": "Files mixing gated and ungated code, pinned by `git ls-tree <S> -- <file>` (mode + full blob id) at the approved commit; any later edit needs a new approval."
+ }
+}
