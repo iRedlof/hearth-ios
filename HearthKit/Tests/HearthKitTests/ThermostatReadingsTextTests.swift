@@ -13,8 +13,13 @@ struct ThermostatReadingsTextTests {
         }
     }
 
-    @Test func openSettingsIsTheThermostatWidgetsPage() {
-        #expect(thermostatSettingsWidgetKind == .thermostat)
+    /// Open Settings lands where Home's own "Choose thermostat" goes: the Thermostat widget's page.
+    @Test func openSettingsGoesWhereHomesChooseThermostatGoes() throws {
+        let noClimate = HaConfig(baseUrl: "https://home.example", token: "inert", entityId: "")
+        let setup = try #require(homeWidgetSetup(.thermostat, config: noClimate, ha: .connected, chargePointSignedIn: false))
+        #expect(setup.line == "Choose thermostat")
+        #expect(thermostatReadingsSettingsRoute == setup.route)
+        #expect(thermostatReadingsSettingsRoute != .homeAssistant)
     }
 
     private static let root = URL(fileURLWithPath: #filePath)
@@ -34,7 +39,7 @@ struct ThermostatReadingsTextTests {
         let app = try source("Hearth/HearthApp.swift")
         let settings = try #require(app.range(of: "}, onSettings: {"))
         let body = String(app[settings.upperBound...].prefix(500))
-        #expect(body.contains("presentedSheet = .widgetPage(thermostatSettingsWidgetKind, UUID())"))
+        #expect(body.contains("handleHomeRoute(thermostatReadingsSettingsRoute)"))
         let own = body[..<(body.range(of: "onReconnect")?.lowerBound ?? body.endIndex)]
         #expect(!own.contains("presentedSheet = nil"), "Open Settings never just dismisses to Home")
     }

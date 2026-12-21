@@ -345,9 +345,7 @@ struct ContentView: View {
                         }, onSettings: {
                             guard presentedSheet?.id == sheet.id else { return }
                             // The Thermostat widget's own page, never just back to Home (QA-102).
-                            retireThermostat()
-                            widgetPageFocusesUses = false
-                            presentedSheet = .widgetPage(thermostatSettingsWidgetKind, UUID())
+                            handleHomeRoute(thermostatReadingsSettingsRoute)
                         }, onReconnect: {
                             guard presentedSheet?.id == sheet.id else { return }
                             let returning = ThermostatRecoveryReturn(original: request)

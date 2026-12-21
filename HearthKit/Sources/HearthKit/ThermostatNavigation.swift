@@ -288,5 +288,6 @@ public enum ThermostatReadingsText {
 }
 
 /// Where the readings screen's "Open Settings" goes (QA-102, APP-THERMO-SETTINGS): the Thermostat
-/// widget's own page, where its thermostat and sensors are chosen. Never just back to Home.
-public let thermostatSettingsWidgetKind: HomeWidgetKind = .thermostat
+/// widget's own page, where its thermostat and sensors are chosen, the same page Home's own
+/// "Choose thermostat" opens. Never just back to Home.
+public let thermostatReadingsSettingsRoute: HomeRoute = .widget(.thermostat)
