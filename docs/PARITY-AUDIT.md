@@ -298,8 +298,8 @@ is dropped when read.
 - thrown-verify never false-alarms (Task-4 semantics: `verify()` throwing means "unknown state", not "failure")
 
 **No-auto-action guarantee (all three features):**
-- Notifications suggest actions only — nothing arms/locks/sets-Eco from a notification (the debug-only HouseConfirmSheet was removed, QA-100)
-- Owner-flagged confirm-UX ruling: notification → in-app confirm sheet (not auto-execute)
+- Notifications suggest actions only — nothing arms, locks or sets Eco from a notification
+- Owner-flagged confirm-UX ruling: notification → in-app confirm sheet (not auto-execute). No such sheet ships today: the only one, a debug-only fixture whose Confirm sent nothing, was removed (QA-100); a real one needs a Release entry point and a Confirm that sends (F-105 Q18)
 
 **Components built:**
 - `LeaveByPage` — Enable/disable leave-by alerts, shows examples, calendar/notification permission banners

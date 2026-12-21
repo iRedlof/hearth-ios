@@ -13,9 +13,10 @@ struct HouseConfirmRemovedTests {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent()
 
-    /// Every Swift file the app and its widgets compile.
+    /// Every Swift file the app, its widgets, HearthKit and the render harness compile (this
+    /// guard's own file aside: it has to name what it bans).
     private static func appSources() -> [URL] {
-        ["Hearth", "Shared", "HearthWidgets"].flatMap { folder -> [URL] in
+        ["Hearth", "Shared", "HearthWidgets", "HearthKit/Sources", "HearthRenderTests"].flatMap { folder -> [URL] in
             let base = root.appendingPathComponent(folder)
             return (FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil)?
                 .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }) ?? []
@@ -25,9 +26,11 @@ struct HouseConfirmRemovedTests {
     @Test func noHouseConfirmScreenOrLaunchFlag() throws {
         let sources = Self.appSources()
         #expect(sources.count > 50, "the app's sources were found")
+        #expect(sources.contains { $0.path.contains("/HearthRenderTests/") }, "the render harness is scanned")
         for file in sources {
             let text = try String(contentsOf: file, encoding: .utf8)
-            for banned in ["HouseConfirmSheet", "\"-houseConfirm\"", "case houseConfirm", "houseConfirmSheetView"] {
+            for banned in ["HouseConfirmSheet", "\"-houseConfirm\"", "case houseConfirm", "houseConfirmSheetView",
+                           "08-houseconfirm"] {
                 #expect(!text.contains(banned), "\(file.lastPathComponent) brings back \(banned) (QA-100)")
             }
         }

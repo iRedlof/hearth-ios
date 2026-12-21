@@ -77,7 +77,7 @@ rect, and `-parityList` shows the catalog's ids for the walker to read.
 | `test07WidgetPagesLight`, `test08WidgetPagesDark` | 9 each | Every widget page |
 | `test09WidgetSheets` | 5 | Rename and Remove sheets; the Garage door picker reached from the Alarm page, and its search field typed into |
 | `test10EveryDayA` | 6 | Goodnight key and its editors; Routines and its turn-off confirmation; Leave-by |
-| `test11EveryDayB` | 6 | Travel days; Safety alerts; House confirm |
+| `test11EveryDayB` | 4 | Travel days; Safety alerts |
 | `test12Detail` | 4 | Thermostat controls; Car readings |
 | `test13DesignGallery` | 2 | Design system gallery |
 | `test14LargeTextA`, `test15LargeTextB` | 8, 7 | The top of each main screen at the largest accessibility text size (light) |
