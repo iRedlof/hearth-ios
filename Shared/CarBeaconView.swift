@@ -301,7 +301,12 @@ private struct CarReadableSummary: View {
             Color(argb: tone.fillARGB).frame(width: 12).accessibilityHidden(true)
             Group {
                 if dynamicType.isAccessibilitySize {
-                    content(showIdentity: false)
+                    // Never a key cut: the spacing tightens and the words shrink first (`tight`), then
+                    // the state word gives way; the keys always stay (QA-97, the 141 pt medium).
+                    ViewThatFits(in: .vertical) {
+                        content(showIdentity: false)
+                        content(showIdentity: false, showsTitle: false)
+                    }
                 } else {
                     ViewThatFits(in: .vertical) {
                         content(showIdentity: true).fixedSize(horizontal: false, vertical: true)
@@ -338,7 +343,7 @@ private struct CarReadableSummary: View {
         }
     }
 
-    private func content(showIdentity: Bool) -> some View {
+    private func content(showIdentity: Bool, showsTitle: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: tight ? CarSummaryMetrics.tightGap : 8) {
             if showIdentity {
                 Text(payload.snapshot.name)
@@ -346,10 +351,12 @@ private struct CarReadableSummary: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(Color(argb: look.soft))
             }
-            Text(title).font(primaryFont)
-                .lineLimit(tight ? 1 : nil).minimumScaleFactor(tight ? CarSummaryMetrics.wordShrink : 1)
-                .fixedSize(horizontal: false, vertical: !tight)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if showsTitle {
+                Text(title).font(primaryFont)
+                    .lineLimit(tight ? 1 : nil).minimumScaleFactor(tight ? CarSummaryMetrics.wordShrink : 1)
+                    .fixedSize(horizontal: false, vertical: !tight)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             navigation
             // QA-97 (F-105 Q15): the keys survive the largest text sizes: ↻, and Open Tesla or
             // the card's setup key.
@@ -370,13 +377,9 @@ private struct CarReadableSummary: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Check again")
-            if payload.snapshot.needsSettings {
-                let fix = panelRecoveryAction(setup: false, needsSignIn: payload.snapshot.needsSignIn)
-                Button(intent: HaSetupIntent(reconnect: payload.snapshot.needsSignIn, kind: Self.kind)) {
-                    keyLabel(fix.label)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(fix.spokenLabel(card: widgetCardName(kindID: Self.kind)))
+            if let fix = carSummaryFixAction(payload.snapshot) {
+                // Connect / Sign in / Open Settings: the fix key, in this summary's 44 pt face (F-106).
+                BeaconFixKey(action: fix, kind: Self.kind) { keyLabel($0) }
             } else {
                 Link(destination: URL(string: "tesla://")!) { keyLabel("Open Tesla") }
             }

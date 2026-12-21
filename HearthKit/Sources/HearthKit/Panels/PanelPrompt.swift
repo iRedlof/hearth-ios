@@ -50,9 +50,9 @@ public struct PanelPrompt: Sendable, Equatable {
 /// The prompt for a snapshot, or nil when the body shows its items.
 ///
 /// A failed read keeps its last-known items on screen, unless the failure is one only the person
-/// can fix (sign in again, a missing entity): then the way back into the app comes first. That holds
-/// for a read that partly answered too (one chosen script gone, the others read): the card still
-/// needs Settings, so it shows its fix key (F-106), never only a notice.
+/// can fix (sign in again, a missing entity): then the way back into the app comes first. A read
+/// that partly answered (one chosen script gone, the others read) keeps every item: its fix key
+/// goes in the footer slot instead (`panelFix`, F-106a).
 public func panelPrompt(state: TileSnapshotState, error: String?, hasItems: Bool,
                         choice: String, empty: String, chooseKey: String? = nil) -> PanelPrompt? {
     switch state {
@@ -62,11 +62,20 @@ public func panelPrompt(state: TileSnapshotState, error: String?, hasItems: Bool
         return PanelPrompt(message: choice, action: chooseKey.map(PanelAction.choose) ?? .openSettings)
     case .loading:
         return PanelPrompt(message: PanelCopy.checking, action: nil)
-    case .failed, .ready, .empty:
+    case .failed:
         if let fix = panelFixPrompt(error) { return fix }
-        if state != .failed { return hasItems ? nil : PanelPrompt(message: empty, action: nil) }
         return hasItems ? nil : PanelPrompt(message: error ?? PanelCopy.couldNotRead, action: nil)
+    case .ready, .empty:
+        return hasItems ? nil : PanelPrompt(message: empty, action: nil)
     }
+}
+
+/// F-106a: the fix key beside the items, in the footer slot, when a read partly answered and what
+/// failed only the person can fix (a chosen entity gone): Sign in or Open Settings. Nil when the
+/// prompt already stands in for the body (with its own key) or there is nothing to fix.
+public func panelFix(error: String?, prompt: PanelPrompt?) -> PanelAction? {
+    guard prompt == nil, let fix = panelFixPrompt(error) else { return nil }
+    return fix.action
 }
 
 /// The prompt for an error only the person can put right (F-106): the reason, and "Sign in" when it

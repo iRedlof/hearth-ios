@@ -39,3 +39,11 @@ public func compactThermostatSetupAction(_ snap: ThermostatSnapshot) -> PanelAct
     if snap.setup { return .connect }
     return snap.needsSettings ? panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn) : nil
 }
+
+/// The key Car's readable summary (the accessibility sizes) draws in place of Open Tesla: Connect
+/// before Home Assistant is set up (as the card's own prompt), Sign in or Open Settings for a fix
+/// (F-106); nil when nothing needs the person.
+public func carSummaryFixAction(_ snap: CarSnapshot) -> PanelAction? {
+    guard snap.needsSettings else { return nil }
+    return snap.needsSetup ? .connect : panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn)
+}

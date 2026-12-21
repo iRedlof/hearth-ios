@@ -24,7 +24,7 @@ struct WidgetNoOpenSourceTests {
     @Test("Every widget's content lies on the catcher, ChargePoint's on its own")
     func cardStyledContentCatches() throws {
         let styled = try Self.block(try Self.source("HearthWidgets/CardStyledContent.swift"), from: "struct CardStyledContent")
-        #expect(styled.contains("if catchesTaps { WidgetTapCatcher() }\n            content"), "the catcher sits under the content")
+        #expect(styled.contains("if catchesTaps { WidgetTapCatcher(kind: kind.widgetKitKind) }\n            content"), "the catcher sits under the content")
         #expect(styled.contains("self.catchesTaps = kind != .chargePoint"))
     }
 
@@ -100,7 +100,7 @@ struct WidgetNoOpenSourceTests {
         #expect(intent.contains(": AppIntent") && !intent.contains("LiveActivityIntent"))
         #expect(intent.contains("openAppWhenRun: Bool { false }"))
         let catcher = try Self.block(try Self.source("Shared/WidgetTapCatcher.swift"), from: "struct WidgetTapCatcher")
-        #expect(catcher.contains("Button(intent: WidgetBlankTapIntent())") && catcher.contains(".accessibilityHidden(true)"))
+        #expect(catcher.contains("Button(intent: WidgetBlankTapIntent(widget:") && catcher.contains(".accessibilityHidden(true)"))
     }
 
     @Test("No widget word promises a tap: only an explicit key opens anything (QA-95, F-104)", arguments: [
@@ -127,7 +127,10 @@ struct WidgetNoOpenSourceTests {
         #expect(summary.contains("if destination != nil { keys }"))
         #expect(summary.contains("Button(intent: WidgetRefreshIntent(Self.kind))"))
         #expect(summary.contains("Link(destination: URL(string: \"tesla://\")!)"))
-        #expect(summary.contains("Button(intent: HaSetupIntent(reconnect: payload.snapshot.needsSignIn, kind: Self.kind))"))
+        #expect(summary.contains("if let fix = carSummaryFixAction(payload.snapshot) {"))
+        #expect(summary.contains("BeaconFixKey(action: fix, kind: Self.kind) { keyLabel($0) }"))
+        // Short of height the state word gives way, never a key.
+        #expect(summary.contains("content(showIdentity: false, showsTitle: false)"))
     }
 
     /// QA-97 on the Simulator at AX5 (2026-12-21): the three rows needed a few points more than the

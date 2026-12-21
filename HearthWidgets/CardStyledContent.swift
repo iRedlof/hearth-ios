@@ -16,17 +16,19 @@ struct CardStyledContent<Content: View>: View {
     /// F-104a (QA-94): the content lies on the no-open catcher, so a tap off its controls does
     /// nothing. ChargePoint's widget brings its own (`CpWidgetTapCatcher`, F-103).
     private let catchesTaps: Bool
+    private let kind: HomeWidgetKind
     @Environment(\.widgetFamily) private var family
 
     init(beacon kind: HomeWidgetKind, @ViewBuilder content: () -> Content) {
         self.style = CardStyleStore.effectiveStyle(for: kind)
         self.content = content()
         self.catchesTaps = kind != .chargePoint
+        self.kind = kind
     }
 
     var body: some View {
         ZStack {
-            if catchesTaps { WidgetTapCatcher() }
+            if catchesTaps { WidgetTapCatcher(kind: kind.widgetKitKind) }
             content
         }
         .cardStyle(style)

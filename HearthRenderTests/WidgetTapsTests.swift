@@ -4,7 +4,9 @@ import XCTest
 /// misses every control stays on the Home Screen and lands on the no-op catcher (one more blank tap,
 /// `-widgetTapProof`); ↻ reads in place (one more turn for that widget, no blank tap); "Title ›" and
 /// the compact square's readings "›" open the readings; a fix key ("Sign in" / "Open Settings")
-/// opens the page that fixes its card. The real widgets, drawn by WidgetKit from the parity fixtures
+/// opens the page that fixes its card, on a Hearth connected to Home Assistant (the demo house, kept
+/// running behind the Home Screen). A blank tap reads nothing (the widget's provider reads, counted
+/// in the App Group, stay as they were); a ↻ reads once. The real widgets, drawn by WidgetKit from the parity fixtures
 /// (`-parityState <id> -parityWidgetKit -parityLiveKeys`, keys kept as controls). Run on its own with
 /// `-only-testing`; the shots land in `Documents/renders`, the log lines start with "WTAP".
 @MainActor
@@ -47,20 +49,20 @@ final class WidgetTapsTests: XCTestCase {
     func testAlarmFixKeys() {
         place(gallery: "Home Alarm", seed: "alarm-auth_failed", marker: "Sign in to Alarm")
         let signIn = key("Sign in to Alarm")
-        let placed = signIn.waitForExistence(timeout: 8) ? center(signIn) : nil
-        if placed != nil {
-            shot("alarm__auth_failed__before", shows: "the signed-out Alarm card")
-            opens("alarm__sign-in", element: signIn, landing: .signIn)
-            refreshReads("alarm__auth_failed__refresh", kind: "alarm", near: signIn)
-        } else { XCTFail("the signed-out Alarm card isn't on the Home Screen") }
-        seed("alarm-door_bad_entity")
-        home()
+        guard signIn.waitForExistence(timeout: 8) else {
+            XCTFail("the signed-out Alarm card isn't on the Home Screen")
+            return finish(removing: nil)
+        }
+        let placed = center(signIn)
+        shot("alarm__auth_failed__before", shows: "the signed-out Alarm card")
+        refreshReads("alarm__auth_failed__refresh", kind: "alarm", near: signIn)
+        seed("alarm-auth_failed"); home()
+        opens("alarm__sign-in", element: key("Sign in to Alarm"), landing: .signIn)
+        seed("alarm-door_bad_entity"); home()
         let settings = key("Open Alarm settings")
-        if settings.waitForExistence(timeout: 8) {
-            shot("alarm__door_bad_entity__before", shows: "the Alarm card with its front door gone")
-            NSLog("WTAP alarm door key words: %@", settings.label)
-            opens("alarm__door-settings", element: settings, landing: .settings("Alarm"))
-        } else { XCTFail("the Alarm card's door fix key isn't on the Home Screen") }
+        XCTAssertTrue(settings.waitForExistence(timeout: 8), "the Alarm card's door fix key isn't on the Home Screen")
+        shot("alarm__door_bad_entity__before", shows: "the Alarm card with its front door gone")
+        opens("alarm__door-settings", element: settings, landing: .settings("Alarm"))
         finish(removing: placed)
     }
 
@@ -79,11 +81,14 @@ final class WidgetTapsTests: XCTestCase {
         let placed = center(reading)
         shot("thermostat-square__before", shows: "the compact square with its readings ›")
         dump("thermostat-square")
+        // Every point is read once, up front: each tap redraws the card.
         let lit = springboard.descendants(matching: .any).matching(NSPredicate(format: "label == 'Heat'")).firstMatch
-        if lit.exists { tapDoesNothing("thermostat-square__lit-key", at: center(lit)) }
         let status = springboard.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Heating'")).firstMatch
-        if status.exists { tapDoesNothing("thermostat-square__status-text", at: center(status)) }
-        opens("thermostat-square__readings", element: reading, landing: .any)
+        XCTAssertTrue(lit.exists && status.exists, "the square's lit Heat key or its status isn't drawn")
+        let points = (lit: center(lit), status: center(status), reading: center(reading))
+        tapDoesNothing("thermostat-square__lit-key", at: points.lit)
+        tapDoesNothing("thermostat-square__status-text", at: points.status)
+        opens("thermostat-square__readings", at: points.reading, landing: .thermostatReadings)
         finish(removing: placed)
     }
 
@@ -100,7 +105,8 @@ final class WidgetTapsTests: XCTestCase {
         shot("thermostat-medium-noorigin__before", shows: "the medium Thermostat, no selection origin")
         let before = proof()
         tapDoesNothing("thermostat-medium__refresh-no-origin", at: center(ring))
-        XCTAssertEqual(lastProof?.turns["thermostat"], before.turns["thermostat"], "the ↻ with no origin read")
+        XCTAssertEqual(lastProof?.turns["thermostat"], before.turns["thermostat"], "the ↻ with no origin ran its intent")
+        XCTAssertEqual(lastProof?.reads["thermostat"], before.reads["thermostat"], "the ↻ with no origin read")
         finish(removing: placed)
     }
 
@@ -127,9 +133,11 @@ final class WidgetTapsTests: XCTestCase {
         dump("car")
         tapDoesNothing("car__blank-above-key", at: CGPoint(x: frame.midX, y: frame.minY - 14))
         tapDoesNothing("car__rail", at: CGPoint(x: frame.minX - 70, y: frame.midY - 30))
-        if let title {
-            opens("car__title-link", at: title, landing: .any)
-        } else { XCTFail("no \"Car ›\" link on the Car card") }
+        guard let title else {
+            XCTFail("no \"Car ›\" link on the Car card")
+            return finish(removing: placed)
+        }
+        opens("car__title-link", at: title, landing: .carReadings)
         finish(removing: placed)
     }
 
@@ -192,7 +200,8 @@ final class WidgetTapsTests: XCTestCase {
     /// (the Home Assistant page when Home Assistant isn't connected); ↻ beside the key reads; a tap
     /// on the reason does nothing.
     private func fixCase(gallery: String, kind: String, card: String, signIn: String?, settings: String?,
-                         message: String) {
+                         message: String, page: String? = nil) {
+        let page = page ?? card
         let first = signIn ?? settings ?? ""
         let firstKey = signIn != nil ? "Sign in to \(card)" : "Open \(card) settings"
         place(gallery: gallery, seed: first, marker: firstKey)
@@ -205,7 +214,8 @@ final class WidgetTapsTests: XCTestCase {
         shot("\(kind)__\(first)__before", shows: "\(card) with its fix key")
         dump(kind)
         let reason = springboard.staticTexts.matching(NSPredicate(format: "label == %@", message)).firstMatch
-        if reason.exists { tapDoesNothing("\(kind)__\(first)__reason-text", at: center(reason)) }
+        XCTAssertTrue(reason.exists, "\(kind): the reason \(message) isn't drawn")
+        tapDoesNothing("\(kind)__\(first)__reason-text", at: center(reason))
         refreshReads("\(kind)__\(first)__refresh", kind: kind, near: anchor)
         if let signIn {
             seed(signIn); home()
@@ -215,10 +225,9 @@ final class WidgetTapsTests: XCTestCase {
             // Seeded again: the ↻ and the proof's launches above redraw the card.
             seed(settings); home()
             let open = key("Open \(card) settings")
-            if open.waitForExistence(timeout: 8) {
-                shot("\(kind)__\(settings)__before", shows: "\(card) with Open Settings")
-                opens("\(kind)__open-settings", element: open, landing: .settings(card))
-            } else { XCTFail("\(kind): Open \(card) settings isn't on the Home Screen") }
+            XCTAssertTrue(open.waitForExistence(timeout: 8), "\(kind): Open \(card) settings isn't on the Home Screen")
+            shot("\(kind)__\(settings)__before", shows: "\(card) with Open Settings")
+            opens("\(kind)__open-settings", element: open, landing: .settings(page))
         }
         finish(removing: placed)
     }
@@ -226,10 +235,12 @@ final class WidgetTapsTests: XCTestCase {
     private enum Landing: Equatable {
         /// The reconnect sheet (`SignInView` under a Cancel key), never the settings page (QA-96).
         case signIn
-        /// The card's own page, or the Home Assistant page when Home Assistant isn't connected.
+        /// The card's own widget page (its title and Uses), Home Assistant being connected.
         case settings(String)
-        /// Hearth came forward (a readings page; its screen is logged).
-        case any
+        /// The Car readings page ("Car readings", or the fixture ticket's "no longer available").
+        case carReadings
+        /// The Thermostat readings page, for the fixture's unavailable reading.
+        case thermostatReadings
     }
 
     /// The tap brings Hearth forward on the page its words promise; then back to the Home Screen.
@@ -241,6 +252,9 @@ final class WidgetTapsTests: XCTestCase {
 
     private func opens(_ name: String, at point: CGPoint, landing: Landing) {
         let before = lastProof ?? proof()
+        // Hearth connected to Home Assistant (the demo house), left running behind the Home Screen:
+        // the key lands where it does for a signed-in person, not on a signed-out first screen.
+        _ = Render.launch([], appearance: .dark)
         home()
         springboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
         let opened = hearth.wait(for: .runningForeground, timeout: opensWithin)
@@ -254,15 +268,17 @@ final class WidgetTapsTests: XCTestCase {
             XCTAssertTrue(hearth.staticTexts["Connect to Home Assistant"].exists, "\(name): not the sign-in sheet")
             XCTAssertTrue(hearth.buttons["Cancel"].exists, "\(name): the sign-in screen, not the sign-in sheet")
         case .settings(let card):
-            // Never the sign-in sheet (its Cancel key); the card's page, or the Home Assistant page when
-            // Home Assistant isn't connected (`widgetSetupDestination`). A signed-out Hearth keeps its
-            // sign-in screen under any sheet, so its words alone prove nothing.
             XCTAssertFalse(hearth.buttons["Cancel"].exists, "\(name): Open Settings opened the sign-in sheet")
             let widgetPage = hearth.staticTexts[card].exists && hearth.staticTexts["Uses"].exists
-            let haPage = hearth.staticTexts["Home Assistant"].exists && hearth.staticTexts["Web address"].exists
-            NSLog("WTAP %@ landing widgetPage=%@ homeAssistantPage=%@", name, widgetPage ? "yes" : "no", haPage ? "yes" : "no")
-            XCTAssertTrue(widgetPage || haPage, "\(name): neither \(card)'s page nor the Home Assistant page")
-        case .any: break
+            NSLog("WTAP %@ landing widgetPage=%@", name, widgetPage ? "yes" : "no")
+            XCTAssertTrue(widgetPage, "\(name): not \(card)'s widget page")
+        case .carReadings:
+            let page = hearth.staticTexts.matching(NSPredicate(
+                format: "label == 'Car readings' OR label BEGINSWITH 'This widget reading'")).firstMatch
+            XCTAssertTrue(page.exists, "\(name): not the Car readings page")
+        case .thermostatReadings:
+            let page = hearth.staticTexts.matching(NSPredicate(format: "label CONTAINS 'These saved readings'")).firstMatch
+            XCTAssertTrue(page.exists, "\(name): not the Thermostat readings page")
         }
         hearth.terminate()
         let after = proof()
@@ -277,9 +293,10 @@ final class WidgetTapsTests: XCTestCase {
         home()
         tapStays(name, at: point)
         let after = proof()
-        NSLog("WTAP %@ blank=%d→%d", name, before.blank, after.blank)
+        NSLog("WTAP %@ blank=%d→%d reads=%@→%@", name, before.blank, after.blank, "\(before.reads)", "\(after.reads)")
         XCTAssertEqual(after.blank, before.blank + 1, "\(name): the tap did not land on the catcher")
-        XCTAssertEqual(after.turns, before.turns, "\(name): a read ran")
+        XCTAssertEqual(after.turns, before.turns, "\(name): a ↻ ran")
+        XCTAssertEqual(after.reads, before.reads, "\(name): a widget read again after a blank tap (F-104)")
         lastProof = after
     }
 
@@ -296,31 +313,45 @@ final class WidgetTapsTests: XCTestCase {
         tapStays(name, at: center(refresh))
         Render.settle(2)
         let after = proof()
-        NSLog("WTAP %@ turns.%@=%d→%d blank=%d→%d", name, kind, before.turns[kind] ?? -1, after.turns[kind] ?? -1,
-              before.blank, after.blank)
-        XCTAssertEqual(after.turns[kind], (before.turns[kind] ?? 0) + 1, "\(name): the ↻ read nothing")
+        NSLog("WTAP %@ turns.%@=%d→%d reads.%@=%d→%d blank=%d→%d", name, kind, before.turns[kind] ?? -1,
+              after.turns[kind] ?? -1, kind, before.reads[kind] ?? -1, after.reads[kind] ?? -1, before.blank, after.blank)
+        XCTAssertEqual(after.turns[kind], (before.turns[kind] ?? 0) + 1, "\(name): the ↻ ran nothing")
+        XCTAssertEqual(after.reads[kind], (before.reads[kind] ?? 0) + 1, "\(name): the ↻ didn't read once")
         XCTAssertEqual(after.blank, before.blank, "\(name): the ↻ tap landed on the catcher")
         lastProof = after
     }
 
-    private var lastProof: (blank: Int, turns: [String: Int])?
+    private struct Proof {
+        let blank: Int
+        /// ↻ intents run, per widget.
+        let turns: [String: Int]
+        /// Provider reads, per widget.
+        let reads: [String: Int]
+    }
 
-    /// The counts so far (`-widgetTapProof`): "widget-tap-proof blank B turns car=N alarm=N …".
-    private func proof() -> (blank: Int, turns: [String: Int]) {
+    private var lastProof: Proof?
+
+    /// The counts so far (`-widgetTapProof`): "widget-tap-proof blank B turns car=N … reads car=N …".
+    private func proof() -> Proof {
         let app = Render.launch(["-widgetTapProof"], appearance: .dark, demoHouse: false)
         let status = app.staticTexts["widget-tap-proof"]
-        _ = status.waitForExistence(timeout: 15)
+        XCTAssertTrue(status.waitForExistence(timeout: 15), "no proof screen")
         let words = status.label.split(separator: " ").map(String.init)
         let blank = words.firstIndex(of: "blank").flatMap { words.indices.contains($0 + 1) ? Int(words[$0 + 1]) : nil } ?? -1
-        var turns: [String: Int] = [:]
-        for word in words where word.contains("=") {
-            let parts = word.split(separator: "=").map(String.init)
-            if parts.count == 2 { turns[parts[0]] = Int(parts[1]) }
+        func counts(after section: String) -> [String: Int] {
+            guard let start = words.firstIndex(of: section) else { return [:] }
+            var found: [String: Int] = [:]
+            for word in words[(start + 1)...] {
+                let parts = word.split(separator: "=").map(String.init)
+                guard parts.count == 2 else { break }
+                found[parts[0]] = Int(parts[1])
+            }
+            return found
         }
         app.terminate()
         // Back on the Home Screen, so the next lookup reads the widgets, not the closing app.
         home()
-        return (blank, turns)
+        return Proof(blank: blank, turns: counts(after: "turns"), reads: counts(after: "reads"))
     }
 
     private func tapStays(_ name: String, at point: CGPoint) {

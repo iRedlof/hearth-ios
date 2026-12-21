@@ -35,14 +35,19 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
         } surface: {
             BeaconPanelBody(title: title, kind: kind, checked: panel.checked, notice: panel.notice,
                             prompt: panel.prompt) {
-                // The body's width fits each layout's text in code; `ViewThatFits` then only
-                // weighs a handful of plain grids (TestFlight 80: a fan-out of text candidates took
-                // the extension past its memory limit).
-                GeometryReader { geometry in
-                    let measure = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
-                    ViewThatFits(in: .vertical) {
-                        ForEach(panelSize.tileChoices, id: \.self) { grid($0, width: geometry.size.width, measure: measure) }
+                VStack(alignment: .leading, spacing: PanelMetrics.sectionGap) {
+                    // The body's width fits each layout's text in code; `ViewThatFits` then only
+                    // weighs a handful of plain grids (TestFlight 80: a fan-out of text candidates took
+                    // the extension past its memory limit).
+                    GeometryReader { geometry in
+                        let measure = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
+                        ViewThatFits(in: .vertical) {
+                            ForEach(panelSize.tileChoices, id: \.self) { grid($0, width: geometry.size.width, measure: measure) }
+                        }
                     }
+                    // F-106a: a read that partly answered keeps every tile; its fix key sits in the
+                    // footer slot, under the tiles (the grid fits the height left above it).
+                    if let fix = panel.fix { BeaconFixKey(action: fix, kind: kind) }
                 }
             }
         }

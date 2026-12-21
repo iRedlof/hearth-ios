@@ -154,11 +154,15 @@ struct ParityWidgetSelection: Sendable {
         }
         // Fabricated immutable destination for visual disclosure fit only. No ticket is persisted;
         // the direct parity screen disables hit testing and does not prove navigation.
+        let ticket = CarReadingsDestination.ticket(UUID(uuidString: "11111111-1111-1111-1111-111111111111")!)
         let disclosureCar = [
             ("car-production-mixed_open-ticket", AnyView(CarWidgetPresentation(
-                payload: CarParityInputs.productionPayload("mixed_open",
-                    destination: .ticket(UUID(uuidString: "11111111-1111-1111-1111-111111111111")!)))))
-        ]
+                payload: CarParityInputs.productionPayload("mixed_open", destination: ticket))))
+        ] + ["setup", "auth_failed"].map {
+            // The readable summary's Connect / Sign in keys (QA-97 at AX5): live only with a destination.
+            ("car-production-\($0)-ticket", AnyView(CarWidgetPresentation(
+                payload: CarParityInputs.productionPayload($0, destination: ticket))))
+        }
         return alarm() + thermostat() + CompactThermostatSnapshotFixture.catalog() + car() + chargePoint() + lights() + quick() + favourites() + activity() + batteries() + placeholders() + readable + nativeReadable + productionCar + disclosureCar + liveActivity()
             + WidgetFixParityInputs.catalog()
         #else

@@ -99,7 +99,7 @@ struct CompactThermostatMessageView: View {
             BeaconFixKey(action: action, kind: Self.kind)
         } else {
             Button(intent: HaSetupIntent(reconnect: action.reconnect, kind: Self.kind)) {
-                BeaconPanelKey(title: action.label, icon: BeaconFixKey.icon)
+                BeaconPanelKey(title: action.label, icon: BeaconFixKeyLook.icon)
             }
             .buttonStyle(.plain)
         }

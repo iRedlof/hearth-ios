@@ -76,9 +76,10 @@ struct WidgetFixKeyTests {
                                          scriptIdsJson: "[\"script.movie\",\"script.gone\"]",
                                          favouriteIdsJson: "[\"switch.fan\",\"switch.gone\"]")
 
-    /// A chosen entity removed in Home Assistant while the others still answer: the read "succeeds",
-    /// yet only Settings puts the card right. Today it showed the reason as a notice with no key.
-    @Test("Quick: one chosen script is gone, the others answer")
+    /// F-106a: a chosen entity removed in Home Assistant while the others still answer. Every
+    /// working tile stays, the missing one reads Unavailable (as on Android), and the notice keeps
+    /// its fix key in the footer slot; the prompt stands in for the body only when the whole read fails.
+    @Test("Quick: one chosen script is gone, the others answer — tiles kept, the fix key in the footer")
     func quickPartlyMissing() {
         let replies: [String: Result<String, HaError>] = [
             "script.movie": .success(#"{"entity_id":"script.movie","state":"off","attributes":{"friendly_name":"Movie"}}"#),
@@ -86,10 +87,16 @@ struct WidgetFixKeyTests {
         ]
         let snap = mapQuickSnapshot(Self.config, replies: replies)
         #expect(snap.state == .ready && snap.error == Self.missing)
-        Self.expectFix(quickPanel(snap).prompt, Self.missing, .openSettings, "Quick")
+        let panel = quickPanel(snap)
+        #expect(panel.prompt == nil, "the working chip is never hidden")
+        #expect(panel.tiles.map(\.name) == ["Movie", "Gone"])
+        #expect(panel.tiles.map(\.live) == [true, false])
+        #expect(panel.tiles.last?.reading == PanelCopy.unavailable)
+        #expect(panel.notice == Self.missing)
+        #expect(panel.fix == .openSettings)
     }
 
-    @Test("Favourites: one chosen favourite is gone, the others answer")
+    @Test("Favourites: one chosen favourite is gone, the others answer — tiles kept, the fix key in the footer")
     func favouritesPartlyMissing() {
         let replies: [String: Result<String, HaError>] = [
             "switch.fan": .success(#"{"entity_id":"switch.fan","state":"on","attributes":{"friendly_name":"Fan"}}"#),
@@ -97,7 +104,25 @@ struct WidgetFixKeyTests {
         ]
         let snap = mapFavouritesSnapshot(Self.config, replies: replies)
         #expect(snap.state == .ready && snap.error == Self.missing)
-        Self.expectFix(favouritesPanel(snap).prompt, Self.missing, .openSettings, "Favourites")
+        let panel = favouritesPanel(snap)
+        #expect(panel.prompt == nil)
+        #expect(panel.tiles.map(\.live) == [true, false])
+        #expect(panel.notice == Self.missing)
+        #expect(panel.fix == .openSettings)
+    }
+
+    @Test("A whole failed read: the prompt and its key stand in for the body, no footer key beside it", arguments: fixes)
+    func wholeReadFailed(_ error: String, _ action: PanelAction) {
+        let panel = quickPanel(QuickSnapshot(keys: QuickSnapshot.sample.keys, checkedAt: "", state: .failed, error: error))
+        #expect(panel.prompt?.action == action)
+        #expect(panel.fix == nil, "never two fix keys")
+    }
+
+    @Test("A read with nothing to fix has no footer key")
+    func noFooterKey() {
+        #expect(quickPanel(QuickSnapshot(keys: QuickSnapshot.sample.keys, checkedAt: "9:41 AM", state: .ready)).fix == nil)
+        #expect(quickPanel(QuickSnapshot(keys: QuickSnapshot.sample.keys, checkedAt: "", state: .ready,
+                                         error: "Can't reach Home Assistant")).fix == nil)
     }
 
     @Test("A read that failed for no fix the person can make keeps its tiles and draws no key (↻ reads)")
@@ -148,6 +173,23 @@ struct WidgetFixKeyTests {
         #expect(widgetSetupDestination(kindID: kind, haConnected: true, reconnect: PanelAction.signIn.reconnect) == .signIn)
         #expect(widgetSetupDestination(kindID: kind, haConnected: true, reconnect: PanelAction.openSettings.reconnect)
                 == .widgetPage(expected))
+    }
+
+    // MARK: Car at the accessibility sizes
+
+    @Test("Car's readable summary: Connect before Home Assistant is set up, Sign in or Open Settings for a fix, else none")
+    func carSummaryKey() {
+        var snap = CarSnapshot.sample
+        snap.needsSettings = false
+        #expect(carSummaryFixAction(snap) == nil, "nothing to fix: Open Tesla")
+        snap.needsSettings = true
+        snap.error = nil
+        #expect(carSummaryFixAction(snap) == .connect, "not set up: Connect, as the card's own prompt")
+        snap.error = "Not found: check the entity"
+        #expect(carSummaryFixAction(snap) == .openSettings)
+        snap.error = "Signed out: sign in again"
+        snap.needsSignIn = true
+        #expect(carSummaryFixAction(snap) == .signIn)
     }
 
     // MARK: The Alarm card's doors

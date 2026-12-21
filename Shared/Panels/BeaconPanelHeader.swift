@@ -103,7 +103,14 @@ struct BeaconPanelHeader<Subtitle: View>: View {
                         .foregroundStyle(ink).opacity(BeaconTitleChevron.opacity)
                         .accessibilityHidden(true)
                 }
+                // F-109b: the link's touch area grows only where nothing else is: up through the
+                // body's top padding to the card's edge, and across the title's column to the stamp.
+                // Below it sits the subtitle or the body, which it never covers.
+                .padding(.top, PanelMetrics.bodyTopPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .padding(.top, -PanelMetrics.bodyTopPadding)
             .accessibilityAddTraits(.isLink)
             .accessibilityHint("Opens \(self.title) readings")
         } else {

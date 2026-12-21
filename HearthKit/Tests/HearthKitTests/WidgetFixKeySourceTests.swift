@@ -16,10 +16,11 @@ struct WidgetFixKeySourceTests {
 
     @Test("The fix key: Car's look (its font, arrow and height), its card's spoken words, and HaSetupIntent")
     func fixKey() throws {
-        let key = try Self.block(try Self.source("Shared/Panels/BeaconFixKey.swift"), from: "struct BeaconFixKey")
-        #expect(key.contains("Button(intent: HaSetupIntent(reconnect: action.reconnect, kind: kind))"))
-        #expect(key.contains("BeaconPanelKey(title: action.label, icon: Self.icon, style: style)"))
-        #expect(key.contains("static let icon = \"arrow.right\""))
+        let source = try Self.source("Shared/Panels/BeaconFixKey.swift")
+        let key = try Self.block(source, from: "struct BeaconFixKey")
+        #expect(key.contains("Button(intent: HaSetupIntent(reconnect: action.reconnect, kind: kind)) { label(action.label) }"))
+        #expect(source.contains("BeaconPanelKey(title: $0, icon: BeaconFixKeyLook.icon, style: style)"))
+        #expect(source.contains("static let icon = \"arrow.right\""))
         #expect(key.contains(".accessibilityLabel(action.spokenLabel(card: widgetCardName(kindID: kind)))"))
         // An inert sample draws the same key, not a control.
         #expect(key.contains("if interactionsEnabled {"))
@@ -41,6 +42,41 @@ struct WidgetFixKeySourceTests {
         let prompt = try Self.block(try Self.source("Shared/Panels/BeaconPanelPrompt.swift"), from: "struct BeaconPanelPrompt")
         #expect(prompt.contains("if action.isFix {"))
         #expect(prompt.contains("BeaconFixKey(action: action, kind: kind, style: keyStyle, interactionsEnabled: interactionsEnabled)"))
+    }
+
+    @Test("\"Title ›\" takes the touch room above it and across its column, never over what is below (F-109b)")
+    func titleLinkTouchArea() throws {
+        let header = try Self.source("Shared/Panels/BeaconPanelHeader.swift")
+        #expect(header.contains(".padding(.top, PanelMetrics.bodyTopPadding)\n                .frame(maxWidth: .infinity, alignment: .leading)\n                .contentShape(Rectangle())\n            }\n            .padding(.top, -PanelMetrics.bodyTopPadding)"))
+    }
+
+    @Test("A partial read's fix key sits under the tiles, never in place of them (F-106a)")
+    func partialReadFooterKey() throws {
+        let tiles = try Self.block(try Self.source("Shared/Panels/BeaconTilePanelView.swift"), from: "struct BeaconTilePanelView")
+        #expect(tiles.contains("if let fix = panel.fix { BeaconFixKey(action: fix, kind: kind) }"))
+    }
+
+    /// QA-94 review: a blank tap's reload draws the kept timeline and reads nothing.
+    @Test("Every provider's timeline goes through the kept-timeline serve", arguments: [
+        "BatteryProvider", "ActivityProvider", "LightsProvider", "QuickProvider", "FavouritesProvider",
+        "CarProvider", "AlarmProvider", "ThermostatProvider",
+    ])
+    func providersSpareTheBlankTapRead(_ provider: String) throws {
+        let block = try Self.block(try Self.source("HearthWidgets/HearthWidgetBundle.swift"), from: "struct \(provider)")
+        let timeline = try #require(block.range(of: "func getTimeline(in context: Context"))
+        let body = block[timeline.lowerBound...].prefix(600)
+        #expect(body.contains("WidgetTimelineServe.serve(kind:"), "\(provider)")
+        #expect(body.contains("family: context.family, completion: completion)"), "\(provider)")
+    }
+
+    @Test("The catcher stamps its widget's kind and size")
+    func catcherStampsItsWidget() throws {
+        let catcher = try Self.block(try Self.source("Shared/WidgetTapCatcher.swift"), from: "struct WidgetTapCatcher")
+        #expect(catcher.contains("WidgetBlankTapIntent(widget: WidgetBlankTapKey.key(kind: kind, family: \"\\(family)\"))"))
+        let intent = try Self.block(try Self.source("Shared/WidgetTapCatcher.swift"), from: "struct WidgetBlankTapIntent")
+        #expect(intent.contains("WidgetBlankTapStore.stamps.stamp(widget, at: Date())"))
+        let serve = try Self.source("HearthWidgets/WidgetTimelineServe.swift")
+        #expect(serve.contains("if WidgetBlankTapStore.stamps.spend(key, now: askedAt), let hit = kept.kept(key, as: Entry.self)"))
     }
 
     @Test("The fix key replaces the slot's key, never stacks with it")
