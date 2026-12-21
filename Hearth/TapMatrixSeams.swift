@@ -83,8 +83,9 @@ enum TapMatrixSeams {
         // APP-HOME-TOAST: HA needs sign-in at launch, then is signed in again N s later (as a finished
         // web sign-in leaves it), while Home is showing.
         if let i = arguments.firstIndex(of: signInAfterFlag), i + 1 < arguments.count, let delay = Double(arguments[i + 1]) {
-            var signedIn = config
-            signedIn.refreshToken = DemoHouseCatalog.config.refreshToken
+            var again = config
+            again.refreshToken = DemoHouseCatalog.config.refreshToken
+            let signedIn = again
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 do { try HaConfigStore.save(signedIn); WidgetReloads.all(.app) } catch {
                     NSLog("[TapMatrix] signing in again failed: \(error)")
