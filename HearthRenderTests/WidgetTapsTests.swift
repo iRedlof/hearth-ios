@@ -138,11 +138,11 @@ final class WidgetTapsTests: XCTestCase {
                            "a blank tap on the small square made the \(size) read")
         }
         XCTAssertEqual(after.blank, before.blank + 1)
-        HomeWidgetPlacement.remove(at: squarePoint)
+        HomeWidgetPlacement.remove(at: squarePoint, failsTest: false)
         home()
         if let medium = springboard.descendants(matching: .any).matching(NSPredicate(format: "label == 'Check again'"))
             .allElementsBoundByIndex.first { $0.frame.minX > half } {
-            HomeWidgetPlacement.remove(at: center(medium))
+            HomeWidgetPlacement.remove(at: center(medium), failsTest: false)
         }
         home()
 
@@ -188,7 +188,7 @@ final class WidgetTapsTests: XCTestCase {
             XCTAssertEqual(refreshed.sizes["favourites.\(size)"], (refreshBefore.sizes["favourites.\(size)"] ?? 0) + 1,
                            "a ↻ on the medium didn't read the \(size) once")
         }
-        if let largePoint { HomeWidgetPlacement.remove(at: largePoint) }
+        if let largePoint { HomeWidgetPlacement.remove(at: largePoint, failsTest: false) }
         finish(removing: mediumPoint)
     }
 

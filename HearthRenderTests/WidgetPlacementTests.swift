@@ -134,14 +134,19 @@ enum HomeWidgetPlacement {
     }
 
     /// Removes the widget under `point` (a point on it, in screen coordinates) from the Home Screen.
-    static func remove(at point: CGPoint) {
+    /// `failsTest` false: a test's tidy-up (the clean-up step removes what is left).
+    static func remove(at point: CGPoint, failsTest: Bool = true) {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 1.5)
         springboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y))
             .press(forDuration: 1.4)
         let remove = springboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Remove Widget'")).firstMatch
-        guard remove.waitForExistence(timeout: 4) else { return XCTFail("No Remove Widget in the menu") }
+        guard remove.waitForExistence(timeout: 4) else {
+            if failsTest { XCTFail("No Remove Widget in the menu") } else { print("PLACEMENT no Remove Widget at \(point)") }
+            XCUIDevice.shared.press(.home)
+            return
+        }
         remove.tap()
         let confirm = springboard.buttons.matching(NSPredicate(format: "label == 'Remove'")).firstMatch
         if confirm.waitForExistence(timeout: 3) { confirm.tap() }

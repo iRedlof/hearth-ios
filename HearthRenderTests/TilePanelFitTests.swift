@@ -45,19 +45,22 @@ final class TilePanelFitTests: XCTestCase {
         let elements = app.descendants(matching: .any)
         let fix = elements.matching(NSPredicate(format: "label == %@", key)).firstMatch
         let notice = elements.matching(NSPredicate(format: "label BEGINSWITH 'Not found'")).firstMatch
-        guard fix.waitForExistence(timeout: 6), notice.exists else {
-            XCTFail("\(shot): the footer isn't drawn")
+        guard fix.waitForExistence(timeout: 6) else {
+            XCTFail("\(shot): the fix key isn't drawn")
             return app.terminate()
         }
-        let keyFrame = fix.frame, noticeFrame = notice.frame
-        NSLog("TILEFIT %@ key=%@ notice=%@ (%@)", shot, NSCoder.string(for: keyFrame), NSCoder.string(for: noticeFrame), notice.label)
+        // The notice gives way last (the key alone), when nothing else lets the key fit (F-106b).
+        let keyFrame = fix.frame
+        let noticeFrame = notice.exists ? notice.frame : CGRect(x: keyFrame.minX, y: keyFrame.minY, width: 0, height: 0)
+        NSLog("TILEFIT %@ key=%@ notice=%@ (%@)", shot, NSCoder.string(for: keyFrame),
+              notice.exists ? NSCoder.string(for: noticeFrame) : "none", notice.exists ? notice.label : "the key alone")
         XCTAssertTrue(card.contains(keyFrame.insetBy(dx: 0.5, dy: 0.5)), "\(shot): the fix key is cut by the card's edge")
         XCTAssertLessThanOrEqual(noticeFrame.maxY, keyFrame.minY + 0.5, "\(shot): the notice runs onto its key")
         // Nothing but the key's own words overlaps the key; every tile ends above the notice.
         guard let root = try? app.snapshot() else { return app.terminate() }
         func walk(_ node: XCUIElementSnapshot) {
             let frame = node.frame
-            if !node.label.isEmpty, node.label != key, node.label != notice.label, frame.height > 0,
+            if !node.label.isEmpty, node.label != key, !notice.exists || node.label != notice.label, frame.height > 0,
                frame.width < card.width, !keyFrame.contains(frame.insetBy(dx: 0.5, dy: 0.5)),
                frame.intersects(keyFrame.insetBy(dx: 0.5, dy: 0.5)), card.contains(frame.insetBy(dx: 1, dy: 1)) {
                 XCTFail("\(shot): \"\(node.label)\" overlaps the fix key")
