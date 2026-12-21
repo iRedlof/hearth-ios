@@ -1463,10 +1463,10 @@ final class TapMatrix {
                 .matching(NSPredicate(format: "label == %@", anchor.label)).firstMatch.snapshot() else { return nil }
         let dx = live.frame.minX - anchor.frame.minX, dy = live.frame.minY - anchor.frame.minY
         // The live elements once per (label, type), not once per item (quick check of 5e1d4b75: cost).
-        var live: [String: [(frame: CGRect, hittable: Bool)]] = [:]
+        var liveByLabel: [String: [(frame: CGRect, hittable: Bool)]] = [:]
         func liveFor(_ item: Item) -> [(frame: CGRect, hittable: Bool)] {
             let key = (item.isButton ? "b:" : "t:") + item.label
-            if let known = live[key] { return known }
+            if let known = liveByLabel[key] { return known }
             let q = (item.isButton ? scope.buttons : scope.staticTexts).matching(NSPredicate(format: "label == %@", item.label))
             var found: [(frame: CGRect, hittable: Bool)] = []
             for i in 0..<min(q.count, 6) {
@@ -1474,7 +1474,7 @@ final class TapMatrix {
                 guard let s = try? el.snapshot() else { continue }
                 found.append((s.frame, el.isHittable))
             }
-            live[key] = found
+            liveByLabel[key] = found
             return found
         }
         var out: [Item] = []
