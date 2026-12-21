@@ -53,7 +53,25 @@ final class TapMatrix {
         }
         let mine = groups.filter { $0["method"] as? String == method }
         XCTAssertFalse(mine.isEmpty, "cases.json has no group for \(method)")
+        answerHearthPermissions(wait: 1)
         for group in mine { runGroup(group) }
+    }
+
+    /// Hearth's own permission asks (notifications, Live Activities) sit over SpringBoard after a
+    /// launch and would block every tap (dry run 2026-12-20: the notification ask hid the widget
+    /// gallery, so the card was never placed). Only these are answered (Allow); any other alert is
+    /// still refused by `systemOverlay`.
+    func answerHearthPermissions(wait: TimeInterval) {
+        let asks = springboard.alerts.matching(NSPredicate(format:
+            "label CONTAINS[c] 'Hearth' AND (label CONTAINS[c] 'Notifications' OR label CONTAINS[c] 'Live Activities')"))
+        let deadline = Date().addingTimeInterval(wait)
+        repeat {
+            let ask = asks.firstMatch
+            if ask.exists {
+                let allow = ask.buttons["Allow"]
+                if allow.exists { allow.tap(); Thread.sleep(forTimeInterval: 1) } else { return }
+            } else if Date() >= deadline { return } else { Thread.sleep(forTimeInterval: 0.5) }
+        } while true
     }
 
     private func runGroup(_ group: [String: Any]) {
@@ -890,6 +908,7 @@ final class TapMatrix {
                 _ = Render.launch(["-tapMatrixStub", config.stub.absoluteString] + (target["args"] as? [String] ?? []),
                                   appearance: .dark, demoHouse: false)
                 Thread.sleep(forTimeInterval: 2)
+                answerHearthPermissions(wait: 0.5)
             }
             let seq = stubSeq()
             markSeq = nil; markHash = nil
@@ -963,7 +982,9 @@ final class TapMatrix {
         let extra = seed["args"] as? [String] ?? []
         let app = Render.launch(["-tapMatrixStub", config.stub.absoluteString] + extra, appearance: .dark, demoHouse: false)
         Thread.sleep(forTimeInterval: foreground)
+        answerHearthPermissions(wait: 0)
         app.terminate()
+        answerHearthPermissions(wait: 1.5)
         let deadline = Date().addingTimeInterval(25)
         while Date() < deadline {
             if stubLog(since: seq).widgetReads > 0 { Thread.sleep(forTimeInterval: 2.5); return true }
