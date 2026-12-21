@@ -34,6 +34,10 @@ def load_results(path):
     return out
 
 
+def scope_sha(scope):
+    return hashlib.sha256(json.dumps(scope, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 def completeness(args, cases, results, in_scope):
     """Review C2: a crashed, stopped or partial method can never pass. Every method the run meant to
     run exited 0 without the watchdog; every case of those methods (in scope) answered exactly once;
@@ -193,6 +197,8 @@ def main():
     if scope is not None:
         record["scope"] = args.scope
         record["scopeApproval"] = scope["approval"]
+        # Review I5: the record is pinned to the exact scope definition it ran (rows, paths, baseline).
+        record["scopeSha256"] = scope_sha(scope)
         groups = cases.get("groups", [])
         gated = {g["surface"] for g in groups if g["surface"] in scope.get("surfaces", [])}
         record["outOfScope"] = {"surfaces": sorted({g["surface"] for g in groups} - gated),

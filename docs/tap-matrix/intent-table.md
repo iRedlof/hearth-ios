@@ -275,6 +275,7 @@ Every row below applies to every family the widget has.
 | ID | Widget | Target | Expected outcome | Today | Flag |
 |---|---|---|---|---|---|
 | W-ALL-REFRESH | Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites | ↻ | acts in place: `WidgetRefreshIntent(kind)`, a reload with no service call | `BeaconFreshness.swift:59` | OK |
+| W-ALL-STAMP | every widget with a "Checked …" stamp (`BeaconFreshness`) | the stamp | no-op: a stamp is text, never a control; its waiting look (`.invalidatableContent`, ChargePoint only since #284) must not take or lose the tap | text, no catcher, so it falls through to the widget URL (non-ChargePoint widgets) | MISMATCH (QA-94) |
 | W-THERMO-REFRESH-NOORIGIN | Thermostat medium with `evidence.origin == nil` | ↻ (drawn) | acts in place (re-read) | not a control, so it falls through to widgetURL → readings | MISMATCH (QA-94) |
 | W-ALL-BLANK | Alarm, Batteries, Activity, Lights, Quick, Favourites | every blank point, header title, rail, row text | no-op | iOS opens Hearth at its last screen | MISMATCH (QA-94) |
 | W-ALL-EDGE | every widget | Every point 3 pt outside a key, tile or ↻, toward neighbouring text | no-op (F-109b) | not measured live yet | NEW (measured by the harness) |
@@ -378,6 +379,7 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | APP-HOME-GETSTARTED | Home · first run | Get-started steps | only the current step row is tappable (F-104); it opens the HA page / device picks / the how-to | as expected | MISMATCH (QA-103) |
 | APP-HOME-ADD | Home | "+" and the strip's Add tile | AddWidgetGallery | as expected | OK |
 | APP-HOME-STRIP | Home | a strip tile | that widget's page | as expected | OK |
+| APP-SHEETS | every sheet Hearth presents (`HearthSheet`, wrapped in one Group with its `screen.<kind>` identifier by #286) | open each once | it lands on that sheet: its identifier and its own title drawn | as expected | OK |
 | APP-HOME-CONN | Home · Connections | HA row / ChargePoint row | the HA page / the ChargePoint page | as expected | OK |
 | APP-HOME-EVERYDAY | Home · Every day | Goodnight, Routines, Leave-by, Travel days, Safety alerts | inert (dimmed rows do nothing) until HA is set up (F-105 Q17) | dimmed but tappable | MISMATCH (QA-99) |
 | APP-HOME-LOOK | Home · Look | Card style | CardStylePage | as expected | OK |

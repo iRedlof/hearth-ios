@@ -1477,6 +1477,15 @@
    "today": "`BeaconFreshness.swift:59`"
   },
   {
+   "context": "every widget with a \"Checked …\" stamp (`BeaconFreshness`)",
+   "expected": "no-op: a stamp is text, never a control; its waiting look (`.invalidatableContent`, ChargePoint only since #284) must not take or lose the tap",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-ALL-STAMP",
+   "section": "6a. Targets every non-ChargePoint widget shares",
+   "target": "the stamp",
+   "today": "text, no catcher, so it falls through to the widget URL (non-ChargePoint widgets)"
+  },
+  {
    "context": "Thermostat medium with `evidence.origin == nil`",
    "expected": "acts in place (re-read)",
    "flag": "MISMATCH (QA-94)",
@@ -2122,6 +2131,15 @@
    "id": "APP-HOME-STRIP",
    "section": "8. The app's main screens and sheets",
    "target": "a strip tile",
+   "today": "as expected"
+  },
+  {
+   "context": "every sheet Hearth presents (`HearthSheet`, wrapped in one Group with its `screen.<kind>` identifier by #286)",
+   "expected": "it lands on that sheet: its identifier and its own title drawn",
+   "flag": "OK",
+   "id": "APP-SHEETS",
+   "section": "8. The app's main screens and sheets",
+   "target": "open each once",
    "today": "as expected"
   },
   {

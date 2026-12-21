@@ -308,6 +308,7 @@ WIDGETS = {
         {"match": "^Open$", "row": "W-GARAGE-OPEN", "expect": expect("sends", service="cover.open_cover")},
         {"match": "^Close$", "row": "W-GARAGE-CLOSE", "expect": expect("sends", service="cover.close_cover")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
+        {"match": "^(Checked|Checking)", "type": "text", "row": "W-ALL-STAMP", "expect": expect("noop")},
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
@@ -317,6 +318,7 @@ WIDGETS = {
         {"match": "(?i)^(mode|fan)", "type": "button", "row": "W-THERMO-PICK", "expect": expect("step", changedOnly=True)},
         {"match": "(?i)^resume", "type": "button", "row": "W-THERMO-RESUME", "expect": expect("sends", service="button.press")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
+        {"match": "^(Checked|Checking)", "type": "text", "row": "W-ALL-STAMP", "expect": expect("noop")},
         {"type": "text", "row": "W-THERMO-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-THERMO-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
@@ -324,6 +326,7 @@ WIDGETS = {
         {"match": "(?i)(lower|down|−|-)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
         {"match": "(?i)(raise|up|\\+)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
         {"match": "(?i)^(heat|cool|off)$", "type": "button", "row": "W-THERMO-MODEKEY", "expect": expect("sends", service="climate.set_hvac_mode")},
+        {"match": "^(Checked|Checking)", "type": "text", "row": "W-ALL-STAMP", "expect": expect("noop")},
         {"type": "text", "row": "W-THERMO-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-THERMO-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
@@ -332,6 +335,7 @@ WIDGETS = {
         {"match": "(?i)(previous|next|page|▲|▼)", "type": "button", "row": "W-LIGHTS-PAGE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "button", "row": "W-LIGHTS-TILE", "expect": expect("sends", service="light.")},
+        {"match": "^(Checked|Checking)", "type": "text", "row": "W-ALL-STAMP", "expect": expect("noop")},
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
@@ -339,6 +343,7 @@ WIDGETS = {
         {"match": "more$", "row": "W-ALL-MORE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "button", "row": "W-FAV-TILE", "expect": expect("sends", service=".turn_")},
+        {"match": "^(Checked|Checking)", "type": "text", "row": "W-ALL-STAMP", "expect": expect("noop")},
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
@@ -346,12 +351,14 @@ WIDGETS = {
         {"match": "more$", "row": "W-ALL-MORE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "button", "row": "W-QUICK-TILE", "expect": expect("sends", service="script.turn_on")},
+        {"match": "^(Checked|Checking)", "type": "text", "row": "W-ALL-STAMP", "expect": expect("noop")},
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
     "Car": {"family": "medium", "marker": None, "rules": [
         {"match": "Tesla", "row": "W-CAR-TESLA", "expect": expect("opensUrl", url="tesla://")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
+        {"match": "^(Checked|Checking)", "type": "text", "row": "W-ALL-STAMP", "expect": expect("noop")},
         {"type": "text", "row": "W-CAR-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-CAR-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
@@ -384,7 +391,8 @@ SETUP_RULES = [
     {"match": "^(Connect|Open Settings|Choose)", "type": "button", "row": "W-ALL-SETUP", "expect": expect("opensApp", screen="homeAssistantPage")},
     {"match": "(?i)tap to", "type": "text", "row": "W-ALL-TAPTO", "expect": expect("noop")},
     {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
-    {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
+    {"match": "^(Checked|Checking)", "type": "text", "row": "W-ALL-STAMP", "expect": expect("noop")},
+        {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
     {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
 ]
 # DL-HASETUP: the widget setup keys' intent (no URL, no in-app trigger): its Sign in lands on the sign-in sheet.
@@ -510,6 +518,33 @@ APP_EXTRA = [
      expect("opensApp", screen="chargePointPage")),
     ("N-SAFETY", A({"push": {"aps": {"alert": {"title": "Garage didn't close", "body": "Tap to check"}, "sound": "default"}}},
                    background=True), expect("opensApp", screen="home")),
+]
+# APP-SHEETS: every HearthSheet case once (HearthApp wraps each in one Group with `screen.<kind>`, #286):
+# its identifier and its own title must be drawn. (Titles read from the views; the debug run confirms.)
+SHEET = lambda screen, title, *steps, **opts: (
+    "APP-SHEETS", A(*steps, **opts), expect("opensApp", screen=screen, title=title))
+APP_SHEETS = [
+    SHEET("homeAssistantPage", "Home Assistant", {"appTap": "Home Assistant"}),
+    SHEET("chargePointPage", "ChargePoint", {"appTap": "ChargePoint"}),
+    SHEET("morningCommute", "Morning commute", {"appTap": "ChargePoint"}, {"appTap": "Morning commute"}),
+    SHEET("chargePointDetails", "ChargePoint", {"url": "hearth://chargepoint-details"}),
+    SHEET("chargePointConfirm", "Join the waitlist?", args=["-cpConfirm", "join"]),
+    SHEET("widgetPage", "Home Alarm", args=["-widgetPage", "alarm"]),
+    SHEET("addWidgetGallery", "Add a widget", args=["-addGallery"]),
+    SHEET("cardStylePage", "Card style", args=["-cardStyle"]),
+    SHEET("routines", "Routines", args=["-routines"]),
+    SHEET("leaveBy", "Leave-by", args=["-leaveBy"]),
+    SHEET("travelDays", "Travel days", args=["-travelDays"]),
+    SHEET("safetyAlerts", "Safety alerts", args=["-safetyAlerts"]),
+    SHEET("goodnight", "Goodnight key", args=["-goodnight"]),
+    SHEET("houseConfirm", "Leaving for Event?", args=["-houseConfirm"]),
+    SHEET("devicePicks", "Done", args=["-devicePicks"]),
+    SHEET("allLights", "All lights", {"url": "hearth://lights"}),
+    SHEET("thermostat", "Thermostat", {"url": "hearth://thermostat-readings/unavailable"}),
+    SHEET("car", "Car readings", {"url": "hearth://car-readings/unavailable"}),
+    SHEET("reconnect", "Sign in", {"appTap": "Sign in"}, args=["-tapMatrixSignedOut"]),
+    SHEET("thermostatReconnect", "Sign in", {"url": "hearth://thermostat-readings/unavailable"}, {"appTap": "Sign in again"},
+          args=["-tapMatrixSignedOut"]),
 ]
 APP = [
     ("APP-HOME-CONN", flow({"appTap": "Home Assistant"}), expect("opensApp", screen="homeAssistantPage")),
@@ -644,6 +679,8 @@ def cases():
     add_group("app", "testApp", "app", {}, [(r, t, e) for r, t, e in APP])
     for i in range(0, len(APP_EXTRA), 6):   # six launches a method (the Simulator's launch budget)
         add_group(f"app:{i // 6}", f"testAppScreens{i // 6:02d}", "app", {}, APP_EXTRA[i:i + 6])
+    for i in range(0, len(APP_SHEETS), 6):
+        add_group(f"app:sheets:{i // 6}", f"testAppSheets{i // 6:02d}", "app", {}, APP_SHEETS[i:i + 6])
     return groups
 
 

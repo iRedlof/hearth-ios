@@ -80,7 +80,8 @@
    "W-ALL-REFRESH"
   ],
   "Shared/BeaconFreshness.swift::BeaconFreshness.body::invalidatable-label::invalidatableContent": [
-   "CPB-ALL-TEXT"
+   "CPB-ALL-TEXT",
+   "W-ALL-STAMP"
   ],
   "Shared/BeaconFreshness.swift::BeaconFreshness.refreshLabel::invalidatable-label::invalidatableContent": [
    "W-ALL-REFRESH",

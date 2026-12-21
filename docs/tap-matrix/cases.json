@@ -8034,6 +8034,14 @@
       "expect": {
        "outcome": "noop"
       },
+      "match": "^(Checked|Checking)",
+      "row": "W-ALL-STAMP",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
       "row": "W-ALL-BLANK",
       "type": "text"
      },
@@ -8156,6 +8164,14 @@
       "expect": {
        "outcome": "noop"
       },
+      "match": "^(Checked|Checking)",
+      "row": "W-ALL-STAMP",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
       "row": "W-THERMO-BLANK",
       "type": "text"
      },
@@ -8220,6 +8236,14 @@
       "match": "(?i)^(heat|cool|off)$",
       "row": "W-THERMO-MODEKEY",
       "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "W-ALL-STAMP",
+      "type": "text"
      },
      {
       "expect": {
@@ -8320,6 +8344,14 @@
       "expect": {
        "outcome": "noop"
       },
+      "match": "^(Checked|Checking)",
+      "row": "W-ALL-STAMP",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
       "row": "W-ALL-BLANK",
       "type": "text"
      },
@@ -8381,6 +8413,14 @@
       "expect": {
        "outcome": "noop"
       },
+      "match": "^(Checked|Checking)",
+      "row": "W-ALL-STAMP",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
       "row": "W-ALL-BLANK",
       "type": "text"
      },
@@ -8437,6 +8477,14 @@
       },
       "row": "W-QUICK-TILE",
       "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "W-ALL-STAMP",
+      "type": "text"
      },
      {
       "expect": {
@@ -8528,6 +8576,14 @@
       },
       "match": "^Check again$",
       "row": "W-ALL-REFRESH"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "W-ALL-STAMP",
+      "type": "text"
      },
      {
       "expect": {
@@ -9389,6 +9445,14 @@
       "expect": {
        "outcome": "noop"
       },
+      "match": "^(Checked|Checking)",
+      "row": "W-ALL-STAMP",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
       "row": "W-ALL-BLANK",
       "type": "text"
      },
@@ -9450,6 +9514,14 @@
       },
       "match": "^Check again$",
       "row": "W-ALL-REFRESH"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "W-ALL-STAMP",
+      "type": "text"
      },
      {
       "expect": {
@@ -10458,6 +10530,381 @@
    "method": "testAppScreens05",
    "seed": {},
    "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "homeAssistantPage",
+      "title": "Home Assistant"
+     },
+     "id": "app:sheets:0#0",
+     "row": "APP-SHEETS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Home Assistant"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "chargePointPage",
+      "title": "ChargePoint"
+     },
+     "id": "app:sheets:0#1",
+     "row": "APP-SHEETS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "morningCommute",
+      "title": "Morning commute"
+     },
+     "id": "app:sheets:0#2",
+     "row": "APP-SHEETS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Morning commute"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "chargePointDetails",
+      "title": "ChargePoint"
+     },
+     "id": "app:sheets:0#3",
+     "row": "APP-SHEETS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "url": "hearth://chargepoint-details"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "chargePointConfirm",
+      "title": "Join the waitlist?"
+     },
+     "id": "app:sheets:0#4",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-cpConfirm",
+       "join"
+      ],
+      "kind": "flow",
+      "steps": []
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage",
+      "title": "Home Alarm"
+     },
+     "id": "app:sheets:0#5",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-widgetPage",
+       "alarm"
+      ],
+      "kind": "flow",
+      "steps": []
+     }
+    }
+   ],
+   "id": "app:sheets:0",
+   "method": "testAppSheets00",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "addWidgetGallery",
+      "title": "Add a widget"
+     },
+     "id": "app:sheets:1#0",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-addGallery"
+      ],
+      "kind": "flow",
+      "steps": []
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "cardStylePage",
+      "title": "Card style"
+     },
+     "id": "app:sheets:1#1",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-cardStyle"
+      ],
+      "kind": "flow",
+      "steps": []
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "routines",
+      "title": "Routines"
+     },
+     "id": "app:sheets:1#2",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-routines"
+      ],
+      "kind": "flow",
+      "steps": []
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "leaveBy",
+      "title": "Leave-by"
+     },
+     "id": "app:sheets:1#3",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-leaveBy"
+      ],
+      "kind": "flow",
+      "steps": []
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "travelDays",
+      "title": "Travel days"
+     },
+     "id": "app:sheets:1#4",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-travelDays"
+      ],
+      "kind": "flow",
+      "steps": []
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "safetyAlerts",
+      "title": "Safety alerts"
+     },
+     "id": "app:sheets:1#5",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-safetyAlerts"
+      ],
+      "kind": "flow",
+      "steps": []
+     }
+    }
+   ],
+   "id": "app:sheets:1",
+   "method": "testAppSheets01",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "goodnight",
+      "title": "Goodnight key"
+     },
+     "id": "app:sheets:2#0",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-goodnight"
+      ],
+      "kind": "flow",
+      "steps": []
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "houseConfirm",
+      "title": "Leaving for Event?"
+     },
+     "id": "app:sheets:2#1",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-houseConfirm"
+      ],
+      "kind": "flow",
+      "steps": []
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "devicePicks",
+      "title": "Done"
+     },
+     "id": "app:sheets:2#2",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-devicePicks"
+      ],
+      "kind": "flow",
+      "steps": []
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "allLights",
+      "title": "All lights"
+     },
+     "id": "app:sheets:2#3",
+     "row": "APP-SHEETS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "url": "hearth://lights"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "thermostat",
+      "title": "Thermostat"
+     },
+     "id": "app:sheets:2#4",
+     "row": "APP-SHEETS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "url": "hearth://thermostat-readings/unavailable"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "car",
+      "title": "Car readings"
+     },
+     "id": "app:sheets:2#5",
+     "row": "APP-SHEETS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "url": "hearth://car-readings/unavailable"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:sheets:2",
+   "method": "testAppSheets02",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "reconnect",
+      "title": "Sign in"
+     },
+     "id": "app:sheets:3#0",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-tapMatrixSignedOut"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Sign in"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "thermostatReconnect",
+      "title": "Sign in"
+     },
+     "id": "app:sheets:3#1",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-tapMatrixSignedOut"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "url": "hearth://thermostat-readings/unavailable"
+       },
+       {
+        "appTap": "Sign in again"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:sheets:3",
+   "method": "testAppSheets03",
+   "seed": {},
+   "surface": "app"
   }
  ],
  "notAutomated": {
@@ -10687,5 +11134,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "d69b5545d82fac6e9d67a1c1bcdf50ae7761235d035b8700654b81943db80146"
+ "tableSha256": "f21e6d9835fa31c5adf53c94b187606a235eb88f574b6d8a6f25f1ea2f4d7014"
 }

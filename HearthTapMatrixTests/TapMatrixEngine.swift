@@ -545,6 +545,10 @@ final class TapMatrix {
         case "opensApp", "exception":
             let want = expect["screen"] as? String ?? ""
             pass = front == "hearth" && screen == want
+            if pass, let title = expect["title"] as? String {   // APP-SHEETS: its own title is drawn
+                pass = hearth.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title))
+                    .firstMatch.waitForExistence(timeout: 3)
+            }
             if pass, let absent = expect["absentText"] as? String {
                 pass = !hearth.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", absent)).firstMatch.exists
             }

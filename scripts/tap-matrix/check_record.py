@@ -71,25 +71,50 @@ def scope_refusals(repo, sha, x, rec, scopes, names):
         return [f"scope {name!r} is not in scopes.json"]
     if not approval.get("text") or not approval.get("id"):
         return [f"scope {name!r} has no owner approval"]
+    # Review I5: pinned to the approved scope definition as it is at S (rows, paths, baseline).
+    if rec.get("scopeSha256") != hashlib.sha256(json.dumps(spec, sort_keys=True, ensure_ascii=False).encode()).hexdigest():
+        out.append("its scope definition isn't the one in scopes.json at this commit")
+    # F-110: out of scope means unchanged since the baseline (TF 101): every file changed since it is
+    # gated by this scope (`paths`) or isn't the app (`notApp`).
+    base = spec.get("baselineCommit")
+    if not base:
+        out.append("the scope names no baselineCommit")
+    else:
+        d = git(repo, "diff", "--no-renames", "--name-only", base, sha, check=False)
+        if d.returncode != 0:
+            out.append(f"the baseline {base[:12]} isn't in this repository")
+        else:
+            allowed = spec.get("paths", []) + spec.get("notApp", [])
+            stray = [f for f in d.stdout.split() if not any(fnmatch.fnmatchcase(f, p) for p in allowed)]
+            if stray:
+                out.append(f"{len(stray)} out-of-scope app file(s) changed since the baseline (e.g. {stray[0]}): "
+                           "the scope no longer covers what changed")
     cited = rec.get("scopeApproval") or {}
     if cited.get("id") != approval["id"] or cited.get("text") != approval["text"]:
         out.append(f"its scope approval isn't the owner's ({approval['text']!r})")
     if (rec.get("mode") or {}).get("scope") != name:
         out.append("its run mode doesn't name the scope")
     # Once: only on the commit it ran, or that commit plus its own record file (no later commit).
-    changed = git(repo, "diff", "--name-only", x, sha).stdout.split() if x != sha else []
+    changed = git(repo, "diff", "--no-renames", "--name-only", x, sha).stdout.split() if x != sha else []
     if any(c != f"releases/ios/{x}.json" for c in changed):
         out.append("a scoped record covers only the commit it ran (it is not reused for a later commit)")
-    for n in names:
-        if n == f"{x}.json":
+    # Once, by history (review I5): every record ever added under releases/ios/ in S's history, even
+    # one deleted since, that cites this approval and isn't this record is an earlier use.
+    log = git(repo, "log", "--no-renames", "--diff-filter=A", "--format=%H", "--name-only", sha, "--", "releases/ios", check=False)
+    commit = None
+    for line in log.stdout.splitlines():
+        line = line.strip()
+        if len(line) == 40 and "/" not in line:
+            commit = line; continue
+        if not line.endswith(".json") or line == f"releases/ios/{x}.json" or commit is None:
             continue
-        other = git(repo, "show", f"{sha}:releases/ios/{n}", check=False)
+        other = git(repo, "show", f"{commit}:{line}", check=False)
         try:
             cites = (json.loads(other.stdout).get("scopeApproval") or {}).get("id") if other.returncode == 0 else None
         except ValueError:
             cites = None
         if cites == approval["id"]:
-            out.append(f"the scope approval {approval['id']} was already used by releases/ios/{n}")
+            out.append(f"the scope approval {approval['id']} was already used by {line} (added in {commit[:12]})")
     return out
 
 
@@ -118,7 +143,7 @@ def main():
             candidates.append(x); continue
         if git(repo, "merge-base", "--is-ancestor", x, sha, check=False).returncode != 0:
             continue
-        changed = git(repo, "diff", "--name-only", x, sha).stdout.split()
+        changed = git(repo, "diff", "--no-renames", "--name-only", x, sha).stdout.split()
         if all(c.startswith("releases/ios/") for c in changed):
             candidates.append(x)
     if not candidates:

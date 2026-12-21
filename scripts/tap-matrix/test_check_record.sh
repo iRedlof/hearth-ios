@@ -84,12 +84,14 @@ grep -q "R-2: knownFailing: QA-1 (F-999)" "$o/summary.md" && echo "ok   I2: the 
 # Scoped gates (owner approval 2026-12-20): the approval, once, on the commit it ran only.
 reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="outOfScope"'; expect 1 "$(commit_rec unscoped-oos)" "an unscoped record with an outOfScope row is refused"
 reset
-cat > docs/tap-matrix/scopes.json <<'J'
+base0="$(git rev-list --max-parents=0 HEAD)"
+cat > docs/tap-matrix/scopes.json <<J
 {"s": {"rows": ["R-1", "R-3"], "surfaces": ["a"], "outOfScope": "unchanged since TF 101, not gated",
+       "baselineCommit": "$base0", "paths": ["app.swift"], "notApp": ["docs/*", "releases/*"],
        "approval": {"id": "TF-1", "text": "scoped gate approved by owner", "by": "owner", "date": "2026-12-20", "uses": 1}}}
 J
 git add -A; git commit -qm scopes; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
-SC='r["scope"]="s"; r["mode"]["scope"]="s"; r["rows"][1]["result"]="outOfScope"; r["outOfScope"]={"surfaces":["b"],"why":"unchanged since TF 101, not gated","rows":1}'
+SC='import hashlib; r["scope"]="s"; r["mode"]["scope"]="s"; r["rows"][1]["result"]="outOfScope"; r["outOfScope"]={"surfaces":["b"],"why":"unchanged since TF 101, not gated","rows":1}; r["scopeSha256"]=hashlib.sha256(json.dumps(json.load(open("docs/tap-matrix/scopes.json"))["s"],sort_keys=True,ensure_ascii=False).encode()).hexdigest()'
 AP='r["scopeApproval"]={"id":"TF-1","text":"scoped gate approved by owner","by":"owner","date":"2026-12-20","uses":1}'
 reset() { git checkout -q "$x" 2>/dev/null; git checkout -q -B "case-$RANDOM"; mkdir -p releases/ios; }
 reset; rec "releases/ios/$x.json" "$SC"; expect 1 "$(commit_rec sc-noapproval)" "scoped: a record without the owner approval is refused"
@@ -104,4 +106,14 @@ git checkout -q "$ys"; git checkout -q -B "case-$RANDOM"; echo more >> app.swift
 xo="$x"; x="$x3"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" "$SC" "$AP"; expect 1 "$(commit_rec sc-twice)" "scoped: a second record citing the same approval is refused (one use)"
 x="$xo"
+# Review I5: pinned to the scope definition; out of scope must be unchanged since the baseline; once by history.
+reset; rec "releases/ios/$x.json" "$SC" "$AP" 'r["scopeSha256"]="0"*64'; expect 1 "$(commit_rec sc-sha)" "I5: a record for another scope definition is refused"
+reset; echo other > other.swift; git add -A; git commit -qm other; xb="$(git rev-parse HEAD)"; xs2="$x"; x="$xb"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect 1 "$(commit_rec sc-stray)" "I5: an out-of-scope app file changed since the baseline is refused"
+x="$xs2"; tree="$(git rev-parse "$x^{tree}")"
+reset; rec "releases/ios/$x.json" "$SC" "$AP"; y1="$(commit_rec sc-first)"
+git rm -q "releases/ios/$x.json"; git commit -qm "drop the record"
+echo again >> app.swift; git add -A; git commit -qm code3; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; mkdir -p releases/ios
+rec "releases/ios/$x.json" "$SC" "$AP"; expect 1 "$(commit_rec sc-reuse)" "I5: a second use is refused even after the first record was deleted (history)"
+x="$xs2"
 echo "check_record: all gate tests passed"

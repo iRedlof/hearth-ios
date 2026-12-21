@@ -7,7 +7,13 @@
    "LA-*",
    "DI-*",
    "CPL-*",
-   "CPS-*"
+   "CPS-*",
+   "W-ALL-REFRESH",
+   "W-ALL-STAMP",
+   "APP-HOME-STRIP",
+   "APP-GALLERY",
+   "APP-CARDSTYLE",
+   "APP-SHEETS"
   ],
   "surfaces": [
    "cp-widget",
@@ -22,6 +28,60 @@
    "by": "owner (relayed by glimpse-82)",
    "date": "2026-12-20",
    "uses": 1
-  }
+  },
+  "groups": [
+   "w:Home Alarm",
+   "w:Thermostat",
+   "w:Thermostat#small",
+   "w:Lights",
+   "w:Favourites",
+   "w:Quick",
+   "w:Car",
+   "w:Activity",
+   "w:Batteries",
+   "w:Home Alarm:ha-401",
+   "w:Lights:ha-401",
+   "app:0",
+   "app:2",
+   "app:sheets:0",
+   "app:sheets:1",
+   "app:sheets:2",
+   "app:sheets:3"
+  ],
+  "baselineCommit": "a47564848ef5279657612f0babb31e2e048df955",
+  "_baseline": "TestFlight 101 (ios-release run #101). F-110: every app file changed since it must lie in `paths` (gated by this scope) or `notApp` (not shipped in the app); check_record refuses otherwise.",
+  "paths": [
+   "Shared/Cp*",
+   "HearthKit/Sources/HearthKit/Cp*",
+   "HearthCore/Sources/HearthCore/Cp*",
+   "HearthWidgets/CpLiveActivityWidget.swift",
+   "HearthWidgets/HearthWidgetBundle.swift",
+   "CpCardStages/*",
+   "CpCardRender/*",
+   "Hearth/Cp*",
+   "Hearth/TapMatrixSeams.swift",
+   "Hearth/AvoidSharedFixture.swift",
+   "Hearth/HearthApp.swift",
+   "Hearth/Home/HomeView.swift",
+   "Hearth/Widgets/AddWidgetGallery.swift",
+   "Hearth/Widgets/CardStylePreview.swift",
+   "HearthKit/Sources/HearthKit/CardStyle/CardSmallPrint.swift",
+   "Shared/BeaconFreshness.swift",
+   "Shared/ParityCatalog.swift",
+   "project.yml"
+  ],
+  "notApp": [
+   "brain/*",
+   "ha/*",
+   "docs/*",
+   "scripts/*",
+   ".github/*",
+   "releases/*",
+   "HearthTapMatrixTests/*",
+   "HearthRenderTests/*",
+   "*/Tests/*",
+   "README.md",
+   "AGENTS.md"
+  ]
  }
 }
