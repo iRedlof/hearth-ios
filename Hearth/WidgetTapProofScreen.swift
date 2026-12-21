@@ -18,9 +18,18 @@ struct WidgetTapProofScreen: View {
     /// "widget-tap-proof blank 3 turns car=1 alarm=0 … reads car=4 alarm=2 …"
     static func status() -> String {
         let turns = kinds.map { "\($0.rawValue)=\(RefreshTurnsStore.turns(kind: $0.widgetKitKind))" }
-        let reads = kinds.map { "\($0.rawValue)=\(WidgetReadCount.count(kind: $0.widgetKitKind))" }
-        return (["widget-tap-proof", "blank", String(WidgetBlankTapCount.count), "turns"] + turns + ["reads"] + reads)
-            .joined(separator: " ")
+        let reads = kinds.map { "\($0.rawValue)=\(WidgetReadCount.reads($0.widgetKitKind))" }
+        let kept = kinds.map { "\($0.rawValue)=\(WidgetReadCount.keptDraws($0.widgetKitKind))" }
+        // Each kind's sizes apart (a blank tap on one size, a ↻ on another): reads, and kept draws.
+        let sizes = kinds.flatMap { kind in
+            ["systemSmall", "systemMedium", "systemLarge"].flatMap { size -> [String] in
+                let key = WidgetBlankTapKey.key(kind: kind.widgetKitKind, family: size)
+                return ["\(kind.rawValue).\(size)=\(WidgetReadCount.reads(key))",
+                        "kept.\(kind.rawValue).\(size)=\(WidgetReadCount.keptDraws(key))"]
+            }
+        }
+        return (["widget-tap-proof", "blank", String(WidgetBlankTapCount.count), "turns"] + turns + ["reads"] + reads
+                + ["kept"] + kept + ["sizes"] + sizes).joined(separator: " ")
     }
 }
 #endif

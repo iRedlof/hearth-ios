@@ -33,27 +33,89 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
         BeaconTwoPanel {
             BeaconStatusRail(panel.rail, compactGlyph: true)
         } surface: {
-            BeaconPanelBody(title: title, kind: kind, checked: panel.checked, notice: panel.notice,
-                            prompt: panel.prompt) {
-                VStack(alignment: .leading, spacing: PanelMetrics.sectionGap) {
-                    // The body's width fits each layout's text in code; `ViewThatFits` then only
-                    // weighs a handful of plain grids (TestFlight 80: a fan-out of text candidates took
-                    // the extension past its memory limit).
-                    GeometryReader { geometry in
-                        let measure = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
-                        ViewThatFits(in: .vertical) {
-                            ForEach(panelSize.tileChoices, id: \.self) { grid($0, width: geometry.size.width, measure: measure) }
+            // A partial read's notice sits in the footer, directly above its fix key (Android M5).
+            BeaconPanelBody(title: title, kind: kind, checked: panel.checked,
+                            notice: panel.fix == nil ? panel.notice : nil, prompt: panel.prompt) {
+                // Measured, never tried in `ViewThatFits` (F-100/F-111b): the grid's and the
+                // footer's heights come from the fonts as drawn, and the first layout that fits the
+                // body's height is drawn (`panelTileFit`, `panelTileFooterFit`).
+                GeometryReader { geometry in
+                    let measure = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
+                    let width = geometry.size.width
+                    if let fix = panel.fix {
+                        let plan = footerPlan(height: geometry.size.height, width: width, measure: measure)
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let fit = plan.tiles {
+                                grid(fit, width: width, measure: measure)
+                                Spacer(minLength: PanelMetrics.sectionGap)
+                            } else {
+                                Spacer(minLength: 0)
+                            }
+                            footer(fix, step: plan.notice)
                         }
+                    } else {
+                        grid(panelTileFit(available: geometry.size.height, fits: panelSize.tileChoices) {
+                            gridHeight($0, width: width, measure: measure)
+                        }, width: width, measure: measure)
                     }
-                    // F-106a: a read that partly answered keeps every tile; its fix key sits in the
-                    // footer slot, under the tiles (the grid fits the height left above it).
-                    if let fix = panel.fix { BeaconFixKey(action: fix, kind: kind) }
                 }
             }
         }
     }
 
-    private func grid(_ fit: PanelTileFit, width: CGFloat, measure: PanelTextMeasurer) -> some View {
+    // MARK: F-106b: a partial read's footer
+
+    /// The notice's steps, as it gives way: the full notice (two lines at most), then its short
+    /// form ("Not found") on one line at smaller type.
+    private static let noticeSteps: [(short: Bool, scale: CGFloat)] = [(false, 1), (true, 1), (true, 0.85), (true, 0.7)]
+
+    private func noticeText(_ step: Int) -> String? {
+        panel.notice.map { Self.noticeSteps[step].short ? panelShortNotice($0) : $0 }
+    }
+
+    /// The notice above its fix key, in the footer slot; the key alone when nothing else fits.
+    private func footer(_ fix: PanelAction, step: Int?) -> some View {
+        VStack(alignment: .leading, spacing: PanelMetrics.noticeGap) {
+            if let step, let notice = noticeText(step) {
+                BeaconPanelNotice(message: notice, ink: Color(argb: look.heat), scale: Self.noticeSteps[step].scale,
+                                  lines: Self.noticeSteps[step].short ? 1 : 2)
+            }
+            BeaconFixKey(action: fix, kind: kind)
+        }
+    }
+
+    private func footerPlan(height: CGFloat, width: CGFloat, measure: PanelTextMeasurer) -> PanelTileFooterFit {
+        panelTileFooterFit(available: height, fits: panelSize.tileChoices, gap: PanelMetrics.sectionGap,
+                           noticeSteps: panel.notice == nil ? 0 : Self.noticeSteps.count,
+                           gridHeight: { gridHeight($0, width: width, measure: measure) },
+                           footerHeight: { footerHeight(step: $0, width: width, measure: measure) })
+    }
+
+    /// The footer as drawn: the notice's wrapped lines at its step and the key; nil when the step
+    /// can't be drawn on its lines (the full notice past two, the short form past one).
+    private func footerHeight(step: Int?, width: CGFloat, measure: PanelTextMeasurer) -> CGFloat? {
+        let key = PanelMetrics.keyHeight
+        guard let step, let notice = noticeText(step) else { return key }
+        let form = Self.noticeSteps[step]
+        let textWidth = max(width - BeaconPanelNotice.leading(measure: measure), 1)
+        let lines = (measure.width(notice, token: .caption, weight: .regular, scale: form.scale) / textWidth).rounded(.up)
+        guard lines <= (form.short ? 1 : 2) else { return nil }
+        return max(lines, 1) * measure.lineHeight(token: .caption, weight: .regular, scale: form.scale)
+            + PanelMetrics.noticeGap + key
+    }
+
+    // MARK: The grid, measured as drawn
+
+    /// The tiles a layout draws, their names and state lines as fitted, and its "+N more".
+    private struct GridText {
+        let shown: [PanelTile]
+        let names: [String]
+        let readings: [String]
+        let readingScale: CGFloat
+        let moreLabel: String?
+    }
+
+    private func gridText(_ fit: PanelTileFit, width: CGFloat, measure: PanelTextMeasurer) -> GridText {
         let page = panelPage(panel.tiles, limit: fit.tileLimit)
         let shown = panelShownTiles(page.shown)
         let gap = PanelMetrics.gridSpacing * growth
@@ -63,8 +125,41 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
         let names = shown.map { panelFittedText($0.name, width: inner, lines: PanelMetrics.tileNameLines, measure: measure.name) }
         let readings = panelReadingPlan(shown.map(\.readingLines), slotWidth: slot,
                                         scales: PanelMetrics.readingScales, measure: measure.reading)
-        let drawn = Dictionary(shown.indices.map { (shown[$0].id, ($0, names[$0], readings.lines[$0])) },
+        return GridText(shown: shown, names: names, readings: readings.lines, readingScale: readings.scale,
+                        moreLabel: page.moreLabel)
+    }
+
+    /// The grid's height as `BeaconPanelTile` and `BeaconTileGrid` draw it: each row as tall as its
+    /// tallest tile, the rows' gaps, and "+N more" under them.
+    private func gridHeight(_ fit: PanelTileFit, width: CGFloat, measure: PanelTextMeasurer) -> CGFloat {
+        let text = gridText(fit, width: width, measure: measure)
+        let nameLine = measure.lineHeight(token: .footnote, weight: .bold)
+        let readingLine = measure.lineHeight(token: .caption, weight: .regular, scale: text.readingScale)
+        let lineGap = PanelMetrics.tileLineGap * growth
+        let disk = PanelMetrics.tileDiskSize * growth
+        func tileHeight(_ index: Int) -> CGFloat {
+            let nameLines = CGFloat(text.names[index].split(separator: "\n", omittingEmptySubsequences: false).count)
+            let hasReading = !text.readings[index].isEmpty
+            let content = fit.roomy
+                ? disk + PanelMetrics.tileGlyphBottomGap * growth + lineGap + nameLines * nameLine
+                    + (hasReading ? lineGap + readingLine : 0)
+                : max(disk, hasReading ? readingLine : 0) + lineGap + nameLines * nameLine
+            return content + 2 * PanelMetrics.tileVerticalPadding * growth
+        }
+        let rows = panelRows(Array(text.shown.indices), columns: PanelLimits.tileColumns)
+        let gridGap = PanelMetrics.gridSpacing * growth
+        let tiles = rows.map { $0.map(tileHeight).max() ?? 0 }.reduce(0, +) + CGFloat(max(rows.count - 1, 0)) * gridGap
+        let more = text.moreLabel == nil ? 0 : PanelMetrics.moreGap + measure.lineHeight(token: .caption, weight: .regular)
+        return (tiles + more).rounded(.up)
+    }
+
+    private func grid(_ fit: PanelTileFit, width: CGFloat, measure: PanelTextMeasurer) -> some View {
+        let text = gridText(fit, width: width, measure: measure)
+        let shown = text.shown
+        let drawn = Dictionary(shown.indices.map { (shown[$0].id, ($0, text.names[$0], text.readings[$0])) },
                                uniquingKeysWith: { first, _ in first })
+        let readings = (scale: text.readingScale, lines: text.readings)
+        let page = (moreLabel: text.moreLabel, shown: shown)
         return VStack(alignment: .leading, spacing: PanelMetrics.moreGap) {
             // Large: the grid keeps all its rows, so a few tiles stay tile-sized, never stretched.
             BeaconTileGrid(tiles: shown, rows: panelSize == .large ? fit.rows : 0) { tile in

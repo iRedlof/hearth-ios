@@ -47,3 +47,18 @@ public func carSummaryFixAction(_ snap: CarSnapshot) -> PanelAction? {
     guard snap.needsSettings else { return nil }
     return snap.needsSetup ? .connect : panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn)
 }
+
+/// F-109e: Car's readable summary keeps its title row (the state word) only when the word, the
+/// Readings link and the keys all fit the card's height as drawn.
+public func carSummaryTitleRowFits(height: CGFloat, padding: CGFloat, gap: CGFloat,
+                                   title: CGFloat, link: CGFloat, keys: CGFloat) -> Bool {
+    2 * padding + title + gap + link + gap + keys <= height
+}
+
+/// The size steps the Readings link's words take when the state word joins them ("Open · Readings").
+public let carSummaryLinkScales: [CGFloat] = [1, 0.85, 0.7]
+
+/// The largest step at which `label` fits `width` (`measure`: its width at a step); else the last.
+public func carSummaryLinkScale(_ label: String, width: CGFloat, measure: (String, CGFloat) -> CGFloat) -> CGFloat {
+    carSummaryLinkScales.first { measure(label, $0) <= width } ?? carSummaryLinkScales.last ?? 1
+}

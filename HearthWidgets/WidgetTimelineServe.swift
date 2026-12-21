@@ -13,20 +13,37 @@ enum WidgetTimelineServe {
         kind: String, family: WidgetFamily, completion: @escaping (Timeline<Entry>) -> Void,
         read: @escaping @Sendable () async -> (entries: [Entry], nextReload: Date)
     ) {
-        let key = WidgetBlankTapKey.key(kind: kind, family: "\(family)")
+        let size = "\(family)"
+        let key = WidgetBlankTapKey.key(kind: kind, family: size)
         let askedAt = Date()
         nonisolated(unsafe) let completion = completion
-        if WidgetBlankTapStore.stamps.spend(key, now: askedAt), let hit = kept.kept(key, as: Entry.self) {
+        // A blank tap's reload: the kept timeline, and a read again within 30 s at most.
+        if WidgetBlankTapStore.stamps.spend(kind: kind, family: size, now: askedAt),
+           let hit = kept.kept(key, as: Entry.self) {
+            WidgetReadCount.addKeptDraw(kind: kind, family: size)
             log.notice("timeline \(key, privacy: .public): after a blank tap, the kept timeline")
             completion(Timeline(entries: hit.entries,
                                 policy: .after(WidgetKeptTimelines.reload(after: hit.nextReload, now: askedAt))))
             return
         }
-        Task {
-            WidgetReadCount.add(kind: kind)
-            let fresh = await read()
-            kept.keep(fresh.entries, nextReload: fresh.nextReload, for: key)
-            completion(Timeline(entries: fresh.entries, policy: .after(fresh.nextReload)))
+        switch kept.admit(key, now: askedAt, as: Entry.self, waiter: { joined in
+            completion(Timeline(entries: joined.entries, policy: .after(joined.nextReload)))
+        }) {
+        case .joined:
+            log.notice("timeline \(key, privacy: .public): joins the read under way")
+        case .recent:
+            log.notice("timeline \(key, privacy: .public): shares the read just made")
+            if let hit = kept.kept(key, as: Entry.self) {
+                completion(Timeline(entries: hit.entries, policy: .after(hit.nextReload)))
+            }
+        case .read:
+            log.notice("timeline \(key, privacy: .public): reads")
+            Task {
+                WidgetReadCount.addRead(kind: kind, family: size)
+                let fresh = await read()
+                kept.finish(fresh.entries, nextReload: fresh.nextReload, for: key, at: Date())
+                completion(Timeline(entries: fresh.entries, policy: .after(fresh.nextReload)))
+            }
         }
     }
 }

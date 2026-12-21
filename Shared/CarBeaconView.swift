@@ -301,11 +301,14 @@ private struct CarReadableSummary: View {
             Color(argb: tone.fillARGB).frame(width: 12).accessibilityHidden(true)
             Group {
                 if dynamicType.isAccessibilitySize {
-                    // Never a key cut: the spacing tightens and the words shrink first (`tight`), then
-                    // the state word gives way; the keys always stay (QA-97, the 141 pt medium).
-                    ViewThatFits(in: .vertical) {
-                        content(showIdentity: false)
-                        content(showIdentity: false, showsTitle: false)
+                    // Never a key cut, never the state lost (QA-97, F-109e): the spacing tightens and
+                    // the words shrink first (`tight`); when the rows still don't fit the card as
+                    // drawn, the state word joins the Readings link ("Open · Readings ›"). Measured,
+                    // not tried in ViewThatFits (F-100).
+                    GeometryReader { geometry in
+                        let fits = titleRowFits(height: geometry.size.height)
+                        content(showIdentity: false, showsTitle: fits, width: geometry.size.width)
+                            .frame(width: geometry.size.width, height: geometry.size.height)
                     }
                 } else {
                     ViewThatFits(in: .vertical) {
@@ -343,7 +346,7 @@ private struct CarReadableSummary: View {
         }
     }
 
-    private func content(showIdentity: Bool, showsTitle: Bool = true) -> some View {
+    private func content(showIdentity: Bool, showsTitle: Bool = true, width: CGFloat? = nil) -> some View {
         VStack(alignment: .leading, spacing: tight ? CarSummaryMetrics.tightGap : 8) {
             if showIdentity {
                 Text(payload.snapshot.name)
@@ -357,7 +360,7 @@ private struct CarReadableSummary: View {
                     .fixedSize(horizontal: false, vertical: !tight)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            navigation
+            navigation(word: showsTitle ? nil : title, width: width)
             // QA-97 (F-105 Q15): the keys survive the largest text sizes: ↻, and Open Tesla or
             // the card's setup key.
             if destination != nil { keys }
@@ -396,21 +399,29 @@ private struct CarReadableSummary: View {
             .background { navigationKey }
     }
 
-    @ViewBuilder private var navigation: some View {
+    @ViewBuilder private func navigation(word: String?, width: CGFloat?) -> some View {
         if let destination {
-            Link(destination: destination) { navigationLabel }
+            Link(destination: destination) { navigationLabel(word: word, width: width) }
                 .buttonStyle(.plain)
         } else {
-            navigationLabel
+            navigationLabel(word: word, width: width)
         }
     }
 
-    private var navigationLabel: some View {
-        HStack(spacing: 8) {
-            Text(saveFailed ? "Details" : "Readings")
+    private var readingsWord: String { saveFailed ? "Details" : "Readings" }
+
+    /// The link's words: "Readings", or with the state word beside them ("Open · Readings") at the
+    /// largest size step that fits the key as drawn (F-109e).
+    private func navigationLabel(word linkWord: String?, width: CGFloat?) -> some View {
+        let label = linkWord.map { "\($0) · \(readingsWord)" } ?? readingsWord
+        let step = linkWord == nil ? 1 : carSummaryLinkScale(label, width: linkTextRoom(width)) { text, step in
+            (text as NSString).size(withAttributes: [.font: labelUIFont(step: step)]).width.rounded(.up)
+        }
+        return HStack(spacing: 8) {
+            Text(linkWord.map { "\($0) · \(readingsWord)" } ?? readingsWord)
             Image(systemName: "chevron.right").accessibilityHidden(true)
         }
-        .font(scaledFont(size: 15 * textScale, weight: .semibold, style: .subheadline))
+        .font(Font(labelUIFont(step: step)))
         .lineLimit(tight ? 1 : nil).minimumScaleFactor(tight ? CarSummaryMetrics.labelShrink : 1)
         .fixedSize(horizontal: false, vertical: !tight)
         .padding(.horizontal, 10).padding(.vertical, tight ? CarSummaryMetrics.tightKeyPadding : 6)
@@ -418,6 +429,36 @@ private struct CarReadableSummary: View {
         .background { navigationKey }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(payload.snapshot.name). \(context)")
+    }
+
+    // MARK: F-109e, measured as drawn
+
+    private static let keyMinimum: CGFloat = 44
+
+    /// The keys' and the link's label font, at a size step (the link's words with the state word).
+    private func labelUIFont(step: CGFloat = 1) -> UIFont {
+        UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15 * textScale * step, weight: .semibold),
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: contentSizeCategory))
+    }
+
+    private var primaryUIFont: UIFont {
+        let base = numeric ? UIFont.monospacedDigitSystemFont(ofSize: 20 * textScale, weight: .bold)
+            : UIFont.systemFont(ofSize: 17 * textScale, weight: .bold)
+        return UIFontMetrics(forTextStyle: numeric ? .title3 : .body).scaledFont(for: base,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: contentSizeCategory))
+    }
+
+    /// Whether the state word's row, the Readings link and the keys all fit `height` as drawn.
+    private func titleRowFits(height: CGFloat) -> Bool {
+        let key = max(Self.keyMinimum, (labelUIFont().lineHeight + 2 * CarSummaryMetrics.tightKeyPadding).rounded(.up))
+        return carSummaryTitleRowFits(height: height, padding: 0, gap: CarSummaryMetrics.tightGap,
+                                      title: primaryUIFont.lineHeight.rounded(.up), link: key, keys: key)
+    }
+
+    /// The room for the link's words: the key less its padding, the gap and the chevron.
+    private func linkTextRoom(_ width: CGFloat?) -> CGFloat {
+        guard let width else { return .greatestFiniteMagnitude }
+        return width - 2 * 10 - 8 - (labelUIFont().pointSize * 0.75).rounded(.up)
     }
 
     private var primaryFont: Font {

@@ -1,6 +1,5 @@
 import SwiftUI
 import AppIntents
-import WidgetKit
 import os
 import HearthKit
 
@@ -14,7 +13,7 @@ struct WidgetBlankTapIntent: AppIntent {
     static var isDiscoverable: Bool { false }
     static var openAppWhenRun: Bool { false }
 
-    /// The tapped widget (`WidgetBlankTapKey`): its reload after this intent draws the kept timeline.
+    /// The tapped widget's kind: each of its sizes' reload after this intent draws the kept timeline.
     @Parameter(title: "Widget", default: "") var widget: String
 
     init() { widget = "" }
@@ -22,12 +21,12 @@ struct WidgetBlankTapIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         WidgetBlankTapCount.add()
-        if !widget.isEmpty { WidgetBlankTapStore.stamps.stamp(widget, at: Date()) }
+        if !widget.isEmpty { WidgetBlankTapStore.stamps.stamp(kind: widget, at: Date()) }
         return .result()
     }
 }
 
-/// The blank-tap stamps in the App Group (`WidgetBlankTapStamps`), one per widget kind and size.
+/// The blank-tap stamps in the App Group (`WidgetBlankTapStamps`): one per kind, spent per size.
 enum WidgetBlankTapStore {
     private static let prefix = "widget.blankTapAt."
     private static var defaults: UserDefaults? { UserDefaults(suiteName: HaConfigStore.appGroup) }
@@ -43,18 +42,24 @@ enum WidgetBlankTapStore {
     }
 }
 
-/// Each widget's provider reads so far (DEBUG evidence for the tap proof, `-widgetTapProof`): a blank
-/// tap must add none, a ↻ one.
+/// Each widget's provider reads, and its blank-tap kept draws, so far (DEBUG evidence for the tap
+/// proof, `-widgetTapProof`), per kind and per kind and size: a blank tap adds no read and one kept
+/// draw for the size it reloads; a ↻ one read per size.
 enum WidgetReadCount {
-    private static let prefix = "widget.reads."
     private static var defaults: UserDefaults? { UserDefaults(suiteName: HaConfigStore.appGroup) }
 
-    static func count(kind: String) -> Int { defaults?.integer(forKey: prefix + kind) ?? 0 }
+    static func reads(_ key: String) -> Int { defaults?.integer(forKey: "widget.reads." + key) ?? 0 }
+    static func keptDraws(_ key: String) -> Int { defaults?.integer(forKey: "widget.kept." + key) ?? 0 }
 
-    static func add(kind: String) {
+    static func addRead(kind: String, family: String) { add("widget.reads.", kind: kind, family: family) }
+    static func addKeptDraw(kind: String, family: String) { add("widget.kept.", kind: kind, family: family) }
+
+    private static func add(_ prefix: String, kind: String, family: String) {
         #if DEBUG
         guard let defaults else { return }
-        defaults.set(defaults.integer(forKey: prefix + kind) + 1, forKey: prefix + kind)
+        for key in [kind, WidgetBlankTapKey.key(kind: kind, family: family)] {
+            defaults.set(defaults.integer(forKey: prefix + key) + 1, forKey: prefix + key)
+        }
         #endif
     }
 }
@@ -79,12 +84,11 @@ enum WidgetBlankTapCount {
 /// text, a title, a placeholder, or a key drawn busy or unavailable lands here and does nothing,
 /// where it would otherwise open Hearth (F-104a). VoiceOver reads the card, never this.
 struct WidgetTapCatcher: View {
-    /// The widget's WidgetKit kind; with its size (from the environment) the tap's stamp.
+    /// The widget's WidgetKit kind: the tap's stamp, spent by each of its sizes' reloads.
     let kind: String
-    @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        Button(intent: WidgetBlankTapIntent(widget: WidgetBlankTapKey.key(kind: kind, family: "\(family)"))) {
+        Button(intent: WidgetBlankTapIntent(widget: kind)) {
             Rectangle().fill(Color.clear).contentShape(Rectangle())
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

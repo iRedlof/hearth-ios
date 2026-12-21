@@ -129,8 +129,11 @@ struct WidgetNoOpenSourceTests {
         #expect(summary.contains("Link(destination: URL(string: \"tesla://\")!)"))
         #expect(summary.contains("if let fix = carSummaryFixAction(payload.snapshot) {"))
         #expect(summary.contains("BeaconFixKey(action: fix, kind: Self.kind) { keyLabel($0) }"))
-        // Short of height the state word gives way, never a key.
-        #expect(summary.contains("content(showIdentity: false, showsTitle: false)"))
+        // F-109e: short of height the state word moves into the Readings link ("Open · Readings ›"),
+        // measured as drawn (no ViewThatFits); never a key lost, never the state.
+        #expect(summary.contains("content(showIdentity: false, showsTitle: fits, width: geometry.size.width)"))
+        #expect(summary.contains("let fits = titleRowFits(height: geometry.size.height)"))
+        #expect(summary.contains("Text(linkWord.map { \"\\($0) · \\(readingsWord)\" } ?? readingsWord)"))
     }
 
     /// QA-97 on the Simulator at AX5 (2026-12-21): the three rows needed a few points more than the

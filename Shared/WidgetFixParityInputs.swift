@@ -26,11 +26,12 @@ import HearthKit
             AnyView(QuickPanelView(QuickSnapshot(keys: quickKeys, checkedAt: "", state: .failed, error: signedOut)))
         case "quick-fix-settings":
             // One chosen script is gone, the others answered: the read "succeeded", Settings fixes it.
-            AnyView(QuickPanelView(QuickSnapshot(keys: quickKeys, checkedAt: ready.quick.checkedAt, state: .ready,
-                                                 error: missing)))
+            // The gone one stays, Unavailable (F-106a).
+            AnyView(QuickPanelView(QuickSnapshot(keys: Array(quickKeys.dropLast()) + [gone(quickKeys.last)],
+                                                 checkedAt: ready.quick.checkedAt, state: .ready, error: missing)))
         case "favourites-fix-settings":
-            AnyView(FavouritesPanelView(FavSnapshot(items: ready.favourites.items, checkedAt: ready.favourites.checkedAt,
-                                                    state: .ready, error: missing)))
+            AnyView(FavouritesPanelView(FavSnapshot(items: Array(ready.favourites.items.dropLast()) + [gone(ready.favourites.items.last)],
+                                                    checkedAt: ready.favourites.checkedAt, state: .ready, error: missing)))
         case "lights-fix-signin":
             AnyView(LightsPanelView(LightsSnapshot(summary: ready.lights.summary, checkedAt: "", state: .failed,
                                                    error: signedOut, lights: ready.lights.lights)))
@@ -43,6 +44,14 @@ import HearthKit
     }
 
     private static var quickKeys: [QuickKey] { ready.quick.keys }
+
+    /// The chosen entity Home Assistant no longer has: kept by name, Unavailable.
+    private static func gone(_ key: QuickKey?) -> QuickKey {
+        QuickKey(id: key?.id ?? "script.gone", name: key?.name ?? "Gone", available: false)
+    }
+    private static func gone(_ item: Fav?) -> Fav {
+        Fav(id: item?.id ?? "switch.gone", name: item?.name ?? "Gone", on: false, available: false)
+    }
 
     /// The ready fixture's events, kept, under a read only the person can fix.
     private static func activity(_ error: String) -> ActivitySnapshot {

@@ -50,10 +50,15 @@ struct WidgetFixKeySourceTests {
         #expect(header.contains(".padding(.top, PanelMetrics.bodyTopPadding)\n                .frame(maxWidth: .infinity, alignment: .leading)\n                .contentShape(Rectangle())\n            }\n            .padding(.top, -PanelMetrics.bodyTopPadding)"))
     }
 
-    @Test("A partial read's fix key sits under the tiles, never in place of them (F-106a)")
+    @Test("A partial read's fix key sits under the tiles, its notice right above it (F-106a, F-106b)")
     func partialReadFooterKey() throws {
         let tiles = try Self.block(try Self.source("Shared/Panels/BeaconTilePanelView.swift"), from: "struct BeaconTilePanelView")
-        #expect(tiles.contains("if let fix = panel.fix { BeaconFixKey(action: fix, kind: kind) }"))
+        // F-106b: the notice sits directly above its fix key in the footer, measured with the grid.
+        #expect(tiles.contains("notice: panel.fix == nil ? panel.notice : nil"))
+        #expect(tiles.contains("footer(fix, step: plan.notice)"))
+        #expect(tiles.contains("lines: Self.noticeSteps[step].short ? 1 : 2)\n            }\n            BeaconFixKey(action: fix, kind: kind)"))
+        // Measured, never tried (F-100/F-111b).
+        #expect(!tiles.contains("ViewThatFits("))
     }
 
     /// QA-94 review: a blank tap's reload draws the kept timeline and reads nothing.
@@ -69,14 +74,14 @@ struct WidgetFixKeySourceTests {
         #expect(body.contains("family: context.family, completion: completion)"), "\(provider)")
     }
 
-    @Test("The catcher stamps its widget's kind and size")
+    @Test("The catcher stamps its widget's kind; each size spends it once")
     func catcherStampsItsWidget() throws {
         let catcher = try Self.block(try Self.source("Shared/WidgetTapCatcher.swift"), from: "struct WidgetTapCatcher")
-        #expect(catcher.contains("WidgetBlankTapIntent(widget: WidgetBlankTapKey.key(kind: kind, family: \"\\(family)\"))"))
+        #expect(catcher.contains("Button(intent: WidgetBlankTapIntent(widget: kind))"))
         let intent = try Self.block(try Self.source("Shared/WidgetTapCatcher.swift"), from: "struct WidgetBlankTapIntent")
-        #expect(intent.contains("WidgetBlankTapStore.stamps.stamp(widget, at: Date())"))
+        #expect(intent.contains("WidgetBlankTapStore.stamps.stamp(kind: widget, at: Date())"))
         let serve = try Self.source("HearthWidgets/WidgetTimelineServe.swift")
-        #expect(serve.contains("if WidgetBlankTapStore.stamps.spend(key, now: askedAt), let hit = kept.kept(key, as: Entry.self)"))
+        #expect(serve.contains("if WidgetBlankTapStore.stamps.spend(kind: kind, family: size, now: askedAt),\n           let hit = kept.kept(key, as: Entry.self)"))
     }
 
     @Test("The fix key replaces the slot's key, never stacks with it")
@@ -115,9 +120,10 @@ struct WidgetFixKeySourceTests {
         #expect(!freshness.contains("HaSetupIntent") && !freshness.contains("Link("))
         let refresh = try Self.block(try Self.source("Shared/WidgetRefreshIntent.swift"), from: "struct WidgetRefreshIntent")
         #expect(!refresh.contains("openAppWhenRun") && !refresh.contains("HaSetupGate") && !refresh.contains("openURL"))
-        // One read per ↻: WidgetKit reloads after a widget's intent, so the extension asks no second reload.
-        #expect(refresh.contains("} else if !Self.runsInWidgetExtension {\n            WidgetCenter.shared.reloadTimelines(ofKind: kind)"))
-        #expect(refresh.contains("if !Self.runsInWidgetExtension { WidgetCenter.shared.reloadTimelines(ofKind: kind) }"))
+        // Every size of the kind reloads on a ↻; the tapped size's two reloads share one read (serve).
+        #expect(refresh.contains("} else {\n            WidgetCenter.shared.reloadTimelines(ofKind: kind)"))
+        let serve = try Self.source("HearthWidgets/WidgetTimelineServe.swift")
+        #expect(serve.contains("switch kept.admit(key, now: askedAt, as: Entry.self, waiter:"))
     }
 
     // MARK: The tap-matrix gate's two checks
