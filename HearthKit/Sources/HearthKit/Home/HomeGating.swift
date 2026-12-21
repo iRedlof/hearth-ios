@@ -23,14 +23,51 @@ public func getStartedSteps(haConnected: Bool, devicesToChoose: [HaPickSlot],
     return steps
 }
 
-/// Whether the Get started row at `index` has its key (F-104, QA-103 APP-HOME-GETSTARTED): only
-/// the current step, the first still to do, is tappable. The later rows are only listed.
-public func getStartedRowHasKey(index: Int) -> Bool { index == 0 }
+/// One Get started row as drawn (F-104, QA-103 APP-HOME-GETSTARTED). Only the current step, the
+/// first still to do, has its key (and the add-widget how-to it opens); a later step is listed,
+/// not tappable. VoiceOver reads each row as one element with where it is in the order.
+public struct GetStartedRowState: Equatable, Sendable {
+    public let step: GetStartedStep
+    /// 1-based.
+    public let number: Int
+    public let total: Int
+    public var text: GetStartedRowText { GetStartedText.row(step) }
+    /// The current step: its key is drawn and it is the row's one action.
+    public var hasKey: Bool { number == 1 }
 
-/// Whether an Every day row (Goodnight, Routines, Leave-by, Travel days, Safety alerts) opens
-/// its page (F-105 Q17, QA-99): each acts on the house, so until Home Assistant is set up the
-/// row is dimmed and inert.
-public func everyDayRowIsLive(haReady: Bool) -> Bool { haReady }
+    /// The add-widget how-to shows only under the current step, and only while it is open.
+    public func showsHowTo(expanded: Bool) -> Bool { hasKey && step == .addWidget && expanded }
+
+    /// "Step 2 of 2, Put Hearth on your Home Screen, iOS has you add it yourself · 3 quick steps,
+    /// after step 1": a later step says which comes first.
+    public var accessibilityLabel: String {
+        var parts = ["Step \(number) of \(total)", text.title, text.helper]
+        if !hasKey { parts.append("after step \(number - 1)") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// The card's rows, in order.
+public func getStartedRows(_ steps: [GetStartedStep]) -> [GetStartedRowState] {
+    steps.enumerated().map { GetStartedRowState(step: $1, number: $0 + 1, total: steps.count) }
+}
+
+/// One Every day row (Goodnight, Routines, Leave-by, Travel days, Safety alerts), F-105 Q17,
+/// QA-99: each acts on the house, so until Home Assistant is set up the row is dimmed and inert,
+/// with no chevron and VoiceOver's dimmed (disabled) trait.
+public struct EveryDayRowState: Equatable, Sendable {
+    public let live: Bool
+    public var showsChevron: Bool { live }
+    public var disabled: Bool { !live }
+
+    /// A tap: opens `route` only while the row is live; an inert row does nothing.
+    public func tap(_ route: HomeRoute, onTap: (HomeRoute) -> Void) {
+        guard live else { return }
+        onTap(route)
+    }
+}
+
+public func everyDayRow(haReady: Bool) -> EveryDayRowState { EveryDayRowState(live: haReady) }
 
 /// The devices still waiting for a choice: those the confirm left, minus any chosen since.
 public func haDevicesToChoose(waiting: [HaPickSlot], config: HaConfig) -> [HaPickSlot] {

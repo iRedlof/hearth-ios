@@ -1,10 +1,11 @@
 import SwiftUI
 import HearthKit
 
-/// First-run Get started card: only the steps still to do (`getStartedSteps`), each one row with its
-/// key at the right end and a hairline between them (Android's card). The first row is the next
-/// step, with the filled badge. Putting a widget on the Home Screen is the person's to do (iOS
-/// doesn't let an app place one), so its key opens the two-line how-to in place.
+/// First-run Get started card: only the steps still to do (`getStartedSteps`), one row each with a
+/// hairline between them (Android's card). The first row is the current step: the filled badge and
+/// the only key, at its right end (F-104); a later step is listed, not tappable. Putting a widget
+/// on the Home Screen is the person's to do (iOS doesn't let an app place one), so when that is
+/// the current step its key opens the three-step how-to in place.
 struct GetStartedCard: View {
     private let steps: [GetStartedStep]
     private let onStep: (GetStartedStep) -> Void
@@ -37,15 +38,15 @@ struct GetStartedCard: View {
             }
 
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                ForEach(Array(getStartedRows(steps).enumerated()), id: \.offset) { index, state in
                     if index > 0 {
                         Rectangle()
                             .fill(HearthColor.line(scheme))
                             .frame(height: 1)
                             .padding(.leading, Self.badgeSize + Self.stepSpacing)
                     }
-                    row(index + 1, step, current: getStartedRowHasKey(index: index))
-                    if step == .addWidget && showsHowTo { howTo }
+                    row(state)
+                    if state.showsHowTo(expanded: showsHowTo) { howTo }
                 }
             }
         }
@@ -56,10 +57,16 @@ struct GetStartedCard: View {
         .padding(.horizontal, HearthMetrics.groupInset)
     }
 
-    private func row(_ number: Int, _ step: GetStartedStep, current: Bool) -> some View {
-        let text = GetStartedText.row(step)
+    /// One row, read by VoiceOver as one element: "Step 2 of 2, …, after step 1"; the current
+    /// step's element is a button that does what its key does.
+    private func row(_ state: GetStartedRowState) -> some View {
+        let text = state.text
+        let step = state.step
+        let current = state.hasKey
+        let keyTitle = step == .addWidget && showsHowTo ? "Hide" : text.button
+        let act = { if step == .addWidget { showsHowTo.toggle() } else { onStep(step) } }
         return HStack(spacing: Self.stepSpacing) {
-            badge(number, current: current)
+            badge(state.number, current: current)
             VStack(alignment: .leading, spacing: 2) {
                 Text(text.title)
                     .font(HearthFont.rowTitle.font.weight(.medium))
@@ -73,13 +80,13 @@ struct GetStartedCard: View {
             Spacer(minLength: 8)
             // Only the current step has its key (F-104); a later one is listed, not tappable.
             if current {
-                Button(step == .addWidget && showsHowTo ? "Hide" : text.button) {
-                    if step == .addWidget { showsHowTo.toggle() } else { onStep(step) }
-                }
-                .hearthInkSmall()
+                Button(keyTitle, action: act).hearthInkSmall()
             }
         }
         .padding(.vertical, 12)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(state.accessibilityLabel)
+        .modifier(GetStartedRowAction(title: current ? keyTitle : nil, action: act))
     }
 
     /// iOS's own steps for adding a widget, in the order they happen.
@@ -114,6 +121,23 @@ struct GetStartedCard: View {
                 .foregroundStyle(current ? HearthColor.onAccent(scheme) : HearthColor.mute(scheme))
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// The current step's row, as one VoiceOver element, acts as its key; a later step's has no action.
+private struct GetStartedRowAction: ViewModifier {
+    let title: String?
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if let title {
+            content
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint(title)
+                .accessibilityAction(action)
+        } else {
+            content
+        }
     }
 }
 

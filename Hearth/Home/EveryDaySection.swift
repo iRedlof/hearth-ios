@@ -36,9 +36,9 @@ struct EveryDaySection: View {
 
     private func row(_ route: HomeRoute, icon: String, hue: TileHue, title: String,
                      subtitle: String, warn: Bool = false) -> some View {
-        Button {
-            guard everyDayRowIsLive(haReady: haReady) else { return }
-            onTap(route)
+        let state = everyDayRow(haReady: haReady)
+        return Button {
+            state.tap(route, onTap: onTap)
         } label: {
             HearthRow(
                 icon: icon,
@@ -47,13 +47,16 @@ struct EveryDaySection: View {
                 subtitle: haReady ? subtitle : HomeRowText.needsHomeAssistant,
                 subtitleWarn: haReady && warn
             ) {
-                HearthChevron()
+                // An inert row leads nowhere: no chevron.
+                if state.showsChevron { HearthChevron() }
             }
             .opacity(haReady ? 1 : Self.dimmed)
         }
-        .buttonStyle(.plain)
+        // Drawn as it is: the row's own dimming is the only one (a plain style may dim a
+        // disabled row a second time).
+        .buttonStyle(EveryDayRowButtonStyle())
         // Inert until Home Assistant is set up (F-105 Q17): no tap, and VoiceOver says dimmed.
-        .disabled(!everyDayRowIsLive(haReady: haReady))
+        .disabled(state.disabled)
     }
 
     private var goodnightSubtitle: String {
@@ -72,6 +75,16 @@ struct EveryDaySection: View {
         let goodnightActionSet = GoodnightStore.load().actionSet()
         let routines = RoutinesSuggester.suggestedRoutines(from: history, now: Date(), goodnightActionSet: goodnightActionSet)
         return routinesRowSubtitle(enabled: true, learned: routines.count)
+    }
+}
+
+/// An Every day row's label as drawn: a little lighter while pressed, never dimmed by its enabled
+/// state (the row dims itself while Home Assistant isn't set up).
+private struct EveryDayRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 

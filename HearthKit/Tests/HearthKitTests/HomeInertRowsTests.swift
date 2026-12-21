@@ -5,39 +5,41 @@ import Testing
 /// QA-99 (F-105 Q17) and QA-103 APP-HOME-GETSTARTED (F-104): Home rows act only when they can.
 @Suite("Home rows act only when they can")
 struct HomeInertRowsTests {
-    @Test func everyDayRowsAreInertUntilHomeAssistantIsSetUp() {
-        #expect(!everyDayRowIsLive(haReady: false))
-        #expect(everyDayRowIsLive(haReady: true))
+    private final class Taps: @unchecked Sendable {
+        var routes: [HomeRoute] = []
     }
 
-    @Test func onlyTheCurrentGetStartedStepHasItsKey() {
-        let steps = getStartedSteps(haConnected: false, devicesToChoose: [], widgetPlaced: false)
-        #expect(steps == [.connectHomeAssistant, .addWidget])
-        #expect(steps.indices.map(getStartedRowHasKey(index:)) == [true, false])
-        // Once Home Assistant is connected, adding a widget is the current step: its key returns.
-        let next = getStartedSteps(haConnected: true, devicesToChoose: [], widgetPlaced: false)
-        #expect(next == [.addWidget])
-        #expect(getStartedRowHasKey(index: 0))
+    @Test func anEveryDayRowIsInertUntilHomeAssistantIsSetUp() {
+        let taps = Taps()
+        let inert = everyDayRow(haReady: false)
+        inert.tap(.goodnight) { taps.routes.append($0) }
+        #expect(taps.routes.isEmpty, "a tap on a dimmed row does nothing")
+        #expect(inert.disabled, "VoiceOver's dimmed trait")
+        #expect(!inert.showsChevron, "it leads nowhere")
+
+        let live = everyDayRow(haReady: true)
+        live.tap(.goodnight) { taps.routes.append($0) }
+        #expect(taps.routes == [.goodnight])
+        #expect(!live.disabled && live.showsChevron)
     }
 
-    private static let root = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent()
-
-    private func source(_ path: String) throws -> String {
-        try String(contentsOf: Self.root.appendingPathComponent(path), encoding: .utf8)
+    @Test func onlyTheCurrentGetStartedStepHasItsKeyAndHowTo() {
+        let rows = getStartedRows(getStartedSteps(haConnected: false, devicesToChoose: [], widgetPlaced: false))
+        #expect(rows.map(\.step) == [.connectHomeAssistant, .addWidget])
+        #expect(rows.map(\.hasKey) == [true, false])
+        // The add-widget how-to never opens under a step that isn't current.
+        #expect(!rows[1].showsHowTo(expanded: true))
+        // Once Home Assistant is connected, adding a widget is current: its key and how-to return.
+        let next = getStartedRows(getStartedSteps(haConnected: true, devicesToChoose: [], widgetPlaced: false))
+        #expect(next.map(\.hasKey) == [true])
+        #expect(next[0].showsHowTo(expanded: true))
+        #expect(!next[0].showsHowTo(expanded: false))
     }
 
-    /// The views use the rules: the row's Button is disabled and its action guarded; the card
-    /// draws a key only for the current step.
-    @Test func theViewsAreWiredToTheRules() throws {
-        let everyDay = try source("Hearth/Home/EveryDaySection.swift")
-        #expect(everyDay.contains("guard everyDayRowIsLive(haReady: haReady) else { return }"))
-        #expect(everyDay.contains(".disabled(!everyDayRowIsLive(haReady: haReady))"))
-        let card = try source("Hearth/Home/GetStartedCard.swift")
-        #expect(card.contains("current: getStartedRowHasKey(index: index)"))
-        let key = try #require(card.range(of: "Button(step == .addWidget && showsHowTo"))
-        let guarded = try #require(card.range(of: "if current {"))
-        #expect(guarded.lowerBound < key.lowerBound, "the key is drawn only for the current step")
+    @Test func eachRowSaysWhereItIsInTheOrder() {
+        let rows = getStartedRows([.connectHomeAssistant, .addWidget])
+        #expect(rows[0].accessibilityLabel == "Step 1 of 2, Connect Home Assistant, Your alarm, heat, lights and car")
+        #expect(rows[1].accessibilityLabel
+                == "Step 2 of 2, Put Hearth on your Home Screen, iOS has you add it yourself · 3 quick steps, after step 1")
     }
 }
