@@ -18,6 +18,21 @@ struct PanelTextMeasurer {
     /// A tile's state line (caption) at `scale` of the card's text size.
     func reading(_ text: String, scale: CGFloat) -> CGFloat { width(text, token: .caption, weight: .regular, scale: scale) }
 
+    /// A tile name's font at a step (F-108): footnote bold, or one step smaller (caption bold), the
+    /// step every name of a page takes together.
+    static func tileNameToken(_ step: PanelTileNameStep) -> HearthFont { step == .full ? .footnote : .caption }
+
+    /// The tile plan's measure (`panelTilePlan`): the widths and line heights the tile draws with.
+    var tileMeasure: PanelTileMeasure {
+        let measurer = self
+        return PanelTileMeasure(
+            name: { measurer.width($0, token: Self.tileNameToken($1), weight: .bold) },
+            nameLineHeight: { measurer.lineHeight(token: Self.tileNameToken($0), weight: .bold) },
+            reading: { measurer.reading($0, scale: $1) },
+            readingLineHeight: { measurer.lineHeight(token: .caption, weight: .regular, scale: $0) },
+            moreLineHeight: lineHeight(token: .caption, weight: .regular))
+    }
+
     /// One line of a tile's name as drawn (Roboto Flex's ascender + descender + leading).
     var nameLineHeight: CGFloat { uiFont(.footnote, weight: .bold, scale: 1).lineHeight.rounded(.up) }
 

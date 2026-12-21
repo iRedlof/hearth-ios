@@ -1,27 +1,28 @@
 import SwiftUI
 import HearthKit
 
-/// A grid tile: its glyph at the top-left, its name (two lines, then "…"; never shrunk), and one
-/// state line ("On · 80%", "Last: 9:05 PM", "Unavailable"). Roomy stacks glyph, name and state;
-/// otherwise the state sits beside the glyph on the top row, the name keeps the full width under
-/// them, and the tile is one line shorter.
+/// A grid tile as planned (`panelTilePlan`, F-108): its glyph at the top-left, its name (whole
+/// words, one or two lines, never "…"), and one state line ("On · 80%", "Last: 9:05 PM",
+/// "Unavailable"). Stacked puts glyph, name and state one under another; compact sets the state
+/// beside the glyph with the name under them. Every line is drawn in a frame of its planned
+/// height, so the tile is exactly as tall as the plan measured.
 ///
 /// A switch (Lights, Favourites) carries its glyph in a disk and fills light while it is on. An
 /// action (Quick actions) has its own bare glyph on the body's chip.
 struct BeaconPanelTile: View {
-    let tile: PanelTile
-    /// The name as drawn, fitted to the tile's width in two lines (`panelFittedText`).
-    let name: String
-    /// The state line as drawn, and the size the whole page draws its state lines at
-    /// (`panelReadingPlan`).
-    let reading: String
+    let planned: PanelPlannedTile
+    /// The names' font: as designed, or the one step smaller the whole page takes.
+    let nameToken: HearthFont
+    let nameLineHeight: CGFloat
+    /// The size the whole page draws its state lines at (`panelReadingPlan`).
     let readingScale: CGFloat
-    let roomy: Bool
+    let readingLineHeight: CGFloat
     let shape: BeaconTileShape
     let look: BeaconLook
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.panelSize) private var panelSize
     private var growth: CGFloat { panelSize.growth }
+    private var tile: PanelTile { planned.tile }
 
     private var switchOn: Bool { shape == .tile && tile.lit }
     private var ink: Color { Color(argb: switchOn ? look.chipPrimaryInk : look.ink) }
@@ -43,7 +44,7 @@ struct BeaconPanelTile: View {
     }
 
     @ViewBuilder private var content: some View {
-        if roomy {
+        if planned.stacked {
             VStack(alignment: .leading, spacing: PanelMetrics.tileLineGap * growth) {
                 glyph.padding(.bottom, PanelMetrics.tileGlyphBottomGap * growth)
                 nameText
@@ -70,20 +71,20 @@ struct BeaconPanelTile: View {
         }
     }
 
-    /// Two lines at most, already broken and cut ("…") to fit: one text, never a set of
-    /// candidates for SwiftUI to try.
+    /// The planned lines, already broken between whole words: one text in its planned height.
     private var nameText: some View {
-        TightEllipsis.text(name, pointSize: HearthFont.footnote.pointSize(scale: textScale))
-            .font(HearthFont.footnote.font(scale: textScale).weight(.bold))
+        Text(verbatim: planned.name)
+            .font(nameToken.font(scale: textScale).weight(.bold))
             .foregroundStyle(ink)
-            .lineLimit(PanelMetrics.tileNameLines)
-            .fixedSize(horizontal: false, vertical: true)
+            .lineLimit(planned.nameLines.count)
+            .frame(height: CGFloat(planned.nameLines.count) * nameLineHeight, alignment: .topLeading)
     }
 
     @ViewBuilder private var readingText: some View {
-        if !reading.isEmpty {
-            Text(reading).font(HearthFont.caption.font(scale: textScale * readingScale))
+        if !planned.reading.isEmpty {
+            Text(planned.reading).font(HearthFont.caption.font(scale: textScale * readingScale))
                 .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
+                .frame(height: readingLineHeight, alignment: .leading)
         }
     }
 }
