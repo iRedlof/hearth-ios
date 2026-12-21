@@ -106,11 +106,11 @@ public struct AlarmBeaconView: View {
         snap.error.map(beaconNeedsSettings) == true || snap.error.map(beaconNeedsSignIn) == true
     }
 
-    /// The one action that fixes the card, so the bright primary key.
+    /// The one action that fixes the card, so the bright primary key: Sign in / Open Settings in the
+    /// actions' slot (F-106).
     private var recoveryKey: some View {
-        Button(intent: HaSetupIntent(reconnect: snap.needsSignIn, kind: Self.kind)) {
-            BeaconPanelKey(title: panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn).label, style: .primary)
-        }.buttonStyle(.plain)
+        BeaconFixKey(action: panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn), kind: Self.kind,
+                     style: .primary)
     }
 
     /// While the panel can't be reached, its reading is old or it is unavailable: one real key
@@ -194,11 +194,12 @@ public struct AlarmBeaconView: View {
             doorLabel(title, size: size)          // the pressed key: "Working…", whatever the lock reports meanwhile
         } else if doorSignInRepeatsMainKey {
             EmptyView()                                  // one "Sign in" is enough: the full-width key
-        } else if !snap.doorSelected || snap.doorError.map(beaconNeedsSettings) == true
-                    || snap.doorError.map(beaconNeedsSignIn) == true {
-            Button(intent: HaSetupIntent(reconnect: snap.doorError.map(beaconNeedsSignIn) == true, kind: Self.kind)) {
-                doorLabel(snap.doorError.map(beaconNeedsSignIn) == true ? "Sign in" : "Settings", size: size)
+        } else if !snap.doorSelected || snap.doorError.map(beaconNeedsSettings) == true {
+            // Sign in / Open Settings in the door's key slot (F-106), spoken with the card.
+            Button(intent: HaSetupIntent(reconnect: doorFix.reconnect, kind: Self.kind)) {
+                doorLabel(doorFixWord(size), size: size)
             }.buttonStyle(.plain)
+                .accessibilityLabel(doorFix.spokenLabel(card: widgetCardName(kindID: Self.kind)))
         } else if snap.commandPending && snap.doorLocked != nil {
             // An alarm command runs: the door key is drawn, not a control, and dims like the others.
             doorLabel(snap.doorLocked == true ? LockAction.unlock.label : LockAction.lock.label, size: size)
@@ -231,6 +232,21 @@ public struct AlarmBeaconView: View {
                 doorLabel(widgetTryAgain, size: size, tint: attention)
             }.buttonStyle(.plain)
                 .accessibilityLabel(rowKeyAccessibilityLabel("\(widgetTryAgain), \(LockAction.lock.label)", on: snap.doorName))
+        }
+    }
+
+    /// The door's fix (F-106): Sign in when its read was refused, otherwise Open Settings (no door
+    /// chosen, a "Set up…" error, a door that is gone).
+    private var doorFix: PanelAction {
+        panelRecoveryAction(setup: false, needsSignIn: snap.doorError.map(beaconNeedsSignIn) == true)
+    }
+
+    /// "Open Settings", or "Settings" where the row is short of room (as Check again gives "Check").
+    private func doorFixWord(_ size: DoorKeySize) -> String {
+        switch size {
+        case .single(let narrow): narrow ? alarmFixShortWord(doorFix) : doorFix.label
+        case .compact(let layout, let width):
+            alarmFixWord(doorFix, rowWidth: width, layout: layout, shortestStatus: snap.doorCompactStatusLines.last ?? "")
         }
     }
 

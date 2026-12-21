@@ -91,6 +91,19 @@ struct CompactThermostatMessageView: View {
     /// The key a card that needs the person shows (Connect, Sign in, Open Settings; QA-95, F-106):
     /// its one way into Hearth, the rest of the card opening nothing (F-104a).
     var action: PanelAction? = nil
+    private static let kind = "com.rohit.hearth.thermostat"
+
+    /// Sign in / Open Settings are the fix key (F-106); Connect keeps its arrow key.
+    @ViewBuilder private func key(_ action: PanelAction) -> some View {
+        if action.isFix {
+            BeaconFixKey(action: action, kind: Self.kind)
+        } else {
+            Button(intent: HaSetupIntent(reconnect: action.reconnect, kind: Self.kind)) {
+                BeaconPanelKey(title: action.label, icon: BeaconFixKey.icon)
+            }
+            .buttonStyle(.plain)
+        }
+    }
 
     var body: some View {
         let k = CtScale.home(size, textScale: look.textScale)
@@ -102,16 +115,13 @@ struct CompactThermostatMessageView: View {
             CtWrapped(text: message, maximum: k.type(17), width: text, weight: .semibold, color: look.ink)
             Spacer(minLength: k.pt(action == nil ? 20 : 8))
             if let action {
-                Button(intent: HaSetupIntent(reconnect: action == .signIn, kind: "com.rohit.hearth.thermostat")) {
-                    BeaconPanelKey(title: action.label, icon: "arrow.right")
-                }
-                .buttonStyle(.plain)
-                .frame(width: text)
+                key(action).frame(width: text)
             }
         }
         .padding(pad + k.pt(4))
         .frame(width: size.width, height: size.height)
-        .accessibilityElement(children: .combine)
+        // With a key the card keeps it its own element, so VoiceOver (and a tap) can reach it.
+        .accessibilityElement(children: action == nil ? .combine : .contain)
     }
 
     private func header(k: CtScale, width: CGFloat) -> some View {

@@ -214,10 +214,9 @@ public struct ThermostatBeaconView: View {
 
     /// Only the person can put it right (sign in again, a missing entity): the one key opens
     /// Hearth in place of the Mode / Fan / Resume row.
+    /// Sign in / Open Settings in the control row's slot (F-106).
     private var recoveryKey: some View {
-        Button(intent: HaSetupIntent(reconnect: snap.needsSignIn, kind: Self.kind)) {
-            BeaconPanelKey(title: panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn).label)
-        }.buttonStyle(.plain)
+        BeaconFixKey(action: panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn), kind: Self.kind)
     }
 
     /// Off middle message — the shared well, "Off / Choose a mode to turn on" (Android parity).

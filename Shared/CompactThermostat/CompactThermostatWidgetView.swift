@@ -16,16 +16,18 @@ struct CompactThermostatWidgetView: View {
     let model: CompactThermostatModel
     let snap: ThermostatSnapshot
     let family: WidgetFamily
+    /// The small square's readings "›" (F-105 Q13); nil on an inert sample and the Lock Screen.
+    var readingsLink: URL? = nil
     @Environment(\.cardStyle) private var cardStyle
 
-    init(model: CompactThermostatModel, snapshot: ThermostatSnapshot, family: WidgetFamily) {
-        self.model = model; self.snap = snapshot; self.family = family
+    init(model: CompactThermostatModel, snapshot: ThermostatSnapshot, family: WidgetFamily, readingsLink: URL? = nil) {
+        self.model = model; self.snap = snapshot; self.family = family; self.readingsLink = readingsLink
     }
 
     /// The view for one snapshot in a slot, its model built for that slot.
-    init(_ snapshot: ThermostatSnapshot, outside: CompactOutside?, family: WidgetFamily) {
+    init(_ snapshot: ThermostatSnapshot, outside: CompactOutside?, family: WidgetFamily, readingsLink: URL? = nil) {
         self.init(model: compactThermostatModel(snapshot, outside: outside, family: CompactFamily(family)),
-                  snapshot: snapshot, family: family)
+                  snapshot: snapshot, family: family, readingsLink: readingsLink)
     }
 
     var body: some View {
@@ -45,7 +47,8 @@ struct CompactThermostatWidgetView: View {
                 if family == .systemMedium {
                     CompactThermostatMediumView(model: model, bar: bar, snap: snap, size: size, look: look)
                 } else {
-                    CompactThermostatSmallView(model: model, bar: bar, snap: snap, size: size, look: look)
+                    CompactThermostatSmallView(model: model, bar: bar, snap: snap, size: size, look: look,
+                                               readingsLink: readingsLink)
                 }
             } else {
                 CompactThermostatMessageView(model: model, message: model.message ?? model.status.word,

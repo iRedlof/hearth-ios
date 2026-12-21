@@ -603,7 +603,8 @@ private struct ThermostatBeaconEntryView: View {
 
 /// The compact small square and Lock Screen pair. On the Lock Screen the whole widget opens the
 /// thermostat's readings (it can hold no control); the small square opens nothing by itself
-/// (F-104a, QA-94): its own keys act, and a tap anywhere else lands on the catcher.
+/// (F-104a, QA-94): its own keys act, its reading row is the "›" to the readings (F-105 Q13), and a
+/// tap anywhere else lands on the catcher.
 private struct CompactThermostatEntryView: View {
     let entry: ThermostatEntry
     @Environment(\.widgetFamily) private var family
@@ -629,6 +630,8 @@ private struct CompactThermostatEntryView: View {
 
     // Kept out of `body` so neither expression exceeds the type-checker's complexity budget.
     private var compact: CompactThermostatWidgetView {
-        CompactThermostatWidgetView(entry.snap, outside: entry.payload?.outside, family: family)
+        // The small square's reading row is its "›" to the readings; the Lock Screen's whole widget is.
+        CompactThermostatWidgetView(entry.snap, outside: entry.payload?.outside, family: family,
+            readingsLink: family == .systemSmall ? thermostatReadingsURL(for: entry.payload?.destination ?? .inert) : nil)
     }
 }

@@ -163,11 +163,12 @@ public struct CarBeaconView: View {
     /// The key under the readings: the Tesla app, or Hearth when only the person can put the
     /// card right (sign in again, a missing entity).
     @ViewBuilder private var openTesla: some View {
-        let recovery = panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn).label
-        if interactionMode == .inert {
-            actionLabel(snap.needsSettings ? recovery : Self.openTeslaTitle)
-        } else if snap.needsSettings {
-            Button(intent: HaSetupIntent(reconnect: snap.needsSignIn, kind: Self.kind)) { actionLabel(recovery) }.buttonStyle(.plain)
+        if snap.needsSettings {
+            // Sign in / Open Settings: the fix key, which every card draws as this one (F-106).
+            BeaconFixKey(action: panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn), kind: Self.kind,
+                         interactionsEnabled: interactionMode != .inert)
+        } else if interactionMode == .inert {
+            actionLabel(Self.openTeslaTitle)
         } else {
             // Deep-links to the Tesla app: the card's one way into another app (F-104a).
             Link(destination: URL(string: "tesla://")!) { actionLabel(Self.openTeslaTitle) }
@@ -355,11 +356,12 @@ private struct CarReadableSummary: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Check again")
             if payload.snapshot.needsSettings {
-                let recovery = panelRecoveryAction(setup: false, needsSignIn: payload.snapshot.needsSignIn).label
+                let fix = panelRecoveryAction(setup: false, needsSignIn: payload.snapshot.needsSignIn)
                 Button(intent: HaSetupIntent(reconnect: payload.snapshot.needsSignIn, kind: Self.kind)) {
-                    keyLabel(recovery)
+                    keyLabel(fix.label)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(fix.spokenLabel(card: widgetCardName(kindID: Self.kind)))
             } else {
                 Link(destination: URL(string: "tesla://")!) { keyLabel("Open Tesla") }
             }

@@ -19,6 +19,9 @@ struct AlarmGarageRowView: View {
     private var ink: Color { Color(argb: look.ink) }
     private var needsSignIn: Bool { garage.error.map(beaconNeedsSignIn) == true }
     private var needsSettings: Bool { garage.error.map(beaconNeedsSettings) == true }
+    /// The garage's fix (F-106): Sign in when its read was refused, otherwise Open Settings.
+    private var fix: PanelAction { panelRecoveryAction(setup: false, needsSignIn: needsSignIn) }
+    private static let kind = "com.rohit.hearth.alarm"
     private var hasOrigin: Bool { !scope.isEmpty && !garage.actionRevision.isEmpty }
 
     var body: some View {
@@ -91,9 +94,11 @@ struct AlarmGarageRowView: View {
                 label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)
             }
         } else if needsSignIn || needsSettings {
-            Button(intent: HaSetupIntent(reconnect: needsSignIn, kind: "com.rohit.hearth.alarm")) {
-                label(needsSignIn ? "Sign in" : "Settings")
+            // Sign in / Open Settings in the row's key slot (F-106), spoken with the card.
+            Button(intent: HaSetupIntent(reconnect: fix.reconnect, kind: Self.kind)) {
+                label(fixWord(fix))
             }.buttonStyle(.plain)
+                .accessibilityLabel(fix.spokenLabel(card: widgetCardName(kindID: Self.kind)))
         }
     }
 
@@ -102,6 +107,11 @@ struct AlarmGarageRowView: View {
         let retry = (garage.commandNotice != nil || garage.held != nil) && (garage.action != nil || garage.held?.key == .checkAgain)
         return AlarmCompactDoorLabel(text: text, ink: retry ? Color(argb: look.heat) : ink,
                                      fill: Color(argb: look.chip), layout: layout, ring: ring)
+    }
+
+    /// "Open Settings", or "Settings" where the whole phrase would leave the row's shortest line no room.
+    private func fixWord(_ fix: PanelAction) -> String {
+        alarmFixWord(fix, rowWidth: rowWidth, layout: layout, shortestStatus: alarmGarageStatusLines(garage).last ?? "")
     }
 
     /// "Check again", or "Check" where the whole phrase would leave the row's shortest line no room.

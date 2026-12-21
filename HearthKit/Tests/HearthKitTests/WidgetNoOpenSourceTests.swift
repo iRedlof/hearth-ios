@@ -144,6 +144,9 @@ struct WidgetNoOpenSourceTests {
         snap.needsSettings = false
         #expect(compactThermostatSetupAction(snap) == nil)
         let view = try Self.source("Shared/CompactThermostat/CompactThermostatMediumView.swift")
-        #expect(view.contains("Button(intent: HaSetupIntent(reconnect: action == .signIn, kind: \"com.rohit.hearth.thermostat\"))"))
+        // Sign in / Open Settings are the fix key (F-106); Connect its own arrow key.
+        #expect(view.contains("BeaconFixKey(action: action, kind: Self.kind)"))
+        #expect(view.contains("Button(intent: HaSetupIntent(reconnect: action.reconnect, kind: Self.kind))"))
+        #expect(view.contains("private static let kind = \"com.rohit.hearth.thermostat\""))
     }
 }
