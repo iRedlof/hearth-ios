@@ -703,6 +703,7 @@ final class TapMatrix {
                                      before: stepBefore ?? Set(stepAll), after: stepAfter)
             }
             stepDetail = " step before=\(stepBefore.map { $0.sorted() } ?? ["(not read)"]) after=\(stepAfter.sorted())"
+                + (stepAfter.count < stepAll.count ? " card: \(labelDump(frame()))" : "")
             // Seen, not only in the tree: the headless Simulator redraws a Home Screen widget only at
             // discrete moments (2026-12-21 experiments), so the card is re-hosted (a page away and back)
             // and its words read by OCR. Recorded per case.
@@ -734,26 +735,20 @@ final class TapMatrix {
         case "early":
             // Nothing sent or opened, "Tap again" drawn, and the step's own caption still on the card (a
             // blind second tap that hit the base's key instead opens another step: another caption).
-            // The tree shows the redraw ~2 s late, and a read mid-redraw can fail: up to 12 s, one read a look.
-            let caption = (expect["all"] as? [String] ?? []).filter { $0 != "Tap again" }
-            var tapAgain = false, captionDrawn = false, lastRead: [String] = []
+            // The step stays open with "Tap again" as its caption (intent table CPW-11-EARLY; CpCardMapping) and
+            // its own keys: a blind second tap that hit the base's key opens another step (other words). The
+            // tree shows the redraw ~2 s late: up to 12 s, by exact counts.
+            let keys = (expect["all"] as? [String] ?? []).filter { $0 != "Tap again" }
+            var tapAgain = false, keysDrawn = false
             let until = Date().addingTimeInterval(12)
             repeat {
-                if scopeFor(frame()) != nil {
-                    // Exact counts (CONTAINS / MATCHES counts can block for seconds while a step redraws).
-                    tapAgain = liveCount("Tap again", button: true, in: frame()) > 0 || liveCount("Tap again", button: false, in: frame()) > 0
-                    captionDrawn = caption.allSatisfy { w in liveCount(w, button: false, in: frame()) >= 1 }
-                } else if scope == nil {   // the island: SpringBoard's snapshot of its frame
-                    let items = labels(in: frame())
-                    lastRead = items.map(\.label)
-                    tapAgain = items.contains { $0.label.contains("Tap again") }
-                    captionDrawn = caption.allSatisfy { w in items.contains { !$0.isButton && $0.label == w } }
-                }
-                if tapAgain && captionDrawn { break }
+                tapAgain = liveCount("Tap again", button: false, in: frame()) > 0 || liveCount("Tap again", button: true, in: frame()) > 0
+                keysDrawn = (liveDrawn(keys, baseKeys: caseBaseKeys, in: frame()) ?? []).count == keys.count
+                if tapAgain && keysDrawn { break }
                 Thread.sleep(forTimeInterval: 0.5)
             } while Date() < until
-            pass = Self.isQuiet(front: front, log) && tapAgain && captionDrawn
-            stepDetail = " Tap again drawn=\(tapAgain) caption \(caption) drawn=\(captionDrawn)" + (pass ? "" : " card: \(lastRead.prefix(24))")
+            pass = Self.isQuiet(front: front, log) && tapAgain && keysDrawn
+            stepDetail = " Tap again drawn=\(tapAgain) the step's keys \(keys) drawn=\(keysDrawn)" + (pass ? "" : " card: \(labelDump(frame()))")
         case "refused":
             // The key is refused where it is: nothing sent, and the card says so in its own words.
             let words = expect["contains"] as? [String] ?? []
@@ -2047,6 +2042,19 @@ final class TapMatrix {
 
     static let stepButtonWords: Set<String> = ["Not yet", "Cancel"]
 
+    /// What the card's tree holds now ("[b] " for keys), for a failure's detail: one snapshot, no element read.
+    func labelDump(_ frame: CGRect) -> [String] {
+        if scope == nil { return labels(in: frame).map { ($0.isButton ? "[b] " : "") + $0.label } }
+        guard let scope = scopeFor(frame), let snap = try? scope.snapshot() else { return ["(unread)"] }
+        var out: [String] = []
+        func walk(_ n: XCUIElementSnapshot) {
+            if !n.label.isEmpty, n.elementType == .button || n.elementType == .staticText { out.append((n.elementType == .button ? "[b] " : "") + n.label) }
+            n.children.forEach(walk)
+        }
+        walk(snap)
+        return Array(out.prefix(30))
+    }
+
     /// The card's text labels now (one snapshot of its scope; empty when it has none).
     func liveTextLabels(in frame: CGRect) -> [String] {
         guard let scope = scopeFor(frame), let snap = try? scope.snapshot() else { return [] }
@@ -2109,7 +2117,7 @@ final class TapMatrix {
         // Right of the rail, where the keys and the step's caption are drawn (the rail's hero can draw a
         // key's own word, e.g. the Beacon's "Join").
         let rail = card.width * 0.36
-        return ScreenText.read(CGRect(x: card.minX + rail, y: card.minY, width: card.width - rail, height: card.height))
+        return ScreenText.stacked(ScreenText.read(CGRect(x: card.minX + rail, y: card.minY, width: card.width - rail, height: card.height)))
     }
 
     /// A step is seen when each of its keys is drawn once as a whole key line ("Accept now" inside the

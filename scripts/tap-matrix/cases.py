@@ -151,7 +151,7 @@ CP_FLOWS = {
     "04-offer": [
         ("CPW-11-ACCEPT", ANSWER("Accept now", "Accept now"), expect("sends", command="accept")),
         ("CPW-11-NOTYET", ANSWER("Accept now", "Not yet"), expect("closes")),
-        ("CPW-11-EARLY", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze")), expect("early", all=[ACCEPT_STEP["all"][0], "Tap again"])),
+        ("CPW-11-EARLY", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze")), expect("early", all=["Tap again", "Not yet", "Accept now"])),
         ("CPW-12-ACCEPT", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze"), WAIT(1.6), TAP("Accept now")),
          expect("sends", command="accept")),
         ("CPW-12-NOTYET", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze"), WAIT(1.0), TAP("Not yet")), expect("closes")),
@@ -308,8 +308,9 @@ ISLAND_RULES = [
 ISLAND = {  # expanded: the stages whose island differs (keys or none)
     "02-in-line": [("DI-X-INLINE", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
     "04-offer": [("DI-X-KEYS", key("Accept now"), ACCEPT_STEP),
-                 # The island's step caption IS "Tap again" after an early tap (QA-61: it takes the caption line's place).
-                 ("DI-X-TAPAGAIN", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze")), expect("early", all=["Tap again"])),
+                 # After an early tap the step's caption IS "Tap again" (QA-61, intent table CPW-11-EARLY / DI-X-TAPAGAIN)
+                 # and its keys stay: those prove it is still the Accept step (a blind tap on Snooze opens another).
+                 ("DI-X-TAPAGAIN", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze")), expect("early", all=["Tap again", "Not yet", "Accept now"])),
                  ("DI-X-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(0.8), MARK, {"tapText": "…$"}),
                   expect("noop"))],
     "19-snoozed": [("DI-X-KEYS", key("Rejoin"), REJOIN_STEP)],
@@ -1085,6 +1086,17 @@ final class TapMatrixTests: XCTestCase {{
         let at = try XCTUnwrap(ScreenText.find("Accept now", in: lines).first)
         XCTAssertGreaterThan(at.midX, 160, "a word found in the wrong place")
         XCTAssertEqual(ScreenText.normalized("I\\u{{2019}}m done\\u{{2026}}"), "i'm done...")
+        // Rerun H: a key's label on two lines ("Not" over "yet") is one key.
+        let small = CGSize(width: 120, height: 80)
+        let two = UIGraphicsImageRenderer(size: small, format: format).image {{ ctx in
+            UIColor.black.setFill(); ctx.fill(CGRect(origin: .zero, size: small))
+            let a2: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: UIColor.white]
+            ("Not" as NSString).draw(at: CGPoint(x: 40, y: 14), withAttributes: a2)
+            ("yet" as NSString).draw(at: CGPoint(x: 42, y: 36), withAttributes: a2)
+        }}
+        let stackedLines = ScreenText.stacked(ScreenText.recognize(try XCTUnwrap(two.cgImage), region: CGRect(origin: .zero, size: small)))
+        XCTAssertEqual(ScreenText.keys("Not yet", in: stackedLines).count, 1, "a two-line key wasn't read as its label: \\(ScreenText.describe(stackedLines))")
+        XCTAssertEqual(ScreenText.stacked(lines).count, lines.count, "two keys side by side were joined: \\(ScreenText.describe(lines))")
     }}
 
 {funcs}

@@ -97,6 +97,22 @@ enum ScreenText {
 
     static func describe(_ lines: [Line]) -> String { lines.map(\.text).joined(separator: " | ") }
 
+    /// A key's label drawn on two lines ("Not" over "yet" in the Snooze step's four narrow keys, rerun H) is
+    /// one line: a line directly under another (centres within 12 pt across, gap under 8 pt) joins it.
+    static func stacked(_ lines: [Line]) -> [Line] {
+        var out: [Line] = []
+        for line in lines.sorted(by: { $0.frame.minY < $1.frame.minY }) {
+            if let i = out.lastIndex(where: { abs($0.frame.midX - line.frame.midX) < 12
+                && line.frame.minY - $0.frame.maxY < 8 && line.frame.minY > $0.frame.midY }) {
+                let top = out[i]
+                out[i] = Line(text: top.text + " " + line.text, frame: top.frame.union(line.frame), candidate: top.candidate, region: top.region)
+            } else {
+                out.append(line)
+            }
+        }
+        return out
+    }
+
     /// Vision's normalized box (origin bottom-left) in screen points.
     private static func toScreen(_ b: CGRect, in rect: CGRect) -> CGRect {
         CGRect(x: rect.minX + b.minX * rect.width, y: rect.minY + (1 - b.maxY) * rect.height,

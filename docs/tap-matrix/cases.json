@@ -803,8 +803,9 @@
     {
      "expect": {
       "all": [
-       "Tap Accept now again to confirm",
-       "Tap again"
+       "Tap again",
+       "Not yet",
+       "Accept now"
       ],
       "outcome": "early"
      },
@@ -7767,7 +7768,9 @@
     {
      "expect": {
       "all": [
-       "Tap again"
+       "Tap again",
+       "Not yet",
+       "Accept now"
       ],
       "outcome": "early"
      },

@@ -215,6 +215,17 @@ final class TapMatrixTests: XCTestCase {
         let at = try XCTUnwrap(ScreenText.find("Accept now", in: lines).first)
         XCTAssertGreaterThan(at.midX, 160, "a word found in the wrong place")
         XCTAssertEqual(ScreenText.normalized("I\u{2019}m done\u{2026}"), "i'm done...")
+        // Rerun H: a key's label on two lines ("Not" over "yet") is one key.
+        let small = CGSize(width: 120, height: 80)
+        let two = UIGraphicsImageRenderer(size: small, format: format).image { ctx in
+            UIColor.black.setFill(); ctx.fill(CGRect(origin: .zero, size: small))
+            let a2: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: UIColor.white]
+            ("Not" as NSString).draw(at: CGPoint(x: 40, y: 14), withAttributes: a2)
+            ("yet" as NSString).draw(at: CGPoint(x: 42, y: 36), withAttributes: a2)
+        }
+        let stackedLines = ScreenText.stacked(ScreenText.recognize(try XCTUnwrap(two.cgImage), region: CGRect(origin: .zero, size: small)))
+        XCTAssertEqual(ScreenText.keys("Not yet", in: stackedLines).count, 1, "a two-line key wasn't read as its label: \(ScreenText.describe(stackedLines))")
+        XCTAssertEqual(ScreenText.stacked(lines).count, lines.count, "two keys side by side were joined: \(ScreenText.describe(lines))")
     }
 
     func testProbeAcceptOnce() throws { try run("testProbeAcceptOnce") }
