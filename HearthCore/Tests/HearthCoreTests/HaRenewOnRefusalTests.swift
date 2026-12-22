@@ -28,13 +28,17 @@ struct HaRenewOnRefusalTests {
     /// Gives b1, b2, … ; the renewals numbered in `failing` throw their error instead.
     actor Renewals {
         let failing: [Int: any Error]
-        let slow: Bool
+        /// Renewals after the first end only once this home has refused all eight reads of the test.
+        let reads: Home?
         private(set) var count = 0
-        init(failing: [Int: any Error] = [:], slow: Bool = false) { self.failing = failing; self.slow = slow }
+        init(failing: [Int: any Error] = [:], sharedBy reads: Home? = nil) { self.failing = failing; self.reads = reads }
         func next() async throws -> HaTokens {
             count += 1
             let mine = count
-            if slow, mine > 1 { try await Task.sleep(nanoseconds: 100_000_000) }
+            if let reads, mine > 1 {
+                while await reads.calls.count < 8 { await Task.yield() }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
             if let error = failing[mine] { throw error }
             return HaTokens(access: "b\(mine)", expiresAt: .greatestFiniteMagnitude, refresh: nil)
         }
@@ -49,6 +53,14 @@ struct HaRenewOnRefusalTests {
     static func client(_ home: Home, _ renewals: Renewals, clock: Clock = Clock(), config: HaConfig = config) -> HaClient {
         HaClient(config, auth: HaAuth(renew: { _, _ in try await renewals.next() }, nowMilliseconds: { clock.ms }),
                  transport: { await home.answer($0) })
+    }
+    /// The second renewal (b2) ends only once the test says so.
+    static func held(_ renewals: Renewals, until mayEnd: Count) -> HaAuth {
+        HaAuth(renew: { _, _ in
+            let tokens = try await renewals.next()
+            if tokens.access == "b2" { while await mayEnd.value == 0 { await Task.yield() } }
+            return tokens
+        }, nowMilliseconds: { 0 })
     }
     static func failure(_ work: () async throws -> Void) async -> (any Error)? {
         do { try await work(); return nil } catch { return error }
@@ -123,7 +135,7 @@ struct HaRenewOnRefusalTests {
 
     @Test("Reads refused together share one renewal")
     func shared() async throws {
-        let home = Home(good: ["b2"]), renewals = Renewals(slow: true)
+        let home = Home(good: ["b2"]), renewals = Renewals(sharedBy: home)
         let client = Self.client(home, renewals)
         _ = try await client.bearerToken()   // b1, which every read then carries
         try await withThrowingTaskGroup(of: Void.self) { group in
@@ -162,19 +174,19 @@ struct HaRenewOnRefusalTests {
 
     @Test("Signing out during the renewal: no bearer from it is used or kept")
     func forgotten() async throws {
-        let renewals = Renewals(slow: true)
-        let auth = HaAuth(renew: { _, _ in try await renewals.next() }, nowMilliseconds: { 0 })
+        let renewals = Renewals(), mayEnd = Count(), auth = Self.held(renewals, until: mayEnd)
         let old = try await auth.accessToken(Self.config)
         let renewal = Task { try await auth.renewed(Self.config, refused: old) }
         while await renewals.count < 2 { await Task.yield() }
         await auth.forget()
+        _ = await mayEnd.next()
         #expect(await Self.failure { _ = try await renewal.value } != nil)
         #expect(try await auth.accessToken(Self.config) == "b3")
     }
 
     @Test("Callers sharing a renewal that fails all get its answer; the next call tries again")
     func sharedFailure() async throws {
-        let home = Home(good: ["b3"]), renewals = Renewals(failing: [2: URLError(.timedOut)], slow: true)
+        let home = Home(good: ["b3"]), renewals = Renewals(failing: [2: URLError(.timedOut)], sharedBy: home)
         let client = Self.client(home, renewals)
         _ = try await client.bearerToken()
         let words = await withTaskGroup(of: String?.self) { group in
@@ -191,13 +203,13 @@ struct HaRenewOnRefusalTests {
 
     @Test("One caller cancelled mid-renewal: it ends as cancelled, the others get the bearer, and it is kept")
     func cancelled() async throws {
-        let renewals = Renewals(slow: true)
-        let auth = HaAuth(renew: { _, _ in try await renewals.next() }, nowMilliseconds: { 0 })
+        let renewals = Renewals(), mayEnd = Count(), auth = Self.held(renewals, until: mayEnd)
         let old = try await auth.accessToken(Self.config)
         let leaving = Task { try await auth.renewed(Self.config, refused: old) }
+        while await renewals.count < 2 { await Task.yield() }   // it is waiting on the renewal it started
         let staying = Task { try await auth.renewed(Self.config, refused: old) }
-        while await renewals.count < 2 { await Task.yield() }
         leaving.cancel()
+        _ = await mayEnd.next()
         #expect(await Self.failure { _ = try await leaving.value } is CancellationError)
         #expect(try await staying.value == "b2")
         #expect(try await auth.accessToken(Self.config) == "b2")
