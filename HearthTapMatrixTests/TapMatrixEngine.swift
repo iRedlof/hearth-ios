@@ -1425,7 +1425,15 @@ final class TapMatrix {
         var marks: [Double] = [1, 3, 6, 12, 19]
         // A nudge (2026-12-21 experiment): one tap on blank wallpaper, away from every widget, at this time.
         var nudge = seed["nudgeAt"] as? Double
+        // A page swipe away and back (2026-12-21 experiment): SpringBoard re-hosts the widget's view.
+        var swipe = seed["swipeAt"] as? Double
         while Date().timeIntervalSince(tappedAt) < 20 {
+            if let w = swipe, Date().timeIntervalSince(tappedAt) >= w {
+                swipe = nil
+                NSLog("TAPMATRIX-PROBE %@", String(format: "swipe: to page 2 and back at +%.2f s", Date().timeIntervalSince(tappedAt)))
+                springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8); springboard.swipeRight(); Thread.sleep(forTimeInterval: 0.8)
+                NSLog("TAPMATRIX-PROBE %@", String(format: "swipe: back at +%.2f s", Date().timeIntervalSince(tappedAt)))
+            }
             if let n = nudge, Date().timeIntervalSince(tappedAt) >= n {
                 nudge = nil
                 NSLog("TAPMATRIX-PROBE %@", String(format: "nudge: a tap on blank wallpaper at +%.2f s", Date().timeIntervalSince(tappedAt)))

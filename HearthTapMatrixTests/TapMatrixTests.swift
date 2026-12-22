@@ -204,6 +204,8 @@ final class TapMatrixTests: XCTestCase {
     func testProbeAcceptLive() throws { try run("testProbeAcceptLive") }
     func testProbeLeave01Live() throws { try run("testProbeLeave01Live") }
     func testProbeAcceptNoAX() throws { try run("testProbeAcceptNoAX") }
+    func testProbeAcceptSwipe() throws { try run("testProbeAcceptSwipe") }
+    func testProbeLeave01Swipe() throws { try run("testProbeLeave01Swipe") }
     func testProbeAcceptLight() throws { try run("testProbeAcceptLight") }
     func testAppFirstRun() throws { try run("testAppFirstRun") }
     func testCpWidget00() throws { try run("testCpWidget00") }

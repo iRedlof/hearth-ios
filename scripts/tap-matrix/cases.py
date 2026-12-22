@@ -692,6 +692,10 @@ def cases():
                                                                       "caption": "Tap Leave again to give up your place"}, [])
     add_group("probe:accept-noax", "testProbeAcceptNoAX", "probe", {"stage": "04-offer", "key": "Accept now", "noAX": True,
                                                                    "caption": "Tap Accept now again to confirm"}, [])
+    add_group("probe:accept-swipe", "testProbeAcceptSwipe", "probe", {"stage": "04-offer", "key": "Accept now", "swipeAt": 3.0,
+                                                                     "caption": "Tap Accept now again to confirm"}, [])
+    add_group("probe:leave-01-swipe", "testProbeLeave01Swipe", "probe", {"stage": "01-joined-no-place", "key": "Leave", "swipeAt": 3.0,
+                                                                        "caption": "Tap Leave again to give up your place"}, [])
     add_group("probe:accept-light", "testProbeAcceptLight", "probe", {"stage": "04-offer", "key": "Accept now", "appearance": "light",
                                                                      "caption": "Tap Accept now again to confirm"}, [])
     # First, on the fresh Simulator before any widget is placed: Home's Get started card shows only then.

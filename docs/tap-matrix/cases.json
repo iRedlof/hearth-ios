@@ -120,6 +120,30 @@
   },
   {
    "cases": [],
+   "id": "probe:accept-swipe",
+   "method": "testProbeAcceptSwipe",
+   "seed": {
+    "caption": "Tap Accept now again to confirm",
+    "key": "Accept now",
+    "stage": "04-offer",
+    "swipeAt": 3.0
+   },
+   "surface": "probe"
+  },
+  {
+   "cases": [],
+   "id": "probe:leave-01-swipe",
+   "method": "testProbeLeave01Swipe",
+   "seed": {
+    "caption": "Tap Leave again to give up your place",
+    "key": "Leave",
+    "stage": "01-joined-no-place",
+    "swipeAt": 3.0
+   },
+   "surface": "probe"
+  },
+  {
+   "cases": [],
    "id": "probe:accept-light",
    "method": "testProbeAcceptLight",
    "seed": {
