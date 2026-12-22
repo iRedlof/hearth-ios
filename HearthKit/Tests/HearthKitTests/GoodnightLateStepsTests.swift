@@ -245,11 +245,23 @@ struct GoodnightLateStepsTests {
 
     // MARK: - Which covers are garages
 
+    /// A cover picked in Doors that Home Assistant gives no type, as when it is unavailable: Hearth can't tell
+    /// whether it is a garage, and says so unless it is closed.
+    @Test func aPickedCoverWithoutATypeIsNamed() async {
+        for (state, more, told) in [("unavailable", "", true), ("unknown", "", true), ("open", "", true), ("closed", "", false),
+                                    ("open", #","device_class":"blind""#, false), ("unavailable", #","device_class":"blind""#, false)] {
+            let house = House([(id: House.garage, state: "closed", more: #","device_class":"garage""#), (id: "cover.test_side", state: state, more: more)] + House.secure)
+            let summary = await house.run(ha: house.haConfig(doors: [House.garage, "cover.test_side"])).summary
+            #expect(summary == (told ? "Goodnight didn't finish. Couldn't read Test Side, so it wasn't closed." : "Goodnight completed successfully."), "\(state) \(more)")
+            #expect(!house.services().contains("cover/close_cover"))
+        }
+    }
+
     /// The garage picked in Hearth is closed whatever Home Assistant calls it. Any other cover it doesn't
     /// call a garage or gate is left alone, and isn't a failure.
     @Test func thePickedGarageCountsAndOtherCoversAreLeftAlone() async {
         for more in ["", #","device_class":"door""#] {
-            let house = House([(id: House.garage, state: "open", more: more), (id: "cover.test_blind", state: "open", more: "")] + House.secure)
+            let house = House([(id: House.garage, state: "open", more: more), (id: "cover.test_blind", state: "open", more: #","device_class":"blind""#)] + House.secure)
             #expect(await house.run(ha: house.haConfig(doors: ["cover.test_blind", House.garage])).completed)
             #expect(house.commands[0].ids == [House.garage])
             #expect(house.record?.entityIDs == [House.garage, House.door, House.panel])

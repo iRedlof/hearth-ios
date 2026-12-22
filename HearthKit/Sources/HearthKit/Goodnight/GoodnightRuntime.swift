@@ -216,7 +216,8 @@ public struct GoodnightRuntime: Sendable {
     private func closeGarage(_ id: String, _ start: Start) async -> GarageStep? {
         let step = clock.step()
         // A failed read is the step's own result ("Couldn't read the garage"), so its error adds nothing.
-        guard let json = asGarage(id, (try? await client.stateJson(id)) ?? "") else { return nil }
+        let reply = (try? await client.stateJson(id)) ?? ""
+        guard let json = asGarage(id, reply) else { return Self.untyped(id, reply) }
         let read = doorFromState(json)
         guard let door = read, door.id == id, !["unknown", "unavailable"].contains(door.state)
         else { return GarageStep(id: id, name: read?.name ?? doorFallbackName(id), outcome: .unread) }
@@ -234,12 +235,24 @@ public struct GoodnightRuntime: Sendable {
             try await client.callService(domain: command.domain, service: command.service, entityId: id, isAuthorized: allowed)
         }
         if !sent.ours, let left = left(id) { return ended(.left(left)) }
-        return GarageStep(id: id, name: door.name, outcome: sent.mayHaveArrived ? .noAnswer : .notDone, sent: sent.ours)
+        var garage = ended(sent.mayHaveArrived ? .noAnswer : .notDone)
+        garage.sent = sent.ours
+        return garage
     }
 
     private static func hasOwnName(_ json: String) -> Bool {
         let row = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
         return ((row?["attributes"] as? [String: Any])?["friendly_name"] as? String)?.isEmpty == false
+    }
+
+    /// A picked cover Home Assistant gives no type, as an unavailable one: it may be a garage, so it is named
+    /// unless it is closed. nil: one of another type.
+    private static func untyped(_ id: String, _ json: String) -> GarageStep? {
+        let row = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+        let attributes = row?["attributes"] as? [String: Any]
+        guard attributes?["device_class"] as? String == nil, row?["state"] as? String != "closed" else { return nil }
+        // Always by name: "the garage" is another one.
+        return GarageStep(id: id, name: attributes?["friendly_name"] as? String ?? doorFallbackName(id), hasOwnName: true, outcome: .unread)
     }
 
     /// The garage picked in Hearth is one even if Home Assistant doesn't call it a garage or gate: it
