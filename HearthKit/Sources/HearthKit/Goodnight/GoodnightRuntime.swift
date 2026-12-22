@@ -26,6 +26,7 @@ public enum GoodnightRuntime {
     ///   - config: User's Goodnight configuration.
     ///   - haConfig: Home Assistant configuration.
     ///   - now: Current date/time (for logging/context).
+    ///   - willArm: Called once before the first command, if the run has an alarm step: anything else still arming the alarm must stop there.
     ///   - injectedFetchState: Optional injected closure for fetching HA state (for testing). Returns (allLights, panelSupportsNight).
     ///   - injectedCloseCover: Optional injected closure for closing covers (for testing).
     ///   - injectedTurnOffLights: Optional injected closure for turning off lights (for testing).
@@ -37,6 +38,7 @@ public enum GoodnightRuntime {
         config: GoodnightConfig,
         haConfig: HaConfig,
         now: Date,
+        willArm: @Sendable () async -> Void = {},
         injectedFetchState: (@Sendable (HaConfig) async -> ([String], Bool))? = nil,
         injectedCloseCover: (@Sendable (String) async throws -> Void)? = nil,
         injectedTurnOffLights: (@Sendable ([String]) async throws -> Void)? = nil,
@@ -58,6 +60,8 @@ public enum GoodnightRuntime {
             allLights: allLights,
             panelSupportsNight: panelSupportsNight
         )
+
+        if plan.armMode != nil { await willArm() }
 
         // Execute each step, capturing specific values before async closures
         // CRITICAL: Each step is independent; failures do NOT abort the sequence

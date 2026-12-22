@@ -105,11 +105,13 @@ public enum ArmSafetyText {
     }
 }
 
-/// Whether the retry may still send for `operationID`: the same account and panel, and no newer command.
+/// Whether the retry may still send for `operationID`: the same account and panel, no newer command, and its
+/// check still there (a Goodnight that arms takes it away).
 public func armRetryMaySend(_ context: HaStoreSnapshot?, scope: String, config: HaConfig, operationID: String,
                             now: Date = .now) -> Bool {
     guard let context, context.scope == scope, haSameConnection(context.config, config),
           context.config?.entityId == config.entityId,
+          context.armCheck?.operationID == operationID,
           let operation = context.alarmOperation, operation.id == operationID else { return false }
     let age = now.timeIntervalSince(operation.startedAt)
     return age >= -widgetDispatchSkewTolerance && age <= 90

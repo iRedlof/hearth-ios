@@ -31,7 +31,7 @@ enum AlarmActionRuntime {
         guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
                 entityID: entityID, action: action), let config = started.config,
               let operation = started.alarmOperation else { return }
-        ArmSafety.removeNotice()   // an earlier Arm's: the store ended its check with this command
+        ArmSafety.notifier.replaced()
         await notify()
         let client = HaClient(config)
         let moved = LockedFlag()   // a reading showed the panel doing something: an Arm is never sent again
@@ -134,7 +134,7 @@ enum AlarmActionRuntime {
                 let uncertain = HaConfigStore.context()?.alarmOperation.map { $0.id == operation.id && $0.sendUncertain == true } ?? false
                 if alarmSafetyRetryApplies(outcome, action: action, sendUncertain: uncertain,
                                            enabled: HouseFeaturesStore.safetyEnabled),
-                   ArmSafety.begin(operation, scope: scope, store: store) {
+                   ArmSafety.notifier.begin(operation, scope: scope, store: store) {
                     let awake = CpProcessAwake(reason: "Arm safety retry"), started = moved.value
                     let retry = Task {
                         await safetyRetry(operation, moved: started, scope: scope, config: config, client: client, store: store)
@@ -157,7 +157,7 @@ enum AlarmActionRuntime {
     }
 
     /// Safety alerts (F-59, QA-213): after a failed Arm, at most one more send (`runArmSafetyRetry`) and exactly
-    /// one alert (`ArmSafety`). The step is over by then, so this never asks whether it is still pending.
+    /// one alert (`ArmSafetyNotifier`). The step is over by then, so this never asks whether it is still pending.
     private static func safetyRetry(_ operation: AlarmOperation, moved: Bool, scope: String, config: HaConfig,
                                     client: HaClient, store: HaStateStore) async {
         let id = operation.id, entityID = operation.entityID
@@ -168,20 +168,20 @@ enum AlarmActionRuntime {
             read: {
                 let reading = HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now)
                 // Its exit delay may move the alert.
-                ArmSafety.settle(store: store, scope: scope, action: operation.action, reading: reading)
+                ArmSafety.notifier.settle(reading, scope: scope, store: store)
                 return reading
             },
             send: { command in
                 // Its own dispatch window (N5), from the read that just ended.
                 let attempt = WidgetDispatchClock()
                 attempt.preflight(ended: .now)
-                ArmSafety.sends(operation, scope: scope, store: store)
+                ArmSafety.notifier.sends(operation, scope: scope, store: store)
                 try await client.callService(domain: command.domain, service: command.service,
                     entityId: command.entityID, isAuthorized: { maySend() && attempt.inTime(id: id) })
             },
             wait: { try await Task.sleep(for: .seconds(2)) })
         logger.notice("arm safety retry ended: \(String(describing: ending), privacy: .public)")
-        ArmSafety.ended(ending, operation, scope: scope, store: store)
+        ArmSafety.notifier.ended(ending, operation, scope: scope, store: store)
         await notify()
     }
 }

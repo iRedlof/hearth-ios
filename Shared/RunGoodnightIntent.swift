@@ -35,7 +35,7 @@ struct RunGoodnightIntent: AppIntent {
         }
 
         // Execute Goodnight automation
-        let result = await GoodnightRuntime.run(config: config, haConfig: haConfig, now: now)
+        let result = await GoodnightRuntime.run(config: config, haConfig: haConfig, now: now, willArm: { ArmSafety.superseded() })
 
         // Reload widgets to reflect the new state
         WidgetReloads.all(.intent)

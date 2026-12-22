@@ -93,13 +93,14 @@ extension HaStateStore {
         }.value
     }
 
-    /// The retry ended without an answer: any later reading may give it.
-    public func armCheckRetryOver(expectedScope: String, operationID: String) throws {
-        _ = try transactCommands { state -> (changed: Bool, value: Bool) in
+    /// The retry ended without an answer: any later reading may give it. false: the check is gone.
+    @discardableResult
+    public func armCheckRetryOver(expectedScope: String, operationID: String) throws -> Bool {
+        try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, state.armCheck?.operationID == operationID else { return (false, false) }
             state.armCheck?.retryOver = true
             return (true, true)
-        }
+        }.value
     }
 
     /// The retry knows the ending. true: it is this caller's to tell, once.

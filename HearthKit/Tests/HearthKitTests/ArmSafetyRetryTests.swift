@@ -121,6 +121,8 @@ struct ArmSafetyRetryTests {
         let begun = try #require(try store.beginAlarmOperation(expectedScope: "home", expectedRevision: before.alarmRevision,
                                                               entityID: Self.config.entityId, action: "armHome"))
         let id = try #require(begun.alarmOperation).id
+        #expect(!armRetryMaySend(try store.snapshot(), scope: "home", config: Self.config, operationID: id))   // no check yet
+        #expect(try store.beginArmCheck(expectedScope: "home", operationID: id))
         _ = try store.finishAlarmOperation(expectedScope: "home", operationID: id, error: "Couldn't confirm · Refresh to check")
         let ended = try store.snapshot()
         #expect(ended.alarmOperation?.pending == false)
@@ -140,20 +142,51 @@ struct ArmSafetyRetryTests {
         func source(_ path: String) throws -> String { try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
         let runtime = try source("Shared/AlarmActionRuntime.swift")
         // A new Arm or Disarm takes the old alert away at once; a Lock has returned before that.
-        let begun = try #require(runtime.range(of: "store.beginAlarmOperation(")), gone = try #require(runtime.range(of: "ArmSafety.removeNotice()"))
+        let begun = try #require(runtime.range(of: "store.beginAlarmOperation(")), gone = try #require(runtime.range(of: "ArmSafety.notifier.replaced()"))
         let lock = try #require(runtime.range(of: "LockStepRuntime.perform(")), reads = try #require(runtime.range(of: "executeAlarmAction("))
         #expect(lock.lowerBound < begun.lowerBound && begun.lowerBound < gone.lowerBound && gone.lowerBound < reads.lowerBound)
         #expect(runtime.contains("""
                                            enabled: HouseFeaturesStore.safetyEnabled),
-                   ArmSafety.begin(operation, scope: scope, store: store) {
+                   ArmSafety.notifier.begin(operation, scope: scope, store: store) {
 """))
         let retry = try #require(runtime.components(separatedBy: "private static func safetyRetry(").last)
         #expect(!retry.contains("isCurrent"))
-        #expect(retry.contains("ArmSafety.settle(store: store, scope: scope, action: operation.action, reading: reading)"))
-        #expect(retry.contains("ArmSafety.sends(operation, scope: scope, store: store)\n                try await client.callService("))
+        #expect(retry.contains("ArmSafety.notifier.settle(reading, scope: scope, store: store)"))
+        #expect(retry.contains("ArmSafety.notifier.sends(operation, scope: scope, store: store)\n                try await client.callService("))
         #expect(!runtime.contains("HouseNotify"))   // only ArmSafety posts, after the store said yes
         #expect(runtime.contains("if armMoved(alarmObservation(reading, entityID: entityID)?.state) { moved.set() }"))
+        let settings = try source("Shared/HaConfigStore.swift")
+        #expect(settings.components(separatedBy: "store.saveConfig(").count == 2 && settings.components(separatedBy: "store.editConfig(").count == 2)
+        #expect(settings.components(separatedBy: "ArmSafety.notifier.saved(before: before, after: saved)").count == 4)   // save, edit, clear
         let live = try source("Shared/AlarmLiveSnapshot.swift")
-        #expect(live.contains("ArmSafety.settle(store: store, context: merged)"))
+        #expect(live.contains("ArmSafety.notifier.settle(merged.readings[config.entityId], scope: merged.scope, store: store)"))
+    }
+
+    /// Two Arms at once are a wrong mode or a second alert: whoever sends one takes the earlier Arm's check first.
+    @Test("Every path that sends an Arm begins an alarm operation, or says so first as Goodnight does")
+    func everyArmingPath() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        // The service names, the command itself, and the retry (`armRetryMaySend` asks for the check).
+        let defines = ["Alarm.swift", "AlarmCommand.swift", "ArmSafetyRetry.swift"]
+        var arming: [String] = [], goodnights = 0
+        for folder in ["HearthCore/Sources", "HearthKit/Sources", "Shared", "Hearth", "HearthWidgets"] {
+            let files = try #require(FileManager.default.enumerator(at: root.appendingPathComponent(folder), includingPropertiesForKeys: nil))
+            for case let file as URL in files where file.pathExtension == "swift" && !defines.contains(file.lastPathComponent) {
+                let code = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+                    .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
+                let name = file.lastPathComponent
+                if ["executeAlarmAction(", "alarmCommand(", "alarm_arm", "domain: \"alarm_control_panel\", service"].contains(where: code.contains) {
+                    arming.append(name)
+                    #expect(code.contains("beginAlarmOperation(") || code.contains("if plan.armMode != nil { await willArm() }"), "\(name) arms on its own")
+                }
+                if code.contains("GoodnightRuntime.run(") {
+                    goodnights += 1
+                    #expect(code.contains("willArm: { ArmSafety.superseded() }"), "\(name): a Goodnight that doesn't stop an earlier Arm")
+                }
+            }
+        }
+        #expect(arming.sorted() == ["AlarmActionRuntime.swift", "GoodnightRuntime.swift", "LockStepRuntime.swift"])
+        #expect(goodnights == 1)
     }
 }
