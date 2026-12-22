@@ -62,7 +62,7 @@ struct GoodnightAlertTests {
     /// Its answer came too late to be seen: the notification says it instead, good or bad.
     @Test func aLateEndReplacesTheAlertWithTheResult() async {
         for (pause, at, summary) in [(400.0, 2, "Goodnight didn't finish. Garage wasn't closed. Lights weren't turned off. Door wasn't locked. Alarm wasn't armed."),
-                                     (90, 0, "Goodnight completed successfully.")] {
+                                     (31, 0, "Goodnight completed successfully.")] {
             let (house, phone) = (House(), Phone())
             house.closing = 3
             house.before = { if $0 == at { house.pass(pause) } }
@@ -132,7 +132,7 @@ struct GoodnightAlertTests {
         _ = await phone.goodnight(house, ha: Self.alarmOnly(house))
         house.pass(40)
         await phone.read(house)
-        #expect(phone.log.last == "now: Alarm wasn't armed.")
+        #expect(phone.log.last == "now: The alarm isn't armed.")
         #expect(try phone.counted() == [.notArmedByRead: 1])
 
         for (ends, words) in [("armed_home", "Home"), ("armed_away", "Away"), ("armed_custom_bypass", "Custom bypass")] {
@@ -248,6 +248,63 @@ struct GoodnightAlertTests {
         #expect(phone.log == [Self.scheduled], "the notice is the newer run's")
         let id = try #require(taken.value.flatMap(UUID.init(uuidString:)))
         #expect(try phone.store.heard(id, now: house.clock().now), "and the newer run is still going")
+    }
+
+    /// Paused right at its start and replaced there: it schedules nothing, or gives the notice back.
+    @Test func aRunReplacedAtItsStartLeavesNoNotice() async throws {
+        // Before its notice goes up: the clock's third look is right before it is scheduled.
+        let (house, phone) = (House(), Phone())
+        let (base, looks) = (house.clock(), Counter())
+        let start = ContinuousClock().now
+        let clock = GoodnightClock(now: {
+            if looks.next() == 3 { house.pass(31); _ = try? phone.store.begin(now: base.now) }
+            return (base.now, start.advanced(by: .seconds(house.elapsed)))
+        })
+        let answer = await phone.alert.covering(clock, home: "home", store: phone.store) { await house.run(clock: clock, ours: $0) }
+        #expect(answer == "Goodnight is already running.")
+        #expect(phone.log.isEmpty && house.paths.isEmpty)
+
+        // While it goes up: a newer run still going keeps it, one that has ended has none, or gets its own back.
+        let check = GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: House.tap), home: "home",
+                                      untold: nil, now: House.tap)
+        for (ends, watching, last) in [(false, false, Self.scheduled), (true, false, "removed"),
+                                       (true, true, "in 89: Couldn't confirm the alarm armed · Check again")] {
+            let (house, phone, calls) = (House(), Phone(), Counter())
+            let clock = house.clock()
+            let alert = GoodnightAlert(show: { body, after in
+                if calls.next() == 1 {
+                    house.pass(31)
+                    let id = try! phone.store.begin(now: clock.now)!.id
+                    if ends { _ = try! phone.store.end(id, check: watching ? check : nil, confirmed: false) }
+                }
+                await phone.alert.show(body, after)
+            }, remove: { await phone.alert.remove() })
+            _ = await alert.covering(clock, home: "home", store: phone.store) { await house.run(clock: clock, ours: $0) }
+            #expect(phone.log.last == last)
+            #expect(house.paths.isEmpty)
+        }
+    }
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func next() -> Int { lock.withLock { count += 1; return count } }
+    }
+
+    /// The shared file fails while a run is going: it can't know it is still the one, so nothing more goes.
+    @Test func aRunThatCantReadTheSharedFileSendsNothingMore() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("goodnight-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (house, phone) = (House(), Phone())
+        let store = GoodnightRunStore(directory: folder)
+        let clock = house.clock()
+        house.before = {
+            guard $0 == 3 else { return }     // after the garage's close
+            try? FileManager.default.removeItem(at: folder)
+            try? Data().write(to: folder)
+        }
+        let summary = await phone.alert.covering(clock, home: "home", store: store) { await house.run(clock: clock, ours: $0) }
+        #expect(house.services() == ["cover/close_cover"])
+        #expect(summary.hasPrefix("Goodnight didn't finish."))
     }
 
     /// A second Goodnight while the first one's alarm is arming keeps watching it.

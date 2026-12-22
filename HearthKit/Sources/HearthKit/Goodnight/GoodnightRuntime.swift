@@ -47,16 +47,16 @@ public struct GoodnightRuntime: Sendable {
     ) async -> GoodnightResult {
         let runtime = GoodnightRuntime(config: config, haConfig: haConfig, clock: clock, latest: latest ?? { config }, ours: ours,
                                        client: client ?? HaClient(haConfig), sleep: sleep)
-        let (result, lights) = await runtime.perform(calendar: calendar, willArm: willArm)
+        let (result, switched) = await runtime.perform(calendar: calendar, willArm: willArm)
         if result.completed {
-            let actionSet = config.actionSet(garageIDs: goodnightCovers(haConfig) + lights,
+            let actionSet = config.actionSet(garageIDs: switched,
                                              lockID: runtime.lockID, alarmID: haConfig.entityId)
             record(ActionHistoryRecord(timestamp: clock.startedAt, entityIDs: actionSet, sourceKey: "goodnight"), clock.startedAt)
         }
         return result
     }
 
-    /// The result, and the lights it switched.
+    /// The result, and the garages and lights it saw to.
     private func perform(calendar: Calendar, willArm: @Sendable () async -> Void) async -> (GoodnightResult, [String]) {
         let plan = planGoodnight(config: config, haConfig: haConfig, allLights: [],
                                  panelSupportsNight: await panelSupportsNight())
@@ -66,13 +66,14 @@ public struct GoodnightRuntime: Sendable {
 
         if plan.armMode != nil { await willArm() }
         var garages: [GarageStep] = []
-        for id in plan.covers { garages.append(await closeGarage(id)) }
+        for id in plan.covers { if let step = await closeGarage(id) { garages.append(step) } }
         var lights = await turnOffLights()
         let lock = await secure(plan.lockId, action: LockAction.lock.rawValue)
         var alarm = await arm(plan.armMode)
         await confirm(&garages, &lights, &alarm)
         return (GoodnightResult(garages: garages.map { .init(name: $0.name, outcome: $0.outcome) },
-                                lights: lights.outcome, lock: lock.outcome, alarm: alarm.outcome, arm: alarm.sent), lights.ids)
+                                lights: lights.outcome, lock: lock.outcome, alarm: alarm.outcome, arm: alarm.sent,
+                                untoldLights: lights.untold), garages.map(\.id) + lights.ids)
     }
 
     private var lockID: String? { haConfig.lockId.hasPrefix("lock.") ? haConfig.lockId : nil }
@@ -99,11 +100,12 @@ public struct GoodnightRuntime: Sendable {
         var outcome: GoodnightOutcome
     }
 
-    /// Closes one garage, only if a reading made now says it is open.
-    private func closeGarage(_ id: String) async -> GarageStep {
+    /// Closes one garage, only if a reading made now says it is open. nil: the cover isn't a garage, so
+    /// it is left alone.
+    private func closeGarage(_ id: String) async -> GarageStep? {
         let step = clock.step()
         // A failed read is the step's own result ("Couldn't read the garage"), so its error adds nothing.
-        let json = (try? await client.stateJson(id)) ?? ""
+        guard let json = asGarage(id, (try? await client.stateJson(id)) ?? "") else { return nil }
         let read = doorFromState(json)
         guard let door = read, door.id == id, !["unknown", "unavailable"].contains(door.state)
         else { return GarageStep(id: id, name: read?.name ?? doorFallbackName(id), outcome: .unread) }
@@ -120,6 +122,19 @@ public struct GoodnightRuntime: Sendable {
         return ended(sent.mayHaveArrived ? .noAnswer : .notDone)
     }
 
+    /// The garage picked in Hearth is one even if Home Assistant doesn't call it a garage or gate: it
+    /// reads as one here. nil: any other cover Home Assistant doesn't call one, like a blind.
+    private func asGarage(_ id: String, _ json: String) -> String? {
+        guard var row = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
+              !isDoorEligibleObject(row) else { return json }
+        var attributes = row["attributes"] as? [String: Any] ?? [:]
+        let kind = attributes["device_class"] as? String
+        guard haConfig.garageId == id || (kind == nil && garageSelectedID(haConfig) == id) else { return nil }
+        attributes["device_class"] = "garage"
+        row["attributes"] = attributes
+        return (try? JSONSerialization.data(withJSONObject: row)).map { String(decoding: $0, as: UTF8.self) } ?? json
+    }
+
     // MARK: - Lights
 
     private struct LightsStep {
@@ -131,6 +146,8 @@ public struct GoodnightRuntime: Sendable {
         var outcome: GoodnightOutcome
         /// Sent, and not yet seen off.
         var pending = false
+        /// On before it, and unavailable since: Hearth can't tell.
+        var untold: [String] = []
     }
 
     /// Turns off every single light but the kept ones, from a reading and settings taken now. One call
@@ -147,10 +164,11 @@ public struct GoodnightRuntime: Sendable {
         guard !lights.isStillLoading, kept.unknown.isEmpty else { return LightsStep(outcome: .notDone) }
         let ids = lightsToTurnOff(all: lights.ids, keepOn: kept.lights)
         guard !ids.isEmpty else { return LightsStep(outcome: .done) }
+        // Home Assistant takes a comma-separated list of entities too.
         let sent = await send(step, id: "lights", unless: { latest().keepOnLights != settings.keepOnLights }) { allowed in
-            try await client.callService(domain: "light", service: "turn_off", entityIds: ids, isAuthorized: allowed)
+            try await client.callService(domain: "light", service: "turn_off", entityId: ids.joined(separator: ","), isAuthorized: allowed)
         }
-        return LightsStep(ids: ids, wereOn: Self.on(ids, in: Self.states(json)), outcome: sent.mayHaveArrived ? .noAnswer : .notDone,
+        return LightsStep(ids: ids, wereOn: Self.on(ids, in: Self.states(json) ?? [:]), outcome: sent.mayHaveArrived ? .noAnswer : .notDone,
                           pending: sent.mayHaveArrived)
     }
 
@@ -239,7 +257,8 @@ public struct GoodnightRuntime: Sendable {
         let left = Noted<Bool>()
         do {
             try await call { [clock] in
-                guard clock.within(GoodnightClock.runLimit), step.inTime(id: id), !changed(), ours() else { return false }
+                // The clocks last: the checks before them read files, which can take time.
+                guard ours(), !changed(), clock.within(GoodnightClock.runLimit), step.inTime(id: id) else { return false }
                 left.value = true
                 return true
             }
@@ -264,16 +283,20 @@ public struct GoodnightRuntime: Sendable {
             guard garages.contains(where: { $0.outcome == .noAnswer }) || lights.pending,
                   // A failed read is no answer yet; the next one may do.
                   let json = try? await client.allStatesJson() else { continue }
-            let states = Self.states(json)
+            guard let states = Self.states(json) else { continue }
             garages = garages.map { garage in
                 var garage = garage
                 if garage.outcome == .noAnswer, states[garage.id] == "closed" { garage.outcome = .done }
                 return garage
             }
             guard lights.pending else { continue }
+            // One that was on must read off: a missing one is no answer, an unavailable one can't be told.
             let on = Self.on(lights.ids, in: states)
-            lights.pending = !on.isEmpty
-            lights.outcome = on.isEmpty ? .done : on.isSuperset(of: lights.wereOn) ? .notDone : .partly
+            let missing = lights.wereOn.filter { states[$0] == nil }
+            lights.untold = lights.wereOn.filter { ["unavailable", "unknown"].contains(states[$0]) }.sorted()
+            lights.pending = !on.isEmpty || !missing.isEmpty || !lights.untold.isEmpty
+            lights.outcome = on.isEmpty ? (missing.isEmpty ? .done : .noAnswer)
+                : on.isSuperset(of: lights.wereOn) ? .notDone : .partly
         }
     }
 
@@ -291,9 +314,9 @@ public struct GoodnightRuntime: Sendable {
         Set(ids.filter { states[$0] == "on" })
     }
 
-    /// Each entity's state in `GET /api/states`.
-    private static func states(_ json: String) -> [String: String] {
-        let rows = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [[String: Any]] ?? []
+    /// Each entity's state in `GET /api/states`. nil: not a list of states.
+    private static func states(_ json: String) -> [String: String]? {
+        guard let rows = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [[String: Any]] else { return nil }
         return Dictionary(rows.compactMap { row in
             (row["entity_id"] as? String).flatMap { id in (row["state"] as? String).map { (id, $0) } }
         }, uniquingKeysWith: { first, _ in first })

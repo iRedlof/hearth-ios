@@ -14,9 +14,9 @@ public struct GoodnightAlert: Sendable {
     public static let alreadyRunning = "Goodnight is already running."
     /// Just after nothing more can be sent.
     public static let delay: TimeInterval = GoodnightClock.runLimit + 10
-    /// A run that ends later than this has lost its answer: iOS gives an action about 30 s, so it was
-    /// paused, and the person has put the phone down.
-    public static let seenWithin: TimeInterval = 60
+    /// A run that ends later than this may have lost its answer: iOS gives an action 30 s in the
+    /// background. Both the answer and the notification is fine; neither isn't.
+    public static let seenWithin: TimeInterval = 30
 
     /// Shows `body` after so many seconds (nil: now), in place of the one before.
     let show: @Sendable (_ body: String, _ after: TimeInterval?) async -> Void
@@ -42,13 +42,17 @@ public struct GoodnightAlert: Sendable {
                 (id, kept) = begun
             } catch { Self.log(error) }
         }
-        let ours: @Sendable () -> Bool = { [id] in
+        // nil: the shared file can't be read, so another run may have taken over. Nothing more is sent.
+        let standing: @Sendable () -> Bool? = { [id] in
             guard let store, let id else { return true }
-            do { return try store.heard(id, now: clock.now) } catch { Self.log(error); return true }
+            do { return try store.heard(id, now: clock.now) } catch { Self.log(error); return nil }
         }
+        // Paused by iOS right here, it may come back after another run took over: that one has the notice.
+        guard standing() != false else { return Self.alreadyRunning }
         await show(Self.mayNotHaveFinished, Self.delay)
-        let result = await body(ours)
-        guard ours() else { return result.summary }     // the notification is the newer run's now
+        guard standing() != false else { await handBack(store, clock); return Self.alreadyRunning }
+        let result = await body { standing() == true }
+        guard standing() != false else { return result.summary }     // the notification is the newer run's now
         let seen = clock.within(Self.seenWithin) && !Task.isCancelled
         let untold = seen ? nil : result.untold
         var check = result.alarm == .arming ? result.arm.map { GoodnightArmCheck($0, home: home, untold: untold, now: clock.now) } : nil
@@ -68,6 +72,17 @@ public struct GoodnightAlert: Sendable {
             } catch { Self.log(error) }
         }
         return result.summary
+    }
+
+    /// This run's notice went up over a newer run's. One still going replaces it at its end; one that has
+    /// ended gets its own back, or none.
+    private func handBack(_ store: GoodnightRunStore?, _ clock: GoodnightClock) async {
+        guard let store else { return }
+        do {
+            let (running, check) = try store.current()
+            if running { return }
+            if let check { await show(check.notice(), check.noticeAt.timeIntervalSince(clock.now)) } else { await remove() }
+        } catch { Self.log(error) }
     }
 
     /// Any reading of the alarm Hearth makes settles the check: armed as asked, its notice goes, shown

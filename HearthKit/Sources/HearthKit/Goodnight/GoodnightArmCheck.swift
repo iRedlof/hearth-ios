@@ -56,7 +56,7 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
               let state = alarmObservation(reading, entityID: entityID)?.state else { return .waiting }
         if state == target { return .armed }
         guard reading.checkedAt.timeIntervalSince(sentAt) <= Self.tellsFor else { return .waiting }
-        if state == "disarmed" { return .notArmed(GoodnightResult.notArmed) }
+        if state == "disarmed" { return .notArmed(GoodnightResult.isNotArmed) }
         return GoodnightResult.armedOther(state, asked: target).map { .notArmed($0) } ?? .waiting
     }
 }

@@ -55,6 +55,9 @@ public struct GoodnightRunStore: Sendable {
         }
     }
 
+    /// Whether a run is going, and the alarm still to be confirmed.
+    func current() throws -> (running: Bool, check: GoodnightArmCheck?) { try change { ($0.run != nil, $0.check) } }
+
     /// Ends run `id` and keeps `check`. false: the check no longer applies, so it wasn't kept.
     func end(_ id: UUID, check: GoodnightArmCheck?, confirmed: Bool) throws -> Bool {
         try change { stored in

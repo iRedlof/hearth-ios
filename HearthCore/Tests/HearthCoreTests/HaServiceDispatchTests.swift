@@ -20,20 +20,6 @@ final class HaServiceDispatchTests: XCTestCase {
         } catch let error as HaError { XCTAssertEqual(error.message, "Configuration changed · Refresh to check") }
     }
 
-    /// One call on several entities is checked right before it leaves too (Goodnight's lights, QA-206).
-    func testRevocationStopsACallOnSeveralEntities() async throws {
-        let origin = HaDispatchOrigin()
-        let client = HaClient(config, tokenProvider: {
-            origin.revoke()
-            return "inert-access-token"
-        }, transport: { _ in XCTFail("Revoked after token wait: no POST"); throw HaError("Unexpected dispatch") })
-        do {
-            try await client.callService(domain: "light", service: "turn_off", entityIds: ["light.test_one", "light.test_two"],
-                                         isAuthorized: { origin.current })
-            XCTFail("Revoked command must fail before transport")
-        } catch let error as HaError { XCTAssertEqual(error.message, "Configuration changed · Refresh to check") }
-    }
-
     func testCancelledBearerWaitPreventsServicePost() async throws {
         let client = HaClient(config, tokenProvider: {
             withUnsafeCurrentTask { $0?.cancel() }

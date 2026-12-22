@@ -213,4 +213,56 @@ struct GoodnightLateStepsTests {
             == "Goodnight didn't finish. Lights weren't turned off.")
         #expect(!changed.services().contains("light/turn_off"))
     }
+
+    /// The clocks are asked last: what is checked before them reads files, and that time counts too.
+    @Test func timeSpentInTheOtherChecksCounts() async {
+        let house = House()
+        let result = await house.run(ours: { house.pass(6); return true })
+        #expect(house.commands.isEmpty && !result.completed)
+    }
+
+    // MARK: - Lights that don't read off
+
+    /// Only `off` is off. A light gone from the answer is no answer, one now unavailable can't be told.
+    @Test func onlyOffCountsAsOff() async {
+        for (state, summary) in [("unavailable", "Couldn't tell for 1 light."), ("unknown", "Couldn't tell for 1 light."),
+                                 ("on", "Goodnight didn't finish. Some lights weren't turned off.")] {
+            let house = House(); house.offAs = ["light.test_spot": state]
+            let result = await house.run()
+            #expect(result.summary == summary)
+            #expect(!result.lightsOff && house.record == nil)
+        }
+        for reply in ["[]", "<html>502</html>", #"{"message":"no"}"#, #"[{"entity_id":"light.test_lamp","state":"off"}]"#] {
+            let house = House([House.light("test_lamp"), House.light("test_spot")] + House.secure)
+            house.before = { _ in if house.services().contains("light/turn_off") { house.statesReply = reply } }
+            #expect(await house.run(ha: house.haConfig(garage: nil)).summary == "Goodnight didn't finish. No answer from the lights.")
+        }
+        let arming = House([House.light("test_lamp")] + House.secure)
+        arming.offAs = ["light.test_lamp": "unavailable"]
+        arming.exitDelay = 60
+        #expect(await arming.run(ha: arming.haConfig(garage: nil)).summary == "Couldn't tell for 1 light. Alarm is arming.")
+    }
+
+    // MARK: - Which covers are garages
+
+    /// The garage picked in Hearth is closed whatever Home Assistant calls it. Any other cover it doesn't
+    /// call a garage or gate is left alone, and isn't a failure.
+    @Test func thePickedGarageCountsAndOtherCoversAreLeftAlone() async {
+        for more in ["", #","device_class":"door""#] {
+            let house = House([(id: House.garage, state: "open", more: more), (id: "cover.test_blind", state: "open", more: "")] + House.secure)
+            #expect(await house.run(ha: house.haConfig(doors: ["cover.test_blind", House.garage])).completed)
+            #expect(house.commands[0].ids == [House.garage])
+            #expect(house.record?.entityIDs == [House.garage, House.door, House.panel])
+        }
+        // Nothing picked: the Doors selection's only cover is the Alarm card's garage, unless it says it is something else.
+        for (more, closed) in [("", true), (#","device_class":"blind""#, false)] {
+            let house = House([(id: "cover.test_only", state: "open", more: more)] + House.secure)
+            let ha = HaConfig(baseUrl: "https://home.invalid", token: "inert", entityId: House.panel, lockId: House.door,
+                              doorIdsJson: #"["cover.test_only"]"#, garageId: nil)
+            #expect(await house.run(ha: ha).completed)
+            #expect(house.services().contains("cover/close_cover") == closed)
+        }
+        let unread = House([(id: House.garage, state: "unavailable", more: "")] + House.secure)
+        #expect(await unread.run().summary == "Goodnight didn't finish. Couldn't read the garage, so it wasn't closed.")
+    }
 }

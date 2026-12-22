@@ -46,6 +46,8 @@ final class GoodnightHouse: @unchecked Sendable {
     var status: [String: Int] = [:]
     /// Accepted, but nothing happens.
     var ignored: Set<String> = []
+    /// What a light becomes when it is switched off, if not `off`.
+    var offAs: [String: String] = [:]
     /// The whole `/api/states` reply, in place of the house's.
     var statesReply: String?
 
@@ -115,7 +117,8 @@ final class GoodnightHouse: @unchecked Sendable {
             var reply = "[]"
             if path.hasPrefix("/api/services/") {
                 let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
-                let ids = body["entity_id"] as? [String] ?? [body["entity_id"] as! String]
+                // As Home Assistant takes it: one entity, or several with commas between.
+                let ids = (body["entity_id"] as! String).components(separatedBy: ",")
                 let read = lastRead[ids[0]] ?? lastRead["all"]
                 _commands.append(Command(service: String(path.dropFirst(14)), ids: ids, at: continuous,
                                          readAge: read.map { continuous - $0 } ?? .infinity))
@@ -137,7 +140,7 @@ final class GoodnightHouse: @unchecked Sendable {
             : path.hasSuffix("arm_night") ? "armed_night" : path.hasSuffix("arm_home") ? "armed_home" : "closing"
         if new.hasPrefix("armed_") { armed = (continuous + exitDelay, endsAs ?? new) }
         if new == "closing" { closingUntil[id] = continuous + closing }
-        states = states.map { $0.id == id ? ($0.id, new, $0.more) : $0 }
+        states = states.map { $0.id == id ? ($0.id, new == "off" ? offAs[id] ?? new : new, $0.more) : $0 }
     }
 
     private func row(_ entity: (id: String, state: String, more: String)) -> String {
