@@ -1297,6 +1297,12 @@ final class TapMatrixTests: XCTestCase {{
         }}
         XCTAssertNil(differs([ring, line], [ring, line]), "a ring that moved failed")
         XCTAssertNil(differs([ring, line], [ring, Part(name: "line", at: CGRect(x: 8, y: 2, width: 16, height: 4))], [(3, 3)], [(4, 4), (22, 3)]), "a line that grew by its time failed")
+        let right = Part(name: "line", at: CGRect(x: 20, y: 2, width: 10, height: 4)), timed = Part(name: "line", at: CGRect(x: 10, y: 2, width: 20, height: 4))
+        XCTAssertNil(differs([ring, right], [ring, timed], [(3, 3)], [(4, 4), (12, 3)]), "a line set right, from 5 s to 12 s, failed")
+        XCTAssertNotNil(differs([ring, right], [ring, timed], [(3, 3)], [(4, 4), (8, 3)]), "a change beside a line set right passed")
+        XCTAssertNotNil(differs([ring, right], [ring, Part(name: "line", at: CGRect(x: 10, y: 2, width: 15, height: 4))]), "a line that kept neither edge passed")
+        XCTAssertNotNil(differs([ring, right], [ring, Part(name: "line", at: timed.at.offsetBy(dx: 0, dy: 3))]), "a line that moved down passed")
+        XCTAssertNotNil(differs([ring], [Part(name: "ring", at: CGRect(x: 0, y: 2, width: 6, height: 4))]), "a ring that kept only its right edge passed")
         XCTAssertNotNil(differs([ring, line], [ring, line], [(3, 3)], [(4, 4), (30, 15)]), "a change beside the moving parts passed")
         XCTAssertNotNil(differs([ring], [ring], [], []), "a case that expects a ring passed with none drawn")
         XCTAssertNotNil(differs([ring], [ring], [(3, 3)], []), "a ring that went passed")
@@ -1334,6 +1340,9 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNotNil(TapMatrix.noHitPoint(CGRect(x: 1504, y: 194, width: 174, height: 139), screen: phone), "a button off screen would be asked")
         XCTAssertNotNil(TapMatrix.noHitPoint(CGRect(x: 20, y: 20, width: 0, height: 40), screen: phone), "a button with no size would be asked")
         XCTAssertNil(TapMatrix.noHitPoint(CGRect(x: 16, y: 376, width: 370, height: 74), screen: phone), "a button on screen was refused")
+        XCTAssertNotNil(TapMatrix.appKeyFault(CGRect(x: 16, y: 818, width: 370, height: 62), screen: phone), "a key centred at y 849 of 874, on the home indicator, would be tapped")
+        XCTAssertNil(TapMatrix.appKeyFault(CGRect(x: 16, y: 800, width: 370, height: 62), screen: phone), "a key above the home indicator was refused")
+        XCTAssertNotNil(TapMatrix.appKeyFault(CGRect(x: 1504, y: 194, width: 174, height: 139), screen: phone), "an app key off screen would be asked")
         // The app's one key: a row and its own title are one; any other two are ambiguous.
         func match(_ kind: String, _ l: String, _ x: CGFloat, width: CGFloat = 50, inside: [TapMatrix.AppMatch] = []) -> TapMatrix.AppMatch {{
             TapMatrix.AppMatch(kind: kind, label: l, frame: CGRect(x: x, y: 0, width: width, height: 20), isText: kind == "Text", inside: inside)
@@ -1367,7 +1376,9 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNil(drag([at(1124), at(1300)]), "one of two keys was scrolled to")
         XCTAssertNil(drag([at(1137, kind: "Text")]), "a text alone was scrolled to")
         XCTAssertNotNil(drag([at(818)], true), "Card style at y 849 of 874, beside the home indicator, stopped the scroll")
-        XCTAssertNil(drag([at(818)]), "a key on the screen was scrolled before any scroll was needed")
+        XCTAssertNotNil(drag([at(780)], true), "a key near the page's foot, under its bars, stopped the scroll")
+        XCTAssertTrue((drag([at(818)]) ?? 0) < -100, "a key on the home indicator wasn't scrolled away from it")
+        XCTAssertNil(drag([at(800)]), "a key on the screen was scrolled before any scroll was needed")
         XCTAssertNil(drag([at(400)], true), "the scroll went on past the key")
         // Only the key that was sought is tapped after the scroll: its label, kind, x and size.
         let sought = at(1124)
@@ -1627,10 +1638,20 @@ final class TapMatrixTests: XCTestCase {{
                 return try XCTUnwrap(TapMatrix.picture(crop, scale: k, origin: CGPoint(x: px.minX / k, y: px.minY / k),
                                                        countdowns: texts.filter {{ TapMatrix.isCountdown($0.name) }}.map(\\.at), working: parts))
             }}
+            // In the app itself a timer ring may be drawn as the system's bigger spinner, over the same 13 points: up to
+            // the word's own edge is left out here, and only here. The ring's exact place must still have something drawn.
+            func roomy(_ p: TapMatrix.CardPicture) -> TapMatrix.CardPicture {{
+                var out = p
+                out.working = p.working.map {{ $0.name == "ring" ? .init(name: "ring", at: $0.at.insetBy(dx: -4, dy: -4)) : $0 }}
+                return out
+            }}
             let first = try look(moving), bare = try look(nil)
             Render.settle(4)
             let second = try look(moving), later = try look(nil)
-            XCTAssertNil(TapMatrix.pictureDiffers(before: first, after: second), state)
+            for part in first.working + second.working where part.name == "ring" {{
+                XCTAssertTrue(TapMatrix.drawsAnything(first, at: part.at) && TapMatrix.drawsAnything(second, at: part.at), "\\(state): no ring at \\(part.at)")
+            }}
+            XCTAssertNil(TapMatrix.pictureDiffers(before: roomy(first), after: roomy(second)), state)
             if moving.ring {{
                 XCTAssertNotNil(TapMatrix.pictureDiffers(before: bare, after: later), "\\(state): nothing moved, so nothing was proven")
             }} else {{
@@ -1638,6 +1659,19 @@ final class TapMatrixTests: XCTestCase {{
             }}
             app.terminate()
         }}
+        // The lock's line before and after its time shows, where the rail draws it: it grows from its right edge.
+        func line(_ state: String) throws -> TapMatrix.CardPicture {{
+            let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
+            defer {{ app.terminate() }}
+            let texts = TapMatrix.drawnTexts(try app.snapshot())
+            let found = TapMatrix.movingParts(texts: texts, word: "Locking…", moving: .init(ring: false, line: {json.dumps(LOCK_LINE, ensure_ascii=False)}))
+            let parts = try XCTUnwrap(found.parts, "\\(state): \\(found.fault ?? "")")
+            NSLog("TAPMATRIX line %@: %@", state, "\\(parts)")
+            return TapMatrix.CardPicture(width: 1, height: 1, scale: 1, pixels: [0, 0, 0, 0], countdowns: [], working: parts)
+        }}
+        let early = try line("alarm-progress-lock_named"), timed = try line("alarm-progress-lock_timed")
+        XCTAssertNil(TapMatrix.pictureDiffers(before: early, after: timed), "the line's time moved it: \\(early.working), \\(timed.working)")
+        XCTAssertTrue((early.working.first?.at.minX ?? 0) > (timed.working.first?.at.minX ?? 0) + 2, "the line didn't grow to the left: \\(early.working), \\(timed.working)")
     }}
 
 {funcs}

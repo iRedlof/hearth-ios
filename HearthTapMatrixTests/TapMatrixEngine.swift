@@ -2754,6 +2754,14 @@ final class TapMatrix {
         return nil
     }
 
+    /// The home indicator's strip: a tap there may go to the system, so "nothing was sent" would prove nothing.
+    static let homeStrip: CGFloat = 34
+
+    /// Why an app's key can't be tapped where it is (pure, self-tested), also at the page's end or after the last scroll.
+    static func appKeyFault(_ f: CGRect, screen: CGRect) -> String? {
+        noHitPoint(f, screen: screen) ?? (f.midY >= screen.maxY - homeStrip ? "it is in the home indicator's strip" : nil)
+    }
+
     /// One match of an app key's label. `inside`: the texts drawn inside it (its own title).
     struct AppMatch: Equatable {
         let kind: String, label: String, frame: CGRect, isText: Bool
@@ -2793,7 +2801,7 @@ final class TapMatrix {
             let el = query.element(boundBy: i)
             guard let snap = try? el.snapshot() else { continue }
             let match = Self.appMatch(snap)
-            if let why = Self.noHitPoint(snap.frame, screen: springboard.frame) { refused.append("\(match.described): \(why)"); refusedKeys.append(match); continue }
+            if let why = Self.appKeyFault(snap.frame, screen: springboard.frame) { refused.append("\(match.described): \(why)"); refusedKeys.append(match); continue }
             guard liveRead(el)?.1 == true else { refused.append("\(match.described): covered"); refusedKeys.append(match); continue }
             found.append((el, match))
         }
@@ -2819,13 +2827,13 @@ final class TapMatrix {
     }
 
     /// The one key that is only scrolled out of view, and how far to drag the page toward it (pure, self-tested).
-    /// nil: another key, a key off to the side, or one that is on the screen (covered): never scrolled for. Once
+    /// nil: another key, a key off to the side, or one that is on the screen above the home indicator (covered): never scrolled for. Once
     /// `scrolling`, on until its centre is in the middle three fifths, clear of the page's own bars and the home indicator.
     static func scrollTo(_ hits: [AppMatch], screen: CGRect, scrolling: Bool) -> (key: AppMatch, drag: CGFloat)? {
         let keys = hits.filter { !$0.isText }
         guard keys.count == 1, let key = keys.first, case let f = key.frame, f.width > 0.5, f.height > 0.5,
               f.midX >= screen.minX, f.midX < screen.maxX else { return nil }
-        let clear = scrolling ? screen.insetBy(dx: 0, dy: screen.height * 0.2) : screen
+        let clear = scrolling ? screen.insetBy(dx: 0, dy: screen.height * 0.2) : screen.divided(atDistance: homeStrip, from: .maxYEdge).remainder
         guard f.midY < clear.minY || f.midY >= clear.maxY else { return nil }
         let most = screen.height * 0.35   // from the middle: the drag stays on the page
         return (key, min(most, max(-most, screen.midY - f.midY)))
@@ -2846,7 +2854,7 @@ final class TapMatrix {
             guard let snap = try? el.snapshot() else { lastAmbiguity = "GONE: \(name) before the tap"; return false }
             let now = Self.appMatch(snap)
             if let last, Self.samePlace(last, now) {
-                if let why = Self.noHitPoint(now.frame, screen: springboard.frame) { lastAmbiguity = "NOT TAPPABLE: \(now.described): \(why)"; return false }
+                if let why = Self.appKeyFault(now.frame, screen: springboard.frame) { lastAmbiguity = "NOT TAPPABLE: \(now.described): \(why)"; return false }
                 el.tap(); return true
             }
             if let was { lastAmbiguity = "MOVED: \(name) was \(was.described), now \(now.described)"; return false }
@@ -2932,8 +2940,9 @@ final class TapMatrix {
         guard [[], ["ring"], ["line"], ["ring", "line"]].contains(a.working.map(\.name)) else { return "moving parts \(a.working.map(\.name)): at most one ring and one line are left out" }
         var out = CGRect.null, working: [CGRect] = []
         for (x, y) in zip(a.working, b.working) {
-            // The line grows to the right as its time counts; it starts where it did.
-            guard abs(x.at.minX - y.at.minX) < 2, abs(x.at.midY - y.at.midY) < 2 else { return "the \(x.name) moved" }
+            // The line gets its time at 10 s: set right (the alarm's rail) it grows to the left, set left to the right.
+            let kept = abs(x.at.minX - y.at.minX) < 2 || (x.name == "line" && abs(x.at.maxX - y.at.maxX) < 2)
+            guard kept, abs(x.at.midY - y.at.midY) < 2 else { return "the \(x.name) moved" }
             guard x.name != "ring" || (drawsAnything(a, at: x.at) && drawsAnything(b, at: y.at)) else { return "no ring is drawn before the word" }
             working.append(x.at.union(y.at))
         }
