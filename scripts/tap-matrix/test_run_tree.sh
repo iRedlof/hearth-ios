@@ -108,7 +108,7 @@ full_setup() {   # full_setup <run.sh>: the throwaway repo again, now with every
   setup "$1"; plists OLD 1; rm -rf "$t/calls" "$t/build.who" "$t/dd" "$locks"/* "$t/evidence"; : > "$t/calls"; mkdir -p docs/tap-matrix
   cp scripts/tap-matrix/cases.py scripts/tap-matrix/coverage.py; cp scripts/tap-matrix/cases.py scripts/tap-matrix/build_identity.py
   printf 'import os\ndef known_allowed(entry, scope): return False\nif __name__ == "__main__": open(os.environ["T"] + "/calls", "a").write("RECORD\\n")\n' > scripts/tap-matrix/record.py
-  cp "$here/scope_rows.py" scripts/tap-matrix/
+  cp "$here/scope_rows.py" "$here/symptoms.py" scripts/tap-matrix/
   printf 'echo "$*" >> "$T/calls"; echo "ROWS=$TAPMATRIX_SCOPE_ROWS" >> "$T/calls"\n[ "${SWAP_AT:-}" = "$*" ] && swap "$SWAP"\n[ "${FAIL_AT:-}" != "$*" ]\n' > scripts/tap-matrix/sim_session.sh
   echo '{"groups":[{"id":"g","surface":"s","method":"testLast"}]}' > docs/tap-matrix/cases.json; echo '{"rows":[{"id":"R-IN"},{"id":"R-OUT"}]}' > docs/tap-matrix/intent-table.json; echo '{"rows":{}}' > docs/tap-matrix/known-failing.json
   echo '{"s":{"rows":["R-IN"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}},"none":{"rows":["X-*"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}}}' > docs/tap-matrix/scopes.json

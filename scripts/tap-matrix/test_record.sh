@@ -4,7 +4,14 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
-mkdir -p "$t/repo/docs/tap-matrix" "$t/repo/scripts/tap-matrix"; cp "$here/record.py" "$t/repo/scripts/tap-matrix/"
+mkdir -p "$t/repo/docs/tap-matrix" "$t/repo/scripts/tap-matrix"; cp "$here"/{record,symptoms}.py "$t/repo/scripts/tap-matrix/"
+# This test's own symptom rule in place of the real rows' (symptoms.py itself is tested in test_cases.sh).
+cat >> "$t/repo/scripts/tap-matrix/symptoms.py" <<'P'
+APPROVAL = "TF-1"
+RULES = {"R-BUG": [dict(HOME, groups=["g"], target="b")]}
+LIMITS = {"R-BUG": "a limit"}
+SOURCES = {"R-BUG": [("app.swift", "^code", 1)]}
+P
 cd "$t/repo"; git init -q; git config user.email t@e; git config user.name t
 cat > docs/tap-matrix/intent-table.json <<'J'
 {"rows":[{"id":"R-OK","flag":"OK"},{"id":"R-BUG","flag":"MISMATCH (QA-94)"}]}
@@ -40,37 +47,38 @@ check() { got="$(run "${3:-}")"; [ "$got" = "$1" ] && echo "ok   $2" || { echo "
 res passed;  check "failed unexpectedPass" "review 2: an open-bug row that passes is an unexpected pass, and the record fails"
 res failed;  check "failed knownFailing"   "review 2: an open-bug row that fails is knownFailing (its bug), blocking without a ruling"
 echo '{"rows":{"R-BUG":{"bug":"QA-94","ruling":"F-999"}}}' > docs/tap-matrix/known-failing.json
-res failed;  check "passed knownFailing"   "review 2: with the owner's ruling the known bug is allowed (and logged)"
+res failed;  check "failed knownFailing"   "a known bug with a ruling and no scope approval is NOT allowed in a full run"
 echo '{"rows":{"R-BUG":{"bug":"QA-94","ruling":"F-999","approval":"TF-9"}}}' > docs/tap-matrix/known-failing.json
 res failed;  check "failed knownFailing"   "a known bug bound to a scope approval is NOT allowed in a full run"
-echo '{"rows":{"R-BUG":{"bug":"QA-94","ruling":"F-999"}}}' > docs/tap-matrix/known-failing.json
-res failed;  check "failed knownFailing"   "review 3: a run with --only fails the record" "$t/dirty.json"
+# The verdict tests below run with no open bug: only what each breaks may fail them.
+echo '{"rows":[{"id":"R-OK","flag":"OK"},{"id":"R-BUG","flag":"OK"}]}' > docs/tap-matrix/intent-table.json
+res passed;  check "failed passed"   "review 3: a run with --only fails the record" "$t/dirty.json"
 printf '{"builtFrom":"%s","tree":"%s","app":"%s","widgets":"%s","testBundle":"%s"}\n' "$(printf 'b%.0s' $(seq 1 40))" "$tree" "$h" "$h" "$h" > "$t/build.json"
-res failed;  check "failed knownFailing"   "C1: a build from another commit fails the record"
+res passed;  check "failed passed"   "C1: a build from another commit fails the record"
 # Review C2: a crashed, stopped or partial method never passes.
 printf '{"builtFrom":"%s","tree":"%s","app":"%s","widgets":"%s","testBundle":"%s"}\n' "$sha" "$tree" "$h" "$h" "$h" > "$t/build.json"
-res failed;  check "passed knownFailing"   "C2: (control) a complete run with every method at exit 0 passes"
+res passed;  check "passed passed"   "C2: (control) a complete run with every method at exit 0 passes"
 echo '{"method":"m1","rc":65,"watchdog":false}' > "$t/methods.jsonl"
-res failed;  check "failed knownFailing"   "C2: a method whose xcodebuild exited non-zero fails the record"
+res passed;  check "failed passed"   "C2: a method whose xcodebuild exited non-zero fails the record"
 echo '{"method":"m1","rc":0,"watchdog":true}' > "$t/methods.jsonl"
-res failed;  check "failed knownFailing"   "C2: a method the watchdog stopped fails the record"
+res passed;  check "failed passed"   "C2: a method the watchdog stopped fails the record"
 : > "$t/methods.jsonl"
-res failed;  check "failed knownFailing"   "C2: a method with no exit status (crashed) fails the record"
+res passed;  check "failed passed"   "C2: a method with no exit status (crashed) fails the record"
 echo '{"method":"m1","rc":0,"watchdog":false}' > "$t/methods.jsonl"
 printf '{"group":"g","case":"g#0","row":"R-OK","target":"a","result":"passed"}\n' > "$t/r.jsonl"
 got="$(run)"; [ "${got%% *}" = "failed" ] && echo "ok   C2: a case with no result (a partial method) fails the record" || { echo "FAIL C2 partial: $got"; exit 1; }
-printf '{"group":"g","case":"g#0","row":"R-OK","target":"a","result":"passed"}\n{"group":"g","case":"g#0","row":"R-OK","target":"a","result":"passed"}\n{"group":"g","case":"g#1","row":"R-BUG","target":"b","result":"failed"}\n' > "$t/r.jsonl"
+printf '{"group":"g","case":"g#0","row":"R-OK","target":"a","result":"passed"}\n{"group":"g","case":"g#0","row":"R-OK","target":"a","result":"passed"}\n{"group":"g","case":"g#1","row":"R-BUG","target":"b","result":"passed"}\n' > "$t/r.jsonl"
 got="$(run)"; [ "${got%% *}" = "failed" ] && echo "ok   C2: a case answered twice fails the record" || { echo "FAIL C2 duplicate: $got"; exit 1; }
-printf '{"group":"g","case":"g#0","row":"R-BUG","target":"a","result":"passed"}\n{"group":"g","case":"g#1","row":"R-BUG","target":"b","result":"failed"}\n' > "$t/r.jsonl"
+printf '{"group":"g","case":"g#0","row":"R-BUG","target":"a","result":"passed"}\n{"group":"g","case":"g#1","row":"R-BUG","target":"b","result":"passed"}\n' > "$t/r.jsonl"
 got="$(run)"; [ "${got%% *}" = "failed" ] && grep -q 'names g/R-BUG, not g/R-OK' "$t/out.json" \
   && echo "ok   C2: a result naming another row than its case's fails the record (for its own reason)" \
   || { echo "FAIL C2 row: $got"; exit 1; }
 echo '{"groups":[{"id":"g","method":"m1","discover":{"rules":[{"row":"R-OK"}]},"cases":[{"id":"g#0","row":"R-OK"},{"id":"g#1","row":"R-BUG"}]}],"notAutomated":{}}' > docs/tap-matrix/cases.json
-res failed;  check "failed knownFailing"   "C2: a discovering group with no DISCOVERY result (it read nothing) fails the record"
+res passed;  check "failed passed"   "C2: a discovering group with no DISCOVERY result (it read nothing) fails the record"
 printf '{"group":"g","row":"DISCOVERY","target":"labels","result":"passed"}\n' >> "$t/r.jsonl"
-check "passed knownFailing"   "C2: with its DISCOVERY result it passes"
+check "passed passed"   "C2: with its DISCOVERY result it passes"
 echo "$CASES" > docs/tap-matrix/cases.json; rm -f "$t/meant.txt"
-res failed;  check "failed knownFailing"   "C2: a record with no list of the methods meant to run fails"
+res passed;  check "failed passed"   "C2: a record with no list of the methods meant to run fails"
 echo m1 > "$t/meant.txt"
 # A substitute is a verdict only with its sign-off: unsigned, the row is notRun and the record fails.
 printf '{"builtFrom":"%s","tree":"%s","app":"%s","widgets":"%s","testBundle":"%s"}\n' "$sha" "$tree" "$h" "$h" "$h" > "$t/build.json"
@@ -103,9 +111,8 @@ says() { python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); v={x["i
 echo '{"groups":[{"id":"g","surface":"x","method":"m1","cases":[{"id":"g#0","row":"R-OK"},{"id":"g#1","row":"R-BUG"}]}],"notAutomated":{}}' > docs/tap-matrix/cases.json
 ok='{"group":"g","case":"g#0","row":"R-OK","target":"a","result":"passed"}'
 skip() { printf '{"group":"g","case":"%s","row":"%s","target":"b","result":"outOfScope","detail":"outOfScope, not tapped"}' "$1" "$2"; }
-printf '%s\n%s\n{"group":"g","row":"RESET","target":"alarm state","result":"reset","detail":"cleared x"}\n' "$ok" "$(skip g#1 R-BUG)" > "$t/r.jsonl"; scoped "$t/scoped.json" s
+printf '%s\n%s\n' "$ok" "$(skip g#1 R-BUG)" > "$t/r.jsonl"; scoped "$t/scoped.json" s
 says 'r["result"]=="passed" and v["R-BUG"]["result"]=="outOfScope" and v["R-BUG"]["notTapped"]==1 and r["outOfScopeNotTapped"]["count"]==1 and r["outOfScopeNotTapped"]["controls"][0]["result"]=="outOfScope, not tapped" and r["cases"]["total"]==1 and r["cases"]["passed"]==1' "scoped: a row not tapped is listed and counted, and is no pass"
-says 'r["resets"]==[{"group":"g","detail":"cleared x"}]' "each alarm reset is in the record with what it cleared, and is no case"
 printf '%s\n%s\n' "$(skip g#0 R-OK)" "$(skip g#1 R-BUG)" > "$t/r.jsonl"; scoped "$t/scoped.json" s
 says 'r["result"]=="failed" and v["R-OK"]["result"]=="notRun" and any("skipped as out of scope, but it" in h["detail"] for h in r["harnessFaults"])' "scoped: an in-scope row can't be skipped"
 printf '%s\n%s\n' "$ok" "$(skip g#1 R-NEW)" > "$t/r.jsonl"; scoped "$t/scoped.json" s
@@ -116,6 +123,56 @@ printf '%s\n%s\n{"group":"g","row":"UNMAPPED-BUTTON","target":"New key","result"
 says 'r["result"]=="failed" and r["drawnWithoutRow"][0]["target"]=="New key"' "scoped: a control with no row still fails the record"
 printf '%s\n%s\n' "$ok" "$(skip g#1 R-BUG)" > "$t/r.jsonl"; scoped "$t/clean.json"
 says 'r["result"]=="failed" and len(r["harnessFaults"])>=1' "a full run with any row skipped fails the record"
+# A known-failing row may fail in one way only (review of d140f8d2): its approved symptom, in full.
+CASES1='{"groups":[{"id":"g","surface":"x","method":"m1","cases":[{"id":"g#0","row":"R-OK"},{"id":"g#1","row":"R-BUG"}]%s}],"notAutomated":{}}'
+printf "$CASES1" "" > docs/tap-matrix/cases.json; cp docs/tap-matrix/scopes.json "$t/scopes.keep"; cp docs/tap-matrix/known-failing.json "$t/known.keep"
+echo '{"s": {"rows": ["R-OK","R-BUG"], "surfaces": [], "outOfScope": "x", "approval": {"id": "TF-1", "text": "ok", "by": "owner", "date": "2026-12-20"}}}' > docs/tap-matrix/scopes.json
+echo '{"rows":{"R-BUG":{"bug":"QA-94","ruling":"F-999","approval":"TF-1"}}}' > docs/tap-matrix/known-failing.json
+echo '{"rows":[{"id":"R-OK","flag":"OK"},{"id":"R-BUG","flag":"MISMATCH (QA-94)"}]}' > docs/tap-matrix/intent-table.json
+sha0="$sha"; build() { sha="$(git rev-parse HEAD)"; tree="$(git rev-parse "$sha^{tree}")"; printf '{"builtFrom":"%s","tree":"%s","app":"%s","widgets":"%s","testBundle":"%s"}\n' "$sha" "$tree" "$h" "$h" "$h" > "$t/build.json"; }
+echo code > app.swift; git add app.swift; git commit -qm source; build
+FACTS='"tapped":true,"front":"hearth","screen":"home","sent":[],"opens":[]'
+bug() { printf '%s\n{"group":"g","case":"g#1","row":"R-BUG","target":"b","result":"failed"%s}\n' "$ok" "$1" > "$t/r.jsonl"; }
+bug ",\"facts\":{$FACTS}"; scoped "$t/scoped.json" s
+says 'r["result"]=="passed" and v["R-BUG"]["result"]=="knownFailing" and v["R-BUG"]["limit"]=="a limit" and v["R-BUG"]["failures"][0]["facts"]["screen"]=="home" and r["cases"]=={"total":2,"passed":1,"failed":0,"knownFailing":1}' "symptom: (control) the exact approved failure is allowed, listed with its facts and limit, and counted apart"
+refused() { scoped "$t/scoped.json" s; says 'r["result"]=="failed" and v["R-BUG"]["result"]=="failed"' "symptom: $1 fails the record"; }
+bug ""; refused "a failure with no facts (HARNESS FAULT, a crash, a missing widget)"
+bug ",\"facts\":{$(sed 's/"sent":\[\]/"sent":["lock.unlock"]/' <<<"$FACTS")}"; refused "a tap that unlocks the door"
+bug ",\"facts\":{$FACTS,\"fault\":\"base not shown\"}"; refused "a harness fault"
+bug ",\"facts\":{${FACTS/home/alarm}}"; refused "another screen"
+bug ",\"facts\":{${FACTS/hearth/com.apple.Maps}}"; refused "another app in front"
+bug ",\"facts\":{$FACTS}"; printf '{"group":"g","row":"R-BUG","target":"c","result":"failed"}\n' >> "$t/r.jsonl"; refused "the symptom beside a failure of another kind"
+bug ",\"facts\":{$FACTS}"; echo other > app.swift; git commit -qam moved; build; refused "a source that no longer gives the symptom"
+echo code > app.swift; git commit -qam back; build
+cp docs/tap-matrix/known-failing.json "$t/bound"; echo '{"rows":{"R-BUG":{"bug":"QA-94","ruling":"F-999"}}}' > docs/tap-matrix/known-failing.json
+bug ",\"facts\":{$FACTS}"; refused "the symptom of a row whose ruling names no scope approval"; cp "$t/bound" docs/tap-matrix/known-failing.json
+bug ",\"facts\":{$FACTS}"; scoped "$t/clean.json"; says 'r["result"]=="failed" and v["R-BUG"]["result"]=="knownFailing"' "symptom: none is allowed in a full run"
+printf '%s\n{"group":"g","case":"g#1","row":"R-BUG","target":"b","result":"passed"}\n' "$ok" > "$t/r.jsonl"; scoped "$t/scoped.json" s
+says 'r["result"]=="failed" and v["R-BUG"]["result"]=="unexpectedPass"' "symptom: a known bug that passes is an unexpected pass"
+# A reset means a tap sent an alarm, lock or garage command.
+cp "$t/known.keep" docs/tap-matrix/known-failing.json
+echo '{"rows":[{"id":"R-OK","flag":"OK"},{"id":"R-BUG","flag":"OK"}]}' > docs/tap-matrix/intent-table.json
+fine="$ok"$'\n{"group":"g","case":"g#1","row":"R-BUG","target":"b","result":"passed"}'
+rst() { printf '%s\n{"group":"g","row":"RESET","target":"alarm state","result":"reset","detail":"cleared x","facts":{"sent":[%s],"expected":[%s]}}\n' "$fine" "$1" "$2" > "$t/r.jsonl"; }
+rst '"lock.unlock"' '"lock.unlock"'; scoped "$t/clean.json"
+says 'r["result"]=="passed" and r["resets"]==[{"group":"g","detail":"cleared x","facts":{"sent":["lock.unlock"],"expected":["lock.unlock"]}}]' "reset: (control) a full run's own expected command; it is in the record with what it cleared, and is no case"
+scoped "$t/scoped.json" s; says 'r["result"]=="failed" and "nothing in this run may" in r["harnessFaults"][0]["detail"]' "reset: any reset fails a scoped run"
+rst '"lock.unlock"' ''; scoped "$t/clean.json"; says 'r["result"]=="failed"' "reset: a command its case doesn't expect fails a full run"
+rst '"lock.unlock","lock.unlock"' '"lock.unlock"'; scoped "$t/clean.json"; says 'r["result"]=="failed"' "reset: the expected command sent twice fails a full run"
+printf '%s\n{"group":"g","row":"RESET","target":"alarm state","result":"reset"}\n' "$fine" > "$t/r.jsonl"; scoped "$t/clean.json"; says 'r["result"]=="failed"' "reset: one that doesn't say what was sent fails"
+# Each group answers for its own gated keys, and each method has one exit status.
+printf "$CASES1" ',"gated":[{"row":"R-OK","label":"Check again","target":"^button Check again( |$)","ruling":"r"}]' > docs/tap-matrix/cases.json
+printf '%s\n' "$fine" > "$t/r.jsonl"; scoped "$t/scoped.json" s
+says 'r["result"]=="failed" and any("no result for its gated key (R-OK)" in h["detail"] for h in r["harnessFaults"])' "gated: a card without its own gated key fails, whatever the row's other results"
+printf '%s\n{"group":"other","row":"R-OK","target":"button Check again","result":"passed"}\n' "$fine" > "$t/r.jsonl"; scoped "$t/scoped.json" s
+says 'r["result"]=="failed" and any("gated key" in h["detail"] for h in r["harnessFaults"])' "gated: another group's key doesn't stand for it"
+printf '%s\n{"group":"g","row":"R-OK","target":"button Check again (1 of 2)","result":"passed"}\n' "$fine" > "$t/r.jsonl"; scoped "$t/scoped.json" s
+says 'r["result"]=="passed"' "gated: (control) with its own result it passes"
+echo '{"method":"m1","rc":65,"watchdog":false}' > "$t/methods.jsonl"; echo '{"method":"m1","rc":0,"watchdog":false}' >> "$t/methods.jsonl"; scoped "$t/scoped.json" s
+says 'r["result"]=="failed" and any("2 exit statuses" in h["detail"] for h in r["harnessFaults"])' "two exit statuses for one method fail the record (the first was a failure)"
+echo '{"method":"m1","rc":0,"watchdog":false}' > "$t/methods.jsonl"
+git reset -q --hard "$sha0"; build; cp "$t/scopes.keep" docs/tap-matrix/scopes.json; cp "$t/known.keep" docs/tap-matrix/known-failing.json
+echo '{"rows":[{"id":"R-OK","flag":"OK"},{"id":"R-BUG","flag":"MISMATCH (QA-94)"}]}' > docs/tap-matrix/intent-table.json
 echo '{"notAutomated":{}}' > docs/tap-matrix/cases.json
 echo '{"s": {"rows": ["R-OK"], "outOfScope": "x"}}' > docs/tap-matrix/scopes.json
 rec --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" --out "$t/out2.json" \
@@ -128,6 +185,7 @@ s="$t/session"; bin="$s/bin"; play="$s/play"; mkdir -p "$bin" "$play" "$s/ev" "$
 printf '#!/bin/bash\ncase "$*" in *"list devices"*) echo "{\\"devices\\":{\\"iOS\\":[{\\"udid\\":\\"U-1\\",\\"name\\":\\"tapmatrix-r1\\",\\"state\\":\\"Booted\\",\\"isAvailable\\":true}]}}" ;; esac\nexit 0\n' > "$bin/xcrun"
 printf '#!/bin/bash\ncat "$PLAY/log"\n[ -f "$PLAY/file" ] && cp "$PLAY/file" "$TEST_RUNNER_TAPMATRIX_RESULTS"\nexit "$(cat "$PLAY/rc")"\n' > "$bin/xcodebuild"
 printf '#!/bin/bash\n[ "$1" = -b ] && shift\nexec "$@"\n' > "$bin/taskpolicy"; printf '#!/bin/bash\n/bin/sleep 0.1\n' > "$bin/sleep"; printf '#!/bin/bash\n' > "$bin/sync"   # the session's 5 s poll and disk sync
+printf '#!/bin/bash\necho "{}"\n' > "$bin/plutil"
 chmod +x "$bin"/*
 echo U-1 > "$s/w/udid"; echo http://127.0.0.1:1 > "$s/w/stub.url"
 cat > docs/tap-matrix/cases.json <<'J'
@@ -149,7 +207,9 @@ rows = [dict(r, n=i + 1) for i, r in enumerate(rows)]
 file = [json.dumps(r) for r in rows]
 log = ["Test Case started"] + ["2026 Runner[1:2] TAPMATRIX-RESULT " + json.dumps({k: r[k] for k in ("n", "group", "row", "result")}) for r in rows]
 failed = sum(r["result"] == "failed" for r in rows)
-end = ["2026 Runner[1:2] TAPMATRIX-END " + json.dumps({"method": "testW", "count": len(rows), "unexpected": failed})]
+end = ["2026 Runner[1:2] TAPMATRIX-END " + json.dumps({"method": "testW", "count": len(rows), "failed": failed, "unexpected": failed, "launches": 13 if damage == "launches" else 3})]
+if damage == "end-failed": end[0] = end[0].replace('"failed": 0', '"failed": 1')
+if damage == "end-old": end = ["x TAPMATRIX-END " + json.dumps({"method": "testW", "count": len(rows), "unexpected": failed})]
 rc = 65 if failed and not damage.endswith("rc0") else 0
 if damage == "old-cut":        # as L was: the whole result in one log line, cut; nothing else says so
     r = dict(MISSING); log, end, file, rc = ["x TAPMATRIX-RESULT " + json.dumps(r)[:1000]], [], [json.dumps(r)], 0
@@ -196,6 +256,9 @@ judged crash 1 failed "didn't finish" "results: a crash in the middle of a long 
 judged crash-rc0 1 failed "didn't finish" "results: the same with exit 0 fails the method"
 judged watchdog 1 failed "didn't finish" "results: a stop in the middle of a long line fails the method"
 judged no-file 1 failed "2 results logged, 0 stored" "results: no result file fails the method"
+judged launches 1 failed "13 app launches" "results: more app launches than 12 in one method fails it"
+judged end-failed 1 failed "the end line says 1 failed, the results say 0" "results: the end line's failed count must match"
+judged end-old 1 failed "None failed" "results: an end line with no failed count fails the method"
 judged swapped 1 failed "same results" "results: a verdict that differs between log and file fails the method"
 python3 -I "$s/play.py" "$play" none; echo "Test passed" > "$play/log"; session testSelfX
 [ "$code" = 0 ] && grep -q "testSelfX: 0 passed, 0 failed" <<<"$out" && echo "ok   results: a self-test needs no results" || { echo "FAIL self-test: $code $out"; exit 1; }

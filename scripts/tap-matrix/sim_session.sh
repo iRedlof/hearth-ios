@@ -98,8 +98,13 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   fi
   # (No diagnostics on a failure: a failed test made xcodebuild collect them for minutes, until the watchdog.)
   rm -f "$work/runner-$m.jsonl"
+  # Every app that could come to the front, so none is ever taken for the Home Screen (frontmost()).
+  if ! xcrun simctl listapps "$udid" 2>/dev/null | plutil -convert json -o "$work/apps.json" - 2>/dev/null; then
+    log "  $m: the Simulator's apps can't be listed"; rm -f "$work/apps.json"
+  fi
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
   TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" TEST_RUNNER_TAPMATRIX_SCOPE_ROWS="${TAPMATRIX_SCOPE_ROWS:-}" \
+  TEST_RUNNER_TAPMATRIX_APPS="$work/apps.json" \
   taskpolicy -b xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
     -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$evidence/$m.xcresult" \
     -collect-test-diagnostics never \
@@ -143,7 +148,7 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   # Review C2: the method's exit and its results, for the record. The results come from the harness's own
   # file, checked against the log line by line: none can be lost, cut or missing (rerun L, 2026-12-22).
   summary="$(python3 -I "$here/method_results.py" --method "$m" --log "$work/test-$m.log" --runner "$work/runner-$m.jsonl" \
-    --results "$TAPMATRIX_RESULTS_FILE" --methods "$work/methods.jsonl" --rc "$rc" --watchdog "$watchdog")" || lost=1
+    --results "$TAPMATRIX_RESULTS_FILE" --methods "$work/methods.jsonl" --rc "$rc" --watchdog "$watchdog" --scope-rows "${TAPMATRIX_SCOPE_ROWS:-}")" || lost=1
   # Everything this method left goes to the evidence volume now, not at the end (2026-12-22: a power cut
   # wiped /tmp and a run's logs with it). results.jsonl is there already, one method at a time.
   mkdir -p "$evidence/logs" && cp "$work/test-$m.log" "$work/methods.jsonl" "$work/expected-methods.txt" "$evidence/logs/" 2>/dev/null \

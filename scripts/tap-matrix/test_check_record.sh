@@ -4,6 +4,15 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 t="$(mktemp -d)"; o="$(mktemp -d)"; trap 'rm -rf "$t" "$o"' EXIT
+# The gate as it is, with this test's own symptom rule in place of the real rows' (symptoms.py itself is tested in test_cases.sh).
+gate="$o/gate/scripts/tap-matrix"; mkdir -p "$gate"; cp "$here"/{check_record,record,scope_pins,symptoms}.py "$gate/"
+cat >> "$gate/symptoms.py" <<'P'
+APPROVAL = "TF-1"
+RULES = {"R-1": [dict(HOME, groups=["g"], target="key A")]}
+LIMITS = {"R-1": "the page itself isn't observed."}
+SOURCES = {"R-1": [("app.swift", "^code", 1)]}
+P
+F='r["cases"]["knownFailing"]=1; r["rows"][0].update(result="knownFailing", failures=[{"group":"g","target":"key A","facts":{"tapped":True,"front":"hearth","screen":"home","sent":[],"opens":[]}}])'
 cd "$t"; git init -q; git config user.email t@example.com; git config user.name t
 mkdir -p docs/tap-matrix releases/ios
 printf '| ID | Target | Expected | Today | Flag |\n|---|---|---|---|---|\n| R-1 | a | no-op | x | OK |\n| R-2 | b | no-op | x | OK |\n| R-3 | c | no-op | x | OK |\n' > docs/tap-matrix/intent-table.md
@@ -34,7 +43,7 @@ PY
 }
 commit_rec() { git add -A; git commit -qm "$1"; git rev-parse HEAD; }
 expect() {
-  if GITHUB_STEP_SUMMARY="$o/summary.md" python3 -I "$here/check_record.py" "$2" --repo "$t" > "$o/out.txt" 2>&1; then got=0; else got=1; fi
+  if GITHUB_STEP_SUMMARY="$o/summary.md" python3 -I "$gate/check_record.py" "$2" --repo "$t" > "$o/out.txt" 2>&1; then got=0; else got=1; fi
   if [ "$got" = "$1" ]; then echo "ok   $3"; else echo "FAIL $3 (exit $got, wanted $1)"; cat "$o/out.txt"; exit 1; fi
 }
 reset() { git checkout -q "$x" 2>/dev/null; git checkout -q -B "case-$RANDOM"; mkdir -p releases/ios; }
@@ -85,8 +94,7 @@ git add -A; git commit -qm known; x2="$(git rev-parse HEAD)"
 echo "(the ruling commit is a code change, so the run is recorded on it)"
 x="$x2"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" 'r["rows"][1]["result"]="knownFailing"'; : > "$o/summary.md"
-expect 0 "$(commit_rec i2c)" "I2: knownFailing with its bug and ruling is accepted"
-grep -q "R-2: knownFailing: QA-1 (F-999)" "$o/summary.md" && echo "ok   I2: the known-failing row is printed by row in the job summary" || { echo "FAIL I2 knownFailing summary"; exit 1; }
+expect_why 1 "$(commit_rec i2c)" "I2: knownFailing with its bug and ruling, but no scope approval, is refused in a full record" "row R-2: knownFailing without its bug, ruling and scope approval"
 # Scoped gates (owner approval 2026-12-20): the approval, once, on the commit it ran only.
 reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="outOfScope"'; expect 1 "$(commit_rec unscoped-oos)" "an unscoped record with an outOfScope row is refused"
 reset
@@ -142,10 +150,35 @@ x="$xs2"; tree="$(git rev-parse "$x^{tree}")"
 # A known-failing row bound to a scope approval: allowed in the scoped record citing it, refused anywhere else.
 reset; echo '{"rows":{"R-1":{"bug":"QA-1","ruling":"r","approval":"TF-1"}}}' > docs/tap-matrix/known-failing.json
 git add -A; git commit -qm bound; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xk="$x"
-rec "releases/ios/$x.json" "$SC" "$AP" 'r["rows"][0]["result"]="knownFailing"'
-expect 0 "$(commit_rec sc-known)" "a known-failing row bound to the scope's approval is allowed in that scoped record"
-x="$xk"; reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="knownFailing"'
-expect_why 1 "$(commit_rec full-known)" "a known-failing row bound to a scope approval is refused in a full record" "row R-1: verdict 'knownFailing' is not allowed"
+known() { reset; rec "releases/ios/$x.json" "$SC" "$AP" "$F" "${1:-pass}"; }
+: > "$o/summary.md"; known; expect 0 "$(commit_rec sc-known)" "a known-failing row bound to the scope's approval, with its exact symptom, is allowed in that scoped record"
+grep -q "R-1: knownFailing: QA-1 (r) Limit: the page itself isn't observed." "$o/summary.md" && echo "ok   I2: the known-failing row is printed by row in the job summary, with its limit" || { echo "FAIL I2 knownFailing summary"; exit 1; }
+f='r["rows"][0]["failures"][0]'
+sym() { known "$2"; expect_why 1 "$(commit_rec sym)" "symptom: $1 is refused" "${3:-a failure that isn.t its approved symptom}"; }
+sym "a tap that also unlocked the door" "$f['facts']['sent']=['lock.unlock']"
+sym "a harness fault" "$f['facts']['fault']='base not shown'"
+sym "a failure with no facts" "$f.pop('facts')"
+sym "another screen" "$f['facts']['screen']='alarm'"
+sym "another group" "$f['group']='other'"
+sym "a second failure of another kind" "r['rows'][0]['failures'].append({'group':'g','target':'key B'}); r['cases']['knownFailing']=2"
+sym "a known failure with none listed" "r['rows'][0].pop('failures'); r['cases']['knownFailing']=0" "knownFailing with no failure to judge"
+sym "a known failure not listed" "r['cases']['knownFailing']=2" "its known failures aren't all listed"
+sym "a scoped run that sent an alarm command" "r['resets']=[{'group':'g','facts':{'sent':['lock.unlock'],'expected':['lock.unlock']}}]" "an alarm reset in g"
+# The writer's own record through the gate: record.py counts an allowed failure apart, so the gate can accept it.
+reset; mkdir -p "$o/gate/docs"; ln -s "$t/docs/tap-matrix" "$o/gate/docs/tap-matrix"
+printf '{"builtFrom":"%s","tree":"%s","app":"%s","widgets":"%s","testBundle":"%s"}\n' "$x" "$tree" "$h64" "$h64" "$h64" > "$o/build.json"
+echo '{"anchors":1,"unmapped":0,"stagesCovered":1,"problems":[]}' > "$o/cov.json"; echo m > "$o/meant"; echo '{"method":"m","rc":0,"watchdog":false,"stored":1,"faults":0}' > "$o/methods"
+echo '{"clean":true,"only":"","noBuild":false,"overrides":"","freshTree":true,"scope":"s"}' > "$o/mode.json"
+echo '{"method":"m","n":1,"group":"g","row":"R-1","target":"key A","result":"failed","facts":{"tapped":true,"front":"hearth","screen":"home","sent":[],"opens":[]}}' > "$o/r.jsonl"
+GIT_DIR="$t/.git" python3 -I "$gate/record.py" --sha "$x" --results "$o/r.jsonl" --coverage "$o/cov.json" --out "$t/releases/ios/$x.json" --build "$o/build.json" \
+  --mode "$o/mode.json" --scope s --methods "$o/methods" --expected-methods "$o/meant" > "$o/written"
+grep -q "passed" "$o/written" || { cat "$o/written"; exit 1; }
+expect 0 "$(commit_rec sc-written)" "a record with an allowed known failure, as record.py writes it, passes the gate"
+xb="$x"; reset; echo "other" > app.swift; git add -A; git commit -qm "the symptom's source moves"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP" "$F"; expect_why 1 "$(commit_rec sc-source)" "symptom: a source that no longer gives it is refused" "its symptom's source changed"
+x="$xb"; tree="$(git rev-parse "$x^{tree}")"
+x="$xk"; reset; rec "releases/ios/$x.json" "$F"
+expect_why 1 "$(commit_rec full-known)" "a known-failing row bound to a scope approval is refused in a full record" "row R-1: knownFailing without its bug, ruling and scope approval"
 x="$xs2"; tree="$(git rev-parse "$x^{tree}")"
 # A pinned (mixed) file (re-review I-3): a REAL change to a file outside `paths`, pinned by content.
 reset; echo "mixed code" > mixed.swift; git add -A; git commit -qm "a mixed file changes"
@@ -153,7 +186,7 @@ approve 's["pinned"] = {"mixed.swift": scope_pins.pin(".", "HEAD", "mixed.swift"
 git add -A; git commit -qm pin; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xp="$x"
 rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-pin-ok)" "pinned: a changed mixed file with exactly its approved content is accepted"
 # Mutant: without `f not in pinned` the path check refuses the pinned file, so this test must catch it.
-sed 's/if f and f not in pinned and not any/if f and not any/' "$here/check_record.py" > "$o/mut.py"; cp "$here/scope_pins.py" "$o/"
+sed 's/if f and f not in pinned and not any/if f and not any/' "$gate/check_record.py" > "$o/mut.py"; cp "$gate"/{record,scope_pins,symptoms}.py "$o/"
 grep -q 'if f and not any' "$o/mut.py" || { echo "FAIL the mutant wasn't made"; exit 1; }
 x="$xp"; reset; rec "releases/ios/$x.json" "$SC" "$AP"; ym="$(commit_rec sc-pin-mut)"
 if python3 -I "$o/mut.py" "$ym" --repo "$t" > /dev/null 2>&1; then echo "FAIL mutant (pinned files not exempt from the path check) not caught"; exit 1
@@ -231,7 +264,7 @@ expect_why 1 "$BRK_SHA" "a deleted approval, then a new digest, is refused" "was
 brk "undigested" 'import json; d = json.load(open("docs/tap-matrix/scopes.json")); del d["s"]["approval"]["definitionDigest"]; json.dump(d, open("docs/tap-matrix/scopes.json", "w"))'
 expect_why 1 "$BRK_SHA" "an undigested approval, then a new digest, is refused" "was broken in"
 # Mutant: a break treated as a reset must be caught by the case above.
-mkdir -p "$o/mutb"; cp "$here/check_record.py" "$o/mutb/"
+mkdir -p "$o/mutb"; cp "$gate"/{check_record,record,symptoms}.py "$o/mutb/"
 python3 -I - "$here/scope_pins.py" "$o/mutb/scope_pins.py" <<'PY'
 import sys; s = open(sys.argv[1]).read(); old = "            if prev_digest:\n                broken = broken or commit\n            continue"
 assert old in s; open(sys.argv[2], "w").write(s.replace(old, "            prev_digest, prev_entries, broken = None, [], None\n            continue"))
@@ -257,7 +290,7 @@ done
 x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" "$SC" "$AP"; REUSE="$(commit_rec sc-reuse-entry)"
 expect_why 1 "$REUSE" "a re-digest that reuses an earlier reconfirmation (none added in its commit) is refused" "with no reconfirmation added"
-mkdir -p "$o/mutr"; cp "$here/check_record.py" "$o/mutr/"
+mkdir -p "$o/mutr"; cp "$gate"/{check_record,record,symptoms}.py "$o/mutr/"
 sed 's/ and e not in prev_entries for e in entries)/ for e in entries)/' "$here/scope_pins.py" > "$o/mutr/scope_pins.py"
 [ "$(grep -c 'e not in prev_entries' "$o/mutr/scope_pins.py")" = 0 ] || { echo "FAIL the mutant wasn't made"; exit 1; }
 if python3 -I "$o/mutr/check_record.py" "$REUSE" --repo "$t" > /dev/null 2>&1; then echo "ok   mutant caught: dropping 'e not in prev_entries' (it would pass the record)"

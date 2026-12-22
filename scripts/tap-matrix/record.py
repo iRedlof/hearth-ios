@@ -15,6 +15,8 @@ Usage: record.py --sha SHA --results R.jsonl --coverage C.json --out releases/io
 import argparse, collections, datetime, fnmatch, hashlib, json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import symptoms  # noqa: E402
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 HARNESS_VERSION = "1"
 
@@ -38,12 +40,34 @@ def load_results(path):
 
 
 def known_allowed(entry, scope):
-    """A known-failing row is allowed with its bug and ruling; one bound to a scope approval
-    (`approval`) only in a scoped run citing that approval id, never in a full or later release."""
+    """A known-failing row may fail only with its bug and ruling, in a scoped run citing the approval it is
+    bound to: never in a full run or a later release. HOW it may fail is symptoms.py's."""
     if not entry or not entry.get("bug") or not entry.get("ruling"):
         return False
     bound = entry.get("approval")
-    return not bound or bool(scope and (scope.get("approval") or {}).get("id") == bound)
+    return bool(bound and scope and (scope.get("approval") or {}).get("id") == bound)
+
+
+def source_at(sha):
+    """Reads a file as it is at `sha` (None: not there)."""
+    def read(path):
+        p = subprocess.run(["git", "-C", REPO, "show", f"{sha}:{path}"], capture_output=True, text=True)
+        return p.stdout if p.returncode == 0 else None
+    return read
+
+
+def reset_problem(reset, scoped):
+    """Why an alarm reset fails the run (review of d140f8d2): it means a tap sent an alarm, lock or garage
+    command. A scoped run taps nothing that may; a full run only what the reset's own case expects."""
+    facts = reset.get("facts") or {}
+    sent, left = facts.get("sent"), list(facts.get("expected") or [])
+    if scoped or not isinstance(sent, list) or not sent:
+        return f"a tap sent {sent}, and nothing in this run may"
+    for s in sent:
+        if s not in left:
+            return f"a tap sent {sent}; its case expects {facts.get('expected')}"
+        left.remove(s)
+    return None
 
 
 def scope_sha(scope):
@@ -59,10 +83,12 @@ def completeness(args, cases, results, in_scope):
         return [{"group": "*", "target": "methods", "detail": "no list of the methods the run meant to run"}]
     meant = [m.strip() for m in open(args.expected_methods, encoding="utf-8") if m.strip()]
     status = {}
+    twice = collections.Counter()
     if args.methods and os.path.exists(args.methods):
         for line in open(args.methods, encoding="utf-8"):
             if line.strip():
-                s = json.loads(line); status[s.get("method")] = s
+                s = json.loads(line); status[s.get("method")] = s; twice[s.get("method")] += 1
+    faults += [{"group": m, "target": "method", "detail": f"{n} exit statuses for one method"} for m, n in twice.items() if n > 1]
     for m in meant:
         s = status.get(m)
         if s is None:
@@ -97,6 +123,11 @@ def completeness(args, cases, results, in_scope):
         rules = (g.get("discover") or {}).get("rules") or []
         if rules and any(in_scope(r["row"]) for r in rules) and g["id"] not in discovered:
             faults.append({"group": g["id"], "target": "discovery", "detail": "discovery never read this card"})
+        # Each group answers for its own gated keys (cases.py GATED_KEYS): one widget's ↻ never stands for another's.
+        for key in g.get("gated", []):
+            if in_scope(key["row"]) and not any(r.get("group") == g["id"] and r.get("row") == key["row"]
+                                                and re.search(key["target"], str(r.get("target"))) for r in results):
+                faults.append({"group": g["id"], "target": key["target"], "detail": f"no result for its gated key ({key['row']})"})
     return faults
 
 
@@ -128,6 +159,7 @@ def main():
     # line for a row that IS in scope (or in a full run) is a fault: a gated row can't be skipped.
     not_tapped = [r for r in results if r.get("result") == "outOfScope"]
     resets = [r for r in results if r.get("row") == "RESET"]
+    harness += [dict(r, detail=why) for r in resets for why in [reset_problem(r, scope is not None)] if why]
     table_ids = {t["id"] for t in table}
     for r in not_tapped:
         if in_scope(r.get("row")) or r.get("row") not in table_ids:
@@ -170,17 +202,23 @@ def main():
             entry = {"id": rid, "result": "failed" if failed else "passed", "cases": len(got), "failedCases": len(failed)}
             if failed:
                 entry["first"] = {"target": failed[0].get("target"), "detail": failed[0].get("detail")}
-            if bug and failed:
-                entry["result"] = "knownFailing"; entry["bug"] = bug.group(0)
-                allowed_known = known_allowed(known.get(rid), scope)
-                entry["allowed"] = bool(allowed_known)
-                if allowed_known:
-                    entry["bug"] = f"{known[rid]['bug']} ({known[rid]['ruling']})"
-            elif bug and not failed:
+            # Allowed: the row by its ruling, AND every one of its failures its exact symptom, AND the source
+            # the symptom stands on unchanged. One failure of any other kind and the row has failed.
+            approval_id = ((scope or {}).get("approval") or {}).get("id")
+            allowed_known = bool(failed) and known_allowed(known.get(rid), scope) \
+                and all(symptoms.is_symptom(rid, g, approval_id) for g in failed) \
+                and not symptoms.source_problems(rid, source_at(args.sha))
+            if allowed_known:
+                entry.update(result="knownFailing", allowed=True, bug=f"{known[rid]['bug']} ({known[rid]['ruling']})",
+                             failures=[{k: g.get(k) for k in ("group", "target", "facts")} for g in failed])
+                if rid in symptoms.LIMITS:
+                    entry["limit"] = symptoms.LIMITS[rid]
+            elif bug and failed:
+                entry["bug"] = bug.group(0)
+                if not (scope and rid in symptoms.RULES):   # a known bug all the same, and it blocks
+                    entry.update(result="knownFailing", allowed=False)
+            elif bug:
                 entry["result"] = "unexpectedPass"; entry["bug"] = bug.group(0)
-            elif failed and known_allowed(known.get(rid), scope):
-                entry["result"] = "knownFailing"; entry["allowed"] = True
-                entry["bug"] = f"{known[rid]['bug']} ({known[rid]['ruling']})"
         elif rid in not_auto:
             approval = not_auto[rid].get("approval") or {}
             signed = bool(not_auto[rid].get("substitute") and approval.get("by"))
@@ -192,7 +230,9 @@ def main():
         counts[entry["result"]] += 1
         rows.append(entry)
     total_cases = sum(len(v) for v in by_row.values())
-    failed_cases = sum(1 for v in by_row.values() for g in v if g.get("result") != "passed")
+    # An allowed known failure is counted as one: never passed, and not among the failures that block.
+    known_cases = sum(len(r["failures"]) for r in rows if r.get("allowed"))
+    failed_cases = sum(1 for v in by_row.values() for g in v if g.get("result") != "passed") - known_cases
     # A failed case on no table row (AMBIGUOUS: a locator matched more than one element) fails the run.
     ids = {t["id"] for t in table}
     stray = [g for k, v in by_row.items() if k not in ids for g in v if g.get("result") != "passed"]
@@ -221,7 +261,7 @@ def main():
                   "rows": len(table)},
         "coverage": {k: coverage.get(k) for k in ("anchors", "unmapped", "stagesCovered")},
         "counts": dict(counts),
-        "cases": {"total": total_cases, "passed": total_cases - failed_cases, "failed": failed_cases},
+        "cases": {"total": total_cases, "passed": total_cases - failed_cases - known_cases, "failed": failed_cases, "knownFailing": known_cases},
         "drawnWithoutRow": [{"target": u.get("target"), "group": u.get("group")} for u in unmapped],
         "harnessFaults": [{"group": h.get("group"), "target": h.get("target"), "detail": h.get("detail")} for h in harness]
                          + [{"group": g.get("group"), "target": g.get("target"), "detail": g.get("detail")} for g in stray],
@@ -232,7 +272,7 @@ def main():
         # Every substitute with who signed it off, when, and the ruling's words.
         "approvals": [dict(r["approval"], id=r["id"], reason=r.get("why")) for r in rows if r.get("approval")],
         "rows": rows, "evidence": args.evidence,
-        "resets": [{"group": r.get("group"), "detail": r.get("detail")} for r in resets],
+        "resets": [{"group": r.get("group"), "detail": r.get("detail"), "facts": r.get("facts")} for r in resets],
     }
     if scope is not None:
         record["scope"] = args.scope

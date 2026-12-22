@@ -233,14 +233,33 @@ widget is still placed, read and checked for unmapped controls. A run without `-
 **The alarm card starts each case clean.** It keeps an unconfirmed command until the next one (QA-174, a product
 bug with its own cases). After a case that sent a panel, door or garage command, the harness clears it with the
 app's DEBUG-only `-tapMatrixStubOff` and seeds again. The record lists each reset and what it cleared (`resets`).
+Any reset fails a scoped run; in a full run it fails unless its commands are what that case expects.
 
 **No result is lost** (rerun L: a missing-widget failure was cut in the log, dropped, and its method counted
 as passed). The harness writes each result whole to its own file, numbered; the log carries only a short line
 for each and an end line with the count. `method_results.py` stores the file and fails the method when the two
 differ, a line doesn't parse, the end line is missing (a crash or a watchdog stop) or there is no result at all
 (only a `testSelf*` may have none); `record.py` counts them again. Any recorded failure, a missing widget
-included, fails its XCTest method; the only exceptions are the rows `known-failing.json` allows in the scope,
-which are still recorded as failed.
+included, fails its XCTest method; the only exceptions are the approved symptoms below, which are still
+recorded as failed. The end line also carries the failed, unexpected and app-launch counts, all checked (at most
+12 launches). Two exit statuses for one method fail the record.
+
+**A known failure is one exact symptom, not a row (review of d140f8d2).** `known-failing.json` says which rows may
+fail; `symptoms.py` says how: what was tapped, which app and screen came forward, what was opened, which keys were
+drawn, and that nothing was sent. The harness, `record.py` and `check_record.py` each judge it, from the `facts` of
+the result. Any send, harness fault, overlay, crash, untapped control or other screen fails. The rules end with
+their approval, and a full run has none. The one send allowed is `checkPlugs` for W-ALL-STAMP: from the app itself
+(the stub tells it from the widget's by its sender and `via`), once, after Hearth came forward. CPB-UPDATE's also
+needs the source at the tested commit to still map its key to `chargepoint://`, and the record states the limit:
+ChargePoint isn't installed in the Simulator, so `chargepoint://` itself isn't observed.
+
+**Nothing sent means the log was read.** A stub log that can't be read is a fault, never "nothing sent". It is read
+again just before each verdict and once more before the card is restored, so a late send counts against its own tap.
+A tap that opens Hearth and also sends anything but the app's own plug re-check fails.
+
+**Each card answers for its own gated keys.** `cases.json` lists them per group (`gated`, from the rulings, by size
+and stage). One that isn't drawn, or has no result in that group, fails. No rule covers "any button": a button no
+rule names is UNMAPPED. `frontmost()` names every installed app, so none in front is taken for the Home Screen.
 
 Other rules:
 - Never edit `/Volumes/xHome/Github/hearth-ios`. Worktrees only.

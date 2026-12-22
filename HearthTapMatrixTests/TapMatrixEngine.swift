@@ -15,13 +15,15 @@ final class TapMatrix {
         let results: URL?
         /// A scoped run's rows (scope_rows.py); nil: a full run, which taps everything.
         let scopeRows: URL?
+        let apps: URL?
 
         static func load() -> Config? {
             let env = ProcessInfo.processInfo.environment
             guard let stub = env["TAPMATRIX_STUB"].flatMap(URL.init(string:)),
                   let cases = env["TAPMATRIX_CASES"].map(URL.init(fileURLWithPath:)) else { return nil }
             return Config(stub: stub, cases: cases, results: env["TAPMATRIX_RESULTS"].map(URL.init(fileURLWithPath:)),
-                          scopeRows: env["TAPMATRIX_SCOPE_ROWS"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) })
+                          scopeRows: env["TAPMATRIX_SCOPE_ROWS"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) },
+                          apps: env["TAPMATRIX_APPS"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) })
         }
     }
 
@@ -33,7 +35,7 @@ final class TapMatrix {
         ("safari", XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")),
         ("appstore", XCUIApplication(bundleIdentifier: "com.apple.AppStore")),
     ]
-    private var seedLaunches = 0
+    private var installed: [(String, XCUIApplication)] = []
     static let site = "Harbor Garage"
 
     init(config: Config) throws {
@@ -50,16 +52,19 @@ final class TapMatrix {
             throw NSError(domain: "TapMatrix", code: 2, userInfo: [NSLocalizedDescriptionKey: "scope-rows.json isn't a scope's rows"])
         }
         inScope = Set(inside); outOfScope = Set(outside)
-        knownFailing = Set(lists["knownFailing"] as? [String] ?? [])
+        symptoms = lists["symptoms"] as? [String: [[String: Any]]] ?? [:]
     }
 
     // MARK: - A scoped run's rows
 
     private var inScope = Set<String>(), outOfScope = Set<String>()
-    /// Rows whose failure this scope's record allows (scope_rows.py): recorded as failed all the same.
-    private var knownFailing = Set<String>()
+    /// The one failure each known-failing row may have in this scope (symptoms.py): recorded as failed all the same.
+    private var symptoms: [String: [[String: Any]]] = [:]
+    private var scoped: Bool { !inScope.isEmpty }
+    /// App launches by this method, counted as they happen (the Simulator renders black after about 20).
+    private var launches = 0
     /// Every result written so far, and the failed ones that fail the method.
-    private var written = 0, failures: [String] = []
+    private var written = 0, failed = 0, failures: [String] = []
 
     /// Not tapped only when the scope's own list says the row is out and nothing says it is in: a row in
     /// neither list (unknown, or a full run's empty lists) is tapped.
@@ -80,6 +85,9 @@ final class TapMatrix {
 
     func run(method: String) {
         defer { finish(method: method) }
+        if let fault = loadApps() {
+            record(gid: method, row: "*", target: "the Simulator's apps", pass: false, detail: "HARNESS FAULT: \(fault)"); return
+        }
         Self.placedThisMethod = false
         if let fault = Self.resolverSelfTest() {
             record(gid: method, row: "*", target: "resolver self-test", pass: false, detail: fault); return
@@ -93,7 +101,11 @@ final class TapMatrix {
     /// The method's end line (method_results.py: without it the method didn't finish), then its verdict:
     /// no result, or any recorded failure the scope doesn't allow, "*" included, fails the XCTest method.
     private func finish(method: String) {
-        let end: [String: Any] = ["method": method, "count": written, "unexpected": failures.count]
+        checkAfterVerdict(gid: method)
+        if launches > Render.maxLaunchesPerTest {
+            record(gid: method, row: "*", target: "app launches", pass: false, detail: "\(launches) launches, at most \(Render.maxLaunchesPerTest)")
+        }
+        let end: [String: Any] = ["method": method, "count": written, "failed": failed, "unexpected": failures.count, "launches": launches]
         if let data = try? JSONSerialization.data(withJSONObject: end, options: [.sortedKeys]), let line = String(data: data, encoding: .utf8) {
             NSLog("TAPMATRIX-END %@", line)
         }
@@ -105,15 +117,43 @@ final class TapMatrix {
         return failures.isEmpty ? nil : "\(failures.count) recorded failures: \(failures.prefix(10).joined(separator: "; "))"
     }
 
-    /// Whether a result fails its method: every failed one does, except a row this scope's record allows to fail.
-    static func failsMethod(row: String, result: String, knownFailing: Set<String>) -> Bool {
-        result == "failed" && !knownFailing.contains(row)
+    /// Whether a result fails its method: every failed one does, except a row's one approved symptom in this scope.
+    static func failsMethod(row: String, result: String, gid: String, target: String, facts: [String: Any]?,
+                            symptoms: [String: [[String: Any]]]) -> Bool {
+        result == "failed" && !(symptoms[row] ?? []).contains { isSymptom($0, gid: gid, target: target, facts: facts) }
+    }
+
+    /// symptoms.py's `matches`, on the same rule: every fact present and exactly as the rule says.
+    static func isSymptom(_ rule: [String: Any], gid: String, target: String, facts: [String: Any]?) -> Bool {
+        func full(_ pattern: String, _ text: String) -> Bool {
+            text.range(of: "^(?:\(pattern))$", options: .regularExpression) == text.startIndex..<text.endIndex
+        }
+        guard let facts, facts["fault"] == nil,
+              (rule["groups"] as? [String] ?? []).contains(gid), full(rule["target"] as? String ?? "", target),
+              let tapped = facts["tapped"] as? Bool, tapped == rule["tapped"] as? Bool,
+              let front = facts["front"] as? String, front == rule["front"] as? String,
+              facts["screen"] as? String == rule["screen"] as? String,
+              let sent = facts["sent"] as? [String], let opens = facts["opens"] as? [String],
+              let want = rule["opens"] as? [String] else { return false }
+        if !sent.isEmpty {
+            guard rule["recheck"] as? Bool == true, sent == ["checkPlugs"], let checks = facts["rechecks"] as? [[String: Bool]],
+                  checks == [["byApp": true, "afterHome": true]] else { return false }
+        }
+        guard opens.count == want.count, zip(want, opens).allSatisfy({ full($0, $1) }) else { return false }
+        if let keys = rule["keys"] as? [String] { return facts["keys"] as? [String] == keys }
+        return true
     }
 
     /// Hearth's own permission asks (notifications, Live Activities) sit over SpringBoard after a
     /// launch and would block every tap (dry run 2026-12-20: the notification ask hid the widget
     /// gallery, so the card was never placed). Only these are answered (Allow); any other alert is
     /// still refused by `systemOverlay`.
+    @discardableResult
+    private func launch(_ args: [String], appearance: Render.Appearance, demoHouse: Bool) -> XCUIApplication {
+        launches += 1
+        return Render.launch(args, appearance: appearance, demoHouse: demoHouse)
+    }
+
     func answerHearthPermissions(wait: TimeInterval) { Self.answerHearthPermissions(springboard, wait: wait) }
 
     /// The one predicate any Allow is tapped under (review I7): an alert naming Hearth AND notifications
@@ -224,7 +264,7 @@ final class TapMatrix {
             return record(gid: gid, row: "*", target: "locate", pass: false, detail: "the card isn't on the Home Screen")
         }
         let live = bodyHash(frame)
-        let app = Render.launch(["-tapMatrixStub", config.stub.absoluteString, "-tapMatrixPlaceholder"], appearance: .dark, demoHouse: false)
+        let app = launch(["-tapMatrixStub", config.stub.absoluteString, "-tapMatrixPlaceholder"], appearance: .dark, demoHouse: false)
         Thread.sleep(forTimeInterval: 2.5); app.terminate(); home()
         var drawn = false
         let deadline = Date().addingTimeInterval(20)
@@ -302,6 +342,7 @@ final class TapMatrix {
         let target = c["target"] as? [String: Any] ?? [:]
         let expect = c["expect"] as? [String: Any] ?? [:]
         if skipped(gid: gid, row: row, target: describe(target)) { return }
+        operations = Self.operations(of: target, expect: expect, keys: operationKeys)
         currentStepWords = expect["outcome"] as? String == "step" ? expect["all"] as? [String] : nil
         stepBefore = nil; keysBefore = nil; rehostFault = nil
         guard ensureBase(frame: frame, base: base, reseed: reseed) else {
@@ -331,8 +372,17 @@ final class TapMatrix {
         }
         markSeq = nil; markHash = nil
         guard perform(target, frame: f) else {
+            // A key that isn't drawn: what IS drawn, on a card proven at its base with nothing sent (QA-104's symptom).
+            // The answer keys: every button but the header's one ↻.
+            var keys = labels(in: frame()).filter(\.isButton).map(\.label).sorted()
+            let refresh = keys.firstIndex(of: "Check again")
+            if let refresh { keys.remove(at: refresh) }
+            let front = frontmost(), log = stubLog(since: seq)
+            let fault = lastAmbiguity ?? lastReadFault ?? (refresh == nil ? "the card's ↻ isn't drawn" : nil) ?? (cardShowing() ? nil : "not on the Home Screen")
+                ?? (log.readable ? nil : "the stub's log couldn't be read") ?? (target["kind"] as? String == "key" ? nil : "not a single key")
             return record(gid: gid, row: row, target: describe(target), pass: false,
-                          detail: lastAmbiguity ?? "target not found on the card; it draws \(labels(in: frame()).map { ($0.isButton ? "[b] " : "") + $0.label })")
+                          detail: lastAmbiguity ?? "target not found on the card; it draws \(labels(in: frame()).map { ($0.isButton ? "[b] " : "") + $0.label })",
+                          facts: facts(tapped: false, front: front, screen: nil, log: log, keys: keys, fault: fault))
         }
         if (expect["outcome"] as? String ?? "").hasPrefix("app") {
             judgeApp(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq)
@@ -346,6 +396,7 @@ final class TapMatrix {
     }
 
     private func perform(_ target: [String: Any], frame: CGRect) -> Bool {
+        homeSeenAt = Date()
         tapEpoch += 1   // any action (an element tap, a link, a stub change): no cached read after it
         defer { tapEpoch += 1 }
         switch target["kind"] as? String {
@@ -542,6 +593,13 @@ final class TapMatrix {
         record(gid: gid, row: "DISCOVERY", target: "labels", pass: true,
                detail: "\(items.count) labels via \(path) in \(ms) ms; buttons \(items.filter(\.isButton).count) "
                    + "(\(items.filter { $0.isButton && !$0.hittable }.count) not hittable); not hittable: \(covered)")
+        for key in Self.gatedMissing(groups.first { $0["id"] as? String == gid }?["gated"] as? [[String: Any]] ?? [], items: items) {
+            record(gid: gid, row: key["row"] as? String ?? "*", target: "button \(key["label"] as? String ?? "?")", pass: false,
+                   detail: "a gated key isn't drawn (\(key["ruling"] as? String ?? "")); it draws \(items.map { ($0.isButton ? "[b] " : "") + $0.label })")
+        }
+        // A key an explicit case names by its index (X-offer-no-deadline's second "Check again"): only that one is
+        // answered there; its twin (the header's ↻) is discovered here, by its own index.
+        let named = Self.namedTwins(groups.first { $0["id"] as? String == gid }?["cases"] as? [[String: Any]] ?? [])
         let railEdge = f.minX + f.width * 0.36
         var done = Set<String>()
         let buttonFrames = items.filter(\.isButton).map(\.frame)
@@ -550,7 +608,7 @@ final class TapMatrix {
         // CONTROLS with one label stay ambiguous: no single key to judge.
         var targets: [(item: Item, nth: Int?, of: Int)] = []
         for item in items where !item.label.isEmpty {
-            if item.isButton && skip.contains(item.label) { continue }
+            if item.isButton && skip.contains(item.label) && named[item.label] == nil { continue }
             // A text inside a button is the button's own label: tapping it taps the button.
             if !item.isButton, buttonFrames.contains(where: { $0.contains(CGPoint(x: item.frame.midX, y: item.frame.midY)) }) { continue }
             let key = "\(item.isButton ? "b" : "t"):\(item.label)"
@@ -558,6 +616,10 @@ final class TapMatrix {
             done.insert(key)
             let twins = items.filter { $0.label == item.label && $0.isButton == item.isButton }
                 .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+            if item.isButton, let answered = named[item.label] {
+                targets += twins.enumerated().filter { !answered.contains($0.offset) }.map { ($0.element, $0.offset, twins.count) }
+                continue
+            }
             if twins.count > 1, item.isButton {
                 record(gid: gid, row: "AMBIGUOUS", target: item.label, pass: false,
                        detail: "AMBIGUOUS: \(twins.count) buttons '\(item.label)' in one card: no single target to judge")
@@ -572,6 +634,11 @@ final class TapMatrix {
             guard let rule = rules.first(where: { matches($0, item: item, zone: zone) }) else {
                 record(gid: gid, row: item.isButton ? "UNMAPPED-BUTTON" : "UNMAPPED-TEXT", target: name, pass: false,
                        detail: "a drawn \(item.isButton ? "control" : "text") no intent row covers")
+                continue
+            }
+            // A button is covered only by a rule that names it: one that takes any button proves nothing about this one.
+            if item.isButton, !Self.namesItsButton(rule) {
+                record(gid: gid, row: "UNMAPPED-BUTTON", target: name, pass: false, detail: "only a rule for any button covers it")
                 continue
             }
             let row = rule["row"] as? String ?? "?"
@@ -608,6 +675,7 @@ final class TapMatrix {
                        detail: resolved == .covered ? "COVERED: under a higher layer" : "not drawn (once) after the reset"); continue
             }
             var expect = rule["expect"] as? [String: Any] ?? [:]
+            operations = Self.operations(of: ["kind": "key", "label": item.label], expect: expect, keys: operationKeys)
             if coveredPoint {
                 // A covered point is judged harder (round-4 check): inside the card, nothing read, and
                 // the WHOLE card unchanged (rail and header included).
@@ -644,6 +712,7 @@ final class TapMatrix {
                     record(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)", pass: false,
                            detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
                 }
+                operations = []   // a point expects no command
                 let before = freshBodyHash(frame()), seq = stubSeq()   // edges and blank points are no-ops
                 keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame())   // edges and blank points are no-ops
                 tap(p)
@@ -659,6 +728,7 @@ final class TapMatrix {
                     record(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i)", pass: false,
                            detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
                 }
+                operations = []   // a point expects no command
                 let before = freshBodyHash(frame()), seq = stubSeq()   // edges and blank points are no-ops
                 keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame())   // edges and blank points are no-ops
                 tap(p)
@@ -667,6 +737,13 @@ final class TapMatrix {
                 restore(gid: gid, frame: frame, base: base, reseed: reseed)
             }
         }
+    }
+
+    static func namesItsButton(_ rule: [String: Any]) -> Bool { !(rule["match"] as? String ?? "").isEmpty }
+
+    /// The group's gated keys (cases.py GATED_KEYS) that the card doesn't draw as buttons.
+    static func gatedMissing(_ gated: [[String: Any]], items: [Item]) -> [[String: Any]] {
+        gated.filter { key in !items.contains { $0.isButton && $0.label == key["label"] as? String } }
     }
 
     private func matches(_ rule: [String: Any], item: Item, zone: String) -> Bool {
@@ -695,6 +772,19 @@ final class TapMatrix {
 
     // MARK: - Judging
 
+    /// When the Home Screen was last seen in front (before the tap, then at each look): an app came forward after it.
+    private var homeSeenAt = Date()
+
+    /// What a verdict rests on, for symptoms.py: nothing here is a description. `fault`: why it can't be trusted.
+    private func facts(tapped: Bool, front: String, screen: String?, log: StubLog, keys: [String]? = nil, fault: String?) -> [String: Any] {
+        var out: [String: Any] = ["tapped": tapped, "front": front, "sent": log.commands.map { $0.0 } + log.services, "opens": log.opens,
+                                  "rechecks": log.rechecks(after: homeSeenAt.timeIntervalSince1970)]
+        if let screen { out["screen"] = screen }
+        if let keys { out["keys"] = keys }
+        if let fault { out["fault"] = fault }
+        return out
+    }
+
     private func judge(gid: String, row: String, target: String, expect: [String: Any], seq: Int,
                        before: String, frame: () -> CGRect) {
         let outcome = expect["outcome"] as? String ?? "noop"
@@ -710,7 +800,9 @@ final class TapMatrix {
         let deadline = Date().addingTimeInterval(stepFirst ? 0 : window)
         var log = StubLog(entries: [])
         while Date() < deadline {
+            let looked = Date()
             front = frontmost()
+            if front == "springboard" { homeSeenAt = looked }
             log = stubLog(since: seq)
             if front != "springboard" { break }
             if outcome == "sends", log.matches(expect) { break }
@@ -920,12 +1012,19 @@ final class TapMatrix {
         let onHome = ["noop", "reads", "step", "closes", "early", "sends", "refused", "inPlace", "busy", "drawn"].contains(outcome) ? cardShowing() : true
         // (openAppKey proves its card is back above, after returning to the Home Screen.)
         if !onHome { pass = false }
+        let last = stubLog(since: seq), sealed = Self.sealFault(judged: log, last: last, recheckAllowed: front == "hearth")
+        if sealed != nil { pass = false }
+        // Opening Hearth or a page sends nothing else: a tap that also locks a door is no pass.
+        if ["opensApp", "exception", "opensUrl"].contains(outcome), !Self.opensOnly(last) { pass = false }
+        judgedLog = (seq, last)
+        let fault = readFaults.first ?? rehostFault ?? (last.readable && log.readable ? nil : sealed)
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
             + stepDetail
             + (blindTap.map { " the second tap was blind at the base's '\($0)' key slot (step not yet in AX)" } ?? "")
             + (rehostFault.map { " RE-HOST FAULT: \($0)" } ?? "") + (titleMiss.map { " " + $0 } ?? "")
-            + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))")
-        record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
+            + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))") + (sealed.map { " " + $0 } ?? "")
+        record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome,
+               facts: facts(tapped: true, front: front, screen: screen, log: last, fault: fault))
         if !pass {
             Render.shot("tapmatrix__\(gid)__\(row)__\(Self.slug(target))", group: "tap-matrix", reached: "\(gid) \(target)",
                         shows: detail, source: "SpringBoard")
@@ -1083,7 +1182,21 @@ final class TapMatrix {
     /// from an app in front, whose own pixels would then count as the Home Screen.
     static func mayRebaseline(front: String, cardFound: Bool) -> Bool { front == "springboard" && cardFound }
 
+    /// The last verdict's place in the log and what it saw.
+    private var judgedLog: (seq: Int, log: StubLog)?
+
+    /// Read once more just before the next case (or the method's end): what was sent after a verdict was
+    /// written is still that tap's, never the next one's.
+    private func checkAfterVerdict(gid: String) {
+        guard let judged = judgedLog else { return }
+        judgedLog = nil
+        if let fault = Self.sealFault(judged: judged.log, last: stubLog(since: judged.seq), recheckAllowed: true) {
+            record(gid: gid, row: "*", target: "after the verdict", pass: false, detail: fault)
+        }
+    }
+
     private func restore(gid: String, frame: () -> CGRect, base: String, reseed: () -> Void) {
+        checkAfterVerdict(gid: gid)
         if frontmost() != "springboard" {
             home()
             if let relocate = cardRelocate, let f = relocate() {
@@ -1111,14 +1224,48 @@ final class TapMatrix {
     /// The app's own DEBUG-only `-tapMatrixStubOff` forgets the connection and that command with it; then the
     /// group's seed again. Each reset is written down with what it cleared. Two launches, inside the limit.
     private func resetAlarm(since: Int, gid: String, frame: () -> CGRect, reseed: () -> Void) {
-        let sent = Self.leavesOperation(stubLog(since: since).services)
+        let log = stubLog(since: since)
+        guard log.readable else {
+            return record(gid: gid, row: "*", target: "alarm state", pass: false, detail: "LOG FAULT: the stub's log couldn't be read before the reset")
+        }
+        let sent = Self.leavesOperation(log.services)
         guard !sent.isEmpty else { return }
         let keys = labels(in: frame()).filter(\.isButton).map(\.label)
-        Render.launch(["-tapMatrixStubOff"], appearance: .dark, demoHouse: false).terminate()
+        launch(["-tapMatrixStubOff"], appearance: .dark, demoHouse: false).terminate()
         reseed()
         resetSeq = stubSeq()
-        write(gid: gid, row: "RESET", target: "alarm state", result: "reset",
-              detail: "cleared the operation of \(sent.joined(separator: ", ")); the card's keys then: \(keys.joined(separator: ", "))")
+        // It means a tap sent a command (review of d140f8d2): in a scoped run none may, in a full run only its case's own.
+        let fine = !scoped && Self.expected(sent, by: operations)
+        write(gid: gid, row: "RESET", target: "alarm state", result: fine ? "reset" : "failed",
+              detail: "cleared the operation of \(sent.joined(separator: ", ")); the card's keys then: \(keys.joined(separator: ", "))",
+              facts: ["sent": sent, "expected": operations])
+    }
+
+    /// The alarm, lock and garage commands the case under way may send, and which key sends which (the alarm card's own rules).
+    private var operations: [String] = []
+    private lazy var operationKeys: [String: String] = {
+        let rules = (groups.first { $0["id"] as? String == "w:Home Alarm" }?["discover"] as? [String: Any])?["rules"] as? [[String: Any]] ?? []
+        return Dictionary(rules.compactMap { r in
+            guard let m = r["match"] as? String, let service = (r["expect"] as? [String: Any])?["service"] as? String else { return nil }
+            return (m.trimmingCharacters(in: CharacterSet(charactersIn: "^$")), service)
+        }, uniquingKeysWith: { a, _ in a })
+    }()
+
+    /// One command for each key the case taps (a "Try again" is its key again), or the one it names.
+    static func operations(of target: [String: Any], expect: [String: Any], keys: [String: String]) -> [String] {
+        let taps = target["kind"] as? String == "flow" ? (target["steps"] as? [[String: Any]] ?? []).compactMap { $0["tap"] as? String }
+            : [target["label"] as? String].compactMap { $0 }
+        var out = taps.compactMap { tap in
+            keys[tap.replacingOccurrences(of: "^Try again[:,] ", with: "", options: .regularExpression)]
+        }
+        if let service = expect["service"] as? String, !leavesOperation([service]).isEmpty, !out.contains(service) { out.append(service) }
+        return out
+    }
+
+    /// Every command sent is one the case may send, each at most as often.
+    static func expected(_ sent: [String], by operations: [String]) -> Bool {
+        var left = operations
+        return !sent.isEmpty && sent.allSatisfy { s in left.firstIndex(of: s).map { left.remove(at: $0) } != nil }
     }
 
     // MARK: - The Live Activity, the island, the compact island
@@ -1131,7 +1278,7 @@ final class TapMatrix {
         let start = { () -> Bool in
             guard seed["liveSeam"] as? Bool == true else { return self.seedStage(seed, foreground: 5) }
             // The DEBUG seam's activity: the stage's content with its origin dropped (CpCardStageLiveScreen).
-            let app = Render.launch(["-cpCardStage", seed["stage"] as? String ?? ""], appearance: .dark, demoHouse: false)
+            let app = self.launch(["-cpCardStage", seed["stage"] as? String ?? ""], appearance: .dark, demoHouse: false)
             Thread.sleep(forTimeInterval: 5); app.terminate(); return true
         }
         guard start() else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
@@ -1174,6 +1321,7 @@ final class TapMatrix {
             // Every key, the first and each later one, is found where the card draws its word (OCR):
             // a later key found proves the step before it opened (review C1: no predicted key rows).
             var failure: String?, taps: [String] = [], provenByWords = false
+            lastAmbiguity = nil
             for step in steps where failure == nil {
                 if let label = step["tap"] as? String {
                     guard let at = lockKey(label, in: card) else {
@@ -1201,7 +1349,12 @@ final class TapMatrix {
                 }
             }
             if let failure {
-                record(gid: gid, row: row, target: describe(target), pass: false, detail: failure)
+                // As on the widget: the key row's lines, all of them, exactly; anything misread is no symptom.
+                let front = frontmost(), log = stubLog(since: seq)
+                let fault = lastAmbiguity ?? (lockCell() == nil ? "the Live Activity isn't showing" : nil) ?? (log.readable ? nil : "the stub's log couldn't be read")
+                let keys = ScreenText.read(keyRow(card)).map(\.text).sorted()
+                record(gid: gid, row: row, target: describe(target), pass: false, detail: failure,
+                       facts: facts(tapped: !taps.isEmpty, front: front, screen: nil, log: log, keys: keys, fault: fault))
                 if frontmost() != "springboard" { home(); lockAndWake() }
                 continue
             }
@@ -1210,6 +1363,7 @@ final class TapMatrix {
             let provenOpen = provenByWords || (taps.count >= 2 && !(stageKeys.contains(taps.last ?? "")))
             judgeLock(gid: gid, row: row, target: describe(target), expect: c["expect"] as? [String: Any] ?? [:], seq: seq,
                       before: before, card: card, stageKeys: stageKeys, provenOpen: provenOpen)
+            checkAfterVerdict(gid: gid)
             if frontmost() != "springboard" { home(); lockAndWake() }
         }
         // The card's non-key areas: the rail, the site and body text, and blank corners.
@@ -1228,6 +1382,7 @@ final class TapMatrix {
             tap(p)
             judgeLock(gid: gid, row: row, target: "point \(name)", expect: ["outcome": "noop"], seq: seq, before: before,
                       card: card, stageKeys: stageKeys, provenOpen: false)
+            checkAfterVerdict(gid: gid)
             if frontmost() != "springboard" { home(); lockAndWake() }
         }
         unlock()
@@ -1309,7 +1464,7 @@ final class TapMatrix {
         // Words, not pixels (review C1): what the card draws after the tap, read by OCR.
         let drawn = front == "springboard" ? ScreenText.read(card) : []
         let quiet = Self.isQuiet(front: front, log)
-        let pass: Bool
+        var pass: Bool
         switch outcome {
         case "noop", "reads", "step", "early", "closes":
             let row = front == "springboard" ? ScreenText.read(keyRow(card)) : []
@@ -1338,8 +1493,11 @@ final class TapMatrix {
         case "opensApp", "exception": pass = front == "hearth" && screen == expect["screen"] as? String
         default: pass = false
         }
+        let last = stubLog(since: seq), sealed = Self.sealFault(judged: log, last: last, recheckAllowed: front == "hearth")
+        judgedLog = (seq, last)
+        if sealed != nil { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) provenOpen=\(provenOpen) "
-            + "drawn: \(ScreenText.describe(drawn))"
+            + "drawn: \(ScreenText.describe(drawn))" + (sealed.map { " " + $0 } ?? "")
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
         if !pass {
             Render.shot("tapmatrix__\(gid)__\(row)__\(Self.slug(target))", group: "tap-matrix", reached: "\(gid) \(target)",
@@ -1449,11 +1607,11 @@ final class TapMatrix {
         var frame = findWidget(marker: marker)
         // A widget with several sizes has a gallery page for each, all with its title (rerun L: Thermostat's
         // small came first, so the medium was never placed). The next page is tried until this size is found.
-        for page in 0..<3 where frame == nil {
-            guard TapMatrixPlacement.add(galleryTitle: gallery, page: page) else { break }
-            home()
-            frame = findWidget(marker: marker)
+        if frame == nil {
+            frame = Self.placed(add: { TapMatrixPlacement.add(galleryTitle: gallery, page: $0) },
+                                find: { self.home(); return self.findWidget(marker: marker) })
         }
+        if let frame { NSLog("TAPMATRIX widget %@ (%@) at %@", gid, widgetFamily, "\(frame)") }
         guard let found = frame else {
             Render.shot("tapmatrix__\(gid)__missing", group: "tap-matrix", reached: gid, shows: "widget missing", source: "SpringBoard")
             let shown = nodes().filter { !$0.label.isEmpty && ($0.type == .staticText || $0.type == .icon) }.prefix(40).map(\.label)
@@ -1486,6 +1644,28 @@ final class TapMatrix {
         if let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
             discover(rules: rules, gid: gid, frame: locate, base: base, skip: Set(explicitKeys(group)), reseed: reseed)
         }
+    }
+
+    /// Adds gallery page 0, then 1, then 2, looking for the widget after each, and before giving up when a page
+    /// wasn't there (check of d140f8d2: a card just added was never looked for).
+    static func placed(add: (Int) -> Bool, find: () -> CGRect?) -> CGRect? {
+        for page in 0..<3 {
+            let added = add(page)
+            if let frame = find() { return frame }
+            if !added { return nil }
+        }
+        return nil
+    }
+
+    /// The keys explicit cases name by index: label -> the indexes answered there.
+    static func namedTwins(_ cases: [[String: Any]]) -> [String: Set<Int>] {
+        var out: [String: Set<Int>] = [:]
+        for c in cases {
+            guard let t = c["target"] as? [String: Any], t["kind"] as? String == "key", let label = t["label"] as? String,
+                  let nth = t["nth"] as? Int else { continue }
+            out[label, default: []].insert(nth)
+        }
+        return out
     }
 
     private func explicitKeys(_ group: [String: Any]) -> [String] {
@@ -1548,11 +1728,11 @@ final class TapMatrix {
             if (target["steps"] as? [[String: Any]] ?? []).contains(where: { $0["stub"] != nil }) { stubDirty = true }
             if target["background"] as? Bool == true {
                 // A notification case: Hearth launched once (its permission asked and allowed), then sent home.
-                _ = Render.launch(["-tapMatrixStub", config.stub.absoluteString], appearance: .dark, demoHouse: false)
+                _ = launch(["-tapMatrixStub", config.stub.absoluteString], appearance: .dark, demoHouse: false)
                 answerHearthPermissions(wait: 4)
                 home()
             } else {
-                _ = Render.launch(["-tapMatrixStub", config.stub.absoluteString] + (target["args"] as? [String] ?? []),
+                _ = launch(["-tapMatrixStub", config.stub.absoluteString] + (target["args"] as? [String] ?? []),
                                   appearance: .dark, demoHouse: false)
                 Thread.sleep(forTimeInterval: 2)
                 answerHearthPermissions(wait: 0.5)
@@ -1574,6 +1754,7 @@ final class TapMatrix {
             } else {
                 judge(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq, before: "", frame: { .zero })
             }
+            checkAfterVerdict(gid: gid)
             hearth.terminate()
         }
     }
@@ -1610,13 +1791,19 @@ final class TapMatrix {
         }
         // Effects that must NOT happen are judged at the end of the window.
         switch outcome {
-        case "appNoSend": pass = frontmost() == "hearth" && Self.appNoSendPass(stubLog(since: seq))
+        case "appNoSend": log = stubLog(since: seq); pass = frontmost() == "hearth" && Self.appNoSendPass(log)
         case "appAbsent": pass = frontmost() == "hearth" && !(expect["all"] as? [String] ?? []).contains(where: appHasText)   // anywhere, even below the fold
         default: break
         }
         if outcome == "appSends" || outcome == "appReads" || outcome == "appShows" { pass = pass && frontmost() == "hearth" }
+        // Read again: what was sent is known, and is still what was judged (the plug re-check aside: the app's own).
+        let last = stubLog(since: seq)
+        let sealed = Self.sealFault(judged: log, last: last, recheckAllowed: true)
+        if sealed != nil { pass = false }
+        judgedLog = (seq, last)
         let detail = "front=\(frontmost()) services=\(log.services) commands=\(log.commands.map { $0.0 }) reads=\(log.reads) opens=\(log.opens)"
             + (before.isEmpty ? "" : " drawn before the action: \(before.sorted())")
+            + (sealed.map { " " + $0 } ?? "")
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
         if !pass { Render.shot("tapmatrix__\(gid)__\(row)", group: "tap-matrix", reached: "\(gid) \(target)", shows: detail, source: "Hearth") }
     }
@@ -1770,10 +1957,9 @@ final class TapMatrix {
     func seedStage(_ seed: [String: Any], foreground: TimeInterval = 2.5) -> Bool {
         guard postStage(seed) else { return false }
         let seq = stubSeq()
-        seedLaunches += 1
         let extra = seed["args"] as? [String] ?? []
         let appearance: Render.Appearance = seed["appearance"] as? String == "light" ? .light : .dark   // a probe may ask for light
-        let app = Render.launch(["-tapMatrixStub", config.stub.absoluteString] + extra, appearance: appearance, demoHouse: false)
+        let app = launch(["-tapMatrixStub", config.stub.absoluteString] + extra, appearance: appearance, demoHouse: false)
         Thread.sleep(forTimeInterval: foreground)
         answerHearthPermissions(wait: 0)
         app.terminate()
@@ -1942,16 +2128,17 @@ final class TapMatrix {
     /// The Home Screen in front, nothing sent (any brain command, the plug re-check included, or
     /// service) and nothing opened: what a no-op, a step and a close all need (pure, self-tested).
     static func isQuiet(front: String, _ log: StubLog) -> Bool {
-        front == "springboard" && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty
+        log.readable && front == "springboard" && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty
     }
 
     /// An in-app read: a real read, and nothing sent beside it but the plug re-check (round-4 check).
     static func appReadsPass(_ log: StubLog) -> Bool {
-        log.reads > 0 && log.commandsBesidesRecheck.isEmpty && log.services.isEmpty
+        log.readable && log.reads > 0 && log.commandsBesidesRecheck.isEmpty && log.services.isEmpty
     }
 
     /// An in-app change that sends nothing: no brain command at all and no service call.
-    static func appNoSendPass(_ log: StubLog) -> Bool { log.commands.isEmpty && log.services.isEmpty }
+    static func opensOnly(_ log: StubLog) -> Bool { log.readable && log.commandsBesidesRecheck.isEmpty && log.services.isEmpty }
+    static func appNoSendPass(_ log: StubLog) -> Bool { log.readable && log.commands.isEmpty && log.services.isEmpty }
 
     /// The live query for a label: exact, or with every run of digits as any digits (pure, self-tested).
     static func livePredicate(_ label: String) -> NSPredicate {
@@ -2608,7 +2795,29 @@ final class TapMatrix {
     func frontmost() -> String {
         if hearth.state == .runningForeground { return "hearth" }
         for (name, app) in others where app.state == .runningForeground { return name }
+        for (id, app) in installed where app.state == .runningForeground { return id }
         return "springboard"
+    }
+
+    /// Every other app on the Simulator (sim_session.sh lists them): one in front is named, never "springboard".
+    private func loadApps() -> String? {
+        guard let url = config.apps else { return "TAPMATRIX_APPS isn't set" }
+        do {
+            guard let list = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any], !list.isEmpty else {
+                return "the app list is empty"
+            }
+            installed = Self.otherApps(Array(list.keys)).map { ($0, XCUIApplication(bundleIdentifier: $0)) }
+        } catch { return "the app list can't be read: \(error.localizedDescription)" }
+        XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.5)
+        let started = Date(), front = frontmost()
+        NSLog("TAPMATRIX %d other apps watched, one look takes %.0f ms", installed.count, Date().timeIntervalSince(started) * 1000)
+        return front == "springboard" ? nil : "\(front) is in front on the Home Screen"
+    }
+
+    /// The listed apps `frontmost` asks by id: not SpringBoard, not this test's own runner, not those with a name.
+    static func otherApps(_ ids: [String]) -> [String] {
+        ids.filter { !["com.apple.springboard", "com.rohit.hearth", "com.apple.mobilesafari", "com.apple.AppStore"].contains($0)
+            && !$0.hasSuffix(".xctrunner") }.sorted()
     }
 
     private func coordinate(_ p: CGPoint) -> XCUICoordinate {
@@ -2616,7 +2825,7 @@ final class TapMatrix {
     }
 
     func tap(_ p: CGPoint) {
-        tapEpoch += 1
+        tapEpoch += 1; homeSeenAt = Date()
         NSLog("TAPMATRIX-TAP %@", "{\"at\":\(Date().timeIntervalSince1970),\"x\":\(p.x),\"y\":\(p.y),\"case\":\"\(currentCase ?? "-")\"}")
         coordinate(p).tap()
     }
@@ -2639,6 +2848,8 @@ final class TapMatrix {
 
     struct StubLog {
         let entries: [[String: Any]]
+        /// False when the stub didn't answer: then "nothing was sent" is not known, and no verdict may rest on it.
+        var readable = true
         /// The brain's plug re-check: it changes nothing at ChargePoint, but it is NOT traffic-free (it
         /// makes a ChargePoint stations call, spends the brain's 8/h budget and pulls the run's next read
         /// forward; round-4 review). So it is a send everywhere, allowed only where a row expects a read
@@ -2653,6 +2864,15 @@ final class TapMatrix {
         }
         /// Every command sent, the plug re-check included.
         var commands: [(String, Int?)] { allCommands }
+        /// Each plug re-check: whether the app itself sent it on coming forward (the widget's ↻ says `via: widget`, and
+        /// the widget extension has another sender), and whether that was after `home`.
+        func rechecks(after home: TimeInterval) -> [[String: Bool]] {
+            entries.compactMap { e in
+                guard let body = e["body"] as? [String: Any], body["command"] as? String == "checkPlugs" else { return nil }
+                let sender = (e["headers"] as? [String: Any])?["User-Agent"] as? String ?? ""
+                return ["byApp": sender.hasPrefix("Hearth/") && body["via"] as? String == "card", "afterHome": (e["t"] as? Double ?? 0) > home]
+            }
+        }
         /// What a `reads` row may send beside its read: nothing but the plug re-check.
         var commandsBesidesRecheck: [(String, Int?)] { allCommands.filter { !Self.readOnlyCommands.contains($0.0) } }
         var services: [String] {
@@ -2685,6 +2905,7 @@ final class TapMatrix {
         /// its minutes) or service, no other command and no service call beside it. (Opens are checked
         /// by each judge.) An empty `service` means any one service call (APP-HOUSECONFIRM).
         func matches(_ expect: [String: Any]) -> Bool {
+            guard readable else { return false }
             let want = expect["count"] as? Int ?? 1
             if let command = expect["command"] as? String {
                 let hits = commands.filter { $0.0 == command && (expect["minutes"] as? Int == nil || $0.1 == expect["minutes"] as? Int) }
@@ -2698,13 +2919,32 @@ final class TapMatrix {
         }
     }
 
+    /// The log's place now; -1 when it can't be read (three tries), and a log since -1 is unreadable too.
     func stubSeq() -> Int {
-        guard let obj = stubGet("/_stub/log?since=999999999") else { return 0 }
-        return obj["seq"] as? Int ?? 0
+        for attempt in 0..<3 {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 0.5) }
+            if let seq = stubGet("/_stub/log?since=999999999")?["seq"] as? Int { return seq }
+        }
+        return -1
     }
 
-    func stubLog(since seq: Int) -> StubLog {
-        StubLog(entries: stubGet("/_stub/log?since=\(seq)")?["entries"] as? [[String: Any]] ?? [])
+    func stubLog(since seq: Int) -> StubLog { Self.readLog(seq < 0 ? nil : stubGet("/_stub/log?since=\(seq)"), since: seq) }
+
+    /// An answer that isn't the whole log since `seq` (none, no entries, a log shorter than `seq`) is unreadable, never empty.
+    static func readLog(_ answer: [String: Any]?, since seq: Int) -> StubLog {
+        guard let entries = answer?["entries"] as? [[String: Any]], let end = answer?["seq"] as? Int, seq >= 0,
+              end >= seq, entries.count == end - seq else { return StubLog(entries: [], readable: false) }
+        return StubLog(entries: entries)
+    }
+
+    /// The log read once more just before a verdict is written, so a late send counts against its own tap:
+    /// what makes the verdict void, or nil.
+    /// `recheckAllowed`: Hearth is (or was) in front, and re-checks the plugs when it likes: a read, not counted here.
+    static func sealFault(judged: StubLog, last: StubLog, recheckAllowed: Bool = false) -> String? {
+        if !judged.readable || !last.readable { return "LOG FAULT: the stub's log couldn't be read" }
+        func all(_ log: StubLog) -> [String] { (recheckAllowed ? log.commandsBesidesRecheck : log.commands).map { $0.0 } + log.services + log.opens }
+        let was = all(judged), now = all(last)
+        return was.sorted() == now.sorted() ? nil : "LATE: sent or opened after the judge's read: \(now) (was \(was))"
     }
 
     private func stubGet(_ path: String) -> [String: Any]? {
@@ -2738,17 +2978,23 @@ final class TapMatrix {
     /// The case being run (its cases.json id), carried on its one result; nil for discovery and faults.
     private var currentCase: String?
 
-    private func record(gid: String, row: String, target: String, pass: Bool, detail: String, outcome: String = "") {
-        write(gid: gid, row: row, target: target, result: pass ? "passed" : "failed", detail: detail, outcome: outcome)
+    private func record(gid: String, row: String, target: String, pass: Bool, detail: String, outcome: String = "",
+                        facts: [String: Any]? = nil) {
+        write(gid: gid, row: row, target: target, result: pass ? "passed" : "failed", detail: detail, outcome: outcome, facts: facts)
     }
 
-    private func write(gid: String, row: String, target: String, result: String, detail: String, outcome: String = "") {
+    private func write(gid: String, row: String, target: String, result: String, detail: String, outcome: String = "",
+                       facts: [String: Any]? = nil) {
         var entry: [String: Any] = ["group": gid, "row": row, "target": target, "result": result,
                                     "outcome": outcome, "detail": detail, "at": Date().timeIntervalSince1970]
         if let id = currentCase, row != "*", row != "RESET" { entry["case"] = id; currentCase = nil }
+        if let facts { entry["facts"] = facts }
         written += 1
         entry["n"] = written
-        if Self.failsMethod(row: row, result: result, knownFailing: knownFailing) { failures.append("\(gid) \(row) \(target)") }
+        if result == "failed" { failed += 1 }
+        if Self.failsMethod(row: row, result: result, gid: gid, target: target, facts: facts, symptoms: symptoms) {
+            failures.append("\(gid) \(row) \(target)")
+        }
         // The log line is short (NSLog cuts a line at ~1,000 characters, rerun L) and only a witness: the
         // whole result goes to the file, and method_results.py compares the two.
         let brief: [String: Any] = ["n": written, "group": gid, "row": row, "result": result]
@@ -2828,14 +3074,15 @@ final class TapMatrix {
             XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1); XCUIDevice.shared.press(.home); return false
         }
         let add = springboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Add Widget'")).firstMatch
-        XCTAssertTrue(add.exists, "No Add Widget button in the gallery for \(galleryTitle)")
-        if add.exists { add.tap() }
+        let tapped = add.exists   // read before the tap: the button goes with the gallery
+        XCTAssertTrue(tapped, "No Add Widget button in the gallery for \(galleryTitle)")
+        if tapped { add.tap() }
         Thread.sleep(forTimeInterval: 1.5)
         let done = springboard.buttons["Done"].firstMatch
         if done.exists { done.tap() }
         Thread.sleep(forTimeInterval: 1.5)
         Render.shot("tapmatrix__placed__\(TapMatrix.slug(galleryTitle))", group: "tap-matrix", reached: "placed \(galleryTitle)",
                     shows: "the Home Screen after adding the widget", source: "SpringBoard")
-        return add.exists
+        return tapped
     }
 }

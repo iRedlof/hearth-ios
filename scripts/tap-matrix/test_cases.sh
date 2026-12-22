@@ -71,7 +71,7 @@ assert split("no-such-scope") == 1 and not os.path.exists(out)
 print("ok   scope: an unknown scope is an error, never a list")
 def fn(name): b = eng[eng.index(f"private func {name}("):]; return b[:b.index("\n    }\n")]
 disc = fn("discover")
-assert disc.count("if skipped(gid: gid") == 3 and disc.index("if skipped(gid: gid") > disc.index('"UNMAPPED-BUTTON" : "UNMAPPED-TEXT"') > disc.index("guard let rule = rules.first")
+assert disc.count("if skipped(gid: gid") == 3 and disc.index("if item.isButton, !Self.namesItsButton(rule)") < disc.index("if skipped(gid: gid") > disc.index('"UNMAPPED-BUTTON" : "UNMAPPED-TEXT"') > disc.index("guard let rule = rules.first")
 assert disc.index("identityMissing") < disc.index("if skipped(gid: gid") and disc.index('row: "AMBIGUOUS"') < disc.index("if skipped(gid: gid")
 print("ok   scope: an unmapped, twice-drawn or wrong-widget control is reported before anything can be skipped")
 for f in ("runCase", "runApp"): assert fn(f).count("if skipped(gid: gid, row: row, target: describe(target))") == 1, f
@@ -82,8 +82,41 @@ for f in ("runCase", "discover"):
 print("ok   rerun L: a tap is judged before the Home Screen's proof is re-taken")
 # Rerun L (2026-12-22): no result is lost, and every failure fails its method but those the scope's record allows.
 known = json.load(open(docs + "known-failing.json"))["rows"]
-assert set(d["knownFailing"]) == {r for r in d["inScope"] if known.get(r, {}).get("approval") == "TF-QA89-109-110"} and "W-ALL-STAMP" in d["knownFailing"]
-print("ok   results: the failures a method may have are exactly the ones the record allows in this scope")
+import symptoms
+assert set(d["symptoms"]) == {r for r in d["inScope"] if known.get(r, {}).get("approval") == symptoms.APPROVAL} == set(symptoms.RULES) and d["approval"] == symptoms.APPROVAL
+assert d["symptoms"] == json.loads(json.dumps(symptoms.RULES)), "the harness is given other rules than the record's"
+print("ok   results: the failures a method may have are exactly the ones the record allows in this scope, by the same rules")
+for e in symptoms.EXAMPLES:
+    assert symptoms.is_symptom(e["row"], e, symptoms.APPROVAL) is e["symptom"], e["name"]
+    assert not symptoms.is_symptom(e["row"], e, None) and not symptoms.is_symptom(e["row"], e, "TF-LATER"), e["name"]
+assert {e["row"] for e in symptoms.EXAMPLES if e["symptom"]} == set(symptoms.RULES)
+print(f"ok   symptoms: {len(symptoms.EXAMPLES)} failures judged (the harness's self-test judges the same ones); none under another approval")
+root = sys.argv[1] + "/../../"
+real = lambda p: open(root + p, encoding="utf-8").read()
+assert symptoms.source_problems("CPB-UPDATE", real) == []
+assert symptoms.source_problems("CPB-UPDATE", lambda p: None)
+for old, new in ((".updateBrain, hero: \"Update\", action: .open,", ".updateBrain, hero: \"Update\", action: .openHearth,"), ("chargepoint://", "https://x"), ("case .open?: return .openApp", "case .open?: return .hearth")):
+    assert any(old in real(p) for p, _, _ in symptoms.SOURCES["CPB-UPDATE"]), old
+    assert symptoms.source_problems("CPB-UPDATE", lambda p: real(p).replace(old, new)), old
+print("ok   symptoms: CPB-UPDATE's holds only while the source opens chargepoint://")
+# Every gated key, by group; no button is ever covered by a rule for any button.
+groups = json.load(open(docs + "cases.json"))["groups"]
+for g in groups:
+    for r in (g.get("discover") or {}).get("rules", []):
+        assert r.get("type") == "text" or r.get("blank") or r.get("edge") or r.get("match"), (g["id"], r)
+print("ok   discovery: no rule takes any button; an unknown button is unmapped")
+gated = {g["id"]: [(k["row"], k["label"]) for k in g["gated"]] for g in groups if g.get("gated")}
+rows_ = {r["id"] for r in json.load(open(docs + "intent-table.json"))["rows"]}
+assert {row for ks in gated.values() for row, _ in ks} <= rows_ and all(k["ruling"] for g in groups for k in g.get("gated", []))
+for g in groups:
+    if g["id"].startswith(("cpw:", "cpb:")) and g.get("discover"): assert ("Check again" in [l for _, l in gated.get(g["id"], [])]), g["id"]
+for w in ("Home Alarm", "Thermostat", "Lights", "Favourites", "Quick", "Car", "Activity", "Batteries"):
+    assert ("W-ALL-REFRESH", "Check again") in gated.get("w:" + w, []), w
+print(f"ok   gated: {len(gated)} cards must each draw and answer their own keys")
+stamp = next(r for r in cases.WIDGETS["Activity"]["rules"] if r["row"] == "W-ALL-STAMP")
+for text, hit in {"Checked": 1, "Checking": 1, "6:57\u202fAM": 1, "12:03 PM": 1, "Checked in": 0, "6:57": 0, "Front door unlocked": 0}.items():
+    assert bool(re.search(stamp["match"], text)) == bool(hit), text
+print("ok   discovery: the stamp's word and its time are the gated stamp's row, on every widget")
 w = fn("write"); run = eng[eng.index("func run(method: String)"):]
 assert "defer { finish(method: method) }" in run[:run.index("\n    }\n")], "a method can end with no verdict on its results"
 assert "failures.append(" in w and "return }" not in w and w.count("XCTFail(") == 2, "a result can be dropped in silence"
@@ -91,8 +124,22 @@ assert '"detail"' not in w[w.index("let brief"):w.index("NSLog(")], "the log lin
 assert "TAPMATRIX-END" in fn("finish") and "Self.methodFault(written: written, failures: failures)" in fn("finish")
 print("ok   results: each is numbered, written whole to the file, logged short, and counted at the method's end")
 r = fn("runWidget"); add = eng[eng.index("static func add(galleryTitle"):]; add = add[:add.index("\n    }\n")]
-assert "for page in 0..<3 where frame == nil" in r and "page: page" in r, "only the gallery's first size is ever placed"
+assert "Self.placed(add:" in r and "page: $0" in r, "only the gallery's first size is ever placed"
 assert add.index("guard found else") < add.index("'Add Widget'\")"), "a widget is added from a page that isn't the one asked for"
+assert add.index("let tapped = add.exists") < add.index("add.tap()") and "return tapped" in add and "return add.exists" not in add, "whether it was added is read after the gallery closed"
 print("ok   rerun L: a widget's other sizes are tried until the one the group needs is on the Home Screen")
+# Review of d140f8d2: where the evidence rules (tested in testSelfEvidence) are used.
+def fun(name): b = eng[eng.index(f"func {name}("):]; return b[:b.index("\n    }\n")]
+for f in ("judge", "judgeLock", "judgeApp"):
+    b = fun(f); assert b.index("Self.sealFault(") < b.rindex("record(gid:") and "judgedLog = (seq, last)" in b, f
+assert fun("restore").index("checkAfterVerdict(gid: gid)") < fun("restore").index("home()") and "checkAfterVerdict(" in fun("finish")
+assert fun("runLiveActivity").count("checkAfterVerdict(") == 2 and "checkAfterVerdict(" in fun("runApp")
+print("ok   evidence: the log is read again before every verdict, and once more before the next case")
+assert "guard log.readable else" in fun("resetAlarm") and "stubGet" not in fun("judge") + fun("judgeApp") + fun("judgeLock")
+print("ok   evidence: every judge reads the log through the one reader that knows an unread log")
+assert fun("run").index("loadApps()") < fun("run").index("runGroup(") and "for (id, app) in installed where app.state == .runningForeground { return id }" in fun("frontmost")
+print("ok   evidence: every installed app is named when it is in front")
+assert eng.count("Render.launch(") == 1 and "launches += 1" in fun("launch"), "an app launch isn't counted"
+print("ok   evidence: every app launch goes through the one counter")
 print("cases lint: all tests passed")
 PY

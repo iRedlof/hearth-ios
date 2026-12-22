@@ -5,6 +5,1480 @@ import XCTest
 
 @MainActor
 final class TapMatrixTests: XCTestCase {
+    /// symptoms.py RULES and EXAMPLES.
+    static let symptomExamples = #"""
+{
+ "examples": [
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "the offer without Snooze",
+   "row": "CPW-08-SECOND",
+   "symptom": true,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "the same on the Lock Screen",
+   "row": "LA-08-SECOND",
+   "symptom": true,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "Update opens Hearth",
+   "row": "CPB-UPDATE",
+   "symptom": true,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-brain",
+   "name": "the other Update",
+   "row": "CPB-UPDATE",
+   "symptom": true,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "a stamp opens Hearth's last screen",
+   "row": "W-ALL-STAMP",
+   "symptom": true,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "the stamp's time",
+   "row": "W-ALL-STAMP",
+   "symptom": true,
+   "target": "text 6:57\u202fAM"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "one of two stamps",
+   "row": "W-ALL-STAMP",
+   "symptom": true,
+   "target": "text Checked (1 of 2)"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "the app's one plug re-check",
+   "row": "W-ALL-STAMP",
+   "symptom": true,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "hearth://thermostat-readings/0F0E0D0C-0B0A-4908-8706-050403020100"
+    ],
+    "rechecks": [],
+    "screen": "thermostat",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Thermostat",
+   "name": "the Thermostat stamp opens readings",
+   "row": "W-ALL-STAMP",
+   "symptom": true,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "hearth://car-readings/0F0E0D0C-0B0A-4908-8706-050403020100"
+    ],
+    "rechecks": [],
+    "screen": "car",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Car",
+   "name": "the Car stamp opens readings",
+   "row": "W-ALL-STAMP",
+   "symptom": true,
+   "target": "text Checked"
+  },
+  {
+   "facts": null,
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: a harness fault without facts",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {},
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: no facts",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "fault": "base not shown",
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: a fault",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [
+     "lock.unlock"
+    ],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: the door unlocked",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [
+     "leaveQueue"
+    ],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: a session command",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "com.apple.Maps",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: another app in front",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: tapped or not, the other way",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [
+     "https://example.com/"
+    ],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: a page opened too",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "screen": "alarm",
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: another screen",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:X-other",
+   "name": "CPW-08-SECOND: another group",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: another target",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Leave"
+  },
+  {
+   "facts": null,
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: a harness fault without facts",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {},
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: no facts",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "fault": "base not shown",
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: a fault",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [
+     "lock.unlock"
+    ],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: the door unlocked",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [
+     "leaveQueue"
+    ],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: a session command",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "com.apple.Maps",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: another app in front",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": true
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: tapped or not, the other way",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [
+     "https://example.com/"
+    ],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: a page opened too",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "screen": "alarm",
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: another screen",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:X-other",
+   "name": "LA-08-SECOND: another group",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: another target",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Leave"
+  },
+  {
+   "facts": null,
+   "group": "cpb:X-update-hearth",
+   "name": "CPB-UPDATE: a harness fault without facts",
+   "row": "CPB-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {},
+   "group": "cpb:X-update-hearth",
+   "name": "CPB-UPDATE: no facts",
+   "row": "CPB-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "fault": "base not shown",
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "CPB-UPDATE: a fault",
+   "row": "CPB-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [
+     "lock.unlock"
+    ],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "CPB-UPDATE: the door unlocked",
+   "row": "CPB-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [
+     "leaveQueue"
+    ],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "CPB-UPDATE: a session command",
+   "row": "CPB-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "com.apple.Maps",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "CPB-UPDATE: another app in front",
+   "row": "CPB-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "CPB-UPDATE: tapped or not, the other way",
+   "row": "CPB-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "https://example.com/"
+    ],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "CPB-UPDATE: a page opened too",
+   "row": "CPB-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "alarm",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "CPB-UPDATE: another screen",
+   "row": "CPB-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpw:X-other",
+   "name": "CPB-UPDATE: another group",
+   "row": "CPB-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "CPB-UPDATE: another target",
+   "row": "CPB-UPDATE",
+   "symptom": false,
+   "target": "key Leave"
+  },
+  {
+   "facts": null,
+   "group": "w:Lights",
+   "name": "W-ALL-STAMP: a harness fault without facts",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {},
+   "group": "w:Lights",
+   "name": "W-ALL-STAMP: no facts",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "fault": "base not shown",
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "W-ALL-STAMP: a fault",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [
+     "lock.unlock"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "W-ALL-STAMP: the door unlocked",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [
+     "leaveQueue"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "W-ALL-STAMP: a session command",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "com.apple.Maps",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "W-ALL-STAMP: another app in front",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": false
+   },
+   "group": "w:Lights",
+   "name": "W-ALL-STAMP: tapped or not, the other way",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "https://example.com/"
+    ],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "W-ALL-STAMP: a page opened too",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "alarm",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "W-ALL-STAMP: another screen",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpw:X-other",
+   "name": "W-ALL-STAMP: another group",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "W-ALL-STAMP: another target",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "key Leave"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave",
+     "Snooze"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: keys ['Accept now', 'Leave', 'Snooze']",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: keys ['Accept now']",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: keys ['Accept now', 'Accept now', 'Leave']",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leav"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: keys ['Accept now', 'Leav']",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": null,
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: keys None",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "CPW-08-SECOND: a re-check",
+   "row": "CPW-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave",
+     "Snooze"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: keys ['Accept now', 'Leave', 'Snooze']",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: keys ['Accept now']",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: keys ['Accept now', 'Accept now', 'Leave']",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leav"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: keys ['Accept now', 'Leav']",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": null,
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: keys None",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "LA-08-SECOND: a re-check",
+   "row": "LA-08-SECOND",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "Update with a re-check",
+   "row": "CPB-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     },
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs",
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "two re-checks",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     },
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "one re-check sent, two described",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": false
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "the widget's re-check",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": false,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "a re-check before Hearth came forward",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs",
+     "lock.unlock"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "a re-check and an unlock",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Thermostat#small",
+   "name": "a small Thermostat",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights:ha-401",
+   "name": "signed out",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "another text",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked in"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Thermostat",
+   "name": "Thermostat opens home",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "thermostat",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Thermostat",
+   "name": "readings without the link",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "hearth://thermostat-readings/0F0E0D0C-0B0A-4908-8706-050403020100",
+     "hearth://thermostat-readings/0F0E0D0C-0B0A-4908-8706-050403020100"
+    ],
+    "rechecks": [],
+    "screen": "thermostat",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Thermostat",
+   "name": "readings opened twice",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "hearth://thermostat-readings/0F0E0D0C-0B0A-4908-8706-050403020100"
+    ],
+    "rechecks": [],
+    "screen": "thermostat",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Car",
+   "name": "the Car stamp opens the Thermostat",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "hearth://car-readings/0F0E0D0C-0B0A-4908-8706-050403020100/x"
+    ],
+    "rechecks": [],
+    "screen": "car",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Car",
+   "name": "a link with more behind it",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpw:04-offer",
+   "name": "a row with no rule",
+   "row": "CPW-04-ACCEPT",
+   "symptom": false,
+   "target": "key Accept now"
+  },
+  {
+   "facts": null,
+   "group": "w:Lights",
+   "name": "a missing widget",
+   "row": "*",
+   "symptom": false,
+   "target": "locate"
+  }
+ ],
+ "rules": {
+  "CPB-UPDATE": [
+   {
+    "front": "hearth",
+    "groups": [
+     "cpb:X-update-hearth",
+     "cpb:X-update-brain"
+    ],
+    "opens": [],
+    "screen": "home",
+    "tapped": true,
+    "target": "key Open the ChargePoint app"
+   }
+  ],
+  "CPW-08-SECOND": [
+   {
+    "front": "springboard",
+    "groups": [
+     "cpw:08-offer-snoozes-unknown"
+    ],
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "screen": null,
+    "tapped": false,
+    "target": "key Snooze"
+   }
+  ],
+  "LA-08-SECOND": [
+   {
+    "front": "springboard",
+    "groups": [
+     "la:08-offer-snoozes-unknown"
+    ],
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "screen": null,
+    "tapped": false,
+    "target": "key Snooze"
+   }
+  ],
+  "W-ALL-STAMP": [
+   {
+    "front": "hearth",
+    "groups": [
+     "w:Home Alarm",
+     "w:Lights",
+     "w:Favourites",
+     "w:Quick",
+     "w:Activity",
+     "w:Batteries"
+    ],
+    "opens": [],
+    "recheck": true,
+    "screen": "home",
+    "tapped": true,
+    "target": "text (Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)( \\([0-9] of [0-9]\\))?"
+   },
+   {
+    "front": "hearth",
+    "groups": [
+     "w:Thermostat"
+    ],
+    "opens": [
+     "hearth://thermostat-readings/[0-9A-Fa-f-]{36}"
+    ],
+    "recheck": true,
+    "screen": "thermostat",
+    "tapped": true,
+    "target": "text (Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)( \\([0-9] of [0-9]\\))?"
+   },
+   {
+    "front": "hearth",
+    "groups": [
+     "w:Car"
+    ],
+    "opens": [
+     "hearth://car-readings/[0-9A-Fa-f-]{36}"
+    ],
+    "recheck": true,
+    "screen": "car",
+    "tapped": true,
+    "target": "text (Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)( \\([0-9] of [0-9]\\))?"
+   }
+  ]
+ }
+}
+"""#
+    /// Every widget group and the size it needs.
+    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
+
     override func setUp() {
         continueAfterFailure = true
         Render.beginTest()
@@ -24,11 +1498,88 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNotNil(TapMatrix.methodFault(written: 0, failures: []), "a method with no result passed")
         XCTAssertNotNil(TapMatrix.methodFault(written: 1, failures: ["w * locate"]), "a method with a failure passed")
         XCTAssertNil(TapMatrix.methodFault(written: 2, failures: []), "a method with only passes failed")
-        for row in ["*", "UNMAPPED-BUTTON", "AMBIGUOUS", "CPW-04-ACCEPT"] {
-            XCTAssertTrue(TapMatrix.failsMethod(row: row, result: "failed", knownFailing: ["W-ALL-STAMP"]), "a failed \(row) didn't fail its method")
+        // The one evaluator in two languages: symptoms.EXAMPLES, judged here exactly as record.py judges them.
+        guard let table = try? JSONSerialization.jsonObject(with: Data(Self.symptomExamples.utf8)) as? [String: Any],
+              let rules = table["rules"] as? [String: [[String: Any]]], let examples = table["examples"] as? [[String: Any]], examples.count > 20 else {
+            return XCTFail("the symptom examples can't be read")
         }
-        XCTAssertFalse(TapMatrix.failsMethod(row: "W-ALL-STAMP", result: "failed", knownFailing: ["W-ALL-STAMP"]), "an allowed failure failed its method")
-        XCTAssertTrue(TapMatrix.failsMethod(row: "W-ALL-STAMP", result: "failed", knownFailing: []), "a full run allowed a failure")
+        for e in examples {
+            let row = e["row"] as? String ?? "", gid = e["group"] as? String ?? "", target = e["target"] as? String ?? ""
+            let facts = e["facts"] as? [String: Any], name = e["name"] as? String ?? ""
+            XCTAssertEqual(TapMatrix.failsMethod(row: row, result: "failed", gid: gid, target: target, facts: facts, symptoms: rules),
+                           e["symptom"] as? Bool == false, name)
+            XCTAssertTrue(TapMatrix.failsMethod(row: row, result: "failed", gid: gid, target: target, facts: facts, symptoms: [:]), "a full run allowed: \(name)")
+            XCTAssertFalse(TapMatrix.failsMethod(row: row, result: "passed", gid: gid, target: target, facts: facts, symptoms: rules), name)
+        }
+    }
+
+    /// The stub's log: unread is never "nothing sent", a late send is its own tap's, a reset is only a known
+    /// key's command, a button only a rule for any button covers is unmapped, a gated key not drawn is missing.
+    func testSelfEvidence() {
+        typealias Log = TapMatrix.StubLog
+        let unlock: [String: Any] = ["method": "POST", "path": "/api/services/lock/unlock"]
+        let check: [String: Any] = ["method": "POST", "path": "/v1/phone/command", "t": 20.0, "body": ["command": "checkPlugs", "via": "card"],
+                                    "headers": ["User-Agent": "Hearth/1 CFNetwork"]]
+        XCTAssertTrue(TapMatrix.readLog(["seq": 5, "entries": [[String: Any]]()], since: 5).readable, "an empty log since now")
+        XCTAssertFalse(TapMatrix.readLog(nil, since: 5).readable, "no answer")
+        XCTAssertFalse(TapMatrix.readLog(["seq": 5], since: 5).readable, "no entries")
+        XCTAssertFalse(TapMatrix.readLog(["seq": 7, "entries": [unlock]], since: 5).readable, "an entry missing")
+        XCTAssertFalse(TapMatrix.readLog(["seq": 2, "entries": [[String: Any]]()], since: 5).readable, "the log was cleared")
+        XCTAssertFalse(TapMatrix.readLog(["seq": 0, "entries": [[String: Any]]()], since: -1).readable, "the place wasn't known")
+        let none = Log(entries: []), unread = Log(entries: [], readable: false), sent = Log(entries: [unlock]), again = Log(entries: [check])
+        XCTAssertFalse(TapMatrix.isQuiet(front: "springboard", unread), "an unread log was quiet")
+        XCTAssertFalse(TapMatrix.appNoSendPass(unread)); XCTAssertFalse(TapMatrix.appReadsPass(unread)); XCTAssertFalse(TapMatrix.opensOnly(unread))
+        XCTAssertFalse(unread.matches(["command": "x", "count": 0]), "an unread log matched")
+        XCTAssertFalse(TapMatrix.opensOnly(sent), "a tap that opens and unlocks"); XCTAssertTrue(TapMatrix.opensOnly(again))
+        XCTAssertNil(TapMatrix.sealFault(judged: none, last: none)); XCTAssertNil(TapMatrix.sealFault(judged: sent, last: sent))
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: sent), "a late send")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: sent, recheckAllowed: true), "a late send, Hearth in front")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: again), "a late re-check from the widget")
+        XCTAssertNil(TapMatrix.sealFault(judged: none, last: again, recheckAllowed: true), "the app's own re-check")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: unread)); XCTAssertNotNil(TapMatrix.sealFault(judged: unread, last: none))
+        XCTAssertEqual(again.rechecks(after: 10), [["byApp": true, "afterHome": true]])
+        XCTAssertEqual(again.rechecks(after: 30), [["byApp": true, "afterHome": false]])
+        var widget = check; widget["body"] = ["command": "checkPlugs", "via": "widget"]
+        XCTAssertEqual(Log(entries: [widget]).rechecks(after: 10), [["byApp": false, "afterHome": true]])
+
+        let keys = ["Unlock front": "lock.unlock", "Stay": "alarm_control_panel.alarm_arm_home"]
+        XCTAssertEqual(TapMatrix.operations(of: ["kind": "key", "label": "Stay"], expect: [:], keys: keys), ["alarm_control_panel.alarm_arm_home"])
+        XCTAssertEqual(TapMatrix.operations(of: ["kind": "flow", "steps": [["tap": "Stay"], ["wait": 1.0], ["tap": "Try again: Stay"]]], expect: [:], keys: keys).count, 2)
+        XCTAssertEqual(TapMatrix.operations(of: ["kind": "text", "label": "Checked"], expect: [:], keys: keys), [])
+        XCTAssertTrue(TapMatrix.expected(["lock.unlock"], by: ["lock.unlock"])); XCTAssertFalse(TapMatrix.expected(["lock.unlock"], by: []))
+        XCTAssertFalse(TapMatrix.expected(["lock.unlock", "lock.unlock"], by: ["lock.unlock"]), "sent twice")
+        XCTAssertFalse(TapMatrix.namesItsButton(["kind": "button", "row": "W-ALL-TAP"])); XCTAssertTrue(TapMatrix.namesItsButton(["match": "^Stay$"]))
+        let item = { (label: String, isButton: Bool) in TapMatrix.Item(label: label, isButton: isButton, frame: .zero) }
+        let gated: [[String: Any]] = [["row": "CPW-ALL-REFRESH", "label": "Check again"]]
+        XCTAssertEqual(TapMatrix.gatedMissing(gated, items: [item("Check again", true)]).count, 0)
+        XCTAssertEqual(TapMatrix.gatedMissing(gated, items: [item("Check again", false), item("Stay", true)]).count, 1, "a text is no key")
+        XCTAssertEqual(TapMatrix.namedTwins([["target": ["kind": "key", "label": "Check again", "nth": 1]], ["target": ["kind": "key", "label": "Leave"]]]),
+                       ["Check again": [1]])
+        XCTAssertEqual(TapMatrix.otherApps(["com.rohit.hearth.tapmatrix.xctrunner", "com.apple.springboard", "com.apple.Maps", "com.rohit.hearth"]), ["com.apple.Maps"])
+        // Placing a widget (check of d140f8d2). Frames as the Simulator gave them (iPhone 17 Pro, 2026-12-22); no
+        // group needs a large one, so its frame is WidgetKit's published size, not measured.
+        let real: [String: [CGSize]] = ["medium": [CGSize(width: 323.7, height: 149.3), CGSize(width: 349.7, height: 164.3)],
+                                        "small": [CGSize(width: 149, height: 148.3)], "large": [CGSize(width: 364, height: 382)]]
+        for (family, sizes) in real {
+            for size in sizes {
+                for asked in real.keys {
+                    XCTAssertEqual(TapMatrix.fits(CGRect(origin: CGPoint(x: 26, y: 90), size: size), family: asked), asked == family, "\(size) as \(asked)")
+                }
+            }
+        }
+        for (gid, family) in Self.widgetFamilies { XCTAssertNotNil(real[family], "\(gid): no frame known for \(family)") }
+        let card = CGRect(x: 39.3, y: 99, width: 323.7, height: 149.3)
+        func place(pages: Int, right: Int?, says: Bool = true) -> (CGRect?, [Int]) {
+            var added: [Int] = []
+            let frame = TapMatrix.placed(add: { if $0 < pages { added.append($0); return says }; return false },
+                                         find: { right.map(added.contains) == true ? card : nil })
+            return (frame, added)
+        }
+        XCTAssertEqual(place(pages: 1, right: 0).0, card, "the only page (Lights)"); XCTAssertEqual(place(pages: 1, right: 0).1, [0])
+        XCTAssertEqual(place(pages: 2, right: 0).1, [0], "the first page is right: no second is added")
+        XCTAssertEqual(place(pages: 2, right: 1).0, card, "the small first, then the medium (Thermostat)")
+        XCTAssertEqual(place(pages: 1, right: 0, says: false).0, card, "added, whatever add said: looked for before giving up")
+        XCTAssertNil(place(pages: 2, right: nil).0, "only wrong sizes"); XCTAssertNil(place(pages: 0, right: nil).0, "not in the gallery")
     }
 
     /// Review C1: on the Lock Screen a step needs its words and a close needs a proven-open step;

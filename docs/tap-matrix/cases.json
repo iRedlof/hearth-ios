@@ -296,6 +296,14 @@
    "expectLabels": [
     "Leave"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:01-joined-no-place",
    "method": "testCpWidget00",
    "seed": {
@@ -465,6 +473,14 @@
    "expectLabels": [
     "Leave"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:02-in-line",
    "method": "testCpWidget00",
    "seed": {
@@ -588,6 +604,14 @@
    "expectLabels": [
     "Leave"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:02-in-line-long-levels",
    "method": "testCpWidget01",
    "seed": {
@@ -710,6 +734,14 @@
    },
    "expectLabels": [
     "Leave"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:03-in-line-auto-off",
    "method": "testCpWidget01",
@@ -1117,6 +1149,14 @@
     "Accept now",
     "Snooze"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:04-offer",
    "method": "testCpWidget02",
    "seed": {
@@ -1258,6 +1298,14 @@
    "expectLabels": [
     "Accept now",
     "Snooze"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:04-offer-check-failed",
    "method": "testCpWidget02",
@@ -1401,6 +1449,14 @@
     "Accept",
     "Snooze"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:05-offer-auto-off",
    "method": "testCpWidget03",
    "seed": {
@@ -1542,6 +1598,14 @@
    "expectLabels": [
     "Accept now",
     "Snooze"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:06-offer-shared-busy",
    "method": "testCpWidget03",
@@ -1729,6 +1793,14 @@
     "Accept now",
     "Leave"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:07-offer-no-snoozes",
    "method": "testCpWidget04",
    "seed": {
@@ -1870,6 +1942,14 @@
    "expectLabels": [
     "Accept now",
     "Snooze"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:08-offer-snoozes-unknown",
    "method": "testCpWidget04",
@@ -2013,6 +2093,14 @@
     "Accept now",
     "Snooze"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:09-offer-no-level",
    "method": "testCpWidget05",
    "seed": {
@@ -2137,6 +2225,14 @@
    },
    "expectLabels": [
     "Snooze"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:10-offer-excluded",
    "method": "testCpWidget05",
@@ -2272,6 +2368,14 @@
    "expectLabels": [
     "Leave",
     "Open the ChargePoint app"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:18-offer-time-up",
    "method": "testCpWidget06",
@@ -2435,6 +2539,14 @@
     "Leave",
     "Rejoin"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:19-snoozed",
    "method": "testCpWidget06",
    "seed": {
@@ -2572,6 +2684,14 @@
     "Open the ChargePoint app",
     "Snooze"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:20-on-hold",
    "method": "testCpWidget07",
    "seed": {
@@ -2707,6 +2827,14 @@
     "I'm done",
     "Keep charging"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:21-not-charging",
    "method": "testCpWidget07",
    "seed": {
@@ -2841,6 +2969,14 @@
    "expectLabels": [
     "I'm done",
     "Keep charging"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:22-unplugged",
    "method": "testCpWidget08",
@@ -2987,6 +3123,14 @@
    "expectLabels": [
     "Stop"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:23-charging",
    "method": "testCpWidget08",
    "seed": {
@@ -3109,6 +3253,14 @@
    },
    "expectLabels": [
     "Stop"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:24-charging-slowed",
    "method": "testCpWidget09",
@@ -3233,6 +3385,14 @@
    "expectLabels": [
     "Stop"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:25-charging-no-numbers",
    "method": "testCpWidget09",
    "seed": {
@@ -3356,6 +3516,14 @@
    "expectLabels": [
     "Stop"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:26-charging-numbers-unavailable",
    "method": "testCpWidget10",
    "seed": {
@@ -3473,6 +3641,14 @@
    },
    "expectLabels": [
     "Open the ChargePoint app"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:27-complete",
    "method": "testCpWidget10",
@@ -3592,6 +3768,14 @@
    "expectLabels": [
     "Open the ChargePoint app"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:28-overdue",
    "method": "testCpWidget11",
    "seed": {
@@ -3709,6 +3893,14 @@
    },
    "expectLabels": [
     "Open the ChargePoint app"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:X-canstop-false",
    "method": "testCpWidget11",
@@ -3845,6 +4037,14 @@
     "Leave",
     "Open the ChargePoint app"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:X-hold-up",
    "method": "testCpWidget12",
    "seed": {
@@ -3975,6 +4175,14 @@
    "expectLabels": [
     "Open the ChargePoint app",
     "Sign in"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:X-lapsed",
    "method": "testCpWidget12",
@@ -4112,6 +4320,14 @@
     "Check again",
     "Leave"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:X-offer-no-deadline",
    "method": "testCpWidget13",
    "seed": {
@@ -4235,6 +4451,14 @@
    "expectLabels": [
     "Leave"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpw:X-pending",
    "method": "testCpWidget13",
    "seed": {
@@ -4352,6 +4576,14 @@
    },
    "expectLabels": [
     "Open the ChargePoint app"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:X-prompt-up",
    "method": "testCpWidget14",
@@ -4477,6 +4709,14 @@
    },
    "expectLabels": [
     "Snooze now"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:X-snooze-now",
    "method": "testCpWidget14",
@@ -4612,6 +4852,14 @@
    "expectLabels": [
     "Leave",
     "Open the ChargePoint app"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpw:X-snooze-up",
    "method": "testCpWidget15",
@@ -5180,6 +5428,14 @@
     "Join",
     "Join and start Auto"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpb:B-idle",
    "method": "testCpBeacon00",
    "seed": {
@@ -5242,6 +5498,14 @@
    "expectLabels": [
     "Auto on. Stop Auto"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpb:B-idle-auto",
    "method": "testCpBeacon01",
    "seed": {
@@ -5298,6 +5562,14 @@
    },
    "expectLabels": [
     "Open the ChargePoint app"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpb:B-idle-open",
    "method": "testCpBeacon02",
@@ -5363,6 +5635,14 @@
    "expectLabels": [
     "Join"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpb:B-soon",
    "method": "testCpBeacon03",
    "seed": {
@@ -5425,6 +5705,14 @@
    "expectLabels": [
     "Auto off. Resume Auto"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpb:B-idle-paused",
    "method": "testCpBeacon04",
    "seed": {
@@ -5482,6 +5770,14 @@
    },
    "expectLabels": [
     "Excluded chargers"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpb:B-zero",
    "method": "testCpBeacon05",
@@ -5541,6 +5837,14 @@
    "expectLabels": [
     "Open the ChargePoint app"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpb:X-update-hearth",
    "method": "testCpBeacon06",
    "seed": {
@@ -5599,6 +5903,14 @@
    "expectLabels": [
     "Open the ChargePoint app"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpb:X-update-brain",
    "method": "testCpBeacon07",
    "seed": {
@@ -5655,6 +5967,14 @@
    },
    "expectLabels": [
     "Open the ChargePoint app"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpb:X-waiting",
    "method": "testCpBeacon08",
@@ -5727,6 +6047,14 @@
     "Auto off. Sign in to start Auto",
     "Open Hearth Brain"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpb:B-signed-out",
    "method": "testCpBeacon09",
    "seed": {
@@ -5785,6 +6113,14 @@
    "expectLabels": [
     "Open Hearth Brain"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpb:B-setup",
    "method": "testCpBeacon10",
    "seed": {
@@ -5841,6 +6177,14 @@
    },
    "expectLabels": [
     "Open the ChargePoint app"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpb:probe-403",
    "method": "testCpBeaconProbe403",
@@ -5901,6 +6245,14 @@
    "expectLabels": [
     "Open Hearth"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "cpb:probe-409",
    "method": "testCpBeaconProbe409",
    "seed": {
@@ -5959,6 +6311,14 @@
    },
    "expectLabels": [
     "Open Hearth"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPB-ALL-REFRESH",
+     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "cpb:probe-401",
    "method": "testCpBeaconProbe401",
@@ -8132,7 +8492,7 @@
       "expect": {
        "outcome": "noop"
       },
-      "match": "^(Checked|Checking)",
+      "match": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
       "row": "W-ALL-STAMP",
       "type": "text"
      },
@@ -8161,6 +8521,14 @@
    },
    "expectLabels": [
     "Front door"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "W-ALL-REFRESH",
+     "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "w:Home Alarm",
    "identity": "^Arm home$",
@@ -8220,7 +8588,7 @@
        "service": "climate.set_temperature",
        "wait": 3
       },
-      "match": "(?i)(lower|down|−|-)",
+      "match": "^Lower (heat|cool) setpoint, now ",
       "row": "W-THERMO-STEP",
       "type": "button"
      },
@@ -8230,7 +8598,7 @@
        "service": "climate.set_temperature",
        "wait": 3
       },
-      "match": "(?i)(raise|up|\\+)",
+      "match": "^Raise (heat|cool) setpoint, now ",
       "row": "W-THERMO-STEP",
       "type": "button"
      },
@@ -8239,7 +8607,7 @@
        "changedOnly": true,
        "outcome": "step"
       },
-      "match": "(?i)^(mode|fan)",
+      "match": "^(Mode|Fan)(,|$)",
       "row": "W-THERMO-PICK",
       "type": "button"
      },
@@ -8263,7 +8631,7 @@
       "expect": {
        "outcome": "noop"
       },
-      "match": "^(Checked|Checking)",
+      "match": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
       "row": "W-ALL-STAMP",
       "type": "text"
      },
@@ -8293,6 +8661,14 @@
    "expectLabels": [
     "Hallway"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "W-ALL-REFRESH",
+     "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "w:Thermostat",
    "identity": "^Raise heat setpoint, now ",
    "method": "testWidget01",
@@ -8313,7 +8689,7 @@
        "service": "climate.set_temperature",
        "wait": 3
       },
-      "match": "(?i)(lower|down|−|-)",
+      "match": "^Lower (heat to|cool to|the Auto range)(, now |$)",
       "row": "W-THERMO-STEP",
       "type": "button"
      },
@@ -8323,7 +8699,7 @@
        "service": "climate.set_temperature",
        "wait": 3
       },
-      "match": "(?i)(raise|up|\\+)",
+      "match": "^Raise (heat to|cool to|the Auto range)(, now |$)",
       "row": "W-THERMO-STEP",
       "type": "button"
      },
@@ -8348,7 +8724,7 @@
       "expect": {
        "outcome": "noop"
       },
-      "match": "^(Checked|Checking)",
+      "match": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
       "row": "W-ALL-STAMP",
       "type": "text"
      },
@@ -8422,14 +8798,14 @@
        "outcome": "opensApp",
        "screen": "allLights"
       },
-      "match": "^Lights",
+      "match": "^Lights( ›)?$",
       "row": "W-LIGHTS-TITLE"
      },
      {
       "expect": {
        "outcome": "noop"
       },
-      "match": "(?i)(previous|next|page|▲|▼)",
+      "match": "^(Previous|Next) page$",
       "row": "W-LIGHTS-PAGE",
       "type": "button"
      },
@@ -8445,6 +8821,7 @@
        "outcome": "sends",
        "service": "light."
       },
+      "match": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
       "row": "W-LIGHTS-TILE",
       "type": "button"
      },
@@ -8452,7 +8829,7 @@
       "expect": {
        "outcome": "noop"
       },
-      "match": "^(Checked|Checking)",
+      "match": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
       "row": "W-ALL-STAMP",
       "type": "text"
      },
@@ -8482,6 +8859,14 @@
    "expectLabels": [
     "Kitchen"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "W-ALL-REFRESH",
+     "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "w:Lights",
    "identity": "^Lights( ›)?$",
    "method": "testWidget03",
@@ -8500,7 +8885,7 @@
       "expect": {
        "outcome": "noop"
       },
-      "match": "more$",
+      "match": "^\\+[0-9]+ more$",
       "row": "W-ALL-MORE"
      },
      {
@@ -8515,6 +8900,7 @@
        "outcome": "sends",
        "service": ".turn_"
       },
+      "match": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
       "row": "W-FAV-TILE",
       "type": "button"
      },
@@ -8522,7 +8908,7 @@
       "expect": {
        "outcome": "noop"
       },
-      "match": "^(Checked|Checking)",
+      "match": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
       "row": "W-ALL-STAMP",
       "type": "text"
      },
@@ -8552,6 +8938,14 @@
    "expectLabels": [
     "Coffee"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "W-ALL-REFRESH",
+     "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "w:Favourites",
    "identity": "^Favourites$",
    "method": "testWidget04",
@@ -8570,7 +8964,7 @@
       "expect": {
        "outcome": "noop"
       },
-      "match": "more$",
+      "match": "^\\+[0-9]+ more$",
       "row": "W-ALL-MORE"
      },
      {
@@ -8585,6 +8979,7 @@
        "outcome": "sends",
        "service": "script.turn_on"
       },
+      "match": "^(Movie time|Good night|All lights off|Clean floor), (Never run|Last: .+)$",
       "row": "W-QUICK-TILE",
       "type": "button"
      },
@@ -8592,7 +8987,7 @@
       "expect": {
        "outcome": "noop"
       },
-      "match": "^(Checked|Checking)",
+      "match": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
       "row": "W-ALL-STAMP",
       "type": "text"
      },
@@ -8621,6 +9016,14 @@
    },
    "expectLabels": [
     "Movie"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "W-ALL-REFRESH",
+     "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "w:Quick",
    "identity": "^Quick actions$",
@@ -8678,7 +9081,7 @@
        "outcome": "opensUrl",
        "url": "tesla://"
       },
-      "match": "Tesla",
+      "match": "^Open Tesla$",
       "row": "W-CAR-TESLA"
      },
      {
@@ -8692,7 +9095,7 @@
       "expect": {
        "outcome": "noop"
       },
-      "match": "^(Checked|Checking)",
+      "match": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
       "row": "W-ALL-STAMP",
       "type": "text"
      },
@@ -8722,6 +9125,14 @@
    "expectLabels": [
     "Stargate"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "W-ALL-REFRESH",
+     "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "w:Car",
    "identity": "^Open Tesla$",
    "method": "testWidget06",
@@ -8742,6 +9153,14 @@
       },
       "match": "^Check again$",
       "row": "W-ALL-REFRESH"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+      "row": "W-ALL-STAMP",
+      "type": "text"
      },
      {
       "expect": {
@@ -8769,6 +9188,14 @@
    "expectLabels": [
     "Activity"
    ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "W-ALL-REFRESH",
+     "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
+     "target": "^button Check again( |$)"
+    }
+   ],
    "id": "w:Activity",
    "identity": "^Activity$",
    "method": "testWidget07",
@@ -8789,6 +9216,14 @@
       },
       "match": "^Check again$",
       "row": "W-ALL-REFRESH"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+      "row": "W-ALL-STAMP",
+      "type": "text"
      },
      {
       "expect": {
@@ -8815,6 +9250,14 @@
    },
    "expectLabels": [
     "Batteries"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "W-ALL-REFRESH",
+     "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "w:Batteries",
    "identity": "^Batteries$",
@@ -9563,7 +10006,7 @@
       "expect": {
        "outcome": "noop"
       },
-      "match": "^(Checked|Checking)",
+      "match": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
       "row": "W-ALL-STAMP",
       "type": "text"
      },
@@ -9585,6 +10028,14 @@
    },
    "expectLabels": [
     "Home Alarm"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "W-ALL-REFRESH",
+     "ruling": "F-106: signed out, ↻ only reads",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "w:Home Alarm:ha-401",
    "method": "testWidgetSignedOut00",
@@ -9637,7 +10088,7 @@
       "expect": {
        "outcome": "noop"
       },
-      "match": "^(Checked|Checking)",
+      "match": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
       "row": "W-ALL-STAMP",
       "type": "text"
      },
@@ -9659,6 +10110,14 @@
    },
    "expectLabels": [
     "Lights"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "W-ALL-REFRESH",
+     "ruling": "F-106: signed out, ↻ only reads",
+     "target": "^button Check again( |$)"
+    }
    ],
    "id": "w:Lights:ha-401",
    "method": "testWidgetSignedOut01",

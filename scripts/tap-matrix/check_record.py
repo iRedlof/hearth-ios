@@ -25,6 +25,7 @@ Standard library only (the self-hosted runner needs nothing installed).
 import fnmatch, hashlib, json, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import record, symptoms  # noqa: E402  (what a known-failing row may do: one definition)
 import scope_pins  # noqa: E402  (the pins and the approval's binding: one function for both scripts)
 
 HARNESS_VERSION = "1"
@@ -63,6 +64,24 @@ def summary(sha, x, rec, overrides):
     if path:
         with open(path, "a") as f:
             f.write("### Tap-matrix gate\n\n" + "\n".join(lines) + "\n")
+
+
+def known_refusal(repo, sha, rid, entry, known, scope):
+    """Why a knownFailing row isn't allowed, judged again here from the failures the record holds; None: allowed."""
+    if not record.known_allowed(known, scope):
+        return "knownFailing without its bug, ruling and scope approval"
+    failures = entry.get("failures") or []
+    if not failures:
+        return "knownFailing with no failure to judge"
+    for f in failures:
+        if not symptoms.is_symptom(rid, f, scope["approval"]["id"]):
+            return f"a failure that isn't its approved symptom ({f.get('group')} {f.get('target')})"
+
+    def read(path):
+        p = git(repo, "show", f"{sha}:{path}", check=False)
+        return p.stdout if p.returncode == 0 else None
+    changed = symptoms.source_problems(rid, read)
+    return f"its symptom's source changed: {changed[0]}" if changed else None
 
 
 def scope_refusals(repo, sha, x, rec, scopes, names):
@@ -176,9 +195,14 @@ def main():
         if rec.get("result") != "passed": why.append(f"result is {rec.get('result')!r}")
         if rec.get("harness") != HARNESS_VERSION: why.append(f"harness {rec.get('harness')!r} is not {HARNESS_VERSION}")
         if (rec.get("cases") or {}).get("failed") != 0: why.append("failed cases")
+        listed = sum(len(r.get("failures") or []) for r in rec.get("rows") or [] if r.get("result") == "knownFailing")
+        if (rec.get("cases") or {}).get("knownFailing", 0) != listed: why.append("its known failures aren't all listed")
         if (rec.get("coverage") or {}).get("unmapped") != 0: why.append("unmapped anchors")
         if rec.get("drawnWithoutRow"): why.append("elements drawn without a row")
         if rec.get("harnessFaults"): why.append("harness faults")
+        for r in rec.get("resets") or []:
+            problem = record.reset_problem(r, bool(rec.get("scope")))
+            if problem: why.append(f"an alarm reset in {r.get('group')}: {problem}")
         if (rec.get("table") or {}).get("sha256") != table_sha: why.append("the intent table changed since the run")
         # Review item 3: only a clean gating run counts.
         if (rec.get("mode") or {}).get("clean") is not True:
@@ -217,11 +241,13 @@ def main():
             if verdict == "substitute" and rid in approved:
                 a = approved[rid]
                 overrides.append((rid, "substitute", f"approved by {a['by']}, {a['date']}: {a.get('ruling', '')}".rstrip(": "))); continue
-            bound = (known.get(rid) or {}).get("approval")
-            cites = (rec.get("scopeApproval") or {}).get("id") if scope_name else None
-            if verdict == "knownFailing" and rid in known and known[rid].get("bug") and known[rid].get("ruling") \
-                    and (not bound or bound == cites):
-                overrides.append((rid, "knownFailing", f"{known[rid]['bug']} ({known[rid]['ruling']})")); continue
+            entry = next(r for r in rec["rows"] if r.get("id") == rid)
+            if verdict == "knownFailing" and known_refusal(repo, x, rid, entry, known.get(rid), scopes.get(scope_name) if scope_name else None) is None:
+                overrides.append((rid, "knownFailing", f"{known[rid]['bug']} ({known[rid]['ruling']})"
+                                  + (f" Limit: {symptoms.LIMITS[rid]}" if rid in symptoms.LIMITS else ""))); continue
+            if verdict == "knownFailing":
+                why.append(f"row {rid}: {known_refusal(repo, x, rid, entry, known.get(rid), scopes.get(scope_name) if scope_name else None)}")
+                continue
             why.append(f"row {rid}: verdict {verdict!r} is not allowed")
         if not why:
             summary(sha, x, rec, overrides)

@@ -4,20 +4,26 @@ was cut at ~1,000 characters, dropped, and the method counted as passed).
 
 The harness writes every result to its own file (one JSON line, numbered `n` from 1). For each it also
 logs a short `TAPMATRIX-RESULT {n, group, row, result}`, and at the method's end one
-`TAPMATRIX-END {method, count, failed, unexpected}`. The file is what is stored; the log is the witness.
+`TAPMATRIX-END {method, count, failed, unexpected, launches}`. The file is what is stored; the log is the witness.
 A fault, each stored as a failed "*" result (so the record can't pass) and exit 1:
   - a line of either that doesn't parse, or a number missing, repeated or out of order;
   - a result in one and not in the other, or with another group, row or verdict;
-  - no end line (a crash, a watchdog stop), or an end count that isn't the stored count;
+  - no end line (a crash, a watchdog stop), or a count of results, failures or unexpected failures there that
+    isn't what the stored results say (unexpected: failed, and not an approved symptom of symptoms.py);
+  - more app launches than the Simulator bears in one method (12);
   - no result at all, for any method but a testSelf*;
   - failures the scope doesn't allow, from a method that exited 0.
 
 Usage: method_results.py --method M --log TEST.log --runner RUNNER.jsonl --results R.jsonl
-                         --methods METHODS.jsonl --rc N --watchdog true|false
+                         --methods METHODS.jsonl --rc N --watchdog true|false [--scope-rows FILE]
 Standard library only.
 """
 import argparse, json, os, sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import symptoms
+
+MAX_LAUNCHES = 12   # RenderSupport.maxLaunchesPerTest
 RESULT, END = "TAPMATRIX-RESULT ", "TAPMATRIX-END "
 
 
@@ -37,7 +43,7 @@ def lines_of(path):
         return f.read().split("\n")
 
 
-def reconcile(method, log_lines, runner_lines, rc):
+def reconcile(method, log_lines, runner_lines, rc, scope=None):
     """(the stored results, the faults) of one method."""
     faults = []
     stored = [parsed(line) for line in runner_lines if line.strip()]
@@ -66,8 +72,17 @@ def reconcile(method, log_lines, runner_lines, rc):
         end = ends[0]
         if end.get("method") != method or end.get("count") != len(good):
             faults.append(f"the end line says {end.get('count')} results for {end.get('method')}, {len(good)} stored")
-        if end.get("unexpected") != 0 and rc == 0:
-            faults.append(f"{end.get('unexpected')} failures, but xcodebuild exited 0")
+        failed = [r for r in good if r.get("result") == "failed"]
+        allowed = [r for r in failed if r.get("row") in (scope or {}).get("symptoms", {})
+                   and symptoms.is_symptom(r["row"], r, scope.get("approval"))]
+        for name, value in (("failed", len(failed)), ("unexpected", len(failed) - len(allowed))):
+            if end.get(name) != value:
+                faults.append(f"the end line says {end.get(name)} {name}, the results say {value}")
+        if len(failed) > len(allowed) and rc == 0:
+            faults.append(f"{len(failed) - len(allowed)} failures, but xcodebuild exited 0")
+        launches = end.get("launches")
+        if not isinstance(launches, int) or launches > MAX_LAUNCHES:
+            faults.append(f"{launches} app launches (at most {MAX_LAUNCHES})")
     return good, faults
 
 
@@ -75,9 +90,11 @@ def main():
     ap = argparse.ArgumentParser()
     for a in ("--method", "--log", "--runner", "--results", "--methods", "--rc", "--watchdog"):
         ap.add_argument(a, required=True)
+    ap.add_argument("--scope-rows", default="")
     args = ap.parse_args()
+    scope = json.load(open(args.scope_rows, encoding="utf-8")) if args.scope_rows else None
     rc = int(args.rc)
-    good, faults = reconcile(args.method, lines_of(args.log), lines_of(args.runner), rc)
+    good, faults = reconcile(args.method, lines_of(args.log), lines_of(args.runner), rc, scope)
     with open(args.results, "a", encoding="utf-8") as f:
         for r in good:
             f.write(json.dumps(dict(r, method=args.method), sort_keys=True) + "\n")
