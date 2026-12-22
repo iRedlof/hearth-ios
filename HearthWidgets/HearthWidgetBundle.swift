@@ -200,13 +200,15 @@ struct QuickProvider: TimelineProvider {
         }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuickEntry>) -> Void) {
-        WidgetTimelineServe.serve(kind: "com.rohit.hearth.quick", family: context.family, completion: completion) {
+        WidgetTimelineServe.serve(kind: "com.rohit.hearth.quick", family: context.family, completion: completion) { [family = context.family] in
             let snap = await QuickProvider.fetch()
             // Read after the entities: a run that ended meanwhile is drawn ended.
             let runs = TileRunRuntime.runs(of: snap.keys.map(\.id))
             let now = Date()
-            let entries = ([now] + tileRunRedrawDates(runs, after: now)).map {
-                QuickEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now))
+            let covers = TileCoverRuntime.draw(quickPanel(snap), kind: "com.rohit.hearth.quick", family: family, now: now)
+            let dates = Set([now] + tileRunRedrawDates(runs, after: now) + covers.releaseDates(after: now)).sorted()
+            let entries = dates.map {
+                QuickEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now).uncovering(covers.holding(at: $0)))
             }
             return (entries, tileRunNextRead(runs, now: now, normal: now.addingTimeInterval(60 * 60)))
         }
@@ -248,13 +250,15 @@ struct FavouritesProvider: TimelineProvider {
         }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<FavouritesEntry>) -> Void) {
-        WidgetTimelineServe.serve(kind: "com.rohit.hearth.favourites", family: context.family, completion: completion) {
+        WidgetTimelineServe.serve(kind: "com.rohit.hearth.favourites", family: context.family, completion: completion) { [family = context.family] in
             let snap = await FavouritesProvider.fetch()
             // Read after the entities: a run that ended meanwhile is drawn ended.
             let runs = TileRunRuntime.runs(of: snap.items.map(\.id))
             let now = Date()
-            let entries = ([now] + tileRunRedrawDates(runs, after: now)).map {
-                FavouritesEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now))
+            let covers = TileCoverRuntime.draw(favouritesPanel(snap), kind: "com.rohit.hearth.favourites", family: family, now: now)
+            let dates = Set([now] + tileRunRedrawDates(runs, after: now) + covers.releaseDates(after: now)).sorted()
+            let entries = dates.map {
+                FavouritesEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now).uncovering(covers.holding(at: $0)))
             }
             return (entries, tileRunNextRead(runs, now: now, normal: now.addingTimeInterval(15 * 60)))
         }

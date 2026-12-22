@@ -117,6 +117,8 @@ public struct TilePanel: Sendable, Equatable {
     /// F-106a: the fix key under the tiles when a read partly answered and the rest needs the person
     /// (`panelFix`); nil otherwise.
     public let fix: PanelAction?
+    /// What has just gone from over the tiles: those it covered are drawn without a command (`panelUncoveredTiles`).
+    public var uncovering: [TileCover] = []
 }
 
 /// The numbers an on/off rail is built from.

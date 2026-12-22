@@ -182,7 +182,7 @@ struct KeyTouchAreaTests {
         let body = try Self.source("Shared/Panels/BeaconPanelBody.swift"), card = try Self.source("Shared/Panels/BeaconTilePanelView.swift")
         #expect(body.contains("    var itemsGap = PanelMetrics.sectionGap\n") && body.contains("items()\n                    .padding(.top, itemsGap)"))
         #expect(card.contains("BeaconPanelBody(") && !card.contains("itemsGap"), "Quick actions and Favourites: ↻ to a tile")
-        #expect(card.contains("grid(body.plan)\n                Spacer(minLength: body.plan.tiles.isEmpty ? 0 : PanelMetrics.sectionGap)\n"), "a tile to a fix key")
+        #expect(card.contains("grid(body.plan, waiting: waiting)\n                Spacer(minLength: body.plan.tiles.isEmpty ? 0 : PanelMetrics.sectionGap)\n"), "a tile to a fix key")
         for path in ["Shared/Panels/BeaconTilePanelView.swift", "Shared/Panels/BeaconPanelTile.swift",
                      "Shared/Panels/LightsPagedPanelView.swift", "Shared/Panels/LightsTile.swift"] {
             let source = try Self.source(path)

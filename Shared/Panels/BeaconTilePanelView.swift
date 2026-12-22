@@ -60,14 +60,25 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
 
     /// The tiles and the notice that fit `size` (F-108e, F-106b / QA-154), measured as drawn.
     private func bodyPlan(_ size: CGSize) -> PanelTileBody {
+        bodyPlan(size, notice: panel.notice, hasKey: panel.fix != nil)
+    }
+
+    private func bodyPlan(_ size: CGSize, notice: String?, hasKey: Bool) -> PanelTileBody {
         let measure = measure
         return panelTileBody(available: size.height, gap: PanelMetrics.sectionGap,
-                             noticeSteps: panel.notice == nil ? 0 : PanelNoticeStep.all.count, hasKey: panel.fix != nil,
-                             footerHeight: { footerHeight(step: $0, width: size.width, measure: measure, key: panel.fix != nil) }) {
+                             noticeSteps: notice == nil ? 0 : PanelNoticeStep.all.count, hasKey: hasKey,
+                             footerHeight: { footerHeight(notice, step: $0, width: size.width, measure: measure, key: hasKey) }) {
             panelTilePlan(panel.tiles, grids: panelSize.tileGrids, size: size,
                           geometry: geometry, measure: measure.tileMeasure, readingScales: PanelMetrics.readingScales,
                           keepsRows: panelSize == .large, countShown: canCount(width: size.width), notice: $0)
         }
+    }
+
+    /// The tiles that came back where a notice or a key has just been: drawn, but taking no tap yet.
+    private func uncovered(_ plan: PanelTilePlan, size: CGSize) -> Set<String> {
+        panelUncoveredTiles(plan, before: panel.uncovering.map {
+            $0.wholeBody ? nil : bodyPlan(size, notice: $0.notice, hasKey: $0.hasKey).plan
+        })
     }
 
     /// The header has room for "Favourites · 4", measured as `BeaconPanelBody` draws it.
@@ -78,10 +89,10 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
     }
 
     @ViewBuilder private func items(_ size: CGSize) -> some View {
-        let body = bodyPlan(size), measure = measure
+        let body = bodyPlan(size), measure = measure, waiting = uncovered(body.plan, size: size)
         if panel.fix != nil || (body.notice != nil && !body.opensHearth) {
             VStack(alignment: .leading, spacing: 0) {
-                grid(body.plan)
+                grid(body.plan, waiting: waiting)
                 Spacer(minLength: body.plan.tiles.isEmpty ? 0 : PanelMetrics.sectionGap)
                 footer(panel.fix, step: body.notice, width: size.width, measure: measure)
             }
@@ -89,7 +100,7 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
             // Not even one name fits: one key, never a blank card (F-108e).
             BeaconFixKey(action: .openHearth, kind: kind, width: size.width, measure: measure)
         } else {
-            grid(body.plan)
+            grid(body.plan, waiting: waiting)
         }
     }
 
@@ -98,8 +109,8 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
     /// The notice's lines at `step` (`PanelNoticeStep.all`), broken between whole words as drawn
     /// beside its glyph; nil when the step can't draw it on its lines (the full form past two, the
     /// short form past one).
-    private func noticeLines(_ step: Int, width: CGFloat, measure: PanelTextMeasurer) -> [String]? {
-        guard let notice = panel.notice else { return nil }
+    private func noticeLines(_ notice: String?, step: Int, width: CGFloat, measure: PanelTextMeasurer) -> [String]? {
+        guard let notice else { return nil }
         let form = PanelNoticeStep.all[step]
         let text = panelNoticeText(notice, form.form)
         let room = max(width - BeaconPanelNotice.leading(measure: measure, scale: form.scale), 1)
@@ -111,7 +122,7 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
     /// The notice above its fix key, if it has one, in the footer slot; the key alone when nothing else fits.
     private func footer(_ fix: PanelAction?, step: Int?, width: CGFloat, measure: PanelTextMeasurer) -> some View {
         VStack(alignment: .leading, spacing: PanelMetrics.noticeGap) {
-            if let step, let notice = panel.notice, let lines = noticeLines(step, width: width, measure: measure) {
+            if let step, let notice = panel.notice, let lines = noticeLines(notice, step: step, width: width, measure: measure) {
                 BeaconPanelNotice(message: notice, ink: Color(argb: look.heat), fit: PanelNoticeFit(step: step, lines: lines))
             }
             // F-108d: its label, then its short label, measured; never "…".
@@ -121,24 +132,24 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
 
     /// The footer as drawn: the notice's lines at its step, and the key below it when there is
     /// one; nil when the step can't be drawn on its lines.
-    private func footerHeight(step: Int?, width: CGFloat, measure: PanelTextMeasurer, key: Bool) -> CGFloat? {
+    private func footerHeight(_ notice: String?, step: Int?, width: CGFloat, measure: PanelTextMeasurer, key: Bool) -> CGFloat? {
         let keyRoom = key ? PanelMetrics.keyHeight : 0
         guard let step else { return keyRoom }
-        guard let lines = noticeLines(step, width: width, measure: measure) else { return nil }
-        let notice = BeaconPanelNotice.height(PanelNoticeFit(step: step, lines: lines), measure: measure)
-        return notice + (key ? PanelMetrics.noticeGap + keyRoom : 0)
+        guard let lines = noticeLines(notice, step: step, width: width, measure: measure) else { return nil }
+        let height = BeaconPanelNotice.height(PanelNoticeFit(step: step, lines: lines), measure: measure)
+        return height + (key ? PanelMetrics.noticeGap + keyRoom : 0)
     }
 
     // MARK: The tiles, as planned
 
-    private func grid(_ plan: PanelTilePlan) -> some View {
+    private func grid(_ plan: PanelTilePlan, waiting: Set<String>) -> some View {
         let rows = plan.tileRows
         return VStack(alignment: .leading, spacing: PanelMetrics.moreGap) {
             VStack(spacing: geometry.gap) {
                 ForEach(0..<plan.rows, id: \.self) { row in
                     HStack(alignment: .top, spacing: geometry.gap) {
                         let cells = row < rows.count ? rows[row] : []
-                        ForEach(cells, id: \.tile.id) { cell($0, plan: plan) }
+                        ForEach(cells, id: \.tile.id) { cell($0, plan: plan, waits: waiting.contains($0.tile.id)) }
                         // A full-width tile has its row to itself (F-108e); a short row keeps its columns.
                         let columns = cells.first?.fullWidth == true ? 1 : plan.grid.columns
                         ForEach(cells.count..<columns, id: \.self) { _ in
@@ -162,11 +173,11 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
         }
     }
 
-    @ViewBuilder private func cell(_ planned: PanelPlannedTile, plan: PanelTilePlan) -> some View {
+    @ViewBuilder private func cell(_ planned: PanelPlannedTile, plan: PanelTilePlan, waits: Bool) -> some View {
         let label = BeaconPanelTile(planned: planned, spokenLabel: plan.spokenLabel(planned),
                                     nameToken: PanelTextMeasurer.tileNameToken(plan.nameStep),
                                     shape: shape, look: look)
-        if planned.tile.live {
+        if planned.tile.live, !waits {
             Button(intent: intent(planned.tile)) { label }.buttonStyle(.plain)
         } else {
             label

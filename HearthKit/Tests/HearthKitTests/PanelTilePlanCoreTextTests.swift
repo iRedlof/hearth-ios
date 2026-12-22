@@ -157,6 +157,26 @@ struct PanelTilePlanCoreTextTests {
         }
     }
 
+    /// The 329, 338 and 364 cards keep "Last: 9:05 PM" under every name, as the released app does. On 321 and 292 four
+    /// tiles go before that line (the coordinator's choice, 2026-12-22); it is then spoken.
+    @Test func lastRunStaysOnTheThreeLargerMediumCards() {
+        let sets = [["Movie time", "Good night", "All lights off", "Clean floor"], ["Fan", "Dehumidifier", "Lamp", "Desk"],
+                    ["Goodnight", "Movie Time", "Vacuum"], ["Goodnight"], ["Movie", "Goodnight"],
+                    ["Coffee maker", "Bedroom fan", "Corner lamp", "Guest mode"], ["Good morning", "Good night", "Leaving home", "Arriving home"]]
+        func plan(_ names: [String], _ width: CGFloat, _ height: CGFloat) -> PanelTilePlan {
+            panelTilePlan(names.enumerated().map { T.tile($1, reading: "Last: 9:05 PM", id: "script.\($0)") }, grids: PanelSize.medium.tileGrids,
+                          size: CGSize(width: width, height: height), geometry: T.geometry, measure: Self.measure(), readingScales: T.scales,
+                          keepsRows: false, hyphens: { panelSystemHyphens($0, name: $1, languages: ["en-US"]) })
+        }
+        for names in sets {
+            for (width, height) in [(CGFloat(181), CGFloat(109)), (187, 112), (204, 124)] {
+                let plan = plan(names, width, height)
+                #expect(plan.tiles.count == names.count && plan.tiles.allSatisfy { $0.reading == "Last: 9:05 PM" }, "\(names) at \(width)")
+            }
+            #expect(plan(names, 158, 95).tiles.count == names.count, "\(names) at 292")
+        }
+    }
+
     #if canImport(AppKit)
     /// Quick's real glyphs at the tile's size (12 pt semibold, a 14 pt box): the TV is wider than the
     /// box as designed, and every one fits it as drawn.

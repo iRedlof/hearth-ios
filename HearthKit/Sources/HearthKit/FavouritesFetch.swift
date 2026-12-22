@@ -11,6 +11,14 @@ public struct FavSnapshot: Sendable, Equatable {
     public private(set) var drawnAt = Date.distantPast
     /// When `runs` was read: an entry drawn ahead knows no more than that.
     public private(set) var runsReadAt = Date.distantPast
+    /// What has just gone from over the tiles: those it covered take no tap yet (`TileCoverRecord`).
+    public private(set) var uncovering: [TileCover] = []
+
+    public func uncovering(_ covers: [TileCover]) -> FavSnapshot {
+        var next = self
+        next.uncovering = covers
+        return next
+    }
 
     public func drawing(_ runs: [String: TileRun], at date: Date, readAt: Date? = nil) -> FavSnapshot {
         var next = self

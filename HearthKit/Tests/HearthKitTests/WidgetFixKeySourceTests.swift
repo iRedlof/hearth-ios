@@ -58,9 +58,9 @@ struct WidgetFixKeySourceTests {
         // QA-154: the panel plans its notice with the grid, with or without a key.
         #expect(tiles.contains("BeaconPanelBody(title: title, kind: kind, checked: panel.checked, notice: nil, prompt: panel.prompt,"))
         #expect(tiles.contains("panelTileBody(available: size.height, gap: PanelMetrics.sectionGap,"))
-        #expect(tiles.contains("footer(fix, step: body.notice, width: size.width, measure: measure)"))
+        #expect(tiles.contains("footer(panel.fix, step: body.notice, width: size.width, measure: measure)"))
         // F-108d: the key measured in the footer's width, its short label before any "…".
-        #expect(tiles.contains("fit: PanelNoticeFit(step: step, lines: lines))\n            }\n            // F-108d: its label, then its short label, measured; never \"…\".\n            BeaconFixKey(action: fix, kind: kind, width: width, measure: measure)"))
+        #expect(tiles.contains("fit: PanelNoticeFit(step: step, lines: lines))\n            }\n            // F-108d: its label, then its short label, measured; never \"…\".\n            if let fix { BeaconFixKey(action: fix, kind: kind, width: width, measure: measure) }"))
         // Nothing fits: one key, measured like the fix key, never a blank body (F-108e).
         #expect(tiles.contains("} else if body.opensHearth {") && tiles.contains("BeaconFixKey(action: .openHearth, kind: kind, width: size.width, measure: measure)"))
         // Measured, never tried (F-100/F-111b).

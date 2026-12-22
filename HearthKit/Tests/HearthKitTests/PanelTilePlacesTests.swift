@@ -164,4 +164,50 @@ struct PanelTilePlacesTests {
     func aNoticeMovesNothing() {
         for card in Self.cards() { Self.expectNoticeMovesNothing(card) }
     }
+
+    // MARK: Tiles that come back where a notice or its key stood
+
+    @Test("Exactly the tiles a notice reached wait when it goes; those above it keep their taps")
+    func onlyUncoveredTilesWait() {
+        for card in Self.cards() {
+            let full = card.plan(card.calm), frames = card.frames(full)
+            for taken in stride(from: CGFloat(10), through: card.height, by: 9) {
+                let waits = panelUncoveredTiles(full, before: [card.plan(card.calm, notice: taken)])
+                let reached = Set(frames.filter { $0.value.maxY > card.height - taken + 0.01 }.keys)
+                #expect(waits == reached, "a notice of \(taken): \(card.label)")
+            }
+            #expect(panelUncoveredTiles(full, before: []).isEmpty && panelUncoveredTiles(full, before: [full]).isEmpty)
+            #expect(panelUncoveredTiles(full, before: [nil]) == Set(full.tiles.map(\.tile.id)), "a prompt had the whole body")
+        }
+    }
+
+    @Test("A covered tile is no key for VoiceOver either, and the hidden ones are counted")
+    func coveredTilesAreCountedAloud() {
+        for card in Self.cards() {
+            for taken in stride(from: CGFloat(10), through: card.height, by: 9) {
+                let plan = card.plan(card.calm, notice: taken), drawn = Set(plan.tiles.map(\.tile.id))
+                let covered = card.names.count - drawn.count
+                #expect(plan.hiddenCount == covered, "\(card.label)")
+                guard covered > 0, let last = plan.tiles.last else { continue }
+                let more = "+\(covered) more"
+                #expect(plan.moreLabel == more || plan.spokenLabel(last).hasSuffix(more), "\(card.label)")
+            }
+        }
+    }
+
+    @Test("When a script last ran is drawn whole or not at all, and VoiceOver always says it")
+    func lastRunIsWholeOrSpoken() {
+        for card in Self.cards() {
+            for line in ["Never run", "Last: 9:05 PM", "Last: Sat 9:05 PM", "Last: yesterday 9:05 PM", "Last: Aug 9"] {
+                let plan = card.plan(card.names.enumerated().map { T.tile($1, reading: line, id: "t\($0)") })
+                for drawn in plan.tiles {
+                    let inner = (drawn.fullWidth ? card.width : plan.columnWidth) - 2 * T.geometry.horizontalPadding
+                    let slot = drawn.stacked ? inner : inner - T.geometry.glyph - T.geometry.glyphGap
+                    #expect(drawn.reading.isEmpty || (drawn.reading == line && card.measure.reading(line, drawn.readingScale) <= slot),
+                            "\(line): \(card.label)")
+                    #expect(plan.spokenLabel(drawn).contains(line), "\(line): \(card.label)")
+                }
+            }
+        }
+    }
 }
