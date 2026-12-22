@@ -23,6 +23,7 @@ public struct GoodnightRuntime: Sendable {
     private let latest: @Sendable () -> GoodnightConfig
     private let ours: @Sendable () -> Bool
     private let commanded: @Sendable (_ entityID: String, _ since: Date) throws -> PersonCommand?
+    private let arms: HaStateStore?
     private let client: HaClient
     private let sleep: @Sendable (TimeInterval) async throws -> Void
 
@@ -33,6 +34,7 @@ public struct GoodnightRuntime: Sendable {
     ///   - ours: whether this is still the Goodnight going (`GoodnightAlert.covering`).
     ///   - commanded: the command a person gave a device since then (`HaStateStore.personCommand`). It wins:
     ///     Goodnight sends that device nothing more. It throws when that can't be told: nothing is sent then.
+    ///   - arms: where the Arm is kept while it is on its way, for a Disarm that comes meanwhile.
     ///   - willArm: called once the run is accepted, before its first command, if it has an alarm step:
     ///     anything else still arming the alarm must stop there.
     ///   - record: keeps a completed run for routine learning.
@@ -43,6 +45,7 @@ public struct GoodnightRuntime: Sendable {
         latest: (@Sendable () -> GoodnightConfig)? = nil,
         ours: @escaping @Sendable () -> Bool = { true },
         commanded: @escaping @Sendable (_ entityID: String, _ since: Date) throws -> PersonCommand? = { _, _ in nil },
+        arms: HaStateStore? = nil,
         willArm: @Sendable () async -> Void = {},
         client: HaClient? = nil,
         calendar: Calendar = .current,
@@ -50,7 +53,7 @@ public struct GoodnightRuntime: Sendable {
         record: @Sendable (ActionHistoryRecord, Date) -> Void = { ActionHistoryStore.record($0, now: $1) }
     ) async -> GoodnightResult {
         let runtime = GoodnightRuntime(config: config, haConfig: haConfig, clock: clock, latest: latest ?? { config }, ours: ours, commanded: commanded,
-                                       client: client ?? HaClient(haConfig), sleep: sleep)
+                                       arms: arms, client: client ?? HaClient(haConfig), sleep: sleep)
         let (result, switched) = await runtime.perform(calendar: calendar, willArm: willArm)
         if result.completed {
             let actionSet = config.actionSet(garageIDs: switched,
@@ -141,6 +144,10 @@ public struct GoodnightRuntime: Sendable {
         let name: String
         /// `noAnswer` until a later reading finds it closed.
         var outcome: GoodnightOutcome
+        /// This run's Close may have arrived, so nobody can say it was left alone.
+        var sent = false
+        /// As last read after it.
+        var shown: String?
     }
 
     /// Closes one garage, only if a reading made now says it is open. nil: the cover isn't a garage, so
@@ -164,8 +171,8 @@ public struct GoodnightRuntime: Sendable {
         let sent = await send(step, id: id, device: id) { allowed in
             try await client.callService(domain: command.domain, service: command.service, entityId: id, isAuthorized: allowed)
         }
-        if let left = left(id) { return ended(.left(left)) }
-        return ended(sent.mayHaveArrived ? .noAnswer : .notDone)
+        if !sent.ours, let left = left(id) { return ended(.left(left)) }
+        return GarageStep(id: id, name: door.name, outcome: sent.mayHaveArrived ? .noAnswer : .notDone, sent: sent.ours)
     }
 
     /// The garage picked in Hearth is one even if Home Assistant doesn't call it a garage or gate: it
@@ -316,7 +323,7 @@ public struct GoodnightRuntime: Sendable {
                 send: { command in
                     guard undoneSince() == nil else { throw WidgetNotSent() }
                     let leaving = clock.now
-                    let end = await send(step, id: entityID, device: entityID) { allowed in
+                    let end = await send(step, id: entityID, device: entityID, arms: mode == nil ? nil : arms) { allowed in
                         try await client.callService(domain: command.domain, service: command.service,
                                                      entityId: command.entityID, isAuthorized: allowed)
                     }
@@ -330,7 +337,11 @@ public struct GoodnightRuntime: Sendable {
             switch result {
             case .confirmed: return Secured(outcome: .done, sentAt: sentAt.value, theirs: sent.value == .theirs)
             case .unconfirmed:
-                if let left = left(entityID) { return Secured(outcome: .left(left)) }
+                if let left = left(entityID) {
+                    if sent.value?.ours != true { return Secured(outcome: .left(left)) }
+                    // Theirs came after this run's Lock: the last reading says how the door is.
+                    if mode == nil, ["unlocked", "unlocking"].contains(seen.value) { return Secured(outcome: .notDone) }
+                }
                 return Secured(outcome: .noAnswer, sentAt: sentAt.value, theirs: sent.value == .theirs)
             case .rejected, .obsolete:
                 if let left = undoneSince() { return Secured(outcome: .left(left)) }
@@ -339,7 +350,7 @@ public struct GoodnightRuntime: Sendable {
                 return Secured(outcome: seen.value == "locking" ? .noAnswer : .notDone)
             }
         } catch {
-            if let left = left(entityID) ?? (sent.value == nil ? undoneSince() : nil) { return Secured(outcome: .left(left)) }
+            if sent.value?.ours != true, let left = left(entityID) ?? (sent.value == nil ? undoneSince() : nil) { return Secured(outcome: .left(left)) }
             return Secured(outcome: sent.value?.mayHaveArrived == true ? .noAnswer : .notDone, sentAt: sentAt.value,
                            theirs: sent.value == .theirs, refused: sent.value == .refused)
         }
@@ -351,7 +362,17 @@ public struct GoodnightRuntime: Sendable {
         /// `theirs`: not sent, as the person gave the device a newer command.
         case accepted, refused, notSent, unknown, theirs
         /// Something may be on its way, so the next readings say how it ends.
-        var mayHaveArrived: Bool { [.accepted, .unknown, .theirs].contains(self) }
+        var mayHaveArrived: Bool { ours || self == .theirs }
+        /// This run's own request may have arrived: only a reading says how the device is.
+        var ours: Bool { [.accepted, .unknown].contains(self) }
+        var arm: HearthArm.Ending? {
+            switch self {
+            case .accepted: .accepted
+            case .refused: .refused
+            case .unknown: .unknown
+            case .notSent, .theirs: nil
+            }
+        }
     }
 
     /// A value a `@Sendable` closure leaves for the step that made it.
@@ -364,10 +385,15 @@ public struct GoodnightRuntime: Sendable {
         }
     }
 
-    /// The one way a command leaves: `call` asks `allowed` right before its request goes.
-    private func send(_ step: WidgetDispatchClock, id: String, device: String? = nil, unless changed: @escaping @Sendable () -> Bool = { false },
+    /// The one way a command leaves: `call` asks `allowed` right before its request goes. `arms` keeps an Arm.
+    private func send(_ step: WidgetDispatchClock, id: String, device: String? = nil, arms: HaStateStore? = nil, unless changed: @escaping @Sendable () -> Bool = { false },
                       _ call: (_ allowed: @escaping @Sendable () -> Bool) async throws -> Void) async -> Sent {
-        let left = Noted<Bool>(), theirs = Noted<Bool>()
+        let left = Noted<Bool>(), theirs = Noted<Bool>(), arm = UUID().uuidString
+        func ended(_ end: Sent) -> Sent {
+            // Not written, it counts as on its way until its time is up.
+            do { try arms?.endHearthArm(arm, end.arm) } catch { GoodnightAlert.log(error) }
+            return end
+        }
         do {
             try await call { [clock, commanded, ours] in
                 // The clocks last: the checks before them read files, which can take time.
@@ -375,16 +401,20 @@ public struct GoodnightRuntime: Sendable {
                 if let device {
                     do { theirs.value = try commanded(device, clock.startedAt) != nil } catch { return false }
                     guard theirs.value != true else { return false }
+                    if let arms {
+                        do { theirs.value = try !arms.claimHearthArm(arm, entityID: device, since: clock.startedAt, now: clock.now) } catch { return false }
+                        guard theirs.value != true else { return false }
+                    }
                 }
                 guard clock.within(GoodnightClock.runLimit), step.inTime(id: id) else { return false }
                 left.value = true
                 return true
             }
-            return .accepted
+            return ended(.accepted)
         } catch {
-            guard left.value == true else { return theirs.value == true ? .theirs : .notSent }
-            if case .refused = widgetSendFailure(error) { return .refused }
-            return .unknown
+            guard left.value == true else { return ended(theirs.value == true ? .theirs : .notSent) }
+            if case .refused = widgetSendFailure(error) { return ended(.refused) }
+            return ended(.unknown)
         }
     }
 
@@ -392,6 +422,17 @@ public struct GoodnightRuntime: Sendable {
 
     /// Reads the house until the garages are closed, the lights off and the alarm armed, or the time is up.
     private func confirm(_ garages: inout [GarageStep], _ lights: inout LightsStep, _ alarm: inout AlarmStep) async {
+        await read(&garages, &lights, &alarm)
+        // Opened by the person after this run's Close: the last reading says how it is.
+        garages = garages.map { garage in
+            guard garage.outcome == .noAnswer, garage.sent, ["open", "opening"].contains(garage.shown), left(garage.id) != nil else { return garage }
+            var garage = garage
+            garage.outcome = .notDone
+            return garage
+        }
+    }
+
+    private func read(_ garages: inout [GarageStep], _ lights: inout LightsStep, _ alarm: inout AlarmStep) async {
         var attempts = 0
         while garages.contains(where: { $0.outcome == .noAnswer }) || lights.pending || alarm.pending {
             guard attempts < Self.confirmationAttempts || clock.within(Self.confirmUntil), ours() else { return }
@@ -404,8 +445,9 @@ public struct GoodnightRuntime: Sendable {
             guard let states = Self.states(json) else { continue }
             garages = garages.map { garage in
                 var garage = garage
+                garage.shown = states[garage.id]
                 if garage.outcome == .noAnswer, states[garage.id] == "closed" { garage.outcome = .done }
-                else if garage.outcome == .noAnswer, let left = left(garage.id) { garage.outcome = .left(left) }
+                else if garage.outcome == .noAnswer, !garage.sent, let left = left(garage.id) { garage.outcome = .left(left) }
                 return garage
             }
             guard lights.pending else { continue }
@@ -421,9 +463,11 @@ public struct GoodnightRuntime: Sendable {
 
     /// One more look at the alarm after its Arm, never another Arm. A failed or empty read changes nothing.
     private func confirmAlarm(_ alarm: inout AlarmStep) async {
+        let asked = clock.now
         guard let sent = alarm.sent, let json = try? await client.stateJson(sent.entityID),
               let state = AlarmState.fromJson(json), state.entityID == sent.entityID,
               !["unknown", "unavailable"].contains(state.state) else { return }
+        if GoodnightDisarm.isOn(state.state) { alarm.sent?.seenOn = .init(state: state.state, at: asked) }
         if state.state == "disarmed", alarm.found || left(sent.entityID) != nil {     // disarmed after the Arm
             alarm.outcome = .armedOther(GoodnightResult.isNotArmed)
             return

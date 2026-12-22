@@ -31,7 +31,8 @@ enum AlarmActionRuntime {
         guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
                 entityID: entityID, action: action), let config = started.config,
               let operation = started.alarmOperation else { return }
-        await GoodnightShared.superseded()
+        let disarm = action == AlarmAction.disarm.rawValue ? GoodnightShared.disarm(store) : nil
+        if let disarm { await disarm.began() } else { await GoodnightShared.superseded() }
         await notify()
         let client = HaClient(config)
         let isCurrent: @Sendable () -> Bool = {
@@ -44,6 +45,19 @@ enum AlarmActionRuntime {
             return true
         }
         do {
+            // An Arm of Goodnight's on its way: this waits for it, is sent whatever the panel reads, and once more
+            // if that Arm arrives after it.
+            let lateArm = try await disarm?.lateArm(entityID) { command in
+                let attempt = WidgetDispatchClock()     // its own window (N5), from the reading that just ended
+                attempt.preflight(ended: .now)
+                do {
+                    try await client.callService(domain: command.domain, service: command.service, entityId: command.entityID,
+                                                 isAuthorized: { isCurrent() && attempt.inTime(id: operation.id) })
+                } catch {
+                    Self.logger.notice("second disarm: \(error.localizedDescription, privacy: .public)")
+                    throw error
+                }
+            }
             let outcome = try await executeAlarmAction(entityID: entityID, action: action,
                 isCurrent: isCurrent,
                 read: {
@@ -85,16 +99,19 @@ enum AlarmActionRuntime {
                             Self.logger.error("alarm send mark failed: \(error.localizedDescription, privacy: .public)")
                         }
                     })
+                    disarm?.sent()
                 },
                 observe: { reading in
+                    disarm?.saw(reading)
                     guard let accepted = try store.observeAlarmOperation(expectedScope: scope,
                             operationID: operation.id, reading: reading),
                           accepted.alarmRevision == started.alarmRevision else { return }
                     await notify()
                 },
-                wait: { try await Task.sleep(for: .seconds(2)) })
+                wait: { try await Task.sleep(for: .seconds(2)) }, lateArm: lateArm)
             switch outcome {
             case .confirmed:
+                await disarm?.ended(confirmed: true)
                 _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id, error: nil)
                 await notify()
 
@@ -116,6 +133,7 @@ enum AlarmActionRuntime {
                     ActionHistoryStore.record(entry, now: now)
                 }
             case .obsolete:
+                await disarm?.ended(confirmed: false)
                 _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id,
                     error: "Update interrupted · Refresh to check")
                 await notify()
@@ -133,9 +151,11 @@ enum AlarmActionRuntime {
             }
         } catch is WidgetNotSent {
             // Its dispatch deadline stopped it before it was sent: "Arm wasn't sent · Check again".
+            await disarm?.ended(confirmed: false)
             _ = try store.finishAlarmNotSent(expectedScope: scope, operationID: operation.id)
             await notify()
         } catch {
+            await disarm?.ended(confirmed: false)
             let message = error is CancellationError ? "Update interrupted · Refresh to check" : friendlyError(error)
             _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id, error: message)
             await notify()
@@ -201,7 +221,6 @@ enum AlarmActionRuntime {
         case "armHome": return "arm (Home)"
         case "armAway": return "arm (Away)"
         case "armNight": return "arm (Night)"
-        case "disarm": return "disarm"
         default: return "update"
         }
     }

@@ -26,7 +26,7 @@ final class GoodnightHouse: @unchecked Sendable {
     private var continuous: TimeInterval = 0
     private var states: [(id: String, state: String, more: String)]
     private var closingUntil: [String: TimeInterval] = [:]
-    private var armed: (at: TimeInterval, as: String)?
+    private var armed: (from: TimeInterval, at: TimeInterval, as: String)?
     private var lastRead: [String: TimeInterval] = [:]
     private var _paths: [String] = []
     private var asked = 0
@@ -40,6 +40,10 @@ final class GoodnightHouse: @unchecked Sendable {
     /// How long the alarm says `arming` before it is armed, and what it then becomes (nil: as asked).
     var exitDelay: TimeInterval = 0
     var endsAs: String?
+    /// How long after its request an Arm reaches the panel.
+    var armLands: TimeInterval = 0
+    /// Runs while a request is on its way, once Home Assistant has it.
+    var onItsWay: (@Sendable (String) async -> Void)?
     /// Runs right before request n leaves (before the last check); a stopped request counts too.
     var before: (@Sendable (Int) -> Void)?
     /// The status a path answers instead; the command isn't done.
@@ -106,22 +110,30 @@ final class GoodnightHouse: @unchecked Sendable {
     func run(_ config: GoodnightConfig = GoodnightConfig(enabled: true), ha: HaConfig? = nil, clock: GoodnightClock? = nil,
              latest: (@Sendable () -> GoodnightConfig)? = nil, ours: @escaping @Sendable () -> Bool = { true },
              commanded: @escaping @Sendable (String, Date) throws -> PersonCommand? = { _, _ in nil },
-             willArm: @Sendable () async -> Void = {}) async -> GoodnightResult {
+             arms: HaStateStore? = nil, willArm: @Sendable () async -> Void = {}) async -> GoodnightResult {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let ha = ha ?? haConfig()
-        let client = HaClient(ha, tokenProvider: {
+        let client = client(ha) {
             // Counted here, not by `paths`: a request stopped at the last check never gets there.
             let hook = self.lock.withLock { () -> ((@Sendable (Int) -> Void)?, Int) in
                 defer { self.asked += 1 }
                 return (self.before, self.asked)
             }
             hook.0?(hook.1)
-            return "inert"
-        }, transport: { try self.answer($0) })
-        return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, willArm: willArm, client: client,
+        }
+        return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, arms: arms, willArm: willArm, client: client,
                                           calendar: calendar, sleep: { self.pass($0) },
                                           record: { record, _ in self.lock.withLock { self._record = record } })
+    }
+
+    /// Home Assistant as one of Hearth's processes reaches it. `asking` runs right before a request leaves.
+    func client(_ ha: HaConfig, asking: @escaping @Sendable () -> Void = {}) -> HaClient {
+        HaClient(ha, tokenProvider: { asking(); return "inert" }, transport: {
+            let answer = try self.answer($0)
+            await self.lock.withLock { self.onItsWay }?($0.url!.path)
+            return answer
+        })
     }
 
     private func answer(_ request: URLRequest) throws -> (Data, URLResponse) {
@@ -152,16 +164,24 @@ final class GoodnightHouse: @unchecked Sendable {
     }
 
     private func apply(_ path: String, _ id: String) {
+        if path.hasSuffix("alarm_disarm") {
+            if armed.map({ continuous >= $0.from }) == true { armed = nil }
+            states = states.map { $0.id == id ? ($0.id, "disarmed", $0.more) : $0 }
+            return
+        }
         let new = path.hasSuffix("turn_off") ? "off" : path.hasSuffix("lock/lock") ? "locked"
             : path.hasSuffix("arm_night") ? "armed_night" : path.hasSuffix("arm_home") ? "armed_home" : "closing"
-        if new.hasPrefix("armed_") { armed = (continuous + exitDelay, endsAs ?? new) }
+        if new.hasPrefix("armed_") {
+            armed = (continuous + armLands, continuous + armLands + exitDelay, endsAs ?? new)
+            return
+        }
         if new == "closing" { closingUntil[id] = continuous + closing }
         states = states.map { $0.id == id ? ($0.id, new == "off" ? offAs[id] ?? new : new, $0.more) : $0 }
     }
 
     private func row(_ entity: (id: String, state: String, more: String)) -> String {
         let shut = closingUntil[entity.id].map { continuous >= $0 } ?? false
-        let alarm = entity.id == Self.panel ? armed.map { continuous >= $0.at ? $0.as : "arming" } : nil
+        let alarm = entity.id == Self.panel ? armed.flatMap { continuous < $0.from ? nil : continuous >= $0.at ? $0.as : "arming" } : nil
         return #"{"entity_id":"\#(entity.id)","state":"\#(alarm ?? (shut ? "closed" : entity.state))","attributes":{"x":0\#(entity.more)}}"#
     }
 }

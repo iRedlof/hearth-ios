@@ -4,7 +4,7 @@ import HearthKit
 /// Goodnight's one notification and its shared record, for the app and the widgets.
 enum GoodnightShared {
     static let alert = GoodnightAlert(
-        show: { await HouseNotify.replace(id: GoodnightAlert.id, title: GoodnightAlert.title, body: $0, after: $1) },
+        show: { await HouseNotify.replace(id: GoodnightAlert.id, title: $0.title, body: $0.body, after: $1) },
         remove: { HouseNotify.remove(id: GoodnightAlert.id) })
 
     static var store: GoodnightRunStore? {
@@ -24,7 +24,10 @@ enum GoodnightShared {
         await alert.settle(by: context.readings[config.entityId], home: config.baseUrl, store: store)
     }
 
-    /// The card's own Arm or Disarm began: one Arm never has two notices.
+    /// The card's Disarm, with what it does about an Arm of Hearth's own.
+    static func disarm(_ commands: HaStateStore) -> CardDisarm { CardDisarm(store: commands, alert: alert, runs: store) }
+
+    /// The card's own Arm began: one Arm never has two notices.
     static func superseded() async {
         guard let store else { return }
         await alert.superseded(store: store)

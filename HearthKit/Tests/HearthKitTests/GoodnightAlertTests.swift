@@ -23,7 +23,7 @@ struct GoodnightAlertTests {
         var log: [String] { lock.withLock { all } }
         private func add(_ line: String) { lock.withLock { all.append(line) } }
         var alert: GoodnightAlert {
-            GoodnightAlert(show: { body, after in self.add("\(after.map { "in \(Int($0.rounded()))" } ?? "now"): \(body)") },
+            GoodnightAlert(show: { notice, after in self.add("\(after.map { "in \(Int($0.rounded()))" } ?? "now"): \(notice.body)") },
                            remove: { self.add("removed") })
         }
         func goodnight(_ house: House, ha: HaConfig? = nil,
@@ -276,7 +276,7 @@ struct GoodnightAlertTests {
                 if calls.next() == 1 {
                     house.pass(31)
                     let id = try! phone.store.begin(now: clock.now)!.id
-                    if ends { _ = try! phone.store.end(id, check: watching ? check : nil, confirmed: false) }
+                    if ends { _ = try! phone.store.end(id, check: watching ? check : nil, confirmed: false, now: clock.now) }
                 }
                 await phone.alert.show(body, after)
             }, remove: { await phone.alert.remove() })
@@ -365,9 +365,8 @@ struct GoodnightAlertTests {
         #expect(try (phone.store.check() != nil) == watched)
     }
 
-    /// An Arm or Disarm from the card ends the watch, waiting or while Goodnight still runs: a panel
-    /// disarmed by hand is never called "wasn't armed".
-    @Test func theCardsOwnArmOrDisarmEndsTheWatch() async throws {
+    /// An Arm from the card ends the watch, waiting or while Goodnight still runs: it has its own answer.
+    @Test func theCardsOwnArmEndsTheWatch() async throws {
         let (house, phone) = (Self.arming(60), Phone())
         _ = await phone.goodnight(house, ha: Self.alarmOnly(house))
         await phone.alert.superseded(store: phone.store, now: house.clock().now)
@@ -447,7 +446,7 @@ struct GoodnightAlertTests {
         let remove = try #require(source("Shared/HouseNotify.swift").components(separatedBy: "static func remove(id: String) {").last)
         #expect(remove.prefix(200).contains("cancel(ids: [id])") && remove.prefix(200).contains("removeDeliveredNotifications(withIdentifiers: [id])"))
         let card = try #require(source("Shared/AlarmActionRuntime.swift").components(separatedBy: "store.beginAlarmOperation(").last)
-        #expect(card.prefix(400).contains("await GoodnightShared.superseded()"))
+        #expect(card.prefix(500).contains("if let disarm { await disarm.began() } else { await GoodnightShared.superseded() }"))
         let tap = try #require(source("Hearth/CpPushCenter.swift").components(separatedBy: "didReceive response: UNNotificationResponse").last)
         #expect(tap.prefix(500).contains("request.identifier == GoodnightAlert.id {\n            await MainActor.run { AlarmPageRequest.shared.request = UUID() }"))
         let app = try #require(source("Hearth/HearthApp.swift").components(separatedBy: ".onChange(of: alarmPage.request, initial: true) {").last)

@@ -49,6 +49,8 @@ public enum AlarmActionResult: Sendable, Equatable { case confirmed, obsolete, r
 
 /// Reads live state, posts at most once, then observes the bound entity until its exact target.
 /// Transition states and HTTP acknowledgement never stand in for confirmed security telemetry.
+/// `lateArm`: an Arm from before may still arm the panel (`CardDisarm`). The command then goes whatever the
+/// panel reads, only a reading after both confirms it, and if that one shows the Arm it goes once more.
 @discardableResult
 public func executeAlarmAction(entityID: String, action: String,
                               isCurrent: @Sendable () -> Bool,
@@ -56,7 +58,7 @@ public func executeAlarmAction(entityID: String, action: String,
                               send: @Sendable (AlarmCommand) async throws -> Void,
                               observe: @Sendable (HaStateReading) async throws -> Void = { _ in },
                               wait: @Sendable () async throws -> Void,
-                              confirmationAttempts: Int = 10) async throws -> AlarmActionResult {
+                              confirmationAttempts: Int = 10, lateArm: LateArm? = nil) async throws -> AlarmActionResult {
     guard let target = alarmTarget(entityID: entityID, action: action) else { return .rejected }
     guard isCurrent() else { return .obsolete }
     try Task.checkCancellation()
@@ -66,21 +68,32 @@ public func executeAlarmAction(entityID: String, action: String,
     try await observe(initial)
     try Task.checkCancellation()
     guard isCurrent() else { return .obsolete }
-    if state.state == target.target { return .confirmed }
-    guard let command = alarmCommand(initial, entityID: entityID, action: action) else { return .rejected }
-    try await send(command)
+    if state.state == target.target, lateArm == nil { return .confirmed }
+    guard let command = lateArm == nil ? alarmCommand(initial, entityID: entityID, action: action) : target else { return .rejected }
+    do { try await send(command) } catch {
+        // A panel that is off may refuse it: the readings say how it is.
+        guard lateArm != nil, case .refused = widgetSendFailure(error) else { throw error }
+    }
+    var sentAgain = false
     for _ in 0..<max(0, confirmationAttempts) {
         try Task.checkCancellation()
         guard isCurrent() else { return .obsolete }
         try await wait()
         try Task.checkCancellation()
         guard isCurrent() else { return .obsolete }
+        let isAfterArm = lateArm?.isOver() ?? true
         let reading = try await read()
         guard isCurrent() else { return .obsolete }
         guard let observed = alarmObservation(reading, entityID: entityID) else { throw HaError("Couldn't read the selected device") }
         try await observe(reading)
         guard isCurrent() else { return .obsolete }
+        guard isAfterArm else { continue }
         if observed.state == command.target { return .confirmed }
+        if let lateArm, !sentAgain, observed.state == "arming" || observed.state.hasPrefix("armed_") {
+            sentAgain = true
+            // However it ends, the next readings decide, and there is no third.
+            try? await lateArm.again(command)
+        }
     }
     return .unconfirmed
 }

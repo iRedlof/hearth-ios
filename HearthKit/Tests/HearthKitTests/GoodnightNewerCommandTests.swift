@@ -93,8 +93,44 @@ struct GoodnightNewerCommandTests {
         #expect(house.services() == Self.all)
         let door = House(); door.ignored = [House.door]
         #expect(await run(door, tap: House.door, "unlock", at: await request(of: "lock/lock") + 1).summary
-            == "Goodnight didn't finish. You unlocked Test Door, so Goodnight left it unlocked.")
+            == "Goodnight didn't finish. Door wasn't locked.", "its Lock went, so it left nothing alone")
         #expect(door.services() == Self.all)
+    }
+
+    /// Recorded while Goodnight's own request is on its way: it may still land, so how the house reads
+    /// afterwards is the answer, never "so Goodnight didn't".
+    @Test(arguments: [0.0, 60], [200, 504]) func aDisarmDuringTheArmDoesntHideIt(exit: TimeInterval, code: Int) async {
+        let house = House(); house.exitDelay = exit
+        house.status = ["/api/services/\(Self.arm)": code]
+        let result = await house.run(commanded: { id, _ in
+            id == House.panel && house.services().contains(Self.arm) ? PersonCommand(action: "disarm", at: house.clock().now) : nil
+        })
+        #expect(house.services() == Self.all)
+        #expect(result.summary == (exit == 0 ? "Goodnight completed successfully." : "Alarm is arming."))
+        #expect(result.arm != nil && house.paths.last == "/api/states/\(House.panel)" || exit == 0)
+    }
+
+    @Test(arguments: [(House.garage, "open", "cover/close_cover", "Garage wasn't closed."),
+                      (House.door, "unlock", "lock/lock", "Door wasn't locked.")])
+    func aCommandDuringACloseOrLockDoesntHideIt(id: String, action: String, service: String, words: String) async {
+        for lands in [true, false] {
+            let house = House()
+            if !lands { house.ignored = [id] }
+            let result = await house.run(commanded: { asked, _ in
+                asked == id && house.services().contains(service) ? PersonCommand(action: action, at: house.clock().now) : nil
+            })
+            #expect(house.services() == Self.all)
+            #expect(result.summary == (lands ? "Goodnight completed successfully." : "Goodnight didn't finish. \(words)"))
+        }
+    }
+
+    /// A garage already closing when read, then opened by the person: Goodnight sent it nothing.
+    @Test func aGarageItSentNothingIsStillLeft() async {
+        let house = House([House.cover(House.garage, "closing")])
+        let result = await house.run(ha: house.haConfig(lock: "", panel: ""), commanded: { _, _ in
+            house.elapsed > 1 ? PersonCommand(action: "open", at: house.clock().now) : nil
+        })
+        #expect(result.summary == "Goodnight didn't finish. You opened the garage, so Goodnight left it open.")
     }
 
     /// One from before the run is over: Goodnight goes on as usual.
@@ -184,7 +220,8 @@ struct GoodnightNewerCommandTests {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let intent = try String(contentsOf: root.appendingPathComponent("Shared/RunGoodnightIntent.swift"), encoding: .utf8)
-        #expect(intent.contains("commanded: { try GoodnightShared.commanded($0, since: $1) }"))
+        #expect(intent.contains("commanded: { try GoodnightShared.commanded($0, since: $1) },"))
+        #expect(intent.contains("arms: HaConfigStore.store)"))
         let shared = try String(contentsOf: root.appendingPathComponent("Shared/GoodnightShared.swift"), encoding: .utf8)
         #expect(shared.contains(#"guard let store = HaConfigStore.store else { throw HaError("Shared storage is unavailable") }"#))
         #expect(shared.contains("return try store.personCommand(entityID, since: since)"))

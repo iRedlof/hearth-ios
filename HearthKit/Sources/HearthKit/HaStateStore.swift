@@ -129,6 +129,7 @@ public struct HaStateStore: Sendable {
         var doorActionRevision: String
         /// By entity: the last command a person gave it.
         var personCommands: [String: PersonCommand]?
+        var hearthArm: HearthArm?
         init(config: HaConfig?, scope: String, readings: [String: HaStateReading],
              climateRevision: String = UUID().uuidString, climateOperation: ClimateOperation? = nil,
              alarmRevision: String = UUID().uuidString, alarmOperation: AlarmOperation? = nil,
@@ -150,7 +151,7 @@ public struct HaStateStore: Sendable {
         }
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
-            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, personCommands
+            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, personCommands, hearthArm
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -175,6 +176,7 @@ public struct HaStateStore: Sendable {
             carReadLease = try values.decodeIfPresent(CarReadLease.self, forKey: .carReadLease)
             doorOperation = try values.decodeIfPresent(DoorOperation.self, forKey: .doorOperation)
             personCommands = try values.decodeIfPresent([String: PersonCommand].self, forKey: .personCommands)
+            hearthArm = try values.decodeIfPresent(HearthArm.self, forKey: .hearthArm)
             // A deterministic legacy value remains stable across processes and is persisted on the next mutation.
             // Old collection-revision callbacks do not accidentally become fresh command origins.
             doorActionRevision = try values.decodeIfPresent(String.self, forKey: .doorActionRevision)
@@ -257,6 +259,7 @@ public struct HaStateStore: Sendable {
             stored.readings = [:]
             stored.failures = [:]
             stored.personCommands = nil
+            stored.hearthArm = nil
         }
         if stored.config?.climateId != config?.climateId || stored.config?.resumeId != config?.resumeId
             || config == nil || !haSameConnection(stored.config, config) {
@@ -776,6 +779,33 @@ public struct HaStateStore: Sendable {
     /// nothing may be sent to it.
     public func personCommand(_ entityID: String, since: Date) throws -> PersonCommand? {
         try locked { try read().personCommands?[entityID].flatMap { $0.at >= since ? $0 : nil } }
+    }
+
+    /// Lets Hearth's own Arm `id` leave now, and keeps that it did. false: a person commanded the panel at or
+    /// after `since`. The same Arm may ask again.
+    public func claimHearthArm(_ id: String, entityID: String, since: Date, now: Date = .now) throws -> Bool {
+        try locked {
+            var stored = try read()
+            if let command = stored.personCommands?[entityID], command.at >= since { return false }
+            stored.hearthArm = HearthArm(id: id, entityID: entityID, sentAt: now)
+            try write(stored)
+            return true
+        }
+    }
+
+    /// How that Arm's request ended. nil: it never left.
+    public func endHearthArm(_ id: String, _ ending: HearthArm.Ending?) throws {
+        try locked {
+            var stored = try read()
+            guard var arm = stored.hearthArm, arm.id == id else { return }
+            arm.ending = ending
+            stored.hearthArm = ending == nil ? nil : arm
+            try write(stored)
+        }
+    }
+
+    public func hearthArm(_ entityID: String) throws -> HearthArm? {
+        try locked { try read().hearthArm.flatMap { $0.entityID == entityID ? $0 : nil } }
     }
 
     /// Only the command's own validated live replies can update its telemetry while pending.
