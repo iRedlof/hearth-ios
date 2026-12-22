@@ -9,21 +9,21 @@ public struct HearthArm: Codable, Sendable, Equatable {
 
     public let id: String
     public let entityID: String
+    /// The state it asks for: `armed_night` or `armed_home`.
+    public let target: String
     public let sentAt: Date
     /// nil: on its way, or iOS ended Hearth meanwhile.
     public var ending: Ending?
 
     /// A request ends within its 10 s timeout. Nothing waits longer for one, so a run iOS ended holds nobody up.
     static let expires: TimeInterval = 10
-    /// By then even an ending written late is there.
-    static let surelyOver: TimeInterval = 15
-    /// How long a lost Arm may still arm a panel that reads disarmed.
-    static let lostFor: TimeInterval = 60
+    /// How long it may still arm a panel that reads disarmed: on its way, its reply lost, or taken by Home
+    /// Assistant and not shown by the panel yet.
+    static let mayLandFor: TimeInterval = 60
 
     /// Within so many seconds of leaving. false after a clock change that puts it in the future.
     private func within(_ seconds: TimeInterval, _ now: Date) -> Bool { (0..<seconds).contains(now.timeIntervalSince(sentAt)) }
 
     func onItsWay(now: Date) -> Bool { ending == nil && within(Self.expires, now) }
-    func isLost(now: Date) -> Bool { ending == .unknown && within(Self.lostFor, now) }
-    func isOver(now: Date) -> Bool { ending != nil || !within(Self.surelyOver, now) }
+    func mayLand(now: Date) -> Bool { ending != .refused && within(Self.mayLandFor, now) }
 }

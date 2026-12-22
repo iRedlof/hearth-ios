@@ -106,7 +106,8 @@ struct GoodnightNewerCommandTests {
             id == House.panel && house.services().contains(Self.arm) ? PersonCommand(action: "disarm", at: house.clock().now) : nil
         })
         #expect(house.services() == Self.all)
-        #expect(result.summary == (exit == 0 ? "Goodnight completed successfully." : "Alarm is arming."))
+        #expect(result.summary == (exit == 0 ? "Goodnight didn't finish. The alarm is still armed." : "Alarm is arming."))
+        #expect(house.record == nil)
         #expect(result.arm != nil && house.paths.last == "/api/states/\(House.panel)" || exit == 0)
     }
 

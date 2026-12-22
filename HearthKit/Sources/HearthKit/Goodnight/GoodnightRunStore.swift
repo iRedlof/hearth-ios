@@ -28,6 +28,8 @@ public struct GoodnightRunStore: Sendable {
     private struct Stored: Codable {
         var run: Run?
         var check: GoodnightArmCheck?
+        /// What the last run's notification says it didn't do, but for the alarm.
+        var untold: String?
         var endings: [String: Int] = [:]
     }
 
@@ -44,6 +46,7 @@ public struct GoodnightRunStore: Sendable {
             let check = stored.check.map { Self.countShown($0, &stored, now: now) }
             stored.run = Run(id: id, heardAt: now)
             stored.check = nil
+            stored.untold = nil
             return (id, check)
         }
     }
@@ -74,11 +77,13 @@ public struct GoodnightRunStore: Sendable {
 
     /// Ends run `id` and keeps `check`, or `arm` if the person's Disarm of this run's Arm is still going.
     /// `seenOn`: the run's own last reading of it on. After a confirmed Disarm, the Arm arrived later still.
+    /// `untold`: what else it didn't do, when nobody saw its answer.
     func end(_ id: UUID, check: GoodnightArmCheck?, arm: GoodnightArmCheck? = nil, seenOn: GoodnightArm.SeenOn? = nil,
-             confirmed: Bool, now: Date) throws -> End {
+             untold: String? = nil, confirmed: Bool, now: Date) throws -> End {
         try change { stored in
             guard let run = stored.run, run.id == id else { return .dropped }
             stored.run = nil
+            stored.untold = untold
             if confirmed { Self.count(.confirmedInRun, &stored) }
             stored.check = nil
             if run.superseded { return .dropped }
@@ -110,11 +115,22 @@ public struct GoodnightRunStore: Sendable {
         }
     }
 
-    /// The Disarm's request ended, the first or the second.
+    /// The Disarm came after `arm`, with that run over and nothing watching any more: a new check. nil: a run
+    /// (its end tells it, or the notice it left if iOS ended it) or a check is there already.
+    func disarmFollows(_ arm: HearthArm, home: String, now: Date) throws -> GoodnightArmCheck? {
+        try change { stored in
+            guard stored.run == nil, stored.check == nil else { return nil }
+            stored.check = GoodnightArmCheck(GoodnightArm(entityID: arm.entityID, target: arm.target, sentAt: arm.sentAt), home: home,
+                                             untold: stored.untold, now: now).disarming(.asked, now: now)
+            return stored.check
+        }
+    }
+
+    /// The Disarm's request ended.
     func disarmSent(now: Date) throws {
         try change { stored in
-            if stored.run?.disarm?.isGoing == true { stored.run?.disarm = .sent(now) }
-            if stored.check?.disarm?.isGoing == true { stored.check?.disarm = .sent(now) }
+            if stored.run?.disarm == .asked { stored.run?.disarm = .sent(now) }
+            if stored.check?.disarm == .asked { stored.check?.disarm = .sent(now) }
         }
     }
 

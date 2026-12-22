@@ -59,10 +59,16 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
         return GoodnightNotice(title: notice.title, body: [notice.body, untold].compactMap { $0 }.joined(separator: " "))
     }
 
+    /// From then on "disarmed" can't be a panel that hasn't shown the Arm yet.
+    private var landedBy: Date { sentAt.addingTimeInterval(HearthArm.mayLandFor) }
+
     /// The person's Disarm began, or got further. Its notice leaves the card the time to confirm it.
     func disarming(_ disarm: GoodnightDisarm, now: Date) -> Self {
         var check = self
-        if check.disarm == nil { check.noticeAt = max(noticeAt, now.addingTimeInterval(GoodnightDisarm.cardHas)); check.shown = false }
+        if check.disarm == nil {
+            check.noticeAt = max(noticeAt, now.addingTimeInterval(GoodnightDisarm.cardHas), landedBy.addingTimeInterval(Self.slack))
+            check.shown = false
+        }
         check.disarm = disarm
         return check
     }
@@ -77,8 +83,7 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
         guard let reading, home == self.home, reading.checkedAt > sentAt, reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
               let state = alarmObservation(reading, entityID: entityID)?.state else { return .waiting }
         if let disarm {
-            // "disarmed" from before the Disarm went may be from before the Arm arrived.
-            if state == "disarmed" { return reading.checkedAt > (disarm.sentAt ?? noticeAt) ? .disarmed : .waiting }
+            if state == "disarmed" { return reading.checkedAt > max(disarm.sentAt ?? noticeAt, landedBy) ? .disarmed : .waiting }
             return GoodnightDisarm.isOn(state) && reading.checkedAt >= readAt && reading.checkedAt.timeIntervalSince(sentAt) <= Self.tellsFor
                 ? .stillOn(state) : .waiting
         }
@@ -95,7 +100,7 @@ enum GoodnightDisarm: Codable, Sendable, Equatable {
     /// Confirmed, or read in this state after it.
     case off(Date), on(String)
 
-    /// The card's wait for the Arm, its sends and its readings, with room to spare.
+    /// The card's wait for the Arm, its send and its readings, with room to spare.
     static let cardHas: TimeInterval = 75
 
     var sentAt: Date? { if case .sent(let at) = self { at } else { nil } }

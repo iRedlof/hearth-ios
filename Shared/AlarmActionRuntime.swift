@@ -31,7 +31,7 @@ enum AlarmActionRuntime {
         guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
                 entityID: entityID, action: action), let config = started.config,
               let operation = started.alarmOperation else { return }
-        let disarm = action == AlarmAction.disarm.rawValue ? GoodnightShared.disarm(store) : nil
+        let disarm = action == AlarmAction.disarm.rawValue ? GoodnightShared.disarm(store, home: config.baseUrl) : nil
         if let disarm { await disarm.began() } else { await GoodnightShared.superseded() }
         await notify()
         let client = HaClient(config)
@@ -45,19 +45,8 @@ enum AlarmActionRuntime {
             return true
         }
         do {
-            // An Arm of Goodnight's on its way: this waits for it, is sent whatever the panel reads, and once more
-            // if that Arm arrives after it.
-            let lateArm = try await disarm?.lateArm(entityID) { command in
-                let attempt = WidgetDispatchClock()     // its own window (N5), from the reading that just ended
-                attempt.preflight(ended: .now)
-                do {
-                    try await client.callService(domain: command.domain, service: command.service, entityId: command.entityID,
-                                                 isAuthorized: { isCurrent() && attempt.inTime(id: operation.id) })
-                } catch {
-                    Self.logger.notice("second disarm: \(error.localizedDescription, privacy: .public)")
-                    throw error
-                }
-            }
+            // Within a minute of an Arm of Goodnight's this waits for it, and is sent whatever the panel reads.
+            let lateArm = try await disarm?.lateArm(entityID)
             let outcome = try await executeAlarmAction(entityID: entityID, action: action,
                 isCurrent: isCurrent,
                 read: {
@@ -138,6 +127,12 @@ enum AlarmActionRuntime {
                     error: "Update interrupted · Refresh to check")
                 await notify()
             case .rejected, .unconfirmed:
+                // It reads disarmed, and an Arm may still arrive: "No answer from the alarm", not "Didn't disarm".
+                if disarm?.readsDisarmed == true {
+                    do { try store.markLockSendUncertain(expectedScope: scope, operationID: operation.id) } catch {
+                        Self.logger.error("alarm send mark failed: \(error.localizedDescription, privacy: .public)")
+                    }
+                }
                 // Safety monitoring: retry in background if enabled, never after a send whose
                 // delivery is unknown (it may have gone through).
                 let uncertain = HaConfigStore.context()?.alarmOperation.map { $0.id == operation.id && $0.sendUncertain == true } ?? false

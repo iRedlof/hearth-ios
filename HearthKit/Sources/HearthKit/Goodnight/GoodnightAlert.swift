@@ -74,7 +74,7 @@ public struct GoodnightAlert: Sendable {
         } else if seen { await remove() } else { await show(GoodnightNotice(body: result.summary), nil) }
         if let store, let id {
             do {
-                switch try store.end(id, check: check, arm: arm, seenOn: result.arm?.seenOn,
+                switch try store.end(id, check: check, arm: arm, seenOn: result.arm?.seenOn, untold: untold,
                                      confirmed: result.arm != nil && result.armed, now: clock.now) {
                 case .dropped: if let check { await withdraw(check) }
                 case .stillOn(let state): if let arm { await show(arm.notice(disarm: state), nil) }
@@ -115,6 +115,14 @@ public struct GoodnightAlert: Sendable {
         do {
             guard let (check, waits) = try store.disarmBegan(now: now) else { return }
             if waits { await show(check.notice(), check.noticeAt.timeIntervalSince(now)) } else { await withdraw(check) }
+        } catch { Self.log(error) }
+    }
+
+    /// It came within a minute of `arm`: watched from now on, also with that run over.
+    func disarmFollows(_ arm: HearthArm, home: String, store: GoodnightRunStore, now: Date) async {
+        do {
+            guard let check = try store.disarmFollows(arm, home: home, now: now) else { return }
+            await show(check.notice(), check.noticeAt.timeIntervalSince(now))
         } catch { Self.log(error) }
     }
 

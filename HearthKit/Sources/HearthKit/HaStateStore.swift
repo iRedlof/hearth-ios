@@ -783,11 +783,11 @@ public struct HaStateStore: Sendable {
 
     /// Lets Hearth's own Arm `id` leave now, and keeps that it did. false: a person commanded the panel at or
     /// after `since`. The same Arm may ask again.
-    public func claimHearthArm(_ id: String, entityID: String, since: Date, now: Date = .now) throws -> Bool {
+    public func claimHearthArm(_ id: String, entityID: String, target: String, since: Date, now: Date = .now) throws -> Bool {
         try locked {
             var stored = try read()
             if let command = stored.personCommands?[entityID], command.at >= since { return false }
-            stored.hearthArm = HearthArm(id: id, entityID: entityID, sentAt: now)
+            stored.hearthArm = HearthArm(id: id, entityID: entityID, target: target, sentAt: now)
             try write(stored)
             return true
         }

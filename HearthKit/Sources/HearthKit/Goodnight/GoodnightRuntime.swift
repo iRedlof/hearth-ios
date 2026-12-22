@@ -303,6 +303,7 @@ public struct GoodnightRuntime: Sendable {
         let seen = Noted<String>()
         let sent = Noted<Sent>()
         let sentAt = Noted<Date>()
+        let arming = arms.flatMap { arms in AlarmAction(rawValue: action).map { (arms: arms, target: $0.target) } }
         // Its state now, if it was secured when the run began and isn't any more.
         @Sendable func undoneSince() -> GoodnightLeft? {
             guard start.secured.contains(entityID) else { return nil }
@@ -323,7 +324,7 @@ public struct GoodnightRuntime: Sendable {
                 send: { command in
                     guard undoneSince() == nil else { throw WidgetNotSent() }
                     let leaving = clock.now
-                    let end = await send(step, id: entityID, device: entityID, arms: mode == nil ? nil : arms) { allowed in
+                    let end = await send(step, id: entityID, device: entityID, arming: arming) { allowed in
                         try await client.callService(domain: command.domain, service: command.service,
                                                      entityId: command.entityID, isAuthorized: allowed)
                     }
@@ -385,13 +386,13 @@ public struct GoodnightRuntime: Sendable {
         }
     }
 
-    /// The one way a command leaves: `call` asks `allowed` right before its request goes. `arms` keeps an Arm.
-    private func send(_ step: WidgetDispatchClock, id: String, device: String? = nil, arms: HaStateStore? = nil, unless changed: @escaping @Sendable () -> Bool = { false },
+    /// The one way a command leaves: `call` asks `allowed` right before its request goes. `arming` keeps an Arm.
+    private func send(_ step: WidgetDispatchClock, id: String, device: String? = nil, arming: (arms: HaStateStore, target: String)? = nil, unless changed: @escaping @Sendable () -> Bool = { false },
                       _ call: (_ allowed: @escaping @Sendable () -> Bool) async throws -> Void) async -> Sent {
         let left = Noted<Bool>(), theirs = Noted<Bool>(), arm = UUID().uuidString
         func ended(_ end: Sent) -> Sent {
             // Not written, it counts as on its way until its time is up.
-            do { try arms?.endHearthArm(arm, end.arm) } catch { GoodnightAlert.log(error) }
+            do { try arming?.arms.endHearthArm(arm, end.arm) } catch { GoodnightAlert.log(error) }
             return end
         }
         do {
@@ -401,8 +402,8 @@ public struct GoodnightRuntime: Sendable {
                 if let device {
                     do { theirs.value = try commanded(device, clock.startedAt) != nil } catch { return false }
                     guard theirs.value != true else { return false }
-                    if let arms {
-                        do { theirs.value = try !arms.claimHearthArm(arm, entityID: device, since: clock.startedAt, now: clock.now) } catch { return false }
+                    if let arming {
+                        do { theirs.value = try !arming.arms.claimHearthArm(arm, entityID: device, target: arming.target, since: clock.startedAt, now: clock.now) } catch { return false }
                         guard theirs.value != true else { return false }
                     }
                 }
@@ -469,7 +470,13 @@ public struct GoodnightRuntime: Sendable {
               !["unknown", "unavailable"].contains(state.state) else { return }
         if GoodnightDisarm.isOn(state.state) { alarm.sent?.seenOn = .init(state: state.state, at: asked) }
         if state.state == "disarmed", alarm.found || left(sent.entityID) != nil {     // disarmed after the Arm
-            alarm.outcome = .armedOther(GoodnightResult.isNotArmed)
+            // Not once seen on, the panel may only be behind: then this says nothing yet.
+            let behind = !alarm.found && alarm.sent?.seenOn == nil && asked < sent.sentAt.addingTimeInterval(HearthArm.mayLandFor)
+            alarm.outcome = behind ? .noAnswer : .armedOther(GoodnightResult.isNotArmed)
+            return
+        }
+        if state.state == sent.target, left(sent.entityID) != nil {      // the person's Disarm hasn't worked, or not yet
+            alarm.outcome = .armedOther(GoodnightResult.stillArmed)
             return
         }
         alarm.outcome = state.state == sent.target ? .done

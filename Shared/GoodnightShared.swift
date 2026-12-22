@@ -25,7 +25,9 @@ enum GoodnightShared {
     }
 
     /// The card's Disarm, with what it does about an Arm of Hearth's own.
-    static func disarm(_ commands: HaStateStore) -> CardDisarm { CardDisarm(store: commands, alert: alert, runs: store) }
+    static func disarm(_ commands: HaStateStore, home: String) -> CardDisarm {
+        CardDisarm(store: commands, alert: alert, runs: store, home: home)
+    }
 
     /// The card's own Arm began: one Arm never has two notices.
     static func superseded() async {

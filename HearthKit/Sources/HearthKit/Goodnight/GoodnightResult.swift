@@ -118,6 +118,8 @@ public struct GoodnightResult: Sendable, Equatable {
     static let arming = "Alarm is arming."
     static let notArmed = "Alarm wasn't armed."
     /// What a later reading says: it may have been disarmed since.
+    /// The person disarmed it after this run's Arm.
+    static let stillArmed = "The alarm is still armed."
     static let isNotArmed = "The alarm isn't armed."
 
     /// One sentence per step not done, but for the alarm.

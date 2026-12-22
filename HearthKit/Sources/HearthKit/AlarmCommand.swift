@@ -50,7 +50,8 @@ public enum AlarmActionResult: Sendable, Equatable { case confirmed, obsolete, r
 /// Reads live state, posts at most once, then observes the bound entity until its exact target.
 /// Transition states and HTTP acknowledgement never stand in for confirmed security telemetry.
 /// `lateArm`: an Arm from before may still arm the panel (`CardDisarm`). The command then goes whatever the
-/// panel reads, only a reading after both confirms it, and if that one shows the Arm it goes once more.
+/// panel reads, once. "disarmed" confirms it only after a reading that showed the Arm, or once it can't arm
+/// the panel any more: before that the panel may only be behind.
 @discardableResult
 public func executeAlarmAction(entityID: String, action: String,
                               isCurrent: @Sendable () -> Bool,
@@ -74,26 +75,23 @@ public func executeAlarmAction(entityID: String, action: String,
         // A panel that is off may refuse it: the readings say how it is.
         guard lateArm != nil, case .refused = widgetSendFailure(error) else { throw error }
     }
-    var sentAgain = false
+    var shown = isArmOn(state.state)
     for _ in 0..<max(0, confirmationAttempts) {
         try Task.checkCancellation()
         guard isCurrent() else { return .obsolete }
         try await wait()
         try Task.checkCancellation()
         guard isCurrent() else { return .obsolete }
-        let isAfterArm = lateArm?.isOver() ?? true
+        let settled = lateArm?.mayLand() != true
         let reading = try await read()
         guard isCurrent() else { return .obsolete }
         guard let observed = alarmObservation(reading, entityID: entityID) else { throw HaError("Couldn't read the selected device") }
         try await observe(reading)
         guard isCurrent() else { return .obsolete }
-        guard isAfterArm else { continue }
-        if observed.state == command.target { return .confirmed }
-        if let lateArm, !sentAgain, observed.state == "arming" || observed.state.hasPrefix("armed_") {
-            sentAgain = true
-            // However it ends, the next readings decide, and there is no third.
-            try? await lateArm.again(command)
-        }
+        if observed.state == command.target, settled || shown { return .confirmed }
+        if isArmOn(observed.state) { shown = true }
     }
     return .unconfirmed
 }
+
+private func isArmOn(_ state: String) -> Bool { state == "arming" || state.hasPrefix("armed_") }

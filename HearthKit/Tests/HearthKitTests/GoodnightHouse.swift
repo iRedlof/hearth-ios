@@ -74,6 +74,8 @@ final class GoodnightHouse: @unchecked Sendable {
         let json = lock.withLock { row(states.first { $0.id == Self.panel }!) }
         return HaStateReading(entityID: Self.panel, json: json, checkedAt: clock().now)
     }
+    /// The alarm is on, or an Arm that arrived at Home Assistant is still to reach the panel.
+    var isArmed: Bool { lock.withLock { armed != nil } }
     var elapsed: TimeInterval { lock.withLock { continuous } }
     func services() -> [String] { commands.map(\.service) }
 
@@ -81,6 +83,10 @@ final class GoodnightHouse: @unchecked Sendable {
     func pass(wall: TimeInterval, continuous: TimeInterval) {
         lock.withLock { self.wall += wall; self.continuous += continuous }
     }
+
+    /// While true, Goodnight's own waits pass no time: a card beside it gets its request out in its own time.
+    private var held = false
+    func hold(_ on: Bool) { lock.withLock { held = on } }
 
     /// Someone else changes a device.
     func set(_ id: String, _ state: String) {
@@ -123,7 +129,10 @@ final class GoodnightHouse: @unchecked Sendable {
             hook.0?(hook.1)
         }
         return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, arms: arms, willArm: willArm, client: client,
-                                          calendar: calendar, sleep: { self.pass($0) },
+                                          calendar: calendar, sleep: {
+                                              while self.lock.withLock({ self.held }) { try await Task.sleep(for: .milliseconds(1)) }
+                                              self.pass($0)
+                                          },
                                           record: { record, _ in self.lock.withLock { self._record = record } })
     }
 
