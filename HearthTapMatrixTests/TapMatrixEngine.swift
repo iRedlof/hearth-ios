@@ -2220,7 +2220,10 @@ final class TapMatrix {
         var hits: [(CGRect, Bool)] = []
         for i in 0..<min(q.count, 6) {
             guard let read = liveRead(q.element(boundBy: i)) else { continue }
-            if frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: read.0.midX, y: read.0.midY)) { hits.append(read) }
+            let inCard = frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: read.0.midX, y: read.0.midY))
+            // One element exposed twice at the same place is one element (as labels(in:) dedupes).
+            let twin = hits.contains { abs($0.0.midX - read.0.midX) < 1 && abs($0.0.midY - read.0.midY) < 1 }
+            if inCard, !twin { hits.append(read) }
         }
         if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hits.count) \(button ? "keys" : "texts") \(name) in one card"; return nil }
         guard let (f, hittable) = hits.first else { return nil }
