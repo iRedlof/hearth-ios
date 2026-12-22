@@ -149,7 +149,7 @@ starts = {n: fun(n).count("caseStart()") for n in ("runCase", "discover", "runLi
 assert starts == {"runCase": 1, "discover": 3, "runLiveActivity": 2, "runApp": 1, "runDeepLinks": 1, "finish": 1}, starts
 names = [(m.start(), m.group(1)) for m in re.finditer(r"\n    (?:private |static )*func (\w+)", eng)]
 readers = {[n for at, n in names if at < m.start()][-1] for m in re.finditer(r"stubSeq\(\)", eng)}
-assert readers == {"stubSeq", "seedStage", "caseStart", "runProbe", "runWidget", "mark", "resetAlarm"}, (readers, "a case that starts at a new read of the log")
+assert readers == {"stubSeq", "seedStage", "caseStart", "sentWhile", "runProbe", "runWidget", "mark", "resetAlarm"}, (readers, "a case that starts at a new read of the log")
 b = fun("caseStart"); assert b.count("stubLog(since: tap.seq)") == 1 and "return now.readable ? now.end : stubSeq()" in b and "record(gid: tap.gid, row: tap.row" in b
 assert fun("finish").index("caseStart()") < fun("finish").index("TAPMATRIX-END")
 print("ok   evidence: every case starts exactly where the last read of the log ended; what falls between is the last tap's")
@@ -308,5 +308,10 @@ assert [next(iter(x)) for x in text] == ["tap", "stepOpen", "tapText"] and text[
 assert "Self.isQuiet(front: front, log) && log.reads == 0 && fault == nil" in judge[judge.index("if let open = openStep {"):]
 assert "guard scope != nil else { return [] }" in fun("countdownFrames"), "the island leaves something out of its picture"
 print("ok   the engine asks only a key whether it takes a tap, reads it again before the tap, and judges a text as a covered point")
+# Placing on a full page: only the widget menu's own "Edit Home Screen", by its label; and what was placed is proven Hearth's, with nothing sent.
+menu = fun("editFromWidgetMenu")
+assert menu.count(".tap()") == 1 and 'springboard.buttons["Edit Home Screen"].tap()' in menu and menu.index("guard isWidgetMenu(") < menu.index("NSLog(") < menu.index(".tap()")
+for runner in ("runCard", "runWidget", "runPlaceholder"): assert "sentWhile" in fun(runner) and "notHearths" in fun(runner), runner
+print("ok   a widget placed on a full page: from the widget's menu only, proven Hearth's, nothing sent while placing")
 print("cases lint: all tests passed")
 PY

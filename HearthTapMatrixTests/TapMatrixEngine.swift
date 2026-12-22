@@ -215,12 +215,16 @@ final class TapMatrix {
     private func runCard(_ group: [String: Any], gid: String, seed: [String: Any], place: () -> Void,
                          locate: @escaping () -> CGRect?) {
         scope = nil
+        var placementFault: String?
         guard seedStage(seed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
         home()
         if waitForCard(locate, timeout: 8) == nil, !Self.placedThisMethod {
             Self.placedThisMethod = true
-            place(); seedStage(seed); home()
+            placementFault = sentWhile(place)
+            seedStage(seed); home()
         }
+        if placementFault == nil, Self.placedThisMethod, let card = waitForCard(locate) { placementFault = notHearths(card) }
+        if let fault = placementFault { return record(gid: gid, row: "*", target: "locate", pass: false, detail: "HARNESS FAULT: \(fault)") }
         guard let frame = waitForCard(locate) else {
             Render.shot("tapmatrix__\(gid)__missing", group: "tap-matrix", reached: gid, shows: "card missing", source: "SpringBoard")
             return record(gid: gid, row: "*", target: "locate", pass: false, detail: "the card isn't on the Home Screen")
@@ -259,9 +263,14 @@ final class TapMatrix {
         scope = nil
         guard seedStage(seed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
         home()
-        if waitForCard({ self.cardFrame() }, timeout: 8) == nil { placeChargePoint(); seedStage(seed); home() }
+        let placing = waitForCard({ self.cardFrame() }, timeout: 8) == nil
+        let sent = placing ? sentWhile(placeChargePoint) : nil
+        if placing { seedStage(seed); home() }
         guard let frame = waitForCard({ self.cardFrame() }) else {
             return record(gid: gid, row: "*", target: "locate", pass: false, detail: "the card isn't on the Home Screen")
+        }
+        if let fault = sent ?? (placing ? notHearths(frame) : nil) {
+            return record(gid: gid, row: "*", target: "locate", pass: false, detail: "HARNESS FAULT: \(fault)")
         }
         let live = bodyHash(frame)
         let app = launch(["-tapMatrixStub", config.stub.absoluteString, "-tapMatrixPlaceholder"], appearance: .dark, demoHouse: false)
@@ -1637,9 +1646,14 @@ final class TapMatrix {
         var frame = findWidget(marker: marker)
         // A widget with several sizes has a gallery page for each, all with its title (rerun L: Thermostat's
         // small came first, so the medium was never placed). The next page is tried until this size is found.
-        if frame == nil {
-            frame = Self.placed(add: { self.widgetFault == nil && TapMatrixPlacement.add(galleryTitle: gallery, page: $0) },
-                                find: { self.home(); return self.findWidget(marker: marker) })
+        if frame == nil, widgetFault == nil {
+            let sent = sentWhile {
+                frame = Self.placed(add: { self.widgetFault == nil && TapMatrixPlacement.add(galleryTitle: gallery, page: $0) },
+                                    find: { self.home(); return self.findWidget(marker: marker) })
+            }
+            if let fault = sent ?? frame.flatMap(notHearths) {
+                return record(gid: gid, row: "*", target: "locate \(marker)", pass: false, detail: "HARNESS FAULT: \(fault)")
+            }
         }
         if let frame { NSLog("TAPMATRIX widget %@ (%@) at %@", gid, widgetFamily, "\(frame)") }
         guard let found = frame else {
@@ -2060,6 +2074,29 @@ final class TapMatrix {
         for k in ["haPatch", "serviceMode", "link"] { if let v = seed[k] { body[k] = v } }
         return stubPost("/_stub/stage", body) && stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
     }
+
+    private func sentWhile(_ place: () -> Void) -> String? {
+        let seq = stubSeq()
+        place()
+        return Self.placementSent(stubLog(since: seq))
+    }
+
+    /// What placing a widget sent or opened (its long press can land on a widget's key), or that the log couldn't be read
+    /// (pure, self-tested); nil: nothing.
+    static func placementSent(_ log: StubLog) -> String? {
+        guard log.readable else { return "the log couldn't be read after placing the widget" }
+        let sent = log.commands.map { $0.0 } + log.services, opens = log.opens
+        return sent.isEmpty && opens.isEmpty ? nil : "placing the widget sent \(sent) and opened \(opens)"
+    }
+
+    /// Why the widget just placed isn't proven Hearth's: SpringBoard's own icon around it must be Hearth's (Apple's
+    /// Batteries has the same title). Which of Hearth's it is, its marker and identity say.
+    private func notHearths(_ frame: CGRect) -> String? {
+        let owners = nodes().filter { $0.type == .icon && $0.frame.width > 120 && $0.frame.insetBy(dx: -4, dy: -4).contains(frame) }.map(\.label)
+        return Self.isHearths(owners) ? nil : "the widget found after placing is \(owners.isEmpty ? "nobody's" : "\(owners)"), not Hearth's"
+    }
+
+    static func isHearths(_ owners: [String]) -> Bool { owners == ["Hearth"] }
 
     private func placeChargePoint() {
         TapMatrixPlacement.add(galleryTitle: "ChargePoint")
@@ -3451,6 +3488,22 @@ final class TapMatrix {
 
 /// Widget placement from Hearth's page of the gallery (as `HomeWidgetPlacement`, for any title).
 @MainActor enum TapMatrixPlacement {
+    /// On a full page the long press lands on a widget and opens its menu (run O, testWidget08: "Remove Widget",
+    /// "Edit Home Screen"). Its "Edit Home Screen", by that exact label and only beside "Remove Widget", starts the
+    /// same editing. False, nothing tapped, for any other menu: the group then fails as "not on the Home Screen".
+    private static func editFromWidgetMenu(_ springboard: XCUIApplication, _ title: String) -> Bool {
+        let counts = ["Remove Widget", "Edit Home Screen"].map { label in
+            springboard.buttons.matching(NSPredicate(format: "label == %@", label)).count
+        }
+        guard isWidgetMenu(remove: counts[0], edit: counts[1]) else { return false }
+        NSLog("TAPMATRIX placement: the page is full, editing from a widget's menu (%@)", title)
+        springboard.buttons["Edit Home Screen"].tap(); Thread.sleep(forTimeInterval: 1.0)
+        return true
+    }
+
+    /// A widget's own menu: one "Remove Widget" and one "Edit Home Screen" (pure, self-tested).
+    static func isWidgetMenu(remove: Int, edit: Int) -> Bool { remove == 1 && edit == 1 }
+
     /// `page`: which of the gallery's pages showing the title (one per size). False when there is no such page:
     /// nothing is added then, never another widget.
     @discardableResult
@@ -3461,7 +3514,9 @@ final class TapMatrix {
         springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(forDuration: 1.6)
         Thread.sleep(forTimeInterval: 1.0)
         let edit = springboard.buttons["Edit"].firstMatch
-        if edit.waitForExistence(timeout: 3) { edit.tap(); Thread.sleep(forTimeInterval: 0.8) }
+        var editing = edit.waitForExistence(timeout: 3)
+        if !editing, editFromWidgetMenu(springboard, galleryTitle) { editing = edit.waitForExistence(timeout: 3) }
+        if editing { edit.tap(); Thread.sleep(forTimeInterval: 0.8) }
         for name in ["Add Widget", "Add Widgets", "Add widget"] where springboard.buttons[name].exists {
             springboard.buttons[name].firstMatch.tap(); break
         }

@@ -3674,6 +3674,19 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertEqual(only.reads, 0, "the plug re-check alone counted as a read")
         XCTAssertEqual(only.commands.map { $0.0 }, ["checkPlugs"], "the plug re-check wasn't counted as a send")
         XCTAssertTrue(only.commandsBesidesRecheck.isEmpty, "the re-check wasn't the one send a read allows")
+        // Placing a widget (run O, testWidget08: the long press landed on a widget of a full page).
+        XCTAssertNil(TapMatrix.placementSent(TapMatrix.StubLog(entries: [snapshot])), "a placed widget's own read failed its group")
+        XCTAssertNotNil(TapMatrix.placementSent(TapMatrix.StubLog(entries: [join])), "a command sent while placing passed")
+        XCTAssertNotNil(TapMatrix.placementSent(only), "a plug re-check sent while placing passed")
+        XCTAssertNotNil(TapMatrix.placementSent(TapMatrix.StubLog(entries: [], readable: false)), "an unread log passed as nothing sent")
+        XCTAssertTrue(TapMatrix.isHearths(["Hearth"]), "Hearth's own widget was refused")
+        for owners in [[], ["Batteries"], ["Smart Stack"], ["Hearth", "Batteries"], ["Hearth", "Hearth"]] {
+            XCTAssertFalse(TapMatrix.isHearths(owners), "\(owners) passed as Hearth's one widget")
+        }
+        XCTAssertTrue(TapMatrixPlacement.isWidgetMenu(remove: 1, edit: 1), "a widget's menu was refused")
+        for (remove, edit) in [(0, 1), (1, 0), (0, 0), (2, 1), (1, 2)] {
+            XCTAssertFalse(TapMatrixPlacement.isWidgetMenu(remove: remove, edit: edit), "\(remove) Remove Widget and \(edit) Edit Home Screen passed as a widget's menu")
+        }
         let both = TapMatrix.StubLog(entries: [recheck, snapshot])
         XCTAssertEqual(both.reads, 1, "the snapshot re-read wasn't counted")
         XCTAssertFalse(TapMatrix.StubLog(entries: [recheck, join]).commandsBesidesRecheck.isEmpty, "a join beside the re-check passed as a read")
