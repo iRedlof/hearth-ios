@@ -53,6 +53,8 @@ struct CpExcludedChargersPage: View {
             if hasChanges {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { askingDiscard = true } label: { Label("Back", systemImage: "chevron.backward") }
+                        // Save is out: the switches are sent, so there is nothing to discard.
+                        .disabled(busy)
                         .accessibilityIdentifier("cp.excluded.back")
                 }
             }

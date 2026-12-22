@@ -36,4 +36,14 @@ struct SettingsLabelsTests {
         #expect(excluded.contains(".navigationBarBackButtonHidden(hasChanges)"))
         #expect(excluded.contains(".confirmationDialog(HearthDiscardText.title, isPresented: $askingDiscard"))
     }
+
+    /// While Save is out, Back waits: the switches are already sent, so it must not ask to discard them
+    /// (#301 review). The system Back stays hidden too, as the draft is still unsaved.
+    @Test func backOnExcludedChargersWaitsWhileBusy() throws {
+        let excluded = try source("Hearth/Settings/CpExcludedChargersPage.swift")
+        let back = try #require(excluded.range(of: "Label(\"Back\", systemImage: \"chevron.backward\")"))
+        let identifier = try #require(excluded.range(of: ".accessibilityIdentifier(\"cp.excluded.back\")"))
+        #expect(back.upperBound < identifier.lowerBound)
+        #expect(excluded[back.upperBound..<identifier.lowerBound].contains(".disabled(busy)"))
+    }
 }
