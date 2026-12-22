@@ -135,7 +135,16 @@ struct GoodnightAlertTests {
         #expect(phone.log.last == "now: Alarm wasn't armed.")
         #expect(try phone.counted() == [.notArmedByRead: 1])
 
-        for (ends, wait) in [("disarmed", 9 * 3600.0), ("armed_home", 40), ("unavailable", 40), ("triggered", 40)] {
+        for (ends, words) in [("armed_home", "Home"), ("armed_away", "Away"), ("armed_custom_bypass", "Custom bypass")] {
+            let (house, phone) = (Self.arming(60), Phone())
+            house.endsAs = ends
+            _ = await phone.goodnight(house, ha: Self.alarmOnly(house))
+            house.pass(40)
+            await phone.read(house)
+            #expect(phone.log.last == "now: The alarm is armed \(words), not Night.")
+        }
+
+        for (ends, wait) in [("disarmed", 9 * 3600.0), ("armed_home", 9 * 3600), ("unavailable", 40), ("triggered", 40)] {
             let (house, phone) = (Self.arming(60), Phone())
             house.endsAs = ends
             _ = await phone.goodnight(house, ha: Self.alarmOnly(house))
@@ -187,7 +196,7 @@ struct GoodnightAlertTests {
     @Test(arguments: [0.0, 10]) func anotherModeIsNotCalledArmed(exit: TimeInterval) async {
         let (house, phone) = (Self.arming(exit), Phone())
         house.endsAs = "armed_home"
-        #expect(await phone.goodnight(house, ha: Self.alarmOnly(house)) == "Goodnight didn't finish. Couldn't confirm the alarm armed.")
+        #expect(await phone.goodnight(house, ha: Self.alarmOnly(house)) == "Goodnight didn't finish. The alarm is armed Home, not Night.")
         #expect(house.services() == [Self.night])
         #expect(house.record == nil)
     }

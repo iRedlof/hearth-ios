@@ -14,6 +14,8 @@ public enum GoodnightOutcome: Sendable, Equatable {
     case noAnswer
     /// The alarm took this run's Arm and was still in its exit delay at the end.
     case arming
+    /// The alarm took this run's Arm and is armed in another mode; the sentence says which.
+    case armedOther(String)
     /// The alarm was already armed another way: nothing was sent, and the sentence says so.
     case leftArmed(String)
     /// The alarm was arming or going off: nothing was sent, and the sentence says so.
@@ -79,14 +81,14 @@ public struct GoodnightResult: Sendable, Equatable {
             case .done: nil
             case .unread: "Couldn't read \(several ? garage.name : "the garage"), so it wasn't closed."
             case .noAnswer: "No answer from \(several ? garage.name : "the garage")."
-            case .notDone, .partly, .arming, .leftArmed, .leftBusy: "\(several ? garage.name : "Garage") wasn't closed."
+            case .notDone, .partly, .arming, .armedOther, .leftArmed, .leftBusy: "\(several ? garage.name : "Garage") wasn't closed."
             }
         }
         switch lights {
         case .done: break
         case .partly: lines.append("Some lights weren't turned off.")
         case .noAnswer: lines.append("No answer from the lights.")
-        case .notDone, .unread, .arming, .leftArmed, .leftBusy: lines.append("Lights weren't turned off.")
+        case .notDone, .unread, .arming, .armedOther, .leftArmed, .leftBusy: lines.append("Lights weren't turned off.")
         }
         if lock != .done { lines.append(lock == .noAnswer ? "No answer from the lock." : "Door wasn't locked.") }
         return lines
@@ -96,10 +98,18 @@ public struct GoodnightResult: Sendable, Equatable {
         switch alarm {
         case .done: []
         case .arming: [Self.arming]
-        case .leftArmed(let line), .leftBusy(let line): [line]
+        case .armedOther(let line), .leftArmed(let line), .leftBusy(let line): [line]
         case .noAnswer: ["Couldn't confirm the alarm armed."]
         case .notDone, .partly, .unread: [Self.notArmed]
         }
+    }
+
+    /// What a reading of `state` says about an Arm that asked for `target`. nil: not armed in another mode.
+    static func armedOther(_ state: String, asked target: String) -> String? {
+        let modes = ["armed_home": "Home", "armed_away": "Away", "armed_night": "Night", "armed_vacation": "Vacation",
+                     "armed_custom_bypass": "Custom bypass"]
+        guard state != target, let mode = modes[state], let asked = modes[target] else { return nil }
+        return "The alarm is armed \(mode), not \(asked)."
     }
 
     /// Nothing is sent to an alarm that isn't disarmed. nil: `state` isn't one of those.

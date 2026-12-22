@@ -46,14 +46,18 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
 
     func notice(_ words: String = Self.words) -> String { [untold, words].compactMap { $0 }.joined(separator: " ") }
 
-    enum Reading: Equatable { case waiting, armed, notArmed }
+    /// `notArmed`: not as asked; the sentence says how it was found.
+    enum Reading: Equatable { case waiting, armed, notArmed(String) }
 
-    /// Only a reading made after the Arm counts, and only `disarmed`, soon enough, shows it didn't arm.
+    /// Only a reading made after the Arm counts, and only `disarmed` or another mode, soon enough, shows
+    /// it didn't arm as asked.
     func settled(by reading: HaStateReading?, home: String, now: Date) -> Reading {
         guard let reading, home == self.home, reading.checkedAt > sentAt, reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
               let state = alarmObservation(reading, entityID: entityID)?.state else { return .waiting }
         if state == target { return .armed }
-        return state == "disarmed" && reading.checkedAt.timeIntervalSince(sentAt) <= Self.tellsFor ? .notArmed : .waiting
+        guard reading.checkedAt.timeIntervalSince(sentAt) <= Self.tellsFor else { return .waiting }
+        if state == "disarmed" { return .notArmed(GoodnightResult.notArmed) }
+        return GoodnightResult.armedOther(state, asked: target).map { .notArmed($0) } ?? .waiting
     }
 }
 

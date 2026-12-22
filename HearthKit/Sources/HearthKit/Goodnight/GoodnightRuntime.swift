@@ -282,7 +282,8 @@ public struct GoodnightRuntime: Sendable {
         guard let sent = alarm.sent, let json = try? await client.stateJson(sent.entityID),
               let state = AlarmState.fromJson(json), state.entityID == sent.entityID,
               !["unknown", "unavailable"].contains(state.state) else { return }
-        alarm.outcome = state.state == sent.target ? .done : state.state == "arming" ? .arming : .noAnswer
+        alarm.outcome = state.state == sent.target ? .done : state.state == "arming" ? .arming
+            : GoodnightResult.armedOther(state.state, asked: sent.target).map { .armedOther($0) } ?? .noAnswer
         if state.state == "arming" { alarm.sent?.exitDelay = goodnightExitDelay(json) }
     }
 

@@ -71,11 +71,11 @@ public struct GoodnightAlert: Sendable {
     }
 
     /// Any reading of the alarm Hearth makes settles the check: armed as asked, its notice goes, shown
-    /// or not; off, the notice says so instead.
+    /// or not; off or in another mode, the notice says so instead.
     public func settle(by reading: HaStateReading?, home: String, store: GoodnightRunStore, now: Date = .now) async {
         do {
             guard let (check, settled) = try store.settle(by: reading, home: home, now: now) else { return }
-            if settled == .notArmed { await show(check.notice(GoodnightResult.notArmed), nil) }
+            if case .notArmed(let words) = settled { await show(check.notice(words), nil) }
             else { await withdraw(check) }
         } catch { Self.log(error) }
     }
