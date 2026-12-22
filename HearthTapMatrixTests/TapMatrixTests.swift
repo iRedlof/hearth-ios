@@ -3513,18 +3513,36 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNil(fault(open, stays.after, watched: stays.watched), "a step that stayed open failed")
         XCTAssertTrue(stays.watched >= 3, "the watch ended early")
         XCTAssertNil(TapMatrix.watchOpenStep(before: open, now: { 0 }, read: { nil }, pause: {}).after, "an unread step was read as open")
-        // A working word's ring and the word itself move; anything else, or a third part, doesn't.
-        func working(_ parts: [CGRect], ink: (Int, Int)? = nil) -> TapMatrix.CardPicture {
-            let p = picture(changed: ink.map { [$0] } ?? [])
+        // A working card: a ring before the word and the waiting line move, each at its place; nothing else does.
+        typealias Part = TapMatrix.Part
+        func working(_ parts: [Part], ink: [(Int, Int)] = []) -> TapMatrix.CardPicture {
+            let p = picture(changed: ink)
             return TapMatrix.CardPicture(width: p.width, height: p.height, scale: p.scale, pixels: p.pixels, countdowns: [], working: parts)
         }
-        let ring = CGRect(x: 2, y: 2, width: 4, height: 4), word = CGRect(x: 8, y: 2, width: 10, height: 4)
-        XCTAssertNil(TapMatrix.pictureDiffers(before: working([ring, word]), after: working([ring, word], ink: (3, 3))), "a ring that moved failed")
-        XCTAssertNotNil(TapMatrix.pictureDiffers(before: working([ring, word]), after: working([ring, word], ink: (30, 15))), "a change beside the ring passed")
-        XCTAssertNotNil(TapMatrix.pictureDiffers(before: working([ring, word]), after: working([word])), "a ring that went passed")
-        XCTAssertNotNil(TapMatrix.pictureDiffers(before: working([ring, ring, word]), after: working([ring, ring, word])), "three working parts passed")
-        XCTAssertNotNil(TapMatrix.pictureDiffers(before: working([ring, word]), after: working([ring])), "a working part that went away passed")
-        XCTAssertNotNil(TapMatrix.pictureDiffers(before: working([ring, word]), after: working([ring, word.offsetBy(dx: 5, dy: 0)])), "a working part that moved passed")
+        let ring = Part(name: "ring", at: CGRect(x: 2, y: 2, width: 4, height: 4)), line = Part(name: "line", at: CGRect(x: 8, y: 2, width: 10, height: 4))
+        func differs(_ a: [Part], _ b: [Part], _ before: [(Int, Int)] = [(3, 3)], _ after: [(Int, Int)] = [(4, 4)]) -> String? {
+            TapMatrix.pictureDiffers(before: working(a, ink: before), after: working(b, ink: after))
+        }
+        XCTAssertNil(differs([ring, line], [ring, line]), "a ring that moved failed")
+        XCTAssertNil(differs([ring, line], [ring, Part(name: "line", at: CGRect(x: 8, y: 2, width: 16, height: 4))], [(3, 3)], [(4, 4), (22, 3)]), "a line that grew by its time failed")
+        XCTAssertNotNil(differs([ring, line], [ring, line], [(3, 3)], [(4, 4), (30, 15)]), "a change beside the moving parts passed")
+        XCTAssertNotNil(differs([ring], [ring], [], []), "a case that expects a ring passed with none drawn")
+        XCTAssertNotNil(differs([ring], [ring], [(3, 3)], []), "a ring that went passed")
+        XCTAssertNotNil(differs([ring, line], [ring]), "a line that went away passed")
+        XCTAssertNotNil(differs([ring, ring], [ring, ring]), "two rings passed")
+        XCTAssertNotNil(differs([ring, line], [ring, Part(name: "line", at: line.at.offsetBy(dx: 5, dy: 0))]), "a line that moved passed")
+        XCTAssertNotNil(differs([], [], [(3, 3)], [(4, 4)]), "with no part named, a moving ring was left out")
+        let key = Part(name: "Locking…", at: CGRect(x: 300, y: 60, width: 50, height: 14)), waits = Part(name: "Waiting for the lock…", at: CGRect(x: 20, y: 66, width: 110, height: 13))
+        func parts(_ texts: [Part], _ ring: Bool = true, _ line: [String] = ["Locking front door…", "Waiting for the lock…"]) -> [String]? {
+            TapMatrix.movingParts(texts: texts, word: "Locking…", moving: .init(ring: ring, line: line)).parts?.map(\.name)
+        }
+        XCTAssertEqual(parts([key, waits]), ["ring", "line"]); XCTAssertEqual(parts([key, key, waits]), ["ring", "line"], "one word exposed twice")
+        XCTAssertEqual(parts([key], false, []), [], "the alarm's key has no ring")
+        XCTAssertNil(parts([waits]), "a word that isn't drawn"); XCTAssertNil(parts([key]), "a line that isn't drawn")
+        XCTAssertNil(parts([key, Part(name: "Something else", at: waits.at)]), "a line with other words")
+        XCTAssertNil(parts([key, Part(name: key.name, at: key.at.offsetBy(dx: 0, dy: 40)), waits]), "one of two words was picked")
+        let slot = TapMatrix.ringPlace(before: key.at)
+        XCTAssertTrue(slot.maxX <= key.at.minX && slot.minX > key.at.minX - 22 && slot.midY == key.at.midY, "the ring's place: \(slot)")
         // Just before a tap: what was read is still there.
         func live(_ l: String, _ x: CGFloat, key: Bool = true, hittable: Bool = true) -> TapMatrix.Item {
             TapMatrix.Item(label: l, isButton: key, frame: CGRect(x: x, y: 0, width: 10, height: 10), hittable: hittable)
@@ -3576,8 +3594,18 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNil(drag([at(1124, x: 1504)]), "a key off to the side was scrolled to")
         XCTAssertNil(drag([at(1124), at(1300)]), "one of two keys was scrolled to")
         XCTAssertNil(drag([at(1137, kind: "Text")]), "a text alone was scrolled to")
-        XCTAssertNotNil(drag([at(phone.maxY - 70)], true), "a key under the page's bottom bar stopped the scroll")
+        XCTAssertNotNil(drag([at(818)], true), "Card style at y 849 of 874, beside the home indicator, stopped the scroll")
+        XCTAssertNil(drag([at(818)]), "a key on the screen was scrolled before any scroll was needed")
         XCTAssertNil(drag([at(400)], true), "the scroll went on past the key")
+        // Only the key that was sought is tapped after the scroll: its label, kind, x and size.
+        let sought = at(1124)
+        XCTAssertTrue(TapMatrix.sameKey(sought, at(400)), "the key itself, higher on the page, was refused")
+        XCTAssertFalse(TapMatrix.sameKey(sought, at(400, kind: "Link")), "another kind")
+        XCTAssertFalse(TapMatrix.sameKey(sought, at(400, x: 30)), "another place across the page")
+        for size in [CGSize(width: 180, height: 62), CGSize(width: 370, height: 40)] {
+            XCTAssertFalse(TapMatrix.sameKey(sought, .init(kind: "Button", label: "Card style", frame: CGRect(origin: CGPoint(x: 16, y: 400), size: size), isText: false)), "another size \(size)")
+        }
+        XCTAssertFalse(TapMatrix.sameKey(sought, .init(kind: "Button", label: "Card style, Thermostat", frame: CGRect(x: 16, y: 400, width: 370, height: 62), isText: false)), "another label")
         XCTAssertFalse(TapMatrix.samePlace(row, match("Button", "Home Assistant, Our Home", 40)), "a row that moved was tapped")
         XCTAssertFalse(TapMatrix.samePlace(row, match("Button", "Sign out", 16)), "another key at its place was tapped")
         XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: ["Discard changes?"], drawnNow: true),
@@ -3802,6 +3830,42 @@ final class TapMatrixTests: XCTestCase {
         let stackedLines = ScreenText.stacked(ScreenText.recognize(try XCTUnwrap(two.cgImage), region: CGRect(origin: .zero, size: small)))
         XCTAssertEqual(ScreenText.keys("Not yet", in: stackedLines).count, 1, "a two-line key wasn't read as its label: \(ScreenText.describe(stackedLines))")
         XCTAssertEqual(ScreenText.stacked(lines).count, lines.count, "two keys side by side were joined: \(ScreenText.describe(lines))")
+    }
+
+    /// The three working cases on the app's own views (its render fixtures), not on made-up frames: what moves there is
+    /// found, two looks a few seconds apart then agree, and without those parts they don't.
+    func testSelfWorking() throws {
+        for (state, pattern, moving) in [("alarm-pending_arm", "^Working…", TapMatrix.Moving(ring: false, line: [])),
+                                         ("alarm-progress-lock_timed", "^Locking…$", .init(ring: true, line: ["Locking front door…", "Waiting for the lock…"])),
+                                         ("chargepoint-working_accept", "^Accepting…$", .init(ring: true, line: []))] {
+            let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
+            func look(_ moving: TapMatrix.Moving?) throws -> TapMatrix.CardPicture {
+                let texts = TapMatrix.drawnTexts(try app.snapshot()), names = texts.map(\.name)
+                let card = texts.reduce(CGRect.null) { $0.union($1.at) }.insetBy(dx: -4, dy: -4)
+                var parts: [TapMatrix.Part] = []
+                if let moving {
+                    let word = try XCTUnwrap(names.first { $0.range(of: pattern, options: .regularExpression) != nil }, "\(state) draws \(names)")
+                    let found = TapMatrix.movingParts(texts: texts, word: word, moving: moving)
+                    parts = try XCTUnwrap(found.parts, "\(state): \(found.fault ?? "") in \(names)")
+                }
+                let shot = XCUIScreen.main.screenshot().image, k = shot.scale
+                let px = CGRect(x: card.minX * k, y: card.minY * k, width: card.width * k, height: card.height * k).integral
+                let crop = try XCTUnwrap(shot.cgImage?.cropping(to: px))
+                NSLog("TAPMATRIX working %@: %@", state, texts.map { "\($0.name) \($0.at)" }.joined(separator: "; "))
+                return try XCTUnwrap(TapMatrix.picture(crop, scale: k, origin: CGPoint(x: px.minX / k, y: px.minY / k),
+                                                       countdowns: texts.filter { TapMatrix.isCountdown($0.name) }.map(\.at), working: parts))
+            }
+            let first = try look(moving), bare = try look(nil)
+            Render.settle(4)
+            let second = try look(moving), later = try look(nil)
+            XCTAssertNil(TapMatrix.pictureDiffers(before: first, after: second), state)
+            if moving.ring {
+                XCTAssertNotNil(TapMatrix.pictureDiffers(before: bare, after: later), "\(state): nothing moved, so nothing was proven")
+            } else {
+                XCTAssertNotNil(TapMatrix.pictureDiffers(before: try look(.init(ring: true, line: [])), after: try look(.init(ring: true, line: []))), "\(state): a ring was found where the app draws none")
+            }
+            app.terminate()
+        }
     }
 
     func testProbeAcceptOnce() throws { try run("testProbeAcceptOnce") }

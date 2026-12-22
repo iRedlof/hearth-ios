@@ -5050,7 +5050,10 @@
    "cases": [
     {
      "expect": {
-      "moving": true,
+      "moving": {
+       "line": [],
+       "ring": true
+      },
       "outcome": "noop"
      },
      "id": "cpw:04-offer:hang#0",
@@ -10016,7 +10019,10 @@
    "cases": [
     {
      "expect": {
-      "moving": true,
+      "moving": {
+       "line": [],
+       "ring": false
+      },
       "outcome": "noop"
      },
      "id": "ws:alarm-working#0",
@@ -10121,7 +10127,13 @@
     },
     {
      "expect": {
-      "moving": true,
+      "moving": {
+       "line": [
+        "Locking front door…",
+        "Waiting for the lock…"
+       ],
+       "ring": true
+      },
       "outcome": "noop"
      },
      "id": "ws:lock-held#1",

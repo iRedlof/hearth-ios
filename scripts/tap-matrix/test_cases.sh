@@ -306,7 +306,7 @@ target = eng[eng.index("struct Target {"):]; target = target[:target.index("\n  
 assert target.index("tapFault(") < target.index("engine.tap("), "a target is tapped before it is read again"
 app = eng[eng.index("private func perform("):]; app = app[:app.index("\n    }\n")]; assert app.count("tapAppKey(") == 4 and app.count("tapStill(") == 2 and "query.element" not in app
 # An app key below the fold is scrolled to as a person does (run of 3ec9b22e: "Card style" at y 1124 was refused), a few times at most.
-key = fun("tapAppKey"); assert "scrolls: Int = 6" in key and "scrolls: scrolls - 1, lastY: y" in key and key.index("Self.scrollTo(") < key.index('"NOT TAPPABLE:')
+key = fun("tapAppKey"); assert "scrolls: Int = 6" in key and "scrolls: scrolls - 1, sought: key" in key and "if let sought, !Self.sameKey(found[key].match, sought)" in key and key.index("Self.scrollTo(") < key.index('"NOT TAPPABLE:')
 # A text's tap is judged as a covered point: nothing but "nothing happens", nothing read, the whole card's picture.
 assert 'if textTapped { judged["coveredPoint"] = true }' in fun("runCase") and "pictureBefore = cardPicture(frame)" in app
 judge = fun("judge"); covered = judge[judge.index('if expect["coveredPoint"] as? Bool == true {'):]
@@ -319,11 +319,22 @@ def cannot_pass(all_groups):
             steps = c["target"].get("steps") or []
             if steps and "tapText" in steps[-1] and c["expect"]["outcome"] != "noop": out.append((g["id"], c["row"], c["expect"]["outcome"]))
             assert not any("tapText" in s for s in steps[:-1]), (g["id"], c["row"], "a text tapped on the way to another tap")
-            if c["expect"].get("moving"): assert c["expect"] == cases.WORKING and "tapText" in steps[-1] and any("sent" in s for s in steps), (g["id"], c["row"])
+            if c["expect"].get("moving"): assert c["expect"]["outcome"] == "noop" and set(c["expect"]["moving"]) == {"ring", "line"} and "tapText" in steps[-1] and any("sent" in s for s in steps), (g["id"], c["row"])
     return out
 assert not cannot_pass(groups), cannot_pass(groups)
 for o in ("busy", "opensApp", "sends"): assert cannot_pass([{"id": "g", "cases": [{"row": "R", "target": {"steps": [{"tapText": "x"}]}, "expect": {"outcome": o}}]}]), o
 assert "liveTextLabels(in: frame()).contains(word)" in covered and "changed && workingText == nil" in judge
+# What moves in each working case, and where the app draws it: its own rings, sizes and words.
+moving = {(g["id"], c["row"]): c["expect"]["moving"] for g in groups for c in g["cases"] if c["expect"].get("moving")}
+assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []},
+                  ("ws:lock-held", "W-ALL-WORKING"): {"ring": True, "line": ["Locking front door…", "Waiting for the lock…"]}}, moving
+key, alarm, row = source("Shared/Panels/BeaconPanelKey.swift"), source("Shared/AlarmBeaconView.swift"), source("Shared/AlarmCompactDoorRow.swift")
+assert "ringSize: CGFloat = 13\n" in key and "keyIconGap: CGFloat = 5\n" in source("Shared/Panels/PanelMetrics.swift") and all("ringGap: CGFloat = 5\n" in f for f in (alarm, row))
+assert "var size: CGFloat = 13\n" in source("Shared/WidgetProgressViews.swift") and "size: layout.buttonTextSize)" in row and "buttonTextSize = 12.0\n" in source("HearthKit/Sources/HearthKit/AlarmDoorRowsLayout.swift")
+assert "static let ringGap: CGFloat = 5, ringSize: CGFloat = 13\n" in eng
+label = alarm[alarm.index("private func actionLabel("):]; assert "ring" not in label[:label.index("\n    }\n")], "the arm keys draw a ring now"
+steps_ = source("HearthKit/Sources/HearthKit/WidgetProgress.swift")
+assert 'case .lock: "Locking \\(name.lowercased())…"' in steps_ and 'case .lock, .unlock: "Waiting for the lock…"' in steps_
 print("ok   every tapped text expects nothing to happen: the one result the engine can pass there")
 # An open step is watched until 3 s after the tap (review of a03c60a3): a redraw shows ~2 s late.
 assert app.count("Self.watchOpenStep(") == 1 and "static let stepWatch: TimeInterval = 3\n" in eng and "guard watched >= stepWatch else {" in eng
