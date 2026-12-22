@@ -12,6 +12,12 @@ enum GoodnightShared {
             .map { GoodnightRunStore(directory: $0.appendingPathComponent("Library/Application Support/Goodnight")) }
     }
 
+    /// The person's newer command to a device. Throws when the shared record can't be read.
+    static func commanded(_ entityID: String, since: Date) throws -> PersonCommand? {
+        guard let store = HaConfigStore.store else { throw HaError("Shared storage is unavailable") }
+        return try store.personCommand(entityID, since: since)
+    }
+
     /// Any reading of the alarm settles a Goodnight still waiting to hear that it armed.
     static func settle(_ context: HaStoreSnapshot) async {
         guard let store, let config = context.config else { return }

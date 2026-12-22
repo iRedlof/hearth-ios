@@ -72,7 +72,7 @@ struct GoodnightLightGroupsTests {
     func unreadLightsAreReportedAsFailed(reply: String, code: Int) async {
         let (sent, result) = await goodnight(keepOn: [], statesReply: reply, statesCode: code)
         #expect(sent.all.isEmpty)
-        #expect(result == GoodnightResult(garages: [], lights: .notDone, lock: .done, alarm: .done))
+        #expect(result.lights == .notDone && result.garages.isEmpty && result.locked && result.armed)
         #expect(sent.recorded == nil)
     }
 

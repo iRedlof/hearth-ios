@@ -1,0 +1,145 @@
+import Foundation
+import Testing
+@testable import HearthCore
+@testable import HearthKit
+
+/// F-61b: a person's newer command wins. Once someone commands the alarm, a lock or the garage while
+/// Goodnight runs, it sends that device nothing more, and says so. The other steps go on.
+@Suite("A person's newer command wins over Goodnight (QA-206)")
+struct GoodnightNewerCommandTests {
+    typealias House = GoodnightHouse
+    private static let arm = "alarm_control_panel/alarm_arm_night"
+    private static let all = ["cover/close_cover", "light/turn_off", "lock/lock", arm]
+
+    /// The phone's real shared record, tapped as a card does.
+    private final class Card: @unchecked Sendable {
+        let store: HaStateStore
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("card-" + UUID().uuidString)
+        init(_ config: HaConfig) { store = HaStateStore(directory: folder, initialConfig: config, initialScope: "scope") }
+        deinit { try? FileManager.default.removeItem(at: folder) }
+
+        func tap(_ id: String, _ action: String, at now: Date) {
+            let now2 = try! store.snapshot()
+            if id.hasPrefix("cover.") {
+                #expect(throws: Never.self) {
+                    _ = try store.beginDoorOperation(expectedScope: "scope", expectedRevision: now2.doorActionRevision, entityID: id, action: action, now: now)
+                }
+            } else {
+                #expect(throws: Never.self) {
+                    _ = try store.beginAlarmOperation(expectedScope: "scope", expectedRevision: now2.alarmRevision, entityID: id, action: action, now: now)
+                }
+            }
+        }
+    }
+
+    /// Runs Goodnight; before its request `at`, the person taps `action`, and the house does it after `then`.
+    private func run(_ house: House, tap id: String, _ action: String, at: Int, becomes state: String? = nil) async -> GoodnightResult {
+        let ha = house.haConfig()
+        let card = Card(ha)
+        house.before = {
+            guard $0 == at else { return }
+            card.tap(id, action, at: house.clock().now)
+            if let state { house.set(id, state) }
+        }
+        return await house.run(ha: ha, commanded: { try card.store.personCommand($0, since: $1) })
+    }
+
+    /// The number of the request that carries `service` in an undisturbed run.
+    private func request(of service: String) async -> Int {
+        let house = House()
+        _ = await house.run()
+        return house.paths.firstIndex(of: "/api/services/\(service)")!
+    }
+
+    /// Tapped anywhere from the run's first request up to the moment the step's own request leaves, and
+    /// not yet confirmed by the house: that device gets nothing, the rest go on.
+    @Test(arguments: [(House.panel, "disarm", arm, "You disarmed the alarm, so Goodnight didn't arm it."),
+                      (House.door, "unlock", "lock/lock", "You unlocked Test Door, so Goodnight left it unlocked."),
+                      (House.garage, "open", "cover/close_cover", "You opened the garage, so Goodnight left it open."),
+                      (House.garage, "stop", "cover/close_cover", "You stopped the garage, so Goodnight left it alone.")])
+    func theOppositeCommandStopsThatStepOnly(id: String, action: String, service: String, words: String) async {
+        for at in 0...(await request(of: service)) {
+            let house = House()
+            let result = await run(house, tap: id, action, at: at)
+            #expect(house.services() == Self.all.filter { $0 != service }, "\(action) before request \(at)")
+            #expect(result.summary == "Goodnight didn't finish. \(words)")
+            #expect(house.record == nil)
+        }
+    }
+
+    /// The same command as Goodnight's: it isn't sent twice, and its end is read.
+    @Test func theSameCommandIsNotSentAgain() async {
+        for (id, action, service, state) in [(House.panel, "armNight", Self.arm, "armed_night"), (House.door, "lock", "lock/lock", "locked"),
+                                             (House.garage, "close", "cover/close_cover", "closed")] {
+            let house = House()
+            let result = await run(house, tap: id, action, at: await request(of: service), becomes: state)
+            #expect(house.services() == Self.all.filter { $0 != service })
+            #expect(result.completed, "\(action)")
+        }
+        let away = House()
+        #expect(await run(away, tap: House.panel, "armAway", at: await request(of: Self.arm), becomes: "armed_away").summary
+            == "Goodnight didn't finish. The alarm is armed Away, not Night.")
+        let arming = House()
+        let result = await run(arming, tap: House.panel, "armAway", at: await request(of: Self.arm), becomes: "arming")
+        #expect(result.summary == "Goodnight didn't finish. The alarm was already arming.")
+        #expect(result.arm == nil, "not Goodnight's Arm to watch")
+    }
+
+    /// Tapped after Goodnight's own command went: it is never sent again, and the answer is how it is now.
+    @Test func aCommandAfterGoodnightsOwnIsNotUndone() async {
+        let house = House(); house.exitDelay = 60
+        #expect(await run(house, tap: House.panel, "disarm", at: await request(of: Self.arm) + 2, becomes: "disarmed").summary
+            == "Goodnight didn't finish. The alarm isn't armed.")
+        #expect(house.services() == Self.all)
+        let door = House(); door.ignored = [House.door]
+        #expect(await run(door, tap: House.door, "unlock", at: await request(of: "lock/lock") + 1).summary
+            == "Goodnight didn't finish. You unlocked Test Door, so Goodnight left it unlocked.")
+        #expect(door.services() == Self.all)
+    }
+
+    /// One from before the run is over: Goodnight goes on as usual.
+    @Test func aCommandFromBeforeTheRunDoesntCount() async {
+        let house = House(), ha = house.haConfig()
+        let card = Card(ha)
+        card.tap(House.panel, "disarm", at: House.tap.addingTimeInterval(-1))
+        #expect(await house.run(ha: ha, commanded: { try card.store.personCommand($0, since: $1) }).completed)
+    }
+
+    /// Whether someone commanded a device can't be told: it gets nothing, and that is said. The lights
+    /// don't depend on it.
+    @Test func anUnreadableRecordStopsTheAlarmLockAndGarage() async {
+        let house = House()
+        let result = await house.run(commanded: { _, _ in throw HaError("no") })
+        #expect(house.services() == ["light/turn_off"])
+        #expect(result.summary == "Goodnight didn't finish. Garage wasn't closed. Door wasn't locked. Alarm wasn't armed.")
+    }
+
+    // MARK: - The record
+
+    @Test func onlyAnAcceptedTapIsRecordedAndOldRecordsLoad() throws {
+        let card = Card(House().haConfig()), start = House.tap
+        #expect(try card.store.personCommand(House.panel, since: .distantPast) == nil)
+        let stale = try card.store.beginAlarmOperation(expectedScope: "scope", expectedRevision: "old card", entityID: House.panel, action: "disarm", now: start)
+        #expect(try stale == nil && card.store.personCommand(House.panel, since: start) == nil, "refused: the card did nothing")
+        card.tap(House.panel, "disarm", at: start)
+        #expect(try card.store.personCommand(House.panel, since: start) == PersonCommand(action: "disarm", at: start))
+        #expect(try card.store.personCommand(House.panel, since: start.addingTimeInterval(0.001)) == nil)
+        #expect(try card.store.personCommand(House.door, since: start) == nil)
+        card.tap(House.garage, "open", at: start.addingTimeInterval(1))
+        #expect(try card.store.personCommand(House.garage, since: start)?.action == "open")
+        #expect(try card.store.personCommand(House.panel, since: start)?.action == "disarm", "each device has its own")
+        // Another account's home starts with none.
+        _ = try card.store.saveConfig(HaConfig(baseUrl: "https://other.invalid", token: "inert", entityId: House.panel, lockId: House.door))
+        #expect(try card.store.personCommand(House.panel, since: start) == nil)
+    }
+
+    @Test func theIntentReadsTheSharedRecord() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let intent = try String(contentsOf: root.appendingPathComponent("Shared/RunGoodnightIntent.swift"), encoding: .utf8)
+        #expect(intent.contains("commanded: { try GoodnightShared.commanded($0, since: $1) }"))
+        let shared = try String(contentsOf: root.appendingPathComponent("Shared/GoodnightShared.swift"), encoding: .utf8)
+        #expect(shared.contains(#"guard let store = HaConfigStore.store else { throw HaError("Shared storage is unavailable") }"#))
+        #expect(shared.contains("return try store.personCommand(entityID, since: since)"))
+    }
+}

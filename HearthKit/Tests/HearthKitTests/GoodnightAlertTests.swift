@@ -385,7 +385,7 @@ struct GoodnightAlertTests {
         #expect(try #require(perform.range(of: "let clock = GoodnightClock()")).lowerBound
             < (try #require(perform.range(of: "GoodnightStore.load()"))).lowerBound)
         #expect(perform.contains("await GoodnightShared.alert.covering(clock, home: haConfig.baseUrl, store: GoodnightShared.store) { ours in"))
-        #expect(perform.contains("clock: clock, latest: { GoodnightStore.load() }, ours: ours)"))
+        #expect(perform.contains("clock: clock, latest: { GoodnightStore.load() }, ours: ours,"))
         #expect(perform.contains(#".result(dialog: "\(answer)")"#))
         let notify = try String(contentsOf: root.appendingPathComponent("Shared/HouseNotify.swift"), encoding: .utf8)
         let replace = try #require(notify.components(separatedBy: "static func replace(").last)

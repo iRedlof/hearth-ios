@@ -127,6 +127,8 @@ public struct HaStateStore: Sendable {
         var carReadLease: CarReadLease?
         var doorOperation: DoorOperation?
         var doorActionRevision: String
+        /// By entity: the last command a person gave it.
+        var personCommands: [String: PersonCommand]?
         init(config: HaConfig?, scope: String, readings: [String: HaStateReading],
              climateRevision: String = UUID().uuidString, climateOperation: ClimateOperation? = nil,
              alarmRevision: String = UUID().uuidString, alarmOperation: AlarmOperation? = nil,
@@ -148,7 +150,7 @@ public struct HaStateStore: Sendable {
         }
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
-            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision
+            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, personCommands
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -172,6 +174,7 @@ public struct HaStateStore: Sendable {
             carRouteReadPrefix = try values.decodeIfPresent(String.self, forKey: .carRouteReadPrefix)
             carReadLease = try values.decodeIfPresent(CarReadLease.self, forKey: .carReadLease)
             doorOperation = try values.decodeIfPresent(DoorOperation.self, forKey: .doorOperation)
+            personCommands = try values.decodeIfPresent([String: PersonCommand].self, forKey: .personCommands)
             // A deterministic legacy value remains stable across processes and is persisted on the next mutation.
             // Old collection-revision callbacks do not accidentally become fresh command origins.
             doorActionRevision = try values.decodeIfPresent(String.self, forKey: .doorActionRevision)
@@ -253,6 +256,7 @@ public struct HaStateStore: Sendable {
             stored.scope = UUID().uuidString
             stored.readings = [:]
             stored.failures = [:]
+            stored.personCommands = nil
         }
         if stored.config?.climateId != config?.climateId || stored.config?.resumeId != config?.resumeId
             || config == nil || !haSameConnection(stored.config, config) {
@@ -567,6 +571,7 @@ public struct HaStateStore: Sendable {
                 actionRevision: stored.doorActionRevision)
             next.carriedCloseAlertFrom = owing
             stored.doorOperation = next
+            stored.personCommands = (stored.personCommands ?? [:]).adding(action.rawValue, to: entityID, at: now)
             stored.collectionReads.removeValue(forKey: "doors")
             try write(stored)
             return stored.snapshot
@@ -761,9 +766,16 @@ public struct HaStateStore: Sendable {
             }
             stored.alarmOperation = operation
             stored.alarmRevision = UUID().uuidString
+            stored.personCommands = (stored.personCommands ?? [:]).adding(action, to: entityID, at: now)
             try write(stored)
             return stored.snapshot
         }
+    }
+
+    /// The command a person gave `entityID` at or after `since`. Throws when that can't be read: then
+    /// nothing may be sent to it.
+    public func personCommand(_ entityID: String, since: Date) throws -> PersonCommand? {
+        try locked { try read().personCommands?[entityID].flatMap { $0.at >= since ? $0 : nil } }
     }
 
     /// Only the command's own validated live replies can update its telemetry while pending.

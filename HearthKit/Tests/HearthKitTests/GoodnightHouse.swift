@@ -78,6 +78,15 @@ final class GoodnightHouse: @unchecked Sendable {
         lock.withLock { self.wall += wall; self.continuous += continuous }
     }
 
+    /// Someone else changes a device.
+    func set(_ id: String, _ state: String) {
+        lock.withLock {
+            if id == Self.panel { armed = nil }
+            closingUntil[id] = nil
+            states = states.map { $0.id == id ? ($0.id, state, $0.more) : $0 }
+        }
+    }
+
     func clock() -> GoodnightClock {
         GoodnightClock(now: { self.lock.withLock { (Self.tap.addingTimeInterval(self.wall), self.instant.advanced(by: .seconds(self.continuous))) } })
     }
@@ -90,6 +99,7 @@ final class GoodnightHouse: @unchecked Sendable {
 
     func run(_ config: GoodnightConfig = GoodnightConfig(enabled: true), ha: HaConfig? = nil, clock: GoodnightClock? = nil,
              latest: (@Sendable () -> GoodnightConfig)? = nil, ours: @escaping @Sendable () -> Bool = { true },
+             commanded: @escaping @Sendable (String, Date) throws -> PersonCommand? = { _, _ in nil },
              willArm: @Sendable () async -> Void = {}) async -> GoodnightResult {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
@@ -103,7 +113,7 @@ final class GoodnightHouse: @unchecked Sendable {
             hook.0?(hook.1)
             return "inert"
         }, transport: { try self.answer($0) })
-        return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, willArm: willArm, client: client,
+        return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, willArm: willArm, client: client,
                                           calendar: calendar, sleep: { self.pass($0) },
                                           record: { record, _ in self.lock.withLock { self._record = record } })
     }

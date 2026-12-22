@@ -14,12 +14,40 @@ public enum GoodnightOutcome: Sendable, Equatable {
     case noAnswer
     /// The alarm took this run's Arm and was still in its exit delay at the end.
     case arming
-    /// The alarm took this run's Arm and is armed in another mode; the sentence says which.
+    /// The alarm took this run's Arm and ended otherwise; the sentence says how.
     case armedOther(String)
+    /// Someone's newer command won, so Goodnight sent the device nothing.
+    case left(GoodnightLeft)
     /// The alarm was already armed another way: nothing was sent, and the sentence says so.
     case leftArmed(String)
     /// The alarm was arming or going off: nothing was sent, and the sentence says so.
     case leftBusy(String)
+}
+
+/// The command Goodnight gave way to.
+public enum GoodnightLeft: Sendable, Equatable {
+    case disarmed, unlocked, opened, stopped
+
+    /// nil: the person asked for what Goodnight wants too.
+    init?(_ command: PersonCommand) {
+        switch command.action {
+        case AlarmAction.disarm.rawValue: self = .disarmed
+        case LockAction.unlock.rawValue: self = .unlocked
+        case DoorAction.open.rawValue: self = .opened
+        case DoorAction.stop.rawValue: self = .stopped
+        default: return nil
+        }
+    }
+
+    /// `name`: the door's; the alarm has none.
+    func sentence(_ name: String = "") -> String {
+        switch self {
+        case .disarmed: "You disarmed the alarm, so Goodnight didn't arm it."
+        case .unlocked: "You unlocked \(name), so Goodnight left it unlocked."
+        case .opened: "You opened \(name), so Goodnight left it open."
+        case .stopped: "You stopped \(name), so Goodnight left it alone."
+        }
+    }
 }
 
 extension GoodnightOutcome {
@@ -42,11 +70,12 @@ public struct GoodnightResult: Sendable, Equatable {
     public let arm: GoodnightArm?
     /// Lights Hearth couldn't tell about, by id.
     public let untoldLights: [String]
+    public let lockName: String
 
     public init(garages: [Garage], lights: GoodnightOutcome, lock: GoodnightOutcome, alarm: GoodnightOutcome,
-                arm: GoodnightArm? = nil, untoldLights: [String] = []) {
+                arm: GoodnightArm? = nil, untoldLights: [String] = [], lockName: String = "The door") {
         self.garages = garages; self.lights = lights; self.lock = lock; self.alarm = alarm; self.arm = arm
-        self.untoldLights = untoldLights
+        self.untoldLights = untoldLights; self.lockName = lockName
     }
 
     public var garagesClosed: Bool { garages.allSatisfy { $0.outcome == .done } }
@@ -94,6 +123,7 @@ public struct GoodnightResult: Sendable, Equatable {
             case .done: nil
             case .unread: "Couldn't read \(several ? garage.name : "the garage"), so it wasn't closed."
             case .noAnswer: "No answer from \(several ? garage.name : "the garage")."
+            case .left(let left): left.sentence(several ? garage.name : "the garage")
             case .notDone, .partly, .arming, .armedOther, .leftArmed, .leftBusy: "\(several ? garage.name : "Garage") wasn't closed."
             }
         }
@@ -101,12 +131,17 @@ public struct GoodnightResult: Sendable, Equatable {
         case .done: break
         case .partly: lines.append("Some lights weren't turned off.")
         case .noAnswer: lines.append("No answer from the lights.")
-        case .notDone, .unread, .arming, .armedOther, .leftArmed, .leftBusy: lines.append("Lights weren't turned off.")
+        case .notDone, .unread, .arming, .armedOther, .left, .leftArmed, .leftBusy: lines.append("Lights weren't turned off.")
         }
         if !untoldLights.isEmpty {
             lines.append("Couldn't tell for \(untoldLights.count) light\(untoldLights.count == 1 ? "" : "s").")
         }
-        if lock != .done { lines.append(lock == .noAnswer ? "No answer from the lock." : "Door wasn't locked.") }
+        switch lock {
+        case .done: break
+        case .left(let left): lines.append(left.sentence(lockName))
+        case .noAnswer: lines.append("No answer from the lock.")
+        default: lines.append("Door wasn't locked.")
+        }
         return lines
     }
 
@@ -115,6 +150,7 @@ public struct GoodnightResult: Sendable, Equatable {
         case .done: []
         case .arming: [Self.arming]
         case .armedOther(let line), .leftArmed(let line), .leftBusy(let line): [line]
+        case .left(let left): [left.sentence()]
         case .noAnswer: ["Couldn't confirm the alarm armed."]
         case .notDone, .partly, .unread: [Self.notArmed]
         }
