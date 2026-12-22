@@ -2050,7 +2050,10 @@ final class TapMatrix {
         func matches(_ el: XCUIElement?) -> Bool {
             guard let el, el.exists else { return false }
             let f = el.frame
+            // The whole card, not a part of it at its corner (rerun F: with the Snooze step up, the old index
+            // named a container at the card's origin that held only its header, so no step word counted).
             return abs(f.minX - frame.minX) < 3 && abs(f.minY - frame.minY) < 3
+                && abs(f.width - frame.width) < 3 && abs(f.height - frame.height) < 3
         }
         if matches(scope) { return scope }
         guard let marker = currentMarker, marker != "placeholder" else { return nil }
