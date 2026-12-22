@@ -221,11 +221,15 @@ public struct GoodnightRuntime: Sendable {
     // MARK: - Lock and alarm
 
     private struct AlarmStep {
-        /// `arming` or `noAnswer` until a later reading finds it armed as asked.
+        /// `arming`, `alreadyArming` or `noAnswer` until a later reading finds it armed as asked.
         var outcome: GoodnightOutcome
+        /// The Arm to read on for: this run's, or the one found arming.
         var sent: GoodnightArm?
-        /// The person armed it meanwhile: nothing was sent, and its end is still read.
+        /// Armed from Hearth by the person, which has its own answer: its end is read, but not watched
+        /// after the run.
         var theirs = false
+        /// It was arming already: not by this run's Arm.
+        var found = false
         var pending: Bool { sent != nil && outcome != .done }
     }
 
@@ -233,18 +237,61 @@ public struct GoodnightRuntime: Sendable {
     private func arm(_ mode: GoodnightArmMode?, _ start: Start) async -> AlarmStep {
         guard let mode else { return AlarmStep(outcome: .done) }
         let action: AlarmAction = mode == .home ? .armHome : .armNight
-        let step = await secure(haConfig.entityId, action: action.rawValue, start, mode: mode, confirmationAttempts: 0)
-        return AlarmStep(outcome: step.outcome, sent: step.sentAt.map {
+        var step = await secure(haConfig.entityId, action: action.rawValue, start, mode: mode, confirmationAttempts: 0)
+        if step.refused { step = await afterRefusal(mode, target: action.target) }
+        var alarm = AlarmStep(outcome: step.outcome, sent: step.sentAt.map {
             GoodnightArm(entityID: haConfig.entityId, target: action.target, sentAt: $0)
         }, theirs: step.theirs)
+        // Someone else's Arm, found in its exit delay: watched like this run's own. Not `pending`: that is an
+        // alarm about to go off.
+        guard step.seen == "arming" else { return alarm }
+        alarm.found = true
+        alarm.sent = GoodnightArm(entityID: haConfig.entityId, target: action.target, sentAt: clock.now)
+        alarm.theirs = armedFromHearth()
+        return alarm
+    }
+
+    /// The panel refused the Arm: it may have been armed a moment before. Its state decides, read a few
+    /// times as Home Assistant can be behind; the Arm isn't sent again.
+    private func afterRefusal(_ mode: GoodnightArmMode, target: String) async -> Secured {
+        var step = Secured(outcome: .noAnswer)
+        for attempt in 0..<Self.confirmationAttempts {
+            if attempt > 0 { do { try await sleep(Self.confirmationInterval) } catch { break } }
+            guard let json = try? await client.stateJson(haConfig.entityId), let state = AlarmState.fromJson(json),
+                  state.entityID == haConfig.entityId, !["unknown", "unavailable"].contains(state.state) else { continue }
+            if state.state == target { return Secured(outcome: .done) }
+            if let left = GoodnightResult.alarmLeft(state.state, wanted: mode) { return Secured(outcome: left, seen: state.state) }
+            step.outcome = left(haConfig.entityId).map { .left($0) } ?? .notDone
+        }
+        return step
+    }
+
+    /// The person's last command to the panel was an Arm, recent enough to be the one arming now.
+    private func armedFromHearth() -> Bool {
+        let since = clock.now.addingTimeInterval(-GoodnightArmCheck.tellsFor)
+        guard let last = (try? commanded(haConfig.entityId, since)).flatMap({ $0 }) else { return false }
+        return last.action != AlarmAction.disarm.rawValue
+    }
+
+    /// How a lock or arm step ended.
+    private struct Secured {
+        var outcome: GoodnightOutcome
+        /// When its command left, if it may have arrived.
+        var sentAt: Date?
+        /// It was the person's command.
+        var theirs = false
+        /// Home Assistant refused the command.
+        var refused = false
+        /// The state that kept the alarm from being armed.
+        var seen: String?
     }
 
     /// Locks or arms `entityID` and reads it again `confirmationAttempts` times. nil: not set up, so not
-    /// needed. `sentAt`: when its command left, if it may have arrived. `theirs`: it was the person's.
+    /// needed.
     private func secure(_ entityID: String?, action: String, _ start: Start, mode: GoodnightArmMode? = nil,
-                        confirmationAttempts: Int = Self.confirmationAttempts) async -> (outcome: GoodnightOutcome, sentAt: Date?, theirs: Bool) {
-        guard let entityID else { return (.done, nil, false) }
-        if let left = left(entityID) { return (.left(left), nil, false) }
+                        confirmationAttempts: Int = Self.confirmationAttempts) async -> Secured {
+        guard let entityID else { return Secured(outcome: .done) }
+        if let left = left(entityID) { return Secured(outcome: .left(left)) }
         let step = clock.step()
         let seen = Noted<String>()
         let sent = Noted<Sent>()
@@ -281,19 +328,20 @@ public struct GoodnightRuntime: Sendable {
                 wait: { try await sleep(Self.confirmationInterval) },
                 confirmationAttempts: confirmationAttempts)
             switch result {
-            case .confirmed: return (.done, sentAt.value, sent.value == .theirs)
+            case .confirmed: return Secured(outcome: .done, sentAt: sentAt.value, theirs: sent.value == .theirs)
             case .unconfirmed:
-                if let left = left(entityID) { return (.left(left), nil, false) }
-                return (.noAnswer, sentAt.value, sent.value == .theirs)
+                if let left = left(entityID) { return Secured(outcome: .left(left)) }
+                return Secured(outcome: .noAnswer, sentAt: sentAt.value, theirs: sent.value == .theirs)
             case .rejected, .obsolete:
-                if let left = undoneSince() { return (.left(left), nil, false) }
-                if let mode, let left = GoodnightResult.alarmLeft(seen.value, wanted: mode) { return (left, nil, false) }
+                if let left = undoneSince() { return Secured(outcome: .left(left)) }
+                if let mode, let left = GoodnightResult.alarmLeft(seen.value, wanted: mode) { return Secured(outcome: left, seen: seen.value) }
                 // Already locking when read: nothing to send, and its end isn't known yet.
-                return (seen.value == "locking" ? .noAnswer : .notDone, nil, false)
+                return Secured(outcome: seen.value == "locking" ? .noAnswer : .notDone)
             }
         } catch {
-            if let left = left(entityID) ?? (sent.value == nil ? undoneSince() : nil) { return (.left(left), nil, false) }
-            return (sent.value?.mayHaveArrived == true ? .noAnswer : .notDone, sentAt.value, sent.value == .theirs)
+            if let left = left(entityID) ?? (sent.value == nil ? undoneSince() : nil) { return Secured(outcome: .left(left)) }
+            return Secured(outcome: sent.value?.mayHaveArrived == true ? .noAnswer : .notDone, sentAt: sentAt.value,
+                           theirs: sent.value == .theirs, refused: sent.value == .refused)
         }
     }
 
@@ -376,12 +424,12 @@ public struct GoodnightRuntime: Sendable {
         guard let sent = alarm.sent, let json = try? await client.stateJson(sent.entityID),
               let state = AlarmState.fromJson(json), state.entityID == sent.entityID,
               !["unknown", "unavailable"].contains(state.state) else { return }
-        if state.state == "disarmed", left(sent.entityID) != nil {     // disarmed by hand after the Arm
+        if state.state == "disarmed", alarm.found || left(sent.entityID) != nil {     // disarmed after the Arm
             alarm.outcome = .armedOther(GoodnightResult.isNotArmed)
             return
         }
         alarm.outcome = state.state == sent.target ? .done
-            : state.state == "arming" ? (alarm.theirs ? .alreadyArming : .arming)
+            : state.state == "arming" ? (alarm.theirs || alarm.found ? .alreadyArming : .arming)
             : GoodnightResult.armedOther(state.state, asked: sent.target).map { .armedOther($0) } ?? .noAnswer
         if state.state == "arming" { alarm.sent?.exitDelay = goodnightExitDelay(json) }
     }

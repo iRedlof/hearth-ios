@@ -71,7 +71,7 @@ public struct GoodnightResult: Sendable, Equatable {
     public let lights: GoodnightOutcome
     public let lock: GoodnightOutcome
     public let alarm: GoodnightOutcome
-    /// The Arm this run sent, if it did.
+    /// The Arm to watch: the one this run sent, or the one it found arming.
     public let arm: GoodnightArm?
     /// Lights Hearth couldn't tell about, by id.
     public let untoldLights: [String]

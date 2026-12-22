@@ -87,6 +87,51 @@ struct GoodnightArmTests {
         #expect(house.services() == ["lock/lock", Self.night], "once, and no other mode instead")
     }
 
+    /// The panel changed a moment before our Arm reached it, so it refused: how it reads after that decides,
+    /// never the refusal, and never by a second Arm.
+    @Test(arguments: [("armed_night", "Goodnight completed successfully."),
+                      ("armed_home", "Goodnight completed successfully. The alarm was already armed Home, so it wasn't changed to Night."),
+                      ("armed_away", "Goodnight completed successfully. The alarm was already armed Away, so it wasn't changed to Night."),
+                      ("arming", "Goodnight didn't finish. The alarm was already arming."),
+                      ("pending", "Goodnight didn't finish. The alarm was already arming."),
+                      ("triggered", "Goodnight didn't finish. The alarm is going off, so Goodnight didn't change it."),
+                      ("disarmed", "Goodnight didn't finish. Alarm wasn't armed."),
+                      ("unavailable", "Goodnight didn't finish. Couldn't confirm the alarm armed."),
+                      ("unread", "Goodnight didn't finish. Couldn't confirm the alarm armed.")])
+    func aRefusedArmIsDecidedByTheReadingAfterIt(state: String, summary: String) async {
+        let house = await Self.refusing { house in
+            if state == "unread" { house.status["/api/states/\(GoodnightHouse.panel)"] = 502 } else { house.set(GoodnightHouse.panel, state) }
+        }
+        let result = await goodnight(house, .night)
+        #expect(house.services() == ["lock/lock", Self.night])
+        #expect(result.summary == summary)
+        #expect((house.record != nil) == (state == "armed_night"))
+        #expect((result.arm != nil) == (state == "arming"), "only one still arming is watched")
+    }
+
+    /// Home Assistant's own state can be a moment behind the panel's refusal.
+    @Test func aRefusedArmIsReadMoreThanOnce() async {
+        let house = await Self.refusing { _ in }
+        let refuse = house.before!
+        house.before = {
+            refuse($0)
+            if house.commands.count == 2, house.paths.last == "/api/states/\(GoodnightHouse.panel)" { house.set(GoodnightHouse.panel, "armed_night") }
+        }
+        #expect(await goodnight(house, .night).completed)
+        #expect(house.services() == ["lock/lock", Self.night])
+    }
+
+    /// Refuses the Arm, after `change` right before it leaves.
+    private static func refusing(_ change: @escaping @Sendable (GoodnightHouse) -> Void) async -> GoodnightHouse {
+        let usual = house()
+        _ = await usual.run(GoodnightConfig(enabled: true), ha: usual.haConfig(garage: nil))
+        let at = usual.paths.firstIndex(of: "/api/services/\(night)")!
+        let house = house()
+        house.status = ["/api/services/\(night)": 400]
+        house.before = { [unowned house] in if $0 == at { change(house) } }
+        return house
+    }
+
     /// A kept group whose lamps can't be told, with the real lock and alarm steps (#322 with #330).
     @Test func aKeptGroupThatCantBeToldStopsOnlyTheLights() async {
         let house = GoodnightHouse([GoodnightHouse.light("test_lamp"), GoodnightHouse.light("test_spot")] + GoodnightHouse.secure)

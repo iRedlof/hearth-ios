@@ -1,6 +1,6 @@
 import Foundation
 
-/// The one Arm a Goodnight sent.
+/// The one Arm a Goodnight sent, or found arming (`sentAt`: when it was found).
 public struct GoodnightArm: Sendable, Equatable {
     let entityID: String
     /// The state asked for: `armed_night` or `armed_home`.

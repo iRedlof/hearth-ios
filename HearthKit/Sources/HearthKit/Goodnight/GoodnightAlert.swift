@@ -55,7 +55,7 @@ public struct GoodnightAlert: Sendable {
         guard standing() != false else { return result.summary }     // the notification is the newer run's now
         let seen = clock.within(Self.seenWithin) && !Task.isCancelled
         let untold = seen ? nil : result.untold
-        var check = result.alarm == .arming ? result.arm.map { GoodnightArmCheck($0, home: home, untold: untold, now: clock.now) } : nil
+        var check = [.arming, .alreadyArming].contains(result.alarm) ? result.arm.map { GoodnightArmCheck($0, home: home, untold: untold, now: clock.now) } : nil
         // Still arming from the Goodnight before this one: its check goes on.
         if result.alarm == .alreadyArming, var before = kept, before.home == home, !before.shown {
             before.untold = untold

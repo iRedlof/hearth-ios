@@ -26,10 +26,11 @@ struct GoodnightAlertTests {
             GoodnightAlert(show: { body, after in self.add("\(after.map { "in \(Int($0.rounded()))" } ?? "now"): \(body)") },
                            remove: { self.add("removed") })
         }
-        func goodnight(_ house: House, ha: HaConfig? = nil) async -> String {
+        func goodnight(_ house: House, ha: HaConfig? = nil,
+                       commanded: @escaping @Sendable (String, Date) throws -> PersonCommand? = { _, _ in nil }) async -> String {
             let clock = house.clock()
             return await alert.covering(clock, home: "home", store: store) { ours in
-                await house.run(ha: ha ?? house.haConfig(), clock: clock, ours: ours)
+                await house.run(ha: ha ?? house.haConfig(), clock: clock, ours: ours, commanded: commanded)
             }
         }
         func read(_ house: House, home: String = "home") async {
@@ -319,6 +320,49 @@ struct GoodnightAlertTests {
         house.pass(80)
         await phone.read(house)
         #expect(phone.log.last == "removed")
+    }
+
+    /// Found arming, by a keypad or Home Assistant: nothing is sent, and it is watched to its end like
+    /// Goodnight's own.
+    @Test(arguments: [("armed_night", "removed"), ("disarmed", "now: The alarm isn't armed."),
+                      ("armed_away", "now: The alarm is armed Away, not Night.")])
+    func anAlarmFoundArmingIsWatched(ends: String, last: String) async throws {
+        let (house, phone) = (House(), Phone())
+        house.set(House.panel, "arming")
+        #expect(await phone.goodnight(house, ha: Self.alarmOnly(house)) == "Goodnight didn't finish. The alarm was already arming.")
+        #expect(!house.services().contains(Self.night))
+        #expect(try phone.store.check() != nil)
+        #expect(phone.log.last?.hasSuffix(": Couldn't confirm the alarm armed · Check again") == true)
+        house.set(House.panel, ends)
+        house.pass(5)
+        await phone.read(house)
+        #expect(phone.log.last == last)
+        #expect(try phone.store.check() == nil)
+    }
+
+    @Test(arguments: [("armed_night", "Goodnight completed successfully."),
+                      ("armed_home", "Goodnight didn't finish. The alarm is armed Home, not Night."),
+                      ("disarmed", "Goodnight didn't finish. The alarm isn't armed.")])
+    func anAlarmFoundArmingMayEndInTheRun(ends: String, summary: String) async throws {
+        let (house, phone) = (House(), Phone())
+        house.set(House.panel, "arming")
+        house.before = { _ in if house.elapsed > 5 { house.set(House.panel, ends) } }
+        #expect(await phone.goodnight(house, ha: Self.alarmOnly(house)) == summary)
+        #expect(!house.services().contains(Self.night))
+        #expect(phone.log == [Self.scheduled, "removed"])
+        #expect(try phone.store.check() == nil)
+    }
+
+    /// Armed from Hearth's own card a moment before: that Arm has its own answer, so no second notice. An
+    /// older one, or a Disarm, isn't what is arming now.
+    @Test(arguments: [("armNight", 30.0, false), ("armAway", 30, false), ("armNight", 700, true), ("disarm", 30, true)])
+    func theCardsOwnArmingIsNotWatchedTwice(action: String, ago: TimeInterval, watched: Bool) async throws {
+        let (house, phone) = (House(), Phone())
+        house.set(House.panel, "arming")
+        let tapped = PersonCommand(action: action, at: House.tap.addingTimeInterval(-ago))
+        let summary = await phone.goodnight(house, ha: Self.alarmOnly(house), commanded: { $1 <= tapped.at ? tapped : nil })
+        #expect(summary == "Goodnight didn't finish. The alarm was already arming.")
+        #expect(try (phone.store.check() != nil) == watched)
     }
 
     /// An Arm or Disarm from the card ends the watch, waiting or while Goodnight still runs: a panel
