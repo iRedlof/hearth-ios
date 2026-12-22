@@ -555,6 +555,7 @@ final class TapMatrix {
     private func judge(gid: String, row: String, target: String, expect: [String: Any], seq: Int,
                        before: String, frame: () -> CGRect) {
         let outcome = expect["outcome"] as? String ?? "noop"
+        titleMiss = nil
         let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? 12) : 4
         var front = "springboard"
         let deadline = Date().addingTimeInterval(window)
@@ -656,6 +657,7 @@ final class TapMatrix {
                 let sheet = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", "screen.\(want)")).firstMatch
                 pass = sheet.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title))
                     .firstMatch.waitForExistence(timeout: 3)
+                if !pass { titleMiss = "title '\(title)' not in screen.\(want); the app draws \(appLabels().prefix(15))" }
             }
             if pass, let absent = expect["absentText"] as? String {
                 pass = !hearth.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", absent)).firstMatch.exists
@@ -680,6 +682,7 @@ final class TapMatrix {
         // (openAppKey proves its card is back above, after returning to the Home Screen.)
         if !onHome { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
+            + (titleMiss.map { " " + $0 } ?? "")
             + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))")
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
         if !pass {
@@ -1471,6 +1474,9 @@ final class TapMatrix {
     /// already drawn at the mark (or before the action): a proof must be caused by the action.
     private var proofWords: [String] = []
     private var proofBefore: [String]?
+
+    /// Why an APP-SHEETS title check failed, with what the app drew.
+    private var titleMiss: String?
 
     /// The last app seed (stage and link), so a group seeds once per change.
     private var lastAppSeed = ""
