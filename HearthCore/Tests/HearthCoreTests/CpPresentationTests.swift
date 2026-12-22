@@ -11,9 +11,10 @@ final class CpPresentationTests: XCTestCase {
                 charging: nil, autoOn: true)
     }
 
-    func testAssignedUnknownSnoozesStillOffersOpenAndLeave() {
+    /// QA-104 (F-105 Q5): an unknown count is not 0, so the hold's second key is Snooze.
+    func testAssignedUnknownSnoozesOffersOpenAndSnooze() {
         for state in ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"] {
-            XCTAssertEqual(cpManualKeys(held(state)).map(\.command), ["open", "leave"])
+            XCTAssertEqual(cpManualKeys(held(state)).map(\.command), ["open", "snooze"])
         }
     }
 
@@ -138,12 +139,13 @@ final class CpPresentationTests: XCTestCase {
         }
     }
 
-    func testOfferOnlyExposesSnoozeWithConfirmedAllowance() {
+    /// An offer hides Snooze only when ChargePoint's count says none is left (QA-104: unknown snoozes).
+    func testOfferHidesSnoozeOnlyWithNoAllowanceLeft() {
         for allowance in [nil, -1, 0, 1, 2] as [Int?] {
             var value = held("ACCEPT_PENDING")
             value.snoozesLeft = allowance
             XCTAssertEqual(cpManualKeys(value).map(\.command),
-                           (allowance ?? 0) > 0 ? ["accept", "snooze"] : ["accept", "leave"])
+                           (allowance ?? 1) > 0 ? ["accept", "snooze"] : ["accept", "leave"])
         }
     }
 

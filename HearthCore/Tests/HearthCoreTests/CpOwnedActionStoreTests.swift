@@ -521,17 +521,28 @@ final class CpOwnedActionStoreTests: XCTestCase {
         XCTAssertNotNil(try value.autoTick(origin: XCTUnwrap(replacement.renderedOrigin), now: time.addingTimeInterval(3)))
     }
 
-    /// Android's rule: a hold whose count ChargePoint left out is unknown, not 0, so Auto decides
-    /// the snooze; admission still needs a count above 0. Refused for it, the hold is the owner's:
-    /// Drive now, once, and no snooze is claimed.
-    func testHeldSnoozeWithAnUnknownCountIsNotClaimedAndSaysDriveNowOnce() throws {
+    /// A hold whose count ChargePoint left out is unknown, not 0, so Auto decides the snooze
+    /// (Android `cpAutoDecide`) and admission lets it go (QA-104: an unknown count snoozes, only an
+    /// explicit 0 refuses). It is claimed, and no Drive now is said for it.
+    func testHeldSnoozeWithAnUnknownCountIsClaimedAndSaysNoDriveNow() throws {
         let value = try store()
         let time = now.addingTimeInterval(181)
         var alerts: [CpAlert] = []
         let held = try observed(value, observation("PENDING_PLUG_IN"), at: time)
+        let owner = try value.autoTick(origin: XCTUnwrap(held.renderedOrigin), now: time) { alert, _ in alerts.append(alert) }
+        XCTAssertNotNil(owner, "the snooze is claimed")
+        XCTAssertEqual(try value.snapshot(now: time).operation?.action, .snooze)
+        XCTAssertEqual(alerts, [], "nothing said before ChargePoint answers")
+    }
+
+    /// An explicit 0 for the hold is never claimed: Drive now, once.
+    func testHeldSnoozeWithAnExplicitZeroIsNotClaimedAndSaysDriveNowOnce() throws {
+        let value = try store()
+        let time = now.addingTimeInterval(181)
+        var alerts: [CpAlert] = []
+        let held = try observed(value, observation("PENDING_PLUG_IN", allowance: 0), at: time)
         XCTAssertNil(try value.autoTick(origin: XCTUnwrap(held.renderedOrigin), now: time) { alert, _ in alerts.append(alert) })
-        XCTAssertEqual(alerts, [.driveNow])
-        let again = try observed(value, observation("PENDING_PLUG_IN"), at: time.addingTimeInterval(1))
+        let again = try observed(value, observation("PENDING_PLUG_IN", allowance: 0), at: time.addingTimeInterval(1))
         XCTAssertNil(try value.autoTick(origin: XCTUnwrap(again.renderedOrigin), now: time.addingTimeInterval(1)) { alert, _ in
             alerts.append(alert)
         })
