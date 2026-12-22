@@ -219,7 +219,8 @@ for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
-            assert set(s) - {"sent"} <= (lock if g["surface"] == "cp-lock" else other) and len(set(s) - {"sent"}) == 1, (gid, c["row"], s)
+            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set())   # each beside the step it qualifies
+            assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {" in open("HearthTapMatrixTests/TapMatrixEngine.swift").read()
 print("ok   a key's word is tapped again only once its step is seen drawn (the early taps: then 'Tap again')")
@@ -445,7 +446,7 @@ for n in ("near", "nearTap"): assert fn(n)
 t = fn("nearTap"); order = ["quietLog()", "sameFrame(", "expectCaught(&expect)", "caseStart()", "tap(CGPoint"]
 assert [t.index(x) for x in order] == sorted(t.index(x) for x in order), "the key's place, the quiet log and the catcher's count are read before the tap"
 c = fn("expectCaught"); assert c.index("quietLog()") < c.index("blankTaps()") and 'expect["noReads"] = true; expect["blankTaps"] = taken' in c
-j = fn("judge"); assert 'pass = pass && Self.caught(reads: log.reads, noReads: expect["noReads"] as? Bool == true, was: landed?.0, now: landed?.1)\n        case "reads"' in j
+j = fn("judge"); assert 'pass = pass && Self.caught(reads: after.reads, noReads: noReads, was: landed?.0, now: landed?.1)\n        case "reads"' in j
 print("ok   QA-177: an edge tap needs its own key's command; a no-op beside a key reads nothing and lands on the catcher")
 import importlib.util
 stub = importlib.util.module_from_spec(importlib.util.spec_from_file_location("stub_server", sys.argv[1] + "/stub_server.py")); stub.__spec__.loader.exec_module(stub)
@@ -474,9 +475,18 @@ for part in (d[d.index('"edge"'):d.index('"blank"] as? Bool')], d[d.index('"blan
     assert part.index("expectCaught(&expect)") < part.index("caseStart()") < part.index("tap(p)") < part.index("expect: expect"), "the log is quiet and the count read before the tap, and judged after it"
 assert "expectCaught(&expect)" in fn("nearTap") and "Self.caught(" in fn("judge")
 assert 'catcher = "chargePoint"' in fn("runCard") and 'catcher = "widget"' in fn("runWidget"), "each card's own catcher is counted"
-left = cases.not_proven_landed(groups)
-assert {"LA-ALL-EDGE", "LA-ALL-BLANK", "DI-X-ALL-BLANK"} <= set(left) and not [r for r in left if r.startswith(("W-", "CPW-", "CPB-"))], left
-assert json.load(open(docs + "cases.json"))["notProvenLanded"] == left
-print("ok   QA-177: every tap off a key of a Home Screen card proves it landed; the Lock Screen's and the island's are listed as not proven")
+left, reads = cases.not_proven_landed(groups), cases.reads_not_judged(groups)
+assert {"LA-ALL-EDGE", "LA-ALL-BLANK", "LA-ALL-INERT", "DI-X-ALL-BLANK", "DI-X-INLINE", "DI-X-CHARGING", "DI-X-WORKING"} <= set(left), left
+assert {r for r in left if r.startswith(("W-", "CPW-", "CPB-"))} == {r for r, s, how in cases.off_key_rows(groups) if how == "key" and s in ("widget", "cp-widget")}, left
+assert set(reads) == {"CPB-STEP-TEXT", "CPB-STEP-LOADING", "CPW-13-WORKING", "W-ALL-WORKING"}, reads
+rest = {r for r, s, how in cases.off_key_rows(groups) if how == "atRest"}
+assert rest == {"W-LIGHTS-UNAVAIL", "W-THERMO-FAILED", "W-THERMO-LITKEY", "W-TILE-UNAVAIL"}, rest
+doc = json.load(open(docs + "cases.json")); assert doc["notProvenLanded"] == left and doc["readsNotJudged"] == reads
+r = fn("runCase"); assert r.index("expectCaught(&expect)") < r.index("caseStart()") < r.index("perform(target"), "a point's count is read before its tap"
+t = p[p.index('step["tapText"] as? String'):p.index('step["tapTextNear"]')]
+assert t.index("quietLog()") < t.index("flowBlankTaps = blankTaps()") < t.index("flowReadsFrom = quietAt") < t.index("el.tap()"), "a text's count is read before its tap"
+assert 'expect["blankTaps"] as? Int ?? flowBlankTaps' in j and "flowReadsFrom != nil" in j and 'catcher = "chargePoint"' in fn("runPlaceholder")
+e = fn("ensureBase"); assert e.index("awaitCatcherRead()") < e.index("base.isEmpty") and "noteCaught(landed, seq: seq)" in j, "the next tap doesn't wait for the card's own read"
+print("ok   QA-177: every tap off a key of a Home Screen card proves it landed; the rest are listed as not proven")
 print("cases lint: all tests passed")
 PY

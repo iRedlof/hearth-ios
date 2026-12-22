@@ -3821,6 +3821,9 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: nil), "a count that vanished passed")
         XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: nil, now: nil), "a build with no catcher: a read still fails")
         XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: nil, now: nil))
+        // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
+        XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
+        XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))
         // An edge tap's command is its own key's: the neighbour's never passes (review of ca9a52ce).
         let steps: [String: Any] = ["outcome": "sends", "service": "climate.set_temperature", "calls": [
             ["key": "^Lower heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": -1.0],

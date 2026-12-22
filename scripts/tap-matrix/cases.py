@@ -572,10 +572,10 @@ WIDGET_STATES = [
         ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapKey": "^Raise heat setpoint"}),
          expect("noop"))]),
     ("thermo-failed", "Thermostat", "medium", "Hallway", {"serviceMode": "fail"}, [
-        ("W-THERMO-FAILED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(5), SENT("climate.set_temperature"), {"tapText": "^Home Assistant replied 500$"}),
+        ("W-THERMO-FAILED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(5), SENT("climate.set_temperature"), {"tapText": "^Home Assistant replied 500$", "atRest": True}),
          expect("noop"))]),
     ("thermo-small-lit", "Thermostat", "small", "Hallway", {}, [
-        ("W-THERMO-LITKEY", flow({"tapText": "^Heat, on$"}), expect("noop"))]),
+        ("W-THERMO-LITKEY", flow({"tapText": "^Heat, on$", "atRest": True}), expect("noop"))]),
     ("thermo-xxxl", "Thermostat", "medium", "Hallway", {"contentSize": "accessibility-extra-extra-extra-large"}, [
         ("W-THERMO-XXXL", key("Open Thermo readings and controls"), expect("opensApp", screen="thermostat"))]),
     ("car-xxxl", "Car", "medium", "Stargate", {"contentSize": "accessibility-extra-extra-extra-large"}, [
@@ -584,12 +584,12 @@ WIDGET_STATES = [
     ("car-settings", "Car", "medium", "Stargate", {"ha": 404}, [
         ("W-CAR-SETTINGS", key("Open Settings"), expect("opensApp", screen="widgetPage"))]),
     ("tiles-unavailable", "Favourites", "medium", "Coffee", {"haPatch": {"switch.coffee_maker": {"state": "unavailable"}}}, [
-        ("W-TILE-UNAVAIL", flow({"tapText": "^Coffee maker, Unavailable$"}), expect("noop"))]),
+        ("W-TILE-UNAVAIL", flow({"tapText": "^Coffee maker, Unavailable$", "atRest": True}), expect("noop"))]),
     ("quick-unavailable", "Quick", "medium", "Movie", {"haPatch": {"script.movie_time": {"state": "unavailable"}}}, [
-        ("W-TILE-UNAVAIL", flow({"tapText": "^Movie time, Unavailable$"}), expect("noop"))]),
+        ("W-TILE-UNAVAIL", flow({"tapText": "^Movie time, Unavailable$", "atRest": True}), expect("noop"))]),
     ("lights-unavailable", "Lights", "medium", "Kitchen", {}, [
         ("W-ALL-DISABLED", key("Previous page"), expect("noop")),
-        ("W-LIGHTS-UNAVAIL", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Kitchen, Unavailable$"}),
+        ("W-LIGHTS-UNAVAIL", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Kitchen, Unavailable$", "atRest": True}),
          expect("noop"))]),
 ]
 
@@ -857,21 +857,41 @@ APP = [
 
 # Rows not run as Simulator cases, each with why; the record counts them as not passed unless the
 # reason is an approved substitute (`substitute: True`) or N/A.
-# Rows whose taps off a key are judged by what they send, open and redraw, but whose landing is NOT proven: these
-# surfaces keep no count of the taps their catcher took, so a tap that never arrived looks the same (review of c7164d63).
+# Rows whose taps expect nothing, judged by what they send, open and redraw, but whose landing is NOT proven: a tap that
+# never arrived looks the same (reviews of c7164d63 and 01108bb9). The Lock Screen and the island keep no count of the taps
+# their catcher took; a key drawn inert may take its tap itself, so the card's catcher need not count it.
 NO_COUNT = {"cp-lock": "the Lock Screen's card keeps no count of the taps its catcher took",
             "cp-island": "the island keeps no count of the taps its catcher took",
             "cp-compact": "the island keeps no count of the taps its catcher took"}
+INERT_KEY = "a key drawn inert may take the tap itself, so the card's catcher need not count it"
+READS_THEN = "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
+
+
+def off_key_rows(groups):
+    """(row, surface, how) of every tap that expects nothing: "point", "text", "atRest" (a text of a card at rest) or "key"."""
+    for g in groups:
+        for rule in (g.get("discover") or {}).get("rules", []):
+            if rule["expect"].get("outcome", "noop") == "noop": yield rule["row"], g["surface"], "key" if rule.get("type") == "button" else "point"
+        for c in g.get("cases", []):
+            if c["expect"].get("outcome", "noop") != "noop": continue
+            t = c["target"]; last = (t.get("steps") or [{}])[-1]
+            how = "atRest" if last.get("atRest") else "text" if "tapText" in last else "point" if t["kind"] == "point" else "key"
+            yield c["row"], g["surface"], how
 
 
 def not_proven_landed(groups):
-    """{row: why} for every no-op row of a surface without a count; a Home Screen card's are proven (`expectCaught`)."""
+    """{row: why}. Every other tap off a key on a Home Screen card is proven by the count (`expectCaught`, `flowBlankTaps`)."""
     out = {}
-    for g in groups:
-        why = next((w for s, w in NO_COUNT.items() if g["surface"] == s), None)
-        for rule in (g.get("discover") or {}).get("rules", []) if why else []:
-            if rule["expect"].get("outcome", "noop") == "noop" and rule.get("type") != "button": out[rule["row"]] = why
+    for row, surface, how in off_key_rows(groups):
+        if surface in ("app", "deeplink", "probe"): continue
+        if surface in NO_COUNT: out[row] = NO_COUNT[surface]
+        elif how == "key": out[row] = INERT_KEY
     return dict(sorted(out.items()))
+
+
+def reads_not_judged(groups):
+    """{row: why}: Home Screen texts whose tap is proven to land, tapped while the card's own reads may run."""
+    return {row: READS_THEN for row, surface, how in sorted(set(off_key_rows(groups))) if how == "text" and surface not in NO_COUNT}
 
 
 NOT_AUTOMATED = {
@@ -1781,6 +1801,9 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: nil), "a count that vanished passed")
         XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: nil, now: nil), "a build with no catcher: a read still fails")
         XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: nil, now: nil))
+        // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
+        XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
+        XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))
         // An edge tap's command is its own key's: the neighbour's never passes (review of ca9a52ce).
         let steps: [String: Any] = ["outcome": "sends", "service": "climate.set_temperature", "calls": [
             ["key": "^Lower heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": -1.0],
@@ -1917,7 +1940,7 @@ def main():
     problems += [f"method {m} mixes text sizes {sorted(map(str, v))}" for m, v in sizes.items() if len(v) > 1]
     doc = {"tableSha256": table.table_sha256(os.path.join(DOCS, "intent-table.md")),
            "groups": groups, "notAutomated": remaining(rows, groups),
-           "notProvenLanded": not_proven_landed(groups)}
+           "notProvenLanded": not_proven_landed(groups), "readsNotJudged": reads_not_judged(groups)}
     body = json.dumps(doc, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
     path = os.path.join(DOCS, "cases.json")
     swift_path = os.path.join(HERE, "..", "..", "HearthTapMatrixTests", "TapMatrixTests.swift")

@@ -292,8 +292,8 @@ final class TapMatrix {
             return record(gid: gid, row: "*", target: "placeholder", pass: false, detail: "the placeholder entry wasn't drawn in 20 s")
         }
         let base = bodyHash(frame)
-        currentMarker = "placeholder"; homeBase = homeHash()
-        defer { currentMarker = nil; homeBase = "" }
+        currentMarker = "placeholder"; homeBase = homeHash(); catcher = "chargePoint"
+        defer { currentMarker = nil; homeBase = ""; catcher = nil }
         cardCache = frame; cardRelocate = { frame }
         for c in group["cases"] as? [[String: Any]] ?? [] {
             currentCase = c["id"] as? String   // review C2: every case answers exactly once
@@ -354,7 +354,7 @@ final class TapMatrix {
         proofWords = []; proofBefore = nil   // a widget case never inherits an app case's proofs
         let row = c["row"] as? String ?? "?"
         let target = c["target"] as? [String: Any] ?? [:]
-        let expect = c["expect"] as? [String: Any] ?? [:]
+        var expect = c["expect"] as? [String: Any] ?? [:]
         if skipped(gid: gid, row: row, target: describe(target)) { return }
         operations = Self.operations(of: target, expect: expect, keys: operationKeys)
         currentStepWords = expect["outcome"] as? String == "step" ? expect["all"] as? [String] : nil
@@ -367,6 +367,9 @@ final class TapMatrix {
         // answer key where the next case's key had been (rerun 1: an "Accept now" answered by "Snooze").
         readCache = nil
         if !base.isEmpty { settle(frame()) }
+        if target["kind"] as? String == "point", expect["outcome"] as? String ?? "noop" == "noop", let why = expectCaught(&expect) {
+            return record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: \(why)")
+        }
         let f = frame()
         // The island has no pixel base (its time bar animates, and the system expands and collapses it):
         // there a no-op is judged by nothing sent, nothing opened and the Home Screen kept (rerun 1).
@@ -384,7 +387,7 @@ final class TapMatrix {
         if let overlay = systemOverlay() {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
-        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil
+        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; flowReadsFrom = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil
         moving = (expect["moving"] as? [String: Any]).map(Moving.init)
         guard perform(target, frame: f) else {
@@ -478,12 +481,19 @@ final class TapMatrix {
                     // the card's texts that match, then that one label by an exact live query.
                     // Whether a text takes a tap is never asked, so its point counts as covered and is judged as one
                     // (discovery's rule): only as "nothing happens", with the whole card's picture unchanged.
+                    let atRest = catcher != nil && step["atRest"] as? Bool == true
+                    if atRest, !quietLog() { lastAmbiguity = "NOT TAPPED: the card's own reads didn't end in 45 s"; return false }
                     let texts = scope == nil ? labels(in: frame).filter { !$0.isButton }.map(\.label) : liveTextLabels(in: frame)
                     let found = texts.filter { $0.range(of: pattern, options: .regularExpression) != nil }
                     if Set(found).count > 1 { lastAmbiguity = "AMBIGUOUS: texts \(found) match /\(pattern)/ in one card"; return false }
                     guard let label = found.first, let el = liveText(label, in: frame) else { return false }
                     textTapped = true; workingText = moving == nil ? nil : label
                     pictureBefore = cardPicture(frame)
+                    if keysBefore != nil {   // a no-op: its landing is counted, and at rest nothing may be read after it
+                        flowBlankTaps = blankTaps()
+                        if flowBlankTaps == -1 { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
+                        if atRest { flowReadsFrom = quietAt }
+                    }
                     guard el.tap() else { return false }
                     if var open = openStep {
                         // A redraw shows ~2 s late (review of a03c60a3): the step is read again and again until 3 s after
@@ -819,11 +829,19 @@ final class TapMatrix {
     private static let nearLaunchReserve = 3
     private static let nearSettle: TimeInterval = 90
     /// The count of the catcher under the card being tapped: "widget", or ChargePoint's own "chargePoint"; nil where there
-    /// is none to read (the Lock Screen, the island: cases.py NOT_PROVEN_LANDED).
+    /// is none to read (the Lock Screen, the island: cases.py `not_proven_landed`).
     private var catcher: String?
     /// The catcher's count just before a flow's tap beside a live key (`tapTextNear`); nil: no such tap in this
     /// case, or a build without a catcher.
     private var flowBlankTaps: Int?
+    /// The log's place just before a flow's tap on a text of a card at rest: no read may follow it. Nil: the flow's own
+    /// command still runs, or its step has just opened, so a read may be theirs (cases.py `reads_not_judged`).
+    private var flowReadsFrom: Int?
+    /// ChargePoint's widget reads once more within 30 s of a tap its catcher took (a push folded into the tap's own reload
+    /// is then never lost, `CpWidgetBlankTap.readAgain`). Where that read is still to come: the log's place at the tap, and its time.
+    private var catcherRead: (from: Int, tapped: Date)?
+    private static let catcherReadLimit: TimeInterval = 35
+    private var lastTap = Date.distantPast
 
     private struct NearTap { let row: String, target: String, offset: CGVector, expect: [String: Any], key: Item, keyAt: CGRect }
 
@@ -934,10 +952,12 @@ final class TapMatrix {
     }
 
     /// Waits until the stub's log is quiet (3 s without a request), so a read after the tap is the tap's own.
+    private var quietAt = -1   // the log's place when it was last found quiet
     private func quietLog() -> Bool {
         let until = Date().addingTimeInterval(45)
         while Date() < until {
             let end = stubSeq()
+            quietAt = end
             if end == 0 { return true }
             guard end > 0, let last = stubLog(since: end - 1).entries.last?["t"] as? Double else { Thread.sleep(forTimeInterval: 1); continue }
             let still = Date().timeIntervalSince1970 - last
@@ -957,6 +977,25 @@ final class TapMatrix {
         expect["noReads"] = true; expect["blankTaps"] = taken
         return nil
     }
+
+    /// A tap ChargePoint's catcher took: its card's own read is still to come. The placeholder entry never reads.
+    private func noteCaught(_ landed: (Int, Int)?, seq: Int) {
+        guard catcher == "chargePoint", currentMarker != "placeholder", let landed, landed.1 > landed.0 else { return }
+        catcherRead = (seq, lastTap)
+    }
+
+    /// Before the next tap: that read is over, or 35 s have passed since the tap. It is never excused, only waited for.
+    private func awaitCatcherRead() {
+        guard let due = catcherRead else { return }
+        catcherRead = nil
+        while !Self.catcherReadOver(widgetReads: stubLog(since: due.from).cardReads, waited: Date().timeIntervalSince(due.tapped)) {
+            Thread.sleep(forTimeInterval: 1)
+        }
+        NSLog("TAPMATRIX-REREAD %@ after %.1f s, the card's own reads since: %d", currentCase ?? "-", Date().timeIntervalSince(due.tapped), stubLog(since: due.from).cardReads)
+    }
+
+    /// Pure, self-tested.
+    static func catcherReadOver(widgetReads: Int, waited: TimeInterval) -> Bool { widgetReads > 0 || waited >= catcherReadLimit }
 
     /// What a tap that must reach no key left behind (pure, self-tested): no read when none may follow, and the
     /// catcher's count up by exactly one (`was` nil: this build's card has none).
@@ -1148,7 +1187,11 @@ final class TapMatrix {
             // (A working case's ring moves: its whole-card picture below, with only that left out, decides what changed.)
             pass = Self.noopPass(quiet: Self.isQuiet(front: front, log), changed: changed && workingText == nil, keysBefore: keysBefore, keysAfter: keysAfter,
                                  sigBefore: sigBefore, sigAfter: sigAfter)
-            let landed = (expect["blankTaps"] as? Int).map { was in (was, blankTaps() ?? -1) }
+            let landed = (expect["blankTaps"] as? Int ?? flowBlankTaps).map { was in (was, blankTaps() ?? -1) }
+            let noReads = expect["noReads"] as? Bool == true || flowReadsFrom != nil
+            let after = flowReadsFrom.map { stubLog(since: $0) } ?? log   // unreadable: not proven
+            if !after.readable { pass = false }
+            noteCaught(landed, seq: seq)
             stepDetail = landed.map { " taken by the catcher: \($0.0) → \($0.1)" } ?? ""
             if let nearest = expect["nearest"] as? [String] { stepDetail += " expected: no key acts, the nearest by its frame is \(nearest.joined(separator: " or "))" }
             stepDetail += (keysBefore == keysAfter ? "" : " keys before=\(Self.describeCounts(keysBefore ?? [:])) after=\(Self.describeCounts(keysAfter))")
@@ -1174,7 +1217,7 @@ final class TapMatrix {
                 }
             }
             // Last, so no branch above answers over it.
-            pass = pass && Self.caught(reads: log.reads, noReads: expect["noReads"] as? Bool == true, was: landed?.0, now: landed?.1)
+            pass = pass && Self.caught(reads: after.reads, noReads: noReads, was: landed?.0, now: landed?.1)
         case "reads":   // a real re-read; the plug re-check is the only send allowed beside it
             pass = front == "springboard" && (log.commandsBesidesRecheck.map { $0.0 } + log.services).isEmpty
                 && log.opens.isEmpty && log.reads > 0
@@ -1365,6 +1408,7 @@ final class TapMatrix {
     /// review of bf707634).
     @discardableResult
     private func ensureBase(frame: () -> CGRect, base: String, reseed: () -> Void) -> Bool {
+        awaitCatcherRead()
         if base.isEmpty {   // no pixel base (the island): close any open step by its own cancel
             for word in ["Not yet", "Cancel"] { if let b = button(word, in: frame()), b.tap() { Thread.sleep(forTimeInterval: 1.5) } }
             return true
@@ -3565,7 +3609,7 @@ final class TapMatrix {
     }
 
     func tap(_ p: CGPoint) {
-        tapEpoch += 1; homeSeenAt = Date()
+        tapEpoch += 1; homeSeenAt = Date(); lastTap = homeSeenAt
         NSLog("TAPMATRIX-TAP %@", "{\"at\":\(Date().timeIntervalSince1970),\"x\":\(p.x),\"y\":\(p.y),\"case\":\"\(currentCase ?? "-")\"}")
         coordinate(p).tap()
     }
@@ -3665,6 +3709,11 @@ final class TapMatrix {
                 e["method"] as? String == "GET" && ((e["path"] as? String)?.contains("/phone/snapshot") == true
                     || (e["path"] as? String)?.hasPrefix("/api/states") == true)
             }.count + entries.filter { $0["method"] as? String == "POST" && $0["path"] as? String == "/api/template" }.count
+        }
+        /// Any read by the widgets' extension: ChargePoint's snapshot, or Home Assistant's states.
+        var cardReads: Int {
+            StubLog(entries: entries.filter { ((($0["headers"] as? [String: Any])?["User-Agent"] as? String) ?? "").contains("HearthWidgets") },
+                    readable: readable).reads
         }
         var widgetReads: Int {
             entries.filter { e in

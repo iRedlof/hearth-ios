@@ -10403,6 +10403,7 @@
         ]
        },
        {
+        "atRest": true,
         "tapText": "^Home Assistant replied 500$"
        }
       ]
@@ -10434,6 +10435,7 @@
       "kind": "flow",
       "steps": [
        {
+        "atRest": true,
         "tapText": "^Heat, on$"
        }
       ]
@@ -10566,6 +10568,7 @@
       "kind": "flow",
       "steps": [
        {
+        "atRest": true,
         "tapText": "^Coffee maker, Unavailable$"
        }
       ]
@@ -10601,6 +10604,7 @@
       "kind": "flow",
       "steps": [
        {
+        "atRest": true,
         "tapText": "^Movie time, Unavailable$"
        }
       ]
@@ -10668,6 +10672,7 @@
         ]
        },
        {
+        "atRest": true,
         "tapText": "^Kitchen, Unavailable$"
        }
       ]
@@ -32515,13 +32520,27 @@
   }
  },
  "notProvenLanded": {
+  "DI-C-LONGPRESS": "the island keeps no count of the taps its catcher took",
   "DI-X-ALL-BLANK": "the island keeps no count of the taps its catcher took",
   "DI-X-ALL-TEXT": "the island keeps no count of the taps its catcher took",
+  "DI-X-CHARGING": "the island keeps no count of the taps its catcher took",
   "DI-X-EDGE": "the island keeps no count of the taps its catcher took",
+  "DI-X-INLINE": "the island keeps no count of the taps its catcher took",
+  "DI-X-WORKING": "the island keeps no count of the taps its catcher took",
   "LA-ALL-BLANK": "the Lock Screen's card keeps no count of the taps its catcher took",
   "LA-ALL-EDGE": "the Lock Screen's card keeps no count of the taps its catcher took",
+  "LA-ALL-INERT": "the Lock Screen's card keeps no count of the taps its catcher took",
   "LA-ALL-TEXT": "the Lock Screen's card keeps no count of the taps its catcher took",
-  "LA-ALL-WORKING": "the Lock Screen's card keeps no count of the taps its catcher took"
+  "LA-ALL-WORKING": "the Lock Screen's card keeps no count of the taps its catcher took",
+  "W-ALL-DISABLED": "a key drawn inert may take the tap itself, so the card's catcher need not count it",
+  "W-LIGHTS-PAGE": "a key drawn inert may take the tap itself, so the card's catcher need not count it",
+  "W-THERMO-MODEKEY": "a key drawn inert may take the tap itself, so the card's catcher need not count it"
+ },
+ "readsNotJudged": {
+  "CPB-STEP-LOADING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
+  "CPB-STEP-TEXT": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
+  "CPW-13-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
+  "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
  "tableSha256": "cb2a3f9b6294f2e185590a5fd420529578a374c00633b7ecb9e56e8175b03e78"
 }
