@@ -192,6 +192,22 @@ public struct CpCardKey: Equatable, Sendable {
 public struct CpCardCaption: Equatable, Sendable {
     public let text: String
     public let warn: Bool
+    /// A command's outcome: drawn like this where `text` doesn't fit, and never dropped.
+    public let short: String?
+
+    public init(text: String, warn: Bool, short: String? = nil) {
+        self.text = text; self.warn = warn; self.short = short
+    }
+}
+
+/// `caption` fitted: whole, else its `short`; without one, as `cpFitLine` has it (shortened, or dropped).
+public func cpFitCaption(_ caption: CpCardCaption, scales: [Double],
+                         wrap: (_ text: String, _ scale: Double, _ lines: Int) -> [String]?) -> CpFittedLine? {
+    guard let short = caption.short else {
+        return cpFitLine(caption.text, rule: CpLineRule(scales: scales, wrapLines: 1, cuts: false), wrap: wrap)
+    }
+    return cpFitLine(caption.text, rule: CpLineRule(scales: scales, wrapLines: 1, cuts: false, shortens: false), wrap: wrap)
+        ?? cpFitShown(short, rule: CpLineRule(scales: scales, wrapLines: 1, cuts: false, shortens: false), wrap: wrap)
 }
 
 /// A confirmed command running: its word and spinner take the key row alone.

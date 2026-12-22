@@ -41,3 +41,8 @@ public func cpNotSentLine(_ action: String?) -> String {
     }
     return name.map { "\($0) wasn't sent" } ?? "Not sent"
 }
+
+/// `cpNotSentLine` over the pre-join card's two lines ("Join" / "wasn't sent").
+func cpNotSentCaption(_ action: String?) -> String {
+    cpNotSentLine(action).replacingOccurrences(of: " wasn't", with: "\nwasn't")
+}

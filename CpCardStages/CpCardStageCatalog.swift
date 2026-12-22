@@ -108,6 +108,27 @@ enum CpCardStageCatalog {
         return ([longLevels, leave, leaveSix] + failedCheck).map {
             let card = CpCardStageInputs.homeCard($0, now: now)
             return CpCardStage(input: $0, content: live($0, now: now), card: card, confirm: widgetConfirm($0, card: card, now: now))
+        } + outcomeStages(inputs, now: now)
+    }
+
+    /// The phone's own command outcomes (QA-41, QA-68) on the run card, as `displaySnapshot` words
+    /// them: each with its short form, over the stage it can land on, the longest of each included.
+    static let outcomes: [(id: String, on: String, line: String, short: String)] = [
+        ("joined-without-auto", "03-in-line-auto-off", CpFeedback.joinedWithoutAuto.message, CpFeedback.joinedWithoutAuto.short),
+        ("leave-not-sent", "03-in-line-auto-off", cpNotSentLine("leave"), CpFeedback.notSent.short),
+        ("no-response", "03-in-line-auto-off", CpFeedback.noResponse.message, CpFeedback.noResponse.short),
+        ("done-not-sent", "21-not-charging", cpNotSentLine("done"), CpFeedback.notSent.short),
+        ("details-changed", "05-offer-auto-off", CpFeedback.detailsChanged.message, CpFeedback.detailsChanged.short),
+    ]
+
+    private static func outcomeStages(_ inputs: [CpCardStageInput], now: Date) -> [CpCardStage] {
+        outcomes.compactMap { outcome in
+            guard let base = inputs.first(where: { $0.id == outcome.on }) else { return nil }
+            let input = CpCardStageInput(id: "outcome-\(outcome.id)", title: base.title, caption: base.caption, state: base.state)
+            var card = CpCardStageInputs.homeCard(input, now: now)
+            card.statusLine = outcome.line
+            card.statusLineShort = outcome.short
+            return CpCardStage(input: input, content: live(input, now: now), card: card)
         }
     }
 

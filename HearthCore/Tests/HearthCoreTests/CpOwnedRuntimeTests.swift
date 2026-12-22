@@ -145,6 +145,7 @@ final class CpOwnedRuntimeTests: XCTestCase {
         XCTAssertEqual(transport.mutations, 0)
         XCTAssertNil(stored.operation)
         XCTAssertEqual(shown.statusDescription, "Join wasn't sent")
+        XCTAssertEqual(shown.sub, "Join\nwasn't sent", "named on the pre-join card too")
         XCTAssertEqual(stored.lastAction?.requestSent, false)
         // The widget's own read after the tap still says so, and sends nothing.
         let redrawn = try await runtime.refresh()
@@ -239,6 +240,10 @@ final class CpOwnedRuntimeTests: XCTestCase {
         XCTAssertEqual(shown.autoControl, .resume)
         XCTAssertEqual(shown.bigAnswer, "#3", "in line")
         XCTAssertEqual(shown.statusLine, "Joined · Auto didn't start")
+        XCTAssertEqual(shown.statusLineShort, "Auto didn't start")
+        var later = shown
+        later.statusLine = "Not confirmed"
+        XCTAssertNil(later.statusLineShort, "a new line never keeps the last one's short form")
         // The widget's own read after the tap still says it, and starts nothing.
         let redrawn = try await runtime.refresh()
         XCTAssertEqual(redrawn.statusLine, "Joined · Auto didn't start")

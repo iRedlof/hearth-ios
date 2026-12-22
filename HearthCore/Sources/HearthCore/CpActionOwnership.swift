@@ -26,6 +26,18 @@ public enum CpFeedback: String, Codable, Sendable, Error {
         case .joinedWithoutAuto: "Joined · Auto didn't start"
         }
     }
+    /// `message` where it doesn't fit.
+    public var short: String {
+        switch self {
+        case .detailsChanged: "Details changed"
+        case .offerChanged: "Offer changed"
+        case .sessionChanged: "Session changed"
+        case .noResponse: "No response"
+        case .unavailable: "Couldn't check"
+        case .notSent: "Not sent"
+        case .joinedWithoutAuto: "Auto didn't start"
+        }
+    }
     public var caption: String {
         switch self {
         case .detailsChanged: "Details\nchanged"

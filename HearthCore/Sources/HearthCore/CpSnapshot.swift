@@ -101,7 +101,10 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
     public var railHeadline: String? = nil
     /// A command's live state on the rail ("Accepting…", "Didn't accept"), in bold full ink. While
     /// it shows, it takes the place of the extra rail lines ("1 snooze left").
-    public var statusLine: String? = nil
+    public var statusLine: String? = nil { didSet { statusLineShort = nil } }
+    /// `statusLine` where it doesn't fit whole: shorter, and still true by itself (never "Joined" alone).
+    /// Set after its line; a new line clears it.
+    public var statusLineShort: String? = nil
     /// `sub` is the time to act by ("By 11:02 PM", "Back at …", "Past move-by"): drawn bold, full ink.
     public var subIsDeadline = false
     /// Shown in place of the countdown when the deadline has already passed ("Now").

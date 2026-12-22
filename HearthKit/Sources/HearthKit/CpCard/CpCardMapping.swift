@@ -71,7 +71,7 @@ public extension CpCardModel {
         } else if let line = snap.statusLine, snap.offerExcluded != true {
             // (An excluded offer's line is the body's warning, `cpCardBase`; the brain sends it only
             // with `offerExcluded`, brain 0.3.7.)
-            card.caption = CpCardCaption(text: line, warn: true)
+            card.caption = CpCardCaption(text: line, warn: true, short: snap.statusLineShort)
         }
         if let confirm { card.applyWidgetStep(confirm, phase: confirmPhase, autoOn: c.autoOn, brainMode: brainMode) }
         // The header's states, as `CpBeaconView`'s header has them: "Checking" while the card's own

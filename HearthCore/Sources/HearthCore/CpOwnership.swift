@@ -334,7 +334,7 @@ public struct CpStoreSnapshot: Sendable, Equatable {
         if let operation {
             display = cpOwnedOperationDisplay(display, action: operation.action, stage: operation.stage)
         } else if let ownershipFeedback {
-            display.sub = ownershipFeedback.caption
+            display.sub = ownershipFeedback == .notSent ? cpNotSentCaption(feedbackAction?.rawValue) : ownershipFeedback.caption
             display.statusDescription = ownershipFeedback == .notSent ? cpNotSentLine(feedbackAction?.rawValue)
                 : ownershipFeedback.message
             display.railNotes = []
@@ -347,6 +347,7 @@ public struct CpStoreSnapshot: Sendable, Equatable {
         // The run card (in line, charging) draws `statusLine`, never `sub`: a command's outcome goes there too.
         if operation?.stage == .uncertain || (operation == nil && ownershipFeedback != nil), showsRun {
             display.statusLine = display.statusDescription
+            display.statusLineShort = (operation == nil ? ownershipFeedback : .noResponse)?.short
         }
         // Chosen local mode stays visible and pausable regardless of provider readiness/content.
         if run.armed {
