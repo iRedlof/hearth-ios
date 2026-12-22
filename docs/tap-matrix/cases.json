@@ -770,6 +770,9 @@
         "wait": 0.8
        },
        {
+        "mark": true
+       },
+       {
         "tapText": "…$"
        }
       ]
@@ -4561,6 +4564,9 @@
         "wait": 9
        },
        {
+        "mark": true
+       },
+       {
         "tap": "Not yet"
        }
       ]
@@ -4629,6 +4635,9 @@
        },
        {
         "wait": 30
+       },
+       {
+        "mark": true
        },
        {
         "tap": "Not yet"
@@ -4750,6 +4759,9 @@
        },
        {
         "wait": 1.5
+       },
+       {
+        "mark": true
        },
        {
         "tapText": "…$"
@@ -7417,6 +7429,9 @@
         "wait": 9
        },
        {
+        "mark": true
+       },
+       {
         "tap": "Not yet"
        }
       ]
@@ -7489,6 +7504,9 @@
        },
        {
         "wait": 30
+       },
+       {
+        "mark": true
        },
        {
         "tap": "Not yet"
@@ -7649,6 +7667,9 @@
        },
        {
         "wait": 0.8
+       },
+       {
+        "mark": true
        },
        {
         "tapText": "…$"

@@ -297,14 +297,24 @@ final class TapMatrix {
         case "longpress":
             coordinate(CGPoint(x: frame.midX, y: frame.midY)).press(forDuration: 1.2); return true
         case "flow":
+            var flowTaps: [String] = []
             for step in target["steps"] as? [[String: Any]] ?? [] {
                 if let label = step["tap"] as? String {
-                    guard let el = waitButton(label, in: frame, timeout: 8) else { return false }   // reads match live elements: allow for it
-                    el.tap()
+                    // A key tapped again (the step's answer): only once the step is drawn, so the stage's own key
+                    // is never taken for the step's.
+                    if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {
+                        lastAmbiguity = "the step wasn't drawn (no live Not yet / Cancel) before '\(label)' again"; return false
+                    }
+                    // By live query, not a whole-card read (~5 s): a flow's timing is the case's (CPW-11-EARLY's
+                    // second tap must land inside the step's first second; rerun 3 sent it ~5 s late).
+                    guard let el = waitLiveButton(label, in: frame, timeout: 8) else { return false }
+                    el.tap(); flowTaps.append(label)
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
                 } else if let pattern = step["tapText"] as? String {
-                    guard let el = text(matching: pattern, in: frame) else { return false }
+                    // A working line ("Accepting…") lasts only while its command runs: by live query too.
+                    guard let el = liveTarget(button: false, NSPredicate(format: "label MATCHES %@", ".*" + pattern), in: frame, name: "/\(pattern)/")
+                            ?? text(matching: pattern, in: frame) else { return false }
                     el.tap()
                 } else if let pattern = step["tapKey"] as? String {
                     // A key whose label carries a live value ("Raise heat setpoint, now 72°"): by pattern, one match only.
@@ -439,6 +449,10 @@ final class TapMatrix {
         let railEdge = f.minX + f.width * 0.36
         var done = Set<String>()
         let buttonFrames = items.filter(\.isButton).map(\.frame)
+        // Each drawn element once; a text drawn at two places (cpw:28's rail and body "Overdue", rerun 3)
+        // is two targets, each named by its index in reading order and judged at its own place. Two
+        // CONTROLS with one label stay ambiguous: no single key to judge.
+        var targets: [(item: Item, nth: Int?, of: Int)] = []
         for item in items where !item.label.isEmpty {
             if item.isButton && skip.contains(item.label) { continue }
             // A text inside a button is the button's own label: tapping it taps the button.
@@ -446,25 +460,33 @@ final class TapMatrix {
             let key = "\(item.isButton ? "b" : "t"):\(item.label)"
             if done.contains(key) { continue }
             done.insert(key)
-            let twins = items.filter { $0.label == item.label && $0.isButton == item.isButton }.count
-            if twins > 1 {
+            let twins = items.filter { $0.label == item.label && $0.isButton == item.isButton }
+                .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+            if twins.count > 1, item.isButton {
                 record(gid: gid, row: "AMBIGUOUS", target: item.label, pass: false,
-                       detail: "AMBIGUOUS: \(twins) \(item.isButton ? "buttons" : "texts") '\(item.label)' in one card: no single target to judge")
+                       detail: "AMBIGUOUS: \(twins.count) buttons '\(item.label)' in one card: no single target to judge")
                 continue
             }
+            if twins.count > 1 { targets += twins.enumerated().map { ($0.element, $0.offset, twins.count) } }
+            else { targets.append((item, nil, 1)) }
+        }
+        for (item, nth, of) in targets {
+            let name = item.label + (nth.map { " (\($0 + 1) of \(of))" } ?? "")
             let zone = item.frame.midX < railEdge ? "rail" : "body"
             guard let rule = rules.first(where: { matches($0, item: item, zone: zone) }) else {
-                record(gid: gid, row: item.isButton ? "UNMAPPED-BUTTON" : "UNMAPPED-TEXT", target: item.label, pass: false,
+                record(gid: gid, row: item.isButton ? "UNMAPPED-BUTTON" : "UNMAPPED-TEXT", target: name, pass: false,
                        detail: "a drawn \(item.isButton ? "control" : "text") no intent row covers")
                 continue
             }
             let row = rule["row"] as? String ?? "?"
             ensureBase(frame: frame, base: base, reseed: reseed)
             if let overlay = systemOverlay() {
-                record(gid: gid, row: row, target: item.label, pass: false, detail: "OVERLAY: \(overlay)"); continue
+                record(gid: gid, row: row, target: name, pass: false, detail: "OVERLAY: \(overlay)"); continue
             }
             let now = labels(in: frame())
-            var resolved = Self.resolve(item.label, button: item.isButton, in: now)
+            var resolved = Self.resolve(item.label, button: item.isButton, in: now, nth: nth)
+            // A twin is named by its index only while the card draws exactly as many (else: not drawn once).
+            if nth != nil, now.filter({ $0.label == item.label && $0.isButton == item.isButton }).count != of { resolved = .none }
             // A text that redraws its own words (a countdown "26:50", a deadline "By 1:35 PM" after a
             // re-seed): the one text of its kind at the same place (recorded run 1).
             if resolved == .none, !item.isButton, item.label.range(of: "[0-9]:[0-9][0-9]", options: .regularExpression) != nil {
@@ -478,11 +500,12 @@ final class TapMatrix {
             var at: CGRect?, coveredPoint = false
             if case .one(let r) = resolved { at = r }
             if at == nil, resolved == .covered, !item.isButton {
-                at = labels(in: frame()).first(where: { $0.label == item.label && !$0.isButton })?.frame
+                at = labels(in: frame()).filter { $0.label == item.label && !$0.isButton }
+                    .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }.dropFirst(nth ?? 0).first?.frame
                 coveredPoint = at != nil
             }
             guard let f = at else {
-                record(gid: gid, row: row, target: item.label, pass: false,
+                record(gid: gid, row: row, target: name, pass: false,
                        detail: resolved == .covered ? "COVERED: under a higher layer" : "not drawn (once) after the reset"); continue
             }
             var expect = rule["expect"] as? [String: Any] ?? [:]
@@ -490,13 +513,13 @@ final class TapMatrix {
                 // A covered point is judged harder (round-4 check): inside the card, nothing read, and
                 // the WHOLE card unchanged (rail and header included).
                 guard frame().contains(CGPoint(x: f.midX, y: f.midY)) else {
-                    record(gid: gid, row: row, target: item.label, pass: false, detail: "covered point outside the card"); continue
+                    record(gid: gid, row: row, target: name, pass: false, detail: "covered point outside the card"); continue
                 }
                 expect["coveredPoint"] = true; expect["fullBefore"] = regionHash(frame())
             }
             let before = bodyHash(frame()), seq = stubSeq()
             tap(CGPoint(x: f.midX, y: f.midY))
-            judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + item.label + (coveredPoint ? " (covered point)" : ""),
+            judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + name + (coveredPoint ? " (covered point)" : ""),
                   expect: expect, seq: seq, before: before, frame: frame)
             restore(frame: frame, base: base, reseed: reseed)
         }
@@ -898,7 +921,7 @@ final class TapMatrix {
             let row = c["row"] as? String ?? "?"
             let target = c["target"] as? [String: Any] ?? [:]
             if regionHash(keyRow(card)) != baseRow { reseed() }
-            let before = regionHash(keyRow(card)), seq = stubSeq()
+            var before = regionHash(keyRow(card)), seq = stubSeq()
             let steps: [[String: Any]] = target["kind"] as? String == "flow" ? (target["steps"] as? [[String: Any]] ?? [])
                 : [["tap": target["label"] as? String ?? ""]]
             // Every key, the first and each later one, is found where the card draws its word (OCR):
@@ -913,6 +936,9 @@ final class TapMatrix {
                     tap(CGPoint(x: at.midX, y: at.midY)); taps.append(label)
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
+                } else if step["mark"] as? Bool == true {
+                    // What is judged starts here (the steps before it set the state up, as on the widget).
+                    seq = stubSeq(); before = regionHash(keyRow(card))
                 } else if let words = step["expectDrawn"] as? [String] {
                     // The step is proven open by its own words before anything else (LA-X-STALE, re-review I-4).
                     var drawn = ScreenText.read(card)
@@ -1957,6 +1983,48 @@ final class TapMatrix {
         case .covered: lastAmbiguity = "COVERED: '\(label)' is under a higher layer"; return nil
         case .none: return nil
         }
+    }
+
+    /// The one live element matching `predicate` in the card's scope (buttons or texts), by fresh query:
+    /// exactly one on the card, and it takes a tap there. Several: ambiguous (nil); covered: nil. Without
+    /// a widget scope (the island), the card read (SpringBoard's snapshot, never cached).
+    private func liveTarget(button: Bool, _ predicate: NSPredicate, in frame: CGRect, name: String) -> Target? {
+        guard let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3 else {
+            return nil
+        }
+        let q = (button ? scope.buttons : scope.staticTexts).matching(predicate)
+        var hits: [(CGRect, Bool)] = []
+        for i in 0..<min(q.count, 6) {
+            guard let read = liveRead(q.element(boundBy: i)) else { continue }
+            if frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: read.0.midX, y: read.0.midY)) { hits.append(read) }
+        }
+        if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hits.count) \(button ? "keys" : "texts") \(name) in one card"; return nil }
+        guard let (f, hittable) = hits.first else { return nil }
+        guard hittable else { lastAmbiguity = "COVERED: \(name) is under a higher layer"; return nil }
+        return Target(engine: self, frame: f)
+    }
+
+    /// The card draws a step (its "Not yet" or "Cancel" key, by live query), waiting up to 8 s.
+    private func waitStepOpen(in frame: CGRect) -> Bool {
+        let deadline = Date().addingTimeInterval(8)
+        repeat {
+            if Self.stepButtonWords.contains(where: { liveCount($0, button: true, in: frame) == 1 }) { return true }
+            Thread.sleep(forTimeInterval: 0.1)
+        } while Date() < deadline
+        return false
+    }
+
+    /// A flow's key: live, waiting while the card redraws (a step opening). Exact label only.
+    private func waitLiveButton(_ label: String, in frame: CGRect, timeout: TimeInterval) -> Target? {
+        if scope == nil { return waitButton(label, in: frame, timeout: timeout) }   // the island: its snapshot read
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            lastAmbiguity = nil
+            if let b = liveTarget(button: true, NSPredicate(format: "label == %@", label), in: frame, name: "'\(label)'") { return b }
+            if lastAmbiguity != nil, Date() >= deadline { return nil }
+            Thread.sleep(forTimeInterval: 0.1)
+        } while Date() < deadline
+        return nil
     }
 
     private func waitButton(_ label: String, in frame: CGRect, timeout: TimeInterval) -> Target? {

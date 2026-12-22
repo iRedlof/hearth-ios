@@ -149,7 +149,7 @@ CP_FLOWS = {
         ("CPW-12-ACCEPT", flow(TAP("Accept now"), WAIT(0.3), TAP("Accept now"), WAIT(1.6), TAP("Accept now")),
          expect("sends", command="accept")),
         ("CPW-12-NOTYET", flow(TAP("Accept now"), WAIT(0.3), TAP("Accept now"), WAIT(1.0), TAP("Not yet")), expect("closes")),
-        ("CPW-13-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(0.8), {"tapText": "…$"}), expect("noop")),
+        ("CPW-13-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(0.8), MARK, {"tapText": "…$"}), expect("noop")),
         ("CPW-16-NOTYET", ANSWER("Snooze", "Not yet"), expect("closes")),
         ("CPW-16-10", ANSWER("Snooze", "10 min"), expect("sends", command="snooze", minutes=10)),
         ("CPW-16-30", ANSWER("Snooze", "30 min"), expect("sends", command="snooze", minutes=30)),
@@ -172,17 +172,17 @@ CP_FLOWS = {
 }
 # Failed and unanswered answers: the stub's command modes.
 BEACON_FAIL_FLOWS = {
-    "hang": [("CPB-STEP-LOADING", flow(TAP("Join"), WAIT(1.6), TAP("Join"), WAIT(1.5), {"tapText": "…$"}), expect("noop"))],
+    "hang": [("CPB-STEP-LOADING", flow(TAP("Join"), WAIT(1.6), TAP("Join"), WAIT(1.5), MARK, {"tapText": "…$"}), expect("noop"))],
     "fail": [("CPB-STEP-FAILED", flow(TAP("Join"), WAIT(1.6), TAP("Join"), WAIT(9), TAP("Try again")),
               expect("sends", command="join", count=2))],
 }
 CP_FAIL_FLOWS = {
     "fail": [("CPW-14-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), TAP("Accept now")),
               expect("sends", command="accept", count=2)),
-             ("CPW-14-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), TAP("Not yet")), expect("closes"))],
+             ("CPW-14-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), MARK, TAP("Not yet")), expect("closes"))],
     "hang": [("CPW-15-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), TAP("Accept now")),
               expect("sends", command="accept", count=2)),
-             ("CPW-15-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), TAP("Not yet")), expect("closes"))],
+             ("CPW-15-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), MARK, TAP("Not yet")), expect("closes"))],
 }
 
 # --- the Beacon card's states (section 2), on the stub (exported B-* stages and brain probes) ------
@@ -276,10 +276,10 @@ LA_INERT = [("LA-ALL-INERT", key("Accept now"), expect("noop"))]
 LA_FAIL = {
     "fail": [("LA-14-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), TAP("Accept now")),
               expect("sends", command="accept", count=2)),
-             ("LA-14-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), TAP("Not yet")), expect("closes"))],
+             ("LA-14-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), MARK, TAP("Not yet")), expect("closes"))],
     "hang": [("LA-15-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), TAP("Accept now")),
               expect("sends", command="accept", count=2)),
-             ("LA-15-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), TAP("Not yet")), expect("closes"))],
+             ("LA-15-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), MARK, TAP("Not yet")), expect("closes"))],
 }
 # The Lock Screen card's key row per stage, in order (the one key rule, cpCardCommands): the engine
 # taps by position because the Lock Screen exposes no labels (probe P2).
@@ -300,7 +300,7 @@ ISLAND = {  # expanded: the stages whose island differs (keys or none)
     "02-in-line": [("DI-X-INLINE", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
     "04-offer": [("DI-X-KEYS", key("Accept now"), ACCEPT_STEP),
                  ("DI-X-TAPAGAIN", flow(TAP("Accept now"), WAIT(0.3), TAP("Accept now")), expect("early")),
-                 ("DI-X-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(0.8), {"tapText": "…$"}),
+                 ("DI-X-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(0.8), MARK, {"tapText": "…$"}),
                   expect("noop"))],
     "19-snoozed": [("DI-X-KEYS", key("Rejoin"), REJOIN_STEP)],
     "23-charging": [("DI-X-CHARGING", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
