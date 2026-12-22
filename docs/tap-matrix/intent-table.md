@@ -346,6 +346,27 @@ Every row below applies to every family the widget has.
 | W-DBG-READABLE | ReadableConceptWidget | anywhere | no-op | `allowsHitTesting(false)` → app last screen | N/A (DEBUG). Excluded from the gate. |
 | W-DBG-CARPROBE | CarReadingsRouteProbeWidget A/B | the same as Car | as the Car rows (its ↻ reloads the **Car** kind, not its own) | — | N/A (DEBUG) |
 
+### 6d. Beside a key (QA-177)
+
+A tap beside a key that sends must never send that key's command. On main a tap on the small
+Thermostat's "68°", about 7 pt above the "+" key, raised the temperature. iOS seems to enlarge a widget
+button's touch area when nothing else takes the tap; Apple's documentation doesn't say so. #290 puts a
+control under every card. A reading is tapped at its point closest to the key, not at its centre.
+Rulings: the coordinator, 2026-12-22, on QA-177 and F-109b. Full matrix only: no scoped gate names these rows.
+
+| ID | Widget · state | Target | Expected outcome | Today | Flag |
+|---|---|---|---|---|---|
+| W-NEAR-LOCK | Alarm · locked and unlocked, with and without a garage | the front door's name and status, at the point closest to Unlock / Lock | no-op | the key's enlarged touch area may take it; else iOS opens Hearth | NEW (QA-177; passes with #290) |
+| W-NEAR-GARAGE | Alarm · garage closed and open | the garage's name and status, at the point closest to Open / Close | no-op | the same | NEW (QA-177; passes with #290) |
+| W-NEAR-ARM | Alarm · disarmed and armed | the lowest door text, at the point closest to Arm home / Arm away / Disarm | no-op | the same | NEW (QA-177; passes with #290) |
+| W-NEAR-BUSY | Thermostat small | the lit mode key (inert), at its edge closest to the next mode key | no-op | the same; else widgetURL → readings | NEW (QA-177; passes with #290) |
+| W-NEAR-THERMO-S | Thermostat small | the room readings ("68°", "Bedroom", "Hallway"), at the point closest to − / + | opens app at Thermostat readings (F-105 Q13) and sends no climate command | "68°" sent `climate.set_temperature` (run 2089f73f) | NEW (QA-177; passes with #290) |
+| W-NEAR-THERMO-SET | Thermostat small and medium | the setpoint's label and value, at the point closest to −, + and Mode / Fan / Resume | no-op | the key's enlarged touch area may take it; else widgetURL → readings | NEW (QA-177; passes with #290) |
+| W-NEAR-TILE | Favourites, Quick · one tile unavailable | the "Unavailable" tile, at the point closest to each live tile | no-op | the same; else iOS opens Hearth | NEW (QA-177; passes with #290) |
+| W-NEAR-TEXT | every widget, every Home Screen size (Lights, Favourites and Activity large too), and the ChargePoint card (one key, two keys, the Beacon) | every text outside a key (a reading, the stamp, a header, a name) within 24 pt of a key, or the closest one, at its point closest to that key | no command is sent; what else the tap does is judged by the text's own row | Lights' stamp time sent `light.turn_off` 3 of 3 and the small Thermostat's "68°" `climate.set_temperature` 5 of 5 (b5de2d82, 2026-12-22) | NEW (QA-177; passes with #290) |
+| W-NEAR-SWEEP | every key above and in W-NEAR-TEXT | points outside the key, on each side that is free card: 7 pt (Alarm, Thermostat) or 8 pt (the others) in every run; 3, 7, 11 and 15 pt in the proof | no command is sent; whatever else the tap does is judged by the row of what is there | not measured | NEW (QA-177; measured by the harness) |
+| W-NEAR-EDGE | Alarm, Thermostat · each key above | points 2 pt inside the key's edges (and its centre in the proof) | acts in place: the key's own command, once (F-109b: a key never works in less than it draws) | not measured | NEW (QA-177; measured by the harness) |
+
 ## 7. Deep links: where an allowed app-open must land
 
 Every "opens app at <screen>" row above is only correct if the link lands where it says. These rows

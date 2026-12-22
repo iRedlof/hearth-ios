@@ -21,6 +21,7 @@ enum TapMatrixSeams {
     static let stubOffFlag = "-tapMatrixStubOff"
     static let placeholderFlag = "-tapMatrixPlaceholder"
     static let noDoorFlag = "-tapMatrixNoDoor"
+    static let noGarageFlag = "-tapMatrixNoGarage"
     static let signedOutFlag = "-tapMatrixSignedOut"
     static let signInAfterFlag = "-tapMatrixSignInAfter"
     static let exportFlag = "-tapMatrixExport"
@@ -72,6 +73,7 @@ enum TapMatrixSeams {
             config.lockId = ""; config.garageId = nil
             config.doorIdsJson = #"["binary_sensor.back_door","binary_sensor.patio_door"]"#
         }
+        if arguments.contains(noGarageFlag) { config.garageId = nil }   // W-NEAR-*: the alarm card's single door row
         do {
             try HaConfigStore.save(config)
             defaults?.set(config.baseUrl, forKey: stubKey)

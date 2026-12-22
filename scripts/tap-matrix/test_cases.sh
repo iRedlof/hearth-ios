@@ -140,7 +140,7 @@ b = fun("verdictFault"); assert all(x in b for x in ("return setupFault ??", "??
 judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
 assert judges == ["judge", "judgeLock", "judgeApp"], judges
 passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
-assert passes == ['"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
+assert passes == ['"DISCOVERY"', '"DISCOVERY"', '"PROBE"'], passes   # the card was read (discover, near), a probe ran; no other result can pass without a judge
 assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 4 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
 print("ok   evidence: the three judges, and only they, pass a tap, each by the one rule for what it may send")
 # Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
@@ -158,7 +158,7 @@ assert "widgetIdentity = group[" in fun("runWidget") and "Self.pick(" in fun("wi
 seeds = {g["id"]: g for g in groups}
 for g in groups:
     if g["surface"] != "widget": continue
-    assert g.get("identity") if g["id"].startswith("w:") else g.get("tellApart"), (g["id"], "nothing tells it from another widget")
+    assert g.get("identity") if g["id"].startswith(("w:", "near:")) else g.get("tellApart"), (g["id"], "nothing tells it from another widget")
 assert seeds["w:Batteries"]["identity"] == ["^Batteries$", "^Check again$"] and "^Sign in$" in seeds["w:Lights:ha-401"]["identity"] and "^Sign in$" in seeds["w:Home Alarm:ha-401"]["identity"]
 assert all(g["seed"]["marker"] != "Home Alarm" for g in groups if g["surface"] == "widget"), "no card draws 'Home Alarm'"
 for sid, keys in cases.LA_STAGE_KEYS.items():
@@ -313,5 +313,67 @@ menu = fun("editFromWidgetMenu")
 assert menu.count(".tap()") == 1 and 'springboard.buttons["Edit Home Screen"].tap()' in menu and menu.index("guard isWidgetMenu(") < menu.index("NSLog(") < menu.index(".tap()")
 for runner in ("runCard", "runWidget", "runPlaceholder"): assert "sentWhile" in fun(runner) and "notHearths" in fun(runner), runner
 print("ok   a widget placed on a full page: from the widget's menu only, proven Hearth's, nothing sent while placing")
+# QA-177: the near-key rows (intent table 6d).
+groups = cases.cases(); near = [g for g in groups if "near" in g]; rules = [(g, r) for g in near for r in g["near"]]
+rows6d = {r for r in table if r.startswith("W-NEAR-")}
+assert rows6d and {r["row"] for g, r in rules if not g.get("proofOnly")} == rows6d, "a W-NEAR row has no tap in a full run"
+flags = {r["id"]: r["flag"] for r in json.load(open(docs + "intent-table.json"))["rows"]}
+assert not any("MISMATCH" in flags[r] for r in rows6d), "a W-NEAR row flagged MISMATCH would fail the record when it passes"
+print("ok   QA-177: every W-NEAR row is tapped in a full run")
+scoped = "cp-surfaces" in json.load(open(docs + "scopes.json"))
+if scoped: assert not [r for r in rows6d if any(fnmatch.fnmatchcase(r, p) for p in pats)] and not {g["id"] for g in near} & set(json.load(open(docs + "scopes.json"))["cp-surfaces"]["groups"])
+print("ok   QA-177: no W-NEAR row or group is in the cp-surfaces scope")
+runsh = open(sys.argv[1] + "/run.sh").read()
+pick = re.search(r"python3 -I -c '\n(import json,sys\nd=json.load.*?)' docs/tap-matrix/cases.json", runsh, re.S) or re.search(r"-c '((?:(?!').)*proofOnly(?:(?!').)*)' docs/tap-matrix/cases.json", runsh, re.S)
+def picked(only="", scope=""):
+    return subprocess.run([sys.executable, "-I", "-c", pick.group(1), docs + "cases.json", only, scope, docs + "scopes.json"], capture_output=True, text=True, check=True).stdout.split()
+proof = {g["method"] for g in near if g.get("proofOnly")}; standing = {g["method"] for g in near} - proof
+assert proof and standing <= set(picked()) and not proof & set(picked())
+assert not scoped or not (proof | standing) & set(picked(scope="cp-surfaces"))
+one = sorted(proof)[0]; assert picked(only=one) == [one]
+print("ok   QA-177: run.sh leaves the proof's repeats out of a full run and all of them out of the scope; --only runs one")
+NEVER = {"noop", "notSent"}
+for g, r in rules:
+    o = r["expect"]
+    if r["mode"] == "edges": assert o["outcome"] == "sends" and o["service"], g["id"]
+    elif r["row"] == "W-NEAR-THERMO-S": assert o == {"outcome": "opensApp", "screen": "thermostat", "noServices": True}, g["id"]
+    else: assert o["outcome"] in NEVER, g["id"]
+print("ok   QA-177: a tap beside a key never expects a command; only a tap inside a key does")
+for g in near:   # a method has 12 launches: 1 or 2 to seed, 2 per alarm command, 3 kept in reserve
+    sends = sum(len(r["sides"]) + r["centre"] for r in g["near"] if r["mode"] == "edges")
+    assert 1 + 2 * max(sends - 1, 0) + 3 <= 12, (g["id"], sends)
+    if g["id"].endswith("P1") and any(r["mode"] == "sweep" for r in g["near"]): assert len(g["near"]) == 1 and len(g["near"][0]["sides"]) == 1, g["id"]
+print("ok   QA-177: each method's commands fit its launches, also where every sweep point sends")
+n = fn("near"); assert "if taps.isEmpty {" in n and "pass: false" in n[n.index("if taps.isEmpty {"):], "a rule with nothing to tap passes unseen"
+t = fn("nearTap"); assert t.index("skipped(gid:") < t.index("tap(CGPoint") < t.index("judge(gid:") < t.index("restore(gid:")
+assert t.index("Self.working(") < t.index("guard busy.isEmpty else { return fault(") < t.rindex("guard ensureBase(") < t.index("tap(CGPoint") and "NOT TAPPED" in t and "pass: true" not in t
+assert "\"notSent\": pass = log.services.isEmpty" in re.sub(r":\n(\s*//[^\n]*\n)*\s*pass", ": pass", eng)
+print("ok   QA-177: a rule that finds nothing fails; a tap waits for a settled card, is NOT TAPPED (failed) without one, and is judged before the restore")
+# The standing touch test names every widget in every Home Screen size the app ships (its own catalog says which).
+catalog = open("HearthKit/Sources/HearthKit/WidgetPreviewCatalog.swift", encoding="utf-8").read()
+body = catalog[catalog.index("public var supportedFamilies"):]; ships = set()
+for kinds, sizes in re.findall(r"case ([.\w, ]+): \[([.\w, ]+)\]", body[:body.index("\n    }\n")]):
+    ships |= {(k.strip(". "), f.strip(". ")) for k in kinds.split(",") for f in sizes.split(",")}
+kind = {"Home Alarm": "alarm", "Batteries": "battery"}
+tested = {(kind.get(t.split("#")[0], t.split("#")[0].lower()), f or cases.WIDGETS[t]["family"]) for t, f, _ in cases.NEAR_TEXT} | {("chargepoint", "medium")}
+assert len(ships) == 13 and tested == ships, (ships - tested, tested - ships)
+print("ok   QA-177: the touch test covers every widget in every Home Screen size the app ships")
+# The app's own seams stay out of a Release build: every line that names a -tapMatrix flag is inside #if DEBUG.
+import pathlib
+def outside_debug(text):
+    """The lines that name a seam where a Release build compiles them."""
+    stack, bad = [], []
+    for line in text.splitlines():
+        t = line.strip()
+        if t.startswith("#if "): stack.append(t == "#if DEBUG" or t.startswith("#if DEBUG &&"))
+        elif t.startswith(("#else", "#elseif")): stack[-1] = False
+        elif t.startswith("#endif"): stack.pop()
+        elif "tapMatrix" in t and not t.startswith("//") and not any(stack): bad.append(t)
+    return bad
+seams = [p for d_ in ("Hearth", "HearthWidgets", "Shared", "HearthKit/Sources", "HearthCore/Sources") for p in pathlib.Path(d_).rglob("*.swift") if "tapMatrix" in p.read_text(encoding="utf-8")]
+assert pathlib.Path("Hearth/TapMatrixSeams.swift") in seams
+for p in seams: assert not outside_debug(p.read_text(encoding="utf-8")), (str(p), outside_debug(p.read_text(encoding="utf-8")))
+assert outside_debug('#if DEBUG\n#else\nlet f = "-tapMatrixX"\n#endif') and outside_debug('let f = "-tapMatrixX"') and not outside_debug('#if DEBUG\nlet f = "-tapMatrixX"\n#endif')
+print("ok   the app's -tapMatrix seams are all inside #if DEBUG: a Release build has none")
 print("cases lint: all tests passed")
 PY

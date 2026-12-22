@@ -251,6 +251,9 @@ final class TapMatrix {
             discover(rules: rules, gid: gid, frame: { self.cardCache ?? frame }, base: base, skip: explicitLabels,
                      reseed: { self.seedStage(seed); self.home() })
         }
+        if let rules = group["near"] as? [[String: Any]] {
+            near(rules: rules, identity: [], gid: gid, frame: { self.cardCache ?? frame }, base: base, reseed: { self.seedStage(seed); self.home() })
+        }
         cardRelocate = nil
     }
 
@@ -769,6 +772,117 @@ final class TapMatrix {
         }
     }
 
+    // MARK: - Near a key (QA-177)
+
+    /// Launches one method may still make before a tap (a sent alarm command costs two, its re-seed one
+    /// more): `Render` fails the method past its own budget.
+    private static let nearLaunchReserve = 3
+    /// How long a card may take to end what an earlier tap began ("Turning off…", 2026-12-22: over 20 s) before its next tap.
+    private static let nearSettle: TimeInterval = 90
+
+    private struct NearTap { let row: String, target: String, key: String, offset: CGVector, expect: [String: Any] }
+
+    /// What the card still draws of a command under way ("Turning off…"), and so not its base (pure, self-tested).
+    static func working(_ labels: [String]) -> [String] { labels.filter { $0.contains("…") } }
+
+    /// The taps one near-key rule makes on the card `items` (offsets from the card's corner). `mode`:
+    /// reading (each reading, at its point closest to each key), sweep (set distances outside each key)
+    /// or edges (just inside each key's edges).
+    private static func nearTaps(_ rule: [String: Any], items: [Item], card f: CGRect) -> [NearTap] {
+        func matches(_ pattern: String, _ label: String) -> Bool { label.range(of: pattern, options: .regularExpression) != nil }
+        let row = rule["row"] as? String ?? "?", expect = rule["expect"] as? [String: Any] ?? [:]
+        let buttons = items.filter(\.isButton)
+        let keys = buttons.filter { matches(rule["keys"] as? String ?? "$^", $0.label) }
+        let sides = (rule["sides"] as? [String])?.compactMap(NearPoints.Side.init(rawValue:)) ?? NearPoints.Side.allCases
+        var taps: [NearTap] = []
+        func add(_ target: String, _ p: CGPoint, _ key: Item) {
+            taps.append(NearTap(row: row, target: target, key: key.label, offset: CGVector(dx: p.x - f.minX, dy: p.y - f.minY), expect: expect))
+        }
+        for key in keys {
+            switch rule["mode"] as? String {
+            case "reading":
+                let wanted = rule["reading"] as? String ?? ".", places = rule["places"] as? [String] ?? ["above", "beside", "below"]
+                // A control's own words are the control, never a reading, unless the rule says the reading is one
+                // (`links`: #290's small Thermostat draws its room readings as one link).
+                let links = rule["links"] as? Bool == true ? buttons.filter { !keys.contains($0) && matches(wanted, $0.label) } : []
+                let controls = buttons.filter { !links.contains($0) }.map(\.frame)
+                let texts = items.filter { i in
+                    !i.isButton && matches(wanted, i.label) && !controls.contains { $0.contains(CGPoint(x: i.frame.midX, y: i.frame.midY)) }
+                }
+                let readings = (texts + links).filter { places.contains(NearPoints.place(of: $0.frame, from: key.frame)) }
+                for n in NearPoints.chosen(readings.map(\.frame), key: key.frame, limit: rule["within"] as? Double ?? 15) {
+                    let r = readings[n]
+                    add("'\(r.label)' \(Int(NearPoints.gap(r.frame, key.frame).rounded())) pt from \(key.label)",
+                        NearPoints.nearest(in: r.frame, to: key.frame), key)
+                }
+            case "sweep":
+                let distances = (rule["distances"] as? [Double] ?? []).map { CGFloat($0) }
+                for p in NearPoints.sweep(key: key.frame, sides: sides, distances: distances, card: f,
+                                          others: buttons.filter { $0 != key }.map(\.frame)) { add("\(key.label), \(p.name)", p.at, key) }
+            case "edges":
+                for p in NearPoints.edges(key: key.frame, sides: sides, centre: rule["centre"] as? Bool ?? false) {
+                    add("\(key.label), \(p.name)", p.at, key)
+                }
+            default: break
+            }
+        }
+        return taps
+    }
+
+    /// Runs a group's near-key rules. A rule that finds nothing to tap fails: it never passes unseen.
+    private func near(rules: [[String: Any]], identity: [String], gid: String, frame: () -> CGRect, base: String, reseed: () -> Void) {
+        currentCase = nil
+        guard ensureBase(frame: frame, base: base, reseed: reseed) else {
+            return record(gid: gid, row: "*", target: "near", pass: false, detail: "HARNESS FAULT: \(baseFault ?? "base not shown")")
+        }
+        let f = frame(), items = labels(in: f)
+        if let fault = lastReadFault ?? (items.isEmpty ? "nothing read on the card"
+            : identity.lazy.compactMap({ Self.identityMissing($0, labels: items.map(\.label)) }).first) {
+            return record(gid: gid, row: "*", target: "near", pass: false, detail: "card read (\(lastReadPath)): \(fault)")
+        }
+        caseBaseKeys = items.filter(\.isButton).map(\.label)
+        currentStepWords = nil
+        // The frames every point is measured from: with them a result gives each key's size and gaps.
+        record(gid: gid, row: "DISCOVERY", target: "near", pass: true, detail: items.map {
+            "\($0.isButton ? "[b] " : "")\($0.label) \(Self.brief($0.frame.offsetBy(dx: -f.minX, dy: -f.minY)))" }.joined(separator: "; "))
+        for rule in rules {
+            let row = rule["row"] as? String ?? "?", taps = Self.nearTaps(rule, items: items, card: f)
+            if taps.isEmpty {
+                record(gid: gid, row: row, target: "\(rule["mode"] ?? "?") \(rule["keys"] ?? "?")", pass: false,
+                       detail: "nothing to tap: the card draws no such key, or no reading or free space by it")
+            }
+            for t in taps { nearTap(t, gid: gid, frame: frame, base: base, reseed: reseed) }
+        }
+    }
+
+    /// One near-key tap, on the settled card. A tap that can't be made is a failure that says NOT TAPPED, never a pass.
+    private func nearTap(_ t: NearTap, gid: String, frame: () -> CGRect, base: String, reseed: () -> Void) {
+        if skipped(gid: gid, row: t.row, target: t.target) { return }
+        func fault(_ why: String) { record(gid: gid, row: t.row, target: t.target, pass: false, detail: "NOT TAPPED (HARNESS FAULT): \(why)") }
+        guard launches + Self.nearLaunchReserve <= Render.maxLaunchesPerTest else {
+            return fault("the method's launches are used up; run this group's sides on their own")
+        }
+        guard ensureBase(frame: frame, base: base, reseed: reseed) else { return fault(baseFault ?? "base not shown") }
+        if let overlay = systemOverlay() { return fault("OVERLAY: \(overlay)") }
+        let until = Date().addingTimeInterval(Self.nearSettle)
+        var busy = Self.working(labels(in: frame()).map(\.label))
+        while !busy.isEmpty, Date() < until { Thread.sleep(forTimeInterval: 2); busy = Self.working(labels(in: frame()).map(\.label)) }
+        guard busy.isEmpty else { return fault("the card still draws \(busy) after \(Int(Self.nearSettle)) s") }
+        guard ensureBase(frame: frame, base: base, reseed: reseed) else { return fault(baseFault ?? "base not shown after it settled") }
+        operations = Self.operations(of: ["kind": "key", "label": t.expect["outcome"] as? String == "sends" ? t.key : ""], expect: t.expect, keys: operationKeys)
+        let noop = t.expect["outcome"] as? String == "noop"
+        let before = noop ? freshBodyHash(frame()) : bodyHash(frame()), seq = caseStart()
+        if noop { keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame()) }
+        let f = frame()
+        tap(CGPoint(x: f.minX + t.offset.dx, y: f.minY + t.offset.dy))
+        judge(gid: gid, row: t.row, target: t.target, expect: t.expect, seq: seq, before: before, frame: frame)
+        restore(gid: gid, frame: frame, base: base, reseed: reseed)
+    }
+
+    private static func brief(_ r: CGRect) -> String {
+        String(format: "(%.1f,%.1f %.1f×%.1f)", r.minX, r.minY, r.width, r.height)
+    }
+
     static func namesItsButton(_ rule: [String: Any]) -> Bool { !(rule["match"] as? String ?? "").isEmpty }
 
     /// The group's gated keys (cases.py GATED_KEYS) that the card doesn't draw as buttons.
@@ -1030,10 +1144,15 @@ final class TapMatrix {
             }
             pass = noSheet && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty && cardStays
         case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
+        case "notSent":
+            // The space around a key (W-NEAR-SWEEP): the key's command, or any other, never goes. What the
+            // tap did instead (nothing, or an app in front) is in the detail and judged by its own row.
+            pass = log.services.isEmpty && log.commandsBesidesRecheck.isEmpty && !log.opens.contains { !$0.hasPrefix("hearth://") }
         case "opensApp", "exception":
             let want = expect["screen"] as? String ?? ""
             // Hearth's own sheet, and no other app opened on the way (minor, re-review).
             pass = front == "hearth" && screen == want && !log.opens.contains { !$0.hasPrefix("hearth://") }
+            if expect["noServices"] as? Bool == true, !log.services.isEmpty { pass = false }   // it opens and sends nothing (QA-177)
             if pass, let title = expect["title"] as? String {   // APP-SHEETS: its own title, inside that sheet
                 let sheet = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", "screen.\(want)")).firstMatch
                 pass = sheet.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title))
@@ -1687,6 +1806,9 @@ final class TapMatrix {
         }
         if let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
             discover(rules: rules, gid: gid, frame: locate, base: base, skip: Set(explicitKeys(group)), reseed: reseed)
+        }
+        if let rules = group["near"] as? [[String: Any]] {
+            near(rules: rules, identity: group["identity"] as? [String] ?? [], gid: gid, frame: locate, base: base, reseed: reseed)
         }
     }
 

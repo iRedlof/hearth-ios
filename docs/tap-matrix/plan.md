@@ -438,3 +438,18 @@ lands, a release's job summary prints every substitute with its sign-off, so a r
 - I9: every EDGE point is tapped (no cap).
 - I10: refused, busy and inPlace need positive evidence (the words drawn, or the send); the lint
   refuses them without it.
+
+### 10.3 Near a key (QA-177, 2026-12-22)
+
+- A group's `near` rules (cases.py `NEAR`) tap by geometry (`NearPoints`, self-test testSelfNear):
+  `reading` (each reading within 15 pt of a key, or the closest one, at its point closest to the key),
+  `sweep` (set distances outside the key) and `edges` (2 pt inside its edges). A rule that finds nothing
+  to tap fails. The DISCOVERY line lists every element's frame, so a result gives each key's size.
+- The frames are the accessibility frames. A key whose touch area is grown reports the grown frame, so its
+  edge taps then prove the grown area, which holds the drawn key.
+- Before each tap the card must be settled (no "Turning off…", up to 90 s) and at its base. A tap that can't be made
+  is a failure that says NOT TAPPED, never a pass.
+- testNearText… is the standing test: every widget, every Home Screen size and the ChargePoint card (W-NEAR-TEXT).
+- `proofOnly` groups (testNear…P1 to P5) run only when `--only` names them, never in a full run.
+- The proof: the same methods on main, then on #290. On main testNearThermoSmall must show the "68°" tap
+  sending a step; if it doesn't, a pass on #290 proves nothing.

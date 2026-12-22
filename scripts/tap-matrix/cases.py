@@ -584,6 +584,112 @@ WIDGET_STATES = [
          expect("noop"))]),
 ]
 
+# --- near a key (section 6d, QA-177) ---------------------------------------------------------------
+# A reading beside a key that sends is tapped at its point closest to that key; the space around the key
+# at set distances; and the key just inside its own edges. Distances are from the key's touch frame.
+NOTHING, NOT_SENT = expect("noop"), expect("notSent")
+READINGS = expect("opensApp", screen="thermostat", noServices=True)   # F-105 Q13: the square's room readings are the link
+STEP_SENDS = expect("sends", service="climate.set_temperature", wait=3)
+UP_DOWN, LEFT_RIGHT, FULL_SWEEP = ["above", "below"], ["left", "right"], [3, 7, 11, 15]
+
+
+def reading(row, keys, e, places, words=".", links=False):
+    return {"mode": "reading", "row": row, "keys": keys, "reading": words, "places": places, "within": 15, "links": links, "expect": e}
+
+
+def sweep(keys, distances, sides=None):
+    return {"mode": "sweep", "row": "W-NEAR-SWEEP", "keys": keys, "distances": distances, "sides": sides or UP_DOWN + LEFT_RIGHT, "expect": NOT_SENT}
+
+
+def edges(keys, e, sides=None, centre=False):
+    return {"mode": "edges", "row": "W-NEAR-EDGE", "keys": keys, "sides": sides or UP_DOWN, "centre": centre, "expect": e}
+
+
+ALARM_SENDS = lambda service: expect("sends", service="alarm_control_panel." + service)
+# state id -> (gallery, family, marker, identity, seed extras, [(key, its send)], reading rules, passes in the proof)
+NEAR = {
+    "Alarm": ("Home Alarm", "medium", "Front door", ["^Arm home$"], {}, [
+        ("^Unlock Front Door$", expect("sends", service="lock.unlock")), ("^Open Garage$", expect("sends", service="cover.open_cover")),
+        ("^Arm home$", ALARM_SENDS("alarm_arm_home")), ("^Arm away$", ALARM_SENDS("alarm_arm_away"))], [
+        reading("W-NEAR-LOCK", "^Unlock Front Door$", NOTHING, ["beside"]),
+        reading("W-NEAR-GARAGE", "^Open Garage$", NOTHING, ["beside"]),
+        reading("W-NEAR-ARM", "^Arm (home|away)$", NOTHING, ["above"])], 5),
+    "AlarmArmed": ("Home Alarm", "medium", "Front door", ["^Disarm$"],
+                   {"haPatch": {LOCK: {"state": "unlocked"}, GARAGE: {"state": "open"}, ALARM: {"state": "armed_away"}}}, [
+        ("^Lock Front Door$", expect("sends", service="lock.lock")), ("^Close Garage$", expect("sends", service="cover.close_cover")),
+        ("^Disarm$", ALARM_SENDS("alarm_disarm"))], [
+        reading("W-NEAR-LOCK", "^Lock Front Door$", NOTHING, ["beside"]),
+        reading("W-NEAR-GARAGE", "^Close Garage$", NOTHING, ["beside"]),
+        reading("W-NEAR-ARM", "^Disarm$", NOTHING, ["above"])], 5),
+    "AlarmOneDoor": ("Home Alarm", "medium", "Front door", ["^Unlock Front Door$"], {"args": ["-tapMatrixNoGarage"]}, [
+        ("^Unlock Front Door$", expect("sends", service="lock.unlock"))], [
+        reading("W-NEAR-LOCK", "^Unlock Front Door$", NOTHING, ["beside"]),
+        reading("W-NEAR-ARM", "^Arm (home|away)$", NOTHING, ["above"])], 5),
+    "AlarmOneDoorUnlocked": ("Home Alarm", "medium", "Front door", ["^Lock Front Door$"],
+                             {"args": ["-tapMatrixNoGarage"], "haPatch": {LOCK: {"state": "unlocked"}}}, [
+        ("^Lock Front Door$", expect("sends", service="lock.lock"))], [
+        reading("W-NEAR-LOCK", "^Lock Front Door$", NOTHING, ["beside"])], 5),
+    "ThermoSmall": ("Thermostat", "small", "Hallway", ["^Raise heat to, now "], {}, [
+        ("^Lower heat to", STEP_SENDS), ("^Raise heat to", STEP_SENDS)], [
+        reading("W-NEAR-THERMO-S", "^(Lower|Raise) heat to", READINGS, ["above"], "Hallway|Bedroom|°", links=True),
+        reading("W-NEAR-THERMO-SET", "^(Lower|Raise) heat to", NOTHING, ["beside"]),
+        reading("W-NEAR-BUSY", "^Set ", NOTHING, ["beside"], "^(Heat|Cool|Auto|Off), on$", links=True)], 3),
+    "ThermoMedium": ("Thermostat", "medium", "Hallway", ["^Raise heat setpoint, now "], {}, [
+        ("^Lower heat setpoint", STEP_SENDS), ("^Raise heat setpoint", STEP_SENDS)], [
+        reading("W-NEAR-THERMO-SET", "^(Lower|Raise) heat setpoint", NOTHING, ["beside"]),
+        reading("W-NEAR-THERMO-SET", "^(Mode|Fan|Resume)", NOTHING, ["above"])], 3),
+    "FavouritesUnavailable": ("Favourites", "medium", "Coffee", ["^Favourites$"],
+                              {"haPatch": {"switch.coffee_maker": {"state": "unavailable"}}}, [], [
+        reading("W-NEAR-TILE", "^(?!Check again)", NOTHING, ["above", "beside", "below"], "^Coffee maker, Unavailable$")], 3),
+    "QuickUnavailable": ("Quick", "medium", "Movie", ["^Quick actions$"],
+                         {"haPatch": {"script.movie_time": {"state": "unavailable"}}}, [], [
+        reading("W-NEAR-TILE", "^(?!Check again)", NOTHING, ["above", "beside", "below"], "^Movie time, Unavailable$")], 3),
+}
+
+# The standing touch test (coordinator, 2026-12-22): on EVERY widget and size, each text (reading, stamp, header) within 24 pt of a
+# key, and the closest one to a key with none that near, is tapped at its point closest to that key: it sends nothing.
+# The small Thermostat's "68°" and Lights' time sent commands on b5de2d82. (widget of WIDGETS, family or "" for its own, its keys)
+NEAR_TEXT = [
+    ("Home Alarm", "", "^(Unlock|Lock|Open|Close|Arm|Disarm) ?"), ("Thermostat", "", "^(Lower|Raise|Mode|Fan|Resume)"),
+    ("Thermostat#small", "", "^(Lower|Raise|Set) "),
+    ("Lights", "", tiles(DEMO_LIGHTS, ".+")), ("Lights", "large", tiles(DEMO_LIGHTS, ".+")),
+    ("Favourites", "", tiles(DEMO_FAVOURITES, ".+")), ("Favourites", "large", tiles(DEMO_FAVOURITES, ".+")),
+    ("Quick", "", tiles(DEMO_QUICK, ".+")), ("Car", "", "^Open Tesla$"),
+    ("Activity", "", "^Check again$"), ("Activity", "large", "^Check again$"), ("Batteries", "", "^Check again$"),   # ↻ is their one key
+]
+# The ChargePoint card's stages with one key and with two, and the Beacon's own keys.
+NEAR_CP = {"04-offer": "^(Accept now|Snooze)$", "21-not-charging": "^(Keep charging|I'm done)$", "23-charging": "^Stop$", "B-idle": "^(Join|Join and start Auto|Auto off.*)$"}
+
+
+def near_text(keys, swept):
+    """The texts by `keys`, and 8 pt outside each key where no other rule sweeps it."""
+    return [{"mode": "reading", "row": "W-NEAR-TEXT", "keys": keys, "reading": ".", "places": ["above", "beside", "below"], "within": 24,
+             "links": False, "expect": NOT_SENT}] + ([] if swept else [sweep(keys, [8])])
+
+
+def near_groups():
+    """[(method, group id, NEAR id, rules, proofOnly)]. The matrix runs each reading, one 7 pt sweep and two
+    edges per key; the rest is the proof's (proofOnly, run by --only): the readings again, and each key
+    alone, its whole sweep and its edges. A sent alarm command costs two launches and a method has twelve:
+    so edges go one axis a method, and the first pass (the one main runs, where a sweep may send at every
+    point) sweeps one side a method. Later passes sweep all four sides in one."""
+    out = []
+    for sid, (_, _, _, _, _, keys, readings, passes) in NEAR.items():
+        def add(name, rules, proof): out.append((f"testNear{sid}{name}", f"near:{sid}{':' + name if name else ''}", sid, rules, proof))
+        add("", readings + [sweep(k, [7]) for k, _ in keys], False)
+        for i in range(0, len(keys), 2):
+            add(f"Edges{i // 2}", [edges(k, e) for k, e in keys[i:i + 2]], False)
+        for n in range(1, passes + 1):
+            if n > 1:
+                add(f"P{n}", readings, True)
+            for i, (k, e) in enumerate(keys):
+                for part, sides in [(s.capitalize(), [s]) for s in UP_DOWN + LEFT_RIGHT] if n == 1 else [("", None)]:
+                    add(f"Key{i}Sweep{part}P{n}", [sweep(k, FULL_SWEEP, sides)], True)
+                for axis, sides in (("V", UP_DOWN), ("H", LEFT_RIGHT)):
+                    add(f"Key{i}Edges{axis}P{n}", [edges(k, e, sides, centre=axis == "V")], True)
+    return out
+
+
 # --- deep links (section 7): the system opens the URL; the landing is asserted ---------------------
 DEEP = [
     ("DL-LIGHTS", "hearth://lights", expect("opensApp", screen="allLights")),
@@ -876,6 +982,18 @@ def cases():
         add_group(f"w:{title}:ha-401", f"testWidgetSignedOut{i:02d}", "widget",
                   {"gallery": title, "family": "medium", "marker": spec["marker"], "ha": 401}, SIGNED_OUT_CASES.get(title, []), spec["rules"],
                   extra={"identity": spec["identity"]})
+    for method, gid, sid, rules, proof in near_groups():
+        gallery, family, marker, identity, extra, _, _, _ = NEAR[sid]
+        add_group(gid, method, "widget", dict({"gallery": gallery, "family": family, "marker": marker}, **extra), [],
+                  extra=dict({"identity": identity, "near": rules}, **({"proofOnly": True} if proof else {})))
+    for title, family, keys in NEAR_TEXT:
+        spec = WIDGETS[title]; size = family or spec["family"]; name = title.split("#")[0]
+        add_group(f"near:{name}:{size}", f"testNearText{name.replace(' ', '')}{size.title()}", "widget",
+                  {"gallery": spec.get("gallery", name), "family": size, "marker": spec["marker"]}, [],
+                  extra={"identity": spec["identity"], "near": near_text(keys, swept=name in ("Home Alarm", "Thermostat"))})
+    for sid, keys in NEAR_CP.items():
+        add_group(f"near:cp:{sid}", f"testNearTextCp{''.join(p.title() for p in sid.split('-'))}", "cp-widget", {"stage": sid}, [],
+                  extra={"near": near_text(keys, swept=False)})
     add_group("dl", "testDeepLinks", "deeplink", {}, [(r, {"kind": "url", "url": u}, e) for r, u, e in DEEP])
     add_group("app", "testApp", "app", {}, [(r, t, e) for r, t, e in APP])
     for i in range(0, len(APP_EXTRA), 6):   # a launch per case, plus one seed per stage change: under ~12
@@ -902,7 +1020,7 @@ def remaining(rows, groups):
     covered = set()
     for g in groups:
         covered |= {c["row"] for c in g["cases"]}
-        covered |= {r["row"] for r in g.get("discover", {}).get("rules", [])}
+        covered |= {r["row"] for r in g.get("discover", {}).get("rules", []) + g.get("near", [])}
     out = {}
     for r in rows:
         rid = r["id"]
@@ -954,7 +1072,7 @@ def lint_specific(groups):
     for g in groups:
         seen = {}
         items = [(c["row"], c["target"], c["expect"]) for c in g["cases"]] + \
-                [(r["row"], {"kind": "rule", "match": r.get("match")}, r["expect"]) for r in g.get("discover", {}).get("rules", [])]
+                [(r["row"], {"kind": "rule", "match": r.get("match")}, r["expect"]) for r in g.get("discover", {}).get("rules", []) + g.get("near", [])]
         for row, target, e in items:
             o = e.get("outcome")
             if o == "step" and not e.get("changedOnly") and not set(e.get("all", [])) - GENERIC_WORDS:
@@ -1497,6 +1615,13 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(TapMatrix.fits(CGRect(x: 0, y: 80, width: 364, height: 170), family: "small"), "a medium widget fit a small")
     }}
 
+    /// QA-177: the near-key rules tap a reading at its point closest to the key, and never nothing.
+    func testSelfNear() {{
+        XCTAssertNil(NearPoints.selfTest())
+        XCTAssertEqual(TapMatrix.working(["Porch, Turning off…", "Kitchen, On · 80%"]), ["Porch, Turning off…"], "a tile still changing read as settled")
+        XCTAssertEqual(TapMatrix.working(["Porch, On · 100%", "68°"]), [], "a settled card read as still changing")
+    }}
+
     /// Review C1: OCR finds the words a card draws, and where.
     func testSelfScreenText() throws {{
         let size = CGSize(width: 320, height: 60)
@@ -1544,7 +1669,7 @@ def main():
         for c in g["cases"]:
             if c["row"] not in ids:
                 problems.append(f"case names unknown row {c['row']} ({g['id']})")
-        for rule in g.get("discover", {}).get("rules", []):
+        for rule in g.get("discover", {}).get("rules", []) + g.get("near", []):
             if rule["row"] not in ids:
                 problems.append(f"rule names unknown row {rule['row']} ({g['id']})")
     for rid in NOT_AUTOMATED:
