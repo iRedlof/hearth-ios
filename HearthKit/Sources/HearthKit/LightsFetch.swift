@@ -65,10 +65,12 @@ public func mapLightsSnapshot(_ config: HaConfig?, reply: Result<String, HaError
     }
     do {
         let json = try reply.get()
-        let rows = try lightsReadingRows(json)
+        _ = try lightsReadingRows(json)   // a malformed reply fails the read
         let lights = lightsFromTemplate(json)
         return LightsSnapshot(summary: lightsSummary(lights, now: now, pinned: config.lightPins),
-                              checkedAt: widgetClock(now), state: rows.isEmpty ? .empty : .ready, lights: lights)
+                              // Nothing left once groups and segments are dropped (a reply of only
+                              // Hue rooms and zones, QA-119) is no lights, not a ready card of none.
+                              checkedAt: widgetClock(now), state: lights.isEmpty ? .empty : .ready, lights: lights)
     } catch {
         let lights = lightsLastKnown(previous)
         return LightsSnapshot(summary: lightsSummary(lights, now: now, pinned: config.lightPins),
