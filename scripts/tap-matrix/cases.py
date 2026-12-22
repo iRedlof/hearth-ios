@@ -1757,6 +1757,11 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: ["Front door, 82%", "Batteries"]), "another widget with the marker passed as this one")
         XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: []), "an unread widget passed as this one")
         XCTAssertNil(TapMatrix.identityMissing(nil, labels: []), "a group with no identity was refused")
+        // And not another card of the same widget: "one door" with a garage row is the two-door card.
+        XCTAssertNotNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Garage"]), "a garage's name passed on the one-door card")
+        XCTAssertNotNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Open Garage"]), "a garage's key passed on the one-door card")
+        XCTAssertNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Front Door", "Arm home", "Arm away"]), "the one-door card was refused")
+        XCTAssertNil(TapMatrix.hiddenDrawn([], labels: ["Open Garage"]), "a group that hides nothing was refused")
         // After any tap the card is read live: a cached read by picture never crosses a tap.
         XCTAssertTrue(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: true, sameFrame: true, age: 2), "a same-picture read before any tap wasn't reused")
         XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 4, samePicture: true, sameFrame: true, age: 2), "a cached read crossed a tap")
