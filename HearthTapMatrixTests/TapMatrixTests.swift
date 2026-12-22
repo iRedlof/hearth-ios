@@ -128,6 +128,32 @@ final class TapMatrixTests: XCTestCase {
                        "a tap that took a key away passed as a no-op")
         XCTAssertFalse(TapMatrix.keysUnchanged(before: keys.mapValues { _ in -1 }, after: keys.mapValues { _ in -1 }),
                        "two unscoped reads (the card not found) passed as a no-op")
+        // Review of bf707634: a no-op also needs every key and text unchanged (a text-only change fails).
+        let sig = ["b:Accept now", "b:Snooze", "t:Other port free"]
+        func noop(quiet: Bool = true, changed: Bool = false, after: [String: Int] = keys, sigB: [String]? = sig, sigA: [String]? = sig) -> Bool {
+            TapMatrix.noopPass(quiet: quiet, changed: changed, keysBefore: keys, keysAfter: after, sigBefore: sigB, sigAfter: sigA)
+        }
+        XCTAssertTrue(noop(), "an unchanged card failed the no-op")
+        XCTAssertFalse(noop(sigA: ["b:Accept now", "b:Snooze", "t:Other port in use"]), "a tap that changed only a text passed as a no-op")
+        XCTAssertFalse(noop(sigA: nil), "a no-op whose card wasn't read after passed")
+        XCTAssertFalse(noop(sigB: nil), "a no-op whose card wasn't read before passed")
+        XCTAssertFalse(noop(sigB: [], sigA: []), "a no-op with an empty read passed")
+        XCTAssertFalse(noop(changed: true), "a no-op whose fresh pictures differ passed")
+        XCTAssertFalse(noop(quiet: false), "a no-op that sent or opened something passed")
+        XCTAssertFalse(noop(after: ["Accept now": 1, "Snooze": 1, "Not yet": 1, "Cancel": 0]), "a no-op that opened a step passed")
+        // The early tap: nothing sent or opened, Tap again drawn, and the step's own keys.
+        let earlyKeys = ["Not yet", "Accept now"]
+        XCTAssertTrue(TapMatrix.earlyPass(quiet: true, tapAgain: true, keys: earlyKeys, keysDrawn: true), "an early tap taken failed")
+        XCTAssertFalse(TapMatrix.earlyPass(quiet: false, tapAgain: true, keys: earlyKeys, keysDrawn: true), "an early tap that sent passed")
+        XCTAssertFalse(TapMatrix.earlyPass(quiet: true, tapAgain: false, keys: earlyKeys, keysDrawn: true), "an early tap with no Tap again passed")
+        XCTAssertFalse(TapMatrix.earlyPass(quiet: true, tapAgain: true, keys: earlyKeys, keysDrawn: false),
+                       "a blind tap that opened another step (not the Accept step's keys) passed")
+        XCTAssertFalse(TapMatrix.earlyPass(quiet: true, tapAgain: true, keys: [], keysDrawn: true), "an early tap naming no keys passed")
+        // Discovery's expected labels: keys exact (case aside), the marker inside a text.
+        XCTAssertTrue(TapMatrix.expectedDrawn("Join", label: "join", isMarker: false), "a key in another case wasn't found")
+        XCTAssertFalse(TapMatrix.expectedDrawn("Join", label: "Join and start Auto", isMarker: false), "a key's prefix stood for another key")
+        XCTAssertTrue(TapMatrix.expectedDrawn("Hallway", label: "Hallway · 72°", isMarker: true), "the marker inside its text wasn't found")
+        XCTAssertFalse(TapMatrix.expectedDrawn("Hallway", label: "Kitchen", isMarker: true), "another text counted as the marker")
         // After any tap the card is read live: a cached read by picture never crosses a tap.
         XCTAssertTrue(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: true, sameFrame: true, age: 2), "a same-picture read before any tap wasn't reused")
         XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 4, samePicture: true, sameFrame: true, age: 2), "a cached read crossed a tap")

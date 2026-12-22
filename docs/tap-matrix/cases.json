@@ -846,7 +846,10 @@
         "tapWhere": "Snooze"
        },
        {
-        "wait": 1.6
+        "waitDrawn": "Tap again"
+       },
+       {
+        "wait": 0.6
        },
        {
         "tap": "Accept now"
@@ -876,7 +879,7 @@
         "tapWhere": "Snooze"
        },
        {
-        "wait": 1.0
+        "waitDrawn": "Tap again"
        },
        {
         "tap": "Not yet"

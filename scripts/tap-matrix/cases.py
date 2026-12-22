@@ -72,6 +72,7 @@ WAIT = lambda s: {"wait": s}
 # so WAIT(0.15) lands it ~0.65 s after the first (rerun C's 0.6 landed 1.12 s after the step opened, past
 # the guard, and the app rightly sent it).
 EARLY_AT = lambda base_key: {"tapWhere": base_key}
+WAIT_DRAWN = lambda word: {"waitDrawn": word}   # the flow goes on only once the card draws it
 MARK = {"mark": True}   # what is judged starts here; the steps before it set the state up
 
 # --- the ChargePoint card's shared targets on every run stage (rows 1a) ---------------------------
@@ -152,9 +153,9 @@ CP_FLOWS = {
         ("CPW-11-ACCEPT", ANSWER("Accept now", "Accept now"), expect("sends", command="accept")),
         ("CPW-11-NOTYET", ANSWER("Accept now", "Not yet"), expect("closes")),
         ("CPW-11-EARLY", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze")), expect("early", all=["Tap again", "Not yet", "Accept now"])),
-        ("CPW-12-ACCEPT", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze"), WAIT(1.6), TAP("Accept now")),
+        ("CPW-12-ACCEPT", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze"), WAIT_DRAWN("Tap again"), WAIT(0.6), TAP("Accept now")),
          expect("sends", command="accept")),
-        ("CPW-12-NOTYET", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze"), WAIT(1.0), TAP("Not yet")), expect("closes")),
+        ("CPW-12-NOTYET", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze"), WAIT_DRAWN("Tap again"), TAP("Not yet")), expect("closes")),
         ("CPW-16-NOTYET", ANSWER("Snooze", "Not yet"), expect("closes")),
         ("CPW-16-10", ANSWER("Snooze", "10 min"), expect("sends", command="snooze", minutes=10)),
         ("CPW-16-30", ANSWER("Snooze", "30 min"), expect("sends", command="snooze", minutes=30)),
@@ -589,7 +590,7 @@ NOT_AUTOMATED = {
     "LA-02A-NOTYET": ("covered by LA-11-NOTYET and LA-16-NOTYET (the same cancel intent)", True),
     # Recorded run 1: the card drops Keep charging / I'm done AT the deadline (QA-111, CpCardModelTests "at the
     # deadline itself … the hourglass"), so "tapped just past the deadline" is a race with WidgetKit's redraw that no
-    # seeded stage can hold open. Proposed substitute, awaiting sign-off (unsigned it counts as notRun).
+    # seeded stage can hold open. Signed by the coordinator 2026-12-21 (F-110b); coverage.py requires the QA-111 test.
     "CPW-X-LATEDONE": ("SUBSTITUTE: the card removes its keys at the deadline itself (pinned by HearthKit's CpCardModelTests "
                        "QA-111 at-deadline tests), and a tap that races WidgetKit's redraw is refused by the brain's phase "
                        "rules; a seeded stage can't hold the past-deadline keys on screen", True),
@@ -999,6 +1000,32 @@ final class TapMatrixTests: XCTestCase {{
                        "a tap that took a key away passed as a no-op")
         XCTAssertFalse(TapMatrix.keysUnchanged(before: keys.mapValues {{ _ in -1 }}, after: keys.mapValues {{ _ in -1 }}),
                        "two unscoped reads (the card not found) passed as a no-op")
+        // Review of bf707634: a no-op also needs every key and text unchanged (a text-only change fails).
+        let sig = ["b:Accept now", "b:Snooze", "t:Other port free"]
+        func noop(quiet: Bool = true, changed: Bool = false, after: [String: Int] = keys, sigB: [String]? = sig, sigA: [String]? = sig) -> Bool {{
+            TapMatrix.noopPass(quiet: quiet, changed: changed, keysBefore: keys, keysAfter: after, sigBefore: sigB, sigAfter: sigA)
+        }}
+        XCTAssertTrue(noop(), "an unchanged card failed the no-op")
+        XCTAssertFalse(noop(sigA: ["b:Accept now", "b:Snooze", "t:Other port in use"]), "a tap that changed only a text passed as a no-op")
+        XCTAssertFalse(noop(sigA: nil), "a no-op whose card wasn't read after passed")
+        XCTAssertFalse(noop(sigB: nil), "a no-op whose card wasn't read before passed")
+        XCTAssertFalse(noop(sigB: [], sigA: []), "a no-op with an empty read passed")
+        XCTAssertFalse(noop(changed: true), "a no-op whose fresh pictures differ passed")
+        XCTAssertFalse(noop(quiet: false), "a no-op that sent or opened something passed")
+        XCTAssertFalse(noop(after: ["Accept now": 1, "Snooze": 1, "Not yet": 1, "Cancel": 0]), "a no-op that opened a step passed")
+        // The early tap: nothing sent or opened, Tap again drawn, and the step's own keys.
+        let earlyKeys = ["Not yet", "Accept now"]
+        XCTAssertTrue(TapMatrix.earlyPass(quiet: true, tapAgain: true, keys: earlyKeys, keysDrawn: true), "an early tap taken failed")
+        XCTAssertFalse(TapMatrix.earlyPass(quiet: false, tapAgain: true, keys: earlyKeys, keysDrawn: true), "an early tap that sent passed")
+        XCTAssertFalse(TapMatrix.earlyPass(quiet: true, tapAgain: false, keys: earlyKeys, keysDrawn: true), "an early tap with no Tap again passed")
+        XCTAssertFalse(TapMatrix.earlyPass(quiet: true, tapAgain: true, keys: earlyKeys, keysDrawn: false),
+                       "a blind tap that opened another step (not the Accept step's keys) passed")
+        XCTAssertFalse(TapMatrix.earlyPass(quiet: true, tapAgain: true, keys: [], keysDrawn: true), "an early tap naming no keys passed")
+        // Discovery's expected labels: keys exact (case aside), the marker inside a text.
+        XCTAssertTrue(TapMatrix.expectedDrawn("Join", label: "join", isMarker: false), "a key in another case wasn't found")
+        XCTAssertFalse(TapMatrix.expectedDrawn("Join", label: "Join and start Auto", isMarker: false), "a key's prefix stood for another key")
+        XCTAssertTrue(TapMatrix.expectedDrawn("Hallway", label: "Hallway · 72°", isMarker: true), "the marker inside its text wasn't found")
+        XCTAssertFalse(TapMatrix.expectedDrawn("Hallway", label: "Kitchen", isMarker: true), "another text counted as the marker")
         // After any tap the card is read live: a cached read by picture never crosses a tap.
         XCTAssertTrue(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: true, sameFrame: true, age: 2), "a same-picture read before any tap wasn't reused")
         XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 4, samePicture: true, sameFrame: true, age: 2), "a cached read crossed a tap")

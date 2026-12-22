@@ -59,6 +59,11 @@ SUBSTITUTE_GUARDS = [
 
 # (row, file, pattern, what): an approved substitute that is valid only while the pattern is present.
 SUBSTITUTE_REQUIRES = [
+    # CPW-X-LATEDONE (signed 2026-12-21, F-110b): the card leaves its asking step at the deadline itself;
+    # QA-111's at-deadline test in HearthKit says so (review of bf707634).
+    ("CPW-X-LATEDONE", "HearthKit/Tests/HearthKitTests/CpCardModelTests.swift",
+     r"QA-111: at the deadline itself.*?func heldExpiresAtTheDeadline.*?until: 0\).*?card\.deadline == Self\.now.*?marker: \.expired",
+     "CpCardModelTests' QA-111 at-deadline test (deadline == now shows the hourglass)"),
     # APP-HOME-UPDATE (glimpse-82): the update control only where UpdateSource has a URL, and that URL
     # is TestFlight's only for a TestFlight install; its unit test says so.
     ("APP-HOME-UPDATE", "Hearth/Home/HomeFooter.swift", r"if let url = updateSource\.url \{\s*Link\(destination: url\)",
@@ -74,6 +79,33 @@ SUBSTITUTE_REQUIRES = [
     ("W-THERMO-LOCKCIRC", "HearthWidgets/HearthWidgetBundle.swift",
      r"struct CompactThermostatEntryView\b.*?content\.widgetURL\(thermostatReadingsURL\(", "the accessory's readings widgetURL"),
 ]
+
+
+def link_spoken_label(lines, n):
+    """The accessibilityLabel applied to THIS Link (review of bf707634): the first one in the modifier
+    chain right after its content closure closes, never another view's within a few lines."""
+    text = "\n".join(lines[n:n + 40])
+    i = text.find('Link(destination: URL(string: "chargepoint://")!)')
+    j = text.find("{", i)
+    if i < 0 or j < 0:
+        return None
+    depth = 0
+    for k in range(j, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[k], 0)
+        if depth == 0:
+            break
+    else:
+        return None
+    chain = []   # the modifiers applied to the Link: only lines (or the rest of its line) starting with "."
+    for part in text[k + 1:].split("\n"):
+        part = part.strip()
+        if not part:
+            continue
+        if not part.startswith("."):
+            break
+        chain.append(part)
+    m = re.search(r"\.accessibilityLabel\(([^)]*)\)", " ".join(chain))
+    return m.group(1).strip() if m else None
 
 
 def strip_comment(line):
@@ -270,8 +302,9 @@ def main():
                 rel = os.path.relpath(path, repo)
                 if 'Link(destination: URL(string: "chargepoint://")!)' not in line:
                     problems.append(f"SUBSTITUTE F-110a {rel}:{n + 1}: chargepoint:// opened other than by the Open-app Link")
-                elif not any(".accessibilityLabel(cpOpenAppKeySpokenLabel)" in l for l in lines[n:n + 16]):
-                    problems.append(f"SUBSTITUTE F-110a {rel}:{n + 1}: an Open-app Link not spoken as cpOpenAppKeySpokenLabel")
+                elif link_spoken_label(lines, n) != "cpOpenAppKeySpokenLabel":
+                    problems.append(f"SUBSTITUTE F-110a {rel}:{n + 1}: an Open-app Link not spoken as cpOpenAppKeySpokenLabel "
+                                    f"(its own label: {link_spoken_label(lines, n)})")
     # 5b. what an approved substitute relies on must stay in the code.
     for rid, path, pattern, what in SUBSTITUTE_REQUIRES:
         full = os.path.join(repo, path)

@@ -131,9 +131,11 @@ export TAPMATRIX_WORK="$work" TAPMATRIX_APP="$app" TAPMATRIX_XCTESTRUN="$xctestr
 methods="$(python3 -I -c '
 import json,sys
 d=json.load(open(sys.argv[1])); seen=[]
-for g in d["groups"]:
-    if g["method"] not in seen: seen.append(g["method"])
 only=[m for m in sys.argv[2].split(",") if m]
+for g in d["groups"]:
+    # Probes (surface "probe") are experiments, never part of a full or scoped run: --only names them.
+    if g["surface"] == "probe" and g["method"] not in only: continue
+    if g["method"] not in seen: seen.append(g["method"])
 if sys.argv[3]:   # a scope: the methods of its groups (by surface, or named)
     sc=json.load(open(sys.argv[4]))[sys.argv[3]]
     keep={g["method"] for g in d["groups"] if g["surface"] in sc.get("surfaces",[]) or g["id"] in sc.get("groups",[])}

@@ -133,6 +133,7 @@ final class TapMatrix {
             return record(gid: gid, row: "*", target: "locate", pass: false, detail: "the card isn't on the Home Screen")
         }
         let base = bodyHash(frame)
+        markerPrefix = true
         currentMarker = widgetFrame(containing: Self.site) != nil ? Self.site : "ChargePoint"
         homeBase = homeHash()
         signatureKeys = labels(in: frame).filter(\.isButton).map(\.label)
@@ -248,8 +249,10 @@ final class TapMatrix {
         let target = c["target"] as? [String: Any] ?? [:]
         let expect = c["expect"] as? [String: Any] ?? [:]
         currentStepWords = expect["outcome"] as? String == "step" ? expect["all"] as? [String] : nil
-        stepBefore = nil; keysBefore = nil
-        ensureBase(frame: frame, base: base, reseed: reseed)
+        stepBefore = nil; keysBefore = nil; rehostFault = nil
+        guard ensureBase(frame: frame, base: base, reseed: reseed) else {
+            return record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: \(baseFault ?? "base not shown")")
+        }
         // A case acts only on a settled card (the same picture twice, 0.8 s apart, up to 8 s) and never
         // on a read cached by an earlier case: a step drawn late, past the last judge's window, put its
         // answer key where the next case's key had been (rerun 1: an "Accept now" answered by "Snooze").
@@ -265,7 +268,7 @@ final class TapMatrix {
         if expect["outcome"] as? String == "step", let all = expect["all"] as? [String] {
             stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: f)   // nil (unread): no step passes
         }
-        if expect["outcome"] as? String ?? "noop" == "noop" { keysBefore = liveKeys(in: f) }
+        if expect["outcome"] as? String ?? "noop" == "noop" { keysBefore = liveKeys(in: f); sigBefore = cardSignature(f) }
         closeBaseSeen = expect["outcome"] as? String == "closes" && scope != nil ? Self.seenLines(rehostedText(f)) : nil
         let seq = stubSeq()
         lastAmbiguity = nil
@@ -316,6 +319,16 @@ final class TapMatrix {
                     el.tap(); flowTaps.append(label)
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
+                } else if let word = step["waitDrawn"] as? String {
+                    // The card draws `word` (by live count, up to 12 s) before the flow goes on: a case that
+                    // builds on an early tap stands on its "Tap again", never on timing (review of bf707634).
+                    let until = Date().addingTimeInterval(12)
+                    var drawn = false
+                    repeat {
+                        drawn = liveCount(word, button: false, in: frame) > 0 || liveCount(word, button: true, in: frame) > 0
+                        if !drawn { Thread.sleep(forTimeInterval: 0.3) }
+                    } while !drawn && Date() < until
+                    guard drawn else { lastAmbiguity = "'\(word)' wasn't drawn in 12 s"; return false }
                 } else if let slot = step["tapWhere"] as? String {
                     // Where the base drew this key: the step draws its answer there. Tapped without waiting to
                     // see it (an early tap must land inside the step's first second, and the tree shows the
@@ -340,9 +353,9 @@ final class TapMatrix {
                     guard hit.hittable else { lastAmbiguity = "COVERED: /\(pattern)/ is under a higher layer"; return false }
                     Target(engine: self, frame: hit.frame).tap()
                 } else if step["mark"] as? Bool == true {
-                    markSeq = stubSeq(); markHash = bodyHash(frame)
+                    markSeq = stubSeq(); markHash = keysBefore != nil ? freshBodyHash(frame) : bodyHash(frame)   // a no-op's: fresh
                     if let all = currentStepWords { stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: frame) }   // nil: unread
-                    if keysBefore != nil { keysBefore = liveKeys(in: frame) }   // a no-op judged from here
+                    if keysBefore != nil { keysBefore = liveKeys(in: frame); sigBefore = cardSignature(frame) }   // a no-op judged from here
                     proofBefore = proofWords.filter(appHasText)   // absent before the action: not drawn ANYWHERE (round-4)
                 } else if let control = step["stub"] as? [String: Any] {
                     // The brain changes its answer mid-case (e.g. stops answering after a good read).
@@ -440,12 +453,18 @@ final class TapMatrix {
         currentCase = nil
         // The card at its base first (debug run 3: a step the last case opened was still up, so its
         // "Not yet" read as an unmapped control and the key's words as text).
-        ensureBase(frame: frame, base: base, reseed: reseed)
+        guard ensureBase(frame: frame, base: base, reseed: reseed) else {
+            return record(gid: gid, row: "*", target: "discovery", pass: false, detail: "HARNESS FAULT: \(baseFault ?? "base not shown")")
+        }
         let f = frame()
         let items = labels(in: f)
         // Review C2: discovery that reads nothing (or not the group's own labels) is a fault, never a pass.
         let expected = groups.first { $0["id"] as? String == gid }?["expectLabels"] as? [String] ?? []
-        let missing = expected.filter { want in !items.contains { $0.label.lowercased().hasPrefix(want.lowercased()) } }
+        // Each expected key drawn by its exact label (case aside; review of bf707634: a prefix let "Join" stand
+        // for "Join and start Auto"). The group's marker alone is matched as the widget was found, inside a
+        // text (findWidget's CONTAINS: "Hallway" in the thermostat's room line).
+        let marker = groups.first { $0["id"] as? String == gid }.flatMap { ($0["seed"] as? [String: Any])?["marker"] as? String }
+        let missing = expected.filter { want in !items.contains { Self.expectedDrawn(want, label: $0.label, isMarker: want == marker) } }
         if items.isEmpty || !missing.isEmpty {
             record(gid: gid, row: "*", target: "discovery", pass: false,
                    detail: items.isEmpty ? "labels(in:) read nothing on the card"
@@ -496,7 +515,9 @@ final class TapMatrix {
                 continue
             }
             let row = rule["row"] as? String ?? "?"
-            ensureBase(frame: frame, base: base, reseed: reseed)
+            guard ensureBase(frame: frame, base: base, reseed: reseed) else {
+                record(gid: gid, row: row, target: name, pass: false, detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
+            }
             if let overlay = systemOverlay() {
                 record(gid: gid, row: row, target: name, pass: false, detail: "OVERLAY: \(overlay)"); continue
             }
@@ -535,7 +556,7 @@ final class TapMatrix {
                 expect["coveredPoint"] = true; expect["fullBefore"] = regionHash(frame())
             }
             let before = (expect["outcome"] as? String ?? "noop") == "noop" ? freshBodyHash(frame()) : bodyHash(frame()), seq = stubSeq()
-            if expect["outcome"] as? String ?? "noop" == "noop" { keysBefore = liveKeys(in: frame()) }
+            if expect["outcome"] as? String ?? "noop" == "noop" { keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame()) }
             tap(CGPoint(x: f.midX, y: f.midY))
             judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + name + (coveredPoint ? " (covered point)" : ""),
                   expect: expect, seq: seq, before: before, frame: frame)
@@ -557,9 +578,12 @@ final class TapMatrix {
             }
             // Every point, no cap (review I9): a card with 5 keys has up to 20.
             for (name, p) in points {
-                ensureBase(frame: frame, base: base, reseed: reseed)
+                guard ensureBase(frame: frame, base: base, reseed: reseed) else {
+                    record(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)", pass: false,
+                           detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
+                }
                 let before = freshBodyHash(frame()), seq = stubSeq()   // edges and blank points are no-ops
-                keysBefore = liveKeys(in: frame())   // edges and blank points are no-ops
+                keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame())   // edges and blank points are no-ops
                 tap(p)
                 judge(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)",
                       expect: edge["expect"] as? [String: Any] ?? ["outcome": "noop"], seq: seq, before: before, frame: frame)
@@ -568,9 +592,12 @@ final class TapMatrix {
         }
         if let blank = rules.first(where: { $0["blank"] as? Bool == true }) {
             for (i, p) in blankPoints(in: f, items: items).enumerated() {
-                ensureBase(frame: frame, base: base, reseed: reseed)
+                guard ensureBase(frame: frame, base: base, reseed: reseed) else {
+                    record(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i)", pass: false,
+                           detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
+                }
                 let before = freshBodyHash(frame()), seq = stubSeq()   // edges and blank points are no-ops
-                keysBefore = liveKeys(in: frame())   // edges and blank points are no-ops
+                keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame())   // edges and blank points are no-ops
                 tap(p)
                 judge(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i) (\(Int(p.x - f.minX)),\(Int(p.y - f.minY)))",
                       expect: blank["expect"] as? [String: Any] ?? [:], seq: seq, before: before, frame: frame)
@@ -610,7 +637,7 @@ final class TapMatrix {
         let outcome = expect["outcome"] as? String ?? "noop"
         titleMiss = nil
         var stepDetail = ""
-        defer { stepBefore = nil; keysBefore = nil; blindTap = nil }   // measured before each tap, used by this judge only
+        defer { stepBefore = nil; keysBefore = nil; sigBefore = nil; blindTap = nil; rehostFault = nil }   // measured before each tap, used by this judge only
         let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? 12) : 4
         var front = "springboard"
         let judgeStart = Date()
@@ -671,7 +698,8 @@ final class TapMatrix {
         log = stubLog(since: seq)
         let screen = front == "hearth" ? currentScreen() : nil
         readFaults = []; lastReadPath = "pre-tap"   // what this judge reads itself, below
-        let after = front == "springboard" ? bodyHash(frame()) : ""
+        // A no-op's "after" is fresh too (re-hosted after its watch), so both pictures compare (ruling (A)).
+        let after = front != "springboard" ? "" : outcome == "noop" && !before.isEmpty ? freshBodyHash(frame()) : bodyHash(frame())
         let changed = !before.isEmpty && after != before
         let sent = log.commands.map { $0.0 } + log.services
         var pass: Bool
@@ -682,8 +710,12 @@ final class TapMatrix {
             // Pixels alone never prove "nothing changed" (2026-12-21: the Home Screen's pictures can hold
             // still while the card redraws): the card's keys, and the absence of a step's keys, by live query too.
             let keysAfter = front == "springboard" ? liveKeys(in: frame()) : [:]
-            pass = Self.isQuiet(front: front, log) && !changed && Self.keysUnchanged(before: keysBefore, after: keysAfter)
-            stepDetail = keysBefore == keysAfter ? "" : " keys before=\(Self.describeCounts(keysBefore ?? [:])) after=\(Self.describeCounts(keysAfter))"
+            // And every key and text the card holds, by digit shape (a text-only change fails too).
+            let sigAfter = front == "springboard" ? cardSignature(frame()) : nil
+            pass = Self.noopPass(quiet: Self.isQuiet(front: front, log), changed: changed, keysBefore: keysBefore, keysAfter: keysAfter,
+                                 sigBefore: sigBefore, sigAfter: sigAfter)
+            stepDetail = (keysBefore == keysAfter ? "" : " keys before=\(Self.describeCounts(keysBefore ?? [:])) after=\(Self.describeCounts(keysAfter))")
+                + (sigBefore != nil && sigBefore == sigAfter ? "" : " card before=\(sigBefore ?? ["(unread)"]) after=\(sigAfter ?? ["(unread)"])")
             if expect["coveredPoint"] as? Bool == true {
                 pass = pass && log.reads == 0 && regionHash(frame()) == expect["fullBefore"] as? String
             }
@@ -749,8 +781,10 @@ final class TapMatrix {
                 if tapAgain && keysDrawn { break }
                 Thread.sleep(forTimeInterval: 0.5)
             } while Date() < until
-            pass = Self.isQuiet(front: front, log) && tapAgain && keysDrawn
-            stepDetail = " Tap again drawn=\(tapAgain) the step's keys \(keys) drawn=\(keysDrawn)" + (pass ? "" : " card: \(labelDump(frame()))")
+            // Nothing sent or opened over the whole wait, not only its first seconds (review of bf707634).
+            log = stubLog(since: seq); front = frontmost()
+            pass = Self.earlyPass(quiet: Self.isQuiet(front: front, log), tapAgain: tapAgain, keys: keys, keysDrawn: keysDrawn)
+            stepDetail = " sent=\(log.commands.map { $0.0 } + log.services) Tap again drawn=\(tapAgain) the step's keys \(keys) drawn=\(keysDrawn)" + (pass ? "" : " card: \(labelDump(frame()))")
         case "refused":
             // The key is refused where it is: nothing sent, and the card says so in its own words.
             let words = expect["contains"] as? [String] ?? []
@@ -819,12 +853,14 @@ final class TapMatrix {
         // A card read the judge made that lost elements can't prove anything (quick check of 5e1d4b75:
         // a fallback that dropped "Not yet" would pass a close).
         if !readFaults.isEmpty { pass = false }
+        if rehostFault != nil { pass = false }   // a picture or a sighting that needed a re-host it couldn't prove
         let onHome = ["noop", "reads", "step", "closes", "early", "sends", "refused", "inPlace", "busy", "drawn"].contains(outcome) ? cardShowing() : true
         // (openAppKey proves its card is back above, after returning to the Home Screen.)
         if !onHome { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
             + stepDetail
-            + (blindTap.map { " the second tap was blind at the base's '\($0)' key slot (step not yet in AX)" } ?? "") + (titleMiss.map { " " + $0 } ?? "")
+            + (blindTap.map { " the second tap was blind at the base's '\($0)' key slot (step not yet in AX)" } ?? "")
+            + (rehostFault.map { " RE-HOST FAULT: \($0)" } ?? "") + (titleMiss.map { " " + $0 } ?? "")
             + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))")
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
         if !pass {
@@ -858,10 +894,13 @@ final class TapMatrix {
 
     // MARK: - Reset between cases
 
-    private func ensureBase(frame: () -> CGRect, base: String, reseed: () -> Void) {
+    /// The card back at its stage's base: false when it can't be shown to be (then no case is judged on it:
+    /// review of bf707634).
+    @discardableResult
+    private func ensureBase(frame: () -> CGRect, base: String, reseed: () -> Void) -> Bool {
         if base.isEmpty {   // no pixel base (the island): close any open step by its own cancel
             for word in ["Not yet", "Cancel"] { if let b = button(word, in: frame()) { b.tap(); Thread.sleep(forTimeInterval: 1.5) } }
-            return
+            return true
         }
         // At its base: by the card's live elements where it has a scope (the headless display holds a
         // widget's old picture, so its pixels can't tell a step or a new stage, 2026-12-21), else pixels.
@@ -869,7 +908,7 @@ final class TapMatrix {
             if let sig = baseSignature { return liveSignature(frame()) == sig }
             return bodyHash(frame()) == base
         }
-        if atBase() { return }
+        if atBase() { return true }
         // A step left open: its own cancel (not a judged tap), then the stage again if needed. Found by
         // count and one live key, never by a whole-card read: a step's caption text has no hit point, and
         // asking its hittability ends the method (rerun G: "Not yet" StaticText).
@@ -881,14 +920,23 @@ final class TapMatrix {
         }
         let deadline = Date().addingTimeInterval(12)
         while Date() < deadline {
-            if atBase() { return }
+            if atBase() { return true }
             Thread.sleep(forTimeInterval: 1)
         }
         reseed()
-        if let sig = baseSignature, liveSignature(frame()) != sig {
-            NSLog("TAPMATRIX base not restored after the re-seed: %@", "\(liveSignature(frame()) ?? [])")
+        guard baseSignature != nil else { return true }   // a pixel base only (no scope): as before, re-seeded
+        let after = Date().addingTimeInterval(12)
+        while Date() < after {
+            if atBase() { return true }
+            Thread.sleep(forTimeInterval: 1)
         }
+        baseFault = "the stage's base isn't on screen after a re-seed (signature \(liveSignature(frame()) ?? []), base \(baseSignature ?? []))"
+        NSLog("TAPMATRIX %@", baseFault ?? "")
+        return false
     }
+
+    /// Why the last ensureBase couldn't show the base (recorded as the case's fault).
+    private var baseFault: String?
 
     /// The current group's marker (the card's site, a widget's marker text); nil off the Home Screen.
     var currentMarker: String?
@@ -1185,8 +1233,12 @@ final class TapMatrix {
                                  stageKeys: stageKeys, provenOpen: provenOpen)
         case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
         case "openAppKey":   // F-110a, as on the widget: no Hearth sheet, nothing sent or opened by Hearth
+            // and the card still in place on the Lock Screen afterwards (its site drawn where it was).
+            if front != "springboard" { home(); lockAndWake() }
+            let cardStays = !ScreenText.find(Self.site, in: ScreenText.read(card)).isEmpty
             pass = (front != "hearth" || screen == nil || screen == "home") && log.commands.isEmpty && log.services.isEmpty
-                && log.opens.isEmpty
+                && log.opens.isEmpty && cardStays
+            if !cardStays { NSLog("TAPMATRIX the Live Activity isn't in place after the Open-app key") }
         case "opensUrl": pass = log.opens.contains { $0.hasPrefix(expect["url"] as? String ?? "") }
         case "opensApp", "exception": pass = front == "hearth" && screen == expect["screen"] as? String
         default: pass = false
@@ -1274,6 +1326,7 @@ final class TapMatrix {
     }
 
     private func runCompact(_ group: [String: Any], gid: String, seed: [String: Any]) {
+        scope = nil   // SpringBoard's own island, never a widget's scope left from an earlier group
         guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
         let island = CGRect(x: islandPoint.x - 90, y: islandPoint.y - 18, width: 180, height: 36)
         for c in group["cases"] as? [[String: Any]] ?? [] {
@@ -1312,6 +1365,7 @@ final class TapMatrix {
         }
         let locate = { self.findWidget(marker: marker, swipe: false) ?? found }
         let base = bodyHash(found)
+        markerPrefix = false   // the other widgets are found by their marker inside a text (findWidget)
         currentMarker = marker
         homeBase = homeHash()
         signatureKeys = labels(in: found).filter(\.isButton).map(\.label)
@@ -1366,7 +1420,7 @@ final class TapMatrix {
     }
 
     private func runApp(_ group: [String: Any], gid: String) {
-        lastAppSeed = ""
+        lastAppSeed = ""; stubDirty = false
         for c in group["cases"] as? [[String: Any]] ?? [] {
             currentCase = c["id"] as? String   // review C2: every case answers exactly once
             let row = c["row"] as? String ?? "?"
@@ -1376,7 +1430,15 @@ final class TapMatrix {
             // Seed only when this case's stage or link differs from the last one: each seed is a launch,
             // and a method has ~12 (rerun 1: testAppScreens00 hit 13 and failed).
             let seedKey = "\(seed["stage"] ?? "")|\(seed["link"] ?? "")"
-            if seedKey != lastAppSeed { seedStage(seed, foreground: 0.5); lastAppSeed = seedKey }
+            // The same stage after a case that changed the stub mid-case (a probe code, a mode): served again
+            // without a launch, so no case inherits another's stub state (review of bf707634).
+            let seeded = seedKey != lastAppSeed ? seedStage(seed, foreground: 0.5) : (stubDirty ? postStage(seed) : true)
+            lastAppSeed = seedKey; stubDirty = false
+            guard seeded else {
+                record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: the stub didn't take the stage \(seedKey)")
+                continue
+            }
+            if (target["steps"] as? [[String: Any]] ?? []).contains(where: { $0["stub"] != nil }) { stubDirty = true }
             if target["background"] as? Bool == true {
                 // A notification case: Hearth launched once (its permission asked and allowed), then sent home.
                 _ = Render.launch(["-tapMatrixStub", config.stub.absoluteString], appearance: .dark, demoHouse: false)
@@ -1599,13 +1661,7 @@ final class TapMatrix {
     /// Waits until the widget extension read the stage (its User-Agent in the stub's log).
     @discardableResult
     func seedStage(_ seed: [String: Any], foreground: TimeInterval = 2.5) -> Bool {
-        guard let stage = seed["stage"] as? String else { return false }
-        var body: [String: Any] = ["id": stage]
-        if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
-        body["ha"] = seed["ha"] as? Int ?? 200
-        for k in ["haPatch", "serviceMode", "link"] { if let v = seed[k] { body[k] = v } }
-        guard stubPost("/_stub/stage", body) else { return false }
-        _ = stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
+        guard postStage(seed) else { return false }
         let seq = stubSeq()
         seedLaunches += 1
         let extra = seed["args"] as? [String] ?? []
@@ -1620,8 +1676,18 @@ final class TapMatrix {
             if stubLog(since: seq).widgetReads > 0 { Thread.sleep(forTimeInterval: 2.5); return true }
             Thread.sleep(forTimeInterval: 1)
         }
-        NSLog("TAPMATRIX seed %@: no widget read seen in 25 s (going on)", stage)
+        NSLog("TAPMATRIX seed %@: no widget read seen in 25 s (going on)", seed["stage"] as? String ?? "?")
         return true
+    }
+
+    /// The stub serves `seed`'s stage, modes and probe again (no launch): both posts must succeed.
+    func postStage(_ seed: [String: Any]) -> Bool {
+        guard let stage = seed["stage"] as? String else { return false }
+        var body: [String: Any] = ["id": stage]
+        if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
+        body["ha"] = seed["ha"] as? Int ?? 200
+        for k in ["haPatch", "serviceMode", "link"] { if let v = seed[k] { body[k] = v } }
+        return stubPost("/_stub/stage", body) && stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
     }
 
     private func placeChargePoint() {
@@ -1738,6 +1804,8 @@ final class TapMatrix {
 
     /// The last app seed (stage and link), so a group seeds once per change.
     private var lastAppSeed = ""
+    /// The last app case changed the stub mid-case: the next case re-serves its stage.
+    private var stubDirty = false
 
     /// What the app draws (labels of its buttons and texts, from one snapshot), for a failure's detail.
     func appLabels() -> [String] {
@@ -1834,6 +1902,44 @@ final class TapMatrix {
     private var stepBefore: Set<String>?
     /// The card's key counts (live) just before a no-op's tap (or its mark); nil: not read, no no-op passes.
     private var keysBefore: [String: Int]?
+    /// The card's every key and text (digit shape) just before a no-op's tap; nil: not read, no no-op passes.
+    private var sigBefore: [String]?
+
+    /// Every key and text the card holds, by digit shape, sorted: one snapshot of its scope (a no-op's card
+    /// is at its base, where a snapshot is quick); the island: SpringBoard's snapshot of its frame. nil: unread.
+    func cardSignature(_ frame: CGRect) -> [String]? {
+        if scope == nil { return labels(in: frame).map { ($0.isButton ? "b:" : "t:") + Self.liveKey($0.label) }.sorted() }
+        guard let scope = scopeFor(frame), let snap = try? scope.snapshot() else { return nil }
+        var out: [String] = []
+        func walk(_ n: XCUIElementSnapshot) {
+            if !n.label.isEmpty, n.elementType == .button || n.elementType == .staticText {
+                out.append((n.elementType == .button ? "b:" : "t:") + Self.liveKey(n.label))
+            }
+            n.children.forEach(walk)
+        }
+        walk(snap)
+        return out.sorted()
+    }
+
+    /// Discovery's expected label (pure, self-tested): a key by its exact label, case aside; the group's
+    /// marker inside a text, as the widget itself was found.
+    static func expectedDrawn(_ want: String, label: String, isMarker: Bool) -> Bool {
+        isMarker ? label.range(of: want, options: .caseInsensitive) != nil : label.caseInsensitiveCompare(want) == .orderedSame
+    }
+
+    /// An early second tap (pure, self-tested): nothing sent or opened, "Tap again" drawn, and the step's own
+    /// keys drawn (named: a step with no keys named never passes).
+    static func earlyPass(quiet: Bool, tapAgain: Bool, keys: [String], keysDrawn: Bool) -> Bool {
+        quiet && tapAgain && !keys.isEmpty && keysDrawn
+    }
+
+    /// A no-op (pure, self-tested): nothing sent or opened, its fresh pictures equal, its keys' live counts
+    /// equal, and every key and text it holds the same before and after (both read).
+    static func noopPass(quiet: Bool, changed: Bool, keysBefore: [String: Int]?, keysAfter: [String: Int],
+                         sigBefore: [String]?, sigAfter: [String]?) -> Bool {
+        guard let sigBefore, let sigAfter, !sigBefore.isEmpty else { return false }
+        return quiet && !changed && keysUnchanged(before: keysBefore, after: keysAfter) && sigBefore == sigAfter
+    }
 
     /// The card's keys at its base and a step's own keys, each counted by live query.
     func liveKeys(in frame: CGRect) -> [String: Int] {
@@ -2118,18 +2224,38 @@ final class TapMatrix {
     /// Without a widget scope (the island), as drawn.
     func freshBodyHash(_ card: CGRect) -> String {
         guard scope != nil else { return bodyHash(card) }
-        tapEpoch += 1
-        springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8)
-        springboard.swipeRight(); Thread.sleep(forTimeInterval: 1.0)
+        rehost(card)
         return bodyHash(card)
     }
+
+    /// A page away and back, proven: the card is gone from the screen after the first swipe and back at its
+    /// place after the second (review of bf707634). A re-host that can't be proven is the case's fault
+    /// (`rehostFault`), and no verdict that needed it passes.
+    @discardableResult
+    func rehost(_ card: CGRect) -> Bool {
+        tapEpoch += 1
+        springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8)
+        let marker = currentMarker ?? Self.site
+        let left = widgetFrame(containing: marker, prefix: markerPrefix, family: widgetFamily) == nil
+        springboard.swipeRight(); Thread.sleep(forTimeInterval: 1.0)
+        let back = scopeFor(card) != nil
+        if !left || !back {
+            rehostFault = !left ? "the swipe didn't leave the card's page" : "the card isn't back at its place after the swipe"
+            NSLog("TAPMATRIX re-host fault: %@", rehostFault ?? "")
+            if !left { springboard.swipeRight(); Thread.sleep(forTimeInterval: 0.6) }   // never stranded on page 0's left
+        }
+        return left && back
+    }
+
+    /// Why the last re-host couldn't be proven; nil when it was (reset by each judge).
+    private var rehostFault: String?
+    /// Whether the group's marker starts its text (the ChargePoint card) or is inside it (the other widgets).
+    private var markerPrefix = true
 
     /// What the card draws once SpringBoard has re-hosted it (a page away and back): the headless
     /// Simulator draws a Home Screen widget's new entries only then (2026-12-21, plan.md).
     func rehostedText(_ card: CGRect) -> [ScreenText.Line] {
-        tapEpoch += 1
-        springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8)
-        springboard.swipeRight(); Thread.sleep(forTimeInterval: 1.0)
+        rehost(card)
         // Right of the rail, where the keys and the step's caption are drawn (the rail's hero can draw a
         // key's own word, e.g. the Beacon's "Join").
         let rail = card.width * 0.36
