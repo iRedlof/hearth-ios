@@ -538,7 +538,9 @@ struct CpDetailRowsTests {
         let rows = cpDetailRows(F.iPhoneDisplay(state), state: state)
         #expect(rows.first { $0.name == "Account" }?.value == "Signed out")
         #expect(rows.first { $0.name == "Snoozes left" }?.value == "Unknown")
-        #expect(rows.contains { $0.name == "Level P2" && $0.value == "3 free of 20 plugs" })
+        // The levels are in the Details section (F-107).
+        #expect(cpDetailsSection(F.iPhoneDisplay(state), state: state, run: nil)
+            .contains { $0.name == "Level P2" && $0.value == "3 free of 20 plugs" })
     }
 }
 
