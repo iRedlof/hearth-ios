@@ -109,7 +109,7 @@ import Testing
 
     /// A run with a phone, cut off, and started again `off` later. Returns the pushes since.
     static func pushesAfter(off: TimeInterval, run: Bool = true, alerts: Bool = true,
-                            phase: String = "WAITING") async throws -> [SentPush] {
+                            phase: String = "WAITING", clean: Bool = false) async throws -> [SentPush] {
         let h = try await host()
         defer { h.cleanup() }
         let task = try await running(h)
@@ -122,7 +122,7 @@ import Testing
             try await runtime.saveRun(RunRecord(run: CpRun(armed: true), startedAt: h.clock.now(), source: "iphone",
                                                 device: "iPhone", deviceId: PushFixtures.deviceA, track: track))
         }
-        await stop(h, task, clean: false)
+        await stop(h, task, clean: clean)
         if !alerts {
             var none = await runtime.settings
             none.alerts.offer = false
@@ -146,24 +146,108 @@ import Testing
         return pushes.apns.sent
     }
 
-    static func offline(_ sent: [SentPush]) -> [String] {
-        sent.compactMap { ($0.aps["alert"] as? [String: Any])?["body"] as? String }.filter { $0.contains("offline") }
+    /// The outage alerts sent, as the phone shows them: "title" or "title: body".
+    static func back(_ sent: [SentPush]) -> [String] {
+        sent.compactMap { $0.aps["alert"] as? [String: Any] }
+            .filter { ($0["title"] as? String) == "Hearth is back" }
+            .map { alert in ["Hearth is back", alert["body"] as? String].compactMap { $0 }.joined(separator: ": ") }
     }
 
-    @Test func aRunCutOffByAnOutageTellsTheOwnerOnce() async throws {
-        #expect(Self.offline(try await Self.pushesAfter(off: 9 * 3600))
-            == ["Hearth was offline 9 h; your place in line may be gone"])
+    /// In line as the brain went off: waiting, snoozed (a place kept for later), or offered a charger.
+    @Test(arguments: ["WAITING", "PENDING", "PASS", "ACCEPT_PENDING"])
+    func aRunInLineIsToldItsPlaceMayBeGone(phase: String) async throws {
+        #expect(Self.back(try await Self.pushesAfter(off: 9 * 3600, phase: phase))
+            == ["Hearth is back: Hearth was offline 9 h; your place in line may be gone"])
     }
 
-    @Test func aCarThatWasPluggedInIsNotToldOfItsPlaceInLine() async throws {
-        #expect(Self.offline(try await Self.pushesAfter(off: 3 * 3600, phase: "CHARGING"))
-            == ["Hearth was offline 3 h; check your car's charging"])
+    @Test func aCarThatWasChargingIsToldToCheckIt() async throws {
+        #expect(Self.back(try await Self.pushesAfter(off: 3 * 3600, phase: "CHARGING"))
+            == ["Hearth is back: Hearth was offline 3 h; check your car's charging"])
     }
 
-    @Test func aRestartOrAnOutageWithNoRunTellsNoOne() async throws {
-        #expect(Self.offline(try await Self.pushesAfter(off: 120)).isEmpty, "an update is no outage")
-        #expect(Self.offline(try await Self.pushesAfter(off: 9 * 3600, run: false)).isEmpty, "no run")
-        #expect(Self.offline(try await Self.pushesAfter(off: 9 * 3600, alerts: false)).isEmpty, "every alert is off")
+    /// Neither in line nor charging (a hold, a fault, a charge that had ended, nothing read yet): no
+    /// claim about a place or a charge.
+    @Test(arguments: ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "CHARGING_FAULT", "DIB_PLUG_OUT", "PENDING_PLUG_OUT",
+                      "OVER_STAYED", "BLOCKED", "NOT_QUEUED", ""])
+    func anyOtherRunIsToldOnlyThatHearthIsBack(phase: String) async throws {
+        #expect(Self.back(try await Self.pushesAfter(off: 3 * 3600, phase: phase)) == ["Hearth is back"])
+    }
+
+    @Test(arguments: ["WAITING", "CHARGING", "PENDING_PLUG_IN"])
+    func aPlannedRestartOrUpdateSendsNothing(phase: String) async throws {
+        for minutes in [2.0, 5, 15] {
+            let sent = try await Self.pushesAfter(off: minutes * 60, phase: phase, clean: true)
+            #expect(Self.back(sent).isEmpty, "\(minutes) min")
+        }
+    }
+
+    @Test func aCrashRestartOrAnOutageWithNoRunTellsNoOne() async throws {
+        #expect(Self.back(try await Self.pushesAfter(off: 120)).isEmpty, "back at once")
+        #expect(Self.back(try await Self.pushesAfter(off: 9 * 3600, run: false)).isEmpty, "no run")
+        #expect(Self.back(try await Self.pushesAfter(off: 9 * 3600, alerts: false)).isEmpty, "every alert is off")
+    }
+
+    // MARK: - The morning of 2026-12-22 (off 09:09:50Z-12:56:09Z and 13:35:02Z-13:37:14Z)
+
+    static func morning(_ time: String) throws -> Date {
+        try Date("2026-12-22T\(time)Z", strategy: .iso8601)
+    }
+
+    @Test func theMorningOf22DecemberIsAP2AndToldOnce() async throws {
+        let h = try await Self.host()
+        defer { h.cleanup() }
+        h.clock.set(try Self.morning("09:09:50"))
+        await Self.stop(h, try await Self.running(h), clean: false)
+        h.clock.set(try Self.morning("12:56:09"))
+        let back = try await h.restarted()
+        let task = try await Self.running(back)
+        h.clock.set(try Self.morning("13:35:02"))
+        await Self.stop(back, task, clean: true)
+        h.clock.set(try Self.morning("13:37:14"))
+        let again = try await back.restarted()
+        let last = try await Self.running(again)
+        #expect(await eventually { await Self.journalled(again).count == 2 })
+        await Self.stop(again, last, clean: true)
+        #expect(await Self.journalled(again).map(\.note)
+            == ["Back after 3 h 46 min off (unclean stop)", "Back after 2 min off (clean stop)"])
+        let runtime = try #require(again.accounts[Self.account]).runtime
+        let report = try #require(await runtime.dailyHealth(of: h.clock.now()))
+        #expect(report.metrics.brainDownMin == 228)
+        #expect(report.findings.first { $0.check == "brainDown" }?.text
+            == "the brain was off for 3 h 48 min (budget 15 min)")
+        #expect(report.status == "p2")
+
+        // A run in line then: the long gap is told, the short one is not.
+        #expect(Self.back(try await Self.pushesAfter(off: 3 * 3600 + 46 * 60 + 19))
+            == ["Hearth is back: Hearth was offline 3 h 46 min; your place in line may be gone"])
+        #expect(Self.back(try await Self.pushesAfter(off: 132, clean: true)).isEmpty)
+    }
+
+    /// The day's `downtime` lines, whatever the day.
+    static func journalled(_ h: HostHarness) async -> [JournalEntry] {
+        guard let runtime = h.accounts[account]?.runtime else { return [] }
+        await runtime.journal.flush()
+        return await runtime.journal.entries(onDayOf: h.clock.now()).filter { $0.kind == .downtime }
+    }
+
+    /// The same morning as 0.3.41 wrote it (calls, then nothing, then calls): the gap alone is not
+    /// graded, which is why that report said ok. With the lines a start now writes, it is a P2.
+    @Test func thatMorningsJournalIsGradedByItsDowntimeLines() throws {
+        func call(_ time: String) throws -> JournalEntry {
+            JournalEntry(t: try Self.morning(time), kind: .cpCall).with { $0.host = "map"; $0.outcome = "ok" }
+        }
+        func off(_ time: String, _ seconds: Int, _ stop: String) throws -> JournalEntry {
+            JournalEntry(t: try Self.morning(time), kind: .downtime).with { $0.ms = seconds * 1000; $0.outcome = stop }
+        }
+        let calls = try ["09:05:00", "09:09:30", "12:56:20", "13:34:50", "13:37:20"].map(call)
+        let day = DateInterval(start: try Self.morning("08:00:00"), duration: 86_400)
+        func graded(_ lines: [JournalEntry]) -> DailyHealthReport {
+            DailyHealth.report(day: "2026-12-22", lines: lines.sorted { $0.t < $1.t }, after: [], partial: false,
+                               at: day.end, bounds: day)
+        }
+        #expect(graded(calls).status == "ok")
+        let now = graded(calls + [try off("12:56:09", 13_579, "unclean"), try off("13:37:14", 132, "clean")])
+        #expect(now.status == "p2" && now.metrics.brainDownMin == 228)
     }
 
     // MARK: - The daily self-check counts it

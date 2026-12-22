@@ -30,11 +30,21 @@ extension AccountRuntime {
     /// by now, so there is internet to send it over. Not sent with every alert off.
     private func tellOwnerOfOutage(_ down: BrainDowntime) async {
         guard let record = runRecord, settings.alerts.anyOn else { return }
-        let plugged = CP_PLUGGED_PHASES.contains(record.track.phase)
-        await pushNotice(CpAlertContent(
-            title: "Hearth is back",
-            body: "Hearth was offline \(BrainDowntime.words(down.ms)); "
-                + (plugged ? "check your car's charging" : "your place in line may be gone"),
-            id: "hearth.offline"))
+        await pushNotice(CpAlertContent(title: "Hearth is back", body: down.told(phase: record.track.phase),
+                                        id: "hearth.offline"))
+    }
+}
+
+extension BrainDowntime {
+    /// Phases with a place in line to lose: waiting, snoozed, or offered a charger (not a hold, which
+    /// is a charger already accepted).
+    private static let inLine: Set<String> = ["WAITING", "PENDING", "PASS", "ACCEPT_PENDING"]
+
+    /// What the outage may have cost a run last seen in `phase`; empty when nothing is known to be at
+    /// risk: then the alert says only that Hearth is back.
+    func told(phase: String) -> String {
+        let offline = "Hearth was offline \(Self.words(ms)); "
+        if phase == "CHARGING" { return offline + "check your car's charging" }
+        return Self.inLine.contains(phase) ? offline + "your place in line may be gone" : ""
     }
 }

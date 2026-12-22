@@ -109,12 +109,13 @@ enum PushMessage: Sendable, Equatable {
         }
     }
 
-    /// An alert: the title and body, no custom keys. The ChargePoint widget learns of the change
-    /// from its own WidgetKit push (`widgets`), never from the alert.
+    /// An alert: the title and body (none when empty), no custom keys. The ChargePoint widget learns
+    /// of the change from its own WidgetKit push (`widgets`), never from the alert.
     static func alertNotification(_ content: CpAlertContent, timeSensitive: Bool,
                                   at seconds: Int) -> APNSAlertNotification<EmptyPayload> {
         var notification = APNSAlertNotification(
-            alert: APNSAlertNotificationContent(title: .raw(content.title), body: .raw(content.body)),
+            alert: APNSAlertNotificationContent(title: .raw(content.title),
+                                                body: content.body.isEmpty ? nil : .raw(content.body)),
             expiration: .timeIntervalSince1970InSeconds(seconds + Int(PushPolicy.alertExpiry)),
             priority: .immediately, topic: PushPolicy.app, payload: EmptyPayload(), sound: .default,
             threadID: PushPolicy.threadId, interruptionLevel: timeSensitive ? .timeSensitive : .active)
