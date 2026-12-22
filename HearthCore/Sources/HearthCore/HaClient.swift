@@ -85,18 +85,29 @@ public actor HaAuth {
         try await token(baseUrl, ["grant_type": "refresh_token", "refresh_token": refresh, "client_id": clientId(baseUrl)])
     }
 
-    private static func token(_ baseUrl: String, _ form: [String: String]) async throws -> HaTokens {
+    /// Internal seam: the renewal with its transport given.
+    static func renew(_ baseUrl: String, _ refresh: String,
+                      transport: @Sendable (URLRequest) async throws -> (Data, URLResponse)) async throws -> HaTokens {
+        try await token(baseUrl, ["grant_type": "refresh_token", "refresh_token": refresh, "client_id": clientId(baseUrl)],
+                        transport: transport)
+    }
+
+    private static func token(_ baseUrl: String, _ form: [String: String],
+                              transport: @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
+                                  try await URLSession.shared.data(for: $0)
+                              }) async throws -> HaTokens {
         guard let url = URL(string: baseUrl.trimmedTrailingSlash + "/auth/token") else { throw HaError("Bad URL") }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.timeoutInterval = 10
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         req.httpBody = form.map { "\($0.key)=\($0.value.urlFormEncoded)" }.joined(separator: "&").data(using: .utf8)
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await transport(req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(code) else { throw haTokenFailure(code: code) }
+        guard (200..<300).contains(code) else { throw haTokenFailure(code: code, body: data) }
         let o = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
-        guard let access = o["access_token"] as? String else { throw HaError("Sign-in failed (no token)") }
+        // A proxy's own page answered 200, say: not Home Assistant.
+        guard let access = o["access_token"] as? String, !access.isEmpty else { throw haTokenFailure(code: code, body: data) }
         let expiresIn = (o["expires_in"] as? Double) ?? (o["expires_in"] as? Int).map(Double.init) ?? 1800
         let refreshTok = (o["refresh_token"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         return HaTokens(access: access, expiresAt: Date().timeIntervalSince1970 * 1000 + expiresIn * 1000, refresh: refreshTok)
@@ -184,7 +195,9 @@ public struct HaClient: Sendable {
                          isAuthorized: (@Sendable () -> Bool)? = nil, serviceGate: (any HaServiceGate)? = nil) async throws -> String {
         let (data, code) = try await send(method, path, body, isAuthorized: isAuthorized, serviceGate: serviceGate)
         if code == 404 { throw HaError("Not found: check the entity", code: code) }
-        guard (200..<300).contains(code) else { throw HaError("Home Assistant replied \(code)", code: code) }
+        guard (200..<300).contains(code) else {
+            throw haUnavailable(code) ?? HaError("Home Assistant replied \(code)", code: code)
+        }
         HaContactStore.recordContact(Date())
         return String(data: data, encoding: .utf8) ?? ""
     }
@@ -227,7 +240,7 @@ public struct HaClient: Sendable {
     /// access token, then the sign-in copy for this config (signed in, or a long-lived token).
     public func rejectedSignIn() async -> HaError {
         await auth.forget()
-        return HaError(config.isSignedIn ? "Signed out: sign in again" : "Sign-in rejected: check the token", code: 401)
+        return HaError(config.isSignedIn ? HaClientText.signedOut : "Sign-in rejected: check the token", code: 401)
     }
 }
 
@@ -253,33 +266,57 @@ public func beaconNeedsSettings(_ error: String?) -> Bool {
 }
 
 public func beaconNeedsSignIn(_ error: String?) -> Bool {
-    guard let e = error?.lowercased(), !haTokenUnavailable(e) else { return false }
+    guard let e = error?.lowercased(), !haOldTokenUnavailable(e) else { return false }
     return e.contains("sign in") || e.contains("sign-in")
 }
 
-/// The words for Home Assistant's /auth/token refusing a token request, by its status (QA-94 review,
-/// F-106: "Sign in" only when the cause really is auth). 400 (an invalid or revoked grant) and 401:
-/// signed out, sign in again. 429 or 5xx (Home Assistant restarting): unavailable, which a read
-/// again answers. Anything else: the refusal and its code.
-public func haTokenFailure(code: Int) -> HaError {
+/// Whether Home Assistant refused the sign-in: the one rule every widget, screen and the brain's probe
+/// asks (QA-186). A bare 401 from a proxy at the token endpoint is worded unavailable, so it isn't one.
+public func haSignedOut(_ error: Error) -> Bool {
+    guard let ha = error as? HaError, ha.message != HaClientText.unavailable else { return false }
+    return ha.code == 401 || beaconNeedsSignIn(ha.message)
+}
+
+/// Home Assistant's /auth/token not giving a token (F-106d, the token table): signed out only when the
+/// reply is Home Assistant's own refusal, else unavailable. The body is only matched, never shown or logged.
+func haTokenFailure(code: Int, body: Data) -> HaError {
+    HaError(haRefusedSignIn(code: code, body: body) ? HaClientText.signedOut : HaClientText.unavailable, code: code)
+}
+
+/// The refusals Home Assistant's token endpoint sends, from its source (core 2024.1, 2026.10, dev).
+/// `access_denied`: the user was deactivated, or may sign in at home only.
+private func haRefusedSignIn(code: Int, body: Data) -> Bool {
+    let known: Set<String>
     switch code {
-    case 400, 401: return HaError("Signed out: sign in again", code: code)
-    case 429, 500...599: return HaError(HaClientText.unavailable, code: code)
-    default: return HaError("Sign-in failed (\(code))", code: code)
+    case 400, 401: known = ["invalid_grant", "invalid_request", "unsupported_grant_type"]
+    case 403: known = ["access_denied"]
+    default: return false
     }
+    guard body.count <= haRefusalMaxBytes,
+          let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],   // not JSON: a proxy's page
+          let error = object["error"] as? String else { return false }
+    return known.contains(error)
+}
+
+/// Home Assistant's refusal is one short sentence.
+private let haRefusalMaxBytes = 4096
+
+/// The words for a status that says Home Assistant can't serve now, on any call; nil for any other. The
+/// code stays: a 5xx after a command is an unknown delivery (`widgetSendFailure`).
+private func haUnavailable(_ code: Int) -> HaError? {
+    code == 429 || (500...599).contains(code) ? HaError(HaClientText.unavailable, code: code) : nil
 }
 
 public enum HaClientText {
-    /// Home Assistant answered, but can't serve now (restarting, busy): read again later.
+    /// Home Assistant answered, but can't serve now (restarting, busy, or a proxy in front): read again later.
     public static let unavailable = "Home Assistant unavailable"
+    static let signedOut = "Signed out: sign in again"
 }
 
-/// A token refusal stored before `haTokenFailure` (a widget's saved read): "Sign-in failed (503)"
-/// was Home Assistant restarting, never a sign-in.
-private func haTokenUnavailable(_ lowercased: String) -> Bool {
-    guard lowercased.hasPrefix("sign-in failed ("), lowercased.hasSuffix(")") else { return false }
-    let code = Int(lowercased.dropFirst("sign-in failed (".count).dropLast()) ?? 0
-    return code == 429 || (500...599).contains(code)
+/// A token failure stored before `haTokenFailure` (a widget's saved read): "Sign-in failed (503)" was no
+/// sign-out. Only 400 was Home Assistant's own; the next read says which the others are.
+private func haOldTokenUnavailable(_ lowercased: String) -> Bool {
+    lowercased.hasPrefix("sign-in failed (") && lowercased != "sign-in failed (400)"
 }
 
 extension String {
