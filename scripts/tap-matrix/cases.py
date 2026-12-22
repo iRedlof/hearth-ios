@@ -346,10 +346,14 @@ def beacon_command_flows(mode, key_, answer, command, others):
     sent = [TAP(key_), WAIT(1.6), TAP(answer)]
     if mode == "slow":    # CPB-STEP-LOADING, "any key": the working one (by its "…") and each other, still drawn and nothing sent
         busy = lambda at: ("CPB-STEP-LOADING", flow(*sent, WAIT(3), SENT(command), at), expect("busy", all=[f"{o}, unavailable" for o in others], keysSame=True))
-        return [busy({"tapKey": "…$"})] + [busy(TAP(f"{o}, unavailable")) for o in others]
+        said = [("CPB-STEP-STOPWORDS", flow(*sent, WAIT(3), SENT(command), {"tapKey": "…$"}), expect("busy", all=["Stopping Auto…"], keysSame=True))]
+        return [busy({"tapKey": "…$"})] + [busy(TAP(f"{o}, unavailable")) for o in others] + (said if command == "autoOff" else [])
     settled = [WAIT(9 if mode == "fail" else NO_ANSWER_AFTER + 3), WAIT_DRAWN("Try again"), SENT(command)]
     return [("CPB-STEP-FAILED", flow(*sent, *settled, TAP("Try again")), expect("sends", command=command)),
-            ("CPB-STEP-FAILED", flow(*sent, *settled, TAP("Cancel")), expect("closes"))]
+            ("CPB-STEP-FAILED", flow(*sent, *settled, TAP("Cancel")), expect("closes"))] + (
+           # QA-209, on cases of their own: the wrong words fail these, not the keys' cases.
+           [("CPB-STEP-STOPWORDS", flow(*sent, *settled, {"waitText": "^Couldn't stop Auto"}, TAP("Cancel")), expect("closes"))]
+           if command == "autoOff" and mode == "fail" else [])
 
 
 # The kept idle card while the brain doesn't answer, by CPW-X-STALE-KEYS (coordinator, 2026-12-22, ruling f).
