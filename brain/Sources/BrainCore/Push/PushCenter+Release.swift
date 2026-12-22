@@ -25,7 +25,7 @@ extension PushCenter {
         if case .failure(let error) = saved {
             await log.error("push-tokens.json could not be saved after releasing a phone: \(error)")
         }
-        for id in ids { await clearOwedEnd(for: id, because: "the phone registered with another account") }
+        for id in ids { await clearOwedEnd(for: id, because: "the phone belongs to another account") }
         for device in changed {
             let whole = ids.contains(device.deviceId)
             journal?.log(.released(device.deviceId, whole: whole, at: clock.now()))
@@ -57,6 +57,6 @@ extension JournalEntry {
     }
 
     static func releasedNote(whole: Bool) -> String {
-        whole ? "the phone registered with another account" : "one token registered with another account"
+        whole ? "the phone belongs to another account" : "one token belongs to another account"
     }
 }

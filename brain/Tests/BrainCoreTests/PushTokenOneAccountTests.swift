@@ -380,6 +380,8 @@ import Testing
         try await h.host.start()
         #expect(await Self.holders(h, of: PushFixtures.alert) == [])
         #expect(h.allLogs.contains { $0.contains("could not move to \(Self.accountB.rawValue)") })
+        #expect(!h.allLogs.contains { $0.contains("registered with another account") }, "it did not")
+        #expect(h.allLogs.contains { $0.contains("belongs to another account: \(Self.accountA.rawValue) released it") })
     }
 
     @Test func aRegistrationThatCannotBeSavedMovesNothing() async throws {
@@ -419,10 +421,10 @@ import Testing
         let line = try #require(await Self.registrationLines(a).last)
         #expect(line.outcome == "released")
         #expect(line.device == PushDevice.shortId(PushFixtures.deviceA))
-        #expect(line.note == "the phone registered with another account")
+        #expect(line.note == "the phone belongs to another account")
         let shown = JournalView(timeZone: losAngeles, secrets: [])
         #expect(JournalView.registrationText(line)
-            == "iPhone …4f2a released · the phone registered with another account")
+            == "iPhone …4f2a released · the phone belongs to another account")
         #expect(shown.tone(line) == "plain", "a move is no warning")
         #expect(await Self.registrationLines(b).last?.outcome == nil, "B's own line is as before")
         var written = h.allLogs.joined(separator: "\n")

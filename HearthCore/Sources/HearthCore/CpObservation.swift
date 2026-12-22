@@ -211,8 +211,7 @@ public func cpOwnedObservation(statusJson: String, inlineJson: String? = nil,
     if let requested = details.allowanceToken, requested != token { throw CpObservationError.detailsChanged }
     let allowance: Int?
     if details.allowanceToken != nil, let json = details.allowanceJson, let root = cpOwnedObject(json),
-       root["error"] == nil, root["error_message"] == nil, let response = root["response"] as? [String: Any],
-       response["error"] == nil, response["error_message"] == nil {
+       !cpSaysError(root), let response = root["response"] as? [String: Any], !cpSaysError(response) {
         if let returned = response["token"] as? String, returned != token { throw CpObservationError.detailsChanged }
         allowance = cpOwnedInteger(response["remainingSnoozeCount"]).flatMap { $0 >= 0 ? Int(exactly: $0) : nil }
     } else { allowance = nil }

@@ -211,6 +211,7 @@ extension AccountRuntime {
     public func snapshot(client: SnapshotClient? = nil) async -> BrainSnapshotDTO {
         let now = clock.now()
         if let client { clientReads[client] = now }
+        if client == .iphone { phonesMayDraw(phoneView(at: now)) }
         let machine = signInState?.machine
         let figures: StoreFigures
         var problem: String?
