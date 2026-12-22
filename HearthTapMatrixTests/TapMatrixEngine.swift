@@ -935,7 +935,7 @@ final class TapMatrix {
         // and each step key's count, and how many keys and texts the card has.
         guard let scope = scopeFor(frame) else { return nil }
         let keys = Set(signatureKeys).union(Self.stepButtonWords).sorted()
-        return keys.map { "b:\($0)=\(scope.buttons.matching(Self.livePredicate($0)).count)" }
+        return keys.map { "b:\($0)=\(scope.buttons.matching(NSPredicate(format: "label == %@", $0)).count)" }
             + ["buttons=\(scope.buttons.count)", "texts=\(scope.staticTexts.count)"]
     }
 
@@ -2017,7 +2017,9 @@ final class TapMatrix {
         // A query's count (~0.3 s): no element attribute is read, so nothing can vanish mid-read, and no
         // snapshot of the whole card (one took >12 s while the Snooze step was up, rerun E).
         guard let scope = scopeFor(frame) else { return -1 }
-        return (button ? scope.buttons : scope.staticTexts).matching(Self.livePredicate(label)).count
+        // Exact: a step's words and keys never tick, and a MATCHES count blocked 12 s with the Snooze step up
+        // (rerun F, "[0-9]+ min"), where exact counts took 0.2 s.
+        return (button ? scope.buttons : scope.staticTexts).matching(NSPredicate(format: "label == %@", label)).count
     }
 
     /// Which of `words` the card draws now, by query counts: a step's "Not yet"/"Cancel" and the stage's
