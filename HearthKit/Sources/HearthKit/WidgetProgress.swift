@@ -365,7 +365,9 @@ public func widgetSendFailure(_ error: Error) -> WidgetSendFailure {
 
 /// Home Assistant answered 401. It can come after the change already began, a permission missing inside its
 /// template, so on its own it never says the command did nothing (QA-193).
-public func haAnswered401(_ error: any Error) -> Bool { (error as? HaError)?.code == 401 }
+public func haAnswered401(_ error: any Error) -> Bool {
+    haSignedOut(error) || (error as? HaError).map(haRefusedThoughSignedIn) == true
+}
 
 /// A step's command is sent within this long after its preflight read ends (roadmap "Dispatch
 /// deadline", F-61), or never; the step then reads "<Action> wasn't sent · Check again" (F-62).
