@@ -270,9 +270,23 @@ with tempfile.TemporaryDirectory() as d:
     call("/_stub/stage", {"id": "s", "commandMode": "lost"}); stub.LOG.clear(); accept("c"); assert sent() == ["accept"], "each case starts anew"
     call("/_stub/stage", {"id": "s", "commandMode": "hang"}); stub.LOG.clear(); accept("a"); accept("b")
     assert rows() == [("a", "running"), ("b", "running")] and sent() == ["accept", "accept"]
+    # A switched entity reads as it was switched, everywhere the app reads it, until the next stage; nothing else changes.
+    lights = [{"entity_id": "light.a", "state": "on", "since": "x"}, {"entity_id": "light.b", "state": "off", "since": "x"}]
+    stub.DATA["ha"] = {"states": [{"entity_id": e, "state": v, "attributes": {}} for e, v in (("switch.c", "off"), ("light.a", "on"), ("light.b", "off"), ("lock.d", "unlocked"), ("switch.gone", "unavailable"))],
+                       "templates": {"lights": json.dumps(lights)}}
+    def state(e): return call("/api/states/" + e)[1]["state"]
+    def card(): return {l["entity_id"]: l["state"] for l in call("/api/template", {"template": "{{ states.light }}"})[1]}
+    call("/_stub/stage", {"id": "s"})
+    call("/api/services/switch/turn_on", {"entity_id": "switch.c"}); call("/api/services/light/turn_off", {"entity_id": ["light.a"]})
+    call("/api/services/lock/lock", {"entity_id": "lock.d"}); call("/api/services/switch/turn_on", {"entity_id": "switch.gone"}); call("/api/services/switch/turn_on", {"entity_id": "light.b"})
+    assert (state("switch.c"), state("light.a"), state("light.b"), state("lock.d"), state("switch.gone")) == ("on", "off", "off", "unlocked", "unavailable")
+    assert card() == {"light.a": "off", "light.b": "off"}, card()
+    call("/api/services/switch/toggle", {"entity_id": "switch.c"}); assert state("switch.c") == "off"
+    call("/_stub/stage", {"id": "s"}); assert (state("light.a"), card()["light.a"]) == ("on", "on"), "the next stage puts the house back"
     server.shutdown(); server.server_close()
 twins = seeds["w:Home Alarm:ha-401"]["cases"]
 assert [(c["row"], c["target"]["label"], c["target"]["nth"], c["expect"]["screen"]) for c in twins] == [("W-ALL-SETUP", "Sign in", n, "reconnect") for n in (0, 1)]
+print("ok   the stub switches what it's told to switch, and only that, until the next stage")
 print("ok   the stub's lost command: accepted, no row, and a retry under a new id is a send no case declares")
 print("ok   review of 7f18434f: each widget by its own identity; every Lock Screen key and every stamp is required")
 # The send rule, on the examples the harness's self-test judges too, and against the real cases.

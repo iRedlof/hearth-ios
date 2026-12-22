@@ -9375,7 +9375,8 @@
      {
       "expect": {
        "outcome": "sends",
-       "service": "light."
+       "service": "light.turn_",
+       "turns": true
       },
       "match": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
       "row": "W-LIGHTS-TILE",
@@ -9467,7 +9468,8 @@
      {
       "expect": {
        "outcome": "sends",
-       "service": ".turn_"
+       "service": ".turn_",
+       "turns": true
       },
       "match": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
       "row": "W-FAV-TILE",

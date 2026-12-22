@@ -115,8 +115,49 @@ def patched_states(states):
         if o:
             s = dict(s, state=o.get("state", s.get("state")),
                      attributes=dict(s.get("attributes", {}), **o.get("attributes", {})))
+            if o.get("since"):
+                s = dict(s, last_changed=o["since"], last_updated=o["since"])
         out.append(s)
     return out
+
+
+SWITCHED = ("switch", "light", "fan", "input_boolean")
+
+
+def switch(domain, service, body):
+    """turn_on / turn_off / toggle changes what the next read says, as in a real house, so a tile that keeps its old state
+    is seen (2026-12-22: it changed nothing, and no row could have told). An unavailable entity stays so; the next stage
+    post puts the house back. Alarm, lock, garage, thermostat and scripts answer and never confirm: their own cases
+    ("Didn't arm", "Check again") are about that."""
+    if domain not in SWITCHED or service not in ("turn_on", "turn_off", "toggle"):
+        return []
+    ids = (body or {}).get("entity_id") if isinstance(body, dict) else None
+    now = {s.get("entity_id"): s.get("state") for s in patched_states(DATA["ha"].get("states", []))}
+    done = []
+    for eid in [ids] if isinstance(ids, str) else ids or []:
+        if not eid.startswith(domain + ".") or now.get(eid) not in ("on", "off"):
+            continue
+        state = {"turn_on": "on", "turn_off": "off"}.get(service) or ("off" if now[eid] == "on" else "on")
+        with LOCK:
+            patch = dict(STATE["haPatch"])
+            patch[eid] = dict(patch.get(eid, {}), state=state, since=now_iso())
+            STATE["haPatch"] = patch
+        done.append({"entity_id": eid, "state": state})
+    if done:
+        record({"kind": "control", "switched": done})
+    return done
+
+
+def patched_lights(text):
+    """The Lights card reads its lights from a template: the same changes there."""
+    with LOCK:
+        patch = dict(STATE["haPatch"])
+    try:
+        lights = json.loads(text)
+    except ValueError:
+        return text
+    return json.dumps([dict(l, state=patch[l["entity_id"]]["state"], since=patch[l["entity_id"]].get("since", l.get("since")))
+                       if patch.get(l.get("entity_id"), {}).get("state") else l for l in lights])
 
 
 def lose(rid, command, path):
@@ -216,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
             if "_battery_range" in tpl:
                 return self.reply(200, t.get("car", "{}"), "text/plain")
             if "states.light" in tpl:
-                return self.reply(200, t.get("lights", "{}"), "text/plain")
+                return self.reply(200, patched_lights(t.get("lights", "[]")), "text/plain")
             if "device_class == 'battery'" in tpl:
                 return self.reply(200, t.get("battery", "{}"), "text/plain")
             return self.reply(200, "{}", "text/plain")
@@ -229,6 +270,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(500, {"message": "tap-matrix stub service failure"})
             if mode == "hang":
                 time.sleep(SERVICE_HANG_S)
+            else:
+                switch(*(p[len("/api/services/"):].split("/") + [""])[:2], parsed)
             return self.reply(200, [])
         if p == "/auth/token":
             return self.reply(200, {"access_token": "tap-matrix-stub-token", "expires_in": 1800, "token_type": "Bearer"})

@@ -232,10 +232,10 @@ final class TapMatrix {
         let base = bodyHash(frame)
         markerPrefix = true
         currentMarker = widgetFrame(containing: Self.site) != nil ? Self.site : "ChargePoint"
-        homeBase = homeHash()
+        startHomeBase(gid)
         signatureKeys = labels(in: frame).filter(\.isButton).map(\.label)
         baseSignature = liveSignature(frame)
-        defer { currentMarker = nil; homeBase = ""; baseSignature = nil }
+        defer { currentMarker = nil; endHomeBase(); baseSignature = nil }
         let explicit = group["cases"] as? [[String: Any]] ?? []
         var explicitLabels = Set<String>()
         // One frame for the group: re-located only after a case brought an app forward.
@@ -287,8 +287,8 @@ final class TapMatrix {
             return record(gid: gid, row: "*", target: "placeholder", pass: false, detail: "the placeholder entry wasn't drawn in 20 s")
         }
         let base = bodyHash(frame)
-        currentMarker = "placeholder"; homeBase = homeHash()
-        defer { currentMarker = nil; homeBase = "" }
+        currentMarker = "placeholder"; startHomeBase("placeholder")
+        defer { currentMarker = nil; endHomeBase() }
         cardCache = frame; cardRelocate = { frame }
         for c in group["cases"] as? [[String: Any]] ?? [] {
             currentCase = c["id"] as? String   // review C2: every case answers exactly once
@@ -826,6 +826,31 @@ final class TapMatrix {
         return out
     }
 
+    /// What a tile's label begins with once it was switched ("Coffee maker, Off": "Coffee maker, On"; pure, self-tested).
+    static func turned(_ label: String) -> String? {
+        guard let comma = label.range(of: ", ", options: .backwards) else { return nil }
+        let state = label[comma.upperBound...]
+        return state == "Off" ? label[..<comma.upperBound] + "On" : state == "On" || state.hasPrefix("On · ") ? label[..<comma.upperBound] + "Off" : nil
+    }
+
+    /// Why the tapped tile doesn't show its new state (the stub's house has it from the moment it answers): up to 15 s for
+    /// the widget's own reload. By live query, not by pixels.
+    private func tileMiss(_ target: String, in f: CGRect) -> String? {
+        let was = target.hasPrefix("button ") ? String(target.dropFirst("button ".count)) : target
+        guard let want = Self.turned(was), let scope = scopeFor(f) else { return "TILE: '\(was)' has no on or off state to follow" }
+        let until = Date().addingTimeInterval(15)
+        repeat {
+            if scope.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", want)).count == 1,
+               scope.buttons.matching(NSPredicate(format: "label == %@", was)).count == 0 { return nil }
+            Thread.sleep(forTimeInterval: 0.7)
+        } while Date() < until
+        return "TILE: 15 s after its command was accepted it doesn't say '\(want)'"
+    }
+
+    /// What reached the stub between the tap's own reading and its verdict (pure, self-tested). The verdict and the facts
+    /// use the later, complete reading; the detail shows both, so the two never seem to disagree.
+    static func lateNote(_ early: [String], _ last: [String]) -> String { early == last ? "" : " (at the verdict: \(last))" }
+
     /// The part of a verdict's fault that says it can't be trusted (what was sent or opened is in the facts themselves).
     static func harnessFault(_ sealed: String?) -> String? {
         sealed.flatMap { s in ["LOG FAULT", "SETUP", "CRASH"].contains { s.hasPrefix($0) } ? s : nil }
@@ -1042,7 +1067,9 @@ final class TapMatrix {
                 } else { cardStays = currentMarker == nil }
             }
             pass = noSheet && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty && cardStays
-        case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
+        case "sends":
+            pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
+            if pass, expect["turns"] as? Bool == true, let miss = tileMiss(target, in: frame()) { pass = false; titleMiss = miss }
         case "opensApp", "exception":
             let want = expect["screen"] as? String ?? ""
             // Hearth's own sheet, and no other app opened on the way (minor, re-review).
@@ -1080,7 +1107,7 @@ final class TapMatrix {
                                                                 front: front, judged: log, last: last, seq: seq)
         if sealed != nil { pass = false }
         let fault = readFaults.first ?? rehostFault ?? Self.harnessFault(sealed)
-        let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
+        let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent)\(Self.lateNote(sent, last.commands.map { $0.0 } + last.services)) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
             + stepDetail
             + (blindTap.map { " the second tap was blind at the base's '\($0)' key slot (step not yet in AX)" } ?? "")
             + (rehostFault.map { " RE-HOST FAULT: \($0)" } ?? "") + (titleMiss.map { " " + $0 } ?? "")
@@ -1171,17 +1198,39 @@ final class TapMatrix {
     func cardShowing() -> Bool {
         guard currentMarker != nil else { return true }
         // Any app in front covers the dock: its strip of pixels must equal the Home Screen's.
-        return !homeBase.isEmpty && homeHash() == homeBase
+        guard !homeBase.isEmpty else { return false }
+        let now = homeStrip()
+        if now.hash != homeBase { keepStrip(now.image, "judged-not-home") }
+        return now.hash == homeBase
     }
 
-    /// The Home Screen's dock strip, as pixels (it changes whenever any app is in front).
-    func homeHash() -> String {
+    /// The Home Screen's dock strip, as pixels (it changes whenever any app is in front), and its picture.
+    private func homeStrip() -> (hash: String, image: CGImage?) {
         let f = springboard.frame
-        return regionHash(CGRect(x: 0, y: f.height - 125, width: f.width, height: 95))
+        return regionPicture(CGRect(x: 0, y: f.height - 125, width: f.width, height: 95))
     }
 
-    /// The dock strip as the group's Home Screen drew it.
-    var homeBase = ""
+    /// The dock strip the group's cases are compared with, and the one its Home Screen drew first, card in view.
+    private var homeBase = "", homeFirst = "", strips = 0
+
+    /// Takes the group's first strip.
+    private func startHomeBase(_ gid: String) {
+        stripGroup = gid
+        let strip = homeStrip()
+        homeBase = strip.hash; homeFirst = strip.hash; keepStrip(strip.image, "first")
+    }
+    private func endHomeBase() { homeBase = ""; homeFirst = "" }
+    private var stripGroup = ""
+
+    /// Every strip taken to compare with, and every one that differed, is kept with its reason (2026-12-22: 18 taps
+    /// were judged "not on the Home Screen" against a strip nobody could look at).
+    private func keepStrip(_ image: CGImage?, _ why: String) {
+        strips += 1
+        let name = String(format: "homestrip__%03d__", strips) + "\(Self.slug(stripGroup))__\(why)"
+        NSLog("TAPMATRIX %@", name)
+        guard let image, let data = UIImage(cgImage: image).pngData() else { return NSLog("TAPMATRIX %@: no picture", name) }
+        do { try data.write(to: Render.outputDir.appendingPathComponent(name + ".png")) } catch { NSLog("TAPMATRIX %@ not kept: %@", name, "\(error)") }
+    }
 
     /// Whether EVERY one of `labels` is drawn.
     func drawnAll(_ labels: [String]) -> Bool {
@@ -1236,9 +1285,26 @@ final class TapMatrix {
     /// The card was just found again on the Home Screen: re-take the dock-strip proof from here.
     private func rebaselineHome() {
         guard Self.mayRebaseline(front: frontmost(), cardFound: true) else { return }   // the callers just found the card
-        let until = Date().addingTimeInterval(3)
-        while homeHash() != homeBase && Date() < until { Thread.sleep(forTimeInterval: 0.5) }
-        if homeHash() != homeBase { homeBase = homeHash() }
+        var last: CGImage?
+        let taken = Self.retakenBase(first: homeFirst, now: { Date().timeIntervalSinceReferenceDate },
+                                     read: { let s = self.homeStrip(); last = s.image; return s.hash }, pause: { Thread.sleep(forTimeInterval: 0.5) })
+        homeBase = taken.base; keepStrip(last, taken.why)
+    }
+
+    /// The strip to compare with after an app was in front (pure, self-tested): the group's first one as soon as it is
+    /// drawn again (up to 10 s), never the last one taken, which may have been caught mid-animation. A strip that stays
+    /// another (page dots for the search pill) is taken only when it held still for the last 2 s. "": none, and no tap passes.
+    static func retakenBase(first: String, now: () -> TimeInterval, read: () -> String, pause: () -> Void) -> (base: String, why: String) {
+        let start = now()
+        var last = "", since = start, at = start
+        repeat {
+            let strip = read()
+            at = now()
+            if strip == first, !strip.isEmpty { return (first, "retaken-as-first") }
+            if strip != last { last = strip; since = at }
+            pause()
+        } while now() - start < 10
+        return at - since >= 2 && !last.isEmpty ? (last, "retaken-another") : ("", "retaken-never-still")
     }
 
     /// The dock-strip proof may be re-taken only from the Home Screen itself, with the card on it: never
@@ -1576,16 +1642,18 @@ final class TapMatrix {
     }
 
     /// A hash of the screen's pixels in `rect` (points): what a card draws there, without labels.
-    func regionHash(_ rect: CGRect) -> String {
+    func regionHash(_ rect: CGRect) -> String { regionPicture(rect).hash }
+
+    private func regionPicture(_ rect: CGRect) -> (hash: String, image: CGImage?) {
         let image = XCUIScreen.main.screenshot().image
-        guard let cg = image.cgImage else { return "" }
+        guard let cg = image.cgImage else { return ("", nil) }
         let scale = image.scale
         let px = CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale)
-        guard let crop = cg.cropping(to: px), let data = crop.dataProvider?.data as Data? else { return "" }
+        guard let crop = cg.cropping(to: px), let data = crop.dataProvider?.data as Data? else { return ("", nil) }
         var hasher = Hasher()
         // Every 7th byte: robust to nothing, but cheap; a key row's words and fills change many.
         stride(from: 0, to: data.count, by: 7).forEach { hasher.combine(data[$0] / 16) }
-        return String(hasher.finalize())
+        return (String(hasher.finalize()), crop)
     }
 
     private func runIsland(_ group: [String: Any], gid: String, seed: [String: Any]) {
@@ -1685,10 +1753,10 @@ final class TapMatrix {
         let base = bodyHash(found)
         markerPrefix = false   // the other widgets are found by their marker inside a text (findWidget)
         currentMarker = marker
-        homeBase = homeHash()
+        startHomeBase(gid)
         signatureKeys = labels(in: found).filter(\.isButton).map(\.label)
         baseSignature = liveSignature(found)
-        defer { currentMarker = nil; homeBase = ""; baseSignature = nil }
+        defer { currentMarker = nil; endHomeBase(); baseSignature = nil }
         // A re-seed launches the app: as after any app in front, the Home Screen's proof is re-taken.
         let reseed = {
             self.seedStage(widgetSeed); self.home()
@@ -2809,7 +2877,7 @@ final class TapMatrix {
         // `sought`: the key being scrolled to, as last seen. Only that key goes on: not another one the page brings in.
         let seen = sought.map { was in (found.map(\.match) + refusedKeys).filter { Self.sameKey($0, was) } }
         if let seen, seen.count != 1 { lastAmbiguity = "LOST: \(name) was \(sought?.described ?? ""), \(seen.count) such keys after the scroll"; return false }
-        let candidates = seen ?? (found.isEmpty ? refusedKeys : [])
+        let candidates = seen ?? Self.toScroll(found: found.map(\.match), refused: refusedKeys)
         // It stops moving at the page's end: then it is judged where it is, by the same rules.
         if scrolls > 0, let (key, drag) = Self.scrollTo(candidates, screen: springboard.frame, scrolling: sought != nil),
            sought.map({ abs($0.frame.midY - key.frame.midY) > 5 }) ?? true {
@@ -2824,6 +2892,12 @@ final class TapMatrix {
         }
         if let sought, !Self.sameKey(found[key].match, sought) { lastAmbiguity = "ANOTHER KEY: \(name) was \(sought.described), now \(found[key].match.described)"; return false }
         return tapStill(found[key].el, name: name, was: found[key].match)
+    }
+
+    /// The keys a scroll may be for (pure, self-tested): the refused ones, when nothing else can be tapped. A refused
+    /// row's own title, still on the screen, is part of that row and stops no scroll.
+    static func toScroll(found: [AppMatch], refused: [AppMatch]) -> [AppMatch] {
+        found.allSatisfy { hit in hit.isText && refused.contains { !$0.isText && $0.inside.contains(hit) } } ? refused : []
     }
 
     /// The one key that is only scrolled out of view, and how far to drag the page toward it (pure, self-tested).

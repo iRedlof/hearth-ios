@@ -3571,6 +3571,19 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNotNil(TapMatrix.appKeyFault(CGRect(x: 16, y: 818, width: 370, height: 62), screen: phone), "a key centred at y 849 of 874, on the home indicator, would be tapped")
         XCTAssertNil(TapMatrix.appKeyFault(CGRect(x: 16, y: 800, width: 370, height: 62), screen: phone), "a key above the home indicator was refused")
         XCTAssertNotNil(TapMatrix.appKeyFault(CGRect(x: 1504, y: 194, width: 174, height: 139), screen: phone), "an app key off screen would be asked")
+        // A tile that was switched must say so; one that keeps its old state fails.
+        XCTAssertEqual(TapMatrix.turned("Coffee maker, Off"), "Coffee maker, On"); XCTAssertEqual(TapMatrix.turned("Kitchen, On · 80%"), "Kitchen, Off")
+        XCTAssertNil(TapMatrix.turned("Movie time, Never run"), "a label with no on or off state")
+        // The strip a card's taps are compared with after an app was in front: the first one, or one that holds still.
+        func strips(_ drawn: [(until: TimeInterval, strip: String)]) -> String {
+            var clock: TimeInterval = 0
+            return TapMatrix.retakenBase(first: "home", now: { clock }, read: { clock += 0.5; return drawn.first { clock <= $0.until }?.strip ?? "" }, pause: { clock += 0.5 }).base
+        }
+        XCTAssertEqual(strips([(99, "home")]), "home"); XCTAssertEqual(strips([(6, "zooming"), (99, "home")]), "home", "a strip still moving after 3 s was taken")
+        XCTAssertEqual(strips([(9.4, "zooming"), (99, "home")]), "home", "the first strip, drawn again at the end, was refused")
+        XCTAssertEqual(strips([(2, "zooming"), (99, "dots")]), "dots", "a strip that holds still was refused")
+        XCTAssertEqual(strips([(9.4, "zooming"), (99, "late")]), "", "a strip that had just changed was taken"); XCTAssertEqual(strips([]), "", "no picture was taken for a strip")
+        XCTAssertEqual(TapMatrix.lateNote(["a"], ["a"]), ""); XCTAssertTrue(TapMatrix.lateNote([], ["checkPlugs"]).contains("checkPlugs"), "a send after the first reading isn't told")
         // The app's one key: a row and its own title are one; any other two are ambiguous.
         func match(_ kind: String, _ l: String, _ x: CGFloat, width: CGFloat = 50, inside: [TapMatrix.AppMatch] = []) -> TapMatrix.AppMatch {
             TapMatrix.AppMatch(kind: kind, label: l, frame: CGRect(x: x, y: 0, width: width, height: 20), isText: kind == "Text", inside: inside)
@@ -3608,6 +3621,12 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertTrue((drag([at(818)]) ?? 0) < -100, "a key on the home indicator wasn't scrolled away from it")
         XCTAssertNil(drag([at(800)]), "a key on the screen was scrolled before any scroll was needed")
         XCTAssertNil(drag([at(400)], true), "the scroll went on past the key")
+        // A row on the home indicator with its own title above it is scrolled to; any other text on the screen stops that.
+        let low = TapMatrix.AppMatch(kind: "Button", label: "Card style, Classic", frame: CGRect(x: 16, y: 818, width: 370, height: 62), isText: false, inside: [at(790, kind: "Text")])
+        XCTAssertEqual(TapMatrix.toScroll(found: [at(790, kind: "Text")], refused: [low]), [low], "a row's own title stopped the scroll to it")
+        XCTAssertEqual(TapMatrix.toScroll(found: [], refused: [low]), [low]); XCTAssertNotNil(drag(TapMatrix.toScroll(found: [at(790, kind: "Text")], refused: [low])))
+        XCTAssertEqual(TapMatrix.toScroll(found: [at(300, kind: "Text")], refused: [low]), [], "another text was taken for the row's title")
+        XCTAssertEqual(TapMatrix.toScroll(found: [at(300)], refused: [low]), [], "a second key was scrolled past")
         // Only the key that was sought is tapped after the scroll: its label, kind, x and size.
         let sought = at(1124)
         XCTAssertTrue(TapMatrix.sameKey(sought, at(400)), "the key itself, higher on the page, was refused")
