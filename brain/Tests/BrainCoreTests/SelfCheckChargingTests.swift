@@ -62,6 +62,21 @@ import Testing
         #expect(T.report(before).findings.contains { $0.check == "chargingDetailCadence" }, "a sign-in before the gap")
     }
 
+    /// The whole wait has a limit too: one allowed gap (330 s) and one read (150 s). Three steps each
+    /// within the budget were graded "ok" after 975 s without a number.
+    @Test func aLongWaitIsTheDaysGradeWhateverExplainsItsParts() throws {
+        let steps = [Self.detail(at: 0), Self.refused(at: 325), Self.signIn(at: 650), Self.detail(at: 975)]
+        let r = T.report(steps)
+        #expect(r.status == "p2")
+        #expect(r.findings.map(\.text) == ["charging numbers went up to 975 s without a read (budget 330 s)"])
+        #expect(r.metrics.chargingDetailSignInGapMs.count == 0)
+        func wait(_ seconds: TimeInterval) -> String {
+            T.report([Self.detail(at: 0), Self.refused(at: 150), Self.signIn(at: 300), Self.detail(at: seconds)]).status
+        }
+        #expect(wait(480) == "ok" && wait(480.999) == "ok", "whole seconds, as it is said")
+        #expect(wait(481) == "p2")
+    }
+
     // MARK: - QA-56
 
     /// ChargePoint's `user_status` in the middle of a charge, the session named with no id: it does
@@ -100,6 +115,35 @@ import Testing
         #expect(try await Self.plugIns(h) == 1)
         #expect(await h.pushesSent().filter { $0.pushType == "alert" }.count == alerts, "no alert")
         #expect(await h.runtime.runRecord != nil, "the run goes on")
+    }
+
+    static func unreadable(_ h: RuntimeHarness) async -> [String] {
+        await h.runtime.journal.flush()
+        return await h.runtime.journal.entries(since: t0 - 60, limit: 5000).entries.compactMap(\.note)
+            .filter { $0.contains("could not be read") || $0.contains("can be read again") }
+    }
+
+    /// Replies that go on not mapping are said once, at the third in a row, and once when they map again.
+    @Test func unreadableRepliesInARowAreSaidOnceAndTheirEndOnce() async throws {
+        let h = try await Self.charging()
+        defer { h.cleanup() }
+        let before = await Self.states(h)
+        h.stub.script(.userStatus, Array(repeating: .http(200, body: Self.odd), count: 2))
+        await h.runFor(90)
+        #expect(await Self.unreadable(h).isEmpty, "two are not said")
+        h.stub.setDefault(.userStatus, .http(200, body: Self.odd))
+        await h.runFor(60)
+        #expect(await Self.unreadable(h).isEmpty)
+        await h.runFor(30)
+        let said = "ChargePoint's status could not be read 3 times in a row; the last one is kept"
+        #expect(await Self.unreadable(h) == [said])
+        await h.runFor(600)
+        #expect(await Self.unreadable(h) == [said], "once, however long")
+        h.stub.setDefault(.userStatus, .http(200, body: R.chargingInLine))
+        await h.runFor(90)
+        let all = await Self.unreadable(h)
+        #expect(all.count == 2 && all.last?.hasPrefix("ChargePoint's status can be read again, after ") == true, "\(all)")
+        #expect(await Self.states(h) == before, "the charge went on")
     }
 
     @Test func twoRepliesInARowWithNoSessionAreTheChargesEnd() async throws {

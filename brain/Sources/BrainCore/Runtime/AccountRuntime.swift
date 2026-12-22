@@ -174,6 +174,8 @@ public actor AccountRuntime {
     var journalReading: JournalReading?
     /// Readings in a row, mid-charge, still CHARGING but with no session (QA-56).
     var journalSessionMissing = 0
+    /// Status replies in a row that did not map (`journalUnreadable`).
+    var unreadableReplies = 0
     /// Whether boot has loaded settings.json and run.json; until then they are not changed.
     var keptFilesLoaded = false
     /// Watch-only on was asked for before boot: applied right after the files are loaded.
