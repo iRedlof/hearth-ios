@@ -72,17 +72,17 @@ enum CpBrainPlugRefresh {
 
     /// A tap on a ChargePoint alert (#292 review): with Hearth already open, one brain read
     /// (read-only; never a plug ask, which could hold the offer back), then the same redraw, so the
-    /// open details sheet shows the offer. A foreground already reading is joined, not repeated.
+    /// open details sheet shows the offer. A foreground already reading is joined; if it began before
+    /// the alert, one more read follows it.
     static func alertTapped(at alertAt: Date, active: Bool) async {
         #if DEBUG
         if CpSessionStore.fixtureActive || CpSessionStore.demoTransportProvider != nil || CpSessionStore.demoAccountsStored {
             return
         }
         #endif
-        let now = Date()
-        let lastRead = CpBrainViewCache.lastReadAge(now: now).map { now.addingTimeInterval(-$0) }
-        guard CpBrainForeground.alertTapReads(active: active, alertAt: alertAt, lastRead: lastRead, now: now) else { return }
-        _ = await CpBrainForeground.gate.run {
+        guard CpBrainForeground.alertTapReads(active: active, alertAt: alertAt, lastRead: CpBrainViewCache.lastReadBegan,
+                                              now: Date()) else { return }
+        await CpBrainForeground.readForAlert(at: alertAt) {
             await CpBrainForeground.run(brainMode: CpBrainModeCache.runsChargePoint, askPlugs: { false },
                                         read: { _ = await CpBrainViewCache.read() }, redraw: redrawAfterRead)
         }
