@@ -60,4 +60,12 @@ a = "if let url = updateSource.url {"
 assert a in s; open(p, "w").write(s.replace(a, 'if let url = URL(string: "itms-beta://") {', 1))
 PY
 expect_fail "APP-HOME-UPDATE: an update control not gated by UpdateSource fails" "SUBSTITUTE APP-HOME-UPDATE"
+fresh; python3 -I - "$t/r/Shared/CpBeaconView.swift" <<'PY'
+import sys; p = sys.argv[1]; s = open(p).read()
+a = "{ label() }.accessibilityLabel(cpOpenAppKeySpokenLabel)"
+assert a in s; open(p, "w").write(s.replace(a, '{ label() }.accessibilityLabel("Open")', 1))
+PY
+expect_fail "F-110a: an Open-app Link not spoken as cpOpenAppKeySpokenLabel fails" "SUBSTITUTE F-110a"
+fresh; inject Shared/CpBeaconView.swift "import SwiftUI" "private let injectedOpen = URL(string: \"chargepoint://site\")"
+expect_fail "F-110a: chargepoint:// opened by anything but the Open-app Link fails" "SUBSTITUTE F-110a"
 echo "coverage guard: all guard tests passed"

@@ -259,6 +259,19 @@ def main():
             for rid in wl[w].get("rows", []):
                 if rid not in by_id:
                     problems.append(f"UNKNOWN row {rid} for widget {w}")
+    # 5c. F-110a: every ChargePoint "Open app" key on the widget, the Live Activity and the island is
+    # exactly Link(chargepoint://) spoken as cpOpenAppKeySpokenLabel; nothing else opens chargepoint://.
+    for g in WIDGET_SOURCES:
+        for path in sorted(glob.glob(os.path.join(repo, g), recursive=True)):
+            lines = [strip_comment(l) for l in open(path, encoding="utf-8")]
+            for n, line in enumerate(lines):
+                if '"chargepoint://' not in line:
+                    continue
+                rel = os.path.relpath(path, repo)
+                if 'Link(destination: URL(string: "chargepoint://")!)' not in line:
+                    problems.append(f"SUBSTITUTE F-110a {rel}:{n + 1}: chargepoint:// opened other than by the Open-app Link")
+                elif not any(".accessibilityLabel(cpOpenAppKeySpokenLabel)" in l for l in lines[n:n + 16]):
+                    problems.append(f"SUBSTITUTE F-110a {rel}:{n + 1}: an Open-app Link not spoken as cpOpenAppKeySpokenLabel")
     # 5b. what an approved substitute relies on must stay in the code.
     for rid, path, pattern, what in SUBSTITUTE_REQUIRES:
         full = os.path.join(repo, path)

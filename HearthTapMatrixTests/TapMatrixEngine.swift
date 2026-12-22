@@ -444,7 +444,15 @@ final class TapMatrix {
             if let overlay = systemOverlay() {
                 record(gid: gid, row: row, target: item.label, pass: false, detail: "OVERLAY: \(overlay)"); continue
             }
-            let resolved = Self.resolve(item.label, button: item.isButton, in: labels(in: frame()))
+            let now = labels(in: frame())
+            var resolved = Self.resolve(item.label, button: item.isButton, in: now)
+            // A text that redraws its own words (a countdown "26:50", a deadline "By 1:35 PM" after a
+            // re-seed): the one text of its kind at the same place (recorded run 1).
+            if resolved == .none, !item.isButton, item.label.range(of: "[0-9]:[0-9][0-9]", options: .regularExpression) != nil {
+                let same = now.filter { !$0.isButton && abs($0.frame.midX - item.frame.midX) < 6 && abs($0.frame.midY - item.frame.midY) < 6
+                    && $0.label.range(of: "[0-9]:[0-9][0-9]", options: .regularExpression) != nil }
+                if same.count == 1 { resolved = same[0].hittable ? .one(same[0].frame) : .covered }
+            }
             // A text the card draws under its own drawing (the tracker's counts, debug run 3) still
             // answers a tap at its point, and that point is what is judged: only a covered CONTROL
             // refuses. (System overlays are refused above.)
@@ -608,6 +616,14 @@ final class TapMatrix {
             let acted = (!want.isEmpty && want.allSatisfy { w in scoped.contains { $0.hasPrefix(w) } })
                 || ((expect["command"] ?? expect["service"]) != nil && log.matches(expect))
             pass = front == "springboard" && log.opens.isEmpty && acted
+        case "openAppKey":
+            // F-110a: the Open-app Link on a Simulator without ChargePoint. No Hearth sheet (Hearth may
+            // come forward to its home screen: the platform's way with a missing app), nothing sent,
+            // nothing opened by Hearth, and the card still there afterwards.
+            let noSheet = front != "hearth" || screen == nil || screen == "home"
+            var cardStays = true
+            if front != "springboard" { home(); cardStays = cardRelocate?() != nil || currentMarker == nil }
+            pass = noSheet && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty && cardStays
         case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
         case "opensApp", "exception":
             let want = expect["screen"] as? String ?? ""
@@ -638,6 +654,7 @@ final class TapMatrix {
         // a fallback that dropped "Not yet" would pass a close).
         if !readFaults.isEmpty { pass = false }
         let onHome = ["noop", "reads", "step", "closes", "early", "sends", "refused", "inPlace", "busy", "drawn"].contains(outcome) ? cardShowing() : true
+        // (openAppKey proves its card is back above, after returning to the Home Screen.)
         if !onHome { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
             + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))")
@@ -737,7 +754,16 @@ final class TapMatrix {
     private func restore(frame: () -> CGRect, base: String, reseed: () -> Void) {
         if frontmost() != "springboard" {
             home()
-            if let relocate = cardRelocate, let f = relocate() { cardCache = f }
+            if let relocate = cardRelocate, let f = relocate() {
+                cardCache = f
+                // Back on the Home Screen with the card found again: the dock strip can come back drawn
+                // differently (page dots for the search pill), so the "on the Home Screen" proof is
+                // re-taken here, from a state the card itself proves (recorded run 1: one app coming
+                // forward failed every later case of its group).
+                let until = Date().addingTimeInterval(3)
+                while homeHash() != homeBase && Date() < until { Thread.sleep(forTimeInterval: 0.5) }
+                if homeHash() != homeBase { homeBase = homeHash() }
+            }
         }
     }
 
@@ -932,6 +958,9 @@ final class TapMatrix {
                                  all: expect["all"] as? [String] ?? [], absent: ["Not yet"] + (expect["absent"] as? [String] ?? []),
                                  stageKeys: stageKeys, provenOpen: provenOpen)
         case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
+        case "openAppKey":   // F-110a, as on the widget: no Hearth sheet, nothing sent or opened by Hearth
+            pass = (front != "hearth" || screen == nil || screen == "home") && log.commands.isEmpty && log.services.isEmpty
+                && log.opens.isEmpty
         case "opensUrl": pass = log.opens.contains { $0.hasPrefix(expect["url"] as? String ?? "") }
         case "opensApp", "exception": pass = front == "hearth" && screen == expect["screen"] as? String
         default: pass = false
@@ -1390,6 +1419,24 @@ final class TapMatrix {
     /// widget's own buttons and texts by query (`count`, each `exists`-checked before it is read, so a
     /// redraw can't stop the test). Elsewhere (the island): SpringBoard's snapshot.
     func labels(in frame: CGRect) -> [Item] {
+        // Settle and re-read (up to 3 reads, 0.8 s apart) while a read is faulty: a card mid-redraw
+        // (a step opening) reads short once (recorded run 1). The verdict rule is unchanged: a fault
+        // left after the third read still fails whatever judged it.
+        var items = readCard(in: frame)
+        for _ in 0..<2 where lastReadFault != nil {
+            Thread.sleep(forTimeInterval: 0.8)
+            readFaults.removeLast()   // only the read the judge keeps counts
+            items = readCard(in: frame)
+        }
+        // One element exposed twice at the same place (an accessibility copy of a line, recorded run 1)
+        // is one element; the same words at two places stay two (and are ambiguous).
+        var seen: [Item] = []
+        for i in items where !seen.contains(where: { $0.label == i.label && $0.isButton == i.isButton
+            && abs($0.frame.midX - i.frame.midX) < 1 && abs($0.frame.midY - i.frame.midY) < 1 }) { seen.append(i) }
+        return seen
+    }
+
+    private func readCard(in frame: CGRect) -> [Item] {
         lastReadFault = nil; lastReadPath = ""
         guard frame.width > 0 else { return [] }
         let started = Date()

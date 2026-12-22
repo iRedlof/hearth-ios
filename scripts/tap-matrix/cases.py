@@ -87,7 +87,17 @@ CARD_RULES = [
     {"edge": True, "row": "CPW-ALL-EDGE", "expect": expect("noop")},
 ]
 
-OPEN_CP = expect("opensUrl", url="chargepoint://")
+# F-110a (glimpse-82, 2026-12-21): ChargePoint can't be installed on the Simulator, where a widget /
+# Live Activity Link to chargepoint:// brings Hearth forward to its home screen (the platform's
+# behaviour for a missing app). The Simulator case asserts what it can: no Hearth sheet opens, nothing
+# is sent, the card stays; the key itself is pinned by coverage.py (exactly Link(chargepoint://) with
+# cpOpenAppKeySpokenLabel). The rows are approved substitutes with that reason.
+OPEN_CP = expect("openAppKey")
+# The Open-app key rows on the widget, the Live Activity and the island (F-110a).
+OPEN_ROWS = ["CPB-IDLE-OPEN", "CPB-NOTALLOWED", "CPB-WAITING", "CPW-18-OPEN", "CPW-20-OPEN", "CPW-27-OPEN", "CPW-28-OPEN",
+             "CPW-X-CANSTOPFALSE", "CPW-X-HOLDUP-OPEN", "CPW-X-LAPSED-OPEN", "CPW-X-PROMPTUP-OPEN", "CPW-X-SNOOZEUP-OPEN",
+             "LA-18-OPEN", "LA-20-OPEN", "LA-27-OPEN", "LA-X-CANSTOPFALSE", "LA-X-LAPSED-OPEN", "LA-X-PROMPTUP"]
+
 # Every ChargePoint Open-app key speaks this (cpOpenAppKeySpokenLabel), so that is its label.
 OPEN = "Open the ChargePoint app"
 # stage -> [(row, target, expect)]: the stage's keys (rows 1b), each a key tap on the stub-driven card
@@ -128,7 +138,6 @@ CP_KEYS = {
     "X-snooze-up": [("CPW-X-SNOOZEUP-OPEN", key(OPEN), OPEN_CP), ("CPW-X-SNOOZEUP-LEAVE", key("Leave"), LEAVE_STEP)],
     "X-prompt-up": [("CPW-X-PROMPTUP-OPEN", key(OPEN), OPEN_CP)],
     "X-pending": [("CPW-X-PENDING-LEAVE", key("Leave"), LEAVE_STEP)],
-    "X-late-prompt": [("CPW-X-LATEDONE", flow(WAIT(26), TAP("Keep charging")), expect("refused", contains=["wasn't sent"]))],
 }
 # The step stages (11-17 and the in-line Leave ask), reached on the stub-driven card by their taps.
 ANSWER = lambda first, then: flow(TAP(first), WAIT(1.6), TAP(then))
@@ -567,6 +576,15 @@ NOT_AUTOMATED = {
     "CPB-UNREACH": ("SUBSTITUTE: the no-prior-card notice is the same notice view and Open key as CPB-NOTALLOWED (probe 403) with other words; the kept-card case is CPW-X-STALE-KEYS", True),
     "CPB-CHECKING": ("SUBSTITUTE: the home-check card is drawn only inside the app's Settings check, never on the widget", True),
     "LA-02A-NOTYET": ("covered by LA-11-NOTYET and LA-16-NOTYET (the same cancel intent)", True),
+    # Recorded run 1: the card drops Keep charging / I'm done AT the deadline (QA-111, CpCardModelTests "at the
+    # deadline itself … the hourglass"), so "tapped just past the deadline" is a race with WidgetKit's redraw that no
+    # seeded stage can hold open. Proposed substitute, awaiting sign-off (unsigned it counts as notRun).
+    "CPW-X-LATEDONE": ("SUBSTITUTE (proposed): the keys leave the card at the deadline itself (CpCardModelTests QA-111 "
+                       "deadline tests); a tap racing that redraw is refused by the brain's phase rules (its command "
+                       "tests); a seeded stage can't hold the past-deadline keys on screen", True),
+    **{r: ("SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with "
+           "cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays", True)
+       for r in OPEN_ROWS},
     # Proposed substitutes (each needs the coordinator's sign-off; unsigned they count as notRun).
     "APP-HOME-UPDATE": ("SUBSTITUTE, by source tests and a live absence check: 'Check for updates' is drawn only on a TestFlight "
                         "install (sandbox receipt, no profile; UpdateSource.swift:22) as a Link to itms-beta://; coverage.py "
@@ -603,6 +621,9 @@ APPROVED = {
     "DL-CPSETUP": "approved", "DL-TESLA": "approved",
     "W-ALL-PLACEHOLDER": "provisional: QA-94's fix must add a test that each provider's placeholder body sits on the no-open catcher",
     "W-THERMO-REFRESH-NOORIGIN": "approved as unreachable",
+    **{r: "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the "
+          "Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+       for r in OPEN_ROWS},
 }
 # The rest of the Live Activity / island / widget / app rows not listed above or as cases are
 # filled in below by `remaining()`.

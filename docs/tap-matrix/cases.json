@@ -2011,8 +2011,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "cpw:18-offer-time-up#0",
      "row": "CPW-18-OPEN",
@@ -2309,8 +2308,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "cpw:20-on-hold#0",
      "row": "CPW-20-OPEN",
@@ -3231,8 +3229,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "cpw:27-complete#0",
      "row": "CPW-27-OPEN",
@@ -3350,8 +3347,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "cpw:28-overdue#0",
      "row": "CPW-28-OPEN",
@@ -3469,8 +3465,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "cpw:X-canstop-false#0",
      "row": "CPW-X-CANSTOPFALSE",
@@ -3588,8 +3583,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "cpw:X-hold-up#0",
      "row": "CPW-X-HOLDUP-OPEN",
@@ -3736,8 +3730,7 @@
     },
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "cpw:X-lapsed#1",
      "row": "CPW-X-LAPSED-OPEN",
@@ -3849,132 +3842,6 @@
    "method": "testCpWidget12",
    "seed": {
     "stage": "X-lapsed"
-   },
-   "surface": "cp-widget"
-  },
-  {
-   "cases": [
-    {
-     "expect": {
-      "contains": [
-       "wasn't sent"
-      ],
-      "outcome": "refused"
-     },
-     "id": "cpw:X-late-prompt#0",
-     "row": "CPW-X-LATEDONE",
-     "target": {
-      "kind": "flow",
-      "steps": [
-       {
-        "wait": 26
-       },
-       {
-        "tap": "Keep charging"
-       }
-      ]
-     }
-    }
-   ],
-   "discover": {
-    "rules": [
-     {
-      "expect": {
-       "outcome": "reads"
-      },
-      "match": "^Check again$",
-      "row": "CPW-ALL-REFRESH",
-      "type": "button"
-     },
-     {
-      "expect": {
-       "outcome": "reads"
-      },
-      "match": "^Last check failed$",
-      "row": "CPW-ALL-DOT"
-     },
-     {
-      "expect": {
-       "outcome": "noop"
-      },
-      "match": "^Harbor Garage",
-      "row": "CPW-ALL-SITE"
-     },
-     {
-      "expect": {
-       "outcome": "noop"
-      },
-      "match": "^(Checked|Checking)",
-      "row": "CPW-ALL-STAMP"
-     },
-     {
-      "expect": {
-       "outcome": "noop"
-      },
-      "match": "^(Step \\d of 5|Not started)",
-      "row": "CPW-ALL-TRACKER"
-     },
-     {
-      "expect": {
-       "outcome": "noop"
-      },
-      "match": "…$",
-      "row": "CPW-ALL-WORKING",
-      "type": "text"
-     },
-     {
-      "expect": {
-       "outcome": "noop"
-      },
-      "match": "^(Accept now|Accept|Snooze|Snooze now|Leave|Rejoin|Keep charging|Charge|I'm done|Stop|Open app|Check again|Sign in)$",
-      "row": "CPW-ALL-OFFKEY",
-      "type": "text"
-     },
-     {
-      "expect": {
-       "outcome": "noop"
-      },
-      "match": "^(Tap |No answer yet|Couldn't|Snooze for how long)",
-      "row": "CPW-ALL-CAPTION",
-      "type": "text"
-     },
-     {
-      "expect": {
-       "outcome": "noop"
-      },
-      "row": "CPW-ALL-RAIL",
-      "type": "text",
-      "zone": "rail"
-     },
-     {
-      "expect": {
-       "outcome": "noop"
-      },
-      "row": "CPW-ALL-BODY",
-      "type": "text",
-      "zone": "body"
-     },
-     {
-      "blank": true,
-      "expect": {
-       "outcome": "noop"
-      },
-      "row": "CPW-ALL-BLANK"
-     },
-     {
-      "edge": true,
-      "expect": {
-       "outcome": "noop"
-      },
-      "row": "CPW-ALL-EDGE"
-     }
-    ]
-   },
-   "expectLabels": [],
-   "id": "cpw:X-late-prompt",
-   "method": "testCpWidget13",
-   "seed": {
-    "stage": "X-late-prompt"
    },
    "surface": "cp-widget"
   },
@@ -4231,7 +4098,7 @@
     "Leave"
    ],
    "id": "cpw:X-pending",
-   "method": "testCpWidget14",
+   "method": "testCpWidget13",
    "seed": {
     "stage": "X-pending"
    },
@@ -4241,8 +4108,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "cpw:X-prompt-up#0",
      "row": "CPW-X-PROMPTUP-OPEN",
@@ -4475,7 +4341,7 @@
     "Snooze now"
    ],
    "id": "cpw:X-snooze-now",
-   "method": "testCpWidget15",
+   "method": "testCpWidget14",
    "seed": {
     "stage": "X-snooze-now"
    },
@@ -4485,8 +4351,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "cpw:X-snooze-up#0",
      "row": "CPW-X-SNOOZEUP-OPEN",
@@ -5211,8 +5076,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "cpb:B-idle-open#0",
      "row": "CPB-IDLE-OPEN",
@@ -5569,8 +5433,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "cpb:X-waiting#0",
      "row": "CPB-WAITING",
@@ -5756,8 +5619,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "cpb:probe-403#0",
      "row": "CPB-NOTALLOWED",
@@ -6634,8 +6496,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "la:18-offer-time-up#0",
      "row": "LA-18-OPEN",
@@ -6812,8 +6673,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "la:20-on-hold#0",
      "row": "LA-20-OPEN",
@@ -7060,8 +6920,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "la:27-complete#0",
      "row": "LA-27-OPEN",
@@ -7210,8 +7069,7 @@
     },
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "la:X-lapsed#1",
      "row": "LA-X-LAPSED-OPEN",
@@ -7281,8 +7139,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "la:X-canstop-false#0",
      "row": "LA-X-CANSTOPFALSE",
@@ -7350,8 +7207,7 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensUrl",
-      "url": "chargepoint://"
+      "outcome": "openAppKey"
      },
      "id": "la:X-prompt-up#0",
      "row": "LA-X-PROMPTUP",
@@ -10995,6 +10851,24 @@
    "substitute": true,
    "why": "SUBSTITUTE: the home-check card is drawn only inside the app's Settings check, never on the widget"
   },
+  "CPB-IDLE-OPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
+  "CPB-NOTALLOWED": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
   "CPB-SIGNEDOUT-PHONE": {
    "approval": {
     "by": "glimpse-82",
@@ -11012,6 +10886,15 @@
    },
    "substitute": true,
    "why": "SUBSTITUTE: the no-prior-card notice is the same notice view and Open key as CPB-NOTALLOWED (probe 403) with other words; the kept-card case is CPW-X-STALE-KEYS"
+  },
+  "CPB-WAITING": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
   },
   "CPB-ZERO-STEP": {
    "approval": {
@@ -11058,6 +10941,42 @@
    "substitute": true,
    "why": "the surface is not shipped (N/A until it is; the guard fails the day it appears)"
   },
+  "CPW-18-OPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
+  "CPW-20-OPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
+  "CPW-27-OPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
+  "CPW-28-OPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
   "CPW-ALL-DOT": {
    "approval": {
     "by": "glimpse-82",
@@ -11066,6 +10985,55 @@
    },
    "substitute": true,
    "why": "covered by CPW-ALL-REFRESH on 04-offer-check-failed (the dot overlays the ↻ button)"
+  },
+  "CPW-X-CANSTOPFALSE": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
+  "CPW-X-HOLDUP-OPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
+  "CPW-X-LAPSED-OPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
+  "CPW-X-LATEDONE": {
+   "substitute": false,
+   "why": "awaiting the coordinator's sign-off: SUBSTITUTE (proposed): the keys leave the card at the deadline itself (CpCardModelTests QA-111 deadline tests); a tap racing that redraw is refused by the brain's phase rules (its command tests); a seeded stage can't hold the past-deadline keys on screen"
+  },
+  "CPW-X-PROMPTUP-OPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
+  "CPW-X-SNOOZEUP-OPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
   },
   "CPW-X-STOP-STEP": {
    "approval": {
@@ -11111,6 +11079,60 @@
    },
    "substitute": true,
    "why": "covered by LA-11-NOTYET and LA-16-NOTYET (the same cancel intent)"
+  },
+  "LA-18-OPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
+  "LA-20-OPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
+  "LA-27-OPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
+  "LA-X-CANSTOPFALSE": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
+  "LA-X-LAPSED-OPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+  },
+  "LA-X-PROMPTUP": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
   },
   "W-ALARM-TITLE": {
    "approval": {
