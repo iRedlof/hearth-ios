@@ -33,5 +33,5 @@ enum AllLightsLive {
             try await HaClient(config).callService(domain: AllLightsServiceName.domain, service: service,
                                                    entityIds: ids, data: data)
         },
-        reloadWidget: { WidgetCenter.shared.reloadTimelines(ofKind: LightsPageStore.widgetKind) })
+        reloadWidget: { WidgetReloads.changed(kind: LightsPageStore.widgetKind) })
 }

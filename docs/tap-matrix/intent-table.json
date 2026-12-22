@@ -1549,13 +1549,13 @@
    "today": "label only, so it falls through: Alarm → app last screen; compact Thermostat → readings"
   },
   {
-   "context": "Thermostat −/+ while pending or stale; Lights pager ▲/▼ at the first or last page",
+   "context": "Thermostat −/+ at a limit, while pending or stale; Lights pager ▲/▼ at the first or last page",
    "expected": "no-op",
-   "flag": "measured in probe P6, then expected no-op",
+   "flag": "expected no-op since QA-223",
    "id": "W-ALL-DISABLED",
    "section": "6a. Targets every non-ChargePoint widget shares",
-   "target": "the disabled Button",
-   "today": "unknown (`.disabled` Button(intent:)); the harness decides"
+   "target": "the dimmed label (`UsableKey`, no Button) over the catcher",
+   "today": "a `.disabled` Button(intent:) opened Hearth: 4 of 4 taps at a limit (2026-12-22); pending, stale and the pager not measured"
   },
   {
    "context": "Car, Alarm, Thermostat \"Tap to connect\" / \"Tap to choose\" rails; Quick's \"Tap to run\" rail; compact Thermostat's \"Tap to connect\" message card",

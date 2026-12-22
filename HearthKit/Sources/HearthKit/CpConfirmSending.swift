@@ -112,7 +112,7 @@ public func cpConfirmDoneTitle(_ step: CpConfirmStep) -> String {
         }
     case .setAuto(.join): return "Joined · Auto on"
     case .setAuto(.pause): return "Auto off"
-    case .setAuto: return "Auto on"
+    case .setAuto(.resume): return "Auto on"
     case .openExcludedChargers: return "Done"
     }
 }
@@ -237,7 +237,8 @@ public func cpConfirmWorkingLabel(_ step: CpConfirmStep) -> String {
         default: return cpLiveWorkingWord(name)
         }
     case .setAuto(.join): return "Joining…"
-    case .setAuto: return "Enabling Auto…"
+    case .setAuto(.resume): return "Enabling Auto…"
+    case .setAuto(.pause): return "Stopping Auto…"
     case .openExcludedChargers: return "Working…"
     }
 }
@@ -257,7 +258,8 @@ public func cpConfirmFailedTitle(_ step: CpConfirmStep) -> String {
         default: return "Didn't work"
         }
     case .setAuto(.join): return "Couldn't join"
-    case .setAuto: return "Couldn't start Auto"
+    case .setAuto(.resume): return "Couldn't start Auto"
+    case .setAuto(.pause): return "Couldn't stop Auto"
     case .openExcludedChargers: return "Didn't work"
     }
 }

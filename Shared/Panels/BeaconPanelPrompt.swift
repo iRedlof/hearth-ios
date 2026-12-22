@@ -4,7 +4,8 @@ import HearthKit
 
 /// What a body shows in place of its items: one message in a well ("Connect Home Assistant",
 /// "Checking…"), and under it the one key the person can use (Connect / Sign in / Open
-/// Settings), which opens Hearth through `HaSetupIntent`. The same on every card.
+/// Settings), which opens Hearth through `HaSetupIntent`. The same on every card; Sign in and Open
+/// Settings are the fix key (`BeaconFixKey`, F-106).
 struct BeaconPanelPrompt: View {
     let prompt: PanelPrompt
     let look: BeaconLook
@@ -34,7 +35,10 @@ struct BeaconPanelPrompt: View {
                 }
             }
             if let action = prompt.action {
-                if interactionsEnabled {
+                if action.isFix {
+                    // Sign in / Open Settings: Car's key, spoken with its card (F-106).
+                    BeaconFixKey(action: action, kind: kind, style: keyStyle, interactionsEnabled: interactionsEnabled)
+                } else if interactionsEnabled {
                     Button(intent: HaSetupIntent(reconnect: action.reconnect, kind: kind)) { key(action) }
                         .buttonStyle(.plain)
                 } else {
@@ -53,8 +57,10 @@ struct BeaconPanelPrompt: View {
     }
 
     private func key(_ action: PanelAction) -> BeaconPanelKey {
-        BeaconPanelKey(title: action.label, style: helper ? .primary : .plain)
+        BeaconPanelKey(title: action.label, style: keyStyle)
     }
+
+    private var keyStyle: BeaconKeyStyle { helper ? .primary : .plain }
 }
 
 /// The recessed well a body centres between its header and its keys: the prompt's message, the

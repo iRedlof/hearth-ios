@@ -81,8 +81,19 @@ struct CompactThermostatFixtureView: View {
             if family == .systemMedium {
                 ThermostatBeaconView(snap, inlinePicker: true)
             } else {
-                CompactThermostatWidgetView(snap, outside: outside, family: family)
+                CompactThermostatWidgetView(snap, outside: outside, family: family,
+                                            readingsLink: family == .systemSmall ? Self.liveReadingsLink : nil)
             }
         }
+    }
+
+    /// The tap proof's live fixture (`-parityLiveKeys`): the square's "›" opens the readings page
+    /// for an unavailable reading (no ticket is stored for a fixture). Otherwise none: a capture.
+    private static var liveReadingsLink: URL? {
+        #if DEBUG
+        ParityCatalog.widgetSelection(prefix: "thermostat")?.liveKeys == true ? thermostatReadingsURL(for: .unavailable) : nil
+        #else
+        nil
+        #endif
     }
 }

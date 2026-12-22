@@ -19,3 +19,9 @@ public func widgetSetupDestination(kindID: String?, haConnected: Bool, reconnect
     guard haConnected, let kindID, let kind = HomeWidgetKind(widgetKitKind: kindID) else { return .homeAssistant }
     return .widgetPage(kind)
 }
+
+/// The card a widget kind draws, by the name the person knows it by ("Quick actions"), for the fix
+/// key's spoken words (F-106). An unknown or empty kind is "Hearth".
+public func widgetCardName(kindID: String) -> String {
+    HomeWidgetKind(widgetKitKind: kindID)?.displayName ?? "Hearth"
+}

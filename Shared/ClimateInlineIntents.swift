@@ -20,6 +20,10 @@ struct ClimateInlinePickerIntent: AppIntent {
     }
     /// The same guards as `ClimatePickerIntent`, ending in a saved record instead of an in-app dialog.
     @MainActor func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: "com.rohit.hearth.thermostat") { try await change() }
+    }
+
+    @MainActor private func change() async throws -> some IntentResult {
         let kind = kind, entityID = entityID, scope = scope, revision = revision
         guard !revision.isEmpty, ["mode", "fan"].contains(kind), let context = HaConfigStore.context(),
               let config = context.config, let selection = ThermostatSelectionOrigin(context),
@@ -58,6 +62,10 @@ struct ClimateInlineChoiceIntent: AppIntent {
         self.revision = revision; self.selectionRevision = selectionRevision
     }
     @MainActor func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: "com.rohit.hearth.thermostat") { try await change() }
+    }
+
+    @MainActor private func change() async throws -> some IntentResult {
         ThermostatInlinePickerOpening.retire()
         // Every exit redraws the row as it now is: closed after a choice, untouched for a chip of a replaced row.
         defer { ThermostatInlinePickerStore.reloadWidget() }

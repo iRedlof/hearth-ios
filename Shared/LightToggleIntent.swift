@@ -16,6 +16,10 @@ struct LightToggleIntent: AppIntent {
     init(_ id: String, on turnOn: Bool) { self.id = id; self.turnOn = turnOn }
 
     func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: LightsPageStore.widgetKind) { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
         guard let config = HaConfigStore.load() else { return .result() }
         guard id.hasPrefix("light.") else { return .result() }
         // A second tap while this light is still "Turning on…" the same way does nothing (F-105
@@ -45,7 +49,7 @@ struct LightToggleIntent: AppIntent {
         }
         // iOS reloads once after the intent; wait briefly so that reload sees HA's new state.
         await waitForHomeAssistant(client, pending: pending)
-        WidgetCenter.shared.reloadTimelines(ofKind: LightsPageStore.widgetKind)
+        WidgetReloads.changed(kind: LightsPageStore.widgetKind)
         return .result()
     }
 

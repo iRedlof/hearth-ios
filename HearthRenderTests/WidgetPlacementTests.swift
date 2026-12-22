@@ -56,7 +56,8 @@ final class WidgetPlacementTests: XCTestCase {
 enum HomeWidgetPlacement {
     /// Adds the widget titled `galleryTitle` from Hearth's page of the widget gallery (the app is
     /// already launched).
-    static func add(galleryTitle: String) {
+    /// `familyIndex`: which of the widget's sizes, in the gallery's order (0: its first).
+    static func add(galleryTitle: String, familyIndex: Int = 0) {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         // A fresh install asks for notifications first (the Live Activity and push alerts need it).
         let allow = springboard.alerts.buttons["Allow"].firstMatch
@@ -90,6 +91,8 @@ enum HomeWidgetPlacement {
             let visible = springboard.staticTexts.allElementsBoundByIndex.map { $0.label }
             if visible.contains(where: { $0.localizedCaseInsensitiveContains(galleryTitle) }) {
                 print("PLACEMENT found \(galleryTitle) on page \(page): \(visible)")
+                // Its other sizes are the next pages.
+                for _ in 0..<familyIndex { springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.7) }
                 break
             }
             springboard.swipeLeft()
@@ -122,6 +125,28 @@ enum HomeWidgetPlacement {
         }
         // No element dump here: the menu animates in, and enumerating it then races the snapshot.
         guard remove.waitForExistence(timeout: 4) else { return XCTFail("No Remove Widget in the menu") }
+        remove.tap()
+        let confirm = springboard.buttons.matching(NSPredicate(format: "label == 'Remove'")).firstMatch
+        if confirm.waitForExistence(timeout: 3) { confirm.tap() }
+        Thread.sleep(forTimeInterval: 1.5)
+        let done = springboard.buttons["Done"].firstMatch
+        if done.exists { done.tap() }
+    }
+
+    /// Removes the widget under `point` (a point on it, in screen coordinates) from the Home Screen.
+    /// `failsTest` false: a test's tidy-up (the clean-up step removes what is left).
+    static func remove(at point: CGPoint, failsTest: Bool = true) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1.5)
+        springboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y))
+            .press(forDuration: 1.4)
+        let remove = springboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Remove Widget'")).firstMatch
+        guard remove.waitForExistence(timeout: 4) else {
+            if failsTest { XCTFail("No Remove Widget in the menu") } else { print("PLACEMENT no Remove Widget at \(point)") }
+            XCUIDevice.shared.press(.home)
+            return
+        }
         remove.tap()
         let confirm = springboard.buttons.matching(NSPredicate(format: "label == 'Remove'")).firstMatch
         if confirm.waitForExistence(timeout: 3) { confirm.tap() }

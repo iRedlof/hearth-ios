@@ -9163,7 +9163,7 @@
         "mark": true
        },
        {
-        "tapKey": "^Raise heat setpoint"
+        "tapText": "^Raise heat setpoint, .*, unavailable$"
        }
       ]
      }
@@ -9408,8 +9408,12 @@
      "id": "ws:lights-unavailable#0",
      "row": "W-ALL-DISABLED",
      "target": {
-      "kind": "key",
-      "label": "Previous page"
+      "kind": "flow",
+      "steps": [
+       {
+        "tapText": "^Previous page, unavailable$"
+       }
+      ]
      }
     },
     {
@@ -9452,6 +9456,74 @@
     "family": "medium",
     "gallery": "Lights",
     "marker": "Kitchen"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:thermo-limit#0",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapText": "^Raise heat setpoint, now 95°, unavailable$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:thermo-limit",
+   "method": "testWidgetState08",
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "haPatch": {
+     "climate.hallway": {
+      "attributes": {
+       "temperature": 95
+      }
+     }
+    },
+    "marker": "Hallway"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:thermo-limit-low#0",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapText": "^Lower heat setpoint, now 45°, unavailable$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:thermo-limit-low",
+   "method": "testWidgetState08",
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "haPatch": {
+     "climate.hallway": {
+      "attributes": {
+       "temperature": 45
+      }
+     }
+    },
+    "marker": "Hallway"
    },
    "surface": "widget"
   },
@@ -11185,5 +11257,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "7dd35d6d341e4960560a305b70e22ac8afb5baf2ac904f5964933a98999f46ce"
+ "tableSha256": "0776f56afd59cbf3f2dde27b4d921ab95f6f47724cca91153b2420d67a4025df"
 }

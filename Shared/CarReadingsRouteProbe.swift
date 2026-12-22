@@ -116,7 +116,7 @@ enum CarRouteProbe {
 
     /// Explicit harness reload only. The screen's reload callback never calls WidgetCenter.
     static func reloadWidgets() {
-        for kind in widgetKinds { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
+        for kind in widgetKinds { WidgetReloads.changed(kind: kind) }
     }
     static func selectorConflict(arguments: [String]) -> String? {
         let other = ["-carRouteFixture", "-parityState", "-parityLive", "-settingsFixture", "-accessibleFixture"]

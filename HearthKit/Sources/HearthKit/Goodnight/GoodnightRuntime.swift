@@ -78,7 +78,7 @@ public struct GoodnightRuntime: Sendable {
         let lock = await secure(plan.lockId, action: LockAction.lock.rawValue, start)
         var alarm = await arm(plan.armMode, start)
         await confirm(&garages, &lights, &alarm)
-        if let mode = plan.armMode { await readAfterDisarm(&alarm, mode) }
+        if let mode = plan.armMode { await readAfterDisarm(&alarm, mode, start) }
         return (GoodnightResult(garages: garages.map { .init(name: $0.name, outcome: $0.outcome) },
                                 lights: lights.outcome, lock: lock.outcome, alarm: alarm.outcome, arm: alarm.theirs ? nil : alarm.sent,
                                 untoldLights: lights.untold, lockName: lockName), garages.map(\.id) + lights.ids)
@@ -109,6 +109,8 @@ public struct GoodnightRuntime: Sendable {
         /// Shut, locked or armed when the run began. Found otherwise at its step, someone changed it since,
         /// and the step isn't sent (F-61b). Empty when it couldn't be read: each step's own reading decides.
         var secured: Set<String> = []
+        /// The alarm was off.
+        var panelOff = false
     }
 
     /// One request for all of it, in place of the panel's own: the first step waits no longer than before.
@@ -123,7 +125,8 @@ public struct GoodnightRuntime: Sendable {
                 default: state.hasPrefix("armed_") && id == panel
                 }
             }
-            return Start(panelSupportsNight: Self.mayHaveNight(panel.flatMap { Self.row($0, in: json) }), secured: Set(secured.keys))
+            return Start(panelSupportsNight: Self.mayHaveNight(panel.flatMap { Self.row($0, in: json) }), secured: Set(secured.keys),
+                         panelOff: panel.flatMap { states[$0] } == "disarmed")
         }
         guard let panel else { return Start() }
         return Start(panelSupportsNight: Self.mayHaveNight(try? await client.stateJson(panel)))
@@ -238,6 +241,8 @@ public struct GoodnightRuntime: Sendable {
         var theirs = false
         /// It was arming already: not by this run's Arm.
         var found = false
+        /// As last read for it.
+        var shown: String?
         var pending: Bool { sent != nil && outcome != .done }
     }
 
@@ -415,6 +420,8 @@ public struct GoodnightRuntime: Sendable {
             return ended(.accepted)
         } catch {
             guard left.value == true else { return ended(theirs.value == true ? .theirs : .notSent) }
+            // Home Assistant can answer 401 after it began (QA-193): only a reading says.
+            if haAnswered401(error) { return ended(.unknown) }
             if case .refused = widgetSendFailure(error) { return ended(.refused) }
             return ended(.unknown)
         }
@@ -463,19 +470,34 @@ public struct GoodnightRuntime: Sendable {
         }
     }
 
-    /// Found armed, and disarmed by the person while the rest went on: read once more, as "completed" needs the
-    /// alarm to be on because it was asked to be, not because their Disarm failed.
-    private func readAfterDisarm(_ alarm: inout AlarmStep, _ mode: GoodnightArmMode) async {
-        guard alarm.outcome == .done, left(haConfig.entityId) != nil else { return }
+    /// The person tapped Disarm during the run, and how that ended isn't read yet: how the alarm is now is the
+    /// answer. Without it, one found armed would count as done, and one left alone as disarmed, also when their
+    /// Disarm failed. Still on or not readable, it is kept as an Arm to watch, so that is told.
+    private func readAfterDisarm(_ alarm: inout AlarmStep, _ mode: GoodnightArmMode, _ start: Start) async {
+        guard left(haConfig.entityId) != nil else { return }
+        alarm.theirs = false        // their Disarm is newer than their Arm
+        guard !alarm.pending || alarm.found else { return }     // `read` went on until its time was up
         var last = alarm
-        last.outcome = .noAnswer
-        if last.sent == nil {       // armed already, not by this run
+        if last.sent == nil {
             last.sent = GoodnightArm(entityID: haConfig.entityId, target: (mode == .home ? AlarmAction.armHome : .armNight).target, sentAt: clock.now)
             last.found = true
         }
-        await confirmAlarm(&last)
-        alarm.outcome = last.outcome
-        if alarm.sent != nil { alarm.sent = last.sent }
+        for attempt in 0..<Self.confirmationAttempts {      // the card may be just about to send it
+            if attempt > 0 {
+                guard clock.within(Self.confirmUntil), ours() else { break }
+                do { try await sleep(Self.confirmationInterval) } catch { break }
+            }
+            await confirmAlarm(&last)
+            if last.outcome == .armedOther(GoodnightResult.isNotArmed) { break }
+        }
+        switch (alarm.outcome, last.outcome) {
+        case (.left, .armedOther(GoodnightResult.isNotArmed)): return       // off, and nothing was sent
+        case (.left, .noAnswer) where start.panelOff: return
+        case (_, .noAnswer) where last.shown == "triggered" && alarm.sent == nil:
+            last.outcome = GoodnightResult.alarmLeft("triggered", wanted: mode) ?? .noAnswer
+        default: break
+        }
+        alarm = last
     }
 
     /// One more look at the alarm after its Arm, never another Arm. A failed or empty read changes nothing.
@@ -483,7 +505,13 @@ public struct GoodnightRuntime: Sendable {
         let asked = clock.now
         guard let sent = alarm.sent, let json = try? await client.stateJson(sent.entityID),
               let state = AlarmState.fromJson(json), state.entityID == sent.entityID,
-              !["unknown", "unavailable"].contains(state.state) else { return }
+              !["unknown", "unavailable"].contains(state.state) else {
+            // Read on before, it may be off by now: the person disarmed it.
+            if left(haConfig.entityId) != nil, alarm.outcome != .armedOther(GoodnightResult.isNotArmed) { alarm.outcome = .noAnswer }
+            alarm.shown = nil
+            return
+        }
+        alarm.shown = state.state
         if GoodnightDisarm.isOn(state.state) { alarm.sent?.seenOn = .init(state: state.state, at: asked) }
         if state.state == "disarmed", alarm.found || left(sent.entityID) != nil {     // disarmed after the Arm
             // Not once seen on, the panel may only be behind: then this says nothing yet.
