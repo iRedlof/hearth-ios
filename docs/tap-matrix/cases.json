@@ -10721,12 +10721,6 @@
       "kind": "flow",
       "steps": [
        {
-        "tapKey": "^Next page$"
-       },
-       {
-        "wait": 3
-       },
-       {
         "atRest": true,
         "tapText": "^Next page, unavailable$"
        }

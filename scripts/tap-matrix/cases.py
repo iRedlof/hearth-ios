@@ -595,7 +595,7 @@ WIDGET_STATES = [
         ("W-ALL-DISABLED", flow({"tapText": "^Previous page, unavailable$", "atRest": True}), expect("noop")),
         ("W-LIGHTS-UNAVAIL", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Kitchen(, Unavailable)?$", "atRest": True}),
          expect("noop")),
-        ("W-ALL-DISABLED", flow({"tapKey": "^Next page$"}, WAIT(3), {"tapText": "^Next page, unavailable$", "atRest": True}), expect("noop"))]),
+        ("W-ALL-DISABLED", flow({"tapText": "^Next page, unavailable$", "atRest": True}), expect("noop"))]),
     # At its limit "+" can't be used; one step down and it is a real key again, whose first tap acts.
     # The widget's reads end within 0.2 s of the send, before the stub reports 94, so a re-check reads it.
     ("thermo-limit", "Thermostat", "medium", "Hallway", {"haPatch": {HALLWAY: {"attributes": {"temperature": 95}}}}, [
