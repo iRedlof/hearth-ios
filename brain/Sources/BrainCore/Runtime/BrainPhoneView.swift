@@ -452,8 +452,19 @@ enum BrainPhone {
     /// (`displaySnapshot`), so counts read hours before the last map read are not passed off as new.
     /// `passSpent`: the run's pass is spent (`CpRun.snoozeUsed`), so snoozed shows 0 snoozes left,
     /// as the app's own store does (`cpViewState`).
+    /// `timeZone`: the zone its times are worded in ("By 9:15 AM"), the account's own as the alerts'
+    /// (QA-90), never the machine's.
     static func view(_ evidence: PhoneEvidence, signedIn: Bool, email: String?, location: CpLocation?,
-                     autoOn: Bool, passSpent: Bool = false, now: Date, plugs: PlugCounts? = nil) -> BrainPhoneView {
+                     autoOn: Bool, passSpent: Bool = false, now: Date, plugs: PlugCounts? = nil,
+                     timeZone: TimeZone) -> BrainPhoneView {
+        HearthTimeFormatter.$zone.withValue(timeZone) {
+            worded(evidence, signedIn: signedIn, email: email, location: location, autoOn: autoOn,
+                   passSpent: passSpent, now: now, plugs: plugs)
+        }
+    }
+
+    private static func worded(_ evidence: PhoneEvidence, signedIn: Bool, email: String?, location: CpLocation?,
+                               autoOn: Bool, passSpent: Bool, now: Date, plugs: PlugCounts?) -> BrainPhoneView {
         let base = snoozeEnded(evidence.reading, at: now)
         let reading = withPlugs(base, plugs)
         // The card draws something from the checked counts (the merged reading differs).

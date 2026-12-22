@@ -101,7 +101,7 @@ import Testing
         let observation = try S.iPhoneObservation(phase, location: location, stationsRead: false)
         _ = try store.commitObservation(owner: owner, observation: observation, observedAt: read, now: read)
         let snapshot = try store.snapshot(now: now)
-        var display = try snapshot.displaySnapshot(now: now)
+        var display = try HearthTimeFormatter.$zone.withValue(losAngeles) { try snapshot.displaySnapshot(now: now) }
         display.origin = nil
         return (try snapshot.viewState, display)
     }
@@ -121,7 +121,6 @@ import Testing
         let app = try S.iPhonePath(phase, location: location, stationsRead: try S.stationsRead(phase),
                                    at: fixture.observedAt)
         #expect(fixture.state == app.state)
-        guard fixture.display.checkedAt == HearthTimeFormatter.shortTime(fixture.observedAt) else { return }
         #expect(fixture.display == app.display)
     }
 

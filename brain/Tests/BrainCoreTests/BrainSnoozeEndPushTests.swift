@@ -88,6 +88,7 @@ enum BrainPhoneViewFixture {
         guard let reading = try? BrainPhone.reading(statusJson: body, replies: .init(), location: BrainActionsTests.location,
                                                    at: now) else { return nil }
         return BrainPhone.view(PhoneEvidence(reading: reading, stale: false), signedIn: true, email: "person@example.com",
-                               location: BrainActionsTests.location, autoOn: false, now: now)
+                               location: BrainActionsTests.location, autoOn: false, now: now,
+                               timeZone: losAngeles)
     }
 }

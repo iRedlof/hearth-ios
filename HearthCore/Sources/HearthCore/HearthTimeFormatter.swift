@@ -7,9 +7,14 @@ import Foundation
 /// typeface, Roboto Flex, has no glyph for it, so "10:30 PM" rendered as "10:30PM". Every result
 /// is therefore normalised to an ordinary space.
 public enum HearthTimeFormatter {
+    /// The zone `shortTime` words a time in when it is given none; nil: the device's own. The iPhone
+    /// never sets it. Hearth Brain does, around the card it words for a phone (QA-90): its machine's
+    /// zone need not be the home's.
+    @TaskLocal public static var zone: TimeZone?
+
     /// "10:30 PM", or "22:30" in 24-hour locales.
     public static func shortTime(_ date: Date, locale: Locale = .current,
-                                 timeZone: TimeZone = .current) -> String {
+                                 timeZone: TimeZone = zone ?? .current) -> String {
         normalised(date.formatted(style(locale, timeZone).hour().minute()))
     }
 

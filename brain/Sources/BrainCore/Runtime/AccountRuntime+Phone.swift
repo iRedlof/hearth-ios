@@ -22,7 +22,7 @@ extension AccountRuntime {
         guard let view = phone.evidence.map({
             BrainPhone.view($0, signedIn: session.isLive, email: saved?.email, location: settings.location,
                             autoOn: runRecord?.run.armed ?? false, passSpent: runRecord?.run.snoozeUsed ?? false,
-                            now: now, plugs: plugs)
+                            now: now, plugs: plugs, timeZone: config.timeZone)
         }) else { return nil }
         let drawn = withPortSpeed(view.excludingOffer(effectiveExcluded(), autoOn: runRecord?.run.armed ?? false), at: now)
             .withZeroIncluded(sharedSiteView().zeroIncluded)
