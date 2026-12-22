@@ -282,7 +282,12 @@ struct WidgetChangeSourceTests {
         let intents = try Self.intents()
         #expect(intents.count >= 34, "found \(intents.count) intents")
         for intent in intents {
-            let stamp = intent.block.firstMatch(of:
+            // Goodnight's limits count from the tap, so its clock starts before the stamp is written.
+            let goodnight = intent.block.firstMatch(of:
+                /func perform\(\) async throws -> some IntentResult \{\n(?:        \/\/[^\n]*\n)*        let clock = GoodnightClock\(\)\n        return try await WidgetChange\.perform\(kind: ([^\n]+)\) \{ try await change\(clock\) \}\n    \}/)
+                .map { String($0.1) }
+            #expect((goodnight != nil) == (intent.name == "RunGoodnightIntent"), "\(intent.file): \(intent.name)")
+            let stamp = goodnight ?? intent.block.firstMatch(of:
                 /func perform\(\) async throws -> some IntentResult \{\n        try await WidgetChange\.perform\(kind: ([^\n]+)\) \{ try await change\(\) \}\n    \}/)
                 .map { String($0.1) }
             if Self.chargePointOnly.contains(intent.name) || Self.changesNothing[intent.name] != nil {

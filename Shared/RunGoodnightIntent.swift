@@ -9,13 +9,12 @@ struct RunGoodnightIntent: AppIntent {
     static var openAppWhenRun: Bool { false }
 
     func perform() async throws -> some IntentResult {
-        try await WidgetChange.perform(kind: nil) { try await change() }
-    }
-
-    private func change() async throws -> some IntentResult {
         // First of all: the run's limits count from here (F-61b).
         let clock = GoodnightClock()
+        return try await WidgetChange.perform(kind: nil) { try await change(clock) }
+    }
 
+    private func change(_ clock: GoodnightClock) async throws -> some IntentResult {
         // Load Goodnight configuration
         let config = GoodnightStore.load()
 
