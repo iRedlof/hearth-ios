@@ -11,6 +11,6 @@ public struct QuickPanelView: View {
 
     public var body: some View {
         BeaconTilePanelView(panel: quickPanel(snap), title: "Quick actions", kind: "com.rohit.hearth.quick",
-                            shape: .chip) { QuickRunIntent($0.id) }
+                            shape: .chip) { QuickRunIntent($0.id, shown: $0.tapToken) }
     }
 }
