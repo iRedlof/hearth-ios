@@ -271,7 +271,7 @@ final class TapMatrix {
         markSeq = nil; markHash = nil
         guard perform(target, frame: f) else {
             return record(gid: gid, row: row, target: describe(target), pass: false,
-                          detail: lastAmbiguity ?? "target not found on the card")
+                          detail: lastAmbiguity ?? "target not found on the card; it draws \(labels(in: frame()).map { ($0.isButton ? "[b] " : "") + $0.label })")
         }
         if (expect["outcome"] as? String ?? "").hasPrefix("app") {
             judgeApp(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq)
