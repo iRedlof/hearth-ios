@@ -111,15 +111,12 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(TapMatrix.stepVisible(all: step, keys: stepKeys, keyCount: { _ in 2 }, drawsAll: { _ in true }),
                        "a step with a key seen twice passed")
         XCTAssertFalse(TapMatrix.stepVisible(all: [], keys: [], keyCount: { _ in 1 }, drawsAll: { _ in true }), "a step with no words passed as seen")
-        XCTAssertTrue(TapMatrix.closeVisible(baseKeys: base, absent: absent, keyCount: { _ in 1 }, drawsAny: { _ in false }), "a seen close failed")
-        XCTAssertFalse(TapMatrix.closeVisible(baseKeys: base, absent: absent, keyCount: { _ in 1 }, drawsAny: { _ in true }),
-                       "a close with the step's words still seen passed")
-        XCTAssertFalse(TapMatrix.closeVisible(baseKeys: base, absent: absent, keyCount: { _ in 0 }, drawsAny: { _ in false }),
-                       "a close whose keys aren't seen passed")
-        XCTAssertFalse(TapMatrix.closeVisible(baseKeys: base, absent: absent, keyCount: { _ in 2 }, drawsAny: { _ in false }),
-                       "a close with a key seen twice passed")
-        XCTAssertFalse(TapMatrix.closeVisible(baseKeys: [], absent: absent, keyCount: { _ in 1 }, drawsAny: { _ in false }),
-                       "a close with no base keys passed as seen")
+        let lines = ["accept now", "harbor garage", "snooze"]
+        XCTAssertTrue(TapMatrix.closeVisible(base: lines, after: lines, absentDrawn: false), "a seen close failed")
+        XCTAssertFalse(TapMatrix.closeVisible(base: lines, after: lines, absentDrawn: true), "a close with a step word still seen passed")
+        XCTAssertFalse(TapMatrix.closeVisible(base: lines, after: ["accept now", "harbor garage", "not yet"], absentDrawn: false),
+                       "a close that doesn't draw the base card passed")
+        XCTAssertFalse(TapMatrix.closeVisible(base: [], after: [], absentDrawn: false), "a close with no base read passed as seen")
         // A no-op is proven by the card's live keys as well as its pixels (which can hold still).
         let keys = ["Accept now": 1, "Snooze": 1, "Not yet": 0, "Cancel": 0]
         XCTAssertTrue(TapMatrix.keysUnchanged(before: keys, after: keys), "an unchanged card failed the no-op")

@@ -66,6 +66,10 @@ def flow(*steps):
 
 TAP = lambda label: {"tap": label}
 WAIT = lambda s: {"wait": s}
+# A second tap inside the step's first second (its double-tap guard), where the step draws its answer: the
+# base's second key slot. Blind by necessity (the tree shows the step ~2 s after the tap); judged by the
+# step's own "Tap again", never by the tap landing.
+EARLY_AT = lambda base_key: {"tapWhere": base_key}
 MARK = {"mark": True}   # what is judged starts here; the steps before it set the state up
 
 # --- the ChargePoint card's shared targets on every run stage (rows 1a) ---------------------------
@@ -145,10 +149,10 @@ CP_FLOWS = {
     "04-offer": [
         ("CPW-11-ACCEPT", ANSWER("Accept now", "Accept now"), expect("sends", command="accept")),
         ("CPW-11-NOTYET", ANSWER("Accept now", "Not yet"), expect("closes")),
-        ("CPW-11-EARLY", flow(TAP("Accept now"), WAIT(0.3), TAP("Accept now")), expect("early")),
-        ("CPW-12-ACCEPT", flow(TAP("Accept now"), WAIT(0.3), TAP("Accept now"), WAIT(1.6), TAP("Accept now")),
+        ("CPW-11-EARLY", flow(TAP("Accept now"), WAIT(0.6), EARLY_AT("Snooze")), expect("early")),
+        ("CPW-12-ACCEPT", flow(TAP("Accept now"), WAIT(0.6), EARLY_AT("Snooze"), WAIT(1.6), TAP("Accept now")),
          expect("sends", command="accept")),
-        ("CPW-12-NOTYET", flow(TAP("Accept now"), WAIT(0.3), TAP("Accept now"), WAIT(1.0), TAP("Not yet")), expect("closes")),
+        ("CPW-12-NOTYET", flow(TAP("Accept now"), WAIT(0.6), EARLY_AT("Snooze"), WAIT(1.0), TAP("Not yet")), expect("closes")),
         ("CPW-13-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(0.8), MARK, {"tapText": "…$"}), expect("noop")),
         ("CPW-16-NOTYET", ANSWER("Snooze", "Not yet"), expect("closes")),
         ("CPW-16-10", ANSWER("Snooze", "10 min"), expect("sends", command="snooze", minutes=10)),
@@ -299,7 +303,7 @@ ISLAND_RULES = [
 ISLAND = {  # expanded: the stages whose island differs (keys or none)
     "02-in-line": [("DI-X-INLINE", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
     "04-offer": [("DI-X-KEYS", key("Accept now"), ACCEPT_STEP),
-                 ("DI-X-TAPAGAIN", flow(TAP("Accept now"), WAIT(0.3), TAP("Accept now")), expect("early")),
+                 ("DI-X-TAPAGAIN", flow(TAP("Accept now"), WAIT(0.6), EARLY_AT("Snooze")), expect("early")),
                  ("DI-X-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(0.8), MARK, {"tapText": "…$"}),
                   expect("noop"))],
     "19-snoozed": [("DI-X-KEYS", key("Rejoin"), REJOIN_STEP)],
@@ -971,15 +975,12 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(TapMatrix.stepVisible(all: step, keys: stepKeys, keyCount: {{ _ in 2 }}, drawsAll: {{ _ in true }}),
                        "a step with a key seen twice passed")
         XCTAssertFalse(TapMatrix.stepVisible(all: [], keys: [], keyCount: {{ _ in 1 }}, drawsAll: {{ _ in true }}), "a step with no words passed as seen")
-        XCTAssertTrue(TapMatrix.closeVisible(baseKeys: base, absent: absent, keyCount: {{ _ in 1 }}, drawsAny: {{ _ in false }}), "a seen close failed")
-        XCTAssertFalse(TapMatrix.closeVisible(baseKeys: base, absent: absent, keyCount: {{ _ in 1 }}, drawsAny: {{ _ in true }}),
-                       "a close with the step's words still seen passed")
-        XCTAssertFalse(TapMatrix.closeVisible(baseKeys: base, absent: absent, keyCount: {{ _ in 0 }}, drawsAny: {{ _ in false }}),
-                       "a close whose keys aren't seen passed")
-        XCTAssertFalse(TapMatrix.closeVisible(baseKeys: base, absent: absent, keyCount: {{ _ in 2 }}, drawsAny: {{ _ in false }}),
-                       "a close with a key seen twice passed")
-        XCTAssertFalse(TapMatrix.closeVisible(baseKeys: [], absent: absent, keyCount: {{ _ in 1 }}, drawsAny: {{ _ in false }}),
-                       "a close with no base keys passed as seen")
+        let lines = ["accept now", "harbor garage", "snooze"]
+        XCTAssertTrue(TapMatrix.closeVisible(base: lines, after: lines, absentDrawn: false), "a seen close failed")
+        XCTAssertFalse(TapMatrix.closeVisible(base: lines, after: lines, absentDrawn: true), "a close with a step word still seen passed")
+        XCTAssertFalse(TapMatrix.closeVisible(base: lines, after: ["accept now", "harbor garage", "not yet"], absentDrawn: false),
+                       "a close that doesn't draw the base card passed")
+        XCTAssertFalse(TapMatrix.closeVisible(base: [], after: [], absentDrawn: false), "a close with no base read passed as seen")
         // A no-op is proven by the card's live keys as well as its pixels (which can hold still).
         let keys = ["Accept now": 1, "Snooze": 1, "Not yet": 0, "Cancel": 0]
         XCTAssertTrue(TapMatrix.keysUnchanged(before: keys, after: keys), "an unchanged card failed the no-op")

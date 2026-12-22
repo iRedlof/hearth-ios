@@ -135,7 +135,8 @@ final class TapMatrix {
         let base = bodyHash(frame)
         currentMarker = widgetFrame(containing: Self.site) != nil ? Self.site : "ChargePoint"
         homeBase = homeHash()
-        defer { currentMarker = nil; homeBase = "" }
+        baseSignature = liveSignature(frame)
+        defer { currentMarker = nil; homeBase = ""; baseSignature = nil }
         let explicit = group["cases"] as? [[String: Any]] ?? []
         var explicitLabels = Set<String>()
         // One frame for the group: re-located only after a case brought an app forward.
@@ -258,11 +259,13 @@ final class TapMatrix {
         // there a no-op is judged by nothing sent, nothing opened and the Home Screen kept (rerun 1).
         let before = base.isEmpty ? "" : bodyHash(f)
         // The card's own keys at its base, for a close's positive evidence (re-review I-4).
-        caseBaseKeys = labels(in: f).filter(\.isButton).map(\.label)
+        caseBaseItems = labels(in: f)
+        caseBaseKeys = caseBaseItems.filter(\.isButton).map(\.label)
         if expect["outcome"] as? String == "step", let all = expect["all"] as? [String] {
             stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: f)
         }
         if expect["outcome"] as? String ?? "noop" == "noop" { keysBefore = liveKeys(in: f) }
+        closeBaseSeen = expect["outcome"] as? String == "closes" && scope != nil ? Self.seenLines(rehostedText(f)) : nil
         let seq = stubSeq()
         lastAmbiguity = nil
         if let overlay = systemOverlay() {
@@ -312,7 +315,12 @@ final class TapMatrix {
                     el.tap(); flowTaps.append(label)
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
-                } else if let pattern = step["tapText"] as? String {
+                } else if let slot = step["tapWhere"] as? String {
+                    // Where the base drew this key: the step draws its answer there. Tapped without waiting to
+                    // see it (an early tap must land inside the step's first second, and the tree shows the
+                    // step only ~2 s after the tap); the case's verdict still needs the step's own words.
+                    guard let at = caseBaseItems.first(where: { $0.isButton && $0.label == slot })?.frame else { return false }
+                    tap(CGPoint(x: at.midX, y: at.midY))
                     // A working line ("Accepting…") lasts only while its command runs: by live query too.
                     guard let el = liveTarget(button: false, NSPredicate(format: "label MATCHES %@", ".*" + pattern), in: frame, name: "/\(pattern)/")
                             ?? text(matching: pattern, in: frame) else { return false }
@@ -692,10 +700,11 @@ final class TapMatrix {
                 && Self.cardCloses(labels(in: frame()), baseKeys: caseBaseKeys, absent: closeAbsent)
             stepDetail = " close keys=\(closeCounts.sorted { $0.key < $1.key }.map { "\($0.key)×\($0.value)" }) left=\(closeLeft)"
             if pass, scope != nil {
+                // Seen: the card, re-hosted, draws what it drew at its base (OCR of its body: the key row's
+                // words as drawn, e.g. "Join + Auto" where the key says "Join and start Auto"), no step word.
                 let seen = rehostedText(frame())
-                let visible = Self.closeVisible(baseKeys: caseBaseKeys, absent: closeAbsent,
-                                                keyCount: { ScreenText.keys($0, in: seen).count },
-                                                drawsAny: { ScreenText.drawsAny($0, in: seen) })
+                let visible = Self.closeVisible(base: closeBaseSeen ?? [], after: Self.seenLines(seen),
+                                                absentDrawn: ScreenText.drawsAny(closeAbsent, in: seen))
                 pass = visible
                 stepDetail += " visible(re-host OCR)=\(visible): \(ScreenText.describe(seen).prefix(160))"
             }
@@ -811,17 +820,26 @@ final class TapMatrix {
             for word in ["Not yet", "Cancel"] { if let b = button(word, in: frame()) { b.tap(); Thread.sleep(forTimeInterval: 1.5) } }
             return
         }
-        if bodyHash(frame()) == base { return }
+        // At its base: by the card's live elements where it has a scope (the headless display holds a
+        // widget's old picture, so its pixels can't tell a step or a new stage, 2026-12-21), else pixels.
+        let atBase = { () -> Bool in
+            if let sig = self.baseSignature { return self.liveSignature(frame()) == sig }
+            return self.bodyHash(frame()) == base
+        }
+        if atBase() { return }
         // A step left open: its own cancel (not a judged tap), then the stage again if needed.
         for word in ["Not yet", "Cancel"] {
             if let b = button(word, in: frame()) { b.tap(); Thread.sleep(forTimeInterval: 2.5) }
         }
         let deadline = Date().addingTimeInterval(12)
         while Date() < deadline {
-            if bodyHash(frame()) == base { return }
+            if atBase() { return }
             Thread.sleep(forTimeInterval: 1)
         }
         reseed()
+        if let sig = baseSignature, liveSignature(frame()) != sig {
+            NSLog("TAPMATRIX base not restored after the re-seed: %@", "\(liveSignature(frame()) ?? [])")
+        }
     }
 
     /// The current group's marker (the card's site, a widget's marker text); nil off the Home Screen.
@@ -861,6 +879,22 @@ final class TapMatrix {
         guard card.width > 0 else { return "" }
         let rail = card.width * 0.38
         return regionHash(CGRect(x: card.minX + rail, y: card.minY + 30, width: card.width - rail - 4, height: card.height - 34))
+    }
+
+    /// The card's live elements at its base, by digit shape (sorted), for ensureBase; nil without a scope.
+    private var baseSignature: [String]?
+    func liveSignature(_ frame: CGRect) -> [String]? {
+        guard let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3,
+              let snap = try? scope.snapshot() else { return nil }
+        var out: [String] = []
+        func walk(_ n: XCUIElementSnapshot) {
+            if !n.label.isEmpty, n.elementType == .button || n.elementType == .staticText {
+                out.append((n.elementType == .button ? "b:" : "t:") + Self.liveKey(n.label))
+            }
+            n.children.forEach(walk)
+        }
+        walk(snap)
+        return out.sorted()
     }
 
     private var widgetFamily = "medium"
@@ -1235,7 +1269,8 @@ final class TapMatrix {
         let base = bodyHash(found)
         currentMarker = marker
         homeBase = homeHash()
-        defer { currentMarker = nil; homeBase = "" }
+        baseSignature = liveSignature(found)
+        defer { currentMarker = nil; homeBase = ""; baseSignature = nil }
         for c in group["cases"] as? [[String: Any]] ?? [] {
             currentCase = c["id"] as? String   // review C2: every case answers exactly once
             runCase(c, gid: gid, frame: locate, base: base,
@@ -1741,6 +1776,8 @@ final class TapMatrix {
 
     /// The card's keys when the case began (its base), for a close.
     private var caseBaseKeys: [String] = []
+    /// The card's elements when the case began (a flow's `tapWhere` taps a base key's place).
+    private var caseBaseItems: [Item] = []
 
     /// Which of the step's words the card drew (live) just before the judged tap (or the flow's mark);
     /// nil when not read, and then no step passes.
@@ -2016,10 +2053,20 @@ final class TapMatrix {
         !all.isEmpty && keys.allSatisfy { keyCount($0) == 1 } && drawsAll(all.filter { !keys.contains($0) })
     }
 
-    /// A close is seen when each base key is drawn once as a key and none of the step's words is (pure).
-    static func closeVisible(baseKeys: [String], absent: [String], keyCount: (String) -> Int, drawsAny: ([String]) -> Bool) -> Bool {
-        !baseKeys.isEmpty && Set(baseKeys).allSatisfy { keyCount($0) == 1 } && !drawsAny(absent)
+    /// A close is seen when the re-hosted card draws the same lines as at its base and no step word (pure).
+    static func closeVisible(base: [String], after: [String], absentDrawn: Bool) -> Bool {
+        !base.isEmpty && base == after && !absentDrawn
     }
+
+    /// An OCR read's lines that carry words (two letters or more), digits as "#", sorted: a ticking time
+    /// is one line, an icon's stray glyph is none.
+    static func seenLines(_ lines: [ScreenText.Line]) -> [String] {
+        lines.map(\.text).filter { $0.filter(\.isLetter).count >= 2 }
+            .map { ScreenText.normalized($0).replacingOccurrences(of: "[0-9]+", with: "#", options: .regularExpression) }.sorted()
+    }
+
+    /// The re-hosted card's lines at the base of a close case (nil: not read, and no close passes).
+    private var closeBaseSeen: [String]?
 
     /// A live element's screen frame and hittability, read so that an element that vanishes or has no
     /// valid point never fails the method: XCUITest turns either into a test failure that ends the

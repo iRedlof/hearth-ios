@@ -813,10 +813,10 @@
         "tap": "Accept now"
        },
        {
-        "wait": 0.3
+        "wait": 0.6
        },
        {
-        "tap": "Accept now"
+        "tapWhere": "Snooze"
        }
       ]
      }
@@ -835,10 +835,10 @@
         "tap": "Accept now"
        },
        {
-        "wait": 0.3
+        "wait": 0.6
        },
        {
-        "tap": "Accept now"
+        "tapWhere": "Snooze"
        },
        {
         "wait": 1.6
@@ -865,10 +865,10 @@
         "tap": "Accept now"
        },
        {
-        "wait": 0.3
+        "wait": 0.6
        },
        {
-        "tap": "Accept now"
+        "tapWhere": "Snooze"
        },
        {
         "wait": 1.0
@@ -7770,10 +7770,10 @@
         "tap": "Accept now"
        },
        {
-        "wait": 0.3
+        "wait": 0.6
        },
        {
-        "tap": "Accept now"
+        "tapWhere": "Snooze"
        }
       ]
      }
