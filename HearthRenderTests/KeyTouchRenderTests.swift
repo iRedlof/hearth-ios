@@ -15,8 +15,8 @@ final class KeyTouchRenderTests: XCTestCase {
         Render.beginTest()
     }
 
-    // Ten launches each (a method may make twelve). No fixture draws a running step: its ring moves with
-    // the clock, so two builds never draw it alike.
+    // Ten launches each (a method may make twelve). A running step's ring moves with the clock, so two
+    // builds never draw it alike: only testGarageTravelBar has one.
     func testTwoDoorsOpen() { shots("alarm-garage_open") }
     func testTwoDoorsShut() { shots("alarm-garage_closed") }
     func testTwoDoorsFailedGarage() { shots("alarm-garage_failed") }
@@ -27,15 +27,19 @@ final class KeyTouchRenderTests: XCTestCase {
     func testTwoSetpoints() { shots("thermostat-auto") }
     func testSetpointAtMaximum() { shots("thermostat-heat_max") }
 
+    /// The garage under way: its ring and travel bar move with the clock, so only the row's bottom corners are
+    /// compared (the bar must stay inside them), never the whole shot: another name than `keytouch__`.
+    func testGarageTravelBar() { shots("alarm-progress-garage_timed", prefix: "keytouch-moving") }
+
     static func open(_ id: String, _ medium: (width: Int, height: Int), style: [String]) -> XCUIApplication {
         Render.launch(["-parityState", id, "-parityFlush", "-parityKeyOrigins", "-parityWidth", "\(medium.width)",
                        "-parityHeight", "\(medium.height)"] + style, appearance: .dark, demoHouse: false)
     }
 
-    private func shots(_ id: String) {
+    private func shots(_ id: String, prefix: String = "keytouch") {
         for medium in Self.mediums { for style in Self.styles {
             let app = Self.open(id, medium, style: style.arguments)
-            Render.shot("keytouch__\(id)__\(style.name)__\(medium.width)x\(medium.height)", group: "key-touch",
+            Render.shot("\(prefix)__\(id)__\(style.name)__\(medium.width)x\(medium.height)", group: "key-touch",
                         reached: "-parityState \(id) -parityKeyOrigins \(medium.width)x\(medium.height) \(style.name)",
                         shows: "the card with its keys as Buttons", source: "parity screen")
             app.terminate()

@@ -46,8 +46,8 @@ struct KeyTouchAreaTests {
             for s in spans {
                 #expect(s.area.lowerBound <= s.drawn.lowerBound && s.area.upperBound >= s.drawn.upperBound)
             }
-            // Never into the header (its stamp, its title and ↻), never past the card's edge.
-            #expect(spans[0].area.lowerBound >= min(0, spans[0].drawn.lowerBound) - Self.slack)
+            // 4 pt under the header (its stamp, its title and ↻) are nobody's; never past the card's edge.
+            #expect(spans[0].area.lowerBound >= min(KeyTouchArea.safetyGap, spans[0].drawn.lowerBound) - Self.slack)
             #expect(spans.last!.area.upperBound <= available + PanelLayout.keyHeight + PanelLayout.bodyBottomPadding + Self.slack)
             for (a, b) in zip(spans, spans.dropFirst()) where b.drawn.lowerBound - a.drawn.upperBound >= KeyTouchArea.safetyGap {
                 #expect(b.area.lowerBound - a.area.upperBound >= KeyTouchArea.safetyGap - Self.slack, "\(height) \(header) two rows \(twoRows)")
@@ -72,7 +72,7 @@ struct KeyTouchAreaTests {
     }
 
     @Test("Alarm: the approved heights", arguments: [
-        (170.0, 42.5, 42.5, 42.0), (158, 36.5, 36.5, 42), (141, 28, 28, 42),
+        (170.0, 40.5, 40.5, 42.0), (158, 34.5, 34.5, 42), (141, 26, 26, 42),
     ])
     func alarmTwoRowTable(height: Double, door: Double, garage: Double, arm: Double) {
         let spans = Self.alarm(available: Self.available(height, 26), scale: 1, twoRows: true).spans
@@ -111,17 +111,18 @@ struct KeyTouchAreaTests {
                 #expect(touch.plus.trailing <= 13, "past the body's own side padding")
             }
             if top >= 0 {
-                #expect(spans[0].area.lowerBound >= -Self.slack && spans.last!.area.upperBound <= available + Self.slack)
+                #expect(spans[0].area.lowerBound >= min(KeyTouchArea.safetyGap, top) - Self.slack && spans.last!.area.upperBound <= available + Self.slack)
             }
             for (a, b) in zip(spans, spans.dropFirst()) { #expect(b.area.lowerBound >= a.area.upperBound - Self.slack) }
         }
     }
 
-    @Test("Thermostat: the approved heights", arguments: [(170.0, 44.0), (158, 41.5), (141, 33)])
-    func setpointTable(height: Double, two: Double) {
+    @Test("Thermostat: the approved heights; of two rows the upper one gives the 4 pt under the header",
+          arguments: [(170.0, [43.5, 44.0]), (158.0, [37.5, 41.5]), (141.0, [31.0, 33.0])] as [(Double, [Double])])
+    func setpointTable(height: Double, two: [Double]) {
         let available = Self.available(height, 26)
-        for (rows, want) in [(1, 44.0), (2, two)] {
-            for index in 0..<rows {
+        for (rows, wanted) in [(1, [44.0]), (2, two)] {
+            for (index, want) in wanted.enumerated() {
                 let touch = setpointKeyTouch(available: available, rows: rows, index: index)
                 #expect(abs(SetpointRowMetrics.keySize + touch.minus.top + touch.minus.bottom - want) < 0.01)
             }
@@ -166,7 +167,10 @@ struct KeyTouchAreaTests {
         let trailing = try #require(row.range(of: "            trailing()\n        }"))
         let end = try #require(row[trailing.upperBound...].range(of: ".accessibilityLabel(accessibilityText)"))
         let after = row[trailing.upperBound..<end.lowerBound]
+        // The travel bar is clipped to the row's corners in a layer of the row's size that takes no taps.
         #expect(after.components(separatedBy: ".clipShape(").count == 2, "only the travel bar's own clip is left on the row")
+        #expect(after.contains("Color.clear.overlay(alignment: .bottom) { WidgetTravelBar(range: travel, tint: ink) }"))
+        #expect(after.contains(".allowsHitTesting(false)"))
     }
 
     @Test("The title's own touch area ends with the title, so it never meets a key's (F-109b)")

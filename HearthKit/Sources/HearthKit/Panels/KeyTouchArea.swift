@@ -7,7 +7,8 @@ import Foundation
 ///    ChargePoint's `CpWidgetTapCatcher`) that takes it.
 /// 2. A key may take taps around its drawing (Apple: 44 pt), only in space that is empty: never over a
 ///    reading, never over another key, and never less than it draws.
-/// 3. Between two keys that act on different safety devices `safetyGap` belongs to neither.
+/// 3. Between two keys that act on different safety devices `safetyGap` belongs to neither. The same is left
+///    under the header on every card, so a tap just under its ↻ never reaches a key that sends.
 ///
 /// The areas are planned here in points, and drawn by `GrownKey` with no visible change.
 public struct KeyTouchGrowth: Equatable, Sendable {
@@ -57,7 +58,7 @@ public enum AlarmSingleDoorKeyMetrics {
 }
 
 /// `available`: from the header's bottom edge to the arm keys' top edge. y runs down from the header.
-/// Two rows: the door's and the garage's areas share what is left above the arm keys' evenly.
+/// Two rows: the door's and the garage's areas share what is left between the header's gap and the arm keys' evenly.
 public func alarmKeyTouch(available: Double, rows: AlarmDoorRowsLayout?) -> AlarmKeyTouch {
     // The arm keys take all of the body's bottom padding, and the rest of 44 above.
     let below = PanelLayout.bodyBottomPadding
@@ -70,7 +71,7 @@ public func alarmKeyTouch(available: Double, rows: AlarmDoorRowsLayout?) -> Alar
         let half = AlarmSingleDoorKeyMetrics.keyHeight / 2, middle = available / 2
         let up = min(above, max(0, available - (middle + half) - gap))
         let grown = KeyTouchArea.grow(KeyTouchArea.range(middle - half, middle + half), in: KeyTouchArea.range(
-            max(0, middle - half - AlarmSingleDoorKeyMetrics.rowRoom),
+            max(gap, middle - half - AlarmSingleDoorKeyMetrics.rowRoom),
             min(available - up - gap, middle + half + AlarmSingleDoorKeyMetrics.rowRoom)))
         return AlarmKeyTouch(door: KeyTouchGrowth(top: grown.before, bottom: grown.after, trailing: end), garage: nil,
                              arm: KeyTouchGrowth(top: up, bottom: below))
@@ -82,8 +83,8 @@ public func alarmKeyTouch(available: Double, rows: AlarmDoorRowsLayout?) -> Alar
     // Half of the gap is each neighbour's to give.
     let up = min(max(0, above - gap / 2), max(0, available - garage.upperBound - gap))
     let bottom = available - up - gap
-    let doorEnd = min(max((bottom - gap) / 2, door.upperBound), garage.lowerBound - gap)
-    let first = KeyTouchArea.grow(door, in: KeyTouchArea.range(0, max(0, doorEnd)))
+    let doorEnd = min(max(bottom / 2, door.upperBound), garage.lowerBound - gap)
+    let first = KeyTouchArea.grow(door, in: KeyTouchArea.range(gap, max(gap, doorEnd)))
     let second = KeyTouchArea.grow(garage, in: KeyTouchArea.range(doorEnd + gap, max(doorEnd + gap, bottom)))
     return AlarmKeyTouch(door: KeyTouchGrowth(top: first.before, bottom: first.after, trailing: end),
                          garage: KeyTouchGrowth(top: second.before, bottom: second.after, trailing: end),
@@ -120,7 +121,7 @@ public func setpointKeyTouch(available: Double, rows: Int, index: Int) -> Setpoi
     let space = max(0, well - count * size) / (count + 1)
     let top = (available - count * size - (count - 1) * space) / 2 + Double(index) * (size + space)
     let vertical = KeyTouchArea.grow(KeyTouchArea.range(top, top + size), in: KeyTouchArea.range(
-        index == 0 ? min(0, top) : top - space / 2,
+        index == 0 ? min(KeyTouchArea.safetyGap, top) : top - space / 2,
         index == rows - 1 ? max(available, top + size) : top + size + space / 2))
     // Beside the value only the gap before its box is free; the rest of 44 goes the other way.
     let inner = Metrics.spacing, outer = max(0, KeyTouchArea.target - size - inner)
