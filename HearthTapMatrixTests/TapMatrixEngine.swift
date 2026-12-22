@@ -258,7 +258,7 @@ final class TapMatrix {
         let f = frame()
         // The island has no pixel base (its time bar animates, and the system expands and collapses it):
         // there a no-op is judged by nothing sent, nothing opened and the Home Screen kept (rerun 1).
-        let before = base.isEmpty ? "" : bodyHash(f)
+        let before = base.isEmpty ? "" : (expect["outcome"] as? String ?? "noop" == "noop" ? freshBodyHash(f) : bodyHash(f))
         // The card's own keys at its base, for a close's positive evidence (re-review I-4).
         caseBaseItems = labels(in: f)
         caseBaseKeys = caseBaseItems.filter(\.isButton).map(\.label)
@@ -534,7 +534,7 @@ final class TapMatrix {
                 }
                 expect["coveredPoint"] = true; expect["fullBefore"] = regionHash(frame())
             }
-            let before = bodyHash(frame()), seq = stubSeq()
+            let before = (expect["outcome"] as? String ?? "noop") == "noop" ? freshBodyHash(frame()) : bodyHash(frame()), seq = stubSeq()
             if expect["outcome"] as? String ?? "noop" == "noop" { keysBefore = liveKeys(in: frame()) }
             tap(CGPoint(x: f.midX, y: f.midY))
             judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + name + (coveredPoint ? " (covered point)" : ""),
@@ -558,7 +558,7 @@ final class TapMatrix {
             // Every point, no cap (review I9): a card with 5 keys has up to 20.
             for (name, p) in points {
                 ensureBase(frame: frame, base: base, reseed: reseed)
-                let before = bodyHash(frame()), seq = stubSeq()
+                let before = freshBodyHash(frame()), seq = stubSeq()   // edges and blank points are no-ops
                 keysBefore = liveKeys(in: frame())   // edges and blank points are no-ops
                 tap(p)
                 judge(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)",
@@ -569,7 +569,7 @@ final class TapMatrix {
         if let blank = rules.first(where: { $0["blank"] as? Bool == true }) {
             for (i, p) in blankPoints(in: f, items: items).enumerated() {
                 ensureBase(frame: frame, base: base, reseed: reseed)
-                let before = bodyHash(frame()), seq = stubSeq()
+                let before = freshBodyHash(frame()), seq = stubSeq()   // edges and blank points are no-ops
                 keysBefore = liveKeys(in: frame())   // edges and blank points are no-ops
                 tap(p)
                 judge(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i) (\(Int(p.x - f.minX)),\(Int(p.y - f.minY)))",
@@ -2110,6 +2110,18 @@ final class TapMatrix {
             last = now
         }
         NSLog("TAPMATRIX card tree didn't hold still in 3 s")
+    }
+
+    /// A no-op's "before" picture, fresh: the headless display holds an old picture until the widget is
+    /// re-hosted, and the judged tap itself re-hosts it, so both pictures must be fresh to compare
+    /// (rerun H: CPW-ALL-SITE "changed" on a tap that did nothing; coordinator ruling (A), 2026-12-22).
+    /// Without a widget scope (the island), as drawn.
+    func freshBodyHash(_ card: CGRect) -> String {
+        guard scope != nil else { return bodyHash(card) }
+        tapEpoch += 1
+        springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8)
+        springboard.swipeRight(); Thread.sleep(forTimeInterval: 1.0)
+        return bodyHash(card)
     }
 
     /// What the card draws once SpringBoard has re-hosted it (a page away and back): the headless

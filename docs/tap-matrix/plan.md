@@ -139,7 +139,9 @@ The verdict for a widget step (and close) is therefore:
 2. AND seen: the card re-hosted (a Home Screen page away and back) and its body, right of the rail, read
    by OCR: each step key drawn once as a whole key line and the caption's words drawn (a close: each
    stage key once, no step word). Every such record says "visible(re-host OCR)=…".
-A no-op needs nothing sent or opened, the card's keys unchanged by live read, and its pixels unchanged.
+A no-op needs nothing sent or opened, the card's keys unchanged by live read, and its pixels unchanged
+between two fresh pictures: the card is re-hosted before the tap, and the tap itself re-hosts it
+(coordinator ruling (A), 2026-12-22; a stale "before" made a tap that did nothing look like a change).
 Live reads are query counts by exact label (no whole-card snapshot, no element attribute): on this Simulator a
 snapshot or a MATCHES count of a widget with a step up blocked for >12 s, and an element read that misses
 ends the method. An early second tap is placed blind at the base's second key slot (the tree shows a step
