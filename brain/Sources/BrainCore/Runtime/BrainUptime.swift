@@ -74,7 +74,8 @@ actor BrainUptime {
 
     /// The last ChargePoint call after the last beat. Only a call counts as a sign of life: none leaves
     /// before `begin`, while a start that was cut off before it may have written other lines (a phone's
-    /// request, its own boot), which must not shorten the outage (#310's second review).
+    /// request, its own boot), which must not shorten the outage (#310's second review). Nor does a public
+    /// map call: a location search needs no clock and no sign-in, so such a start may have made one (QA-203).
     private func lastCall(_ journal: EventJournal) async -> Date? {
         guard let previous else { return nil }
         var before: String?
@@ -82,7 +83,7 @@ actor BrainUptime {
             let page = await journal.newest(before: before, limit: JournalPolicy.viewLimit.upperBound)
             for line in page {
                 if line.t <= previous.at { return nil }
-                if line.kind == .cpCall { return line.t }
+                if line.kind == .cpCall, line.call != CpCallKind.publicMap { return line.t }
             }
             guard let last = page.last, last.id != before else { return nil }
             before = last.id

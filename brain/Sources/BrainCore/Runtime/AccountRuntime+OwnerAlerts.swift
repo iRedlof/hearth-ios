@@ -47,7 +47,7 @@ extension AccountRuntime {
         let text = "\(content.title): \(content.body)"
         actionAlert = text
         await log.info("Line alert (Auto off): \(text)")
-        await pushNotice(content)
+        await pushNotice(content, onResult: placeLossTold(at: clock.now()))
     }
 
     /// QA-07 (2026-12-16): the session finished charging: "Charging done", once per run, whichever
