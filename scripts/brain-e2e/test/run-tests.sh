@@ -1035,7 +1035,7 @@ hold_locks "$LOCKS/xcodebuild.lock"
 quiet_run 1
 refused_as_busy "a held build lock" "xcodebuild.lock is held"
 start_fake ok
-echo "tap-matrix, not the trial (held 13:53:49)" >"$LOCKS/xcodebuild.who"
+echo "tap-matrix $HOLDER (held 13:53:49)" >"$LOCKS/xcodebuild.who"
 quiet_run 1
 refused_as_busy "a lock somebody else holds" "xcodebuild.lock is held"
 start_fake ok
