@@ -767,9 +767,20 @@ struct CardDisarmTests {
         }
     }
 
-    private static func cell(_ start: Start, _ when: When, _ ends: Ends) async throws -> (String, Phone, Int, Bool) {
+    /// Signed in, the card reads once more after a 401: that reading tells it at once.
+    @Test(arguments: [(Start.armed_home, "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm."),
+                      (.armed_away, "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm."),
+                      (.arming, "now: The alarm is still arming / Your Disarm didn't go through. Check the alarm."),
+                      (.triggered, "now: The alarm is going off / Your Disarm didn't go through.")])
+    func aDisarmAnswered401SignedInIsReadAtOnce(start: Start, words: String) async throws {
+        let (_, phone, sent, _) = try await Self.cell(start, .aLaterStep, .a401, signedIn: true)
+        #expect(phone.notice == words && sent == 1)
+    }
+
+    private static func cell(_ start: Start, _ when: When, _ ends: Ends, signedIn: Bool = false) async throws -> (String, Phone, Int, Bool) {
         let house = House([(id: House.panel, state: start.rawValue, more: #","supported_features":7"#),
                            (id: House.garage, state: "open", more: #","device_class":"garage""#)])
+        house.signedIn = signedIn
         if when != .afterTheRun { house.ignored = [House.garage] }      // something to wait for
         let phone = Phone(house, garage: House.garage), once = Once(), read = "/api/states/" + House.panel
         @Sendable func disarm() async {

@@ -149,8 +149,8 @@ struct ArmFollowUpTests {
 
     // MARK: 401, three readings
 
-    @Test("An Arm answered 401 is read up to three times before \"wasn't sent\"", arguments: [
-        (["disarmed"], nil, 3),                                         // nil: "Arm wasn't sent"
+    @Test("An Arm answered 401 is read up to three times, and never told as not sent", arguments: [
+        (["disarmed"], .refusedUnconfirmed, 3),                         // "No answer from the alarm · Check again"
         (["disarmed", "armed_home"], .confirmed, 2),                    // Home Assistant was behind
         (["disarmed", "disarmed", "arming", "armed_home"], .confirmed, 4),
         (["unavailable", "armed_home"], .confirmed, 2),
@@ -158,8 +158,8 @@ struct ArmFollowUpTests {
         (["disarmed", "armed_away"], .refusedUnconfirmed, 2),
         (["disarming"], .refusedUnconfirmed, 3),
         (["armed_home"], .confirmed, 1),
-    ] as [([String], AlarmActionResult?, Int)])
-    func arm401(_ after: [String], _ expected: AlarmActionResult?, _ reads: Int) async throws {
+    ] as [([String], AlarmActionResult, Int)])
+    func arm401(_ after: [String], _ expected: AlarmActionResult, _ reads: Int) async throws {
         let sends = Seen(), read = Seen()
         func arm() async throws -> AlarmActionResult {
             try await executeAlarmAction(entityID: Self.panel, action: "armHome", isCurrent: { true }, read: {
@@ -168,17 +168,31 @@ struct ArmFollowUpTests {
                 return Self.reading(after[min(read.lines.count, after.count - 1)])
             }, send: { sends.add($0.service); throw HaError(HaClientText.notSent, code: 401) }, wait: {})
         }
-        if let expected { #expect(try await arm() == expected) } else { await #expect(throws: WidgetNotSent.self) { try await arm() } }
+        #expect(try await arm() == expected)
+        #expect(!alarmSafetyRetryApplies(expected, action: "armHome", sendUncertain: false, enabled: true))
         #expect(sends.lines == ["alarm_arm_home"] && read.lines.count == reads)
     }
 
-    @Test("A Disarm answered 401 is still read once")
-    func disarm401() async {
-        let read = Seen()
-        await #expect(throws: WidgetNotSent.self) {
-            try await executeAlarmAction(entityID: Self.panel, action: "disarm", isCurrent: { true }, read: { read.add(""); return Self.reading("armed_home") },
-                                         send: { _ in throw HaError(HaClientText.notSent, code: 401) }, wait: {})
-        }
+    @Test("A Disarm answered 401 while signed in: read once more, and that reading is told, never \"wasn't sent\"", arguments: ["armed_home", "triggered"])
+    func disarm401(_ state: String) async {
+        let read = Seen(), told = Seen()
+        do {
+            _ = try await executeAlarmAction(entityID: Self.panel, action: "disarm", isCurrent: { true }, read: { read.add(""); return Self.reading(state) },
+                                             send: { _ in told.add("401"); throw HaError(HaClientText.notSent, code: 401) },
+                                             observe: { _ in told.add("reading") }, wait: {})
+            Issue.record("it must not end as confirmed")
+        } catch { #expect((error as? HaError)?.message == "Didn't disarm", "\(error)") }
         #expect(read.lines.count == 2)   // before and after
+        #expect(told.lines == ["reading", "401", "reading"])
+    }
+
+    @Test("The retry's own Arm answered 401, signed in or with a pasted token: never sent again", arguments: [
+        HaClientText.notSent, HaClientText.unavailable, HaClientText.signedOut, "Sign-in rejected: check the token",
+    ])
+    func retry401(_ message: String) async {
+        let sends = Seen()
+        let ending = await runArmSafetyRetry(entityID: Self.panel, action: "armHome", moved: false, maySend: { true }, read: { Self.reading("disarmed") },
+                                             send: { sends.add($0.service); throw HaError(message, code: 401) }, wait: {})
+        #expect(sends.lines == ["alarm_arm_home"] && ending == .notArmed)
     }
 }

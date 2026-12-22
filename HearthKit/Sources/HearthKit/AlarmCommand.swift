@@ -90,7 +90,13 @@ public func executeAlarmAction(entityID: String, action: String,
         guard isCurrent() else { return .obsolete }
         if lateArm != nil { refused = true } else { switch refusedReading(after?.state, from: state.state, done: after?.state == command.target,
                               moving: after.map { alarmMoving($0.state, from: state.state, to: command.target) } ?? false) {
-        case .unchanged: throw WidgetNotSent()
+        case .unchanged:
+            // For the alarm it is never told as not sent: the 401 may have come after it began.
+            guard AlarmAction(rawValue: action) != nil else { throw WidgetNotSent() }
+            if isArm { return .refusedUnconfirmed }
+            // Its card and Goodnight's notice both tell this reading: it is still on.
+            if let reading { try await observe(reading) }
+            throw HaError(alarmFailureWord(action))
         case .unknown: return .refusedUnconfirmed
         case .done:
             if !isArm, let reading { try await observe(reading) }
