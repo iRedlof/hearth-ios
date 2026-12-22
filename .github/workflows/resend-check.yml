@@ -1,0 +1,57 @@
+name: URLSession re-send measurement (QA-41, throwaway)
+
+on:
+  push:
+    branches: ["measure/**"]
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
+
+jobs:
+  resend:
+    name: Re-sends on macOS and an iOS Simulator
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - name: macOS
+        run: |
+          set -o pipefail
+          sw_vers
+          swift test --package-path ci/resend 2>&1 | tee "$RUNNER_TEMP/mac.log"
+
+      - name: Simulator
+        id: sim
+        run: |
+          # An iPhone the image already has, on its newest iOS runtime (creating one can be refused).
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in data if "iOS" in k), key=lambda k: [int(n) for n in re.findall(r"\d+", k)])
+          for runtime in reversed(ios):
+              phones = [d for d in data[runtime] if d["name"].startswith("iPhone")]
+              pros = [d for d in phones if re.search(r"iPhone 1[6-9] Pro$", d["name"])]
+              pick = (pros or phones or [None])[0]
+              if pick:
+                  print(pick["udid"]); sys.stderr.write(runtime + " " + pick["name"] + "\n"); break
+          ')
+          test -n "$udid" || { echo "::error::no iPhone simulator"; exit 1; }
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: iOS Simulator
+        if: always() && steps.sim.outputs.udid != ''
+        working-directory: ci/resend
+        run: |
+          set -o pipefail
+          xcodebuild -list
+          xcodebuild test -scheme Resend -destination "id=${{ steps.sim.outputs.udid }}" 2>&1 | tee "$RUNNER_TEMP/ios.log"
+
+      - name: Numbers
+        if: always()
+        run: grep -h 'RESEND' "$RUNNER_TEMP"/*.log || echo "no numbers"
