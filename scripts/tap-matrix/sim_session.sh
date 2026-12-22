@@ -64,6 +64,13 @@ method)
   assert_simulator "$udid"
   xcrun simctl shutdown "$udid" >/dev/null 2>&1; xcrun simctl boot "$udid" >/dev/null 2>&1
   xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1
+  # Each method starts with no brain command in flight: the last one (a hang method's accept, still
+  # "working" for 65 s and its "didn't answer" note for 5 min) is the app's record by design, but it
+  # leaked into the next method's cards (rerun 3: B-idle drew "Still working…" and lost its Join key).
+  group="$(xcrun simctl get_app_container "$udid" com.rohit.hearth groups 2>/dev/null | awk -F'\t' '$1=="group.com.rohit.hearth"{print $2}')"
+  if [ -n "$group" ] && [ -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" ]; then
+    rm -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" && log "  $m: the previous method's brain command record cleared"
+  fi
   # A method whose groups need another text size (W-*-XXXL) runs at it; every other at the default.
   size="$(python3 -I -c '
 import json,sys

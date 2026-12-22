@@ -1623,6 +1623,11 @@ final class TapMatrix {
         return NSPredicate(format: "label MATCHES %@", livePattern(label))
     }
 
+    /// The key a snapshot's labels are grouped by: the label, or its digit shape when it has digits.
+    static func liveKey(_ label: String) -> String {
+        label.rangeOfCharacter(from: .decimalDigits) == nil ? label : "~" + livePattern(label)
+    }
+
     static func livePattern(_ label: String) -> String {
         var out = "", digits = false
         for ch in label {
@@ -1797,31 +1802,33 @@ final class TapMatrix {
         // element's frame and hittability come from its own live element: for each (label, type), the
         // live elements must be exactly as many as the snapshot's, paired in reading order, each on the
         // card. Any mismatch and the snapshot isn't trusted.
-        let groups = Dictionary(grouping: raw) { ($0.isButton ? "b:" : "t:") + $0.label }
+        // Grouped by the label's SHAPE where it has digits ("P2" with "P1", "P3", "P4"; "0/11" with "1/10"):
+        // that is what the live query matches (rerun 3: "'P2': 1 in the snapshot, 4 live" sent every
+        // Beacon read to the slow fallback). Each live element's own label is the one kept.
+        let groups = Dictionary(grouping: raw) { ($0.isButton ? "b:" : "t:") + Self.liveKey($0.label) }
         var out: [Item] = []
-        for (key, items) in groups {
-            let isButton = key.hasPrefix("b:"), label = String(key.dropFirst(2))
+        for (_, items) in groups {
+            let isButton = items[0].isButton, label = items[0].label
             // A label with digits is matched digit-insensitively ("26:50" as a time of the same shape): a
             // countdown ticks between the query and the frame read, and an exact-label element that no
             // longer exists fails the whole method (rerun 1: three methods failed and then lingered).
             let q = (isButton ? scope.buttons : scope.staticTexts).matching(Self.livePredicate(label))
-            var live: [(frame: CGRect, hittable: Bool)] = []
-            for i in 0..<min(q.count, 6) {
+            var live: [(label: String, frame: CGRect, hittable: Bool)] = []
+            for i in 0..<min(q.count, 12) {
                 let el = q.element(boundBy: i)
-                guard let read = liveRead(el) else { continue }   // still there, read without failing the method
-                live.append(read)
+                guard let snap = try? el.snapshot(), let read = liveRead(el) else { continue }   // read without failing the method
+                live.append((snap.label, read.0, read.1))
             }
             guard live.count == items.count else {
-                NSLog("TAPMATRIX snapshot not trusted: %@", "'\(label)': \(items.count) in the snapshot, \(live.count) live")
+                NSLog("TAPMATRIX snapshot not trusted: %@", "'\(label)' (by shape): \(items.count) in the snapshot, \(live.count) live")
                 return nil
             }
-            let ordered = live.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
-            for l in ordered {
+            for l in live {
                 guard frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: l.frame.midX, y: l.frame.midY)) else {
-                    NSLog("TAPMATRIX snapshot not trusted: %@", "'\(label)' live at \(l.frame), outside the card \(frame)")
+                    NSLog("TAPMATRIX snapshot not trusted: %@", "'\(l.label)' live at \(l.frame), outside the card \(frame)")
                     return nil
                 }
-                out.append(Item(label: label, isButton: isButton, frame: l.frame, hittable: l.hittable))
+                out.append(Item(label: l.label, isButton: isButton, frame: l.frame, hittable: l.hittable))
             }
         }
         return out.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }

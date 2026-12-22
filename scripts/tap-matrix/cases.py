@@ -993,6 +993,11 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertTrue(NSPredicate(format: "SELF MATCHES %@", TapMatrix.livePattern("26:50")).evaluate(with: "26:49"), "a ticked countdown no longer matched")
         XCTAssertFalse(NSPredicate(format: "SELF MATCHES %@", TapMatrix.livePattern("26:50")).evaluate(with: "Snooze"), "a word matched a time")
         XCTAssertEqual(TapMatrix.livePredicate("Leave").predicateFormat, "label == \\"Leave\\"", "a label with no digits isn't matched exactly")
+        // Rerun 3: a snapshot is grouped by what the live query matches (P2 with P1, P3, P4).
+        XCTAssertEqual(TapMatrix.liveKey("P2"), TapMatrix.liveKey("P4"), "two levels weren't grouped as the query matches them")
+        XCTAssertNotEqual(TapMatrix.liveKey("P2"), TapMatrix.liveKey("0/11"), "a level and a count were grouped")
+        XCTAssertNotEqual(TapMatrix.liveKey("P"), TapMatrix.liveKey("P2"), "a word and a numbered word were grouped")
+        XCTAssertEqual(TapMatrix.liveKey("Leave"), "Leave", "a label with no digits wasn't its own key")
         // Round-4 minor: a widget's family decides its size.
         XCTAssertTrue(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "small"))
         XCTAssertFalse(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "medium"), "a small widget fit a medium")
