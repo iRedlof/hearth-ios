@@ -1449,7 +1449,8 @@ final class TapMatrix {
         let seq = stubSeq()
         seedLaunches += 1
         let extra = seed["args"] as? [String] ?? []
-        let app = Render.launch(["-tapMatrixStub", config.stub.absoluteString] + extra, appearance: .dark, demoHouse: false)
+        let appearance: Render.Appearance = seed["appearance"] as? String == "light" ? .light : .dark   // a probe may ask for light
+        let app = Render.launch(["-tapMatrixStub", config.stub.absoluteString] + extra, appearance: appearance, demoHouse: false)
         Thread.sleep(forTimeInterval: foreground)
         answerHearthPermissions(wait: 0)
         app.terminate()
@@ -1854,13 +1855,17 @@ final class TapMatrix {
         // cached: only a widget's scope read is), so a Home Screen card under the island never counts.
         if scope == nil { return labels(in: frame).filter { $0.label == label && $0.isButton == button }.count }
         guard let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3 else { return -1 }
-        let q = (button ? scope.buttons : scope.staticTexts).matching(Self.livePredicate(label))
+        // One snapshot of the card's scope (it throws, never fails the method: per-element reads end
+        // the method when an element vanishes mid-redraw, XCTExpectFailure or not, rerun A): its SET of
+        // elements is one consistent picture; only its frames can't be trusted, and none is needed here.
+        guard let snap = try? scope.snapshot() else { return -1 }
+        let predicate = Self.livePredicate(label)
         var n = 0
-        for i in 0..<min(q.count, 6) {
-            let el = q.element(boundBy: i)
-            guard let (f, _) = liveRead(el, hittability: false) else { continue }   // gone: not drawn
-            if frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: f.midX, y: f.midY)) { n += 1 }
+        func walk(_ s: XCUIElementSnapshot) {
+            if s.elementType == (button ? .button : .staticText), predicate.evaluate(with: ["label": s.label]) { n += 1 }
+            s.children.forEach(walk)
         }
+        walk(snap)
         return n
     }
 

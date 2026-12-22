@@ -196,6 +196,9 @@ final class TapMatrixTests: XCTestCase {
 
     func testProbeAcceptOnce() throws { try run("testProbeAcceptOnce") }
     func testProbeRejoinLockOnce() throws { try run("testProbeRejoinLockOnce") }
+    func testProbeLeave01() throws { try run("testProbeLeave01") }
+    func testProbeLeaveSnoozed() throws { try run("testProbeLeaveSnoozed") }
+    func testProbeAcceptLight() throws { try run("testProbeAcceptLight") }
     func testAppFirstRun() throws { try run("testAppFirstRun") }
     func testCpWidget00() throws { try run("testCpWidget00") }
     func testCpWidget01() throws { try run("testCpWidget01") }

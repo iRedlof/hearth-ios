@@ -122,6 +122,11 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     cp -R "$work/$m-frames" "$evidence/" 2>/dev/null
     xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
       --predicate 'subsystem BEGINSWITH "com.rohit.hearth"' > "$evidence/$m-applog.txt" 2>&1
+    # When WidgetKit says the new timeline arrived and was rendered (chronod, SpringBoard's widget
+    # hosting), to set against when the host framebuffer changed.
+    xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
+      --predicate 'process == "chronod" OR (process == "SpringBoard" AND (category CONTAINS[c] "widget" OR eventMessage CONTAINS[c] "timeline" OR eventMessage CONTAINS[c] "reload"))' \
+      > "$evidence/$m-widgetkit.txt" 2>&1
   fi
   # Review C2: the method's exit, for the record (a non-zero exit or the watchdog fails the run).
   printf '{"method":"%s","rc":%d,"watchdog":%s}\n' "$m" "$rc" "$watchdog" >> "$work/methods.jsonl"

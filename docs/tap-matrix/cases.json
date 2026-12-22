@@ -24,6 +24,40 @@
    "surface": "probe"
   },
   {
+   "cases": [],
+   "id": "probe:leave-01",
+   "method": "testProbeLeave01",
+   "seed": {
+    "caption": "Tap Leave again to give up your place",
+    "key": "Leave",
+    "stage": "01-joined-no-place"
+   },
+   "surface": "probe"
+  },
+  {
+   "cases": [],
+   "id": "probe:leave-snoozed",
+   "method": "testProbeLeaveSnoozed",
+   "seed": {
+    "caption": "Tap Leave again to give up your place",
+    "key": "Leave",
+    "stage": "19-snoozed"
+   },
+   "surface": "probe"
+  },
+  {
+   "cases": [],
+   "id": "probe:accept-light",
+   "method": "testProbeAcceptLight",
+   "seed": {
+    "appearance": "light",
+    "caption": "Tap Accept now again to confirm",
+    "key": "Accept now",
+    "stage": "04-offer"
+   },
+   "surface": "probe"
+  },
+  {
    "cases": [
     {
      "expect": {

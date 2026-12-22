@@ -670,6 +670,14 @@ def cases():
     add_group("probe:accept", "testProbeAcceptOnce", "probe", {"stage": "04-offer", "key": "Accept now", "caption": "Tap Accept now again to confirm"}, [])
     add_group("probe:rejoin-lock", "testProbeRejoinLockOnce", "probe", {"stage": "19-snoozed", "key": "Rejoin", "lock": True,
                                                                        "caption": "Tap Rejoin again to go back in line"}, [])
+    # 2026-12-21 render experiments (coordinator): does the display draw a pending step, with and
+    # without a live timer on the card, in both appearances?
+    add_group("probe:leave-01", "testProbeLeave01", "probe", {"stage": "01-joined-no-place", "key": "Leave",
+                                                             "caption": "Tap Leave again to give up your place"}, [])
+    add_group("probe:leave-snoozed", "testProbeLeaveSnoozed", "probe", {"stage": "19-snoozed", "key": "Leave",
+                                                                       "caption": "Tap Leave again to give up your place"}, [])
+    add_group("probe:accept-light", "testProbeAcceptLight", "probe", {"stage": "04-offer", "key": "Accept now", "appearance": "light",
+                                                                     "caption": "Tap Accept now again to confirm"}, [])
     # First, on the fresh Simulator before any widget is placed: Home's Get started card shows only then.
     add_group("app:first-run", "testAppFirstRun", "app", {},
               [("APP-HOME-GETSTARTED", A({"appTap": "How"}), expect("appShows", all=["Hide"]))])
