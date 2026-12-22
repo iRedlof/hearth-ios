@@ -144,7 +144,9 @@ public enum CpBrainCommandText {
                                           HaBrainText.noInstall]
 
     static func finalLine(_ error: Error) -> String? {
-        guard let ha = error as? HaError, finalLines.contains(ha.message) else { return nil }
+        guard let ha = error as? HaError else { return nil }
+        if haRefusedThoughSignedIn(ha) { return ha.message }   // it never reached the brain
+        guard finalLines.contains(ha.message) else { return nil }
         return ha.message
     }
 

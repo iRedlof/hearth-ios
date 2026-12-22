@@ -345,6 +345,7 @@ public enum WidgetSendFailure: Equatable, Sendable {
 
 public func widgetSendFailure(_ error: Error) -> WidgetSendFailure {
     if error is WidgetNotSent { return .notSent }
+    if let ha = error as? HaError, ha.message == HaClientText.notSent { return .notSent }   // QA-193
     if let ha = error as? HaError, (400..<500).contains(ha.code) { return .refused(ha.message) }
     return .deliveryUnknown
 }
@@ -482,7 +483,8 @@ public func widgetSendClassifying(_ send: () async throws -> Void, unknown: () a
     } catch {
         if Task.isCancelled { throw CancellationError() }
         switch widgetSendFailure(error) {
-        case .refused, .notSent: throw error
+        case .refused: throw error
+        case .notSent: throw WidgetNotSent()
         case .deliveryUnknown: await unknown()
         }
     }
