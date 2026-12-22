@@ -88,10 +88,16 @@ struct HearthSheetDiscardWiringTests {
         #expect(guardSource.contains("forwardingTarget(for selector: Selector!)"))
     }
 
-    /// While Save, Sign in now or Forget is out, the typed details are already sent: closing the
-    /// ChargePoint sign-in never asks to discard them (#295 review).
-    @Test func theSignInSheetHasNothingToDiscardWhileBusy() throws {
+    /// While Save is out, the typed details are already sent: closing the ChargePoint sign-in doesn't
+    /// ask to discard them. During Sign in now or Forget they aren't, so it asks (#295 review).
+    @Test func theSignInSheetHasNothingToDiscardWhileSaving() throws {
         let text = try source("Hearth/Settings/CpBrainSignInSheet.swift")
-        #expect(text.contains("private var hasChanges: Bool { !busy && (!email.isEmpty || !password.isEmpty) }"))
+        #expect(text.contains("private var hasChanges: Bool { !saving && (!email.isEmpty || !password.isEmpty) }"))
+        #expect(text.components(separatedBy: "saving = true").count == 2, "Save alone sets it")
+        let from = try #require(text.range(of: "private func saveTapped() {"))
+        let to = try #require(text.range(of: "private func signInNowTapped() {"))
+        let save = text[from.upperBound..<to.lowerBound]
+        #expect(save.contains("saving = true"))
+        #expect(save.components(separatedBy: "saving = false").count == 3, "sent, or failed")
     }
 }

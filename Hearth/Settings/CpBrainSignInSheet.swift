@@ -18,6 +18,8 @@ struct CpBrainSignInSheet: View {
     @State private var email = ""
     @State private var password = ""
     @State private var busy = false
+    /// Save is out with the typed details.
+    @State private var saving = false
     @State private var line: String?
     @State private var lineIsError = false
     @State private var confirmForget = false
@@ -103,8 +105,9 @@ struct CpBrainSignInSheet: View {
     }
 
     /// Anything typed: the sheet always opens empty (the brain never sends the saved email back).
-    /// Not while a request is out: what was typed has been sent, so there is nothing to discard.
-    private var hasChanges: Bool { !busy && (!email.isEmpty || !password.isEmpty) }
+    /// Not while Save is out: what was typed has been sent, so there is nothing to discard. Sign in now
+    /// and Forget don't send it, so it is still the person's to lose.
+    private var hasChanges: Bool { !saving && (!email.isEmpty || !password.isEmpty) }
 
     private var canSave: Bool {
         !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty
@@ -117,14 +120,17 @@ struct CpBrainSignInSheet: View {
         password = ""
         focus = nil
         busy = true
+        saving = true
         Task {
             do {
                 try await save(typedEmail, typedPassword)
                 busy = false
+                saving = false
                 clear()
                 dismiss()
             } catch {
                 busy = false
+                saving = false
                 show(friendlyError(error), error: true)
             }
         }
