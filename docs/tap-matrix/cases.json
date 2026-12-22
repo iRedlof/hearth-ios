@@ -1042,7 +1042,10 @@
         "wait": 5
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
        },
        {
         "tap": "Accept now"
@@ -4924,7 +4927,10 @@
         "wait": 9
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
        },
        {
         "tap": "Not yet"
@@ -4997,7 +5003,10 @@
         "wait": 30
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
        },
        {
         "tap": "Not yet"
@@ -5027,7 +5036,10 @@
         "wait": 3
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
        },
        {
         "tapText": "…$"
@@ -5151,7 +5163,10 @@
         "wait": 1.5
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "join"
+        ]
        },
        {
         "tapText": "…$"
@@ -6437,6 +6452,14 @@
    "expectLabels": [
     "Leave"
    ],
+   "gated": [
+    {
+     "label": "Leave",
+     "row": "LA-01-LEAVE",
+     "ruling": "a key this stage draws",
+     "target": "^key Leave$"
+    }
+   ],
    "id": "la:02-in-line",
    "method": "testLiveActivity00",
    "seed": {
@@ -6747,6 +6770,20 @@
     "Accept now",
     "Snooze"
    ],
+   "gated": [
+    {
+     "label": "Accept now",
+     "row": "LA-04-ACCEPT",
+     "ruling": "a key this stage draws",
+     "target": "^key Accept\\ now$"
+    },
+    {
+     "label": "Snooze",
+     "row": "LA-04-SNOOZE",
+     "ruling": "a key this stage draws",
+     "target": "^key Snooze$"
+    }
+   ],
    "id": "la:04-offer",
    "method": "testLiveActivity01",
    "seed": {
@@ -6763,13 +6800,29 @@
     {
      "expect": {
       "all": [
+       "Tap Accept now again to confirm",
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:07-offer-no-snoozes#0",
+     "row": "LA-04-ACCEPT",
+     "target": {
+      "kind": "key",
+      "label": "Accept now"
+     }
+    },
+    {
+     "expect": {
+      "all": [
        "Tap Leave again to give up your place",
        "Not yet",
        "Leave"
       ],
       "outcome": "step"
      },
-     "id": "la:07-offer-no-snoozes#0",
+     "id": "la:07-offer-no-snoozes#1",
      "row": "LA-07-LEAVE",
      "target": {
       "kind": "key",
@@ -6781,7 +6834,7 @@
       "command": "leave",
       "outcome": "sends"
      },
-     "id": "la:07-offer-no-snoozes#1",
+     "id": "la:07-offer-no-snoozes#2",
      "row": "LA-17-LEAVE",
      "target": {
       "kind": "flow",
@@ -6805,7 +6858,7 @@
       ],
       "outcome": "closes"
      },
-     "id": "la:07-offer-no-snoozes#2",
+     "id": "la:07-offer-no-snoozes#3",
      "row": "LA-17-NOTYET",
      "target": {
       "kind": "flow",
@@ -6865,7 +6918,22 @@
     ]
    },
    "expectLabels": [
+    "Accept now",
     "Leave"
+   ],
+   "gated": [
+    {
+     "label": "Accept now",
+     "row": "LA-04-ACCEPT",
+     "ruling": "a key this stage draws",
+     "target": "^key Accept\\ now$"
+    },
+    {
+     "label": "Leave",
+     "row": "LA-07-LEAVE",
+     "ruling": "a key this stage draws",
+     "target": "^key Leave$"
+    }
    ],
    "id": "la:07-offer-no-snoozes",
    "method": "testLiveActivity02",
@@ -6896,6 +6964,38 @@
      "target": {
       "kind": "key",
       "label": "Snooze"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Tap Accept now again to confirm",
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:08-offer-snoozes-unknown#1",
+     "row": "LA-04-ACCEPT",
+     "target": {
+      "kind": "key",
+      "label": "Accept now"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:08-offer-snoozes-unknown#2",
+     "row": "LA-07-LEAVE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
      }
     }
    ],
@@ -6941,7 +7041,23 @@
     ]
    },
    "expectLabels": [
+    "Accept now",
+    "Leave",
     "Snooze"
+   ],
+   "gated": [
+    {
+     "label": "Accept now",
+     "row": "LA-04-ACCEPT",
+     "ruling": "a key this stage draws",
+     "target": "^key Accept\\ now$"
+    },
+    {
+     "label": "Leave",
+     "row": "LA-07-LEAVE",
+     "ruling": "a key this stage draws",
+     "target": "^key Leave$"
+    }
    ],
    "id": "la:08-offer-snoozes-unknown",
    "method": "testLiveActivity03",
@@ -7018,6 +7134,14 @@
    },
    "expectLabels": [
     "Snooze"
+   ],
+   "gated": [
+    {
+     "label": "Snooze",
+     "row": "LA-10-SNOOZE",
+     "ruling": "a key this stage draws",
+     "target": "^key Snooze$"
+    }
    ],
    "id": "la:10-offer-excluded",
    "method": "testLiveActivity04",
@@ -7103,6 +7227,20 @@
    "expectLabels": [
     "Leave",
     "Open the ChargePoint app"
+   ],
+   "gated": [
+    {
+     "label": "Open the ChargePoint app",
+     "row": "LA-18-OPEN",
+     "ruling": "a key this stage draws",
+     "target": "^key Open\\ the\\ ChargePoint\\ app$"
+    },
+    {
+     "label": "Leave",
+     "row": "LA-18-LEAVE",
+     "ruling": "a key this stage draws",
+     "target": "^key Leave$"
+    }
    ],
    "id": "la:18-offer-time-up",
    "method": "testLiveActivity05",
@@ -7195,6 +7333,20 @@
     "Leave",
     "Rejoin"
    ],
+   "gated": [
+    {
+     "label": "Rejoin",
+     "row": "LA-19-REJOIN",
+     "ruling": "a key this stage draws",
+     "target": "^key Rejoin$"
+    },
+    {
+     "label": "Leave",
+     "row": "LA-19-LEAVE",
+     "ruling": "a key this stage draws",
+     "target": "^key Leave$"
+    }
+   ],
    "id": "la:19-snoozed",
    "method": "testLiveActivity06",
    "seed": {
@@ -7283,6 +7435,20 @@
     "Open the ChargePoint app",
     "Snooze"
    ],
+   "gated": [
+    {
+     "label": "Open the ChargePoint app",
+     "row": "LA-20-OPEN",
+     "ruling": "a key this stage draws",
+     "target": "^key Open\\ the\\ ChargePoint\\ app$"
+    },
+    {
+     "label": "Snooze",
+     "row": "LA-20-SNOOZE",
+     "ruling": "a key this stage draws",
+     "target": "^key Snooze$"
+    }
+   ],
    "id": "la:20-on-hold",
    "method": "testLiveActivity07",
    "seed": {
@@ -7369,6 +7535,20 @@
     "I'm done",
     "Keep charging"
    ],
+   "gated": [
+    {
+     "label": "Keep charging",
+     "row": "LA-21-KEEP",
+     "ruling": "a key this stage draws",
+     "target": "^key Keep\\ charging$"
+    },
+    {
+     "label": "I'm done",
+     "row": "LA-21-DONE",
+     "ruling": "a key this stage draws",
+     "target": "^key I'm\\ done$"
+    }
+   ],
    "id": "la:21-not-charging",
    "method": "testLiveActivity08",
    "seed": {
@@ -7443,6 +7623,14 @@
    "expectLabels": [
     "Stop"
    ],
+   "gated": [
+    {
+     "label": "Stop",
+     "row": "LA-23-STOP",
+     "ruling": "a key this stage draws",
+     "target": "^key Stop$"
+    }
+   ],
    "id": "la:23-charging",
    "method": "testLiveActivity09",
    "seed": {
@@ -7511,6 +7699,14 @@
    "expectLabels": [
     "Open the ChargePoint app"
    ],
+   "gated": [
+    {
+     "label": "Open the ChargePoint app",
+     "row": "LA-27-OPEN",
+     "ruling": "a key this stage draws",
+     "target": "^key Open\\ the\\ ChargePoint\\ app$"
+    }
+   ],
    "id": "la:27-complete",
    "method": "testLiveActivity10",
    "seed": {
@@ -7532,6 +7728,22 @@
      "target": {
       "kind": "key",
       "label": "Check again"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:X-offer-no-deadline#1",
+     "row": "LA-X-OFFERNODEADLINE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
      }
     }
    ],
@@ -7577,7 +7789,22 @@
     ]
    },
    "expectLabels": [
-    "Check again"
+    "Check again",
+    "Leave"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "LA-X-OFFERNODEADLINE",
+     "ruling": "a key this stage draws",
+     "target": "^key Check\\ again$"
+    },
+    {
+     "label": "Leave",
+     "row": "LA-X-OFFERNODEADLINE",
+     "ruling": "a key this stage draws",
+     "target": "^key Leave$"
+    }
    ],
    "id": "la:X-offer-no-deadline",
    "method": "testLiveActivity11",
@@ -7661,6 +7888,20 @@
     "Open the ChargePoint app",
     "Sign in"
    ],
+   "gated": [
+    {
+     "label": "Sign in",
+     "row": "LA-X-LAPSED-SIGNIN",
+     "ruling": "a key this stage draws",
+     "target": "^key Sign\\ in$"
+    },
+    {
+     "label": "Open the ChargePoint app",
+     "row": "LA-X-LAPSED-OPEN",
+     "ruling": "a key this stage draws",
+     "target": "^key Open\\ the\\ ChargePoint\\ app$"
+    }
+   ],
    "id": "la:X-lapsed",
    "method": "testLiveActivity12",
    "seed": {
@@ -7730,6 +7971,14 @@
    "expectLabels": [
     "Open the ChargePoint app"
    ],
+   "gated": [
+    {
+     "label": "Open the ChargePoint app",
+     "row": "LA-X-CANSTOPFALSE",
+     "ruling": "a key this stage draws",
+     "target": "^key Open\\ the\\ ChargePoint\\ app$"
+    }
+   ],
    "id": "la:X-canstop-false",
    "method": "testLiveActivity13",
    "seed": {
@@ -7798,6 +8047,14 @@
    "expectLabels": [
     "Open the ChargePoint app"
    ],
+   "gated": [
+    {
+     "label": "Open the ChargePoint app",
+     "row": "LA-X-PROMPTUP",
+     "ruling": "a key this stage draws",
+     "target": "^key Open\\ the\\ ChargePoint\\ app$"
+    }
+   ],
    "id": "la:X-prompt-up",
    "method": "testLiveActivity14",
    "seed": {
@@ -7861,6 +8118,31 @@
       "kind": "key",
       "label": "Accept now"
      }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "la:04-offer:inert#1",
+     "row": "LA-ALL-INERT",
+     "target": {
+      "kind": "key",
+      "label": "Snooze"
+     }
+    }
+   ],
+   "gated": [
+    {
+     "label": "Accept now",
+     "row": "LA-ALL-INERT",
+     "ruling": "a key this stage draws",
+     "target": "^key Accept\\ now$"
+    },
+    {
+     "label": "Snooze",
+     "row": "LA-ALL-INERT",
+     "ruling": "a key this stage draws",
+     "target": "^key Snooze$"
     }
    ],
    "id": "la:04-offer:inert",
@@ -7931,7 +8213,10 @@
         "wait": 9
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
        },
        {
         "tap": "Not yet"
@@ -8008,7 +8293,10 @@
         "wait": 30
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
        },
        {
         "tap": "Not yet"
@@ -8176,7 +8464,10 @@
         "wait": 0.8
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
        },
        {
         "tapText": "…$"
@@ -8528,10 +8819,22 @@
      "row": "W-ALL-REFRESH",
      "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
      "target": "^button Check again( |$)"
+    },
+    {
+     "label": "Checked",
+     "row": "W-ALL-STAMP",
+     "ruling": "table W-ALL-STAMP: the stamp of every widget",
+     "target": "^text (Checked|Checking)( |$)",
+     "texts": [
+      "Checked",
+      "Checking"
+     ]
     }
    ],
    "id": "w:Home Alarm",
-   "identity": "^Arm home$",
+   "identity": [
+    "^Arm home$"
+   ],
    "method": "testWidget00",
    "seed": {
     "family": "medium",
@@ -8667,10 +8970,22 @@
      "row": "W-ALL-REFRESH",
      "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
      "target": "^button Check again( |$)"
+    },
+    {
+     "label": "Checked",
+     "row": "W-ALL-STAMP",
+     "ruling": "table W-ALL-STAMP: the stamp of every widget",
+     "target": "^text (Checked|Checking)( |$)",
+     "texts": [
+      "Checked",
+      "Checking"
+     ]
     }
    ],
    "id": "w:Thermostat",
-   "identity": "^Raise heat setpoint, now ",
+   "identity": [
+    "^Raise heat setpoint, now "
+   ],
    "method": "testWidget01",
    "seed": {
     "family": "medium",
@@ -8755,7 +9070,9 @@
     "Hallway"
    ],
    "id": "w:Thermostat#small",
-   "identity": "^Raise heat to, now ",
+   "identity": [
+    "^Raise heat to, now "
+   ],
    "method": "testWidget02",
    "seed": {
     "family": "small",
@@ -8865,10 +9182,23 @@
      "row": "W-ALL-REFRESH",
      "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
      "target": "^button Check again( |$)"
+    },
+    {
+     "label": "Checked",
+     "row": "W-ALL-STAMP",
+     "ruling": "table W-ALL-STAMP: the stamp of every widget",
+     "target": "^text (Checked|Checking)( |$)",
+     "texts": [
+      "Checked",
+      "Checking"
+     ]
     }
    ],
    "id": "w:Lights",
-   "identity": "^Lights( ›)?$",
+   "identity": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ],
    "method": "testWidget03",
    "seed": {
     "family": "medium",
@@ -8944,10 +9274,22 @@
      "row": "W-ALL-REFRESH",
      "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
      "target": "^button Check again( |$)"
+    },
+    {
+     "label": "Checked",
+     "row": "W-ALL-STAMP",
+     "ruling": "table W-ALL-STAMP: the stamp of every widget",
+     "target": "^text (Checked|Checking)( |$)",
+     "texts": [
+      "Checked",
+      "Checking"
+     ]
     }
    ],
    "id": "w:Favourites",
-   "identity": "^Favourites$",
+   "identity": [
+    "^Favourites$"
+   ],
    "method": "testWidget04",
    "seed": {
     "family": "medium",
@@ -9023,10 +9365,22 @@
      "row": "W-ALL-REFRESH",
      "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
      "target": "^button Check again( |$)"
+    },
+    {
+     "label": "Checked",
+     "row": "W-ALL-STAMP",
+     "ruling": "table W-ALL-STAMP: the stamp of every widget",
+     "target": "^text (Checked|Checking)( |$)",
+     "texts": [
+      "Checked",
+      "Checking"
+     ]
     }
    ],
    "id": "w:Quick",
-   "identity": "^Quick actions$",
+   "identity": [
+    "^Quick actions$"
+   ],
    "method": "testWidget05",
    "seed": {
     "family": "medium",
@@ -9131,10 +9485,22 @@
      "row": "W-ALL-REFRESH",
      "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
      "target": "^button Check again( |$)"
+    },
+    {
+     "label": "Checked",
+     "row": "W-ALL-STAMP",
+     "ruling": "table W-ALL-STAMP: the stamp of every widget",
+     "target": "^text (Checked|Checking)( |$)",
+     "texts": [
+      "Checked",
+      "Checking"
+     ]
     }
    ],
    "id": "w:Car",
-   "identity": "^Open Tesla$",
+   "identity": [
+    "^Open Tesla$"
+   ],
    "method": "testWidget06",
    "seed": {
     "family": "medium",
@@ -9194,10 +9560,23 @@
      "row": "W-ALL-REFRESH",
      "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
      "target": "^button Check again( |$)"
+    },
+    {
+     "label": "Checked",
+     "row": "W-ALL-STAMP",
+     "ruling": "table W-ALL-STAMP: the stamp of every widget",
+     "target": "^text (Checked|Checking)( |$)",
+     "texts": [
+      "Checked",
+      "Checking"
+     ]
     }
    ],
    "id": "w:Activity",
-   "identity": "^Activity$",
+   "identity": [
+    "^Activity$",
+    "^Check again$"
+   ],
    "method": "testWidget07",
    "seed": {
     "family": "medium",
@@ -9257,10 +9636,23 @@
      "row": "W-ALL-REFRESH",
      "ruling": "table W-ALL-REFRESH: Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
      "target": "^button Check again( |$)"
+    },
+    {
+     "label": "Checked",
+     "row": "W-ALL-STAMP",
+     "ruling": "table W-ALL-STAMP: the stamp of every widget",
+     "target": "^text (Checked|Checking)( |$)",
+     "texts": [
+      "Checked",
+      "Checking"
+     ]
     }
    ],
    "id": "w:Batteries",
-   "identity": "^Batteries$",
+   "identity": [
+    "^Batteries$",
+    "^Check again$"
+   ],
    "method": "testWidget08",
    "seed": {
     "family": "medium",
@@ -9285,12 +9677,16 @@
     }
    ],
    "id": "w:Home Alarm:ha-401:setup-intent",
+   "identity": [
+    "^Home$",
+    "^Sign in$"
+   ],
    "method": "testWidgetSetupIntent",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
     "ha": 401,
-    "marker": "Home Alarm"
+    "marker": "Front door"
    },
    "surface": "widget"
   },
@@ -9313,7 +9709,10 @@
         "wait": 26
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "alarm_control_panel.alarm_arm_home"
+        ]
        },
        {
         "tap": "Try again: Arm home"
@@ -9329,7 +9728,10 @@
     "gallery": "Home Alarm",
     "marker": "Front door"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
   },
   {
    "cases": [
@@ -9349,7 +9751,10 @@
         "wait": 26
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "alarm_control_panel.alarm_arm_home"
+        ]
        },
        {
         "tap": "Check again: Arm home"
@@ -9366,7 +9771,10 @@
     "marker": "Front door",
     "serviceMode": "fail"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
   },
   {
    "cases": [
@@ -9389,7 +9797,10 @@
         "wait": 1.5
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "alarm_control_panel.alarm_arm_home"
+        ]
        },
        {
         "tapText": "^Working…"
@@ -9406,7 +9817,10 @@
     "marker": "Front door",
     "serviceMode": "hang"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
   },
   {
    "cases": [
@@ -9435,9 +9849,12 @@
     ],
     "family": "medium",
     "gallery": "Home Alarm",
-    "marker": "Home Alarm"
+    "marker": "No door selected"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
   },
   {
    "cases": [
@@ -9457,7 +9874,10 @@
         "wait": 33
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "lock.lock"
+        ]
        },
        {
         "tap": "Check again Front Door"
@@ -9484,7 +9904,10 @@
         "wait": 1.5
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "lock.lock"
+        ]
        },
        {
         "tapText": "^Locking…$"
@@ -9505,7 +9928,10 @@
     },
     "marker": "Front door"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
   },
   {
    "cases": [
@@ -9539,7 +9965,10 @@
         "wait": 31
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "lock.unlock"
+        ]
        },
        {
         "tap": "Try again, Unlock Front Door"
@@ -9555,7 +9984,10 @@
     "gallery": "Home Alarm",
     "marker": "Front door"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
   },
   {
    "cases": [
@@ -9576,7 +10008,10 @@
         "wait": 2.5
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "cover.open_cover"
+        ]
        },
        {
         "tap": "Stop Garage"
@@ -9600,7 +10035,10 @@
         "wait": 63
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "cover.open_cover"
+        ]
        },
        {
         "tap": "Check again Garage"
@@ -9616,7 +10054,10 @@
     "gallery": "Home Alarm",
     "marker": "Front door"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
   },
   {
    "cases": [
@@ -9670,7 +10111,10 @@
         "wait": 5
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
        },
        {
         "tapKey": "^Raise heat setpoint"
@@ -9686,7 +10130,10 @@
     "gallery": "Thermostat",
     "marker": "Hallway"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Raise heat setpoint, now "
+   ]
   },
   {
    "cases": [
@@ -9706,7 +10153,10 @@
         "wait": 5
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "climate.set_temperature"
+        ]
        },
        {
         "tapText": "^Home Assistant replied 500$"
@@ -9723,7 +10173,10 @@
     "marker": "Hallway",
     "serviceMode": "fail"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Raise heat setpoint, now "
+   ]
   },
   {
    "cases": [
@@ -9750,7 +10203,10 @@
     "gallery": "Thermostat",
     "marker": "Hallway"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Raise heat to, now "
+   ]
   },
   {
    "cases": [
@@ -9775,7 +10231,10 @@
     "gallery": "Thermostat",
     "marker": "Hallway"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Raise heat setpoint, now "
+   ]
   },
   {
    "cases": [
@@ -9818,7 +10277,10 @@
     "gallery": "Car",
     "marker": "Stargate"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Open Tesla$"
+   ]
   },
   {
    "cases": [
@@ -9843,7 +10305,10 @@
     "ha": 404,
     "marker": "Stargate"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Open Tesla$"
+   ]
   },
   {
    "cases": [
@@ -9875,7 +10340,10 @@
     },
     "marker": "Coffee"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Favourites$"
+   ]
   },
   {
    "cases": [
@@ -9907,7 +10375,10 @@
     },
     "marker": "Movie"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Quick actions$"
+   ]
   },
   {
    "cases": [
@@ -9947,7 +10418,10 @@
         "wait": 5
        },
        {
-        "mark": true
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
        },
        {
         "tapText": "^Kitchen, Unavailable$"
@@ -9963,7 +10437,11 @@
     "gallery": "Lights",
     "marker": "Kitchen"
    },
-   "surface": "widget"
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
   },
   {
    "cases": [],
@@ -10027,7 +10505,7 @@
     ]
    },
    "expectLabels": [
-    "Home Alarm"
+    "Front door"
    ],
    "gated": [
     {
@@ -10038,12 +10516,16 @@
     }
    ],
    "id": "w:Home Alarm:ha-401",
+   "identity": [
+    "^Home$",
+    "^Sign in$"
+   ],
    "method": "testWidgetSignedOut00",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
     "ha": 401,
-    "marker": "Home Alarm"
+    "marker": "Front door"
    },
    "surface": "widget"
   },
@@ -10051,6 +10533,14 @@
    "cases": [],
    "discover": {
     "rules": [
+     {
+      "expect": {
+       "outcome": "opensApp",
+       "screen": "allLights"
+      },
+      "match": "^Lights( ›)?$",
+      "row": "W-LIGHTS-TITLE"
+     },
      {
       "expect": {
        "outcome": "opensApp",
@@ -10120,6 +10610,10 @@
     }
    ],
    "id": "w:Lights:ha-401",
+   "identity": [
+    "^Lights( ›)?$",
+    "^Sign in$"
+   ],
    "method": "testWidgetSignedOut01",
    "seed": {
     "family": "medium",

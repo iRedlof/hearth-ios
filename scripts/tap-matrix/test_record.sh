@@ -25,12 +25,15 @@ h="$(printf 'a%.0s' $(seq 1 64))"
 echo '{"anchors":1,"unmapped":0,"stagesCovered":1,"problems":[]}' > "$t/cov.json"
 printf '{"builtFrom":"%s","tree":"%s","app":"%s","widgets":"%s","testBundle":"%s"}\n' "$sha" "$tree" "$h" "$h" "$h" > "$t/build.json"
 echo '{"clean":true}' > "$t/clean.json"; echo '{"clean":false,"only":"testCpWidget00"}' > "$t/dirty.json"
-# The verdict tests below write only what they test: each result's number and method, and the method's count, are added here.
+# The verdict tests below write only what they test: each result's number and method, the method's count, and (unless
+# the test writes its own) what a pass sent, nothing, are added here.
 rec() {
   python3 -I - "$t/r.jsonl" "$t/methods.jsonl" <<'P'
 import json, sys
 lines = [json.loads(x) for x in open(sys.argv[1]) if x.strip()]
-for i, r in enumerate(lines): r.update(n=i + 1, method="m1")
+for i, r in enumerate(lines):
+    r.update(n=i + 1, method="m1")
+    if r["result"] == "passed" and "facts" not in r: r.update(outcome="noop", facts={"sent": [], "opens": [], "rechecks": []})
 open(sys.argv[1], "w").write("".join(json.dumps(r) + "\n" for r in lines))
 ms = [dict(json.loads(x), stored=len(lines), faults=0) for x in open(sys.argv[2]) if x.strip()]
 open(sys.argv[2], "w").write("".join(json.dumps(m) + "\n" for m in ms))
@@ -160,6 +163,19 @@ scoped "$t/scoped.json" s; says 'r["result"]=="failed" and "nothing in this run 
 rst '"lock.unlock"' ''; scoped "$t/clean.json"; says 'r["result"]=="failed"' "reset: a command its case doesn't expect fails a full run"
 rst '"lock.unlock","lock.unlock"' '"lock.unlock"'; scoped "$t/clean.json"; says 'r["result"]=="failed"' "reset: the expected command sent twice fails a full run"
 printf '%s\n{"group":"g","row":"RESET","target":"alarm state","result":"reset"}\n' "$fine" > "$t/r.jsonl"; scoped "$t/clean.json"; says 'r["result"]=="failed"' "reset: one that doesn't say what was sent fails"
+# A pass sent and opened only what its case declares (review of 7f18434f, A): judged again from cases.json.
+SENDS='{"groups":[{"id":"g","surface":"x","method":"m1","discover":{"rules":[{"match":"^Checked","row":"R-OK","expect":{"outcome":"reads"}}]},"cases":[{"id":"g#0","row":"R-OK","expect":{"outcome":"opensUrl","url":"hearth://brain-page"}},{"id":"g#1","row":"R-BUG","expect":{"outcome":"sends","command":"join"}}]}],"notAutomated":{}}'
+echo "$SENDS" > docs/tap-matrix/cases.json
+tap() { printf '{"group":"g","case":"%s","row":"%s","target":"key K","result":"passed","outcome":"%s","facts":{"sent":[%s],"opens":[%s],"rechecks":[]}}\n' "$@"; }
+page='"hearth://brain-page"'; read_='{"group":"g","row":"DISCOVERY","target":"labels","result":"passed"}'
+{ tap g#0 R-OK opensUrl "" "$page"; tap g#1 R-BUG sends '"join"' ""; echo "$read_"; } > "$t/r.jsonl"; scoped "$t/clean.json"
+says 'r["result"]=="passed" and [(x["case"], x["facts"]["sent"], x["facts"]["opens"]) for x in r["sentOrOpened"]]==[("g#0",[],["hearth://brain-page"]),("g#1",["join"],[])]' "sends: (control) what each case declares; the record lists every tap that sent or opened"
+undeclared() { echo "$read_" >> "$t/r.jsonl"; scoped "$t/clean.json"; says 'r["result"]=="failed" and any("'"$2"'" in h["detail"] for h in r["harnessFaults"])' "sends: $1"; }
+{ tap g#0 R-OK opensUrl '"leave"' "$page"; tap g#1 R-BUG sends '"join"' ""; } > "$t/r.jsonl"; undeclared "Sign in that also sent leave can't pass" "it sent ['leave']"
+{ tap g#0 R-OK opensUrl "" "$page,\"tesla://\""; tap g#1 R-BUG sends '"join"' ""; } > "$t/r.jsonl"; undeclared "nor one that opened another app" "tesla"
+{ tap g#0 R-OK opensUrl "" "$page"; tap g#1 R-BUG sends '"join","join"' ""; } > "$t/r.jsonl"; undeclared "nor a send made twice" "not exactly what the case declares"
+{ tap g#0 R-OK opensUrl "" "$page"; echo '{"group":"g","case":"g#1","row":"R-BUG","target":"b","result":"passed","outcome":"sends","facts":null}'; } > "$t/r.jsonl"; undeclared "nor a pass with no facts" "a pass with no facts"
+{ tap g#0 R-OK opensUrl "" "$page"; tap g#1 R-BUG sends '"join"' ""; echo '{"group":"g","row":"R-OK","target":"text Front door","result":"passed","outcome":"reads","facts":{"sent":[],"opens":[],"rechecks":[]}}'; } > "$t/r.jsonl"; undeclared "nor a discovered pass no rule of its card expects" "no case or rule"
 # Each group answers for its own gated keys, and each method has one exit status.
 printf "$CASES1" ',"gated":[{"row":"R-OK","label":"Check again","target":"^button Check again( |$)","ruling":"r"}]' > docs/tap-matrix/cases.json
 printf '%s\n' "$fine" > "$t/r.jsonl"; scoped "$t/scoped.json" s
@@ -199,7 +215,7 @@ cat > "$s/play.py" <<'P'
 import json, os, sys
 play, damage = sys.argv[1], sys.argv[2]
 D = {"group": "w", "row": "DISCOVERY", "target": "labels", "result": "passed", "detail": "17 labels"}
-OK = {"group": "w", "row": "R-OK", "target": "key A", "result": "passed", "detail": "x" * 3000}
+OK = {"group": "w", "row": "R-OK", "target": "key A", "result": "passed", "outcome": "noop", "facts": {"sent": [], "opens": [], "rechecks": []}, "detail": "x" * 3000}
 BAD = {"group": "w", "row": "R-OK", "target": "key B", "result": "failed", "detail": "y" * 3000}
 MISSING = {"group": "w", "row": "*", "target": "locate Hallway", "result": "failed", "detail": "the widget isn't on the Home Screen (texts drawn: " + "z" * 1500}
 rows = {"missing": [MISSING], "missing-rc0": [MISSING], "none": []}.get(damage, [D, OK, BAD] if damage.startswith("bad") else [D, OK])
@@ -271,7 +287,7 @@ alone() {   # alone <label>: r.jsonl and methods.jsonl as they are now
 }
 m='{"method":"testW","rc":0,"watchdog":false,"stored":%s,"faults":0}\n'
 d='{"method":"testW","n":1,"group":"w","row":"DISCOVERY","target":"labels","result":"passed"}'
-o='{"method":"testW","n":2,"group":"w","row":"R-OK","target":"a","result":"passed"}'
+o='{"method":"testW","n":2,"group":"w","row":"R-OK","target":"a","result":"passed","outcome":"noop","facts":{"sent":[],"opens":[],"rechecks":[]}}'
 printf "$m" 0 > "$s/w/methods.jsonl"; : > "$s/r.jsonl"; alone "a discovering group with no result and exit 0 (rerun L's testWidget01) is refused" "discovery never read this card"
 printf "$m" 3 > "$s/w/methods.jsonl"; printf '%s\n%s\n' "$d" "$o" > "$s/r.jsonl"; alone "a lost line after discovery passed is refused" "3 results stored, 2 here"
 printf '%s\n%s\n%s\n' "$d" "$o" '{"method":"testW","n":3,"group":"w","row":"R-OK","resu' > "$s/r.jsonl"; alone "a cut line is refused, not skipped" "a line that doesn"

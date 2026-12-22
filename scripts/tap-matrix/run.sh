@@ -8,7 +8,8 @@
 # - each Simulator step (setup, each test method) holds the build lock THEN the sim lock, the Mac's
 #   one lock order (a Simulator run is a heavy job too); no lock is held between methods;
 # - both run under `taskpolicy -b`;
-# - a private DerivedData under /tmp, deleted afterwards (unless --keep);
+# - a private DerivedData under /Volumes/xHome/DevCache, deleted afterwards (unless --keep); the build and the tests
+#   come from the same fresh tree either way. It doesn't start without enough free space (enough_space);
 # - a private Simulator, created and deleted by this run.
 # Commands only ever reach the loopback stub (127.0.0.1); never production, never the sandbox brain.
 #
@@ -72,7 +73,7 @@ if [ -n "$scope" ] && ! python3 -I -c 'import json,sys; a=(json.load(open(sys.ar
   echo "run.sh: scope '$scope' has no owner approval in docs/tap-matrix/scopes.json"; exit 2
 fi
 # Per run (two runs of one commit never share a Simulator or state); the DerivedData per commit.
-work="/tmp/tapmatrix-run-$run_id"; dd="/tmp/tapmatrix-dd-$short"; data="$work/data"; certs="$work/certs"
+work="/tmp/tapmatrix-run-$run_id"; dd="/Volumes/xHome/DevCache/tapmatrix-dd/$short"; data="$work/data"; certs="$work/certs"
 echo "TAPMATRIX-DIR $work"
 evidence="${TAPMATRIX_EVIDENCE_ROOT:-/Volumes/xHome/Github/hearth-task-artifacts/tap-matrix/runs}/$short"
 device_type="${TAPMATRIX_DEVICE:-iPhone 17 Pro}"
@@ -92,6 +93,15 @@ tree_clean || { log "the tree changed while the guard ran: not exactly $sha"; ex
 # deleted, its results set aside. Void is neither a pass nor a test failure.
 toolchain="$(python3 -I scripts/tap-matrix/toolchain.py versions)" || { log "can't tell which Xcode this is; not started"; exit 1; }
 log "toolchain: $toolchain"
+# Free space, before anything is built. The Simulator and its temporary files must be on the Mac's own disk
+# (simctl can't use another volume); the build and the evidence are on xHome. A disk that fills mid-run fails
+# taps for no reason of the app's, and a recorded run can't be resumed.
+enough_space() {   # enough_space <dir> <GB needed>
+  local free; free="$(df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }')"
+  [ "${free:-0}" -ge "$2" ] || { log "not started: $1 has ${free:-no} GB free, this run needs $2 GB"; return 1; }
+}
+[ -d /Volumes/xHome/DevCache ] || { log "not started: /Volumes/xHome/DevCache isn't there (is the disk mounted?)"; exit 1; }
+enough_space /tmp 10 && enough_space /Volumes/xHome/DevCache 30 && enough_space "$evidence" 30 || exit 1
 python3 -I scripts/tap-matrix/toolchain.py simctl --within 60 || { log "simctl isn't usable; not started"; exit 1; }
 same_toolchain() {   # same_toolchain <when>: returns only if nothing changed
   local now; now="$(python3 -I scripts/tap-matrix/toolchain.py versions 2>&1)" || now="unreadable: $now"

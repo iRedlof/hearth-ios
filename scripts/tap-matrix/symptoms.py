@@ -69,6 +69,80 @@ def matches(rule, group, target, facts):
     return "keys" not in rule or facts.get("keys") == rule["keys"]
 
 
+# Outcomes where Hearth comes forward (or is in front) and may re-check the plugs, once.
+FORWARD = ("opensApp", "exception", "opensUrl", "appShows", "appAbsent", "systemAlert", "appReads")
+
+
+def _declared(expect, facts):
+    """Whether what was sent is exactly what the case declares (TapMatrix.StubLog.matches)."""
+    sent, want = facts["sent"], expect.get("count", 1)
+    services = [s for s in sent if "." in s]
+    commands = [s for s in sent if "." not in s]
+    if expect.get("command") is not None:
+        minutes = expect.get("minutes")
+        return commands == [expect["command"]] * want and not services and (minutes is None or facts.get("minutes") == [minutes] * want)
+    if expect.get("service") is not None:
+        return len(services) == want and not commands and all(expect["service"] in s for s in services)
+    return False
+
+
+def send_problem(expect, facts):
+    """What a PASSED tap sent or opened that its case doesn't declare, or why that can't be told; None: nothing.
+    The harness's own rule (TapMatrix.undeclared) judged again from the stored facts, so a pass that sent
+    `leave` is refused by the record and by the gate (review of 7f18434f, A)."""
+    if not isinstance(facts, dict):
+        return "a pass with no facts"
+    if facts.get("fault") is not None:
+        return f"a pass with a fault: {facts['fault']}"
+    sent, opens, checks = facts.get("sent"), facts.get("opens"), facts.get("rechecks")
+    if not all(isinstance(x, list) for x in (sent, opens, checks)) or len(checks) != sent.count("checkPlugs"):
+        return "a pass whose facts are incomplete"
+    outcome = (expect or {}).get("outcome")
+    own = sum(1 for c in checks if c == {"byApp": True, "afterHome": True})
+    excused = min(1, own) if outcome in FORWARD else min(1, facts.get("widgetRechecks") or 0) if outcome == "reads" else 0
+    extra = [s for s in sent if s != "checkPlugs"] + ["checkPlugs"] * (len(checks) - excused)
+    declares = expect and (expect.get("command") is not None or expect.get("service") is not None)
+    if outcome in ("sends", "appSends") or outcome == "inPlace" and declares:
+        extra = [] if _declared(expect, facts) else extra + ["(not exactly what the case declares)"]
+    opened = list(opens)
+    if outcome in ("opensApp", "exception"):
+        link = next((u for u in opened if u.startswith("hearth://")), None)
+        if link is not None:
+            opened.remove(link)
+    elif outcome == "opensUrl":
+        want = expect.get("url") or ""
+        web, own_link = want.startswith("https:"), want.startswith("hearth:")
+        opened = [u for u in opened if not (want and u.startswith(want) or web and u == "hearth://brain-page"
+                                            or not web and not own_link and u.startswith("https://apps.apple.com/"))]
+    return f"it sent {extra} and opened {opened}, which its case doesn't declare" if extra or opened else None
+
+
+def expects_of(groups, result):
+    """What a result's own case expects, from cases.json: its case by id, or the discovery rules of its row
+    that match its target. A tap judged as a no-op (a covered point) may send nothing at all."""
+    group = next((g for g in groups if g.get("id") == result.get("group")), {})
+    if result.get("case"):
+        return [c.get("expect") or {} for c in group.get("cases", []) if c.get("id") == result["case"] and c.get("row") == result.get("row")]
+    if result.get("outcome") == "noop":
+        return [{"outcome": "noop"}]
+    kind, _, label = str(result.get("target")).partition(" ")
+    label = re.sub(r" \([0-9]+ of [0-9]+\)$", "", label)
+    return [r.get("expect") or {} for r in (group.get("discover") or {}).get("rules", []) if r.get("row") == result.get("row")
+            and (not r.get("match") or re.search(r["match"], label)) and r.get("type", kind) == kind
+            and (r.get("expect") or {}).get("outcome") == result.get("outcome")]
+
+
+def pass_problem(groups, result):
+    """Why a passed result can't count (None: it can), from what it sent and opened."""
+    if result.get("row") in ("DISCOVERY", "PROBE"):   # reads and probes: no case, no verdict
+        return None
+    expects = expects_of(groups, result)
+    if not expects:
+        return "a pass that no case or rule of its card expects"
+    problems = [send_problem(e, result.get("facts")) for e in expects]
+    return None if None in problems else problems[0]
+
+
 def is_symptom(row, result, approval):
     """Whether a failed result is its row's approved symptom, under this scope approval."""
     return approval == APPROVAL and any(matches(r, result.get("group"), result.get("target"), result.get("facts"))
@@ -132,3 +206,56 @@ def _examples():
 
 
 EXAMPLES = _examples()
+
+
+def log_facts(log):
+    """The facts of a stub log in short: "app" / "app-early" / "widget" / "other" are plug re-checks by sender
+    (Hearth on coming forward, Hearth before that, a widget's refresh key, anyone else), "open URL" an opened
+    link, "snooze 10" a command with its minutes, a name with a dot a service."""
+    checks = {"app": (True, True), "app-early": (True, False), "widget": (False, True), "other": (False, True)}
+    sent = ["checkPlugs" if e in checks else e.split()[0] for e in log if not e.startswith("open ")]
+    return {"tapped": True, "sent": [s for s in sent if "." not in s] + [s for s in sent if "." in s],
+            "opens": [e[5:] for e in log if e.startswith("open ")], "widgetRechecks": log.count("widget"),
+            "minutes": [int(e.split()[1]) for e in log if " " in e and not e.startswith("open ")],
+            "rechecks": [dict(zip(("byApp", "afterHome"), checks[e])) for e in log if e in checks]}
+
+
+def _send_examples():
+    """Taps and what they sent: (name, may pass, expect, log). Judged by send_problem and by the harness's own
+    self-test; each outcome a case can expect is here with a command it doesn't declare."""
+    e = lambda outcome, **k: dict(k, outcome=outcome)
+    page, details = "open hearth://brain-page", "open hearth://chargepoint-details"
+    signin, cp = e("opensUrl", url="hearth://brain-page"), e("opensUrl", url="chargepoint://")
+    out = [("Sign in opens the brain page", True, signin, [page]), ("Sign in that also leaves the queue", False, signin, [page, "leave"]),
+           ("the app's re-check beside it", True, signin, [page, "app"]), ("two of the app's re-checks", False, signin, [page, "app", "app"]),
+           ("a widget's re-check beside it", False, signin, [page, "widget"]), ("an unknown sender's", False, signin, [page, "other"]),
+           ("the app's before it came forward", False, signin, [page, "app-early"]), ("another page too", False, signin, [page, details]),
+           ("the App Store beside a page of Hearth's own", False, signin, [page, "open https://apps.apple.com/app/id1"]),
+           ("the missing app's store page", True, cp, ["open chargepoint://", "open chargepoint://", "open https://apps.apple.com/app/id356866743"]),
+           ("another web page", False, cp, ["open chargepoint://", "open https://example.com/"]),
+           ("a web page reached by its link", True, e("opensUrl", url="https://127.0.0.1"), [page, "open https://127.0.0.1/x"]),
+           ("a web page reached by another link", False, e("opensUrl", url="https://127.0.0.1"), [details, "open https://127.0.0.1/x"]),
+           ("no URL named", False, e("opensUrl"), [page]),
+           ("one link of Hearth's", True, e("opensApp", screen="car"), [details]), ("two", False, e("opensApp", screen="car"), [details, details]),
+           ("another app's link", False, e("exception", screen="car"), ["open tesla://"]),
+           ("the refresh key", True, e("reads"), ["widget"]), ("the refresh key twice", False, e("reads"), ["widget", "widget"]),
+           ("the app's re-check on a refresh key", False, e("reads"), ["app"]), ("a refresh key that opens a page", False, e("reads"), ["widget", page]),
+           ("a join", True, e("sends", command="join"), ["join"]), ("a join and a leave", False, e("sends", command="join"), ["join", "leave"]),
+           ("a join twice", False, e("sends", command="join"), ["join", "join"]), ("a join sent twice as declared", True, e("sends", command="join", count=2), ["join", "join"]),
+           ("a join that opens a page", False, e("sends", command="join"), ["join", page]), ("nothing sent", False, e("sends", command="join"), []),
+           ("snooze 10", True, e("sends", command="snooze", minutes=10), ["snooze 10"]), ("30 for 10", False, e("sends", command="snooze", minutes=10), ["snooze 30"]),
+           ("a service", True, e("sends", service="light."), ["light.turn_on"]), ("another service", False, e("sends", service="light."), ["lock.unlock"]),
+           ("a service and a re-check", False, e("appSends", service="light."), ["light.turn_on", "app"]),
+           ("in place, by its words", True, e("inPlace", all=["x"]), []), ("in place, by its send", True, e("inPlace", command="still"), ["still"]),
+           ("in place, by its words, and a send", False, e("inPlace", all=["x"]), ["still"])]
+    for outcome in ("noop", "step", "early", "closes", "reads", "refused", "busy", "drawn", "inPlace", "openAppKey", "opensApp", "exception", "opensUrl",
+                    "appShows", "appAbsent", "systemAlert", "appReads", "appNoSend", "anything new"):
+        out += [(f"{outcome}: a tap that unlocks the door", False, e(outcome), ["lock.unlock"]), (f"{outcome}: nothing sent", True, e(outcome), []),
+                (f"{outcome}: another app's page", False, e(outcome), ["open https://example.com/"]),
+                (f"{outcome}: the app's one re-check", outcome in FORWARD, e(outcome), ["app"]), (f"{outcome}: two of them", False, e(outcome), ["app", "app"])]
+        if outcome not in ("opensApp", "exception"):
+            out.append((f"{outcome}: Hearth's own page", False, e(outcome), [details]))
+    return [dict(zip(("name", "ok", "expect", "log"), x)) for x in out]
+
+
+SEND_EXAMPLES = _send_examples()

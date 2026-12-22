@@ -84,6 +84,17 @@ def known_refusal(repo, sha, rid, entry, known, scope):
     return f"its symptom's source changed: {changed[0]}" if changed else None
 
 
+def send_refusals(cases, rec, verdicts, in_scope):
+    """The record's taps that sent or opened something, judged again here from cases.json at this commit."""
+    taps, groups = rec.get("sentOrOpened"), cases.get("groups", [])
+    if not isinstance(taps, list):
+        return ["it doesn't list what its taps sent and opened"]
+    out = [f"{t.get('row')} in {t.get('group')} ({t.get('target')}): {p}" for t in taps if (p := symptoms.pass_problem(groups, t))]
+    passed = {rid for rid, v in verdicts.items() if v == "passed" and in_scope(rid)}
+    out += [f"{cid} passed, but its send isn't listed" for _, cid in record.unsent(groups, taps, passed)]
+    return out
+
+
 def scope_refusals(repo, sha, x, rec, scopes, names):
     """A scoped record: its owner approval, used once, for the commit it ran."""
     out = []
@@ -233,6 +244,7 @@ def main():
             why += scope_refusals(repo, sha, x, rec, scopes, names)
             spec = scopes.get(scope_name) or {}
             in_scope = lambda rid, pats=spec.get("rows", []): any(fnmatch.fnmatchcase(rid, p) for p in pats)
+        why += send_refusals(json.loads(cases.stdout) if cases.returncode == 0 else {}, rec, verdicts, in_scope)
         for rid, verdict in verdicts.items():
             if verdict == "passed":
                 continue

@@ -1473,9 +1473,1519 @@ final class TapMatrixTests: XCTestCase {
     "target": "text (Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)( \\([0-9] of [0-9]\\))?"
    }
   ]
- }
+ },
+ "sends": [
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page"
+   ],
+   "name": "Sign in opens the brain page",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "leave"
+   ],
+   "name": "Sign in that also leaves the queue",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "app"
+   ],
+   "name": "the app's re-check beside it",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "app",
+    "app"
+   ],
+   "name": "two of the app's re-checks",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "widget"
+   ],
+   "name": "a widget's re-check beside it",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "other"
+   ],
+   "name": "an unknown sender's",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "app-early"
+   ],
+   "name": "the app's before it came forward",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "open hearth://chargepoint-details"
+   ],
+   "name": "another page too",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "open https://apps.apple.com/app/id1"
+   ],
+   "name": "the App Store beside a page of Hearth's own",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "chargepoint://"
+   },
+   "log": [
+    "open chargepoint://",
+    "open chargepoint://",
+    "open https://apps.apple.com/app/id356866743"
+   ],
+   "name": "the missing app's store page",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "chargepoint://"
+   },
+   "log": [
+    "open chargepoint://",
+    "open https://example.com/"
+   ],
+   "name": "another web page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "https://127.0.0.1"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "open https://127.0.0.1/x"
+   ],
+   "name": "a web page reached by its link",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "https://127.0.0.1"
+   },
+   "log": [
+    "open hearth://chargepoint-details",
+    "open https://127.0.0.1/x"
+   ],
+   "name": "a web page reached by another link",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [
+    "open hearth://brain-page"
+   ],
+   "name": "no URL named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensApp",
+    "screen": "car"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "one link of Hearth's",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensApp",
+    "screen": "car"
+   },
+   "log": [
+    "open hearth://chargepoint-details",
+    "open hearth://chargepoint-details"
+   ],
+   "name": "two",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "exception",
+    "screen": "car"
+   },
+   "log": [
+    "open tesla://"
+   ],
+   "name": "another app's link",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "widget"
+   ],
+   "name": "the refresh key",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "widget",
+    "widget"
+   ],
+   "name": "the refresh key twice",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "the app's re-check on a refresh key",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "widget",
+    "open hearth://brain-page"
+   ],
+   "name": "a refresh key that opens a page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "join",
+    "outcome": "sends"
+   },
+   "log": [
+    "join"
+   ],
+   "name": "a join",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "join",
+    "outcome": "sends"
+   },
+   "log": [
+    "join",
+    "leave"
+   ],
+   "name": "a join and a leave",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "join",
+    "outcome": "sends"
+   },
+   "log": [
+    "join",
+    "join"
+   ],
+   "name": "a join twice",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "join",
+    "count": 2,
+    "outcome": "sends"
+   },
+   "log": [
+    "join",
+    "join"
+   ],
+   "name": "a join sent twice as declared",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "join",
+    "outcome": "sends"
+   },
+   "log": [
+    "join",
+    "open hearth://brain-page"
+   ],
+   "name": "a join that opens a page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "join",
+    "outcome": "sends"
+   },
+   "log": [],
+   "name": "nothing sent",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "snooze",
+    "minutes": 10,
+    "outcome": "sends"
+   },
+   "log": [
+    "snooze 10"
+   ],
+   "name": "snooze 10",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "snooze",
+    "minutes": 10,
+    "outcome": "sends"
+   },
+   "log": [
+    "snooze 30"
+   ],
+   "name": "30 for 10",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "sends",
+    "service": "light."
+   },
+   "log": [
+    "light.turn_on"
+   ],
+   "name": "a service",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "sends",
+    "service": "light."
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "another service",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appSends",
+    "service": "light."
+   },
+   "log": [
+    "light.turn_on",
+    "app"
+   ],
+   "name": "a service and a re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "all": [
+     "x"
+    ],
+    "outcome": "inPlace"
+   },
+   "log": [],
+   "name": "in place, by its words",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "still",
+    "outcome": "inPlace"
+   },
+   "log": [
+    "still"
+   ],
+   "name": "in place, by its send",
+   "ok": true
+  },
+  {
+   "expect": {
+    "all": [
+     "x"
+    ],
+    "outcome": "inPlace"
+   },
+   "log": [
+    "still"
+   ],
+   "name": "in place, by its words, and a send",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "noop"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "noop: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "noop"
+   },
+   "log": [],
+   "name": "noop: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "noop"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "noop: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "noop"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "noop: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "noop"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "noop: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "noop"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "noop: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "step"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "step: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "step"
+   },
+   "log": [],
+   "name": "step: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "step"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "step: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "step"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "step: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "step"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "step: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "step"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "step: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "early"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "early: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "early"
+   },
+   "log": [],
+   "name": "early: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "early"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "early: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "early"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "early: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "early"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "early: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "early"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "early: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "closes"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "closes: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "closes"
+   },
+   "log": [],
+   "name": "closes: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "closes"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "closes: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "closes"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "closes: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "closes"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "closes: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "closes"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "closes: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "reads: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [],
+   "name": "reads: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "reads: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "reads: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "reads: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "reads: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "refused"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "refused: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "refused"
+   },
+   "log": [],
+   "name": "refused: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "refused"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "refused: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "refused"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "refused: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "refused"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "refused: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "refused"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "refused: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "busy"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "busy: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "busy"
+   },
+   "log": [],
+   "name": "busy: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "busy"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "busy: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "busy"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "busy: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "busy"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "busy: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "busy"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "busy: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "drawn"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "drawn: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "drawn"
+   },
+   "log": [],
+   "name": "drawn: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "drawn"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "drawn: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "drawn"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "drawn: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "drawn"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "drawn: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "drawn"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "drawn: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "inPlace"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "inPlace: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "inPlace"
+   },
+   "log": [],
+   "name": "inPlace: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "inPlace"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "inPlace: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "inPlace"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "inPlace: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "inPlace"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "inPlace: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "inPlace"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "inPlace: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "openAppKey: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "openAppKey"
+   },
+   "log": [],
+   "name": "openAppKey: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "openAppKey: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "openAppKey: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "openAppKey: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "openAppKey: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensApp"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "opensApp: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensApp"
+   },
+   "log": [],
+   "name": "opensApp: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensApp"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "opensApp: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensApp"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "opensApp: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensApp"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "opensApp: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "exception"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "exception: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "exception"
+   },
+   "log": [],
+   "name": "exception: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "exception"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "exception: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "exception"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "exception: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "exception"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "exception: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "opensUrl: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [],
+   "name": "opensUrl: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "opensUrl: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "opensUrl: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "opensUrl: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "opensUrl: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appShows"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "appShows: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appShows"
+   },
+   "log": [],
+   "name": "appShows: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appShows"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "appShows: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appShows"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "appShows: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appShows"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "appShows: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appShows"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "appShows: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appAbsent"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "appAbsent: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appAbsent"
+   },
+   "log": [],
+   "name": "appAbsent: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appAbsent"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "appAbsent: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appAbsent"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "appAbsent: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appAbsent"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "appAbsent: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appAbsent"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "appAbsent: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "systemAlert"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "systemAlert: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "systemAlert"
+   },
+   "log": [],
+   "name": "systemAlert: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "systemAlert"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "systemAlert: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "systemAlert"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "systemAlert: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "systemAlert"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "systemAlert: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "systemAlert"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "systemAlert: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appReads"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "appReads: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appReads"
+   },
+   "log": [],
+   "name": "appReads: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appReads"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "appReads: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appReads"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "appReads: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appReads"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "appReads: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appReads"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "appReads: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appNoSend"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "appNoSend: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appNoSend"
+   },
+   "log": [],
+   "name": "appNoSend: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appNoSend"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "appNoSend: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appNoSend"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "appNoSend: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appNoSend"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "appNoSend: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appNoSend"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "appNoSend: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "anything new"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "anything new: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "anything new"
+   },
+   "log": [],
+   "name": "anything new: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "anything new"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "anything new: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "anything new"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "anything new: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "anything new"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "anything new: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "anything new"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "anything new: Hearth's own page",
+   "ok": false
+  }
+ ]
 }
 """#
+    /// Every outcome cases.json expects.
+    static let outcomes = ["appAbsent", "appNoSend", "appReads", "appSends", "appShows", "busy", "closes", "drawn", "early", "exception", "noop", "openAppKey", "opensApp", "opensUrl", "reads", "sends", "step", "systemAlert"]
     /// Every widget group and the size it needs.
     static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
 
@@ -1528,14 +3038,72 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(TapMatrix.readLog(["seq": 0, "entries": [[String: Any]]()], since: -1).readable, "the place wasn't known")
         let none = Log(entries: []), unread = Log(entries: [], readable: false), sent = Log(entries: [unlock]), again = Log(entries: [check])
         XCTAssertFalse(TapMatrix.isQuiet(front: "springboard", unread), "an unread log was quiet")
-        XCTAssertFalse(TapMatrix.appNoSendPass(unread)); XCTAssertFalse(TapMatrix.appReadsPass(unread)); XCTAssertFalse(TapMatrix.opensOnly(unread))
+        XCTAssertFalse(TapMatrix.appNoSendPass(unread)); XCTAssertFalse(TapMatrix.appReadsPass(unread))
         XCTAssertFalse(unread.matches(["command": "x", "count": 0]), "an unread log matched")
-        XCTAssertFalse(TapMatrix.opensOnly(sent), "a tap that opens and unlocks"); XCTAssertTrue(TapMatrix.opensOnly(again))
         XCTAssertNil(TapMatrix.sealFault(judged: none, last: none)); XCTAssertNil(TapMatrix.sealFault(judged: sent, last: sent))
         XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: sent), "a late send")
-        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: sent, recheckAllowed: true), "a late send, Hearth in front")
-        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: again), "a late re-check from the widget")
-        XCTAssertNil(TapMatrix.sealFault(judged: none, last: again, recheckAllowed: true), "the app's own re-check")
+        var tapped = check; tapped["body"] = ["command": "checkPlugs", "via": "widget"]
+        let byWidget = Log(entries: [tapped]), own = Log.Rechecks(app: 1, after: 10), key = Log.Rechecks(widget: 1, after: 10)
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: sent, was: own), "a late send, Hearth in front")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: again), "a late re-check on the Home Screen")
+        XCTAssertNil(TapMatrix.sealFault(judged: none, last: again, was: own), "the app's own re-check")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: again, was: .init(app: 1, after: 30)), "the app's, before it came forward")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: again, last: Log(entries: [check, check]), was: own), "the app's second one")
+        XCTAssertNil(TapMatrix.sealFault(judged: again, last: Log(entries: [check, check]), was: own, now: .init(app: 2, after: 10)), "the harness's own launch since")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: byWidget, was: own), "a widget's late re-check excused as the app's")
+        XCTAssertNil(TapMatrix.sealFault(judged: none, last: byWidget, was: key), "a refresh key's own re-check")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: byWidget, last: Log(entries: [tapped, tapped]), was: key), "a refresh key's second one")
+        // The send rule in two languages: symptoms.SEND_EXAMPLES, judged here as record.py and check_record.py judge them.
+        func log(_ names: [String]) -> Log {
+            Log(entries: names.map { name in
+                if name.hasPrefix("open ") { return ["kind": "event", "event": ["url": String(name.dropFirst(5))]] }
+                if name.contains(".") { return ["method": "POST", "path": "/api/services/" + name.replacingOccurrences(of: ".", with: "/")] }
+                switch name {
+                case "app": return check
+                case "app-early": return check.merging(["t": 5.0]) { $1 }
+                case "widget": return tapped
+                case "other": return check.merging(["headers": ["User-Agent": "HearthWidgets/1"]]) { $1 }
+                default:
+                    let parts = name.split(separator: " "), minutes = parts.count > 1 ? Int(parts[1]) : nil
+                    return ["method": "POST", "path": "/v1/phone/command", "body": ["command": String(parts[0]), "minutes": minutes as Any? ?? NSNull()]]
+                }
+            })
+        }
+        let sends = ((try? JSONSerialization.jsonObject(with: Data(Self.symptomExamples.utf8))) as? [String: Any])?["sends"] as? [[String: Any]] ?? []
+        XCTAssertGreaterThan(sends.count, 100)
+        for example in sends {
+            let expect = example["expect"] as? [String: Any] ?? [:], outcome = expect["outcome"] as? String ?? ""
+            let found = TapMatrix.undeclared(outcome: outcome, expect: expect, log: log(example["log"] as? [String] ?? []), after: 10)
+            XCTAssertEqual(found == nil, example["ok"] as? Bool, "\(outcome), \(example["name"] ?? ""): \(found ?? "nothing undeclared")")
+        }
+        for outcome in Self.outcomes {   // every outcome a case may expect: unread is never nothing, an undeclared unlock never passes
+            XCTAssertNotNil(TapMatrix.undeclared(outcome: outcome, expect: [:], log: unread, after: 0), outcome)
+            XCTAssertNotNil(TapMatrix.undeclared(outcome: outcome, expect: ["command": "join"], log: sent, after: 0), outcome)
+        }
+        // A crash after Hearth came forward (review E), and Hearth where its case needs it.
+        XCTAssertNotNil(TapMatrix.crashFault(outcome: "opensApp", front: "hearth", state: .notRunning), "a crash after it came forward")
+        XCTAssertNotNil(TapMatrix.crashFault(outcome: "opensApp", front: "hearth", state: .runningBackground), "it left again")
+        XCTAssertNil(TapMatrix.crashFault(outcome: "opensApp", front: "hearth", state: .runningForeground))
+        XCTAssertNotNil(TapMatrix.crashFault(outcome: "openAppKey", front: "hearth", state: .notRunning))
+        XCTAssertNil(TapMatrix.crashFault(outcome: "openAppKey", front: "hearth", state: .runningBackground))
+        XCTAssertNil(TapMatrix.crashFault(outcome: "noop", front: "springboard", state: .notRunning), "Hearth isn't needed on the Home Screen")
+        // The group's own widget (review D and G): with a leftover beside it, never the wrong one, never a guess.
+        let top = CGRect(x: 26, y: 90, width: 350, height: 164), under = CGRect(x: 26, y: 290, width: 350, height: 164)
+        XCTAssertEqual(TapMatrix.pick([top, under], at: nil, own: [false, true]), .one(1), "a leftover with the marker was taken")
+        XCTAssertEqual(TapMatrix.pick([top], at: nil, own: [false]), TapMatrix.Pick.none, "only the leftover is there")
+        XCTAssertEqual(TapMatrix.pick([top, under], at: nil, own: [true, true]), .several(2), "two candidates match")
+        XCTAssertEqual(TapMatrix.pick([top, under], at: under, own: []), .one(1), "found again where it was")
+        XCTAssertEqual(TapMatrix.pick([top], at: under, own: []), TapMatrix.Pick.none, "it is gone; another stands elsewhere")
+        XCTAssertEqual(TapMatrix.distinct([top.insetBy(dx: -4, dy: -4), top, under]).count, 2, "a widget's own layers are one widget")
+        XCTAssertEqual(TapMatrix.distinct([top.insetBy(dx: -4, dy: -4), top]), [1], "the smallest of its layers")
+        for (pattern, own, other) in [("^Lights( ›)?$", "Lights ›", "All lights off, Unavailable"), ("^Sign in$", "Sign in", "Sign in again"), ("^Raise heat to, now ", "Raise heat to, now 68°", "Raise heat setpoint, now 68")] {
+            let predicate = TapMatrix.identityPredicate(pattern)
+            XCTAssertTrue(predicate.evaluate(with: ["label": own]), pattern); XCTAssertFalse(predicate.evaluate(with: ["label": other]), pattern)
+        }
+        XCTAssertNil(TapMatrix.setupSend(none, declared: [])); XCTAssertNil(TapMatrix.setupSend(sent, declared: ["lock.unlock"])); XCTAssertNil(TapMatrix.setupSend(again, declared: []))
+        XCTAssertNotNil(TapMatrix.setupSend(sent, declared: []), "a set-up step that unlocks"); XCTAssertNotNil(TapMatrix.setupSend(unread, declared: []))
+        XCTAssertNotNil(TapMatrix.setupSend(Log(entries: [unlock, unlock]), declared: ["lock.unlock"])); XCTAssertNotNil(TapMatrix.setupSend(byWidget, declared: []))
+        XCTAssertNotNil(TapMatrix.setupSend(Log(entries: [check, check]), declared: []), "the app's re-check twice before the mark")
         XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: unread)); XCTAssertNotNil(TapMatrix.sealFault(judged: unread, last: none))
         XCTAssertEqual(again.rechecks(after: 10), [["byApp": true, "afterHome": true]])
         XCTAssertEqual(again.rechecks(after: 30), [["byApp": true, "afterHome": false]])
@@ -1553,6 +3121,9 @@ final class TapMatrixTests: XCTestCase {
         let gated: [[String: Any]] = [["row": "CPW-ALL-REFRESH", "label": "Check again"]]
         XCTAssertEqual(TapMatrix.gatedMissing(gated, items: [item("Check again", true)]).count, 0)
         XCTAssertEqual(TapMatrix.gatedMissing(gated, items: [item("Check again", false), item("Stay", true)]).count, 1, "a text is no key")
+        let stamp: [[String: Any]] = [["row": "W-ALL-STAMP", "label": "Checked", "texts": ["Checked", "Checking"]]]
+        XCTAssertEqual(TapMatrix.gatedMissing(stamp, items: [item("Checking", false)]).count, 0)
+        XCTAssertEqual(TapMatrix.gatedMissing(stamp, items: [item("Checked", true), item("6:57 AM", false)]).count, 1, "a widget with no stamp")
         XCTAssertEqual(TapMatrix.namedTwins([["target": ["kind": "key", "label": "Check again", "nth": 1]], ["target": ["kind": "key", "label": "Leave"]]]),
                        ["Check again": [1]])
         XCTAssertEqual(TapMatrix.otherApps(["com.rohit.hearth.tapmatrix.xctrunner", "com.apple.springboard", "com.apple.Maps", "com.rohit.hearth"]), ["com.apple.Maps"])
@@ -1773,7 +3344,9 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(TapMatrix.isQuiet(front: "hearth", readOnly), "Hearth in front counted as quiet")
         XCTAssertTrue(TapMatrix.isQuiet(front: "springboard", readOnly), "a read alone wasn't quiet")
         XCTAssertFalse(TapMatrix.appReadsPass(TapMatrix.StubLog(entries: [snapshot, join])), "an in-app read that fired a join passed")
-        XCTAssertTrue(TapMatrix.appReadsPass(TapMatrix.StubLog(entries: [snapshot, recheck])), "an in-app read with its re-check failed")
+        let own = recheck.merging(["t": 1.0, "body": ["command": "checkPlugs", "via": "card"], "headers": ["User-Agent": "Hearth/1"]]) { $1 }
+        XCTAssertTrue(TapMatrix.appReadsPass(TapMatrix.StubLog(entries: [snapshot, own])), "an in-app read with its re-check failed")
+        XCTAssertFalse(TapMatrix.appReadsPass(TapMatrix.StubLog(entries: [snapshot, recheck])), "an in-app read excused another sender's re-check")
         XCTAssertFalse(TapMatrix.appReadsPass(only), "a re-check alone passed as an in-app read")
         XCTAssertFalse(TapMatrix.appNoSendPass(joinOnly), "an in-app change that fired a join passed as sending nothing")
         XCTAssertFalse(TapMatrix.appNoSendPass(only), "an in-app change that fired a re-check passed as sending nothing")

@@ -98,6 +98,7 @@ stub taskpolicy 'shift; exec "$@"'
 stub lockf 'while :; do case "$1" in -k) shift ;; -t) shift 2 ;; *) break ;; esac; done; shift; "$@"; rc=$?
 [ -f "$T/build.who" ] || cp "$T/locks/xcodebuild.who" "$T/build.who"; exit $rc'
 stub xcrun '[ "${SIMCTL:-}" = hang ] && { sleep 30 & wait; }; [ "${SIMCTL:-}" = fail ] && { echo no simctl; exit 72; }; echo "{\"runtimes\":[]}"'
+stub df 'gb=100; [ "$2" = "${LOW:-}" ] && gb="$LOW_GB"; printf "Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/x 1 1 %s 1%% /\n" $((gb * 1048576))'
 stub swap 'case "$1" in xcode) cp "$T/new.plist" "$T/X.app/Contents/version.plist" ;; sim) cp "$T/new-sim.plist" "$T/coresim.plist" ;; gone) rm "$T/X.app/Contents/version.plist" ;; esac'
 stub xcodebuild 'echo BUILD >> "$T/calls"; while [ "$1" != -derivedDataPath ]; do shift; done
 mkdir -p "$2/Build/Products/Debug-iphonesimulator/Hearth.app"; [ "${SWAP_AT:-}" = build ] && swap "$SWAP"
@@ -105,7 +106,7 @@ mkdir -p "$2/Build/Products/Debug-iphonesimulator/Hearth.app"; [ "${SWAP_AT:-}" 
 plists NEW 2; cp "$t/X.app/Contents/version.plist" "$t/new.plist"; cp "$t/coresim.plist" "$t/new-sim.plist"
 
 full_setup() {   # full_setup <run.sh>: the throwaway repo again, now with every later step stubbed
-  setup "$1"; plists OLD 1; rm -rf "$t/calls" "$t/build.who" "$t/dd" "$locks"/* "$t/evidence"; : > "$t/calls"; mkdir -p docs/tap-matrix
+  setup "$1"; plists OLD 1; mkdir -p "$t/cache"; rm -rf "$t/calls" "$t/build.who" "$t/dd" "$locks"/* "$t/evidence"; : > "$t/calls"; mkdir -p docs/tap-matrix
   cp scripts/tap-matrix/cases.py scripts/tap-matrix/coverage.py; cp scripts/tap-matrix/cases.py scripts/tap-matrix/build_identity.py
   printf 'import os\ndef known_allowed(entry, scope): return False\nif __name__ == "__main__": open(os.environ["T"] + "/calls", "a").write("RECORD\\n")\n' > scripts/tap-matrix/record.py
   cp "$here/scope_rows.py" "$here/symptoms.py" scripts/tap-matrix/
@@ -119,7 +120,7 @@ def put(src, dst, *subs):
     s = open(src).read()
     for a, b in subs: assert a in s, a; s = s.replace(a, b)
     open(dst, "w").write(s)
-put("scripts/tap-matrix/run.sh", "scripts/tap-matrix/run.sh", ("/tmp/hearth-locks", t + "/locks"), ("/tmp/tapmatrix-dd-$short", t + "/dd"), ("--within 60", "--within 2"))
+put("scripts/tap-matrix/run.sh", "scripts/tap-matrix/run.sh", ("/tmp/hearth-locks", t + "/locks"), ("/Volumes/xHome/DevCache/tapmatrix-dd/$short", t + "/dd"), ("/Volumes/xHome/DevCache", t + "/cache"), ("--within 60", "--within 2"))
 put(tool, "scripts/tap-matrix/toolchain.py", ("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/Info.plist", t + "/coresim.plist"),
     ('os.environ.get("DEVELOPER_DIR")', repr(t + "/X.app/Contents/Developer")))   # not the env: git and python3 are Xcode shims on a Mac
 PY
@@ -180,6 +181,18 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
   check "a simctl that fails stops the run" 1 "simctl failed (exit 72)" "RUN VOID" -- full SIMCTL=fail
   expect "... before the build" not called BUILD
   caught && return 1
+  local low
+  for low in "/tmp 9 10" "$t/cache 29 30"; do
+    full_setup "$1"; set -- "$1" $low
+    check "too little free space ($2: $3 GB) stops the run, saying how much it needs" 1 "$2 has $3 GB free, this run needs $4 GB" "TEST BUILD" -- full LOW="$2" LOW_GB="$3"
+    expect "... before the build" not called BUILD
+    # (Only on the real file: a whole run each, and CI allows this job 5 minutes.)
+    [ -z "${VERBOSE:-}" ] || { full_setup "$1"; check "exactly enough ($2: $4 GB) runs" 0 "done (session" "not started" -- full LOW="$2" LOW_GB="$4"; }
+    caught && return 1
+  done
+  full_setup "$1"; rm -rf "$t/cache"
+  check "the build disk not mounted stops the run" 1 "isn't there" "TEST BUILD" -- full
+  caught && return 1
   full_setup "$1"; rm "$t/X.app/Contents/version.plist"
   check "an unreadable Xcode version stops the run" 1 "can't tell which Xcode" - -- full
   fails=$((total + fails)); cd "$here"; return $fails
@@ -195,6 +208,9 @@ mutant "a void run keeps its DerivedData" '  rm -rf "$dd"
   exit 4' '  exit 4'
 mutant "a void run exits like a failure" 'exit 4' 'exit 1'
 mutant "a scope list from outside reaches a full run" 'TAPMATRIX_SCOPE_ROWS=""' ':'
+mutant "the Mac's own disk not checked" 'enough_space /tmp 10 && ' ''
+mutant "the build disk not checked" '&& enough_space /Volumes/xHome/DevCache 30 ' ''
+mutant "a build disk that isn't mounted" '[ -d /Volumes/xHome/DevCache ] ||' 'true ||'
 mutant "simctl not checked" 'toolchain.py simctl --within 60 ||' 'toolchain.py versions --within 60 ||'
 mutant "the lock note's literal date" 'echo \"free (tap-matrix $short released \$(date +%H:%M:%S))\"' "echo 'free (tap-matrix \$short released \\\$(date +%H:%M:%S))'"
 # Teardown (the real sim_session.sh) with a simctl that hangs: it names the Simulator and returns.

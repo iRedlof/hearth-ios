@@ -56,6 +56,19 @@ def source_at(sha):
     return read
 
 
+def sent_or_opened(results, in_scope):
+    """Every passed tap that sent or opened anything, in full: check_record.py judges each of them again."""
+    keep = lambda r: r.get("result") == "passed" and in_scope(r.get("row")) and any((r.get("facts") or {}).get(k) for k in ("sent", "opens"))
+    return [{k: r.get(k) for k in ("group", "row", "case", "target", "outcome", "facts")} for r in results if keep(r)]
+
+
+def unsent(groups, taps, passed_rows):
+    """Cases of passed rows that declare a send, with no tap here that sent anything: (group, case)."""
+    seen = collections.Counter(t.get("case") for t in taps if (t.get("facts") or {}).get("sent"))
+    return [(g["id"], c["id"]) for g in groups for c in g.get("cases", [])
+            if c["row"] in passed_rows and (c.get("expect") or {}).get("outcome") in ("sends", "appSends") and seen[c["id"]] != 1]
+
+
 def reset_problem(reset, scoped):
     """Why an alarm reset fails the run (review of d140f8d2): it means a tap sent an alarm, lock or garage
     command. A scoped run taps nothing that may; a full run only what the reset's own case expects."""
@@ -118,6 +131,11 @@ def completeness(args, cases, results, in_scope):
                            "detail": f"a result for {cid} names {r.get('group')}/{r.get('row')}, not {expected[cid][0]}/{expected[cid][1]}"})
     for cid in sorted(set(seen) - set(expected)):
         faults.append({"group": "*", "target": cid, "detail": "a result for a case this run didn't mean to run"})
+    # A pass is only a pass if it sent and opened nothing but what its case declares (review of 7f18434f, A).
+    for r in results:
+        problem = symptoms.pass_problem(groups, r) if r.get("result") == "passed" and in_scope(r.get("row")) else None
+        if problem:
+            faults.append({"group": r.get("group"), "target": f"{r.get('row')} {r.get('target')}", "detail": problem})
     discovered = {r.get("group") for r in results if r.get("row") == "DISCOVERY" and r.get("result") == "passed"}
     for g in groups:
         rules = (g.get("discover") or {}).get("rules") or []
@@ -272,6 +290,7 @@ def main():
         # Every substitute with who signed it off, when, and the ruling's words.
         "approvals": [dict(r["approval"], id=r["id"], reason=r.get("why")) for r in rows if r.get("approval")],
         "rows": rows, "evidence": args.evidence,
+        "sentOrOpened": sent_or_opened([r for r in everything if in_scope(r.get("row"))], in_scope),
         "resets": [{"group": r.get("group"), "detail": r.get("detail"), "facts": r.get("facts")} for r in resets],
     }
     if scope is not None:

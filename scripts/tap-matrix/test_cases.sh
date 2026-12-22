@@ -130,11 +130,57 @@ assert add.index("let tapped = add.exists") < add.index("add.tap()") and "return
 print("ok   rerun L: a widget's other sizes are tried until the one the group needs is on the Home Screen")
 # Review of d140f8d2: where the evidence rules (tested in testSelfEvidence) are used.
 def fun(name): b = eng[eng.index(f"func {name}("):]; return b[:b.index("\n    }\n")]
-for f in ("judge", "judgeLock", "judgeApp"):
-    b = fun(f); assert b.index("Self.sealFault(") < b.rindex("record(gid:") and "judgedLog = (seq, last)" in b, f
-assert fun("restore").index("checkAfterVerdict(gid: gid)") < fun("restore").index("home()") and "checkAfterVerdict(" in fun("finish")
-assert fun("runLiveActivity").count("checkAfterVerdict(") == 2 and "checkAfterVerdict(" in fun("runApp")
-print("ok   evidence: the log is read again before every verdict, and once more before the next case")
+for f in ("judge", "judgeLock", "judgeApp"):   # every verdict that can pass a tap: one rule, after the last read of the log
+    b = fun(f)
+    assert b.count("sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,") == b.count("verdictFault(") == 1 and "Self.sealFault(" not in b, f
+    assert b.index("last = stubLog(since: seq)") < b.index("verdictFault(") < b.index("if sealed != nil { pass = false }") < b.rindex("record(gid:"), f
+    assert "facts: facts(tapped: " in b[b.rindex("record(gid:"):] and "log: last," in b[b.rindex("record(gid:"):], (f, "the record can't judge its passes again")
+    assert "pass = true" not in b[b.index("verdictFault("):] and "pass = " not in b[b.index("if sealed != nil { pass = false }") + 34:].replace("pass: pass", ""), f
+b = fun("verdictFault"); assert all(x in b for x in ("return setupFault ??", "?? Self.crashFault(", "?? Self.sealFault(", "?? Self.undeclared(", "judgedTap = JudgedTap("))
+judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
+assert judges == ["judge", "judgeLock", "judgeApp"], judges
+passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
+assert passes == ['"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
+assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 3 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
+print("ok   evidence: the three judges, and only they, pass a tap, each by the one rule for what it may send")
+# Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
+# method's first case, an alarm reset and the probes, which judge nothing.
+starts = {n: fun(n).count("caseStart()") for n in ("runCase", "discover", "runLiveActivity", "runApp", "runDeepLinks", "finish")}
+assert starts == {"runCase": 1, "discover": 3, "runLiveActivity": 2, "runApp": 1, "runDeepLinks": 1, "finish": 1}, starts
+names = [(m.start(), m.group(1)) for m in re.finditer(r"\n    (?:private |static )*func (\w+)", eng)]
+readers = {[n for at, n in names if at < m.start()][-1] for m in re.finditer(r"stubSeq\(\)", eng)}
+assert readers == {"stubSeq", "seedStage", "caseStart", "runProbe", "runWidget", "mark", "resetAlarm"}, (readers, "a case that starts at a new read of the log")
+b = fun("caseStart"); assert b.count("stubLog(since: tap.seq)") == 1 and "return now.readable ? now.end : stubSeq()" in b and "record(gid: tap.gid, row: tap.row" in b
+assert fun("finish").index("caseStart()") < fun("finish").index("TAPMATRIX-END")
+print("ok   evidence: every case starts exactly where the last read of the log ended; what falls between is the last tap's")
+# The group's own widget (D, G) and every Lock Screen key (F).
+assert "widgetIdentity = group[" in fun("runWidget") and "Self.pick(" in fun("widget") and "widgetFault = " in fun("widget")
+seeds = {g["id"]: g for g in groups}
+for g in groups:
+    if g["surface"] != "widget": continue
+    assert g.get("identity") if g["id"].startswith("w:") else g.get("tellApart"), (g["id"], "nothing tells it from another widget")
+assert seeds["w:Batteries"]["identity"] == ["^Batteries$", "^Check again$"] and "^Sign in$" in seeds["w:Lights:ha-401"]["identity"] and "^Sign in$" in seeds["w:Home Alarm:ha-401"]["identity"]
+assert all(g["seed"]["marker"] != "Home Alarm" for g in groups if g["surface"] == "widget"), "no card draws 'Home Alarm'"
+for sid, keys in cases.LA_STAGE_KEYS.items():
+    assert [k["label"] for k in seeds["la:" + sid]["gated"]] == keys, sid
+    for key in seeds["la:" + sid]["gated"]: assert any(c["row"] == key["row"] and c["target"].get("label") == key["label"] for c in seeds["la:" + sid]["cases"]), (sid, key)
+assert [c["row"] for c in seeds["la:08-offer-snoozes-unknown"]["cases"]] == ["LA-08-SECOND", "LA-04-ACCEPT", "LA-07-LEAVE"]
+try: cases.lock_keys("la:x", ["Accept now", "Leave"], [("R", k("Leave"), {})]); raise AssertionError("an untapped key")
+except SystemExit: pass
+for w in cases.STAMPED: assert [key for key in seeds["w:" + w]["gated"] if key["row"] == "W-ALL-STAMP" and key["texts"] == ["Checked", "Checking"]], w
+assert len(cases.STAMPED) == 8
+print("ok   review of 7f18434f: each widget by its own identity; every Lock Screen key and every stamp is required")
+# The send rule, on the examples the harness's self-test judges too, and against the real cases.
+for e in symptoms.SEND_EXAMPLES:
+    assert (symptoms.send_problem(e["expect"], symptoms.log_facts(e["log"])) is None) is e["ok"], e["name"]
+lapsed = next(c for c in seeds["la:X-lapsed"]["cases"] if c["row"] == "LA-X-LAPSED-SIGNIN")
+signin = dict(group="la:X-lapsed", case=lapsed["id"], row=lapsed["row"], target="key Sign in", outcome="opensUrl")
+assert symptoms.pass_problem(groups, dict(signin, facts=symptoms.log_facts(["open hearth://brain-page"]))) is None
+assert "leave" in symptoms.pass_problem(groups, dict(signin, facts=symptoms.log_facts(["open hearth://brain-page", "leave"])))
+for case in ("la:X-lapsed#99", None): assert symptoms.pass_problem(groups, dict(signin, case=case, facts=symptoms.log_facts([])))
+heat = dict(group="w:Thermostat", row="W-THERMO-STEP", target="button Raise heat setpoint, now 68° (1 of 2)", outcome="sends")
+assert symptoms.pass_problem(groups, dict(heat, facts=symptoms.log_facts(["climate.set_temperature"]))) is None and symptoms.pass_problem(groups, dict(heat, facts=symptoms.log_facts(["lock.unlock"])))
+print(f"ok   sends: {len(symptoms.SEND_EXAMPLES)} taps judged by what they sent and opened; Sign in that leaves is refused")
 assert "guard log.readable else" in fun("resetAlarm") and "stubGet" not in fun("judge") + fun("judgeApp") + fun("judgeLock")
 print("ok   evidence: every judge reads the log through the one reader that knows an unread log")
 assert fun("run").index("loadApps()") < fun("run").index("runGroup(") and "for (id, app) in installed where app.state == .runningForeground { return id }" in fun("frontmost")

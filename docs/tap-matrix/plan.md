@@ -205,7 +205,7 @@ workflow `iOS checks` (#281) and again as the first step of every gate run.
 
 1. Checks the worktree is clean and at that SHA.
 2. **Build (one heavy job):** `lockf -k /tmp/hearth-locks/xcodebuild.lock taskpolicy -b xcodebuild
-   build-for-testing -scheme HearthTapMatrix -derivedDataPath /tmp/tapmatrix-dd-<sha> -skipMacroValidation`
+   build-for-testing -scheme HearthTapMatrix -derivedDataPath /Volumes/xHome/DevCache/tapmatrix-dd/<sha> -skipMacroValidation`
    (Debug simulator). Then, under the same lock, the Release-config smoke build.
 3. **Simulator:** under `lockf -k /tmp/hearth-locks/sim-03.lock`:
    1. create a private device (`xcrun simctl create tapmatrix-<sha> "iPhone 17 Pro"`), boot it, add the
@@ -213,7 +213,7 @@ workflow `iOS checks` (#281) and again as the first step of every gate run.
    2. start the stub on 127.0.0.1;
    3. `taskpolicy -b xcodebuild test-without-building -only-testing:HearthTapMatrixTests`;
    4. then the Release smoke.
-4. **Cleanup:** shut down and **delete** the Simulator, delete `/tmp/tapmatrix-dd-<sha>`, stop the stub,
+4. **Cleanup:** shut down and **delete** the Simulator, delete `/Volumes/xHome/DevCache/tapmatrix-dd/<sha>`, stop the stub,
    delete the CA. Evidence (xcresult, screenshots, stub log) is kept under
    `hearth-task-artifacts/tap-matrix/runs/<sha>/`.
 
@@ -253,13 +253,30 @@ their approval, and a full run has none. The one send allowed is `checkPlugs` fo
 needs the source at the tested commit to still map its key to `chargepoint://`, and the record states the limit:
 ChargePoint isn't installed in the Simulator, so `chargepoint://` itself isn't observed.
 
-**Nothing sent means the log was read.** A stub log that can't be read is a fault, never "nothing sent". It is read
-again just before each verdict and once more before the card is restored, so a late send counts against its own tap.
-A tap that opens Hearth and also sends anything but the app's own plug re-check fails.
+**One rule says what a tap may send and open (review of 7f18434f).** Every verdict, on a widget, the island, the Lock
+Screen or in the app, ends in `verdictFault`: the case's set-up, Hearth still there if it came forward (a crash fails),
+the log read again, and nothing sent or opened that the case doesn't declare. A step before a case's mark names what it
+sends (`SENT`). A log that can't be read is a fault, never "nothing sent". Plug re-checks are excused by count, sender and
+time: the app's own, once, after it came forward; a ↻ key's own, once. `symptoms.py` holds the same rule
+(`send_problem`), judged on the same examples as the harness. `record.py` applies it to the facts of every pass and
+lists every tap that sent or opened something (`sentOrOpened`); `check_record.py` judges that list again from
+`cases.json` at the tested commit.
+
+**Nothing falls between two cases.** Each case starts at the exact place in the log where the last read ended. Whatever
+was sent after a verdict is recorded as a failure of that tap's row ("after its verdict"); each launch the harness made
+since may re-check the plugs once.
+
+**A widget is found by its own identity.** The marker finds candidates; all of the group's `identity` must be drawn in
+one of them, and only one. Two that match is a fault. Apple's Batteries has our title but no ↻; Quick's "All lights
+off" holds the word "lights". `ws:` groups say what tells them apart (`tellApart`), used only when several match.
 
 **Each card answers for its own gated keys.** `cases.json` lists them per group (`gated`, from the rulings, by size
-and stage). One that isn't drawn, or has no result in that group, fails. No rule covers "any button": a button no
+and stage). The stamp is required of each of the eight widgets, and every key of a Lock Screen stage must be tapped in that
+stage's group. One that isn't drawn, or has no result in that group, fails. No rule covers "any button": a button no
 rule names is UNMAPPED. `frontmost()` names every installed app, so none in front is taken for the Home Screen.
+
+**Disk.** The build is on `/Volumes/xHome/DevCache/tapmatrix-dd/<sha>`; the Simulator has to stay on the Mac's own disk.
+`run.sh` doesn't start with under 10 GB free there, or under 30 GB on xHome, or with xHome not mounted.
 
 Other rules:
 - Never edit `/Volumes/xHome/Github/hearth-ios`. Worktrees only.

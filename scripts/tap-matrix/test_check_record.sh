@@ -31,7 +31,7 @@ rec() {
 import json, sys
 out, x, tree, th, h = sys.argv[1:6]
 r = {"sha": x, "result": "passed", "harness": "1", "cases": {"total": 3, "passed": 3, "failed": 0},
-     "counts": {"passed": 2, "substitute": 1}, "coverage": {"unmapped": 0}, "drawnWithoutRow": [], "harnessFaults": [],
+     "counts": {"passed": 2, "substitute": 1}, "coverage": {"unmapped": 0}, "drawnWithoutRow": [], "harnessFaults": [], "sentOrOpened": [],
      "table": {"sha256": th, "rows": 3}, "endedAt": "t",
      "build": {"builtFrom": x, "tree": tree, "app": h, "widgets": h, "testBundle": h},
      "mode": {"clean": True, "only": "", "noBuild": False, "overrides": "", "freshTree": True},
@@ -80,6 +80,23 @@ reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="unexpectedPass"'; exp
 reset; rec "releases/ios/$x.json" 'r["mode"]["clean"]=False; r["mode"]["only"]="testCpWidget00"'; expect 1 "$(commit_rec r3a)" "review 3: a run with --only is refused"
 reset; rec "releases/ios/$x.json" 'del r["mode"]'; expect 1 "$(commit_rec r3b)" "review 3: a record with no run mode is refused"
 reset; rec "releases/ios/$x.json" 'del r["mode"]["freshTree"]'; expect 1 "$(commit_rec r3c)" "I-1: a record not run from a fresh tree is refused"
+# Review of 7f18434f, A: every tap that sent or opened something is judged again from cases.json at the commit.
+reset; python3 -I - <<'PY'
+import json
+d = json.load(open("docs/tap-matrix/cases.json"))
+d["groups"] = [{"id": "la:X-lapsed", "cases": [{"id": "la:X-lapsed#0", "row": "R-1", "expect": {"outcome": "opensUrl", "url": "hearth://brain-page"}},
+                                               {"id": "la:X-lapsed#1", "row": "R-2", "expect": {"outcome": "sends", "command": "join"}}]}]
+json.dump(d, open("docs/tap-matrix/cases.json", "w"))
+PY
+git add -A; git commit -qm taps; xs="$x"; ts="$tree"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+TAPS='t=lambda i,row,o,sent,opens:{"group":"la:X-lapsed","case":f"la:X-lapsed#{i}","row":row,"target":"key K","outcome":o,"facts":{"sent":sent,"opens":opens,"rechecks":[]}}; r["sentOrOpened"]=[t(0,"R-1","opensUrl",[],["hearth://brain-page"]),t(1,"R-2","sends",["join"],[])]'
+reset; rec "releases/ios/$x.json" "$TAPS"; expect 0 "$(commit_rec tapsok)" "sends: (control) taps that sent and opened what their cases declare"
+reset; rec "releases/ios/$x.json" "$TAPS" 'r["sentOrOpened"][0]["facts"]["sent"]=["leave"]'; expect_why 1 "$(commit_rec leave)" "sends: LA-X-LAPSED-SIGNIN's leave is refused by the gate too" "it sent \['leave'\]"
+reset; rec "releases/ios/$x.json" "$TAPS" 'r["sentOrOpened"][1]["facts"]["opens"]=["https://example.com/"]'; expect_why 1 "$(commit_rec page)" "sends: an undeclared page is refused" "example.com"
+reset; rec "releases/ios/$x.json" "$TAPS" 'r["sentOrOpened"][0]["case"]="la:X-lapsed#1"'; expect_why 1 "$(commit_rec other)" "sends: a tap that names another row's case is refused" "no case or rule"
+reset; rec "releases/ios/$x.json" "$TAPS" 'r["sentOrOpened"].pop()'; expect_why 1 "$(commit_rec unlisted)" "sends: a passed send that isn't listed is refused" "its send isn't listed"
+reset; rec "releases/ios/$x.json" "$TAPS" 'del r["sentOrOpened"]'; expect_why 1 "$(commit_rec nolist)" "sends: a record with no list is refused" "doesn't list what its taps sent"
+x="$xs"; tree="$ts"
 # A substitute with no sign-off (who and when) in cases.json is refused.
 reset; echo '{"notAutomated":{"R-3":{"why":"approved substitute","substitute":true}}}' > docs/tap-matrix/cases.json
 git add -A; git commit -qm unsigned; xu="$(git rev-parse HEAD)"; xs="$x"; ts="$tree"; x="$xu"; tree="$(git rev-parse "$x^{tree}")"
