@@ -30,7 +30,7 @@ public enum GoodnightRuntime {
     ///   - injectedCloseCover: Optional injected closure for closing covers (for testing).
     ///   - injectedTurnOffLights: Optional injected closure for turning off lights (for testing).
     ///   - injectedRecord: Optional injected closure for recording action history (for testing). Defaults to ActionHistoryStore.record.
-    ///   - client: Optional Home Assistant client (for testing). The lock and alarm steps have no stand-in: a test runs their real checks (QA-216).
+    ///   - client: Optional Home Assistant client for every read and send but the garage's (for testing). The lock and alarm steps have no stand-in: a test runs their real checks (QA-216).
     ///   - wait: The pause before each confirming read.
     /// - Returns: Per-step success flags.
     public static func run(
@@ -47,18 +47,24 @@ public enum GoodnightRuntime {
         let client = injectedClient ?? HaClient(haConfig)
 
         // Fetch all lights and alarm state to build the plan
-        let (allLights, panelSupportsNight) = if let injected = injectedFetchState {
-            await injected(haConfig)
+        let house: HouseState
+        if let injected = injectedFetchState {
+            let (lights, panelSupportsNight) = await injected(haConfig)
+            house = HouseState(allLights: lights, keepOn: config.keepOnLights, lightsProblem: nil,
+                               panelSupportsNight: panelSupportsNight)
         } else {
-            await fetchStateForPlanning(client: client)
+            house = await fetchStateForPlanning(client: client, config: config)
         }
+        let allLights = house.allLights
+        // The lights to keep on, with a group saved before QA-202 read as its lamps.
+        let keeping = config.keepingOn(house.keepOn)
 
         // Build the plan
         let plan = planGoodnight(
-            config: config,
+            config: keeping,
             haConfig: haConfig,
             allLights: allLights,
-            panelSupportsNight: panelSupportsNight
+            panelSupportsNight: house.panelSupportsNight
         )
 
         // Execute each step, capturing specific values before async closures
@@ -89,12 +95,13 @@ public enum GoodnightRuntime {
         // Step 2: Turn off lights
         let lightsOff: Bool
         do {
+            if let problem = house.lightsProblem { throw problem }
             let lightIds = plan.lightsOff
             if !lightIds.isEmpty {
                 if let injected = injectedTurnOffLights {
                     try await injected(lightIds)
                 } else {
-                    try await turnOffLights(ids: lightIds, config: haConfig)
+                    try await turnOffLights(ids: lightIds, keepOn: keeping.keepOnLights, client: client)
                 }
             }
             lightsOff = true
@@ -132,7 +139,7 @@ public enum GoodnightRuntime {
             let alarmIdCaptured = haConfig.entityId
 
             // Build the action-set in execution order
-            let actionSet = config.actionSet(
+            let actionSet = keeping.actionSet(
                 allLights: allLightsCaptured,
                 garageIDs: coverIdsCaptured,
                 lockID: lockIdCaptured,
@@ -155,6 +162,17 @@ public enum GoodnightRuntime {
         return result
     }
 
+    /// What Goodnight plans from.
+    private struct HouseState {
+        /// The single lights (`GoodnightLights`).
+        let allLights: [String]
+        /// The lights to keep on.
+        let keepOn: [String]
+        /// Why no light may be switched: the lights weren't read, or a kept choice's lamps can't be told.
+        let lightsProblem: HaError?
+        let panelSupportsNight: Bool
+    }
+
     /// Fetches HA state for planning: all lights and panel Night support.
     ///
     /// **Decoupled fetches:** Lights and panel capability are fetched independently. A panel-read
@@ -162,22 +180,23 @@ public enum GoodnightRuntime {
     /// (the preferred mode remains authoritative; if HA later rejects Night, the arm step will record
     /// a real failure rather than silently arming the weaker Home mode).
     ///
-    /// - Returns: (allLights, panelSupportsNight) where:
-    ///   - allLights: empty on fetch failure, otherwise all `light.*` entity IDs
+    /// - Returns: the house, where:
+    ///   - allLights: every single light (never a group, QA-202); empty, with a `lightsProblem`, on
+    ///     fetch failure
     ///   - panelSupportsNight: true if we couldn't read the panel (assume Night capable) OR
     ///     if the panel actually supports Night; false only if we successfully read a panel that
     ///     lacks Night support.
-    private static func fetchStateForPlanning(client: HaClient) async -> ([String], Bool) {
+    private static func fetchStateForPlanning(client: HaClient, config: GoodnightConfig) async -> HouseState {
         let haConfig = client.config
 
         // Fetch 1: All lights (independent)
-        let allLights: [String]
+        let lights: GoodnightLights
+        var lightsProblem: HaError?
         do {
-            let statesJson = try await client.allStatesJson()
-            let entities = parseEntities(statesJson)
-            allLights = entities.filter { $0.id.hasPrefix("light.") }.map(\.id)
+            lights = try GoodnightLights(statesJson: await client.allStatesJson())
         } catch {
-            allLights = []
+            lights = GoodnightLights()
+            lightsProblem = HaError("Couldn't read the lights")
         }
 
         // Fetch 2: Panel Night capability (independent)
@@ -196,7 +215,11 @@ public enum GoodnightRuntime {
             panelSupportsNight = false
         }
 
-        return (allLights, panelSupportsNight)
+        if lights.isStillLoading { lightsProblem = HaError("Home Assistant hasn't loaded the lights") }
+        let kept = lights.keptOn(config)
+        if !kept.unknown.isEmpty { lightsProblem = HaError("Couldn't tell which lights a kept group holds") }
+        return HouseState(allLights: lights.ids, keepOn: kept.lights, lightsProblem: lightsProblem,
+                          panelSupportsNight: panelSupportsNight)
     }
 
     /// Performs a lock action via the existing AlarmActionRuntime path.
