@@ -38,6 +38,7 @@ struct ArmSafetyRetryTests {
         (["disarmed", "arming", "disarmed"], .notArmed, 1, "Home alarm won't arm (Home)"),
         // It started: a fall-back is told, never sent again.
         (["arming", "disarmed"], .notArmed, 0, "Home alarm won't arm (Home)"),
+        (["pending", "armed_home"], .armed, 0, nil),
         (["pending", "disarmed"], .notArmed, 0, "Home alarm won't arm (Home)"),
         ([nil], .unknown, 0, "Couldn't confirm the alarm armed"),
         (["unavailable"], .unknown, 0, "Couldn't confirm the alarm armed"),
