@@ -172,6 +172,9 @@
    "CPB-NOTLINKED",
    "DL-HOME"
   ],
+  "Shared/CpBeaconView.swift::CpBeaconView.routed::link::cpUpdateHearthLink": [
+   "CPB-UPDATE"
+  ],
   "Shared/CpCard/CpCardParts.swift::CpLiveAutoPill.body::hit-shape::frameMin": [
    "CPW-ALL-RAIL",
    "CPW-ALL-EDGE",
@@ -352,6 +355,9 @@
   "Shared/CpCard/CpCardView.swift::CpCardKeyButton.routed::link::cpHearthHomeLink": [
    "CPB-HASIGNIN",
    "DL-HOME"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.routed::link::cpUpdateHearthLink": [
+   "CPB-UPDATE"
   ],
   "Shared/CpCard/CpCardView.swift::CpCardView.header::invalidatable-label::invalidatableContent": [
    "CPW-ALL-STAMP"
