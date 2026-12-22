@@ -1,0 +1,169 @@
+import Foundation
+import Testing
+@testable import HearthKit
+
+/// What #333's review left for right after it: an old line that came back, a damaged check, Safety alerts
+/// switched off, and a first Arm answered 401 that is read three times.
+@Suite("Arm: after the retry (QA-213 follow-up)")
+struct ArmFollowUpTests {
+    private static let panel = "alarm_control_panel.home"
+    private static let now = Date(timeIntervalSince1970: 1_790_000_000)
+
+    private struct House {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("arm-follow-up-\(UUID().uuidString)")
+        let store: HaStateStore
+        init() {
+            store = HaStateStore(directory: folder, initialConfig: HaConfig(baseUrl: "https://h.test", token: "t", entityId: panel, lockId: "lock.front"),
+                                 initialScope: "home")
+        }
+        @discardableResult
+        func tap(_ action: String, at seconds: TimeInterval = 0) throws -> AlarmOperation {
+            try #require(try store.beginAlarmOperation(expectedScope: "home", expectedRevision: try store.snapshot().alarmRevision,
+                                                       entityID: panel, action: action, now: now + seconds)?.alarmOperation)
+        }
+        /// A widget's or the app's own read.
+        func reads(_ state: String, at seconds: TimeInterval) throws -> AlarmOperation? {
+            try store.merge([panel: reading(state, at: seconds)], expectedScope: "home")?.alarmOperation
+        }
+    }
+
+    private final class Seen: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [String] = []
+        var lines: [String] { lock.withLock { all } }
+        func add(_ line: String) { lock.withLock { all.append(line) } }
+    }
+
+    private static func reading(_ state: String, at seconds: TimeInterval = 0) -> HaStateReading {
+        HaStateReading(entityID: panel, json: #"{"entity_id":"\#(panel)","state":"\#(state)","attributes":{"supported_features":63}}"#, checkedAt: now + seconds)
+    }
+
+    // MARK: The old line
+
+    @Test("\"Wasn't changed\" is gone for good once the panel reads something else", arguments: ["armed_away", "triggered"])
+    func leftIsDeleted(_ left: String) throws {
+        let house = House(), arm = try house.tap("armHome")
+        _ = try house.store.finishArmLeft(expectedScope: "home", operationID: arm.id, state: left, now: Self.now + 5)
+        #expect(try house.reads(left, at: 10)?.left == left)
+        #expect(try house.reads("disarmed", at: 20) == nil)
+        #expect(try house.reads(left, at: 30) == nil)
+        #expect(try house.store.snapshot().alarmOperation == nil)
+    }
+
+    @Test("It stays through a reading that says nothing, an older one, and the lock's")
+    func leftStays() throws {
+        let house = House(), arm = try house.tap("armHome")
+        _ = try house.store.finishArmLeft(expectedScope: "home", operationID: arm.id, state: "armed_away", now: Self.now + 5)
+        #expect(try house.reads("disarmed", at: 4)?.left == "armed_away")
+        for (number, state) in ["unavailable", "unknown"].enumerated() { #expect(try house.reads(state, at: 10 + Double(number))?.left == "armed_away") }
+        let lock = HaStateReading(entityID: "lock.front", json: #"{"entity_id":"lock.front","state":"locked"}"#, checkedAt: Self.now + 20)
+        #expect(try house.store.merge(["lock.front": lock], expectedScope: "home")?.alarmOperation?.left == "armed_away")
+    }
+
+    @Test("Another failed Arm's line isn't taken by a reading")
+    func otherErrorsStay() throws {
+        let house = House(), arm = try house.tap("armHome")
+        _ = try house.store.finishAlarmOperation(expectedScope: "home", operationID: arm.id, error: "Couldn't confirm · Refresh to check")
+        #expect(try house.reads("disarmed", at: 20)?.id == arm.id)
+    }
+
+    // MARK: A damaged check
+
+    @Test("A check that can't be read is skipped, and the store still works")
+    func damagedCheck() throws {
+        let house = House(), arm = try house.tap("armHome")
+        #expect(try house.store.beginArmCheck(expectedScope: "home", operationID: arm.id, sent: true, now: Self.now))
+        for name in try FileManager.default.contentsOfDirectory(atPath: house.folder.path) where name.hasSuffix(".json") {
+            let url = house.folder.appendingPathComponent(name)
+            var record = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            record["armCheck"] = ["operationID": 7]
+            try JSONSerialization.data(withJSONObject: record).write(to: url)
+        }
+        let snapshot = try house.store.snapshot()
+        #expect(snapshot.armCheck == nil && snapshot.alarmOperation?.id == arm.id && snapshot.config?.entityId == Self.panel)
+        _ = try house.store.finishAlarmOperation(expectedScope: "home", operationID: arm.id, error: "x")
+        try house.tap("disarm", at: 1)
+    }
+
+    // MARK: Safety alerts off
+
+    private static func notifier(_ seen: Seen, on: @escaping @Sendable () -> Bool) -> ArmSafetyNotifier {
+        ArmSafetyNotifier(schedule: { _, _ in seen.add("scheduled") }, post: { seen.add($0.title) }, cancelScheduled: { seen.add("cancelled") },
+                          remove: { seen.add("removed") }, enabled: on, failed: { _ in seen.add("error") })
+    }
+
+    @Test("Switched off: the Arm's alert goes, its retry sends nothing more, and one already showing stays")
+    func switchedOff() async throws {
+        let house = House(), arm = try house.tap("armHome"), seen = Seen()
+        #expect(await Self.notifier(seen, on: { true }).begin(arm, sent: true, scope: "home", store: house.store, now: Self.now))
+        let off = Self.notifier(seen, on: { false })
+        off.switchedOff(scope: "home", store: house.store)
+        #expect(seen.lines == ["scheduled", "cancelled"])
+        #expect(try house.store.snapshot().armCheck == nil)
+        #expect(try !house.store.armCheckLeaves(operationID: arm.id))
+        await off.settle(Self.reading("disarmed", at: 400), scope: "home", store: house.store, now: Self.now + 400)
+        #expect(seen.lines == ["scheduled", "cancelled"])
+    }
+
+    @Test("Switched off just as an Arm fails: no alert is left behind")
+    func switchedOffMeanwhile() async throws {
+        let house = House(), arm = try house.tap("armHome"), seen = Seen()
+        #expect(await !Self.notifier(seen, on: { false }).begin(arm, sent: true, scope: "home", store: house.store, now: Self.now))
+        #expect(seen.lines == ["scheduled", "cancelled"])
+        #expect(try house.store.snapshot().armCheck == nil)
+    }
+
+    @Test("Only Safety alerts' own go with the switch: never Goodnight's or another feature's")
+    func whichGo() {
+        for id in [ArmSafetyText.alertID, LockSafetyText.cantConfirmID("a"), GarageSafetyText.unconfirmedPrefix + "a"] { #expect(goesWithSafetyAlerts(id)) }
+        for id in [GoodnightAlert.id, "leaveby-1", "travel-1"] { #expect(!goesWithSafetyAlerts(id)) }
+    }
+
+    /// The page compiles only with the app.
+    @Test("The Safety alerts page takes away what is scheduled when it is switched off")
+    func page() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let page = try String(contentsOf: root.appendingPathComponent("Hearth/Settings/SafetyAlertsPage.swift"), encoding: .utf8)
+        let saved = try #require(page.range(of: "HouseFeaturesStore.safetyEnabled = newValue"))
+        let off = try #require(page.range(of: "if !newValue { ArmSafety.switchedOff() }"))
+        #expect(saved.upperBound < off.lowerBound)   // so nothing schedules again in between
+        let shared = try String(contentsOf: root.appendingPathComponent("Shared/ArmSafety.swift"), encoding: .utf8)
+        #expect(shared.contains("await HouseNotify.cancelAll(where: goesWithSafetyAlerts)"))
+    }
+
+    // MARK: 401, three readings
+
+    @Test("An Arm answered 401 is read up to three times before \"wasn't sent\"", arguments: [
+        (["disarmed"], nil, 3),                                         // nil: "Arm wasn't sent"
+        (["disarmed", "armed_home"], .confirmed, 2),                    // Home Assistant was behind
+        (["disarmed", "disarmed", "arming", "armed_home"], .confirmed, 4),
+        (["unavailable", "armed_home"], .confirmed, 2),
+        (["unavailable"], .refusedUnconfirmed, 3),
+        (["disarmed", "armed_away"], .refusedUnconfirmed, 2),
+        (["disarming"], .refusedUnconfirmed, 3),
+        (["armed_home"], .confirmed, 1),
+    ] as [([String], AlarmActionResult?, Int)])
+    func arm401(_ after: [String], _ expected: AlarmActionResult?, _ reads: Int) async throws {
+        let sends = Seen(), read = Seen()
+        func arm() async throws -> AlarmActionResult {
+            try await executeAlarmAction(entityID: Self.panel, action: "armHome", isCurrent: { true }, read: {
+                guard !sends.lines.isEmpty else { return Self.reading("disarmed") }
+                defer { read.add("") }
+                return Self.reading(after[min(read.lines.count, after.count - 1)])
+            }, send: { sends.add($0.service); throw HaError(HaClientText.notSent, code: 401) }, wait: {})
+        }
+        if let expected { #expect(try await arm() == expected) } else { await #expect(throws: WidgetNotSent.self) { try await arm() } }
+        #expect(sends.lines == ["alarm_arm_home"] && read.lines.count == reads)
+    }
+
+    @Test("A Disarm answered 401 is still read once")
+    func disarm401() async {
+        let read = Seen()
+        await #expect(throws: WidgetNotSent.self) {
+            try await executeAlarmAction(entityID: Self.panel, action: "disarm", isCurrent: { true }, read: { read.add(""); return Self.reading("armed_home") },
+                                         send: { _ in throw HaError(HaClientText.notSent, code: 401) }, wait: {})
+        }
+        #expect(read.lines.count == 2)   // before and after
+    }
+}
