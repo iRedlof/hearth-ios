@@ -552,6 +552,56 @@ struct CardDisarmTests {
         #expect(taps.reads == 3 && house.services().isEmpty)
     }
 
+    /// The last looks tell nothing. Off when the run began and nothing sent: the Disarm is the reason, as always.
+    /// Going off a moment ago is not going off now.
+    @Test(arguments: [("disarmed", 0, "You disarmed the alarm, so Goodnight didn't arm it."),
+                      ("triggered", 2, "Couldn't confirm the alarm armed.")])
+    func anAlarmThatCantBeReadAnyMore(start: String, reads: Int, words: String) async {
+        final class Count: @unchecked Sendable { var reads = 0 }
+        let house = House([(id: House.panel, state: start, more: #","supported_features":7"#)]), count = Count()
+        let read = "/api/states/" + House.panel
+        if reads == 0 { house.status = [read: 502] }
+        house.onItsWay = {
+            guard $0 == read else { return }
+            count.reads += 1
+            if count.reads == reads { house.status = [read: 502] }
+        }
+        let result = await house.run(ha: house.haConfig(garage: nil, lock: ""),
+                                     commanded: { _, _ in reads == 0 || count.reads > 0 ? PersonCommand(action: "disarm", at: House.tap) : nil })
+        #expect(result.summary == "Goodnight didn't finish. " + words)
+        #expect(count.reads == reads + (reads == 0 ? 3 : 2) && house.services().isEmpty)
+    }
+
+    /// Its own Arm, read on, then off after the person's Disarm: off is the answer, also when nothing can be read after it.
+    @Test func offIsKeptWhenNothingCanBeReadAfterIt() async {
+        final class Count: @unchecked Sendable { var reads = 0 }
+        let house = House([(id: House.panel, state: "disarmed", more: #","supported_features":7"#)]), count = Count()
+        house.exitDelay = 60
+        let read = "/api/states/" + House.panel
+        house.onItsWay = {
+            guard $0 == read, house.services() == [Self.arm] else { return }
+            count.reads += 1
+            if count.reads == 1 { house.set(House.panel, "disarmed") }      // it answered "arming"
+            if count.reads == 2 { house.status = [read: 502] }
+        }
+        let result = await house.run(ha: house.haConfig(garage: nil, lock: ""),
+                                     commanded: { _, _ in count.reads > 0 ? PersonCommand(action: "disarm", at: House.tap) : nil })
+        #expect(result.summary == "Goodnight didn't finish. The alarm isn't armed.")
+        #expect(count.reads > 2 && house.services() == [Self.arm])
+    }
+
+    /// Arming from the person's own Arm, which has its own answer, until they tap Disarm and it fails: that is told.
+    @Test(arguments: [false, true]) func aDisarmAfterTheirOwnArmIsTold(disarms: Bool) async {
+        let house = House([(id: House.panel, state: "arming", more: #","supported_features":7"#)])
+        let result = await house.run(ha: house.haConfig(garage: nil, lock: ""), commanded: { _, since in
+            if disarms, house.elapsed > 2 { return PersonCommand(action: "disarm", at: House.tap.addingTimeInterval(2)) }
+            let theirs = House.tap.addingTimeInterval(-20)
+            return since <= theirs ? PersonCommand(action: "arm_night", at: theirs) : nil
+        })
+        #expect((result.arm != nil) == disarms)
+        #expect(house.services().isEmpty)
+    }
+
     // MARK: - The whole table
 
     enum Start: String, CaseIterable { case disarmed, arming, armed_home, armed_away, armed_night, triggered, unavailable }
