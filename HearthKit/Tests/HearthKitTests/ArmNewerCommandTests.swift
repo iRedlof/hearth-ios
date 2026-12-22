@@ -22,11 +22,15 @@ struct ArmNewerCommandTests {
             try #require(try store.beginAlarmOperation(expectedScope: "home", expectedRevision: try store.snapshot().alarmRevision,
                                                        entityID: entity, action: action, now: now + seconds)?.alarmOperation)
         }
+        /// A card takes no newer tap while one is on its way.
+        func fail(_ arm: AlarmOperation) throws {
+            _ = try store.finishAlarmOperation(expectedScope: "home", operationID: arm.id, error: "Couldn't confirm · Refresh to check")
+        }
         /// An Arm that failed, with its retry still to run.
         func failedArm(sent: Bool = true) throws -> AlarmOperation {
             let arm = try tap("armHome")
             #expect(try store.beginArmCheck(expectedScope: "home", operationID: arm.id, sent: sent, now: now))
-            _ = try store.finishAlarmOperation(expectedScope: "home", operationID: arm.id, error: "Couldn't confirm · Refresh to check")
+            try fail(arm)
             return arm
         }
         /// Every file of the store with `change` made to its record.
@@ -241,11 +245,13 @@ struct ArmNewerCommandTests {
     @Test("A check that isn't saved: replaced by a newer command its alert goes, or gets that one's time; after an error it stays")
     func notSaved() async throws {
         let none = House(), first = try none.tap("armHome"), gone = Seen()
+        try none.fail(first)
         try none.tap("disarm", at: 1)
         #expect(await !Self.notifier(gone, none.store).begin(first, sent: true, scope: "home", store: none.store, now: Self.now + 2))
         #expect(gone.lines == ["due 152, no check", "cancelled"])
 
         let newer = House(), old = try newer.tap("armHome"), seen = Seen()
+        try newer.fail(old)
         let arm = try newer.tap("armAway", at: 1)
         #expect(try newer.store.beginArmCheck(expectedScope: "home", operationID: arm.id, sent: true, now: Self.now + 1))
         #expect(await !Self.notifier(seen, newer.store).begin(old, sent: true, scope: "home", store: newer.store, now: Self.now + 2))
