@@ -66,13 +66,34 @@ enum CpBrainPlugRefresh {
                 brainMode: CpBrainModeCache.runsChargePoint,
                 askPlugs: { await CpBrainPlugAskGate.shared.run { await askNow(.foreground, bumpApp: false, via: .card) } },
                 read: { _ = await CpBrainViewCache.read() },
-                redraw: {
-                    await CpLiveActivityController.syncFromStore()
-                    CpPhoneLog.noteReload(.foreground)
-                    WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.chargepoint")
-                    await MainActor.run { RefreshSignal.shared.bump() }
-                })
+                redraw: redrawAfterRead)
         }
+    }
+
+    /// A tap on a ChargePoint alert (#292 review): with Hearth already open, one brain read
+    /// (read-only; never a plug ask, which could hold the offer back), then the same redraw, so the
+    /// open details sheet shows the offer. A foreground already reading is joined, not repeated.
+    static func alertTapped(at alertAt: Date, active: Bool) async {
+        #if DEBUG
+        if CpSessionStore.fixtureActive || CpSessionStore.demoTransportProvider != nil || CpSessionStore.demoAccountsStored {
+            return
+        }
+        #endif
+        let now = Date()
+        let lastRead = CpBrainViewCache.lastReadAge(now: now).map { now.addingTimeInterval(-$0) }
+        guard CpBrainForeground.alertTapReads(active: active, alertAt: alertAt, lastRead: lastRead, now: now) else { return }
+        _ = await CpBrainForeground.gate.run {
+            await CpBrainForeground.run(brainMode: CpBrainModeCache.runsChargePoint, askPlugs: { false },
+                                        read: { _ = await CpBrainViewCache.read() }, redraw: redrawAfterRead)
+        }
+    }
+
+    /// Home, the open details sheet, the widget and the Live Activity, from the read just made.
+    @Sendable private static func redrawAfterRead() async {
+        await CpLiveActivityController.syncFromStore()
+        CpPhoneLog.noteReload(.foreground)
+        WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.chargepoint")
+        await MainActor.run { RefreshSignal.shared.bump() }
     }
 
     /// Reads the stamp, and when due stamps it and asks (`CpBrainPlugCheck.run`).
