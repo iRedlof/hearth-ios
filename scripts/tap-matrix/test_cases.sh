@@ -58,14 +58,24 @@ print("ok   rerun L: both card runners re-take the Home Screen proof, only from 
 import fnmatch, json, os, subprocess, tempfile, scope_rows
 docs = sys.argv[1] + "/../../docs/tap-matrix/"
 table = [r["id"] for r in json.load(open(docs + "intent-table.json"))["rows"]]
-pats = json.load(open(docs + "scopes.json"))["cp-surfaces"]["rows"]
-out = tempfile.mktemp()
-def split(name): return subprocess.run([sys.executable, "-I", sys.argv[1] + "/scope_rows.py", name, out], capture_output=True).returncode
-assert split("cp-surfaces") == 0
+# No scope is approved now, so on a made-up one ("s"), with the made-up symptom rules on made-up rows of its table.
+import shutil, symptoms, symptoms_example
+assert symptoms.APPROVAL is None and not symptoms.RULES and not symptoms.SOURCES and not symptoms.LIMITS and not json.load(open(docs + "known-failing.json"))["rows"]
+print("ok   no scope is approved: no row may fail")
+pats, made = ["CPW-*", "LA-*", "W-ALL-STAMP", "EX-*"], tempfile.mkdtemp(); mdocs, mtool = made + "/docs/tap-matrix/", made + "/scripts/tap-matrix/"
+os.makedirs(mdocs); os.makedirs(mtool); table += sorted(symptoms_example.RULES)
+for f in ("scope_rows", "record", "symptoms", "symptoms_example"): shutil.copy(f"{sys.argv[1]}/{f}.py", mtool)
+open(mtool + "symptoms.py", "a").write("\nimport sys, symptoms_example\nsymptoms_example.install(sys.modules[__name__])\n")
+json.dump({"rows": [{"id": r} for r in table]}, open(mdocs + "intent-table.json", "w"))
+json.dump({"s": {"rows": pats, "approval": {"id": symptoms_example.APPROVAL, "text": "made up"}}}, open(mdocs + "scopes.json", "w"))
+json.dump({"rows": {r: {"bug": "QA-1", "ruling": "r", "approval": symptoms_example.APPROVAL} for r in symptoms_example.RULES}}, open(mdocs + "known-failing.json", "w"))
+out = made + "/rows.json"
+def split(name): return subprocess.run([sys.executable, "-I", mtool + "scope_rows.py", name, out], capture_output=True).returncode
+assert split("s") == 0
 d = json.load(open(out)); os.remove(out)
 assert sorted(d["inScope"] + d["outOfScope"]) == sorted(table) and not set(d["inScope"]) & set(d["outOfScope"])
 assert set(d["inScope"]) == {r for r in table if any(fnmatch.fnmatchcase(r, p) for p in pats)}
-assert {"CPW-04-ACCEPT", "W-ALL-REFRESH", "W-ALL-STAMP", "APP-GALLERY"} & set(table) <= set(d["inScope"]) and "W-ALL-BLANK" in d["outOfScope"]
+assert {"CPW-04-ACCEPT", "W-ALL-STAMP", "EX-STAMP"} <= set(d["inScope"]) and {"W-ALL-BLANK", "APP-GALLERY"} <= set(d["outOfScope"])
 print("ok   scope: every table row is in exactly one list, by the record's own matcher")
 assert split("no-such-scope") == 1 and not os.path.exists(out)
 print("ok   scope: an unknown scope is an error, never a list")
@@ -81,24 +91,20 @@ for f in ("runCase", "discover"):
     b = fn(f); assert b.index("judge(gid:") < b.index("restore(gid:"), f
 print("ok   rerun L: a tap is judged before the Home Screen's proof is re-taken")
 # Rerun L (2026-12-22): no result is lost, and every failure fails its method but those the scope's record allows.
-known = json.load(open(docs + "known-failing.json"))["rows"]
-import symptoms
-assert set(d["symptoms"]) == {r for r in d["inScope"] if known.get(r, {}).get("approval") == symptoms.APPROVAL} == set(symptoms.RULES) and d["approval"] == symptoms.APPROVAL
+for e in symptoms_example.EXAMPLES: assert not any(symptoms.is_symptom(e["row"], e, a) for a in (None, symptoms_example.APPROVAL)), e["name"]
+symptoms_example.install(symptoms)
+assert set(d["symptoms"]) == set(symptoms.RULES) and d["approval"] == symptoms.APPROVAL
 assert d["symptoms"] == json.loads(json.dumps(symptoms.RULES)), "the harness is given other rules than the record's"
 print("ok   results: the failures a method may have are exactly the ones the record allows in this scope, by the same rules")
-for e in symptoms.EXAMPLES:
+for e in symptoms_example.EXAMPLES:
     assert symptoms.is_symptom(e["row"], e, symptoms.APPROVAL) is e["symptom"], e["name"]
     assert not symptoms.is_symptom(e["row"], e, None) and not symptoms.is_symptom(e["row"], e, "TF-LATER"), e["name"]
-assert {e["row"] for e in symptoms.EXAMPLES if e["symptom"]} == set(symptoms.RULES)
-print(f"ok   symptoms: {len(symptoms.EXAMPLES)} failures judged (the harness's self-test judges the same ones); none under another approval")
-root = sys.argv[1] + "/../../"
-real = lambda p: open(root + p, encoding="utf-8").read()
-assert symptoms.source_problems("CPB-UPDATE", real) == []
-assert symptoms.source_problems("CPB-UPDATE", lambda p: None)
-for old, new in ((".updateBrain, hero: \"Update\", action: .open,", ".updateBrain, hero: \"Update\", action: .openHearth,"), ("chargepoint://", "https://x"), ("case .open?: return .openApp", "case .open?: return .hearth")):
-    assert any(old in real(p) for p, _, _ in symptoms.SOURCES["CPB-UPDATE"]), old
-    assert symptoms.source_problems("CPB-UPDATE", lambda p: real(p).replace(old, new)), old
-print("ok   symptoms: CPB-UPDATE's holds only while the source opens chargepoint://")
+assert {e["row"] for e in symptoms_example.EXAMPLES if e["symptom"]} == set(symptoms.RULES)
+print(f"ok   symptoms: {len(symptoms_example.EXAMPLES)} failures judged (the harness's self-test judges the same ones); none under another approval")
+good = "case .open: return .openApp"
+assert symptoms.source_problems("EX-UPDATE", lambda p: good) == []
+for text in (None, "", "case .open: return .hearth", good + "\n" + good): assert symptoms.source_problems("EX-UPDATE", lambda p: text), text
+print("ok   symptoms: a rule holds only while the source still says what it stands on")
 # Every gated key, by group; no button is ever covered by a rule for any button.
 groups = json.load(open(docs + "cases.json"))["groups"]
 for g in groups:
@@ -299,10 +305,39 @@ assert asked and all("hittability: isButton" in l or "hittability: false" in l o
 target = eng[eng.index("struct Target {"):]; target = target[:target.index("\n    }\n")]
 assert target.index("tapFault(") < target.index("engine.tap("), "a target is tapped before it is read again"
 app = eng[eng.index("private func perform("):]; app = app[:app.index("\n    }\n")]; assert app.count("tapAppKey(") == 4 and app.count("tapStill(") == 2 and "query.element" not in app
+# An app key below the fold is scrolled to as a person does (run of 3ec9b22e: "Card style" at y 1124 was refused), a few times at most.
+key = fun("tapAppKey"); assert "scrolls: Int = 6" in key and "scrolls: scrolls - 1, sought: key" in key and "if let sought, !Self.sameKey(found[key].match, sought)" in key and key.index("Self.scrollTo(") < key.index('"NOT TAPPABLE:')
 # A text's tap is judged as a covered point: nothing but "nothing happens", nothing read, the whole card's picture.
 assert 'if textTapped { judged["coveredPoint"] = true }' in fun("runCase") and "pictureBefore = cardPicture(frame)" in app
 judge = fun("judge"); covered = judge[judge.index('if expect["coveredPoint"] as? Bool == true {'):]
 assert "log.reads == 0 && differs == nil" in covered and 'case _ where expect["coveredPoint"] as? Bool == true && outcome != "noop":' in judge
+# ...so a case whose judged tap is a text can expect nothing else: with any other result it could never pass (review of cc6f02bd).
+def cannot_pass(all_groups):
+    out = []
+    for g in all_groups:
+        for c in g["cases"]:
+            steps = c["target"].get("steps") or []
+            if steps and "tapText" in steps[-1] and c["expect"]["outcome"] != "noop": out.append((g["id"], c["row"], c["expect"]["outcome"]))
+            assert not any("tapText" in s for s in steps[:-1]), (g["id"], c["row"], "a text tapped on the way to another tap")
+            if c["expect"].get("moving"): assert c["expect"]["outcome"] == "noop" and set(c["expect"]["moving"]) == {"ring", "line"} and "tapText" in steps[-1] and any("sent" in s for s in steps), (g["id"], c["row"])
+    return out
+assert not cannot_pass(groups), cannot_pass(groups)
+for o in ("busy", "opensApp", "sends"): assert cannot_pass([{"id": "g", "cases": [{"row": "R", "target": {"steps": [{"tapText": "x"}]}, "expect": {"outcome": o}}]}]), o
+assert "liveTextLabels(in: frame()).contains(word)" in covered and "changed && workingText == nil" in judge
+# What moves in each working case, and where the app draws it: its own rings, sizes and words.
+moving = {(g["id"], c["row"]): c["expect"]["moving"] for g in groups for c in g["cases"] if c["expect"].get("moving")}
+assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []},
+                  ("ws:lock-held", "W-ALL-WORKING"): {"ring": True, "line": ["Locking front door…", "Waiting for the lock…"]}}, moving
+key, alarm, row = source("Shared/Panels/BeaconPanelKey.swift"), source("Shared/AlarmBeaconView.swift"), source("Shared/AlarmCompactDoorRow.swift")
+assert "ringSize: CGFloat = 13\n" in key and "keyIconGap: CGFloat = 5\n" in source("Shared/Panels/PanelMetrics.swift") and all("ringGap: CGFloat = 5\n" in f for f in (alarm, row))
+assert "var size: CGFloat = 13\n" in source("Shared/WidgetProgressViews.swift") and "size: layout.buttonTextSize)" in row and "buttonTextSize = 12.0\n" in source("HearthKit/Sources/HearthKit/AlarmDoorRowsLayout.swift")
+assert "static let ringGap: CGFloat = 5, ringSize: CGFloat = 13\n" in eng
+label = alarm[alarm.index("private func actionLabel("):]; assert "ring" not in label[:label.index("\n    }\n")], "the arm keys draw a ring now"
+steps_ = source("HearthKit/Sources/HearthKit/WidgetProgress.swift")
+assert 'case .lock: "Locking \\(name.lowercased())…"' in steps_ and 'case .lock, .unlock: "Waiting for the lock…"' in steps_
+print("ok   every tapped text expects nothing to happen: the one result the engine can pass there")
+# An open step is watched until 3 s after the tap (review of a03c60a3): a redraw shows ~2 s late.
+assert app.count("Self.watchOpenStep(") == 1 and "static let stepWatch: TimeInterval = 3\n" in eng and "guard watched >= stepWatch else {" in eng
 text = next(c for c in seeds["cpb:B-idle"]["cases"] if c["row"] == "CPB-STEP-TEXT")["target"]["steps"]
 assert [next(iter(x)) for x in text] == ["tap", "stepOpen", "tapText"] and text[1]["stepOpen"] == ["Join the waitlist?", "Cancel"], text
 assert "Self.isQuiet(front: front, log) && log.reads == 0 && fault == nil" in judge[judge.index("if let open = openStep {"):]
@@ -320,17 +355,18 @@ assert nearRows and {r["row"] for g, r in rules if not g.get("proofOnly")} | {c[
 flags = {r["id"]: r["flag"] for r in json.load(open(docs + "intent-table.json"))["rows"]}
 assert not any("MISMATCH" in flags[r] for r in nearRows), "a W-NEAR row flagged MISMATCH would fail the record when it passes"
 print("ok   QA-177: every W-NEAR row is tapped in a full run")
-assert not [r for r in nearRows if any(fnmatch.fnmatchcase(r, p) for p in pats)] and not {g["id"] for g in near} & set(json.load(open(docs + "scopes.json"))["cp-surfaces"]["groups"])
-print("ok   QA-177: no W-NEAR row or group is in the cp-surfaces scope")
+scopes = {k: v for k, v in json.load(open(docs + "scopes.json")).items() if not k.startswith("_")}   # none since ios-train-1 (#329)
+assert not {g["id"] for g in near} & {i for sc in scopes.values() for i in sc.get("groups", [])}
+print("ok   QA-177: no W-NEAR group is in a scope")
 runsh = open(sys.argv[1] + "/run.sh").read()
 pick = re.search(r"python3 -I -c '\n(import json,sys\nd=json.load.*?)' docs/tap-matrix/cases.json", runsh, re.S) or re.search(r"-c '((?:(?!').)*proofOnly(?:(?!').)*)' docs/tap-matrix/cases.json", runsh, re.S)
 def picked(only="", scope=""):
     return subprocess.run([sys.executable, "-I", "-c", pick.group(1), docs + "cases.json", only, scope, docs + "scopes.json"], capture_output=True, text=True, check=True).stdout.split()
 proof = {g["method"] for g in near if g.get("proofOnly")}; standing = {g["method"] for g in near} - proof
 assert proof and standing <= set(picked()) and not proof & set(picked())
-assert not (proof | standing) & set(picked(scope="cp-surfaces"))
+for sc in scopes: assert not (proof | standing) & set(picked(scope=sc)), sc
 one = sorted(proof)[0]; assert picked(only=one) == [one]
-print("ok   QA-177: run.sh leaves the proof's repeats out of a full run and all of them out of the scope; --only runs one")
+print("ok   QA-177: run.sh leaves the proof's repeats out of a full run and all of them out of any scope; --only runs one")
 for g, r in rules:
     o = r["expect"]
     if r["mode"] == "edges": assert o["outcome"] == "sends" and o["service"], g["id"]

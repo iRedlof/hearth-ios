@@ -18,6 +18,8 @@ struct CpBrainSignInSheet: View {
     @State private var email = ""
     @State private var password = ""
     @State private var busy = false
+    /// Save is out with the typed details.
+    @State private var saving = false
     @State private var line: String?
     @State private var lineIsError = false
     @State private var confirmForget = false
@@ -68,6 +70,8 @@ struct CpBrainSignInSheet: View {
                 Text(CpBrainSignInText.forgetMessage)
             }
         }
+        // A10: typed details ask before a swipe drops them; Cancel never asks.
+        .hearthDiscardGuard(hasChanges: hasChanges) { dismiss() }
         .onAppear { focus = saved ? nil : .email }
         // Closed any way (Cancel, a swipe, the page leaving brain mode): nothing typed survives.
         .onDisappear { clear() }
@@ -100,6 +104,11 @@ struct CpBrainSignInSheet: View {
         .frame(minHeight: HearthMetrics.rowMinHeight)
     }
 
+    /// Anything typed: the sheet always opens empty (the brain never sends the saved email back).
+    /// Not while Save is out: what was typed has been sent, so there is nothing to discard. Sign in now
+    /// and Forget don't send it, so it is still the person's to lose.
+    private var hasChanges: Bool { !saving && (!email.isEmpty || !password.isEmpty) }
+
     private var canSave: Bool {
         !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty
     }
@@ -111,14 +120,17 @@ struct CpBrainSignInSheet: View {
         password = ""
         focus = nil
         busy = true
+        saving = true
         Task {
             do {
                 try await save(typedEmail, typedPassword)
                 busy = false
+                saving = false
                 clear()
                 dismiss()
             } catch {
                 busy = false
+                saving = false
                 show(friendlyError(error), error: true)
             }
         }

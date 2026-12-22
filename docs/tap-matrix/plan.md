@@ -409,6 +409,7 @@ What changed from §2 while building, and why:
 - **The Release-config smoke (§2.7) isn't built yet.** Release has no seam to reach the stub. The way in is the stub implementing HA's OAuth sign-in (`/auth/authorize` → `hearth://auth-callback`), driven by XCUITest. Records carry `configs: ["Debug-simulator"]` until then.
 - **Records:** `releases/ios/<sha>.json`, delivered by a record-only commit. `check_record.py` accepts the record's own commit, or a descendant whose only changes are under `releases/ios/`.
 - **`docs/tap-matrix/known-failing.json` starts empty**, so every row must pass. An entry needs its bug and the owner ruling that allows shipping with it.
+- **No scope is approved (2026-12-22), so every release needs the full matrix.** The one-time scope for the QA-89/109/110 TestFlight (F-110, approval TF-QA89-109-110) was given up unused. Its approval, digest, pins and the four known-failing rows bound to it are removed. `scope_pins.py --check` pins nothing without an approved scope, and `check_record.py` refuses any scoped record, including one under that approval put back unchanged. A new scope needs its own approval in scopes.json.
 
 ### 10.1 Sign-offs: what they are and what they are not
 

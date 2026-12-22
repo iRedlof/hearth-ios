@@ -5050,6 +5050,10 @@
    "cases": [
     {
      "expect": {
+      "moving": {
+       "line": [],
+       "ring": true
+      },
       "outcome": "noop"
      },
      "id": "cpw:04-offer:hang#0",
@@ -10015,10 +10019,11 @@
    "cases": [
     {
      "expect": {
-      "all": [
-       "Working…"
-      ],
-      "outcome": "busy"
+      "moving": {
+       "line": [],
+       "ring": false
+      },
+      "outcome": "noop"
      },
      "id": "ws:alarm-working#0",
      "row": "W-ALL-WORKING",
@@ -10070,7 +10075,7 @@
       "kind": "flow",
       "steps": [
        {
-        "tapText": "^No door selected"
+        "tapKey": "^No door selected"
        }
       ]
      }
@@ -10122,10 +10127,14 @@
     },
     {
      "expect": {
-      "all": [
-       "Locking…"
-      ],
-      "outcome": "busy"
+      "moving": {
+       "line": [
+        "Locking front door…",
+        "Waiting for the lock…"
+       ],
+       "ring": true
+      },
+      "outcome": "noop"
      },
      "id": "ws:lock-held#1",
      "row": "W-ALL-WORKING",

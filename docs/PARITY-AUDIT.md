@@ -298,14 +298,13 @@ is dropped when read.
 - thrown-verify never false-alarms (Task-4 semantics: `verify()` throwing means "unknown state", not "failure")
 
 **No-auto-action guarantee (all three features):**
-- Notifications suggest actions only — nothing arms/locks/sets-Eco until the user confirms in `HouseConfirmSheet`
-- Owner-flagged confirm-UX ruling: notification → in-app confirm sheet (not auto-execute)
+- Notifications suggest actions only — nothing arms, locks or sets Eco from a notification
+- Owner-flagged confirm-UX ruling: notification → in-app confirm sheet (not auto-execute). No such sheet ships today: the only one, a debug-only fixture whose Confirm sent nothing, was removed (QA-100); a real one needs a Release entry point and a Confirm that sends (F-105 Q18)
 
 **Components built:**
 - `LeaveByPage` — Enable/disable leave-by alerts, shows examples, calendar/notification permission banners
 - `TravelDaysPage` — Enable/disable travel alerts, shows examples, calendar/notification permission banners
 - `SafetyAlertsPage` — Enable/disable safety monitoring, explains retry behavior, notification permission banner
-- `HouseConfirmSheet` — In-app confirmation sheet for house actions (sample data for DEBUG hook)
 - `HouseFeaturesStore` — Persistent enable/disable state for all three features via UserDefaults
 - `HouseScheduler` — Unified scheduler for leave-by and travel notifications (reads calendar, plans notifications, reschedules on foreground)
 - `SafetyMonitor` — `ActionExecutor` protocol + `monitorWithRetry` function for retry-once-then-notify semantics
@@ -327,7 +326,6 @@ is dropped when read.
 - `-leaveBy` presents LeaveByPage
 - `-travelDays` presents TravelDaysPage
 - `-safetyAlerts` presents SafetyAlertsPage
-- `-houseConfirm` presents HouseConfirmSheet with sample actions
 
 **Phase 6 deferral:**
 - True background rescan (BGTaskScheduler) — currently reschedules only on foreground

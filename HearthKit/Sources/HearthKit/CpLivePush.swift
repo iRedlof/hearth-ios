@@ -174,9 +174,21 @@ public enum CpBrainPushAlerts {
         !(brainMode && brainIds.contains(id))
     }
 
-    /// A tap on a pushed ChargePoint alert opens the ChargePoint page. A local notification keeps
-    /// today's tap.
-    public static func opensChargePoint(threadId: String, identifier: String, pushed: Bool) -> Bool {
-        pushed && (threadId == thread || identifier.hasPrefix(idPrefix))
+    /// A Hearth Brain alert: a pushed ChargePoint notification. These show with Hearth in the
+    /// foreground too; the phone's own local ones don't.
+    public static func isBrainAlert(threadId: String, identifier: String, pushed: Bool) -> Bool {
+        pushed && isChargePoint(threadId: threadId, identifier: identifier)
+    }
+
+    /// A tap on ANY ChargePoint notification opens the ChargePoint details sheet (F-104: every CP
+    /// notification has a content target; F-107: on iOS that card is `CpDetailsSheet`). Hearth
+    /// Brain's pushed alerts and the phone's own (phone mode, `CpNotify`, which posts in this
+    /// thread) alike.
+    public static func opensChargePoint(threadId: String, identifier: String) -> Bool {
+        isChargePoint(threadId: threadId, identifier: identifier)
+    }
+
+    private static func isChargePoint(threadId: String, identifier: String) -> Bool {
+        threadId == thread || identifier.hasPrefix(idPrefix)
     }
 }

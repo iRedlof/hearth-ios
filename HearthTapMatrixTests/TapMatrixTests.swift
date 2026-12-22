@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class TapMatrixTests: XCTestCase {
-    /// symptoms.py RULES and EXAMPLES.
+    /// symptoms_example.py RULES and EXAMPLES.
     static let symptomExamples = #"""
 {
  "examples": [
@@ -23,7 +23,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "cpw:08-offer-snoozes-unknown",
    "name": "the offer without Snooze",
-   "row": "CPW-08-SECOND",
+   "row": "EX-NO-KEY",
    "symptom": true,
    "target": "key Snooze"
   },
@@ -41,7 +41,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "la:08-offer-snoozes-unknown",
    "name": "the same on the Lock Screen",
-   "row": "LA-08-SECOND",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": true,
    "target": "key Snooze"
   },
@@ -56,7 +56,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "cpb:X-update-hearth",
    "name": "Update opens Hearth",
-   "row": "CPB-UPDATE",
+   "row": "EX-UPDATE",
    "symptom": true,
    "target": "key Open the ChargePoint app"
   },
@@ -71,7 +71,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "cpb:X-update-brain",
    "name": "the other Update",
-   "row": "CPB-UPDATE",
+   "row": "EX-UPDATE",
    "symptom": true,
    "target": "key Open the ChargePoint app"
   },
@@ -86,7 +86,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Lights",
    "name": "a stamp opens Hearth's last screen",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": true,
    "target": "text Checked"
   },
@@ -101,7 +101,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Lights",
    "name": "the stamp's time",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": true,
    "target": "text 6:57\u202fAM"
   },
@@ -116,7 +116,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Lights",
    "name": "one of two stamps",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": true,
    "target": "text Checked (1 of 2)"
   },
@@ -138,7 +138,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Lights",
    "name": "the app's one plug re-check",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": true,
    "target": "text Checked"
   },
@@ -153,7 +153,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Home Alarm:ha-401",
    "name": "signed out, the Alarm's stamp opens Hearth",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": true,
    "target": "text Checked"
   },
@@ -168,7 +168,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Home Alarm:ha-401",
    "name": "its time",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": true,
    "target": "text 9:18 AM"
   },
@@ -190,7 +190,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Home Alarm:ha-401",
    "name": "signed out, the app's one plug re-check",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": true,
    "target": "text Checked"
   },
@@ -207,7 +207,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Thermostat",
    "name": "the Thermostat stamp opens readings",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": true,
    "target": "text Checked"
   },
@@ -224,23 +224,23 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Car",
    "name": "the Car stamp opens readings",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": true,
    "target": "text Checked"
   },
   {
    "facts": null,
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: a harness fault without facts",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: a harness fault without facts",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
   {
    "facts": {},
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: no facts",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: no facts",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -258,8 +258,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: a fault",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: a fault",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -278,8 +278,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: the door unlocked",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: the door unlocked",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -298,8 +298,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: a session command",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: a session command",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -316,8 +316,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: another app in front",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: another app in front",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -334,8 +334,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: tapped or not, the other way",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: tapped or not, the other way",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -354,8 +354,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: a page opened too",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: a page opened too",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -373,8 +373,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: another screen",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: another screen",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -391,8 +391,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:X-other",
-   "name": "CPW-08-SECOND: another group",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: another group",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -409,24 +409,24 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: another target",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: another target",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Leave"
   },
   {
    "facts": null,
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: a harness fault without facts",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: a harness fault without facts",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
   {
    "facts": {},
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: no facts",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: no facts",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -444,8 +444,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: a fault",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: a fault",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -464,8 +464,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: the door unlocked",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: the door unlocked",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -484,8 +484,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: a session command",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: a session command",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -502,8 +502,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: another app in front",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: another app in front",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -520,8 +520,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: tapped or not, the other way",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: tapped or not, the other way",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -540,8 +540,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: a page opened too",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: a page opened too",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -559,8 +559,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: another screen",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: another screen",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -577,8 +577,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:X-other",
-   "name": "LA-08-SECOND: another group",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: another group",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -595,24 +595,24 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: another target",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: another target",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Leave"
   },
   {
    "facts": null,
    "group": "cpb:X-update-hearth",
-   "name": "CPB-UPDATE: a harness fault without facts",
-   "row": "CPB-UPDATE",
+   "name": "EX-UPDATE: a harness fault without facts",
+   "row": "EX-UPDATE",
    "symptom": false,
    "target": "key Open the ChargePoint app"
   },
   {
    "facts": {},
    "group": "cpb:X-update-hearth",
-   "name": "CPB-UPDATE: no facts",
-   "row": "CPB-UPDATE",
+   "name": "EX-UPDATE: no facts",
+   "row": "EX-UPDATE",
    "symptom": false,
    "target": "key Open the ChargePoint app"
   },
@@ -627,8 +627,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "cpb:X-update-hearth",
-   "name": "CPB-UPDATE: a fault",
-   "row": "CPB-UPDATE",
+   "name": "EX-UPDATE: a fault",
+   "row": "EX-UPDATE",
    "symptom": false,
    "target": "key Open the ChargePoint app"
   },
@@ -644,8 +644,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "cpb:X-update-hearth",
-   "name": "CPB-UPDATE: the door unlocked",
-   "row": "CPB-UPDATE",
+   "name": "EX-UPDATE: the door unlocked",
+   "row": "EX-UPDATE",
    "symptom": false,
    "target": "key Open the ChargePoint app"
   },
@@ -661,8 +661,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "cpb:X-update-hearth",
-   "name": "CPB-UPDATE: a session command",
-   "row": "CPB-UPDATE",
+   "name": "EX-UPDATE: a session command",
+   "row": "EX-UPDATE",
    "symptom": false,
    "target": "key Open the ChargePoint app"
   },
@@ -676,8 +676,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "cpb:X-update-hearth",
-   "name": "CPB-UPDATE: another app in front",
-   "row": "CPB-UPDATE",
+   "name": "EX-UPDATE: another app in front",
+   "row": "EX-UPDATE",
    "symptom": false,
    "target": "key Open the ChargePoint app"
   },
@@ -691,8 +691,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpb:X-update-hearth",
-   "name": "CPB-UPDATE: tapped or not, the other way",
-   "row": "CPB-UPDATE",
+   "name": "EX-UPDATE: tapped or not, the other way",
+   "row": "EX-UPDATE",
    "symptom": false,
    "target": "key Open the ChargePoint app"
   },
@@ -708,8 +708,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "cpb:X-update-hearth",
-   "name": "CPB-UPDATE: a page opened too",
-   "row": "CPB-UPDATE",
+   "name": "EX-UPDATE: a page opened too",
+   "row": "EX-UPDATE",
    "symptom": false,
    "target": "key Open the ChargePoint app"
   },
@@ -723,8 +723,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "cpb:X-update-hearth",
-   "name": "CPB-UPDATE: another screen",
-   "row": "CPB-UPDATE",
+   "name": "EX-UPDATE: another screen",
+   "row": "EX-UPDATE",
    "symptom": false,
    "target": "key Open the ChargePoint app"
   },
@@ -738,8 +738,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "cpw:X-other",
-   "name": "CPB-UPDATE: another group",
-   "row": "CPB-UPDATE",
+   "name": "EX-UPDATE: another group",
+   "row": "EX-UPDATE",
    "symptom": false,
    "target": "key Open the ChargePoint app"
   },
@@ -753,24 +753,24 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "cpb:X-update-hearth",
-   "name": "CPB-UPDATE: another target",
-   "row": "CPB-UPDATE",
+   "name": "EX-UPDATE: another target",
+   "row": "EX-UPDATE",
    "symptom": false,
    "target": "key Leave"
   },
   {
    "facts": null,
    "group": "w:Lights",
-   "name": "W-ALL-STAMP: a harness fault without facts",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP: a harness fault without facts",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
   {
    "facts": {},
    "group": "w:Lights",
-   "name": "W-ALL-STAMP: no facts",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP: no facts",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -785,8 +785,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Lights",
-   "name": "W-ALL-STAMP: a fault",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP: a fault",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -802,8 +802,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Lights",
-   "name": "W-ALL-STAMP: the door unlocked",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP: the door unlocked",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -819,8 +819,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Lights",
-   "name": "W-ALL-STAMP: a session command",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP: a session command",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -834,8 +834,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Lights",
-   "name": "W-ALL-STAMP: another app in front",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP: another app in front",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -849,8 +849,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "w:Lights",
-   "name": "W-ALL-STAMP: tapped or not, the other way",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP: tapped or not, the other way",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -866,8 +866,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Lights",
-   "name": "W-ALL-STAMP: a page opened too",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP: a page opened too",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -881,8 +881,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Lights",
-   "name": "W-ALL-STAMP: another screen",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP: another screen",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -896,8 +896,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "cpw:X-other",
-   "name": "W-ALL-STAMP: another group",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP: another group",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -911,24 +911,24 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Lights",
-   "name": "W-ALL-STAMP: another target",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP: another target",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "key Leave"
   },
   {
    "facts": null,
    "group": "w:Home Alarm:ha-401",
-   "name": "W-ALL-STAMP signed out: a harness fault without facts",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP signed out: a harness fault without facts",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
   {
    "facts": {},
    "group": "w:Home Alarm:ha-401",
-   "name": "W-ALL-STAMP signed out: no facts",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP signed out: no facts",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -943,8 +943,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Home Alarm:ha-401",
-   "name": "W-ALL-STAMP signed out: a fault",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP signed out: a fault",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -960,8 +960,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Home Alarm:ha-401",
-   "name": "W-ALL-STAMP signed out: the door unlocked",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP signed out: the door unlocked",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -977,8 +977,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Home Alarm:ha-401",
-   "name": "W-ALL-STAMP signed out: a session command",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP signed out: a session command",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -992,8 +992,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Home Alarm:ha-401",
-   "name": "W-ALL-STAMP signed out: another app in front",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP signed out: another app in front",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1007,8 +1007,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "w:Home Alarm:ha-401",
-   "name": "W-ALL-STAMP signed out: tapped or not, the other way",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP signed out: tapped or not, the other way",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1024,8 +1024,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Home Alarm:ha-401",
-   "name": "W-ALL-STAMP signed out: a page opened too",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP signed out: a page opened too",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1039,8 +1039,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Home Alarm:ha-401",
-   "name": "W-ALL-STAMP signed out: another screen",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP signed out: another screen",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1054,8 +1054,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "cpw:X-other",
-   "name": "W-ALL-STAMP signed out: another group",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP signed out: another group",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1069,8 +1069,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": true
    },
    "group": "w:Home Alarm:ha-401",
-   "name": "W-ALL-STAMP signed out: another target",
-   "row": "W-ALL-STAMP",
+   "name": "EX-STAMP signed out: another target",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "key Leave"
   },
@@ -1088,8 +1088,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: keys ['Accept now', 'Leave', 'Snooze']",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: keys ['Accept now', 'Leave', 'Snooze']",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -1105,8 +1105,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: keys ['Accept now']",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: keys ['Accept now']",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -1124,8 +1124,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: keys ['Accept now', 'Accept now', 'Leave']",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: keys ['Accept now', 'Accept now', 'Leave']",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -1142,8 +1142,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: keys ['Accept now', 'Leav']",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: keys ['Accept now', 'Leav']",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -1157,8 +1157,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: keys None",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: keys None",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -1182,8 +1182,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "cpw:08-offer-snoozes-unknown",
-   "name": "CPW-08-SECOND: a re-check",
-   "row": "CPW-08-SECOND",
+   "name": "EX-NO-KEY: a re-check",
+   "row": "EX-NO-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -1201,8 +1201,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: keys ['Accept now', 'Leave', 'Snooze']",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: keys ['Accept now', 'Leave', 'Snooze']",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -1218,8 +1218,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: keys ['Accept now']",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: keys ['Accept now']",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -1237,8 +1237,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: keys ['Accept now', 'Accept now', 'Leave']",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: keys ['Accept now', 'Accept now', 'Leave']",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -1255,8 +1255,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: keys ['Accept now', 'Leav']",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: keys ['Accept now', 'Leav']",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -1270,8 +1270,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: keys None",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: keys None",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -1295,8 +1295,8 @@ final class TapMatrixTests: XCTestCase {
     "tapped": false
    },
    "group": "la:08-offer-snoozes-unknown",
-   "name": "LA-08-SECOND: a re-check",
-   "row": "LA-08-SECOND",
+   "name": "EX-NO-LOCK-KEY: a re-check",
+   "row": "EX-NO-LOCK-KEY",
    "symptom": false,
    "target": "key Snooze"
   },
@@ -1318,7 +1318,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "cpb:X-update-hearth",
    "name": "Update with a re-check",
-   "row": "CPB-UPDATE",
+   "row": "EX-UPDATE",
    "symptom": false,
    "target": "key Open the ChargePoint app"
   },
@@ -1345,7 +1345,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Lights",
    "name": "two re-checks",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1372,7 +1372,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Home Alarm:ha-401",
    "name": "signed out, two re-checks",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1387,7 +1387,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Home Alarm:ha-401",
    "name": "signed out, another text",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Disarmed"
   },
@@ -1413,7 +1413,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Lights",
    "name": "one re-check sent, two described",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1435,7 +1435,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Lights",
    "name": "the widget's re-check",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1457,7 +1457,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Lights",
    "name": "a re-check before Hearth came forward",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1480,7 +1480,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Lights",
    "name": "a re-check and an unlock",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1495,7 +1495,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Thermostat#small",
    "name": "a small Thermostat",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1510,7 +1510,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Lights:ha-401",
    "name": "signed out",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1525,7 +1525,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Lights",
    "name": "another text",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked in"
   },
@@ -1540,7 +1540,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Thermostat",
    "name": "Thermostat opens home",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1555,7 +1555,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Thermostat",
    "name": "readings without the link",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1573,7 +1573,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Thermostat",
    "name": "readings opened twice",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1590,7 +1590,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Car",
    "name": "the Car stamp opens the Thermostat",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1607,7 +1607,7 @@ final class TapMatrixTests: XCTestCase {
    },
    "group": "w:Car",
    "name": "a link with more behind it",
-   "row": "W-ALL-STAMP",
+   "row": "EX-STAMP",
    "symptom": false,
    "target": "text Checked"
   },
@@ -1636,20 +1636,7 @@ final class TapMatrixTests: XCTestCase {
   }
  ],
  "rules": {
-  "CPB-UPDATE": [
-   {
-    "front": "hearth",
-    "groups": [
-     "cpb:X-update-hearth",
-     "cpb:X-update-brain"
-    ],
-    "opens": [],
-    "screen": "home",
-    "tapped": true,
-    "target": "key Open the ChargePoint app"
-   }
-  ],
-  "CPW-08-SECOND": [
+  "EX-NO-KEY": [
    {
     "front": "springboard",
     "groups": [
@@ -1665,7 +1652,7 @@ final class TapMatrixTests: XCTestCase {
     "target": "key Snooze"
    }
   ],
-  "LA-08-SECOND": [
+  "EX-NO-LOCK-KEY": [
    {
     "front": "springboard",
     "groups": [
@@ -1681,7 +1668,7 @@ final class TapMatrixTests: XCTestCase {
     "target": "key Snooze"
    }
   ],
-  "W-ALL-STAMP": [
+  "EX-STAMP": [
    {
     "front": "hearth",
     "groups": [
@@ -1724,6 +1711,19 @@ final class TapMatrixTests: XCTestCase {
     "screen": "car",
     "tapped": true,
     "target": "text (Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)( \\([0-9] of [0-9]\\))?"
+   }
+  ],
+  "EX-UPDATE": [
+   {
+    "front": "hearth",
+    "groups": [
+     "cpb:X-update-hearth",
+     "cpb:X-update-brain"
+    ],
+    "opens": [],
+    "screen": "home",
+    "tapped": true,
+    "target": "key Open the ChargePoint app"
    }
   ]
  },
@@ -3261,7 +3261,7 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNotNil(TapMatrix.methodFault(written: 0, failures: []), "a method with no result passed")
         XCTAssertNotNil(TapMatrix.methodFault(written: 1, failures: ["w * locate"]), "a method with a failure passed")
         XCTAssertNil(TapMatrix.methodFault(written: 2, failures: []), "a method with only passes failed")
-        // The one evaluator in two languages: symptoms.EXAMPLES, judged here exactly as record.py judges them.
+        // The one evaluator in two languages: symptoms_example.EXAMPLES, judged here exactly as record.py judges them.
         guard let table = try? JSONSerialization.jsonObject(with: Data(Self.symptomExamples.utf8)) as? [String: Any],
               let rules = table["rules"] as? [String: [[String: Any]]], let examples = table["examples"] as? [[String: Any]], examples.count > 20 else {
             return XCTFail("the symptom examples can't be read")
@@ -3487,8 +3487,8 @@ final class TapMatrixTests: XCTestCase {
                        "a countdown that turned into words passed")
         // A text of an open step (CPB-STEP-TEXT): the step before the tap is what must still be there after it.
         let words = ["Join the waitlist?", "Cancel"], open = ["keys": 4, "texts": 9, "b:Cancel": 1, "t:Cancel": 0, "b:Join the waitlist?": 0, "t:Join the waitlist?": 1]
-        func fault(_ before: [String: Int]?, _ after: [String: Int]?, _ seenBefore: Bool = true, _ seenAfter: Bool = true, _ p: String? = nil, words w: [String]? = nil) -> String? {
-            TapMatrix.openStepFault(words: w ?? words, before: before, after: after, seenBefore: seenBefore, seenAfter: seenAfter, picture: p)
+        func fault(_ before: [String: Int]?, _ after: [String: Int]?, _ seenBefore: Bool = true, _ seenAfter: Bool = true, _ p: String? = nil, words w: [String]? = nil, watched: TimeInterval = 3) -> String? {
+            TapMatrix.openStepFault(words: w ?? words, before: before, after: after, seenBefore: seenBefore, seenAfter: seenAfter, watched: watched, picture: p)
         }
         let closed = ["keys": 3, "texts": 8, "b:Cancel": 0, "t:Cancel": 0, "b:Join the waitlist?": 0, "t:Join the waitlist?": 0]
         XCTAssertNil(fault(open, open), "an open, unchanged step failed")
@@ -3502,6 +3502,53 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNotNil(fault(nil, open), "a step not read before the tap passed")
         XCTAssertNotNil(fault(open, nil), "a step not read after the tap passed")
         XCTAssertNotNil(fault(open, open, words: []), "a step with no words passed")
+        // A tap that closes the step shows ~2 s late (review of a03c60a3): a step read open once, at once, proves nothing.
+        XCTAssertNotNil(fault(open, open, watched: 0.5), "a step read only 0.5 s after the tap passed")
+        func watch(closesAt: TimeInterval) -> (after: [String: Int]?, watched: TimeInterval) {
+            var clock: TimeInterval = 0
+            return TapMatrix.watchOpenStep(before: open, now: { clock }, read: { clock += 0.3; return clock > closesAt ? closed : open }, pause: { clock += 0.2 })
+        }
+        let late = watch(closesAt: 2), stays = watch(closesAt: 60)
+        XCTAssertNotNil(fault(open, late.after, watched: late.watched), "a step that closed 2 s after the tap passed")
+        XCTAssertNil(fault(open, stays.after, watched: stays.watched), "a step that stayed open failed")
+        XCTAssertTrue(stays.watched >= 3, "the watch ended early")
+        XCTAssertNil(TapMatrix.watchOpenStep(before: open, now: { 0 }, read: { nil }, pause: {}).after, "an unread step was read as open")
+        // A working card: a ring before the word and the waiting line move, each at its place; nothing else does.
+        typealias Part = TapMatrix.Part
+        func working(_ parts: [Part], ink: [(Int, Int)] = []) -> TapMatrix.CardPicture {
+            let p = picture(changed: ink)
+            return TapMatrix.CardPicture(width: p.width, height: p.height, scale: p.scale, pixels: p.pixels, countdowns: [], working: parts)
+        }
+        let ring = Part(name: "ring", at: CGRect(x: 2, y: 2, width: 4, height: 4)), line = Part(name: "line", at: CGRect(x: 8, y: 2, width: 10, height: 4))
+        func differs(_ a: [Part], _ b: [Part], _ before: [(Int, Int)] = [(3, 3)], _ after: [(Int, Int)] = [(4, 4)]) -> String? {
+            TapMatrix.pictureDiffers(before: working(a, ink: before), after: working(b, ink: after))
+        }
+        XCTAssertNil(differs([ring, line], [ring, line]), "a ring that moved failed")
+        XCTAssertNil(differs([ring, line], [ring, Part(name: "line", at: CGRect(x: 8, y: 2, width: 16, height: 4))], [(3, 3)], [(4, 4), (22, 3)]), "a line that grew by its time failed")
+        let right = Part(name: "line", at: CGRect(x: 20, y: 2, width: 10, height: 4)), timed = Part(name: "line", at: CGRect(x: 10, y: 2, width: 20, height: 4))
+        XCTAssertNil(differs([ring, right], [ring, timed], [(3, 3)], [(4, 4), (12, 3)]), "a line set right, from 5 s to 12 s, failed")
+        XCTAssertNotNil(differs([ring, right], [ring, timed], [(3, 3)], [(4, 4), (8, 3)]), "a change beside a line set right passed")
+        XCTAssertNotNil(differs([ring, right], [ring, Part(name: "line", at: CGRect(x: 10, y: 2, width: 15, height: 4))]), "a line that kept neither edge passed")
+        XCTAssertNotNil(differs([ring, right], [ring, Part(name: "line", at: timed.at.offsetBy(dx: 0, dy: 3))]), "a line that moved down passed")
+        XCTAssertNotNil(differs([ring], [Part(name: "ring", at: CGRect(x: 0, y: 2, width: 6, height: 4))]), "a ring that kept only its right edge passed")
+        XCTAssertNotNil(differs([ring, line], [ring, line], [(3, 3)], [(4, 4), (30, 15)]), "a change beside the moving parts passed")
+        XCTAssertNotNil(differs([ring], [ring], [], []), "a case that expects a ring passed with none drawn")
+        XCTAssertNotNil(differs([ring], [ring], [(3, 3)], []), "a ring that went passed")
+        XCTAssertNotNil(differs([ring, line], [ring]), "a line that went away passed")
+        XCTAssertNotNil(differs([ring, ring], [ring, ring]), "two rings passed")
+        XCTAssertNotNil(differs([ring, line], [ring, Part(name: "line", at: line.at.offsetBy(dx: 5, dy: 0))]), "a line that moved passed")
+        XCTAssertNotNil(differs([], [], [(3, 3)], [(4, 4)]), "with no part named, a moving ring was left out")
+        let key = Part(name: "Locking…", at: CGRect(x: 300, y: 60, width: 50, height: 14)), waits = Part(name: "Waiting for the lock…", at: CGRect(x: 20, y: 66, width: 110, height: 13))
+        func parts(_ texts: [Part], _ ring: Bool = true, _ line: [String] = ["Locking front door…", "Waiting for the lock…"]) -> [String]? {
+            TapMatrix.movingParts(texts: texts, word: "Locking…", moving: .init(ring: ring, line: line)).parts?.map(\.name)
+        }
+        XCTAssertEqual(parts([key, waits]), ["ring", "line"]); XCTAssertEqual(parts([key, key, waits]), ["ring", "line"], "one word exposed twice")
+        XCTAssertEqual(parts([key], false, []), [], "the alarm's key has no ring")
+        XCTAssertNil(parts([waits]), "a word that isn't drawn"); XCTAssertNil(parts([key]), "a line that isn't drawn")
+        XCTAssertNil(parts([key, Part(name: "Something else", at: waits.at)]), "a line with other words")
+        XCTAssertNil(parts([key, Part(name: key.name, at: key.at.offsetBy(dx: 0, dy: 40)), waits]), "one of two words was picked")
+        let slot = TapMatrix.ringPlace(before: key.at)
+        XCTAssertTrue(slot.maxX <= key.at.minX && slot.minX > key.at.minX - 22 && slot.midY == key.at.midY, "the ring's place: \(slot)")
         // Just before a tap: what was read is still there.
         func live(_ l: String, _ x: CGFloat, key: Bool = true, hittable: Bool = true) -> TapMatrix.Item {
             TapMatrix.Item(label: l, isButton: key, frame: CGRect(x: x, y: 0, width: 10, height: 10), hittable: hittable)
@@ -3521,6 +3568,9 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNotNil(TapMatrix.noHitPoint(CGRect(x: 1504, y: 194, width: 174, height: 139), screen: phone), "a button off screen would be asked")
         XCTAssertNotNil(TapMatrix.noHitPoint(CGRect(x: 20, y: 20, width: 0, height: 40), screen: phone), "a button with no size would be asked")
         XCTAssertNil(TapMatrix.noHitPoint(CGRect(x: 16, y: 376, width: 370, height: 74), screen: phone), "a button on screen was refused")
+        XCTAssertNotNil(TapMatrix.appKeyFault(CGRect(x: 16, y: 818, width: 370, height: 62), screen: phone), "a key centred at y 849 of 874, on the home indicator, would be tapped")
+        XCTAssertNil(TapMatrix.appKeyFault(CGRect(x: 16, y: 800, width: 370, height: 62), screen: phone), "a key above the home indicator was refused")
+        XCTAssertNotNil(TapMatrix.appKeyFault(CGRect(x: 1504, y: 194, width: 174, height: 139), screen: phone), "an app key off screen would be asked")
         // The app's one key: a row and its own title are one; any other two are ambiguous.
         func match(_ kind: String, _ l: String, _ x: CGFloat, width: CGFloat = 50, inside: [TapMatrix.AppMatch] = []) -> TapMatrix.AppMatch {
             TapMatrix.AppMatch(kind: kind, label: l, frame: CGRect(x: x, y: 0, width: width, height: 20), isText: kind == "Text", inside: inside)
@@ -3541,6 +3591,32 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNil(TapMatrix.appKey([title], refused: [row]), "a refused button's own title was tapped in its place")
         XCTAssertEqual(TapMatrix.appKey([row, title], refused: [match("Button", "Home Assistant, far", 1504)]), 0, "another button, off screen, blocked the row")
         XCTAssertNil(TapMatrix.appKey([]), "nothing resolved")
+        // A key below or above what the page shows is scrolled to; one off to the side, covered, or one of two isn't.
+        func at(_ y: CGFloat, x: CGFloat = 16, kind: String = "Button") -> TapMatrix.AppMatch {
+            TapMatrix.AppMatch(kind: kind, label: "Card style", frame: CGRect(x: x, y: y, width: 370, height: 62), isText: kind == "Text")
+        }
+        func drag(_ hits: [TapMatrix.AppMatch], _ scrolling: Bool = false) -> CGFloat? { TapMatrix.scrollTo(hits, screen: phone, scrolling: scrolling)?.drag }
+        XCTAssertTrue((drag([at(1124), at(1137, kind: "Text")]) ?? 0) < -100, "a key below the page wasn't scrolled to")
+        XCTAssertTrue((drag([at(-300)]) ?? 0) > 100, "a key above the page wasn't scrolled to")
+        XCTAssertTrue(abs(drag([at(5000)]) ?? 999) < phone.height / 2, "the drag leaves the page")
+        XCTAssertNil(drag([at(400)]), "a covered key was scrolled")
+        XCTAssertNil(drag([at(1124, x: 1504)]), "a key off to the side was scrolled to")
+        XCTAssertNil(drag([at(1124), at(1300)]), "one of two keys was scrolled to")
+        XCTAssertNil(drag([at(1137, kind: "Text")]), "a text alone was scrolled to")
+        XCTAssertNotNil(drag([at(818)], true), "Card style at y 849 of 874, beside the home indicator, stopped the scroll")
+        XCTAssertNotNil(drag([at(780)], true), "a key near the page's foot, under its bars, stopped the scroll")
+        XCTAssertTrue((drag([at(818)]) ?? 0) < -100, "a key on the home indicator wasn't scrolled away from it")
+        XCTAssertNil(drag([at(800)]), "a key on the screen was scrolled before any scroll was needed")
+        XCTAssertNil(drag([at(400)], true), "the scroll went on past the key")
+        // Only the key that was sought is tapped after the scroll: its label, kind, x and size.
+        let sought = at(1124)
+        XCTAssertTrue(TapMatrix.sameKey(sought, at(400)), "the key itself, higher on the page, was refused")
+        XCTAssertFalse(TapMatrix.sameKey(sought, at(400, kind: "Link")), "another kind")
+        XCTAssertFalse(TapMatrix.sameKey(sought, at(400, x: 30)), "another place across the page")
+        for size in [CGSize(width: 180, height: 62), CGSize(width: 370, height: 40)] {
+            XCTAssertFalse(TapMatrix.sameKey(sought, .init(kind: "Button", label: "Card style", frame: CGRect(origin: CGPoint(x: 16, y: 400), size: size), isText: false)), "another size \(size)")
+        }
+        XCTAssertFalse(TapMatrix.sameKey(sought, .init(kind: "Button", label: "Card style, Thermostat", frame: CGRect(x: 16, y: 400, width: 370, height: 62), isText: false)), "another label")
         XCTAssertFalse(TapMatrix.samePlace(row, match("Button", "Home Assistant, Our Home", 40)), "a row that moved was tapped")
         XCTAssertFalse(TapMatrix.samePlace(row, match("Button", "Sign out", 16)), "another key at its place was tapped")
         XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: ["Discard changes?"], drawnNow: true),
@@ -3785,6 +3861,65 @@ final class TapMatrixTests: XCTestCase {
         let stackedLines = ScreenText.stacked(ScreenText.recognize(try XCTUnwrap(two.cgImage), region: CGRect(origin: .zero, size: small)))
         XCTAssertEqual(ScreenText.keys("Not yet", in: stackedLines).count, 1, "a two-line key wasn't read as its label: \(ScreenText.describe(stackedLines))")
         XCTAssertEqual(ScreenText.stacked(lines).count, lines.count, "two keys side by side were joined: \(ScreenText.describe(lines))")
+    }
+
+    /// The three working cases on the app's own views (its render fixtures), not on made-up frames: what moves there is
+    /// found, two looks a few seconds apart then agree, and without those parts they don't.
+    func testSelfWorking() throws {
+        for (state, pattern, moving) in [("alarm-pending_arm", "^Working…", TapMatrix.Moving(ring: false, line: [])),
+                                         ("alarm-progress-lock_timed", "^Locking…$", .init(ring: true, line: ["Locking front door…", "Waiting for the lock…"])),
+                                         ("chargepoint-working_accept", "^Accepting…$", .init(ring: true, line: []))] {
+            let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
+            func look(_ moving: TapMatrix.Moving?) throws -> TapMatrix.CardPicture {
+                let texts = TapMatrix.drawnTexts(try app.snapshot()), names = texts.map(\.name)
+                let card = texts.reduce(CGRect.null) { $0.union($1.at) }.insetBy(dx: -4, dy: -4)
+                var parts: [TapMatrix.Part] = []
+                if let moving {
+                    let word = try XCTUnwrap(names.first { $0.range(of: pattern, options: .regularExpression) != nil }, "\(state) draws \(names)")
+                    let found = TapMatrix.movingParts(texts: texts, word: word, moving: moving)
+                    parts = try XCTUnwrap(found.parts, "\(state): \(found.fault ?? "") in \(names)")
+                }
+                let shot = XCUIScreen.main.screenshot().image, k = shot.scale
+                let px = CGRect(x: card.minX * k, y: card.minY * k, width: card.width * k, height: card.height * k).integral
+                let crop = try XCTUnwrap(shot.cgImage?.cropping(to: px))
+                NSLog("TAPMATRIX working %@: %@", state, texts.map { "\($0.name) \($0.at)" }.joined(separator: "; "))
+                return try XCTUnwrap(TapMatrix.picture(crop, scale: k, origin: CGPoint(x: px.minX / k, y: px.minY / k),
+                                                       countdowns: texts.filter { TapMatrix.isCountdown($0.name) }.map(\.at), working: parts))
+            }
+            // In the app itself a timer ring may be drawn as the system's bigger spinner, over the same 13 points: up to
+            // the word's own edge is left out here, and only here. The ring's exact place must still have something drawn.
+            func roomy(_ p: TapMatrix.CardPicture) -> TapMatrix.CardPicture {
+                var out = p
+                out.working = p.working.map { $0.name == "ring" ? .init(name: "ring", at: $0.at.insetBy(dx: -4, dy: -4)) : $0 }
+                return out
+            }
+            let first = try look(moving), bare = try look(nil)
+            Render.settle(4)
+            let second = try look(moving), later = try look(nil)
+            for part in first.working + second.working where part.name == "ring" {
+                XCTAssertTrue(TapMatrix.drawsAnything(first, at: part.at) && TapMatrix.drawsAnything(second, at: part.at), "\(state): no ring at \(part.at)")
+            }
+            XCTAssertNil(TapMatrix.pictureDiffers(before: roomy(first), after: roomy(second)), state)
+            if moving.ring {
+                XCTAssertNotNil(TapMatrix.pictureDiffers(before: bare, after: later), "\(state): nothing moved, so nothing was proven")
+            } else {
+                XCTAssertNotNil(TapMatrix.pictureDiffers(before: try look(.init(ring: true, line: [])), after: try look(.init(ring: true, line: []))), "\(state): a ring was found where the app draws none")
+            }
+            app.terminate()
+        }
+        // The lock's line before and after its time shows, where the rail draws it: it grows from its right edge.
+        func line(_ state: String) throws -> TapMatrix.CardPicture {
+            let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
+            defer { app.terminate() }
+            let texts = TapMatrix.drawnTexts(try app.snapshot())
+            let found = TapMatrix.movingParts(texts: texts, word: "Locking…", moving: .init(ring: false, line: ["Locking front door…", "Waiting for the lock…"]))
+            let parts = try XCTUnwrap(found.parts, "\(state): \(found.fault ?? "")")
+            NSLog("TAPMATRIX line %@: %@", state, "\(parts)")
+            return TapMatrix.CardPicture(width: 1, height: 1, scale: 1, pixels: [0, 0, 0, 0], countdowns: [], working: parts)
+        }
+        let early = try line("alarm-progress-lock_named"), timed = try line("alarm-progress-lock_timed")
+        XCTAssertNil(TapMatrix.pictureDiffers(before: early, after: timed), "the line's time moved it: \(early.working), \(timed.working)")
+        XCTAssertTrue((early.working.first?.at.minX ?? 0) > (timed.working.first?.at.minX ?? 0) + 2, "the line didn't grow to the left: \(early.working), \(timed.working)")
     }
 
     func testProbeAcceptOnce() throws { try run("testProbeAcceptOnce") }
