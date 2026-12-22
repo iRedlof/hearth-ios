@@ -422,11 +422,15 @@ import Testing
 
     /// uptime.json could not be written for three hours while the brain ran (its journal went on), then
     /// a quick restart: no outage.
-    @Test func heartbeatsThatFailedAreNoOutage() async throws {
+    /// `after`: lines written after its last call, more of them than one page of the journal.
+    @Test(arguments: [0, 150]) func heartbeatsThatFailedAreNoOutage(after: Int) async throws {
         let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
         defer { h.cleanup() }
         let account = try #require(h.accounts[Self.a])
         account.runtime.journal.log(JournalEntry(t: h.clock.now() + 3 * 3600 - 40, kind: .cpCall))
+        for index in 0..<after {
+            account.runtime.journal.log(JournalEntry(t: h.clock.now() + 3 * 3600 - 39 + Double(index) / 100, kind: .request))
+        }
         await account.runtime.journal.flush()
         h.clock.advance(3 * 3600)
         let (back, task) = try await Self.started(h)
