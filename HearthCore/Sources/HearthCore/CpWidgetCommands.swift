@@ -37,6 +37,7 @@ public func cpApplyingOperation(_ snapshot: CpSnapshot, _ operation: CpOperation
     case "stop": label = "Stopping…"
     case "join": label = "Joining…"
     case "auto": label = "Enabling Auto…"
+    case "autoOff": label = "Stopping Auto…"
     default: label = "Working…"
     }
     value.working = true
@@ -58,6 +59,7 @@ public func cpFailedLine(_ command: String) -> String {
     case "stop": "Didn't stop"
     case "join": "Didn't join"
     case "auto": "Didn't start Auto"
+    case "autoOff": "Didn't stop Auto"
     default: "Didn't work"
     }
 }

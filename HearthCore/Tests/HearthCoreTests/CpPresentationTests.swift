@@ -117,6 +117,17 @@ final class CpPresentationTests: XCTestCase {
         XCTAssertEqual(cpAutoControl(value), .signin)
     }
 
+    /// QA-209: Hearth Brain's Stop auto ran as "Working…" and failed as "Didn't work".
+    func testAutoTurnedOnAndOffSayWhichOne() {
+        let base = cpSnapshot(held("WAITING"), email: nil, checkedAt: "", now: now)
+        for (command, working, failed) in [("auto", "Enabling Auto…", "Didn't start Auto"),
+                                           ("autoOff", "Stopping Auto…", "Didn't stop Auto")] {
+            let shown = cpApplyingOperation(base, CpOperation(command: command, startedAt: now), now: now)
+            XCTAssertEqual(shown.sub, working)
+            XCTAssertEqual(cpFailedLine(command), failed)
+        }
+    }
+
     func testPendingAndFailedCommandsHaveVisibleFeedback() {
         let base = cpSnapshot(held("ACCEPT_PENDING"), email: nil, checkedAt: "", now: now)
         let pending = cpApplyingOperation(base, CpOperation(command: "accept", startedAt: now), now: now)
