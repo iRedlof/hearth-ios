@@ -34,11 +34,11 @@ struct PanelTilePlanTests {
         return syllables.indices.dropFirst().map { word.index(word.startIndex, offsetBy: syllables[..<$0].joined().count) }
     }
 
-    static func plan(_ tiles: [PanelTile], width: CGFloat = 200, height: CGFloat = 120, size: PanelSize = .medium, countShown: Bool = true,
+    static func plan(_ tiles: [PanelTile], width: CGFloat = 200, height: CGFloat = 120, size: PanelSize = .medium, countShown: Bool = true, notice: CGFloat = 0,
                      hyphens: @escaping (String, String) -> [String.Index] = hyphens) -> PanelTilePlan {
         panelTilePlan(tiles, grids: size.tileGrids, size: CGSize(width: width, height: height), geometry: geometry,
                       measure: measure, readingScales: scales, keepsRows: size == .large, countShown: countShown,
-                      hyphens: hyphens)
+                      notice: notice, hyphens: hyphens)
     }
 
     /// What every plan must hold, whatever it chose.
@@ -53,7 +53,7 @@ struct PanelTilePlanTests {
         for drawn in plan.tiles {
             let inner = (drawn.fullWidth ? width : plan.columnWidth) - 2 * g.horizontalPadding
             let font = PanelTileNameFont(plan.nameStep, scale: drawn.nameScale)
-            #expect(drawn.nameScale >= 9.0 / 11 && drawn.nameScale <= 1, "never under 9 pt", sourceLocation: sourceLocation)
+            #expect((drawn.nameScale >= 9.0 / 11 || !drawn.tile.messageLines.isEmpty) && drawn.nameScale <= 1, "a name is never under 9 pt", sourceLocation: sourceLocation)
             #expect(!drawn.nameLines.isEmpty, "never a tile without its name", sourceLocation: sourceLocation)
             #expect(drawn.nameLines.count <= PanelTileLimits.nameLines, sourceLocation: sourceLocation)
             #expect(!drawn.name.contains("…") || drawn.tile.messageLines.contains { $0.contains("…") }, "never …",
@@ -66,7 +66,7 @@ struct PanelTilePlanTests {
                     sourceLocation: sourceLocation)
             // The state line fits whole where it is drawn: never "…".
             let slot = drawn.stacked ? inner : inner - g.glyph - g.glyphGap
-            #expect(drawn.reading.isEmpty || measure.reading(drawn.reading, plan.readingScale) <= slot,
+            #expect(drawn.reading.isEmpty || measure.reading(drawn.reading, drawn.readingScale) <= slot,
                     "\(drawn.reading) fits", sourceLocation: sourceLocation)
             // The last resort's name stands beside its glyph, alone in its row; its words may be its message.
             #expect(!drawn.glyphAndName || (plan.tiles.count == 1 && drawn.fullWidth && drawn.reading.isEmpty),
@@ -424,14 +424,14 @@ struct PanelTilePlanTests {
         Self.expectNeverClipped(plan, of: tiles, width: 200, height: 120)
     }
 
-    /// Step 5: fewer, wider tiles only when the grid itself can't hold them: here every state line
-    /// is too wide for a half tile even at its smallest size, so one column, never a "…".
-    @Test func aStateLineTooWideForHalfATileMeansFewerWiderTiles() {
-        let reading = "Unavailable since 9:05 PM"   // 125 pt, 100 pt at 0.8: wider than the 63 pt slot
+    /// A state too long for its tile's place moves nothing (#304 P1): the line is left off, never cut with "…",
+    /// and VoiceOver reads it.
+    @Test func aStateLineTooWideForItsPlaceIsLeftOffAndSpoken() {
+        let reading = "Last: yesterday 9:05 PM"   // 115 pt, 92 pt at 0.8: wider than the 81 pt tile
         let tiles = ["Fan", "Lamp", "Guest"].map { Self.tile($0, reading: reading) }
-        let plan = Self.plan(tiles, height: 120)
-        #expect(plan.tileRows.count == 2 && plan.tileRows.allSatisfy { $0.count == 1 })
-        #expect(plan.tiles.allSatisfy { $0.reading == reading })
+        let plan = Self.plan(tiles, height: 120), short = Self.plan(tiles.map { Self.tile($0.name) }, height: 120)
+        #expect(plan.tileRows.map(\.count) == short.tileRows.map(\.count) && plan.tiles.map(\.name) == ["Fan", "Lamp", "Guest"])
+        #expect(plan.tiles.allSatisfy { $0.reading.isEmpty } && plan.spokenLabel(plan.tiles[0]) == "Fan, \(reading)")
         Self.expectNeverClipped(plan, of: tiles, width: 200, height: 120)
     }
 

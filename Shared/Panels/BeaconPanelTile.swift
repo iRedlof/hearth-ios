@@ -16,8 +16,6 @@ struct BeaconPanelTile: View {
     let spokenLabel: String
     /// The names' font: as designed, or the one step smaller the whole page takes.
     let nameToken: HearthFont
-    /// The size the whole page draws its state lines at (`panelReadingPlan`).
-    let readingScale: CGFloat
     let shape: BeaconTileShape
     let look: BeaconLook
     @Environment(\.cardTextScale) private var textScale
@@ -45,8 +43,8 @@ struct BeaconPanelTile: View {
     }
 
     @ViewBuilder private var content: some View {
-        if planned.glyphAndName {
-            // The last resort (F-108e): no state line, so the glyph itself is filled or outlined.
+        if planned.besideGlyph {
+            // No state line (F-108e): the glyph itself is filled or outlined.
             HStack(spacing: PanelMetrics.tileGlyphGap * growth) { glyph; nameText }
         } else if planned.stacked {
             VStack(alignment: .leading, spacing: PanelMetrics.tileLineGap * growth) {
@@ -78,7 +76,7 @@ struct BeaconPanelTile: View {
 
     /// A switch's glyph; with no state line beside it, its filled form means on and its outline off.
     private var switchIcon: String {
-        guard planned.glyphAndName else { return tile.icon }
+        guard planned.besideGlyph else { return tile.icon }
         return panelOnOffGlyph(tile.icon, on: tile.lit) { UIImage(systemName: $0) != nil }
     }
 
@@ -104,7 +102,7 @@ struct BeaconPanelTile: View {
 
     @ViewBuilder private var readingText: some View {
         if !planned.reading.isEmpty {
-            Text(planned.reading).font(HearthFont.caption.font(scale: textScale * readingScale))
+            Text(planned.reading).font(HearthFont.caption.font(scale: textScale * planned.readingScale))
                 .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
                 .frame(height: planned.readingHeight, alignment: .leading)
         }

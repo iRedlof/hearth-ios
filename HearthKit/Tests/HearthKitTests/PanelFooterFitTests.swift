@@ -27,20 +27,20 @@ struct PanelFooterFitTests {
     private func body(_ available: CGFloat, noticeSteps: Int = 4, hasKey: Bool = true,
                       footer: @escaping (Int?) -> CGFloat?) -> PanelTileBody {
         panelTileBody(available: available, gap: 5, noticeSteps: noticeSteps, hasKey: hasKey, footerHeight: footer) {
-            PanelTilePlanTests.plan(tiles, height: $0)
+            PanelTilePlanTests.plan(tiles, height: available, notice: $0)
         }
     }
 
     @Test("With room: the full notice and every tile")
     func roomy() {
-        let all = body(200, footer: footer)
+        let all = body(220, footer: footer)
         #expect(all.plan.tiles.count == 4 && all.notice == 0 && !all.opensHearth)
     }
 
     @Test("A little short: the notice shortens, step by step, before any tile goes")
     func noticeFirst() {
-        // Four tiles (one step down, 76) and the gap (5) beside a footer of 66, 52, 50, 48.
-        for (available, step) in [(CGFloat(147), 0), (133, 1), (131, 2), (129, 3)] {
+        // The second row keeps its place, half the body down, and 36 pt above the gap (5) and a footer of 66, 52, 50, 48.
+        for (available, step) in [(CGFloat(220), 0), (219, 1), (192, 1), (188, 2), (184, 3)] {
             let chosen = body(available, footer: footer)
             #expect(chosen.plan.tiles.count == 4 && chosen.notice == step, "\(available)")
         }
@@ -50,8 +50,9 @@ struct PanelFooterFitTests {
     func tilesNext() {
         let two = body(115, footer: footer)
         #expect(two.plan.tiles.count == 2 && two.notice == 0, "the full notice again: a shorter one shows no more tiles")
-        let one = body(75, footer: footer)
-        #expect(one.plan.tiles.count == 1 && one.plan.tiles[0].glyphAndName && one.notice == 2)
+        // 20 pt are left above the shorter notice: both keep their places, glyph and name only.
+        let low = body(75, footer: footer)
+        #expect(low.plan.tiles.count == 2 && low.plan.tiles.allSatisfy(\.glyphAndName) && low.notice == 2)
     }
 
     @Test("No room for any tile: the notice above its key; then the key alone, never cut")

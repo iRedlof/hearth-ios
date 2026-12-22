@@ -14,27 +14,28 @@ public struct PanelTileBody: Sendable, Equatable {
     }
 }
 
-/// The body that shows the most tiles in `available`: the notice shortens, step by step, only when
-/// that shows more of them; with no room for any tile, the notice at its smallest above the key; last
-/// the key alone, which is never cut. `footerHeight` measures the notice at a step (with the fix key,
-/// when `hasKey`) as drawn, nil when that step can't be drawn; `gap` is between it and the tiles.
-/// Measured by the view, never tried in `ViewThatFits` (F-100/F-111b).
+/// The body that shows the most tiles beside a notice and its key, which stand at the bottom: the notice
+/// shortens, step by step, only when that shows more of them; with no room for any tile, the notice at its
+/// smallest above the key; last the key alone, which is never cut. `footerHeight` measures the notice at a step
+/// (with the fix key, when `hasKey`) as drawn, nil when that step can't be drawn; `gap` is between it and the
+/// tiles. `plan` is given the height they take from the bottom: the tiles above keep their places whether a
+/// notice shows or not, so a tap never lands on another tile. Measured by the view, never tried in
+/// `ViewThatFits` (F-100/F-111b).
 public func panelTileBody(available: CGFloat, gap: CGFloat, noticeSteps: Int, hasKey: Bool,
                           footerHeight: (_ notice: Int?) -> CGFloat?,
-                          plan: (_ height: CGFloat) -> PanelTilePlan) -> PanelTileBody {
+                          plan: (_ taken: CGFloat) -> PanelTilePlan) -> PanelTileBody {
     let drawable = (0..<max(noticeSteps, 0)).filter { footerHeight($0) != nil }
     let steps: [Int?] = drawable.isEmpty ? [nil] : drawable
     var best: PanelTileBody?
     for step in steps {
         let footer = footerHeight(step) ?? 0
-        let room = footer > 0 ? available - footer - gap : available
-        let tiles = plan(max(room, 0))
+        let tiles = plan(footer > 0 ? footer + gap : 0)
         guard !tiles.tiles.isEmpty, tiles.worth > best?.plan.worth ?? 0 else { continue }
         best = PanelTileBody(plan: tiles, notice: step, opensHearth: false)
     }
     if let best { return best }
     let smallest = drawable.last { (footerHeight($0) ?? .infinity) <= available }
-    return PanelTileBody(plan: plan(0), notice: smallest, opensHearth: smallest == nil && !hasKey)
+    return PanelTileBody(plan: plan(available), notice: smallest, opensHearth: smallest == nil && !hasKey)
 }
 
 /// The filled and the outline form of a tile's glyph, for a tile that says on or off without words

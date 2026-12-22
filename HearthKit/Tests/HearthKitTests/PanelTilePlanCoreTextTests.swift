@@ -56,6 +56,17 @@ struct PanelTilePlanCoreTextTests {
         }
     }
 
+    /// #304 P1 in the bundled font, with the system's own hyphenation: what a tile says, or a notice, moves no tile.
+    @Test func whatATileSaysOrANoticeMovesNothing() {
+        typealias P = PanelTilePlacesTests
+        let sets = [P.nameSets[0], P.nameSets[1], P.nameSets[3], Self.emoji]
+        for var card in P.cards([1, 1.3, 2, 3.4], sets: sets, measure: Self.measure) {
+            card.hyphens = { panelSystemHyphens($0, name: $1, languages: ["en-US"]) }
+            P.expectSamePlaces(card, messages: [P.messages[0], P.messages[3], P.messages[4], P.messages[6]])
+            P.expectNoticeMovesNothing(card)
+        }
+    }
+
     @Test func anEmojiLineMeasuresAsTallAsItDraws() {
         let font = PanelCoreText.robotoFlex(size: 12, weight: 0.4)
         #expect(PanelCoreText.height(["🛋️ Living"], font: font) >= PanelCoreText.height(["Living"], font: font))

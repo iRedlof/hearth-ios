@@ -47,8 +47,8 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
         BeaconTwoPanel {
             BeaconStatusRail(panel.rail, compactGlyph: true)
         } surface: {
-            // A partial read's notice sits in the footer, directly above its fix key (Android M5);
-            // without a key, at the top of the body. Either way it is planned with the tiles here.
+            // A notice sits under the tiles, directly above its fix key when it has one (Android M5), so
+            // no tile moves when it comes or goes. It is planned with the tiles here.
             BeaconPanelBody(title: title, kind: kind, checked: panel.checked, notice: nil, prompt: panel.prompt,
                             countedTitle: { panelCountedTitle(title, total: panel.tiles.count, plan: bodyPlan($0).plan) }) {
                 GeometryReader { proxy in items(proxy.size) }
@@ -64,9 +64,9 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
         return panelTileBody(available: size.height, gap: PanelMetrics.sectionGap,
                              noticeSteps: panel.notice == nil ? 0 : PanelNoticeStep.all.count, hasKey: panel.fix != nil,
                              footerHeight: { footerHeight(step: $0, width: size.width, measure: measure, key: panel.fix != nil) }) {
-            panelTilePlan(panel.tiles, grids: panelSize.tileGrids, size: CGSize(width: size.width, height: $0),
+            panelTilePlan(panel.tiles, grids: panelSize.tileGrids, size: size,
                           geometry: geometry, measure: measure.tileMeasure, readingScales: PanelMetrics.readingScales,
-                          keepsRows: panelSize == .large, countShown: canCount(width: size.width))
+                          keepsRows: panelSize == .large, countShown: canCount(width: size.width), notice: $0)
         }
     }
 
@@ -79,23 +79,17 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
 
     @ViewBuilder private func items(_ size: CGSize) -> some View {
         let body = bodyPlan(size), measure = measure
-        if let fix = panel.fix {
+        if panel.fix != nil || (body.notice != nil && !body.opensHearth) {
             VStack(alignment: .leading, spacing: 0) {
                 grid(body.plan)
                 Spacer(minLength: body.plan.tiles.isEmpty ? 0 : PanelMetrics.sectionGap)
-                footer(fix, step: body.notice, width: size.width, measure: measure)
+                footer(panel.fix, step: body.notice, width: size.width, measure: measure)
             }
         } else if body.opensHearth {
             // Not even one name fits: one key, never a blank card (F-108e).
             BeaconFixKey(action: .openHearth, kind: kind, width: size.width, measure: measure)
         } else {
-            VStack(alignment: .leading, spacing: PanelMetrics.sectionGap) {
-                if let step = body.notice, let notice = panel.notice,
-                   let lines = noticeLines(step, width: size.width, measure: measure) {
-                    BeaconPanelNotice(message: notice, ink: Color(argb: look.heat), fit: PanelNoticeFit(step: step, lines: lines))
-                }
-                grid(body.plan)
-            }
+            grid(body.plan)
         }
     }
 
@@ -114,14 +108,14 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
         }
     }
 
-    /// The notice above its fix key, in the footer slot; the key alone when nothing else fits.
-    private func footer(_ fix: PanelAction, step: Int?, width: CGFloat, measure: PanelTextMeasurer) -> some View {
+    /// The notice above its fix key, if it has one, in the footer slot; the key alone when nothing else fits.
+    private func footer(_ fix: PanelAction?, step: Int?, width: CGFloat, measure: PanelTextMeasurer) -> some View {
         VStack(alignment: .leading, spacing: PanelMetrics.noticeGap) {
             if let step, let notice = panel.notice, let lines = noticeLines(step, width: width, measure: measure) {
                 BeaconPanelNotice(message: notice, ink: Color(argb: look.heat), fit: PanelNoticeFit(step: step, lines: lines))
             }
             // F-108d: its label, then its short label, measured; never "…".
-            BeaconFixKey(action: fix, kind: kind, width: width, measure: measure)
+            if let fix { BeaconFixKey(action: fix, kind: kind, width: width, measure: measure) }
         }
     }
 
@@ -151,7 +145,7 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
                             Color.clear.frame(maxWidth: .infinity).accessibilityHidden(true)
                         }
                     }
-                    .frame(height: plan.rowHeight)
+                    .frame(height: plan.height(ofRow: row))
                 }
             }
             if let more = plan.moreLabel {
@@ -171,7 +165,7 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
     @ViewBuilder private func cell(_ planned: PanelPlannedTile, plan: PanelTilePlan) -> some View {
         let label = BeaconPanelTile(planned: planned, spokenLabel: plan.spokenLabel(planned),
                                     nameToken: PanelTextMeasurer.tileNameToken(plan.nameStep),
-                                    readingScale: plan.readingScale, shape: shape, look: look)
+                                    shape: shape, look: look)
         if planned.tile.live {
             Button(intent: intent(planned.tile)) { label }.buttonStyle(.plain)
         } else {

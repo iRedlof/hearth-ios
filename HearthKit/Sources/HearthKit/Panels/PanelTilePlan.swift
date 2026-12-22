@@ -16,8 +16,12 @@ import CoreGraphics
 ///
 /// When not even one tile fits, one full-width tile is drawn on a single row: its glyph and its name,
 /// or in the name's place a message that matters more ("Unavailable", "Not sent"), with no state line.
-/// What the last tap came to is never lost: a tile that would be left out because of its message
-/// draws it in the name's place, and at worst has the card to itself (`PanelTile.showsTap`).
+///
+/// **No tile ever moves because of what it says.** The places (which tiles, where, how big, "+N more") come
+/// from the names alone: every tile is planned with the same short state word. What a tile really says, a
+/// tap's message ("Turning on…", "Not sent"), "Unavailable" or its state, is then fitted inside its own
+/// place (`panelTilePlan(_:saying:)`): on the state line, else a message takes the name's place. So a second
+/// tap in the same spot always reaches the same tile (#307's one command per drawing needs that).
 ///
 /// "+N more" is drawn only under a full row of tiles (F-106h): when its line would leave less, the plan
 /// is made again without it, and VoiceOver says the count (`spokenMoreLabel`).
@@ -50,6 +54,15 @@ public extension PanelSize {
 public enum PanelTileNameStep: Int, Sendable, Equatable, CaseIterable {
     case full = 0
     case stepped = 1
+
+    /// Its size in points before text scaling (footnote, caption).
+    var points: CGFloat { self == .full ? 12 : 11 }
+    /// The sizes a message in the name's place tries, largest first, by half points. It goes under a name's
+    /// 9 pt floor only where the text is enlarged (at normal text every message fits by 9 pt): there it is
+    /// still drawn larger than 9 pt.
+    var messageFonts: [PanelTileNameFont] {
+        stride(from: points, through: 3, by: -0.5).map { PanelTileNameFont(self, scale: $0 / points) }
+    }
 }
 
 /// The font a name is drawn in: the page's step, and for the one name that needs it, smaller (F-108e).
@@ -114,16 +127,19 @@ public struct PanelTileMeasure: Sendable {
 public struct PanelPlannedTile: Sendable, Equatable {
     public let tile: PanelTile
     /// The name's lines, each whole words (the whole name, or its first word), or one word broken at
-    /// a syllable with a hyphen.
+    /// a syllable with a hyphen; or a message in the name's place.
     public let nameLines: [String]
     /// The name's size, of the page's step (F-108e: only a name that doesn't fit is smaller).
     public let nameScale: CGFloat
     /// The tile takes a whole row of a two-column grid.
     public let fullWidth: Bool
-    /// The last resort: the glyph with the name beside it, no state line (`nameLines` may be its message).
+    /// The glyph and the name, no state line: the card's only tile (the last resort), or a row a notice left low.
     public let glyphAndName: Bool
-    /// The state line as drawn ("" for none).
+    /// The words stand beside the glyph, with no state line: the last resort, or a message in a low row.
+    public let besideGlyph: Bool
+    /// The state line as drawn ("" for none), and its size.
     public let reading: String
+    public let readingScale: CGFloat
     /// Glyph over name over state; false: the state beside the glyph.
     public let stacked: Bool
     /// The name was shortened to its first word (F-95a).
@@ -141,18 +157,20 @@ public struct PanelPlannedTile: Sendable, Equatable {
 public struct PanelTilePlan: Sendable, Equatable {
     public let grid: PanelTileGrid
     /// Rows drawn, each `rowHeight` tall (a medium card's single row of two takes the body).
-    public let rows: Int
+    public var rows: Int
     public let rowHeight: CGFloat
+    /// The last row's height: less than the others' only where a notice stands under it.
+    public var lastRowHeight: CGFloat
     public let columnWidth: CGFloat
     public let nameStep: PanelTileNameStep
     public let readingScale: CGFloat
     /// The tiles as drawn, row by row.
-    public let tileRows: [[PanelPlannedTile]]
+    public var tileRows: [[PanelPlannedTile]]
     public var tiles: [PanelPlannedTile] { tileRows.flatMap { $0 } }
     /// Tiles left out: those past the grid, and any dropped (step 5).
-    public let hiddenCount: Int
+    public var hiddenCount: Int
     /// "+N more" has its line under the rows; false: no row fits beside it, so it is only spoken.
-    public let drawsMore: Bool
+    public var drawsMore: Bool
     public let moreLineHeight: CGFloat
 
     private var hiddenLabel: String? { hiddenCount > 0 ? "+\(hiddenCount) more" : nil }
@@ -166,44 +184,41 @@ public struct PanelTilePlan: Sendable, Equatable {
         let more = planned.tile.id == tiles.last?.tile.id ? spokenMoreLabel : nil
         return [planned.tile.accessibilityLabel, more].compactMap { $0 }.joined(separator: ", ")
     }
+    public func height(ofRow row: Int) -> CGFloat { row == rows - 1 ? lastRowHeight : rowHeight }
     /// How much a plan shows, to choose between two: its tiles, then whether they say their state.
     var worth: Int { 2 * tiles.count - (tiles.contains(where: \.glyphAndName) ? 1 : 0) }
     /// Everything the plan draws, top to bottom: the rows, their gaps and "+N more".
-    public func drawnHeight(gap: CGFloat, moreGap: CGFloat) -> CGFloat {
-        CGFloat(rows) * rowHeight + CGFloat(max(0, rows - 1)) * gap + (moreLabel == nil ? 0 : moreGap + moreLineHeight)
+    public func drawnHeight(gap: CGFloat, moreGap: CGFloat, moreLine: Bool = true) -> CGFloat {
+        CGFloat(max(0, rows - 1)) * (rowHeight + gap) + (rows > 0 ? lastRowHeight : 0) + (moreLabel == nil || !moreLine ? 0 : moreGap + moreLineHeight)
     }
 }
 
 /// The plan for `tiles` (in the owner's order) in a body of `size`. `keepsRows`: a large card keeps
 /// every row of its grid (tiles stay tile-sized); a medium one lets a short page's rows take the body.
 /// `countShown`: the header can draw how many tiles there are (`panelCountedTitle`).
+/// `notice`: the height a notice or its key takes at the bottom of the body. No tile moves for it: the places
+/// are planned as if it weren't there, the row it reaches gets lower if its tiles still fit, and those it
+/// covers are left out.
 /// `hyphens`: where a word may break (`panelSystemHyphens`), given the word and its whole name.
 public func panelTilePlan(_ tiles: [PanelTile], grids: [PanelTileGrid], size: CGSize, geometry: PanelTileGeometry,
-                          measure: PanelTileMeasure, readingScales: [CGFloat], keepsRows: Bool, countShown: Bool = true,
+                          measure: PanelTileMeasure, readingScales: [CGFloat], keepsRows: Bool, countShown: Bool = true, notice: CGFloat = 0,
                           hyphens: @escaping (String, String) -> [String.Index] = { panelSystemHyphens($0, name: $1) })
     -> PanelTilePlan {
-    let tapped = Set(tiles.filter(\.showsTap).map(\.id))
     let page = PanelPageInput(total: tiles.count, size: size, geometry: geometry, measure: measure,
-                              readingScales: readingScales, keepsRows: keepsRows, countShown: countShown, hyphens: hyphens, messageOnly: [])
-    let plan = panelFullestPlan(tiles, grids: grids, page: page)
-    guard !tapped.isEmpty else { return plan }
-    // The tapped tiles this card has room for: those drawn when they have nothing to say but their names.
-    let quiet = panelFullestPlan(tiles.map { tapped.contains($0.id) ? $0.quiet : $0 }, grids: grids, page: page)
-    let owed = tapped.intersection(quiet.tiles.map(\.tile.id))
-    func keepsAll(_ plan: PanelTilePlan) -> Bool { owed.isSubset(of: plan.tiles.map(\.tile.id)) }
-    if keepsAll(plan) { return plan }
-    let brief = page.with(messageOnly: tapped)
-    for shown in [tiles, tiles.filter { owed.contains($0.id) }] {
-        let plan = panelFullestPlan(shown, grids: grids, page: brief)
-        if keepsAll(plan) { return plan }
-    }
-    return tiles.lazy.filter { owed.contains($0.id) }.compactMap { panelGlyphAndNamePlan($0, page: page) }.first ?? plan
+                              readingScales: readingScales, keepsRows: keepsRows, countShown: countShown, hyphens: hyphens)
+    let word = PanelTile.plannedReadings.max { measure.reading($0, 1) < measure.reading($1, 1) } ?? ""
+    var places = panelFullestPlan(tiles.map { $0.saying(only: word) }, grids: grids, page: page)
+    if notice > 0 { places = panelTilePlan(places, above: size.height - notice, page: page) }
+    return panelTilePlan(places, saying: tiles, page: page)
 }
 
 private extension PanelTile {
-    /// The same tile with no message.
-    var quiet: PanelTile {
-        PanelTile(id: id, name: name, reading: "", icon: icon, lit: lit, live: live, turnOn: turnOn, accentARGB: accentARGB)
+    /// A working tile's own words; every tile is planned with the widest, so its place never depends on what it says.
+    static let plannedReadings = ["On", "Off", "Run"]
+    /// The same tile as the places are planned: its name, one state word, and what tells it from its namesakes.
+    func saying(only word: String) -> PanelTile {
+        PanelTile(id: id, name: name, reading: word, icon: icon, lit: lit, live: true, turnOn: turnOn,
+                  accentARGB: accentARGB, tieBreaker: tieBreaker)
     }
 }
 
@@ -236,7 +251,7 @@ private func panelFullestPlan(_ tiles: [PanelTile], grids: [PanelTileGrid], page
     if let without, without.tiles.count > withLine?.tiles.count ?? 0 { return without }
     if let withLine { return withLine }
     if let last = tiles.lazy.compactMap({ panelGlyphAndNamePlan($0, page: page) }).first { return last }
-    return PanelTilePlan(grid: single, rows: 0, rowHeight: 0, columnWidth: 0, nameStep: .full,
+    return PanelTilePlan(grid: single, rows: 0, rowHeight: 0, lastRowHeight: 0, columnWidth: 0, nameStep: .full,
                          readingScale: page.readingScales.first ?? 1, tileRows: [], hiddenCount: page.total,
                          drawsMore: false, moreLineHeight: page.measure.moreLineHeight)
 }
@@ -252,19 +267,6 @@ private struct PanelPageInput {
     let keepsRows: Bool
     let countShown: Bool
     let hyphens: (String, String) -> [String.Index]
-    /// The tiles that draw their message in the name's place, with no state line.
-    let messageOnly: Set<String>
-
-    func with(messageOnly: Set<String>) -> PanelPageInput {
-        PanelPageInput(total: total, size: size, geometry: geometry, measure: measure, readingScales: readingScales,
-                       keepsRows: keepsRows, countShown: countShown, hyphens: hyphens, messageOnly: messageOnly)
-    }
-
-    /// A tile's words, best first: its message where that stands for its name, else its name.
-    func words(_ tile: PanelTile, firstWord: Bool, fits: (String) -> Bool) -> [PanelNameForm] {
-        messageOnly.contains(tile.id) ? panelMessageForms(tile.messageLines, fits: fits)
-            : panelNameCandidates(tile.name, firstWord: firstWord, fits: fits)
-    }
 }
 
 /// The first tiles that fill `grid`, when they fit it; nil: try another grid. A tile that fits no half
@@ -339,7 +341,7 @@ private func panelPageFit(_ tileRows: [[PanelTile]], grid: PanelTileGrid, fullWi
     let cells = shown.map { fullWidth.contains($0.id) ? wide : narrow }
     // The state lines share one size, fitted beside the glyph (the narrower slot), so each fits either
     // form; one that can't fit even at the smallest size would end in "…": the tile doesn't fit.
-    let readings = panelReadingPlan(shown.map { page.messageOnly.contains($0.id) ? [] : $0.readingLines }, slotWidth: (cells.map(\.inner).min() ?? 0) - glyphWidth,
+    let readings = panelReadingPlan(shown.map(\.readingLines), slotWidth: (cells.map(\.inner).min() ?? 0) - glyphWidth,
                                     scales: page.readingScales, measure: measure.reading)
     let cut = shown.indices.filter {
         !readings.lines[$0].isEmpty && measure.reading(readings.lines[$0], readings.scale) > cells[$0].inner - glyphWidth
@@ -348,7 +350,7 @@ private func panelPageFit(_ tileRows: [[PanelTile]], grid: PanelTileGrid, fullWi
 
     func plan(_ tiles: [PanelPlannedTile], _ step: PanelTileNameStep) -> PanelPageFit {
         let byID = Dictionary(tiles.map { ($0.tile.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return .fits(PanelTilePlan(grid: grid, rows: rows, rowHeight: rowHeight, columnWidth: columnWidth, nameStep: step,
+        return .fits(PanelTilePlan(grid: grid, rows: rows, rowHeight: rowHeight, lastRowHeight: rowHeight, columnWidth: columnWidth, nameStep: step,
                                    readingScale: readings.scale, tileRows: tileRows.map { $0.compactMap { byID[$0.id] } },
                                    hiddenCount: hidden, drawsMore: drawsMore, moreLineHeight: measure.moreLineHeight))
     }
@@ -357,7 +359,7 @@ private func panelPageFit(_ tileRows: [[PanelTile]], grid: PanelTileGrid, fullWi
     for (step, firstWord) in [(PanelTileNameStep.full, false), (.stepped, false), (.stepped, true)] {
         let font = PanelTileNameFont(step)
         placed = shown.indices.map { index in
-            let names = page.words(shown[index], firstWord: firstWord) { measure.name($0, font) <= cells[index].inner }
+            let names = panelNameCandidates(shown[index].name, firstWord: firstWord) { measure.name($0, font) <= cells[index].inner }
             return panelPlacedTile(shown[index], names: names, font: font, compactReading: readings.lines[index],
                                    readingScale: readings.scale, cell: cells[index], page: page)
         }
@@ -367,7 +369,7 @@ private func panelPageFit(_ tileRows: [[PanelTile]], grid: PanelTileGrid, fullWi
     // Only a name too wide for its tile gives way on its own; any other left over needs a taller row.
     let stepped = PanelTileNameFont(.stepped)
     let tooTall = shown.indices.filter { index in
-        placed[index] == nil && !page.words(shown[index], firstWord: true) {
+        placed[index] == nil && !panelNameCandidates(shown[index].name, firstWord: true) {
             measure.name($0, stepped) <= cells[index].inner
         }.isEmpty
     }
@@ -389,14 +391,14 @@ private func panelPlacedTile(_ tile: PanelTile, names: [PanelNameForm], font: Pa
                              readingScale: CGFloat, cell: PanelCell, page: PanelPageInput) -> PanelPlannedTile? {
     let g = page.geometry, measure = page.measure
     // A stacked tile's state line takes the tile's full width: its most complete line at the page's size.
-    let stackedReading = page.messageOnly.contains(tile.id) ? "" : tile.readingLines.first { measure.reading($0, readingScale) <= cell.inner } ?? compactReading
+    let stackedReading = tile.readingLines.first { measure.reading($0, readingScale) <= cell.inner } ?? compactReading
     func readingHeight(_ line: String) -> CGFloat { line.isEmpty ? 0 : measure.readingHeight(line, readingScale) }
     for form in names {
         let nameHeight = measure.nameHeight(form.lines, font)
         func planned(stacked: Bool, height: CGFloat) -> PanelPlannedTile {
             let reading = stacked ? stackedReading : compactReading
             return PanelPlannedTile(tile: tile, nameLines: form.lines, nameScale: font.scale, fullWidth: cell.fullWidth, glyphAndName: false,
-                                    reading: reading, stacked: stacked, shortened: form.shortened, nameHeight: nameHeight,
+                                    besideGlyph: false, reading: reading, readingScale: readingScale, stacked: stacked, shortened: form.shortened, nameHeight: nameHeight,
                                     readingHeight: readingHeight(reading), height: height)
         }
         let stacked = 2 * g.verticalPadding + g.glyph + g.glyphBottomGap + g.lineGap + nameHeight
@@ -419,43 +421,46 @@ private func panelOwnName(_ tile: PanelTile, mayShorten: Bool, compactReading: S
                                    compactReading: compactReading, readingScale: readingScale, cell: cell, page: page)
         }.first
     }
-    if let smaller = place({ page.words(tile, firstWord: mayShorten, fits: $0) }) { return smaller }
-    guard !page.messageOnly.contains(tile.id), let word = mayShorten ? panelFirstWord(tile.name) : tile.name else { return nil }
+    if let smaller = place({ panelNameCandidates(tile.name, firstWord: mayShorten, fits: $0) }) { return smaller }
+    guard let word = mayShorten ? panelFirstWord(tile.name) : tile.name else { return nil }
     let halves = panelHyphenated(word, at: page.hyphens(word, tile.name))
     return place { fits in
         halves.filter { $0.allSatisfy(fits) }.map { PanelNameForm(lines: $0, shortened: word != tile.name) }
     }
 }
 
-/// The last resort (F-108e): `tile` alone, its glyph and its name (or its message) on one row, giving way
-/// as a name does. nil: not even that fits.
+/// The last resort (F-108e): `tile` alone, its glyph and its name on one row, giving way as a name does. nil:
+/// not even that fits.
 private func panelGlyphAndNamePlan(_ tile: PanelTile, page: PanelPageInput) -> PanelTilePlan? {
-    let g = page.geometry, measure = page.measure
-    let inner = page.size.width - 2 * g.horizontalPadding - g.glyph - g.glyphGap
-    let messages = tile.messageLines
+    let cell = PanelCell(height: page.size.height, inner: page.size.width - 2 * page.geometry.horizontalPadding, fullWidth: true)
     let fonts = [PanelTileNameFont(.full)] + PanelTileNameFont.ownScales.map { PanelTileNameFont(.stepped, scale: $0) }
-    let word = messages.last ?? panelFirstWord(tile.name) ?? tile.name
+    guard let (drawn, step) = panelGlyphAndName(tile, fonts: fonts, cell: cell, page: page) else { return nil }
+    return PanelTilePlan(grid: PanelTileGrid(columns: 1, rows: 1), rows: 1, rowHeight: page.size.height, lastRowHeight: page.size.height,
+                         columnWidth: page.size.width, nameStep: step, readingScale: page.readingScales.first ?? 1,
+                         tileRows: [[drawn]], hiddenCount: page.total - 1, drawsMore: false,
+                         moreLineHeight: page.measure.moreLineHeight)
+}
+
+/// `tile` in `cell` as its glyph with its name beside it, at the first of `fonts` that fits: whole words, else
+/// broken at a syllable.
+private func panelGlyphAndName(_ tile: PanelTile, fonts: [PanelTileNameFont], cell: PanelCell,
+                               page: PanelPageInput) -> (PanelPlannedTile, PanelTileNameStep)? {
+    let g = page.geometry, measure = page.measure
+    let inner = cell.inner - g.glyph - g.glyphGap
+    let word = panelFirstWord(tile.name) ?? tile.name
     let halves = panelHyphenated(word, at: page.hyphens(word, tile.name))
-    func height(_ lines: [String], _ font: PanelTileNameFont) -> CGFloat {
-        2 * g.verticalPadding + max(g.glyph, measure.nameHeight(lines, font))
-    }
-    func forms(_ font: PanelTileNameFont, broken: Bool) -> [PanelNameForm] {
-        let fits: (String) -> Bool = { measure.name($0, font) <= inner }
-        if broken { return halves.filter { $0.allSatisfy(fits) }.map { PanelNameForm(lines: $0, shortened: word != tile.name) } }
-        return messages.isEmpty ? panelNameCandidates(tile.name, firstWord: true, fits: fits)
-            : panelMessageForms(messages, fits: fits)
-    }
     for broken in [false, true] {
         for font in fonts {
-            guard let form = forms(font, broken: broken).first(where: { height($0.lines, font) <= page.size.height }) else { continue }
-            let drawn = PanelPlannedTile(tile: tile, nameLines: form.lines, nameScale: font.scale, fullWidth: true,
-                                         glyphAndName: true, reading: "", stacked: false, shortened: form.shortened,
-                                         nameHeight: measure.nameHeight(form.lines, font), readingHeight: 0,
-                                         height: height(form.lines, font))
-            return PanelTilePlan(grid: PanelTileGrid(columns: 1, rows: 1), rows: 1, rowHeight: page.size.height,
-                                 columnWidth: page.size.width, nameStep: font.step, readingScale: page.readingScales.first ?? 1,
-                                 tileRows: [[drawn]], hiddenCount: page.total - 1, drawsMore: false,
-                                 moreLineHeight: measure.moreLineHeight)
+            let fits: (String) -> Bool = { measure.name($0, font) <= inner }
+            let forms = broken ? halves.filter { $0.allSatisfy(fits) }.map { PanelNameForm(lines: $0, shortened: word != tile.name) }
+                : panelNameCandidates(tile.name, firstWord: true, fits: fits)
+            for form in forms {
+                let words = measure.nameHeight(form.lines, font), height = 2 * g.verticalPadding + max(g.glyph, words)
+                guard height <= cell.height else { continue }
+                return (PanelPlannedTile(tile: tile, nameLines: form.lines, nameScale: font.scale, fullWidth: cell.fullWidth,
+                                         glyphAndName: true, besideGlyph: true, reading: "", readingScale: 1, stacked: false,
+                                         shortened: form.shortened, nameHeight: words, readingHeight: 0, height: height), font.step)
+            }
         }
     }
     return nil
@@ -472,6 +477,132 @@ private func panelHyphenated(_ word: String, at breaks: [String.Index]) -> [[Str
         .filter { $0.allSatisfy(panelHasLetters) }
         .reversed()   // of two equally even pairs, the longer start ("Dehumid-")
         .sorted { max($0[0].count, $0[1].count) < max($1[0].count, $1[1].count) }
+}
+
+// MARK: What the tiles say, each inside its own place
+
+/// `plan` with what `tiles` really say. No place changes: only the words inside a tile, and their size.
+private func panelTilePlan(_ plan: PanelTilePlan, saying tiles: [PanelTile], page: PanelPageInput) -> PanelTilePlan {
+    let real = Dictionary(tiles.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let last = Set(plan.rows == plan.tileRows.count ? plan.tileRows.last?.map(\.tile.id) ?? [] : [])
+    func cell(_ planned: PanelPlannedTile) -> PanelCell {
+        PanelCell(height: last.contains(planned.tile.id) ? plan.lastRowHeight : plan.rowHeight, inner: (planned.fullWidth ? page.size.width : plan.columnWidth) - 2 * page.geometry.horizontalPadding,
+                  fullWidth: planned.fullWidth)
+    }
+    // The states share one size, the largest at which each that can fit does; a message has its own.
+    let scales = page.readingScales.filter { $0 <= plan.readingScale }
+    func line(_ planned: PanelPlannedTile, _ tile: PanelTile, _ scales: [CGFloat]) -> (text: String, scale: CGFloat)? {
+        panelStateLine(planned, saying: tile, scales: scales, cell: cell(planned), page: page)
+    }
+    let shared = plan.tiles.compactMap { planned in
+        real[planned.tile.id].flatMap { $0.showsTap ? nil : line(planned, $0, scales)?.scale }
+    }.min() ?? plan.readingScale
+    let rows = plan.tileRows.map { row in
+        row.map { planned -> PanelPlannedTile in
+            guard let tile = real[planned.tile.id] else { return planned }
+            if let line = line(planned, tile, tile.showsTap ? scales : scales.filter { $0 <= shared }) {
+                return planned.saying(tile, reading: line.text, scale: line.scale,
+                                      height: line.text.isEmpty ? 0 : page.measure.readingHeight(line.text, line.scale))
+            }
+            return panelMessageInNamesPlace(planned, saying: tile, step: plan.nameStep, cell: cell(planned), page: page)
+                ?? planned.saying(tile, reading: "", scale: shared, height: 0)
+        }
+    }
+    var said = plan
+    said.tileRows = rows
+    return said
+}
+
+/// `plan` with only the top `height` of its body free. Every row stays where it is; the one the bottom reaches
+/// is drawn lower where its tiles still fit (a tile that doesn't leaves its place empty), later ones are left out.
+private func panelTilePlan(_ plan: PanelTilePlan, above height: CGFloat, page: PanelPageInput) -> PanelTilePlan {
+    let g = page.geometry
+    var next = plan
+    next.tileRows = []; next.rows = 0; next.lastRowHeight = 0
+    for (index, row) in plan.tileRows.enumerated() {
+        let left = height - CGFloat(index) * (plan.rowHeight + g.gap)
+        let room = min(plan.rowHeight, left)
+        let kept = room >= plan.rowHeight ? row : row.compactMap { panelLowerTile($0, height: room, plan: plan, page: page) }
+        // A tile is never drawn in its neighbour's half: a row that loses its first tile is left out.
+        guard let first = kept.first, first.tile.id == row.first?.tile.id else { break }
+        next.tileRows.append(kept)
+        next.rows = index + 1; next.lastRowHeight = room
+        if room < plan.rowHeight { break }
+    }
+    next.hiddenCount = page.total - next.tiles.count
+    let line = next.hiddenCount > 0 && plan.lastRowHeight > 0 ? g.moreGap + plan.moreLineHeight : 0
+    next.drawsMore = line > 0 && next.rows > 0 && next.drawnHeight(gap: g.gap, moreGap: g.moreGap, moreLine: false) + line <= height
+    return next
+}
+
+/// `planned` in the same place with a lower row: its name at the page's step, else giving way as names do, else
+/// its glyph and name alone.
+private func panelLowerTile(_ planned: PanelPlannedTile, height: CGFloat, plan: PanelTilePlan, page: PanelPageInput) -> PanelPlannedTile? {
+    guard height > 0 else { return nil }
+    let g = page.geometry, font = PanelTileNameFont(plan.nameStep), reading = planned.reading
+    let cell = PanelCell(height: height, inner: (planned.fullWidth ? page.size.width : plan.columnWidth) - 2 * g.horizontalPadding,
+                         fullWidth: planned.fullWidth)
+    let small = plan.nameStep.messageFonts.filter { plan.nameStep.points * $0.scale >= 9 }
+    func beside() -> PanelPlannedTile? { panelGlyphAndName(planned.tile, fonts: small, cell: cell, page: page)?.0 }
+    if planned.glyphAndName { return beside() }
+    let names = panelNameCandidates(planned.tile.name, firstWord: false) { page.measure.name($0, font) <= cell.inner }
+    if let same = panelPlacedTile(planned.tile, names: names, font: font, compactReading: reading, readingScale: plan.readingScale,
+                                  cell: cell, page: page) { return same }
+    let own = plan.nameStep == .stepped
+        ? panelOwnName(planned.tile, mayShorten: false, compactReading: reading, readingScale: plan.readingScale, cell: cell, page: page)
+        : nil
+    return own ?? beside()   // too low for a state line: the glyph, filled or outlined, and the name
+}
+
+private extension PanelPlannedTile {
+    /// The same place and name, with `tile`'s state line.
+    func saying(_ tile: PanelTile, reading: String, scale: CGFloat, height readingHeight: CGFloat) -> PanelPlannedTile {
+        PanelPlannedTile(tile: tile, nameLines: nameLines, nameScale: nameScale, fullWidth: fullWidth, glyphAndName: glyphAndName,
+                         besideGlyph: besideGlyph, reading: reading, readingScale: scale, stacked: stacked, shortened: shortened,
+                         nameHeight: nameHeight, readingHeight: readingHeight, height: height)
+    }
+}
+
+/// `tile`'s state line where its place draws it: the largest of `scales` at which its shortest form fits,
+/// and the most complete form that fits there. nil: none does (or this place has no state line).
+private func panelStateLine(_ planned: PanelPlannedTile, saying tile: PanelTile, scales: [CGFloat], cell: PanelCell,
+                            page: PanelPageInput) -> (text: String, scale: CGFloat)? {
+    let lines = tile.readingLines, g = page.geometry
+    guard !planned.besideGlyph else { return tile.messageLines.isEmpty ? ("", 1) : nil }
+    guard let shortest = lines.last, !shortest.isEmpty else { return ("", scales.first ?? 1) }
+    let slot = planned.stacked ? cell.inner : cell.inner - g.glyph - g.glyphGap
+    let room = planned.stacked
+        ? cell.height - 2 * g.verticalPadding - g.glyph - g.glyphBottomGap - 2 * g.lineGap - planned.nameHeight
+        : cell.height - 2 * g.verticalPadding - g.lineGap - planned.nameHeight
+    func fits(_ text: String, _ scale: CGFloat) -> Bool {
+        page.measure.reading(text, scale) <= slot && page.measure.readingHeight(text, scale) <= room
+    }
+    guard let scale = scales.first(where: { fits(shortest, $0) }) else { return nil }
+    return (lines.first { fits($0, scale) } ?? shortest, scale)
+}
+
+/// `tile`'s message ("Turning on…", "Unavailable") in its name's place, whole words on at most two lines, at
+/// the largest size that fits: under the glyph, or in a low row beside it. nil: no message, or no size fits.
+private func panelMessageInNamesPlace(_ planned: PanelPlannedTile, saying tile: PanelTile, step: PanelTileNameStep,
+                                      cell: PanelCell, page: PanelPageInput) -> PanelPlannedTile? {
+    let g = page.geometry, messages = tile.messageLines
+    guard !messages.isEmpty else { return nil }
+    let glyphRow = 2 * g.verticalPadding + g.glyph + g.lineGap
+    for font in step.messageFonts {
+        for beside in planned.besideGlyph ? [true] : [false, true] {
+            let inner = beside ? cell.inner - g.glyph - g.glyphGap : cell.inner
+            for form in panelMessageForms(messages, fits: { page.measure.name($0, font) <= inner }) {
+                let words = page.measure.nameHeight(form.lines, font)
+                let stacked = !beside && glyphRow + g.glyphBottomGap + words <= cell.height
+                let height = beside ? 2 * g.verticalPadding + max(g.glyph, words) : glyphRow + (stacked ? g.glyphBottomGap : 0) + words
+                guard height <= cell.height else { continue }
+                return PanelPlannedTile(tile: tile, nameLines: form.lines, nameScale: font.scale, fullWidth: planned.fullWidth,
+                                        glyphAndName: planned.glyphAndName, besideGlyph: beside, reading: "", readingScale: 1,
+                                        stacked: stacked, shortened: false, nameHeight: words, readingHeight: 0, height: height)
+            }
+        }
+    }
+    return nil
 }
 
 /// One way to draw a name.
