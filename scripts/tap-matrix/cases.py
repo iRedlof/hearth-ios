@@ -162,7 +162,7 @@ CP_FLOWS = {
         ("CPW-16-60", ANSWER("Snooze", "60 min"), expect("sends", command="snooze", minutes=60)),
         # The brain stops answering after a good read: the card is kept (stale); its keys act in
         # place or refuse there, never the app.
-        ("CPW-X-STALE-KEYS", flow({"stub": {"probe": 503}}, {"tapNth": ["Check again", 0]}, WAIT(5), TAP("Accept now")),
+        ("CPW-X-STALE-KEYS", flow({"stub": {"probe": 503}}, {"tapNth": ["Check again", 0]}, WAIT(5), MARK, TAP("Accept now")),
          dict(ACCEPT_STEP, sameStepAs="CPW-04-ACCEPT")),   # the kept card's key still opens its step in place
     ],
     "07-offer-no-snoozes": [

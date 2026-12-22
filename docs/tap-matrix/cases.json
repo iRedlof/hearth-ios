@@ -1036,6 +1036,9 @@
         "wait": 5
        },
        {
+        "mark": true
+       },
+       {
         "tap": "Accept now"
        }
       ]
