@@ -13,6 +13,10 @@ struct AccountOutage: Codable, Sendable, Equatable {
     static let lifetime: TimeInterval = 2 * 3600
     /// The wait after each send not accepted (the last one repeats).
     static let retryAfter: [TimeInterval] = [300, 900, 3600]
+    /// A run that reads the place as gone says so itself after a second reading, soon: this alert waits for
+    /// that one at most `ownAlertWithin`, looking again every `ownAlertCheck`, and `ownAlertAnswer` for
+    /// Apple's answer to it.
+    static let ownAlertWithin: TimeInterval = 300, ownAlertCheck: TimeInterval = 60, ownAlertAnswer: TimeInterval = 120
 
     /// What the account had at stake as the brain went off, from what was saved then.
     enum Stake: String, Codable, Sendable {
@@ -29,18 +33,25 @@ struct AccountOutage: Codable, Sendable, Equatable {
     let stake: Stake
     /// When the run going then had started; nil: no run.
     let runStartedAt: Date?
+    /// The plug-in deadline of a hold nothing was sent for: until then an empty line may be a car plugged in
+    /// whose session ChargePoint doesn't show yet, as a run takes it (`cpTrackOut`). Nil: no such hold.
+    let heldUntil: Date?
 
     var down: BrainDowntime { BrainDowntime(ms: BrainDowntime.ms(from: since, to: until), stop: stop) }
 
-    /// What to do about the owner's alert now, asked at every send (#310's second review): what was at
-    /// stake may be gone only while no reading since says otherwise. `readings`: ChargePoint's states since
-    /// the outage, oldest first. `run`: when the run going now started.
-    func telling(readings: [JournalEntry], run: Date?) -> Telling {
+    /// What to do about the owner's alert at `now`, asked at every send (#310's second review): what was at
+    /// stake may be gone only while no reading since says otherwise. `lines`: ChargePoint's states and the
+    /// Leaves sent since the outage, oldest first. `run`: the run going now.
+    func telling(since lines: [JournalEntry], run: RunRecord?, now: Date) -> Telling {
         if stake == .nothing { return .nothing }
-        if let run, run != runStartedAt { return .cancel("a new run has started") }
+        if let run, run.startedAt != runStartedAt { return .cancel("a new run has started") }
+        if lines.leftAt != nil { return .cancel("the owner left the line") }
+        let readings = lines.filter { $0.kind == .state }
         // Before the run's end is looked at: the reading that shows the loss is what ends the run.
-        if lostWhileOff(readings) { return .tell(alert(claim: true)) }
-        if run != runStartedAt { return .cancel("the run has ended") }
+        if let last = readings.last, lostWhileOff(readings) {
+            return wait(since: last.t, gone: last.to == "NOT_QUEUED", run: run, now: now).map(Telling.wait) ?? .tell(alert(claim: true))
+        }
+        if run?.startedAt != runStartedAt { return .cancel("the run has ended") }
         guard let read = readings.last else { return .tell(alert(claim: true)) }
         // A live session whose waitlist entry is gone is charging all the same.
         if read.charging == true, read.to == "NOT_QUEUED" { return .tell(alert(claim: false)) }
@@ -49,6 +60,15 @@ struct AccountOutage: Codable, Sendable, Equatable {
         case "PENDING_PLUG_OUT", "OVER_STAYED": return .cancel("the charge has ended")
         default: return .tell(alert(claim: false))
         }
+    }
+
+    /// When to look again at a loss that is not certain yet, or that the run is about to tell (#328's review).
+    private func wait(since read: Date, gone: Bool, run: RunRecord?, now: Date) -> Date? {
+        guard gone else { return nil }
+        if let heldUntil, now < heldUntil, heldUntil < until + Self.lifetime { return heldUntil }
+        guard let run, run.run.armed || run.track.phase == "ACCEPT_PENDING",
+              now < max(read, heldUntil ?? read) + Self.ownAlertWithin else { return nil }
+        return now + Self.ownAlertCheck
     }
 
     /// The first reading after the outage already shows the place (or the hold) gone, and none since shows
@@ -68,6 +88,8 @@ struct AccountOutage: Codable, Sendable, Equatable {
 
     enum Telling: Equatable {
         case tell(CpAlertContent)
+        /// Not yet: ask again then.
+        case wait(Date)
         /// Something was at stake, and the news is old: why.
         case cancel(String)
         case nothing
@@ -88,15 +110,17 @@ struct AccountOutage: Codable, Sendable, Equatable {
 
     func lapsed(at now: Date) -> Bool { now.timeIntervalSince(until) >= Self.lifetime }
 
-    init(since: Date, until: Date, stop: String, stake: Stake, runStartedAt: Date? = nil) {
+    init(since: Date, until: Date, stop: String, stake: Stake, runStartedAt: Date? = nil,
+         heldUntil: Date? = nil) {
         self.since = since
         self.until = until
         self.stop = stop
         self.stake = stake
         self.runStartedAt = runStartedAt
+        self.heldUntil = heldUntil
     }
 
-    private enum CodingKeys: String, CodingKey { case version, since, until, stop, stake, runStartedAt }
+    private enum CodingKeys: String, CodingKey { case version, since, until, stop, stake, runStartedAt, heldUntil }
 
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -106,6 +130,7 @@ struct AccountOutage: Codable, Sendable, Equatable {
         stop = try c.decode(String.self, forKey: .stop)
         stake = try c.decode(Stake.self, forKey: .stake)
         runStartedAt = try c.decodeIfPresent(Date.self, forKey: .runStartedAt)
+        heldUntil = try c.decodeIfPresent(Date.self, forKey: .heldUntil)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -116,6 +141,7 @@ struct AccountOutage: Codable, Sendable, Equatable {
         try c.encode(stop, forKey: .stop)
         try c.encode(stake, forKey: .stake)
         try c.encodeIfPresent(runStartedAt, forKey: .runStartedAt)
+        try c.encodeIfPresent(heldUntil, forKey: .heldUntil)
     }
 }
 
@@ -146,17 +172,26 @@ struct OutageKeeper: Sendable {
     }
 
     func outage(since: Date, until: Date, stop: String) async -> AccountOutage {
-        // The run's own state, else (no run) the last `state` line before the brain went off.
+        let (last, left) = await lastState(before: since)
+        // The run's own state, else (no run) the last `state` line before the brain went off. Nothing is at
+        // stake once a Leave was sent (#328's review): by the run's track, or by the journal alone when the
+        // Leave ended the run and the brain went off before it read the line again.
         if let record = RuntimeFiles.loadKept(RunRecord.self, from: run, what: "a run file").value {
+            let track = record.track
+            // A Leave from before this run is the last one's.
+            let gone = left.map { $0 >= record.startedAt } == true || track.lastAct == CP_ACT_LEAVE
+            let held = CP_HELD.contains(track.phase) && track.lastAct.isEmpty ? track.phaseUntil : nil
             return AccountOutage(since: since, until: until, stop: stop,
-                                 stake: .init(phase: record.track.phase, hasRun: true), runStartedAt: record.startedAt)
+                                 stake: gone ? .nothing : .init(phase: track.phase, hasRun: true),
+                                 runStartedAt: record.startedAt, heldUntil: held.map(AccountRuntime.date(ms:)))
         }
         var stake = AccountOutage.Stake.nothing
-        if let last = await lastState(before: since) {
+        if let last, left == nil {
             // A live session whose waitlist entry is gone is charging all the same.
             stake = last.charging == true && last.to == "NOT_QUEUED" ? .charging : .init(phase: last.to, hasRun: false)
         }
-        return AccountOutage(since: since, until: until, stop: stop, stake: stake)
+        return AccountOutage(since: since, until: until, stop: stop, stake: stake,
+                             heldUntil: CP_HELD.contains(last?.to ?? "") ? last?.deadline : nil)
     }
 
     func save(_ outage: AccountOutage) throws {
@@ -180,20 +215,39 @@ struct OutageKeeper: Sendable {
         }
     }
 
-    /// The `state` lines since the outage, oldest first: every start logs its first reading.
-    func readings(since outage: AccountOutage, now: Date) async -> [JournalEntry] {
-        await journal.flush()
+    /// The `state` lines and the Leaves sent since the outage, oldest first: every start logs its first reading.
+    func lines(since outage: AccountOutage, now: Date) async -> [JournalEntry] {
         // Never more than `lifetime` apart: one day's lines, or two (the same one twice changes no answer).
         let lines = await journal.entries(onDayOf: outage.until) + journal.entries(onDayOf: now)
-        return lines.filter { $0.kind == .state && $0.t >= outage.until }
+        return lines.filter { ($0.kind == .state || $0.isLeaveSent) && $0.t >= outage.until }
     }
 
-    private func lastState(before time: Date) async -> JournalEntry? {
-        var day = time
+    /// The last `state` line, and when a Leave was sent after it (nil: none was).
+    private func lastState(before time: Date) async -> (state: JournalEntry?, left: Date?) {
+        var day = time, left: Date?
         for _ in 0..<JournalPolicy.retentionDays {
-            if let last = await journal.entries(onDayOf: day).last(where: { $0.kind == .state }) { return last }
+            let lines = await journal.entries(onDayOf: day)
+            left = left ?? lines.leftAt
+            if let last = lines.last(where: { $0.kind == .state }) { return (last, left) }
             day -= 86_400
         }
-        return nil
+        return (nil, left)
+    }
+}
+
+private extension JournalEntry {
+    /// A Leave that reached ChargePoint, or may have. A refused one, or one never sent, changed nothing.
+    var isLeaveSent: Bool {
+        kind == .requestDone && command == BrainCommandKind.leave.rawValue
+            && (outcome == RequestOutcome.finished("").wire || note == ActionNotes.uncertain)
+    }
+}
+
+private extension [JournalEntry] {
+    /// When the last Leave was sent, if no reading since shows a place: the empty line is the owner's doing.
+    var leftAt: Date? {
+        guard let leave = lastIndex(where: \.isLeaveSent),
+              self[leave...].allSatisfy({ $0.kind != .state || $0.to == "NOT_QUEUED" }) else { return nil }
+        return self[leave].t
     }
 }
