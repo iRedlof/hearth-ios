@@ -50,6 +50,36 @@ struct GoodnightArmTests {
         #expect(!result.armed)
     }
 
+    /// Only a reading that shows modes without Night steps down to Home. A panel missing from the start's
+    /// answer, or unavailable or unknown then, may well have Night: it is asked for, never Home instead.
+    @Test(arguments: [true, false], ["missing", "unavailable", "unknown", "no modes"])
+    func aPanelThatCouldntBeReadAtTheStartIsNeverArmedHome(allStates: Bool, start: String) async {
+        let house = Self.house()
+        let features = start == "unavailable" ? #","supported_features":3"# : ""     // said while unavailable: not to be trusted
+        switch start {
+        case "missing": house.leave(GoodnightHouse.panel)
+        case "no modes": house.replace(GoodnightHouse.panel, "disarmed", "")
+        default: house.replace(GoodnightHouse.panel, start, features)
+        }
+        if !allStates { house.status = ["/api/states": 502] }
+        let reads = allStates ? 1 : 2
+        house.before = {
+            guard $0 == reads else { return }
+            house.status = [:]
+            house.replace(GoodnightHouse.panel, "disarmed", #","supported_features":7"#)
+        }
+        #expect(await goodnight(house, .night).armed)
+        #expect(house.services() == ["lock/lock", Self.night])
+    }
+
+    /// A panel that says it has no Night is armed Home, on either path.
+    @Test(arguments: [true, false]) func aPanelWithoutNightIsArmedHome(allStates: Bool) async {
+        let house = Self.house(features: 3)
+        if !allStates { house.status = ["/api/states": 502] }
+        #expect(await goodnight(house, .night).armed)
+        #expect(house.services() == ["lock/lock", Self.home])
+    }
+
     @Test func aRefusedArmIsNotDone() async {
         let house = Self.house()
         house.status = ["/api/services/\(Self.night)": 400]

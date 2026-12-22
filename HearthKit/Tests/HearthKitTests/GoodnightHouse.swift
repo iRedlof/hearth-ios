@@ -87,6 +87,12 @@ final class GoodnightHouse: @unchecked Sendable {
         }
     }
 
+    /// A device's row changes as a whole, comes back, or is gone from Home Assistant.
+    func replace(_ id: String, _ state: String, _ more: String) {
+        lock.withLock { states = states.filter { $0.id != id } + [(id, state, more)] }
+    }
+    func leave(_ id: String) { lock.withLock { states = states.filter { $0.id != id } } }
+
     func clock() -> GoodnightClock {
         GoodnightClock(now: { self.lock.withLock { (Self.tap.addingTimeInterval(self.wall), self.instant.advanced(by: .seconds(self.continuous))) } })
     }

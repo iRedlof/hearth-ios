@@ -101,9 +101,7 @@ public struct GoodnightRuntime: Sendable {
     // MARK: - The start
 
     private struct Start {
-        /// False only when the panel was read and has no Night. Unread, Night stands: if Home Assistant
-        /// then refuses it, that is a failure to report, never a quiet step down to Home.
-        var panelSupportsNight = false
+        var panelSupportsNight = true
         /// Shut, locked or armed when the run began. Found otherwise at its step, someone changed it since,
         /// and the step isn't sent (F-61b). Empty when it couldn't be read: each step's own reading decides.
         var secured: Set<String> = []
@@ -121,15 +119,19 @@ public struct GoodnightRuntime: Sendable {
                 default: state.hasPrefix("armed_") && id == panel
                 }
             }
-            return Start(panelSupportsNight: panel.map { Self.supportsNight(Self.row($0, in: json)) } ?? false, secured: Set(secured.keys))
+            return Start(panelSupportsNight: Self.mayHaveNight(panel.flatMap { Self.row($0, in: json) }), secured: Set(secured.keys))
         }
         guard let panel else { return Start() }
-        guard let json = try? await client.stateJson(panel) else { return Start(panelSupportsNight: true) }
-        return Start(panelSupportsNight: Self.supportsNight(json))
+        return Start(panelSupportsNight: Self.mayHaveNight(try? await client.stateJson(panel)))
     }
 
-    private static func supportsNight(_ json: String?) -> Bool {
-        json.flatMap(AlarmState.fromJson)?.supportedFeatures.map { $0 & 4 != 0 } ?? false
+    /// False only when a reading says which modes the panel has, and Night isn't one. Missing, unavailable
+    /// (as after a restart) or without its modes, Night stands: the arm step's own reading then sends it or
+    /// the step fails, never a quiet step down to Home.
+    private static func mayHaveNight(_ json: String?) -> Bool {
+        guard let panel = json.flatMap(AlarmState.fromJson), !["unavailable", "unknown"].contains(panel.state),
+              let modes = panel.supportedFeatures else { return true }
+        return modes & 4 != 0
     }
 
     // MARK: - Garages
