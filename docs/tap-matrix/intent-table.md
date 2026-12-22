@@ -157,6 +157,7 @@ keys come from `cpPrimaryKeyRoute` (`CpWidgetKeys.swift`) and the Auto pill from
 | CPB-AUTOSTEP-GO | Auto step ("Start / Resume / Stop auto-run?") | Join & start auto / Resume auto / Stop auto | acts in place: sends `joinAuto` / `autoOn` / `autoOff` | same | OK |
 | CPB-AUTOSTEP-CANCEL | Auto step | Cancel | closes the step | same | OK |
 | CPB-STEP-LOADING | Any Beacon step after a choice ("Joining…") | any key | no-op (busy); the step answers busy | Button(intent) that refuses (CpConfirmStepView.swift:150) | OK |
+| CPB-STEP-STOPWORDS | "Stop auto" while it runs, and once it failed | the working key; Cancel | the step says what was asked: "Stopping Auto…", then "Couldn't stop Auto"; the working key does nothing, Cancel closes | "Enabling Auto…" and "Couldn't start Auto" (CpConfirmSending.swift, `.setAuto`) | NEW (QA-209: fails until its fix) |
 | CPB-STEP-FAILED | A step that failed or got no answer | Try again / Cancel | re-sends once / closes | intents | OK |
 | CPB-STEP-TEXT | Any Beacon step | Eyebrow, title, message, the orange top bar, blank | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
 | CPB-ZERO-STEP | Join step with every charger excluded | Excluded chargers (choice) | opens app at Settings › ChargePoint › Excluded chargers (a setup key) | `Link(cpExcludedChargersLink)` | OK |

@@ -270,9 +270,50 @@ with tempfile.TemporaryDirectory() as d:
     call("/_stub/stage", {"id": "s", "commandMode": "lost"}); stub.LOG.clear(); accept("c"); assert sent() == ["accept"], "each case starts anew"
     call("/_stub/stage", {"id": "s", "commandMode": "hang"}); stub.LOG.clear(); accept("a"); accept("b")
     assert rows() == [("a", "running"), ("b", "running")] and sent() == ["accept", "accept"]
+    # slow: it runs, then goes through; "after": the brain is then in that stage, once the command it names is done, and only then.
+    import time
+    def now_stage(): return call(phone + "snapshot")[1].get("which")
+    def until(ok):
+        for _ in range(100):
+            if ok(): return True
+            time.sleep(0.05)
+    open(d + "/stages/t.json", "w").write('{"now": "2026-12-22T00:00:00Z", "which": "t"}')
+    stub.SLOW = 0.5; call("/_stub/stage", {"id": "s", "commandMode": "slow", "after": {"accept": "t"}}); accept("a")
+    assert rows() == [("a", "running")] and now_stage() is None and until(lambda: rows() == [("a", "finished")]) and now_stage() == "t"
+    call("/_stub/stage", {"id": "s", "after": {"leave": "t"}}); accept("a"); assert until(lambda: rows() == [("a", "finished")]) and now_stage() is None
+    call("/_stub/stage", {"id": "s", "commandMode": "fail", "after": {"accept": "t"}}); accept("a"); assert until(lambda: rows() == [("a", "failed")]) and now_stage() is None
+    call("/_stub/stage", {"id": "s", "commandMode": "slow", "after": {"accept": "t"}}); accept("a"); call("/_stub/stage", {"id": "s"}); time.sleep(0.8)
+    assert rows() == [] and now_stage() is None and stub.STATE["after"] == {}, "a stage posted again takes nothing of the last one"
     server.shutdown(); server.server_close()
 twins = seeds["w:Home Alarm:ha-401"]["cases"]
 assert [(c["row"], c["target"]["label"], c["target"]["nth"], c["expect"]["screen"]) for c in twins] == [("W-ALL-SETUP", "Sign in", n, "reconnect") for n in (0, 1)]
+assert 50 < window + extra and "SLOW = 50.0\n" in source("scripts/tap-matrix/stub_server.py"), "slow ends before the phone gives up"
+print("ok   the stub's slow command goes through, and leaves the brain where the case says, once")
+# Every command of the card and the Beacon has its working, failed and unanswered cases, on the row of the answer it repeats.
+answers = {}
+for gid, g in seeds.items():
+    if not gid.startswith(("cpw:", "cpb:")) or gid.count(":") != 1: continue
+    for c in g["cases"]:
+        if c["expect"]["outcome"] == "sends" and c["target"]["kind"] == "flow": answers.setdefault((gid[:3], c["expect"]["command"]), set()).add(c["row"])
+assert {k[1] for k in answers if k[0] == "cpw"} == {"accept", "snooze", "leave", "unsnooze", "stop", "done"}
+assert {k[1] for k in answers if k[0] == "cpb"} == {"join", "joinAuto", "autoOff", "autoOn"}
+modes = {}
+for gid, g in seeds.items():
+    mode = g["seed"].get("commandMode")
+    if gid.startswith(("cpw:", "cpb:")) and mode: modes.setdefault((gid[:3], gid.split(":")[3] if gid.count(":") == 3 else "accept"), {})[mode] = g["cases"]
+assert set(modes) == set(answers), set(modes) ^ set(answers)
+for (surface, command), by in modes.items():
+    assert set(by) == ({"fail", "lost", "hang"} if command == "accept" else {"fail", "lost", "slow"}), (surface, command)
+    for mode, cs in by.items():
+        for c in cs:
+            names = [n for s in c["target"]["steps"] for n in s.get("sent", [])]
+            assert names in ([command], []) and (names or c["expect"].get("count") == 2), (surface, command, mode)
+            if c["expect"]["outcome"] == "sends":
+                assert c["expect"]["command"] == command and (surface == "cpb" or command == "accept" or c["row"] in answers[surface, command]), (command, c["row"])
+print("ok   every ChargePoint widget command: working, failed and unanswered, each sent once")
+# B-zero (ruling c): its yes-answer is never tapped.
+zero = [s.get("tap") for c in seeds["cpb:B-zero"]["cases"] for s in c["target"].get("steps", [])]
+assert "Join & start auto" not in zero and "Join" not in zero and zero.count("Cancel") == 2, zero
 print("ok   the stub's lost command: accepted, no row, and a retry under a new id is a send no case declares")
 print("ok   review of 7f18434f: each widget by its own identity; every Lock Screen key and every stamp is required")
 # The send rule, on the examples the harness's self-test judges too, and against the real cases.
@@ -327,7 +368,8 @@ assert "liveTextLabels(in: frame()).contains(word)" in covered and "changed && w
 # What moves in each working case, and where the app draws it: its own rings, sizes and words.
 moving = {(g["id"], c["row"]): c["expect"]["moving"] for g in groups for c in g["cases"] if c["expect"].get("moving")}
 assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []},
-                  ("ws:lock-held", "W-ALL-WORKING"): {"ring": True, "line": ["Locking front door…", "Waiting for the lock…"]}}, moving
+                  ("ws:lock-held", "W-ALL-WORKING"): {"ring": True, "line": ["Locking front door…", "Waiting for the lock…"]},
+                  **{(f"cpw:{sid}:slow:{command}", "CPW-ALL-WORKING"): {"ring": True, "line": []} for sid, _, _, command, *_ in cases.CPW_COMMANDS}}, moving
 key, alarm, row = source("Shared/Panels/BeaconPanelKey.swift"), source("Shared/AlarmBeaconView.swift"), source("Shared/AlarmCompactDoorRow.swift")
 assert "ringSize: CGFloat = 13\n" in key and "keyIconGap: CGFloat = 5\n" in source("Shared/Panels/PanelMetrics.swift") and all("ringGap: CGFloat = 5\n" in f for f in (alarm, row))
 assert "var size: CGFloat = 13\n" in source("Shared/WidgetProgressViews.swift") and "size: layout.buttonTextSize)" in row and "buttonTextSize = 12.0\n" in source("HearthKit/Sources/HearthKit/AlarmDoorRowsLayout.swift")
@@ -337,9 +379,11 @@ steps_ = source("HearthKit/Sources/HearthKit/WidgetProgress.swift")
 assert 'case .lock: "Locking \\(name.lowercased())…"' in steps_ and 'case .lock, .unlock: "Waiting for the lock…"' in steps_
 print("ok   every tapped text expects nothing to happen: the one result the engine can pass there")
 # An open step is watched until 3 s after the tap (review of a03c60a3): a redraw shows ~2 s late.
-assert app.count("Self.watchOpenStep(") == 1 and "static let stepWatch: TimeInterval = 3\n" in eng and "guard watched >= stepWatch else {" in eng
-text = next(c for c in seeds["cpb:B-idle"]["cases"] if c["row"] == "CPB-STEP-TEXT")["target"]["steps"]
-assert [next(iter(x)) for x in text] == ["tap", "stepOpen", "tapText"] and text[1]["stepOpen"] == ["Join the waitlist?", "Cancel"], text
+assert app.count("readOpenStep(frame)") == 2 and "Self.watchOpenStep(" in fun("readOpenStep") and "static let stepWatch: TimeInterval = 3\n" in eng and "guard watched >= stepWatch else {" in eng
+texts = [c["target"]["steps"] for c in seeds["cpb:B-idle"]["cases"] if c["row"] == "CPB-STEP-TEXT"]
+assert [[next(iter(x)) for x in t] for t in texts] == [["tap", "stepOpen", "tapText"]] * 3 + [["tap", "stepOpen", "tapPoint"]] * 2, texts
+assert all(t[1]["stepOpen"] == ["Join the waitlist?", "Cancel"] for t in texts)
+point = app[app.index('step["tapPoint"]'):]; assert point.index("guard openStep != nil") < point.index("liveElement(at: p") < point.index("textTapped = true") < point.index("tap(p)")
 assert "Self.isQuiet(front: front, log) && log.reads == 0 && fault == nil" in judge[judge.index("if let open = openStep {"):]
 assert "guard scope != nil else { return [] }" in fun("countdownFrames"), "the island leaves something out of its picture"
 print("ok   the engine asks only a key whether it takes a tap, reads it again before the tap, and judges a text as a covered point")
