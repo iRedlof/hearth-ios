@@ -59,6 +59,49 @@ import Testing
         #expect(log.all.filter { $0 == "read" }.count == 1 && log.all.last == "redraw")
     }
 
+    /// The tap joins a running read. One that began before the alert may miss it, so one more follows;
+    /// one that began after it is enough.
+    @Test(arguments: [(-3.0, 2), (3, 1)]) func aJoinedReadFromBeforeTheAlertIsFollowedByOne(began: TimeInterval, reads: Int) async {
+        let alert = Date(timeIntervalSince1970: 1_800_000_000)
+        let log = Events()
+        let gate = CpBrainPlugAskGate(now: { alert.addingTimeInterval(began) })
+        let (release, go) = AsyncStream<Void>.makeStream()
+        let once = OnceStream(release)
+        let first = Task { await gate.run { await run(log, brainMode: true, plugsDue: false, hold: once) } }
+        let deadline = Date().addingTimeInterval(2)
+        while !log.all.contains("read"), Date() < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+        let tap = Task { await CpBrainForeground.readForAlert(at: alert, gate: gate) { await run(log, brainMode: true, plugsDue: false) } }
+        try? await Task.sleep(for: .milliseconds(50))
+        go.yield(); go.finish()
+        _ = await (first.value, tap.value)
+        #expect(log.all.filter { $0 == "read" }.count == reads)
+        #expect(log.all.last == "redraw")
+        // Nothing running: its own read, once.
+        let alone = Events()
+        await CpBrainForeground.readForAlert(at: alert, gate: gate) { await run(alone, brainMode: true, plugsDue: false) }
+        #expect(alone.all.filter { $0 == "read" }.count == 1)
+    }
+
+    /// Asking again right after joining an ask starts a new one, never the finished one. Which waiter
+    /// wakes first varies, so many rounds.
+    @Test func askingAgainAfterJoiningIsANewAsk() async {
+        for round in 0..<300 {
+            let gate = CpBrainPlugAskGate()
+            let (held, go) = AsyncStream<Void>.makeStream()
+            let first = Task { await gate.run { for await _ in held { break }; return true } }
+            while await gate.began == nil { await Task.yield() }
+            let again = Events()
+            let second = Task {
+                _ = await gate.run { true }
+                _ = await gate.run { again.add("asked"); return true }
+            }
+            await Task.yield()
+            go.yield(); go.finish()
+            _ = await (first.value, second.value)
+            #expect(again.all == ["asked"], "round \(round)")
+        }
+    }
+
     /// When that read fails, the sheet's card stays as saved, with its old "Checked at".
     @Test func aFailedReadLeavesTheSavedCard() async throws {
         typealias F = CpBrainFixture
@@ -84,7 +127,11 @@ import Testing
         let from = try #require(plugs.range(of: "static func alertTapped("))
         let to = try #require(plugs.range(of: "\n    }\n", range: from.upperBound..<plugs.endIndex))
         let tapped = plugs[from.upperBound..<to.lowerBound]
-        #expect(tapped.contains("CpBrainForeground.gate.run"), "a read already running is joined")
+        #expect(tapped.contains("CpBrainForeground.readForAlert(at: alertAt) {"), "a read already running is joined")
+        #expect(tapped.contains("lastRead: CpBrainViewCache.lastReadBegan"))
+        let cache = try String(contentsOf: root.appendingPathComponent("Shared/CpBrainViewCache.swift"), encoding: .utf8)
+        #expect(cache.contains("let began = Date()\n        let result = await session.read("))
+        #expect(cache.contains("lastBegan.withLock { $0 = began }"))
         #expect(tapped.contains("askPlugs: { false }"))
         #expect(tapped.contains("redraw: redrawAfterRead"))
         #expect(!tapped.contains("askNow"))
