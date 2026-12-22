@@ -286,5 +286,24 @@ assert fun("run").index("loadApps()") < fun("run").index("runGroup(") and "for (
 print("ok   evidence: every installed app is named when it is in front")
 assert eng.count("Render.launch(") == 1 and "launches += 1" in fun("launch"), "an app launch isn't counted"
 print("ok   evidence: every app launch goes through the one counter")
+# XCUITest ends the method when it can't tell whether an element takes a tap (run O: the text "shut", a button scrolled off
+# screen), so that is asked in one place, after what can be told beforehand, and never of a text.
+code = [l.split("//")[0] for l in eng.splitlines()]
+assert [l.strip() for l in code if "isHittable" in l] == ["return (f, el.isHittable)"], "an element is asked whether it takes a tap outside liveRead"
+read = eng[eng.index("static func liveRead("):]; read = read[:read.index("\n    }\n")]
+assert read.index("el.snapshot()") < read.index("hasHitPoint(f, screen: screen) else { return (f, false) }") < read.index("el.isHittable")
+assert "case .staticText, .image: return Item(label: n.label, isButton: false, frame: n.frame, hittable: false)" in eng
+asked = [l for l in code if "liveRead(el" in l and "hittability:" in l and "func " not in l]
+assert asked and all("hittability: isButton" in l or "hittability: false" in l or "Self.liveRead(el, hittability: hittability" in l for l in asked), asked
+# Every key and text is read again just before its tap, and an app's key is tapped only once it holds still.
+target = eng[eng.index("struct Target {"):]; target = target[:target.index("\n    }\n")]
+assert target.index("tapFault(") < target.index("engine.tap("), "a target is tapped before it is read again"
+app = eng[eng.index("private func perform("):]; app = app[:app.index("\n    }\n")]; assert app.count("tapAppKey(") == 4 and app.count("tapStill(") == 2 and "query.element" not in app
+# A text's tap is judged as a covered point: nothing but "nothing happens", nothing read, the whole card's picture.
+assert 'if textTapped { judged["coveredPoint"] = true }' in fun("runCase") and "pictureBefore = cardPicture(frame)" in app
+judge = fun("judge"); covered = judge[judge.index('if expect["coveredPoint"] as? Bool == true {'):]
+assert "log.reads == 0 && differs == nil" in covered and 'case _ where expect["coveredPoint"] as? Bool == true && outcome != "noop":' in judge
+assert "guard scope != nil else { return [] }" in fun("countdownFrames"), "the island leaves something out of its picture"
+print("ok   the engine asks only a key whether it takes a tap, reads it again before the tap, and judges a text as a covered point")
 print("cases lint: all tests passed")
 PY

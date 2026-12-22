@@ -182,9 +182,9 @@ final class TapMatrix {
         let container = springboard.otherElements.containing(hearthPermissionAsk)
         for i in 0..<min(container.count, 12) {
             let c = container.element(boundBy: i)
-            guard c.exists, c.frame.height < 500 else { continue }   // the ask's own card, not the whole screen
+            guard let card = try? c.snapshot(), card.frame.height < 500 else { continue }   // the ask's own card, not the whole screen
             let allows = c.buttons.matching(NSPredicate(format: "label == 'Allow'"))
-            if allows.count == 1, allows.firstMatch.isHittable { return allows.firstMatch }
+            if allows.count == 1, liveRead(allows.firstMatch, screen: springboard.frame)?.1 == true { return allows.firstMatch }
         }
         NSLog("TAPMATRIX Hearth's ask is drawn but its own Allow wasn't found: %@", ask.label)
         return nil
@@ -371,6 +371,7 @@ final class TapMatrix {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
         markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil
+        textTapped = false; pictureBefore = nil
         guard perform(target, frame: f) else {
             // A key that isn't drawn: what IS drawn, on a card proven at its base with nothing sent (QA-104's symptom).
             // The answer keys: every button but the header's one ↻.
@@ -387,7 +388,9 @@ final class TapMatrix {
         if (expect["outcome"] as? String ?? "").hasPrefix("app") {
             judgeApp(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq)
         } else {
-            judge(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq, before: markHash ?? before,
+            var judged = expect
+            if textTapped { judged["coveredPoint"] = true }
+            judge(gid: gid, row: row, target: describe(target), expect: judged, seq: markSeq ?? seq, before: markHash ?? before,
                   frame: frame)
         }
         restore(gid: gid, frame: frame, base: base, reseed: reseed)
@@ -403,7 +406,7 @@ final class TapMatrix {
         case "key":
             let label = target["label"] as? String ?? ""
             guard let el = button(label, in: frame, nth: target["nth"] as? Int) else { return false }
-            el.tap(); return true
+            return el.tap()
         case "point":
             let x = target["x"] as? Double ?? 0.5, y = target["y"] as? Double ?? 0.5
             tap(CGPoint(x: frame.minX + frame.width * x, y: frame.minY + frame.height * y)); return true
@@ -421,7 +424,8 @@ final class TapMatrix {
                     // By live query, not a whole-card read (~5 s): a flow's timing is the case's (CPW-11-EARLY's
                     // second tap must land inside the step's first second; rerun 3 sent it ~5 s late).
                     guard let el = waitLiveButton(label, in: frame, timeout: 8) else { return false }
-                    el.tap(); flowTaps.append(label)
+                    guard el.tap() else { return false }
+                    flowTaps.append(label)
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
                 } else if let word = step["waitDrawn"] as? String {
@@ -444,19 +448,21 @@ final class TapMatrix {
                     // A working line ("Accepting…") lasts only while its command runs: by live query too.
                     // Matched here, not by the query (XCUITest's MATCHES took "Harbor Garage" for /…$/, rerun C):
                     // the card's texts that match, then that one label by an exact live query.
-                    let found = liveTextLabels(in: frame).filter { $0.range(of: pattern, options: .regularExpression) != nil }
+                    // Whether a text takes a tap is never asked, so its point counts as covered and is judged as one
+                    // (discovery's rule): only as "nothing happens", with the whole card's picture unchanged.
+                    let texts = scope == nil ? labels(in: frame).filter { !$0.isButton }.map(\.label) : liveTextLabels(in: frame)
+                    let found = texts.filter { $0.range(of: pattern, options: .regularExpression) != nil }
                     if Set(found).count > 1 { lastAmbiguity = "AMBIGUOUS: texts \(found) match /\(pattern)/ in one card"; return false }
-                    guard let label = found.first,
-                          let el = liveTarget(button: false, NSPredicate(format: "label == %@", label), in: frame, name: "'\(label)'")
-                    else { return false }
-                    el.tap()
+                    guard let label = found.first, let el = liveText(label, in: frame) else { return false }
+                    textTapped = true; pictureBefore = cardPicture(frame)
+                    guard el.tap() else { return false }
                 } else if let pattern = step["tapKey"] as? String {
                     // A key whose label carries a live value ("Raise heat setpoint, now 72°"): by pattern, one match only.
                     let hits = labels(in: frame).filter { $0.isButton && $0.label.range(of: pattern, options: .regularExpression) != nil }
                     if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hits.count) keys match /\(pattern)/ in one card"; return false }
                     guard let hit = hits.first else { return false }
                     guard hit.hittable else { lastAmbiguity = "COVERED: /\(pattern)/ is under a higher layer"; return false }
-                    Target(engine: self, frame: hit.frame).tap()
+                    guard Target(engine: self, card: frame, label: hit.label, isButton: true, frame: hit.frame).tap() else { return false }
                 } else if step["mark"] as? Bool == true {
                     markSeq = mark(since: caseSeq, step: step); markHash = keysBefore != nil ? freshBodyHash(frame) : bodyHash(frame)   // a no-op's: fresh
                     if let all = currentStepWords { stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: frame) }   // nil: unread
@@ -466,8 +472,7 @@ final class TapMatrix {
                     // The brain changes its answer mid-case (e.g. stops answering after a good read).
                     guard stubPost("/_stub/stage", control) else { return false }
                 } else if let pair = step["tapNth"] as? [Any], let label = pair.first as? String, let nth = pair.last as? Int {
-                    guard let el = button(label, in: frame, nth: nth) else { return false }
-                    el.tap()
+                    guard let el = button(label, in: frame, nth: nth), el.tap() else { return false }
                 } else if let kind = step["confirmLink"] as? String {
                     // DL-CONFIRM: the legacy link, with the brain-mode origin the app's scope makes
                     // (CpBrainKeyOrigin: "hearth-brain-v1:" + sorted-keys JSON; no target for join).
@@ -492,34 +497,24 @@ final class TapMatrix {
                     let query = hearth.descendants(matching: .any).matching(
                         NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ", "))
                     guard query.firstMatch.waitForExistence(timeout: 6) else { return false }
-                    var hittable: [XCUIElement] = []
-                    for i in 0..<min(query.count, 12) {
-                        let el = query.element(boundBy: i)
-                        if el.exists, el.isHittable { hittable.append(el) }
-                    }
-                    if hittable.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hittable.count) hittable '\(label)' in the top layer"; return false }
-                    guard let el = hittable.first else { return false }
-                    el.tap()
+                    guard tapAppKey(query, name: "'\(label)'") else { return false }
                 } else if let label = step["alertTap"] as? String {
                     let alert = hearth.alerts.firstMatch.exists ? hearth.alerts.firstMatch
                         : hearth.sheets.firstMatch.exists ? hearth.sheets.firstMatch : springboard.alerts.firstMatch
                     let b = alert.buttons[label]
                     guard b.waitForExistence(timeout: 5) else { return false }
-                    b.tap()
+                    guard tapStill(b, name: "'\(label)'") else { return false }
                 } else if let label = step["appSwitch"] as? String {
                     let sw = hearth.switches.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ", "))
                     guard sw.firstMatch.waitForExistence(timeout: 6) else { return false }
-                    let hittable = (0..<min(sw.count, 8)).map { sw.element(boundBy: $0) }.filter { $0.exists && $0.isHittable }
-                    if hittable.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hittable.count) switches '\(label)'"; return false }
-                    guard let el = hittable.first else { return false }
-                    el.tap()
+                    guard tapAppKey(sw, name: "switch '\(label)'") else { return false }
                 } else if let pair = step["type"] as? [String], pair.count == 2 {
                     let fields = hearth.textFields.matching(NSPredicate(format: "label == %@ OR placeholderValue == %@", pair[0], pair[0]))
                     guard fields.firstMatch.waitForExistence(timeout: 6) else { return false }
                     if fields.count > 1 { lastAmbiguity = "AMBIGUOUS: \(fields.count) fields '\(pair[0])'"; return false }
                     let field = fields.firstMatch
-                    guard field.isHittable else { lastAmbiguity = "COVERED: field '\(pair[0])' is under a higher layer"; return false }
-                    field.tap(); field.typeText(pair[1])
+                    guard tapAppKey(fields, name: "field '\(pair[0])'") else { return false }
+                    field.typeText(pair[1])
                 } else if step["pull"] as? Bool == true {
                     let start = hearth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
                     start.press(forDuration: 0.05, thenDragTo: hearth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
@@ -529,15 +524,12 @@ final class TapMatrix {
                     let title = ((payload["aps"] as? [String: Any])?["alert"] as? [String: Any])?["title"] as? String ?? ""
                     let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
                     guard banner.waitForExistence(timeout: 10) else { lastAmbiguity = "no banner '\(title)'"; return false }
-                    banner.tap()
+                    guard tapStill(banner, name: "the banner '\(title)'") else { return false }
                 } else if let id = step["appTapId"] as? String {
                     // Exactly one hittable match (review minor: never the first of several).
                     let query = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier CONTAINS[c] %@ OR label CONTAINS[c] %@", id, id))
                     guard query.firstMatch.waitForExistence(timeout: 6) else { return false }
-                    let hits = (0..<min(query.count, 12)).map { query.element(boundBy: $0) }.filter { $0.exists && $0.isHittable }
-                    if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hits.count) hittable '\(id)'"; return false }
-                    guard let el = hits.first else { return false }
-                    el.tap()
+                    guard tapAppKey(query, name: "'\(id)'") else { return false }
                 }
             }
             return true
@@ -655,16 +647,19 @@ final class TapMatrix {
             if nth != nil, now.filter({ $0.label == item.label && $0.isButton == item.isButton }).count != of { resolved = .none }
             // A text that redraws its own words (a countdown "26:50", a deadline "By 1:35 PM" after a
             // re-seed): the one text of its kind at the same place (recorded run 1).
+            var clock: Item?
             if resolved == .none, !item.isButton, item.label.range(of: "[0-9]:[0-9][0-9]", options: .regularExpression) != nil {
                 let same = now.filter { !$0.isButton && abs($0.frame.midX - item.frame.midX) < 6 && abs($0.frame.midY - item.frame.midY) < 6
                     && $0.label.range(of: "[0-9]:[0-9][0-9]", options: .regularExpression) != nil }
-                if same.count == 1 { resolved = same[0].hittable ? .one(same[0].frame) : .covered }
+                if same.count == 1 { resolved = .covered; clock = same[0] }
             }
             // A text the card draws under its own drawing (the tracker's counts, debug run 3) still
             // answers a tap at its point, and that point is what is judged: only a covered CONTROL
-            // refuses. (System overlays are refused above.)
+            // refuses. (System overlays are refused above.) Whether a text takes a tap is never asked (XCUITest
+            // can end the method on the question), so every text is judged as a covered point.
             var at: CGRect?, coveredPoint = false
             if case .one(let r) = resolved { at = r }
+            if let clock { at = clock.frame; coveredPoint = true }
             if at == nil, resolved == .covered, !item.isButton {
                 at = labels(in: frame()).filter { $0.label == item.label && !$0.isButton }
                     .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }.dropFirst(nth ?? 0).first?.frame
@@ -682,11 +677,18 @@ final class TapMatrix {
                 guard frame().contains(CGPoint(x: f.midX, y: f.midY)) else {
                     record(gid: gid, row: row, target: name, pass: false, detail: "covered point outside the card"); continue
                 }
-                expect["coveredPoint"] = true; expect["fullBefore"] = regionHash(frame())
+                expect["coveredPoint"] = true
             }
             let before = (expect["outcome"] as? String ?? "noop") == "noop" ? freshBodyHash(frame()) : bodyHash(frame()), seq = caseStart()
             if expect["outcome"] as? String ?? "noop" == "noop" { keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame()) }
-            tap(CGPoint(x: f.midX, y: f.midY))
+            // Fresh as the "after" is: taken once the no-op's "before" re-hosted the card.
+            pictureBefore = coveredPoint ? cardPicture(frame()) : nil
+            lastAmbiguity = nil
+            guard Target(engine: self, card: frame(), label: clock?.label ?? item.label, isButton: item.isButton, frame: f).tap() else {
+                record(gid: gid, row: row, target: name, pass: false, detail: lastAmbiguity ?? "not tapped")
+                keysBefore = nil; sigBefore = nil; pictureBefore = nil; rehostFault = nil
+                continue
+            }
             judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + name + (coveredPoint ? " (covered point)" : ""),
                   expect: expect, seq: seq, before: before, frame: frame)
             restore(gid: gid, frame: frame, base: base, reseed: reseed)
@@ -800,7 +802,7 @@ final class TapMatrix {
         let outcome = expect["outcome"] as? String ?? "noop"
         titleMiss = nil
         var stepDetail = ""
-        defer { stepBefore = nil; keysBefore = nil; sigBefore = nil; blindTap = nil; rehostFault = nil }   // measured before each tap, used by this judge only
+        defer { stepBefore = nil; keysBefore = nil; sigBefore = nil; blindTap = nil; rehostFault = nil; pictureBefore = nil }   // measured before each tap, used by this judge only
         let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? 12) : 4
         var front = "springboard"
         let judgeStart = Date()
@@ -882,7 +884,9 @@ final class TapMatrix {
             stepDetail = (keysBefore == keysAfter ? "" : " keys before=\(Self.describeCounts(keysBefore ?? [:])) after=\(Self.describeCounts(keysAfter))")
                 + (sigBefore != nil && sigBefore == sigAfter ? "" : " card before=\(sigBefore ?? ["(unread)"]) after=\(sigAfter ?? ["(unread)"])")
             if expect["coveredPoint"] as? Bool == true {
-                pass = pass && log.reads == 0 && regionHash(frame()) == expect["fullBefore"] as? String
+                let differs = Self.pictureDiffers(before: pictureBefore, after: front == "springboard" ? cardPicture(frame()) : nil)
+                pass = pass && log.reads == 0 && differs == nil
+                stepDetail += differs.map { " whole card: \($0)" } ?? ""
             }
         case "reads":   // a real re-read; the plug re-check is the only send allowed beside it
             pass = front == "springboard" && (log.commandsBesidesRecheck.map { $0.0 } + log.services).isEmpty
@@ -1048,7 +1052,8 @@ final class TapMatrix {
             // The topmost presented sheet (round-4 minor): of the screens drawn, the one that takes taps;
             // nested sheets list under their presenter, so the last one when several do.
             let shown = (0..<min(query.count, 6)).map { query.element(boundBy: $0) }.filter(\.exists)
-            if let top = shown.last(where: \.isHittable) ?? shown.last { return String(top.identifier.dropFirst("screen.".count)) }
+            // One screen drawn is the one on top: only several are told apart by which takes taps.
+            if let top = (shown.count > 1 ? shown.last { liveRead($0)?.1 == true } : nil) ?? shown.last { return String(top.identifier.dropFirst("screen.".count)) }
             return homeQuery.firstMatch.exists ? "home" : nil
         }
         let deadline = Date().addingTimeInterval(4)
@@ -1069,7 +1074,7 @@ final class TapMatrix {
     @discardableResult
     private func ensureBase(frame: () -> CGRect, base: String, reseed: () -> Void) -> Bool {
         if base.isEmpty {   // no pixel base (the island): close any open step by its own cancel
-            for word in ["Not yet", "Cancel"] { if let b = button(word, in: frame()) { b.tap(); Thread.sleep(forTimeInterval: 1.5) } }
+            for word in ["Not yet", "Cancel"] { if let b = button(word, in: frame()), b.tap() { Thread.sleep(forTimeInterval: 1.5) } }
             return true
         }
         // At its base: by the card's live elements where it has a scope (the headless display holds a
@@ -1085,8 +1090,8 @@ final class TapMatrix {
         for word in ["Not yet", "Cancel"] {
             let key = scope == nil ? button(word, in: frame())
                 : liveCount(word, button: true, in: frame()) == 1
-                    ? liveTarget(button: true, NSPredicate(format: "label == %@", word), in: frame(), name: "'\(word)'") : nil
-            if let key { key.tap(); Thread.sleep(forTimeInterval: 2.5) }
+                    ? liveTarget(word, in: frame()) : nil
+            if let key, key.tap() { Thread.sleep(forTimeInterval: 2.5) }
         }
         let deadline = Date().addingTimeInterval(12)
         while Date() < deadline {
@@ -1784,7 +1789,7 @@ final class TapMatrix {
                 answerHearthPermissions(wait: 0.5)
             }
             let seq = caseStart()
-            markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil
+            markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; lastAmbiguity = nil   // never an earlier case's reason
             let ex = c["expect"] as? [String: Any] ?? [:]
             proofWords = (ex["all"] as? [String] ?? []) + (ex["resultAny"] as? [String] ?? [])
             proofBefore = nil
@@ -2168,12 +2173,11 @@ final class TapMatrix {
     func appHasText(_ text: String) -> Bool {
         guard hearth.state == .runningForeground else { return false }
         let q = hearth.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text))
-        let found = (0..<min(q.count, 6)).map { q.element(boundBy: $0) }.map { (exists: $0.exists, hittable: $0.exists && $0.isHittable) }
-        return Self.hasText(found)
+        return Self.hasText((0..<min(q.count, 6)).map { q.element(boundBy: $0).exists })
     }
 
     /// Text is there if any match exists, covered or below the fold alike (round-4: never hittability).
-    static func hasText(_ matches: [(exists: Bool, hittable: Bool)]) -> Bool { matches.contains { $0.exists } }
+    static func hasText(_ matches: [Bool]) -> Bool { matches.contains(true) }
 
     /// The Home Screen in front, nothing sent (any brain command, the plug re-check included, or
     /// service) and nothing opened: what a no-op, a step and a close all need (pure, self-tested).
@@ -2215,7 +2219,7 @@ final class TapMatrix {
         let q = hearth.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text))
         for i in 0..<min(q.count, 6) {
             let el = q.element(boundBy: i)
-            if el.exists && el.isHittable { return true }
+            if el.exists, liveRead(el)?.1 == true { return true }
         }
         return false
     }
@@ -2378,7 +2382,7 @@ final class TapMatrix {
                     }
                     guard !snap.label.isEmpty else { continue }
                     // Screen points (the element's own snapshot is in widget coordinates).
-                    guard let (f, hittable) = liveRead(el) else {
+                    guard let (f, hittable) = liveRead(el, hittability: isButton) else {
                         lastReadFault = "an element vanished mid-read (\(isButton ? "button" : "text") \(i))"; continue
                     }
                     guard frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: f.midX, y: f.midY)) else {
@@ -2400,7 +2404,7 @@ final class TapMatrix {
             // live element at that frame says so.
             switch n.type {
             case .button: return Item(label: n.label, isButton: true, frame: n.frame, hittable: liveHittable(n, type: .button))
-            case .staticText, .image: return Item(label: n.label, isButton: false, frame: n.frame, hittable: liveHittable(n, type: n.type))
+            case .staticText, .image: return Item(label: n.label, isButton: false, frame: n.frame, hittable: false)   // never asked
             default: return nil
             }
         }
@@ -2430,10 +2434,8 @@ final class TapMatrix {
         // that is what the live query matches (rerun 3: "'P2': 1 in the snapshot, 4 live" sent every
         // Beacon read to the slow fallback). Each live element's own label is the one kept.
         let groups = Dictionary(grouping: raw) { ($0.isButton ? "b:" : "t:") + Self.liveKey($0.label) }
-        // A key's own label text (the "Not yet" text inside the "Not yet" key) has no hit point of its own:
-        // asking its hittability ends the method (rerun G). It is never a target (discovery skips a text
-        // inside a key), so it is read without hittability.
-        let keyLabels = Set(raw.filter(\.isButton).map(\.label))
+        // Only a key is asked whether it takes a tap. A text is not: XCUITest can fail on the question ("shut", run O;
+        // "Not yet", rerun G) and then ends the method. Unknown counts as covered, which is judged more strictly.
         var out: [Item] = []
         for (_, items) in groups {
             let isButton = items[0].isButton, label = items[0].label
@@ -2444,8 +2446,7 @@ final class TapMatrix {
             var live: [(label: String, frame: CGRect, hittable: Bool)] = []
             for i in 0..<min(q.count, 12) {
                 let el = q.element(boundBy: i)
-                let ask = isButton || !keyLabels.contains(label)
-                guard let snap = try? el.snapshot(), let read = liveRead(el, hittability: ask) else { continue }   // read without failing the method
+                guard let snap = try? el.snapshot(), let read = liveRead(el, hittability: isButton) else { continue }   // read without failing the method
                 live.append((snap.label, read.0, read.1))
             }
             guard live.count == items.count else {
@@ -2640,7 +2641,13 @@ final class TapMatrix {
     /// method, and its diagnostics then outlast the watchdog (rerun 3: testCpWidget02 "Failed to determine
     /// hittability of '6:13 PM'", testCpWidget03 "No matches found for 'Not yet'"). A failure inside is
     /// expected (non-strict) and means "not there": nil, so the read that needed it is untrusted.
+    /// The guard keeps the failure off the record but can't keep the method going (run O: it ended on "shut"),
+    /// so what can be told beforehand is never asked: the element exists, has a size, and is centred on the screen.
     func liveRead(_ el: XCUIElement, hittability: Bool = true) -> (CGRect, Bool)? {
+        Self.liveRead(el, hittability: hittability, screen: springboard.frame)
+    }
+
+    static func liveRead(_ el: XCUIElement, hittability: Bool = true, screen: CGRect) -> (CGRect, Bool)? {
         guard (try? el.snapshot()) != nil else { return nil }   // throws, never fails the method
         final class Flag: @unchecked Sendable { var raised = false }
         let failed = Flag()
@@ -2650,7 +2657,7 @@ final class TapMatrix {
         let read: (CGRect, Bool)? = XCTExpectFailure("a live element may vanish or redraw mid-read", options: options) {
             let f = el.frame
             // No valid point (empty, or off the screen): not hittable, without asking (that fails).
-            guard hittability, Self.hasHitPoint(f, screen: springboard.frame) else { return (f, false) }
+            guard hittability, hasHitPoint(f, screen: screen) else { return (f, false) }
             return (f, el.isHittable)
         }
         if failed.raised { NSLog("TAPMATRIX a live element vanished (or had no hit point) mid-read"); return nil }
@@ -2659,7 +2666,201 @@ final class TapMatrix {
 
     /// Whether a frame has a point XCUITest can hit: non-empty, its centre on the screen (pure, self-tested).
     static func hasHitPoint(_ f: CGRect, screen: CGRect) -> Bool {
-        f.width > 0.5 && f.height > 0.5 && screen.contains(CGPoint(x: f.midX, y: f.midY))
+        noHitPoint(f, screen: screen) == nil
+    }
+
+    /// Why a key can't be tapped where it is (pure, self-tested): nil when its centre can be.
+    static func noHitPoint(_ f: CGRect, screen: CGRect) -> String? {
+        guard f.width > 0.5, f.height > 0.5 else { return "it has no size" }
+        guard screen.contains(CGPoint(x: f.midX, y: f.midY)) else { return "it is off screen" }
+        return nil
+    }
+
+    /// One match of an app key's label. `inside`: the texts drawn inside it (its own title).
+    struct AppMatch: Equatable {
+        let kind: String, label: String, frame: CGRect, isText: Bool
+        var inside: [AppMatch] = []
+        var described: String { "\(kind) '\(label)' at \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))" }
+    }
+
+    /// Which match is the key (pure, self-tested): the only one, or the only one that isn't a text when every
+    /// other is a text that is its child in the tree and lies fully inside it (a row's own title). Anything else
+    /// is ambiguous (nil), never "the first". A title whose own key was `refused` is never tapped in its place.
+    static func appKey(_ hits: [AppMatch], refused: [AppMatch] = []) -> Int? {
+        if hits.contains(where: { hit in hit.isText && refused.contains { !$0.isText && $0.inside.contains(hit) } }) { return nil }
+        if hits.count == 1 { return 0 }
+        let keys = hits.indices.filter { !hits[$0].isText }
+        guard keys.count == 1, let key = keys.first else { return nil }
+        return hits.indices.allSatisfy { $0 == key || (hits[$0].isText && hits[key].inside.contains(hits[$0]) && hits[key].frame.contains(hits[$0].frame)) } ? key : nil
+    }
+
+    private static func appMatch(_ s: XCUIElementSnapshot) -> AppMatch {
+        func kind(_ t: XCUIElement.ElementType) -> String {
+            [.button: "Button", .staticText: "Text", .link: "Link", .cell: "Cell", .switch: "Switch", .textField: "Field", .image: "Image"][t] ?? "Element(\(t.rawValue))"
+        }
+        func one(_ n: XCUIElementSnapshot) -> AppMatch { AppMatch(kind: kind(n.elementType), label: n.label, frame: n.frame, isText: n.elementType == .staticText) }
+        var texts: [AppMatch] = []
+        func walk(_ n: XCUIElementSnapshot) { if n.elementType == .staticText { texts.append(one(n)) }; n.children.forEach(walk) }
+        s.children.forEach(walk)
+        var out = one(s); out.inside = texts
+        return out
+    }
+
+    /// Taps the app's one key among `query`'s matches. A match off screen or without a size is never asked and never
+    /// tapped (run O: "ChargePoint, 1 plugs free", scrolled off to x 1504, ended the method); none left: the step
+    /// fails with why, and the run goes on.
+    private func tapAppKey(_ query: XCUIElementQuery, name: String) -> Bool {
+        var found: [(el: XCUIElement, match: AppMatch)] = [], refused: [String] = [], refusedKeys: [AppMatch] = []
+        for i in 0..<min(query.count, 12) {
+            let el = query.element(boundBy: i)
+            guard let snap = try? el.snapshot() else { continue }
+            let match = Self.appMatch(snap)
+            if let why = Self.noHitPoint(snap.frame, screen: springboard.frame) { refused.append("\(match.described): \(why)"); refusedKeys.append(match); continue }
+            guard liveRead(el)?.1 == true else { refused.append("\(match.described): covered"); refusedKeys.append(match); continue }
+            found.append((el, match))
+        }
+        if !refused.isEmpty { NSLog("TAPMATRIX %@ not tappable: %@", name, refused.joined(separator: "; ")) }
+        guard !found.isEmpty else { lastAmbiguity = "NOT TAPPABLE: \(name): \(refused)"; return false }
+        guard let key = Self.appKey(found.map(\.match), refused: refusedKeys) else {
+            lastAmbiguity = "AMBIGUOUS: \(found.count) hittable \(name) in the top layer: \(found.map(\.match.described)); not tappable: \(refused)"; return false
+        }
+        return tapStill(found[key].el, name: name, was: found[key].match)
+    }
+
+    /// Taps an element once two reads in a row agree on its label and place (up to 3 s: a banner slides in).
+    /// `was`: what it must still be. It fails, untapped, when it moved, changed or has no point to tap.
+    private func tapStill(_ el: XCUIElement, name: String, was: AppMatch? = nil) -> Bool {
+        let until = Date().addingTimeInterval(3)
+        var last = was
+        repeat {
+            guard let snap = try? el.snapshot() else { lastAmbiguity = "GONE: \(name) before the tap"; return false }
+            let now = Self.appMatch(snap)
+            if let last, Self.samePlace(last, now) {
+                if let why = Self.noHitPoint(now.frame, screen: springboard.frame) { lastAmbiguity = "NOT TAPPABLE: \(now.described): \(why)"; return false }
+                el.tap(); return true
+            }
+            if let was { lastAmbiguity = "MOVED: \(name) was \(was.described), now \(now.described)"; return false }
+            last = now
+            Thread.sleep(forTimeInterval: 0.3)
+        } while Date() < until
+        lastAmbiguity = "MOVED: \(name) didn't hold still in 3 s"
+        return false
+    }
+
+    static func samePlace(_ a: AppMatch, _ b: AppMatch) -> Bool {
+        a.label == b.label && abs(a.frame.midX - b.frame.midX) < 2 && abs(a.frame.midY - b.frame.midY) < 2
+    }
+
+    // MARK: - A text's tap: the whole card's picture
+
+    /// A running countdown ("27:45", "1:02:03"): the one thing of a card that changes by itself.
+    static func isCountdown(_ label: String) -> Bool {
+        label.range(of: "^[0-9]{1,2}(:[0-9]{2}){1,2}$", options: .regularExpression) != nil
+    }
+
+    /// The whole card as drawn, with its running countdowns' own frames (in the card's points).
+    struct CardPicture {
+        let width: Int, height: Int, scale: CGFloat
+        let pixels: [UInt8]   // RGBA, width x 4 bytes a row
+        let countdowns: [CGRect]
+    }
+
+    /// Why two pictures of a card differ (pure, self-tested); nil: the same. A missing picture differs. The same
+    /// countdown in both, and only one, is left out: its own frame before and after, nothing around it. Every other
+    /// pixel is compared (to 1/16 of a level, as regionHash).
+    static func pictureDiffers(before: CardPicture?, after: CardPicture?) -> String? {
+        guard let a = before, let b = after, a.width > 0, a.height > 0,
+              a.pixels.count == a.width * a.height * 4, b.pixels.count == b.width * b.height * 4 else { return "no picture to compare" }
+        guard a.width == b.width, a.height == b.height, a.scale == b.scale else { return "another size" }
+        guard a.countdowns.count == b.countdowns.count else { return "\(a.countdowns.count) countdowns before, \(b.countdowns.count) after" }
+        guard a.countdowns.count <= 1 else { return "\(a.countdowns.count) countdowns: at most one is left out" }
+        var out = CGRect.null
+        if let x = a.countdowns.first, let y = b.countdowns.first {
+            guard abs(x.midX - y.midX) < 6, abs(x.midY - y.midY) < 6 else { return "the countdown moved" }
+            out = x.union(y)
+        }
+        for y in 0..<a.height {
+            let row = y * a.width * 4 ..< (y + 1) * a.width * 4
+            if a.pixels[row] == b.pixels[row] { continue }
+            for x in 0..<a.width {
+                let i = (y * a.width + x) * 4
+                if (0..<4).allSatisfy({ a.pixels[i + $0] / 16 == b.pixels[i + $0] / 16 }) { continue }
+                let p = CGPoint(x: (CGFloat(x) + 0.5) / a.scale, y: (CGFloat(y) + 0.5) / a.scale)
+                if !out.contains(p) { return "changed at \(Int(p.x)),\(Int(p.y))" }
+            }
+        }
+        return nil
+    }
+
+    /// The card's picture now; nil when it, or its countdowns' places, can't be read (then no text's tap passes).
+    private func cardPicture(_ frame: CGRect) -> CardPicture? {
+        let image = XCUIScreen.main.screenshot().image, scale = image.scale
+        let px = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale).integral
+        guard let crop = image.cgImage?.cropping(to: px), let countdowns = countdownFrames(frame) else { return nil }
+        var pixels = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: crop.width, height: crop.height, bitsPerComponent: 8,
+                                          bytesPerRow: crop.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+            return true
+        }
+        guard drawn else { return nil }
+        return CardPicture(width: crop.width, height: crop.height, scale: scale, pixels: pixels,
+                           countdowns: countdowns.map { $0.offsetBy(dx: -px.minX / scale, dy: -px.minY / scale) })
+    }
+
+    /// Where the card's running countdowns are, each from its live element; nil: not all of them were read. The
+    /// Dynamic Island (no scope) has none left out.
+    private func countdownFrames(_ frame: CGRect) -> [CGRect]? {
+        guard scope != nil else { return [] }
+        guard let scope = scopeFor(frame), let snap = try? scope.snapshot() else { return nil }
+        var labels: [String] = []
+        func walk(_ n: XCUIElementSnapshot) { if n.elementType == .staticText, Self.isCountdown(n.label) { labels.append(n.label) }; n.children.forEach(walk) }
+        walk(snap)
+        var out: [CGRect] = []
+        for shape in Set(labels.map(Self.livePattern)) {
+            let q = scope.staticTexts.matching(NSPredicate(format: "label MATCHES %@", shape))
+            let count = q.count
+            guard count == labels.filter({ Self.livePattern($0) == shape }).count else { return nil }
+            for i in 0..<count {
+                let el = q.element(boundBy: i)
+                guard let now = try? el.snapshot(), Self.isCountdown(now.label), let f = liveRead(el, hittability: false)?.0,
+                      frame.contains(CGPoint(x: f.midX, y: f.midY)) else { return nil }
+                // One element exposed twice at one place is one (as labels(in:)).
+                if !out.contains(where: { abs($0.midX - f.midX) < 1 && abs($0.midY - f.midY) < 1 }) { out.append(f) }
+            }
+        }
+        return out
+    }
+
+    /// The picture before a text's tap, and whether the case tapped one (then it is judged as a covered point).
+    private var pictureBefore: CardPicture?
+    private var textTapped = false
+
+    /// Whether a target is still what was read, just before its tap (pure, self-tested): nil, or why not. `live`: the
+    /// card's elements of its kind now. A key must be there under its exact label and take a tap; a text may tick.
+    static func tapFault(label: String, isButton: Bool, at frame: CGRect, live: [Item]) -> String? {
+        let same = live.filter { $0.isButton == isButton && (isButton ? $0.label == label : liveKey($0.label) == liveKey(label)) }
+        let slack: CGFloat = !isButton && isCountdown(label) ? 6 : 2
+        guard let hit = same.first(where: { abs($0.frame.midX - frame.midX) < slack && abs($0.frame.midY - frame.midY) < slack }) else {
+            guard let moved = same.first else { return "GONE: '\(label)' before the tap" }
+            return "MOVED: '\(label)' was read at \(Int(frame.midX)),\(Int(frame.midY)), now at \(Int(moved.frame.midX)),\(Int(moved.frame.midY))"
+        }
+        return isButton && !hit.hittable ? "COVERED: '\(label)' takes no tap at its point" : nil
+    }
+
+    /// The live elements `tapFault` judges: the label's own, by a fresh query. nil: the card isn't where it was.
+    private func liveTwins(_ label: String, isButton: Bool, in card: CGRect) -> [Item]? {
+        if scope == nil { return labels(in: card) }
+        guard let scope = scopeFor(card) else { return nil }
+        let q = (isButton ? scope.buttons : scope.staticTexts)
+            .matching(isButton ? NSPredicate(format: "label == %@", label) : Self.livePredicate(label))
+        return (0..<min(q.count, 12)).compactMap { i in
+            let el = q.element(boundBy: i)
+            guard let snap = try? el.snapshot(), let read = liveRead(el, hittability: isButton) else { return nil }
+            return Item(label: snap.label, isButton: isButton, frame: read.0, hittable: read.1)
+        }
     }
 
     /// A widget step (pure, self-tested), by the card's live elements, never by pixels: quiet, every
@@ -2744,23 +2945,18 @@ final class TapMatrix {
         return nil
     }
 
-    /// A drawn control or text. Tapped through XCUIElement (XCTest computes the real hit point: a
-    /// widget's hosted content reports its frames in its own space), else at its frame's centre.
+    /// A drawn control or text, tapped at its centre: read again just before (its label, its place, and that a key
+    /// takes a tap there). What moved, changed or went is not tapped (false, with why in `lastAmbiguity`).
     @MainActor struct Target {
-        let engine: TapMatrix; let frame: CGRect; var element: XCUIElement? = nil
-        func tap() {
-            if let element, element.exists {
-                NSLog("TAPMATRIX-TAP %@", "{\"at\":\(Date().timeIntervalSince1970),\"element\":\"\(element.label)\"}")
-                engine.tapEpoch += 1
-                element.tap()
-            } else { engine.tap(CGPoint(x: frame.midX, y: frame.midY)) }
+        let engine: TapMatrix, card: CGRect, label: String, isButton: Bool, frame: CGRect
+        func tap() -> Bool {
+            guard let live = engine.liveTwins(label, isButton: isButton, in: card) else {
+                engine.lastAmbiguity = "MOVED: the card isn't where '\(label)' was read"; return false
+            }
+            if let fault = TapMatrix.tapFault(label: label, isButton: isButton, at: frame, live: live) { engine.lastAmbiguity = fault; return false }
+            engine.tap(CGPoint(x: frame.midX, y: frame.midY))
+            return true
         }
-    }
-
-    func element(_ label: String, button: Bool) -> XCUIElement? {
-        let query = button ? springboard.buttons : springboard.staticTexts
-        let el = query.matching(NSPredicate(format: "label == %@", label)).firstMatch
-        return el.exists ? el : nil
     }
 
     /// The last locator that matched several elements (recorded by the case that used it).
@@ -2768,36 +2964,43 @@ final class TapMatrix {
 
     private func button(_ label: String, in frame: CGRect, nth: Int? = nil) -> Target? {
         switch Self.resolve(label, button: true, in: labels(in: frame), nth: nth) {
-        case .one(let f): return Target(engine: self, frame: f)
+        case .one(let f): return Target(engine: self, card: frame, label: label, isButton: true, frame: f)
         case .ambiguous(let n): lastAmbiguity = "AMBIGUOUS: \(n) buttons '\(label)' in one card (name an index)"; return nil
         case .covered: lastAmbiguity = "COVERED: '\(label)' is under a higher layer"; return nil
         case .none: return nil
         }
     }
 
-    /// The one live element matching `predicate` in the card's scope (buttons or texts), by fresh query:
-    /// exactly one on the card, and it takes a tap there. Several: ambiguous (nil); covered: nil. Without
-    /// a widget scope (the island), the card read (SpringBoard's snapshot, never cached).
-    private func liveTarget(button: Bool, _ predicate: NSPredicate, in frame: CGRect, name: String) -> Target? {
-        guard let scope = scopeFor(frame) else {
+    /// The one live key `label` in the card's scope, by fresh query: exactly one on the card, and it takes a tap
+    /// there. Several: ambiguous (nil); covered: nil.
+    private func liveTarget(_ label: String, in frame: CGRect) -> Target? {
+        guard scope != nil, let hits = liveHits(label, isButton: true, in: frame) else { return nil }
+        guard let hit = hits.first else { return nil }
+        guard hit.hittable else { lastAmbiguity = "COVERED: '\(label)' is under a higher layer"; return nil }
+        return Target(engine: self, card: frame, label: label, isButton: true, frame: hit.frame)
+    }
+
+    /// The one live text `label` on the card. Whether it takes a tap is never asked.
+    private func liveText(_ label: String, in frame: CGRect) -> Target? {
+        liveHits(label, isButton: false, in: frame)?.first.map { Target(engine: self, card: frame, label: label, isButton: false, frame: $0.frame) }
+    }
+
+    /// The label's live elements on the card: none or one; nil when the card isn't found or draws several.
+    private func liveHits(_ label: String, isButton: Bool, in frame: CGRect) -> [Item]? {
+        if let scope = scopeFor(frame) { settleTree(scope) }
+        guard let live = liveTwins(label, isButton: isButton, in: frame) else { return nil }
+        var hits: [Item] = []
+        for item in live where item.isButton == isButton && item.label == label {
+            let p = CGPoint(x: item.frame.midX, y: item.frame.midY)
+            // One element exposed twice at the same place is one element (as labels(in:) dedupes).
+            if frame.insetBy(dx: -4, dy: -4).contains(p),
+               !hits.contains(where: { abs($0.frame.midX - p.x) < 1 && abs($0.frame.midY - p.y) < 1 }) { hits.append(item) }
+        }
+        if hits.count > 1 {
+            lastAmbiguity = "AMBIGUOUS: \(hits.count) \(isButton ? "keys" : "texts") '\(label)' in one card: \(hits.map { "\(Int($0.frame.midX)),\(Int($0.frame.midY))" })"
             return nil
         }
-        settleTree(scope)
-        let q = (button ? scope.buttons : scope.staticTexts).matching(predicate)
-        var hits: [(CGRect, Bool)] = [], names: [String] = []
-        for i in 0..<min(q.count, 6) {
-            let el = q.element(boundBy: i)
-            guard let snap = try? el.snapshot(), let read = liveRead(el) else { continue }
-            names.append("'\(snap.label)' at \(Int(read.0.midX)),\(Int(read.0.midY))")
-            let inCard = frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: read.0.midX, y: read.0.midY))
-            // One element exposed twice at the same place is one element (as labels(in:) dedupes).
-            let twin = hits.contains { abs($0.0.midX - read.0.midX) < 1 && abs($0.0.midY - read.0.midY) < 1 }
-            if inCard, !twin { hits.append(read) }
-        }
-        if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hits.count) \(button ? "keys" : "texts") \(name) in one card: \(names)"; return nil }
-        guard let (f, hittable) = hits.first else { return nil }
-        guard hittable else { lastAmbiguity = "COVERED: \(name) is under a higher layer"; return nil }
-        return Target(engine: self, frame: f)
+        return hits
     }
 
     /// The card draws a step (its "Not yet" or "Cancel" key, by live query), waiting up to 8 s.
@@ -2816,7 +3019,7 @@ final class TapMatrix {
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
             lastAmbiguity = nil
-            if let b = liveTarget(button: true, NSPredicate(format: "label == %@", label), in: frame, name: "'\(label)'") { return b }
+            if let b = liveTarget(label, in: frame) { return b }
             if lastAmbiguity != nil, Date() >= deadline { return nil }
             Thread.sleep(forTimeInterval: 0.1)
         } while Date() < deadline
@@ -2830,15 +3033,6 @@ final class TapMatrix {
             Thread.sleep(forTimeInterval: 0.25)
         }
         return nil
-    }
-
-    private func text(matching pattern: String, in frame: CGRect) -> Target? {
-        let hits = labels(in: frame).filter { !$0.isButton && $0.label.range(of: pattern, options: .regularExpression) != nil }
-        if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hits.count) texts match /\(pattern)/ in one card"; return nil }
-        // As resolve(): a covered text never counts as tappable (minor, re-review).
-        guard let hit = hits.first else { return nil }
-        guard hit.hittable else { lastAmbiguity = "COVERED: /\(pattern)/ is under a higher layer"; return nil }
-        return Target(engine: self, frame: hit.frame)
     }
 
     func frontmost() -> String {

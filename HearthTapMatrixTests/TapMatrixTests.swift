@@ -3454,6 +3454,78 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(TapMatrix.cardCloses([item("Accept now")], baseKeys: [], absent: absent), "a close with no base keys passed")
         XCTAssertFalse(TapMatrix.cardCloses([item("Accept now", false), item("Snooze")], baseKeys: base, absent: absent),
                        "a key's words drawn as text (not a key) counted as the key being back")
+        // A text's tap: the whole card's picture, less one running countdown's own frame (coordinator, 2026-12-22).
+        func picture(_ countdowns: [CGRect] = [], changed: [(Int, Int)] = []) -> TapMatrix.CardPicture {
+            var pixels = [UInt8](repeating: 0, count: 40 * 20 * 4)
+            for (x, y) in changed { pixels[(y * 40 + x) * 4] = 255 }
+            return TapMatrix.CardPicture(width: 40, height: 20, scale: 1, pixels: pixels, countdowns: countdowns)
+        }
+        let clock = CGRect(x: 10, y: 5, width: 8, height: 4), later = CGRect(x: 11, y: 5, width: 8, height: 4)
+        XCTAssertNil(TapMatrix.pictureDiffers(before: picture(), after: picture()), "the same picture differed")
+        XCTAssertNil(TapMatrix.pictureDiffers(before: picture([clock]), after: picture([later], changed: [(10, 5), (18, 8)])), "a countdown's tick counted as a change")
+        for (x, y) in [(9, 5), (19, 5), (12, 4), (12, 9), (0, 0), (39, 19)] {
+            XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture([clock]), after: picture([later], changed: [(x, y)])), "a change at \(x),\(y), outside the countdown, passed")
+        }
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture(), after: picture(changed: [(12, 6)])), "with no countdown something was left out")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture([clock]), after: picture()), "a countdown that went passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture(), after: picture([clock])), "a countdown that came passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture([clock, CGRect(x: 25, y: 5, width: 8, height: 4)]),
+                                                 after: picture([clock, CGRect(x: 25, y: 5, width: 8, height: 4)])), "two countdowns passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture([clock]), after: picture([CGRect(x: 30, y: 5, width: 8, height: 4)])), "a countdown that moved passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: nil, after: picture()), "no picture before the tap passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture(), after: nil), "no picture after the tap passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: nil, after: nil), "no picture at all passed")
+        for label in ["27:45", "0:09", "1:02:03"] { XCTAssertTrue(TapMatrix.isCountdown(label), label) }
+        for label in ["9:27 AM", "By 9:27 AM", "27:45 left", "Time's up", "27", "Accepting… 0:12", "0/11", ""] { XCTAssertFalse(TapMatrix.isCountdown(label), label) }
+        // The rest of a covered point's rule: a text's tap that sends, opens or changes a key or a word fails.
+        XCTAssertFalse(TapMatrix.noopPass(quiet: false, changed: false, keysBefore: ["Accept now": 1], keysAfter: ["Accept now": 1],
+                                          sigBefore: ["t:27"], sigAfter: ["t:27"]), "a text tap that sent or opened something passed")
+        XCTAssertFalse(TapMatrix.noopPass(quiet: true, changed: false, keysBefore: ["Accept now": 1], keysAfter: ["Accept now": 0],
+                                          sigBefore: ["t:27"], sigAfter: ["t:27"]), "a text tap that changed a key passed")
+        XCTAssertFalse(TapMatrix.noopPass(quiet: true, changed: false, keysBefore: ["Accept now": 1], keysAfter: ["Accept now": 1],
+                                          sigBefore: ["t:" + TapMatrix.liveKey("27:45")], sigAfter: ["t:" + TapMatrix.liveKey("Time's up")]),
+                       "a countdown that turned into words passed")
+        // Just before a tap: what was read is still there.
+        func live(_ l: String, _ x: CGFloat, key: Bool = true, hittable: Bool = true) -> TapMatrix.Item {
+            TapMatrix.Item(label: l, isButton: key, frame: CGRect(x: x, y: 0, width: 10, height: 10), hittable: hittable)
+        }
+        let place = CGRect(x: 0, y: 0, width: 10, height: 10)
+        XCTAssertNil(TapMatrix.tapFault(label: "Snooze", isButton: true, at: place, live: [live("Snooze", 0)]), "a key still there was refused")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "Snooze", isButton: true, at: place, live: [live("Snooze", 30)]), "a key that moved was tapped")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "Snooze", isButton: true, at: place, live: [live("Accept now", 0)]), "another key at its place was tapped")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "Snooze", isButton: true, at: place, live: [live("Snooze", 0, key: false)]), "a text was tapped as a key")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "Snooze", isButton: true, at: place, live: [live("Snooze", 0, hittable: false)]), "a covered key was tapped")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "Snooze", isButton: true, at: place, live: []), "a key that went was tapped")
+        XCTAssertNil(TapMatrix.tapFault(label: "27:45", isButton: false, at: place, live: [live("27:41", 0, key: false, hittable: false)]), "a ticking text was refused")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "27:45", isButton: false, at: place, live: [live("Time's up", 0, key: false)]), "a countdown that became words was tapped")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "Setpoint, now 72", isButton: true, at: place, live: [live("Setpoint, now 73", 0)]), "a key whose value changed was tapped")
+        // A key with no valid point fails its row, unasked (run O: "ChargePoint, 1 plugs free" at x 1504).
+        let phone = CGRect(x: 0, y: 0, width: 402, height: 874)
+        XCTAssertNotNil(TapMatrix.noHitPoint(CGRect(x: 1504, y: 194, width: 174, height: 139), screen: phone), "a button off screen would be asked")
+        XCTAssertNotNil(TapMatrix.noHitPoint(CGRect(x: 20, y: 20, width: 0, height: 40), screen: phone), "a button with no size would be asked")
+        XCTAssertNil(TapMatrix.noHitPoint(CGRect(x: 16, y: 376, width: 370, height: 74), screen: phone), "a button on screen was refused")
+        // The app's one key: a row and its own title are one; any other two are ambiguous.
+        func match(_ kind: String, _ l: String, _ x: CGFloat, width: CGFloat = 50, inside: [TapMatrix.AppMatch] = []) -> TapMatrix.AppMatch {
+            TapMatrix.AppMatch(kind: kind, label: l, frame: CGRect(x: x, y: 0, width: width, height: 20), isText: kind == "Text", inside: inside)
+        }
+        let title = match("Text", "Home Assistant", 82), row = match("Button", "Home Assistant, Our Home", 16, width: 370, inside: [title])
+        XCTAssertEqual(TapMatrix.appKey([row, title]), 0, "a row and its own title")
+        XCTAssertEqual(TapMatrix.appKey([title, row]), 1, "a title, then its row")
+        XCTAssertEqual(TapMatrix.appKey([title]), 0, "the only match")
+        XCTAssertNil(TapMatrix.appKey([row, match("Text", "Home Assistant", 200)]), "a text on the row, but not its child, was taken for its title")
+        XCTAssertNil(TapMatrix.appKey([row, match("Text", "Home Assistant", 390)]), "a text beside the row was taken for its title")
+        let wide = match("Text", "Home Assistant", 370)
+        XCTAssertNil(TapMatrix.appKey([match("Button", "Home Assistant, Our Home", 16, width: 370, inside: [wide]), wide]), "a child that sticks out of the row was taken for its title")
+        XCTAssertNil(TapMatrix.appKey([row, match("Button", "Home Assistant, Second", 16, width: 370, inside: [title]), title]), "a text inside two buttons was resolved")
+        XCTAssertNil(TapMatrix.appKey([row, match("Button", "Home Assistant", 200)]), "one of two buttons was picked")
+        let link = match("Link", "Home Assistant", 82)
+        XCTAssertNil(TapMatrix.appKey([match("Button", "Home Assistant, Our Home", 16, width: 370, inside: [link]), link]), "a link inside a row was taken for its title")
+        XCTAssertNil(TapMatrix.appKey([title, match("Text", "Home Assistant", 200)]), "one of two texts was picked")
+        XCTAssertNil(TapMatrix.appKey([title], refused: [row]), "a refused button's own title was tapped in its place")
+        XCTAssertEqual(TapMatrix.appKey([row, title], refused: [match("Button", "Home Assistant, far", 1504)]), 0, "another button, off screen, blocked the row")
+        XCTAssertNil(TapMatrix.appKey([]), "nothing resolved")
+        XCTAssertFalse(TapMatrix.samePlace(row, match("Button", "Home Assistant, Our Home", 40)), "a row that moved was tapped")
+        XCTAssertFalse(TapMatrix.samePlace(row, match("Button", "Sign out", 16)), "another key at its place was tapped")
         XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: ["Discard changes?"], drawnNow: true),
                        "a proof already drawn before the action counted")
         XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: [], drawnNow: false), "a proof not drawn (or covered) counted")
@@ -3613,7 +3685,7 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(TapMatrix.appReadsPass(serviceOnly), "an in-app read that called a service passed")
         XCTAssertFalse(TapMatrix.appNoSendPass(serviceOnly), "an in-app change that called a service passed as sending nothing")
         // Round-4: text is there if it exists, covered or below the fold (never only when hittable).
-        XCTAssertTrue(TapMatrix.hasText([(exists: true, hittable: false)]), "a covered or below-the-fold text counted as absent")
+        XCTAssertTrue(TapMatrix.hasText([false, true]), "a covered or below-the-fold text counted as absent")
         XCTAssertFalse(TapMatrix.hasText([]), "no match counted as text")
         // Rerun 1: a ticking time is matched by its shape, so its element can't vanish between query and read.
         XCTAssertEqual(TapMatrix.livePattern("26:50"), "[0-9]+:[0-9]+")
