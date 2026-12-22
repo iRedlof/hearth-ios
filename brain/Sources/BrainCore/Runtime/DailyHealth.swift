@@ -14,6 +14,9 @@ public enum DailyHealthBudget {
     public static let plugInDetectMs = 75_000
     /// The charging numbers are read at least this often while charging.
     public static let chargingDetailGapMs = 330_000
+    /// A gap ChargePoint's end of the session explains may last this long in all: one allowed gap and
+    /// one more read (#312's review). Longer is the day's grade, whatever explains its parts.
+    static let chargingDetailSignInGapMs = chargingDetailGapMs + Int(LiveReadPolicy.chargingDetailEvery * 1000)
     /// join, joinAuto, leave, accept and snooze end within this, 9 times in 10.
     public static let commandP90Ms = 10_000
     /// More password sign-ins than this in a day is unexpected.
@@ -105,6 +108,8 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
     public var plugIns = 0
     public var plugInDetectMs = DailyHealthStat([])
     public var chargingDetailGapMs = DailyHealthStat([])
+    /// QA-55: the gaps ChargePoint's own end of the session explains (a 401, then a sign-in), apart.
+    public var chargingDetailSignInGapMs = DailyHealthStat([])
     public var commandMs: [String: DailyHealthStat] = [:]
     public var cpCalls = 0
     public var http401 = 0
@@ -156,6 +161,7 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
         plugIns = c.value(.plugIns, plugIns)
         plugInDetectMs = c.value(.plugInDetectMs, plugInDetectMs)
         chargingDetailGapMs = c.value(.chargingDetailGapMs, chargingDetailGapMs)
+        chargingDetailSignInGapMs = c.value(.chargingDetailSignInGapMs, chargingDetailSignInGapMs)
         commandMs = c.value(.commandMs, commandMs)
         cpCalls = c.value(.cpCalls, cpCalls)
         http401 = c.value(.http401, http401)
@@ -389,12 +395,42 @@ enum DailyHealth {
                     detects.append(Int((seen.timeIntervalSince(before) * 1000).rounded()))
                 }
             }
-            charging = now
+            // Ended only once out of CHARGING: one odd reply inside it is no end, so what follows it
+            // is no plug-in (QA-56; an older brain journaled both).
+            charging = now || (charging && line.to == "CHARGING")
         }
         m.plugInDetectMs = DailyHealthStat(detects)
+        followDetails(lines, into: &m)
+    }
+
+    /// The charging numbers' read gaps, those ChargePoint's end of the session explains apart (QA-55).
+    private static func followDetails(_ lines: [JournalEntry], into m: inout DailyHealthMetrics) {
         let details = lines.filter { $0.kind == .cpCall && $0.call == "chargingDetail" }.map(\.t)
-        let gaps = zip(details, details.dropFirst()).map { Int(($1.timeIntervalSince($0) * 1000).rounded()) }
-        m.chargingDetailGapMs = DailyHealthStat(gaps.filter { $0 <= DailyHealthBudget.chargingDetailSpanMs })
+        let refusals = lines.filter { $0.kind == .cpCall && $0.http == 401 }.map(\.t)
+        let signIns = lines.filter { $0.kind == .signIn && $0.outcome == "ok" }.map(\.t)
+        func within(_ from: Date, _ to: Date) -> Bool { !overDetailBudget(Int(to.timeIntervalSince(from) * 1000)) }
+        let longest = DailyHealthBudget.chargingDetailSignInGapMs / 1000
+        var own: [Int] = []
+        var signIn: [Int] = []
+        for (last, next) in zip(details, details.dropFirst()) {
+            let ms = Int((next.timeIntervalSince(last) * 1000).rounded())
+            guard ms <= DailyHealthBudget.chargingDetailSpanMs else { continue }
+            // Refused, signed in again, then read: each step within the budget of the one before, and
+            // the whole wait within its own.
+            let explained = refusals.first { $0 >= last && $0 < next }.map { refused in
+                within(last, refused) && signIns.contains {
+                    $0 >= refused && $0 <= next && within(refused, $0) && within($0, next)
+                }
+            } ?? false
+            if explained, ms / 1000 <= longest { signIn.append(ms) } else { own.append(ms) }
+        }
+        m.chargingDetailGapMs = DailyHealthStat(own)
+        m.chargingDetailSignInGapMs = DailyHealthStat(signIn)
+    }
+
+    /// Over the budget in whole seconds, as the finding says it (QA-55: 330 014 ms is no breach).
+    private static func overDetailBudget(_ ms: Int?) -> Bool {
+        (ms ?? 0) / 1000 > DailyHealthBudget.chargingDetailGapMs / 1000
     }
 
     /// Each run's end: was the phone told (its activity ended, or an alert) within the budget.
@@ -487,9 +523,11 @@ enum DailyHealth {
         let slowDetects = m.plugInDetectMs.max.map { $0 > DailyHealthBudget.plugInDetectMs ? 1 : 0 } ?? 0
         add("p2", "plugInDetect", slowDetects,
             "a plug-in took up to \((m.plugInDetectMs.max ?? 0) / 1000) s to show (budget \(DailyHealthBudget.plugInDetectMs / 1000) s)")
-        let slowDetail = m.chargingDetailGapMs.max.map { $0 > DailyHealthBudget.chargingDetailGapMs ? 1 : 0 } ?? 0
-        add("p2", "chargingDetailCadence", slowDetail,
+        add("p2", "chargingDetailCadence", overDetailBudget(m.chargingDetailGapMs.max) ? 1 : 0,
             "charging numbers went up to \((m.chargingDetailGapMs.max ?? 0) / 1000) s without a read (budget \(DailyHealthBudget.chargingDetailGapMs / 1000) s)")
+        add(DailyHealthFinding.external, "chargingDetailSignIn", overDetailBudget(m.chargingDetailSignInGapMs.max) ? 1 : 0,
+            "charging numbers waited up to \((m.chargingDetailSignInGapMs.max ?? 0) / 1000) s while ChargePoint had "
+                + "ended the session (expected)")
         for command in DailyHealthBudget.timedCommands {
             guard let p90 = m.commandMs[command]?.p90, p90 > DailyHealthBudget.commandP90Ms else { continue }
             add("p2", "\(command)Latency", 1, "\(command) took \(p90) ms at p90 (budget \(DailyHealthBudget.commandP90Ms) ms)")
