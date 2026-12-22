@@ -5428,6 +5428,7 @@
    "cases": [
     {
      "expect": {
+      "moving": true,
       "outcome": "noop"
      },
      "id": "cpw:04-offer:hang#0",
@@ -7846,6 +7847,43 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "all": [
+       "Stopping Auto…"
+      ],
+      "keysSame": true,
+      "outcome": "busy"
+     },
+     "id": "cpb:B-idle-auto:slow:autoOff#2",
+     "row": "CPB-STEP-STOPWORDS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto on. Stop Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop auto"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOff"
+        ]
+       },
+       {
+        "tapKey": "…$"
+       }
+      ]
+     }
     }
    ],
    "id": "cpb:B-idle-auto:slow:autoOff",
@@ -7924,6 +7962,45 @@
         "sent": [
          "autoOff"
         ]
+       },
+       {
+        "tap": "Cancel"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-idle-auto:fail:autoOff#2",
+     "row": "CPB-STEP-STOPWORDS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto on. Stop Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop auto"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOff"
+        ]
+       },
+       {
+        "waitText": "^Couldn't stop Auto"
        },
        {
         "tap": "Cancel"
@@ -17449,10 +17526,8 @@
    "cases": [
     {
      "expect": {
-      "all": [
-       "Working…"
-      ],
-      "outcome": "busy"
+      "moving": true,
+      "outcome": "noop"
      },
      "id": "ws:alarm-working#0",
      "row": "W-ALL-WORKING",
@@ -17504,7 +17579,7 @@
       "kind": "flow",
       "steps": [
        {
-        "tapText": "^No door selected"
+        "tapKey": "^No door selected"
        }
       ]
      }
@@ -17556,10 +17631,8 @@
     },
     {
      "expect": {
-      "all": [
-       "Locking…"
-      ],
-      "outcome": "busy"
+      "moving": true,
+      "outcome": "noop"
      },
      "id": "ws:lock-held#1",
      "row": "W-ALL-WORKING",
@@ -20064,5 +20137,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "7dd35d6d341e4960560a305b70e22ac8afb5baf2ac904f5964933a98999f46ce"
+ "tableSha256": "102ab32159b869268b24429980a4898a8e70fc524f3533774ea338dac983cef7"
 }
