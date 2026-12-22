@@ -211,8 +211,10 @@ struct CpLiveOutcomeTests {
             #expect(card.caption == nil && !card.keys.contains { $0.command == "accept" })
         }
         // The step in the content, its record gone.
-        let late = cpLiveDrawn(content, stale: true, record: nil, feedback: nil, now: Self.t0.addingTimeInterval(166))
-        #expect(late.pendingStep == nil)
+        for stale in [false, true] {
+            let late = cpLiveDrawn(content, stale: stale, record: nil, feedback: nil, now: Self.t0.addingTimeInterval(166))
+            #expect(late.pendingStep == nil)
+        }
     }
 
     @Test("The widget's step, a step still asking and a closed one draw nothing on the activity")
