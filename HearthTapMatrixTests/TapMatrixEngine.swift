@@ -1361,6 +1361,10 @@ final class TapMatrix {
     private func runProbe(_ group: [String: Any], gid: String, seed: [String: Any]) {
         let key = seed["key"] as? String ?? ""
         let lock = seed["lock"] as? Bool == true
+        // No accessibility query of SpringBoard or the card from the last Home press on (2026-12-21: does
+        // the harness's own querying stall the widget's display?): placed first, then OCR only.
+        let noAX = seed["noAX"] as? Bool == true
+        if noAX, waitForCard({ self.cardFrame() }, timeout: 10) == nil { placeChargePoint() }
         // A control (2026-12-21): an unrelated system widget with a ticking second hand on the same page,
         // to tell a stalled display from our widget's entry.
         if let control = seed["control"] as? String {
@@ -1385,6 +1389,12 @@ final class TapMatrix {
             if let site = ScreenText.find(Self.site, in: shot).first {
                 card = CGRect(x: 10, y: site.minY - 16, width: springboard.frame.width - 20, height: 170)
             }
+            at = ScreenText.keys(key, in: ScreenText.read(card)).first.map { CGPoint(x: $0.midX, y: $0.midY) }
+        } else if noAX {
+            Thread.sleep(forTimeInterval: 1)
+            let width = XCUIScreen.main.screenshot().image.size.width   // not springboard.frame: no query
+            card = CGRect(x: 10, y: Self.homeTop, width: width - 20, height: 200)   // page 1, first widget
+            liveLine = displayLiveCheck(card)
             at = ScreenText.keys(key, in: ScreenText.read(card)).first.map { CGPoint(x: $0.midX, y: $0.midY) }
         } else {
             if waitForCard({ self.cardFrame() }, timeout: 10) == nil { placeChargePoint(); seedStage(seed); home() }
@@ -1429,7 +1439,7 @@ final class TapMatrix {
                 visibleAfter = t
                 NSLog("TAPMATRIX-PROBE %@", String(format: "step visible (OCR) %.2f s after the tap", t))
             }
-            if !lock, axAfter == nil, look % 2 == 0, !caption.isEmpty,
+            if !lock, !noAX, axAfter == nil, look % 2 == 0, !caption.isEmpty,
                liveCount("Not yet", button: true, in: card) == 1, liveCount(caption, button: false, in: card) == 1 {
                 axAfter = Date().timeIntervalSince(tappedAt)
                 NSLog("TAPMATRIX-PROBE %@", String(format: "step in the accessibility tree %.2f s after the tap", axAfter ?? 0))

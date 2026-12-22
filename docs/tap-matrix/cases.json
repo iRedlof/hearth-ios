@@ -108,6 +108,18 @@
   },
   {
    "cases": [],
+   "id": "probe:accept-noax",
+   "method": "testProbeAcceptNoAX",
+   "seed": {
+    "caption": "Tap Accept now again to confirm",
+    "key": "Accept now",
+    "noAX": true,
+    "stage": "04-offer"
+   },
+   "surface": "probe"
+  },
+  {
+   "cases": [],
    "id": "probe:accept-light",
    "method": "testProbeAcceptLight",
    "seed": {
