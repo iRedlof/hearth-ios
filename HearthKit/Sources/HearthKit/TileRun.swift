@@ -6,7 +6,8 @@ import os
 // draws it running, and the one call is claimed under the store's lock within the dispatch
 // deadline (F-61). A script's call can end before a double tap's second tap arrives, so "is one
 // running?" is not enough: every tile is drawn with a single-use token (F-64), and a tap from a
-// drawing already used sends nothing.
+// drawing already used sends nothing. The tile can also be redrawn between the two taps, so a script
+// refuses a second start for `tileScriptRepeatAfter`.
 
 /// The last tap on one tile: what it asked for, whether its call went out, and how it ended.
 public struct TileRun: Codable, Equatable, Sendable {
@@ -45,24 +46,44 @@ public let tileRunReadBackAfter: TimeInterval = 5
 /// How long a failed run stays on its tile, as a failed ChargePoint command does on its card.
 public let tileRunEndingShownFor: TimeInterval = CpBrainCommandFeedback.failureShownFor
 
+/// How soon after its last accepted tap a script may start again: a double tap whose tile was redrawn
+/// between the two still runs it once. "Running…" stays up that long. Switches have no such wait: each
+/// tap asks for a state.
+public let tileScriptRepeatAfter: TimeInterval = 3
+
 public enum TileRunPhase: String, Sendable, Equatable {
     case idle, running, notSent, unconfirmed
 }
 
 extension TileRun {
-    /// What the tile says at `now`. A wall clock moved back past the tap ends it at once.
-    public func phase(now: Date) -> TileRunPhase {
+    /// What the tile says at `now`, from a record read at `readAt` (nil: just now). A wall clock moved
+    /// back past the tap ends it at once.
+    public func phase(now: Date, readAt: Date? = nil) -> TileRunPhase {
         let since = now.timeIntervalSince(endedAt ?? startedAt)
         guard since >= -widgetDispatchSkewTolerance else { return .idle }
         switch ending {
-        case .done?: return .idle
+        case .done?: return isScript && startedRecently(now) ? .running : .idle
         case .notSent?: return since < tileRunEndingShownFor ? .notSent : .idle
         case .unconfirmed?: return since < tileRunEndingShownFor ? .unconfirmed : .idle
         case nil:
             if since < tileRunBound { return .running }
-            // Its entry is drawn ahead, from a record read before the call: it can't say "didn't run".
-            return since < tileRunBound + tileRunEndingShownFor ? .unconfirmed : .idle
+            guard since < tileRunBound + tileRunEndingShownFor else { return .idle }
+            // Never claimed, and too late to be: it was not sent. An entry drawn ahead comes from a record
+            // read while it still could be claimed, so that one can't say so.
+            let settled = (readAt ?? now).timeIntervalSince(startedAt) >= tileRunBound
+            return sentAt == nil && settled ? .notSent : .unconfirmed
         }
+    }
+
+    /// Whether `now` is too soon after its tap for its script to start again.
+    func startedRecently(_ now: Date) -> Bool {
+        let age = now.timeIntervalSince(startedAt)
+        return age >= -widgetDispatchSkewTolerance && age < tileScriptRepeatAfter
+    }
+
+    /// Whether a new tap at `now` may not start: a call may be in flight, or its script just ran or may have.
+    func holds(_ now: Date) -> Bool {
+        phase(now: now) == .running || (isScript && ending != .notSent && startedRecently(now))
     }
 
     /// When the tile next reads differently with nothing new read: each is a timeline entry, so a
@@ -70,7 +91,7 @@ extension TileRun {
     public func redrawDates(after now: Date) -> [Date] {
         let dates: [Date]
         switch ending {
-        case .done?: dates = []
+        case .done?: dates = isScript ? [startedAt.addingTimeInterval(tileScriptRepeatAfter)] : []
         case .notSent?, .unconfirmed?: dates = [(endedAt ?? startedAt).addingTimeInterval(tileRunEndingShownFor)]
         case nil:
             let bound = startedAt.addingTimeInterval(tileRunBound)
@@ -111,10 +132,13 @@ public enum TileTapDecision: Equatable, Sendable {
 public func tileTapDecision(shown: String, last: TileRun?, now: Date) -> TileTapDecision {
     guard let token = TileTapToken(shown), token.opID == last?.opID ?? "" else { return .used }
     guard let last else { return .start }
+    guard !last.holds(now) else { return .used }
     let phase = last.phase(now: now)
-    // An unanswered switch that then read as asked for is drawn plain: its tap is a new one.
-    let settled = token.phase == .idle && phase == .unconfirmed && !last.isScript
-    guard token.phase == phase || settled else { return .used }
+    // A failed or unanswered switch that then read as asked for is drawn plain: its tap is a new one.
+    let settled = token.phase == .idle && (phase == .unconfirmed || phase == .notSent) && !last.isScript
+    // "Not confirmed" drawn ahead for a script now known not to have run.
+    let known = token.phase == .unconfirmed && phase == .notSent && last.isScript
+    guard token.phase == phase || settled || known else { return .used }
     switch token.phase {
     case .running: return .used
     case .idle, .notSent: return .start
@@ -126,11 +150,13 @@ public func tileTapDecision(shown: String, last: TileRun?, now: Date) -> TileTap
 public struct TileRunLook: Equatable, Sendable {
     /// Its state line, most complete first; empty: the tile's own reading.
     public let readings: [String]
-    /// What VoiceOver says in place of the tile's name and reading; nil: those.
+    /// What VoiceOver says after the tile's name in place of its reading; nil: the reading.
     public let spoken: String?
     public let token: String
+    /// What its tap must ask for: "Try again" repeats the failed tap; nil: the tile's own.
+    public let turnOn: Bool?
 
-    static let untouched = TileRunLook(readings: [], spoken: nil, token: "")
+    static let untouched = TileRunLook(readings: [], spoken: nil, token: "", turnOn: nil)
 }
 
 private enum TileRunCopy {
@@ -141,15 +167,15 @@ private enum TileRunCopy {
     static let notSent = ["Not sent · Try again", "Not sent · Retry", "Not sent"]
     static let notConfirmed = "Not confirmed"
     static let noAnswer = ["No answer · Check again", "No answer · Check", "No answer"]
-    static func isRunning(_ name: String) -> String { "\(name), running" }
-    static func mayHaveRun(_ name: String) -> String { "\(name) may have run; not confirmed." }
+    static let isRunning = ", running"
+    static let mayHaveRun = " may have run; not confirmed."
 }
 
 /// `on`: the switch as just read (nil for a script). Copy: F-64 (scripts), F-65 (switches).
-func tileRunLook(_ run: TileRun?, name: String, on: Bool?, now: Date) -> TileRunLook {
+func tileRunLook(_ run: TileRun?, on: Bool?, now: Date, readAt: Date? = nil) -> TileRunLook {
     guard let run else { return .untouched }
-    var phase = run.phase(now: now)
-    if phase == .unconfirmed, !run.isScript, on == run.turnOn { phase = .idle }
+    var phase = run.phase(now: now, readAt: readAt)
+    if phase == .unconfirmed || phase == .notSent, !run.isScript, on == run.turnOn { phase = .idle }
     let token = TileTapToken(run: run, phase: phase).encoded
     let readings: [String] = switch phase {
     case .idle: []
@@ -158,11 +184,11 @@ func tileRunLook(_ run: TileRun?, name: String, on: Bool?, now: Date) -> TileRun
     case .unconfirmed: run.isScript ? [TileRunCopy.notConfirmed] : TileRunCopy.noAnswer
     }
     let spoken: String? = switch phase {
-    case .running where run.isScript: TileRunCopy.isRunning(name)
-    case .unconfirmed where run.isScript: TileRunCopy.mayHaveRun(name)
+    case .running where run.isScript: TileRunCopy.isRunning
+    case .unconfirmed where run.isScript: TileRunCopy.mayHaveRun
     default: nil
     }
-    return TileRunLook(readings: readings, spoken: spoken, token: token)
+    return TileRunLook(readings: readings, spoken: spoken, token: token, turnOn: phase == .notSent ? run.turnOn : nil)
 }
 
 /// When a widget showing `runs` must redraw, soonest first.
@@ -172,11 +198,26 @@ public func tileRunRedrawDates(_ runs: [String: TileRun], after now: Date) -> [D
 
 /// When a widget showing `runs` should next read, at `normal` at the latest.
 public func tileRunNextRead(_ runs: [String: TileRun], now: Date, normal: Date) -> Date {
-    runs.values.contains { $0.phase(now: now) == .running } ? min(normal, now.addingTimeInterval(tileRunReadBackAfter)) : normal
+    runs.values.contains { $0.ending == nil && $0.phase(now: now) == .running } ? min(normal, now.addingTimeInterval(tileRunReadBackAfter)) : normal
 }
 
-/// The last tap on each tile, per widget and account, in one App Group record. Every change is made
-/// under the storage's lock, so of two taps only one can claim a drawing.
+/// What this process could not write down, so its tile still says "Not sent" (or how a sent run ended)
+/// rather than nothing. Gone with the process.
+public final class TileRunMemory: @unchecked Sendable {
+    private let lock = NSLock()
+    private var runs: [String: TileRun] = [:]
+    public init() {}
+
+    var all: [String: TileRun] { lock.withLock { runs } }
+    func keep(_ run: TileRun, for key: String) {
+        lock.withLock { if run.startedAt >= runs[key]?.startedAt ?? .distantPast { runs[key] = run } }
+    }
+    func forget(_ key: String) { lock.withLock { runs[key] = nil } }
+}
+
+/// The last tap on each entity, per account, in one App Group record: Quick and Favourites share it, so
+/// a script shown on both runs once. Every change is made under the storage's lock, so of two taps only
+/// one can claim a drawing.
 public struct TileRunStore: Sendable {
     public static let recordName = "tile-runs"
     public static let maximumBytes = 128 * 1024
@@ -184,39 +225,59 @@ public struct TileRunStore: Sendable {
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "TileRun")
 
     private let storage: any CpBrainModeStorage
-    private let kind: String
     private let scope: String
+    private let unwritten: TileRunMemory
 
-    public init(storage: any CpBrainModeStorage, kind: String, scope: String) {
-        self.storage = storage; self.kind = kind; self.scope = scope
+    public init(storage: any CpBrainModeStorage, scope: String, unwritten: TileRunMemory = TileRunMemory()) {
+        self.storage = storage; self.scope = scope; self.unwritten = unwritten
     }
 
-    private var prefix: String { "\(kind)|\(scope)|" }
+    private func key(_ id: String) -> String { "\(scope)|\(id)" }
 
-    /// This widget's runs by entity id.
-    public func runs() throws -> [String: TileRun] {
-        let mine = Self.decode(try storage.read()).filter { $0.key.hasPrefix(prefix) }
+    /// This account's runs by entity id.
+    public func runs() -> [String: TileRun] {
+        var stored: [String: TileRun] = [:]
+        do { stored = Self.decode(try storage.read()) } catch {
+            Self.logger.error("tile runs not read: \(error.localizedDescription, privacy: .public)")
+        }
+        let latest = stored.merging(unwritten.all) { Self.latest(stored: $0, unwritten: $1) }
+        let mine = latest.filter { $0.key == key($0.value.id) }
         return Dictionary(mine.values.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// Decides the tap, and records it as the tile's run when it may send.
+    /// An unwritten tap counts only if the stored run would have let it start: else it was a double tap.
+    private static func latest(stored: TileRun, unwritten: TileRun) -> TileRun {
+        if unwritten.opID == stored.opID { return unwritten }
+        return unwritten.startedAt >= stored.startedAt && !stored.holds(unwritten.startedAt) ? unwritten : stored
+    }
+
+    /// Decides the tap, and records it as the tile's run when it may send. One that can't be recorded
+    /// sends nothing, throws, and is drawn "Not sent".
     public func tap(id: String, turnOn: Bool, shown: String, opID: String = UUID().uuidString,
                     now: Date) throws -> (decision: TileTapDecision, run: TileRun?) {
         var decision = TileTapDecision.used
         var started: TileRun?
-        try change(id) { last in
-            decision = tileTapDecision(shown: shown, last: last, now: now)
-            switch decision {
-            case .used: return nil
-            case .recheck:
-                var checked = last
-                checked?.ending = .done
-                checked?.endedAt = now
-                return checked
-            case .start:
-                started = TileRun(id: id, opID: opID, turnOn: turnOn, startedAt: now)
-                return started
+        do {
+            try change(id) { last in
+                decision = tileTapDecision(shown: shown, last: last, now: now)
+                switch decision {
+                case .used: return nil
+                case .recheck:
+                    var checked = last
+                    checked?.ending = .done
+                    checked?.endedAt = now
+                    return checked
+                case .start:
+                    started = TileRun(id: id, opID: opID, turnOn: turnOn, startedAt: now)
+                    return started
+                }
             }
+        } catch {
+            if decision != .recheck {
+                unwritten.keep(TileRun(id: id, opID: opID, turnOn: turnOn, startedAt: now, ending: .notSent, endedAt: now),
+                               for: key(id))
+            }
+            throw error
         }
         return (decision, started)
     }
@@ -241,22 +302,34 @@ public struct TileRunStore: Sendable {
     }
 
     public func finish(_ run: TileRun, _ ending: TileRun.Ending, now: Date) throws {
-        try change(run.id) { last in
-            guard var last, last.opID == run.opID else { return nil }
-            last.ending = ending
-            last.endedAt = now
-            return last
+        do {
+            try change(run.id) { last in
+                guard var last, last.opID == run.opID else { return nil }
+                last.ending = ending
+                last.endedAt = now
+                return last
+            }
+        } catch {
+            var ended = run
+            ended.ending = ending
+            ended.endedAt = now
+            unwritten.keep(ended, for: key(run.id))
+            throw error
         }
     }
 
     private func change(_ id: String, _ body: (TileRun?) -> TileRun?) throws {
+        var wrote = false
         try storage.update { data in
-            let all = Self.decode(data)
-            guard let next = body(all[prefix + id]) else { return nil }
-            let merged = all.merging([prefix + id: next]) { _, new in new }
-            let kept = merged.sorted { $0.value.startedAt > $1.value.startedAt }.prefix(Self.keepAtMost)
-            return try JSONEncoder().encode(Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) }))
+            let all = Self.decode(data), key = key(id), kept = unwritten.all[key]
+            let last = all[key].map { stored in kept.map { Self.latest(stored: stored, unwritten: $0) } ?? stored } ?? kept
+            guard let next = body(last) else { return nil }
+            wrote = true
+            let merged = all.merging([key: next]) { _, new in new }
+            let newest = merged.sorted { $0.value.startedAt > $1.value.startedAt }.prefix(Self.keepAtMost)
+            return try JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) }))
         }
+        if wrote { unwritten.forget(key(id)) }
     }
 
     /// An unreadable record is no record: a tile drawn from it then redraws before it can send.

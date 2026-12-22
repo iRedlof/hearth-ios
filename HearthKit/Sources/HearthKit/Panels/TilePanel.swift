@@ -21,7 +21,7 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
     public let tieBreaker: String?
     /// Shorter forms of `reading`, most complete first, for a tile too narrow for it.
     public let shortReadings: [String]
-    /// What VoiceOver says in place of the name and reading; nil: those.
+    /// What VoiceOver says after the name in place of the reading; nil: the reading.
     public let spoken: String?
     /// What its tap carries, so one drawing sends at most once (`TileTapToken`).
     public let tapToken: String
@@ -43,6 +43,12 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
         return forms.map { "\($0) · \(tieBreaker)" } + [tieBreaker]
     }
 
+    /// Its VoiceOver label; two tiles with one name always differ in it.
+    public var accessibilityLabel: String {
+        let parts = spoken == nil ? [name, reading, tieBreaker ?? ""] : [name, tieBreaker ?? ""]
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ") + (spoken ?? "")
+    }
+
     /// The same tile with `tieBreaker` in place of its own.
     func with(tieBreaker: String?) -> PanelTile {
         PanelTile(id: id, name: name, reading: reading, icon: icon, lit: lit, live: live, turnOn: turnOn,
@@ -54,7 +60,7 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
     func with(_ look: TileRunLook) -> PanelTile {
         let shows = live && !look.readings.isEmpty
         return PanelTile(id: id, name: name, reading: shows ? look.readings[0] : reading, icon: icon, lit: lit, live: live,
-                         turnOn: turnOn, accentARGB: accentARGB, tieBreaker: tieBreaker,
+                         turnOn: look.turnOn ?? turnOn, accentARGB: accentARGB, tieBreaker: tieBreaker,
                          shortReadings: shows ? Array(look.readings.dropFirst()) : shortReadings,
                          spoken: shows ? look.spoken : spoken, tapToken: look.token)
     }

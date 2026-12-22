@@ -16,7 +16,7 @@ struct FavToggleIntent: AppIntent {
     init(_ id: String, turnOn: Bool, shown: String) { self.id = id; self.turnOn = turnOn; self.shown = shown }
 
     func perform() async throws -> some IntentResult {
-        try TileRunRuntime.perform(kind: TileRunRuntime.favouritesKind, id: id, turnOn: turnOn, shown: shown) { $0.favouriteIds }
+        TileRunRuntime.perform(kind: TileRunRuntime.favouritesKind, id: id, turnOn: turnOn, shown: shown) { $0.favouriteIds }
         return .result()
     }
 }

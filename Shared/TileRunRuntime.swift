@@ -11,35 +11,41 @@ enum TileRunRuntime {
     static let favouritesKind = "com.rohit.hearth.favourites"
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "TileRun")
 
-    static func store(kind: String, scope: String) -> TileRunStore? {
+    /// What this process could not write to the App Group.
+    private static let unwritten = TileRunMemory()
+
+    static func store(scope: String) -> TileRunStore? {
         guard let container = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: HaConfigStore.appGroup) else { return nil }
         return TileRunStore(storage: CpBrainModeFileStorage(
             directory: container.appendingPathComponent("Library/Application Support/TileRuns"),
-            name: TileRunStore.recordName, maximumBytes: TileRunStore.maximumBytes), kind: kind, scope: scope)
+            name: TileRunStore.recordName, maximumBytes: TileRunStore.maximumBytes), scope: scope, unwritten: unwritten)
     }
 
-    /// The taps a widget draws; none when they can't be read (its next tap then only redraws it).
-    static func runs(kind: String) -> [String: TileRun] {
-        guard let scope = HaConfigStore.context()?.scope, let store = store(kind: kind, scope: scope) else { return [:] }
-        do { return try store.runs() } catch {
-            logger.error("tile runs not read: \(error.localizedDescription, privacy: .public)")
-            return [:]
-        }
+    /// The last taps on the entities a widget shows, whichever widget they were made on.
+    static func runs(of ids: [String]) -> [String: TileRun] {
+        guard let scope = HaConfigStore.context()?.scope, let store = store(scope: scope) else { return [:] }
+        return store.runs().filter { ids.contains($0.key) }
+    }
+
+    /// The widgets that show `id`: a script chosen on both draws one run on both.
+    private static func kinds(showing id: String, _ config: HaConfig) -> [String] {
+        [(quickKind, config.scriptIds), (favouritesKind, config.favouriteIds)].filter { $0.1.contains(id) }.map(\.0)
     }
 
     /// `chosen`: the ids this widget may command. A tap that returns here without a run is answered
     /// by the redraw that follows every intent: signed out draws the set-up card, an entity no longer
     /// chosen has no tile, and a used drawing shows the run it lost to.
     static func perform(kind: String, id: String, turnOn: Bool, shown: String,
-                        chosen: @escaping @Sendable (HaConfig) -> [String]) throws {
+                        chosen: @escaping @Sendable (HaConfig) -> [String]) {
         let clock = WidgetDispatchClock()
         guard let context = HaConfigStore.context(), let config = context.config, chosen(config).contains(id),
-              let store = store(kind: kind, scope: context.scope) else {
+              let store = store(scope: context.scope) else {
             logger.notice("tile tap not started: signed out, or no longer chosen")
             return
         }
         let scope = context.scope
+        let kinds = kinds(showing: id, config)
         let awake = CpProcessAwake(reason: "Tile command")
         let begun: TileRun?
         do {
@@ -54,14 +60,17 @@ enum TileRunRuntime {
                     return chosen(current).contains(id)
                 }
                 await step(run, store: store, client: HaClient(config), isCurrent: isCurrent, clock: clock)
-                WidgetCenter.shared.reloadTimelines(ofKind: kind)
+                kinds.forEach { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
                 awake.end()
             }, handedOff: { task in awake.onExpiry { task.cancel() } })
         } catch {
-            awake.end()
-            throw error
+            // Nothing was sent. The redraw that follows every intent says so (`TileRunMemory`).
+            logger.error("tile tap not recorded, not sent: \(error.localizedDescription, privacy: .public)")
+            begun = nil
         }
-        if begun == nil { awake.end() }
+        guard begun != nil else { awake.end(); return }
+        // The tapped widget redraws by itself; the other one showing this script needs asking.
+        kinds.filter { $0 != kind }.forEach { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
     }
 
     private static func step(_ run: TileRun, store: TileRunStore, client: HaClient,
@@ -78,7 +87,7 @@ enum TileRunRuntime {
         })
         logger.notice("tile command \(ending.rawValue, privacy: .public)")
         do { try store.finish(run, ending, now: .now) } catch {
-            // Its bound ends it on the tile instead (`tileRunBound`).
+            // Drawn from memory; if the process goes, its bound ends it (`tileRunBound`).
             logger.error("tile run not finished: \(error.localizedDescription, privacy: .public)")
         }
     }

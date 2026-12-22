@@ -18,7 +18,7 @@ public func quickPanel(_ snap: QuickSnapshot) -> TilePanel {
     let unreachable = snap.state == .failed
     let tiles = panelNamedTiles(snap.keys.map { key in
         quickTile(key, unreachable: unreachable)
-            .with(tileRunLook(snap.runs[key.id], name: key.name, on: nil, now: snap.drawnAt))
+            .with(tileRunLook(snap.runs[key.id], on: nil, now: snap.drawnAt, readAt: snap.runsReadAt))
     })
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !tiles.isEmpty,
                              choice: QuickPanelCopy.choose, empty: QuickPanelCopy.empty,

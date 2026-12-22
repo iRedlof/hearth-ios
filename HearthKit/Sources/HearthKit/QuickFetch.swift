@@ -52,11 +52,14 @@ public struct QuickSnapshot: Sendable, Equatable {
     /// Each tile's last tap, drawn as of `drawnAt` (`drawing(_:at:)`).
     public private(set) var runs: [String: TileRun] = [:]
     public private(set) var drawnAt = Date.distantPast
+    /// When `runs` was read: an entry drawn ahead knows no more than that.
+    public private(set) var runsReadAt = Date.distantPast
 
-    public func drawing(_ runs: [String: TileRun], at date: Date) -> QuickSnapshot {
+    public func drawing(_ runs: [String: TileRun], at date: Date, readAt: Date? = nil) -> QuickSnapshot {
         var next = self
         next.runs = runs
         next.drawnAt = date
+        next.runsReadAt = readAt ?? date
         return next
     }
 

@@ -16,7 +16,7 @@ struct QuickRunIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         guard id.hasPrefix("script.") else { return .result() }
-        try TileRunRuntime.perform(kind: TileRunRuntime.quickKind, id: id, turnOn: true, shown: shown) { $0.scriptIds }
+        TileRunRuntime.perform(kind: TileRunRuntime.quickKind, id: id, turnOn: true, shown: shown) { $0.scriptIds }
         return .result()
     }
 }
