@@ -118,6 +118,13 @@ enum AlarmActionRuntime {
                 _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id,
                     error: "Update interrupted · Refresh to check")
                 await notify()
+            case .refusedUnconfirmed:
+                // HA's 401 and no read that says how it ended (QA-193): it may have started, so "No answer from the
+                // alarm · Check again", and no retry sends it again.
+                do { try store.markLockSendUncertain(expectedScope: scope, operationID: operation.id) } catch {
+                    Self.logger.error("alarm send mark failed: \(error.localizedDescription, privacy: .public)")
+                }
+                throw HaError("Couldn't confirm · Refresh to check")
             case .rejected, .unconfirmed:
                 // Safety monitoring: retry in background if enabled, never after a send whose
                 // delivery is unknown (it may have gone through).
@@ -215,11 +222,11 @@ private struct AlarmActionExecutor: ActionExecutor {
     let action: String
     let isCurrent: @Sendable () -> Bool
     /// A retry send whose delivery is unknown (timeout, lost connection, 5xx) ends the retries:
-    /// it may have gone through, so no second send follows it.
-    let deliveryUnknown = LockedFlag()
+    /// it may have gone through, so no second send follows it. Nor does one follow a 401 (QA-193).
+    let sendsEnded = LockedFlag()
 
     func execute() async throws {
-        guard !deliveryUnknown.value else { return }
+        guard !sendsEnded.value else { return }
         // Each retry attempt has its own dispatch window (N5).
         let attempt = WidgetDispatchClock()
         // Execute and verify are combined in executeAlarmAction, so we just call it
@@ -235,9 +242,14 @@ private struct AlarmActionExecutor: ActionExecutor {
                 attempt.preflight(ended: .now)
                 guard isCurrent(), attempt.inTime(id: entityID) else { throw WidgetNotSent() }
                 try await widgetSendClassifying({
-                    try await client.callService(domain: command.domain, service: command.service,
-                        entityId: command.entityID, isAuthorized: { isCurrent() && attempt.inTime(id: entityID) })
-                }, unknown: { deliveryUnknown.set() })
+                    do {
+                        try await client.callService(domain: command.domain, service: command.service,
+                            entityId: command.entityID, isAuthorized: { isCurrent() && attempt.inTime(id: entityID) })
+                    } catch where widgetSendFailure(error) == .refusedNotSent {
+                        sendsEnded.set()
+                        throw error
+                    }
+                }, unknown: { sendsEnded.set() })
             },
             wait: { try await Task.sleep(for: .seconds(2)) },
             confirmationAttempts: 1

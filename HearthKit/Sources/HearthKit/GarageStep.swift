@@ -20,6 +20,9 @@ public enum GarageStepResult: Equatable, Sendable {
     /// Home Assistant answered 401 while the sign-in is good, and the door hasn't moved (QA-193): "Open wasn't
     /// sent", and for a Close's alert a refusal like any other.
     case refusedNotSent
+    /// The same 401, and the read after it told nothing: "No answer from the garage", and for a Close's alert a
+    /// refusal like any other.
+    case refusedUnconfirmed
     /// A Close whose final read at the window's end found the door open (or stopped, or
     /// unchanged): a definite failure, "Garage didn't close", with Try again (roadmap "Garage
     /// Close at the 60 s window"). An Open never ends this way: it keeps its own no answer.
@@ -85,11 +88,18 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
         case .refused(let message): return .refused(message)
         case .refusedNotSent:
             // A 401 can come after the door already started (a permission missing inside its template).
-            guard let reading = try? await read(), let door = doorCommandObservation(reading, entityID: entityID, now: now()),
-                  command.action.done(door.state) || command.action.moving(door.state) else { return .refusedNotSent }
-            try await observe(reading)
-            if command.action.done(door.state) { return .confirmed }
-            // It moves: read on, as after any send.
+            let reading = try? await read()
+            let door = reading.flatMap { doorCommandObservation($0, entityID: entityID, now: now()) }
+            switch refusedReading(door?.state, from: doorFromState(initial.json)?.state,
+                                  done: door.map { command.action.done($0.state) } ?? false, moving: command.action.moving(door?.state)) {
+            case .done:
+                if let reading { try await observe(reading) }
+                return .confirmed
+            case .unchanged: return .refusedNotSent
+            case .unknown: return .refusedUnconfirmed
+            case .moving:
+                if let reading { try await observe(reading) }   // then read on, as after any send
+            }
         case .deliveryUnknown:
             // It may have reached HA: keep reading, end as no answer, never Try again.
             uncertain = true

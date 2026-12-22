@@ -55,12 +55,19 @@ struct HaRenewOnRefusalTests {
                  transport: { await home.answer($0) })
     }
     /// The second renewal (b2) ends only once the test says so.
-    static func held(_ renewals: Renewals, until mayEnd: Count) -> HaAuth {
+    static func held(_ renewals: Renewals, until mayEnd: Count, asked: Asked? = nil) -> HaAuth {
         HaAuth(renew: { _, _ in
             let tokens = try await renewals.next()
-            if tokens.access == "b2" { while await mayEnd.value == 0 { await Task.yield() } }
+            // Cancelling the renewal itself ends it, as a real request would.
+            if tokens.access == "b2" { while await mayEnd.value == 0 { try Task.checkCancellation(); await Task.yield() } }
             return tokens
-        }, nowMilliseconds: { 0 })
+        }, nowMilliseconds: { asked?.add(); return 0 })
+    }
+    final class Asked: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        var value: Int { lock.withLock { count } }
+        func add() { lock.withLock { count += 1 } }
     }
     static func failure(_ work: () async throws -> Void) async -> (any Error)? {
         do { try await work(); return nil } catch { return error }
@@ -203,11 +210,15 @@ struct HaRenewOnRefusalTests {
 
     @Test("One caller cancelled mid-renewal: it ends as cancelled, the others get the bearer, and it is kept")
     func cancelled() async throws {
-        let renewals = Renewals(), mayEnd = Count(), auth = Self.held(renewals, until: mayEnd)
+        let renewals = Renewals(), mayEnd = Count(), asked = Asked(), auth = Self.held(renewals, until: mayEnd, asked: asked)
         let old = try await auth.accessToken(Self.config)
         let leaving = Task { try await auth.renewed(Self.config, refused: old) }
         while await renewals.count < 2 { await Task.yield() }   // it is waiting on the renewal it started
+        let before = asked.value
         let staying = Task { try await auth.renewed(Self.config, refused: old) }
+        // It asked the time inside the actor, so once the actor is free again it is waiting on the same renewal.
+        while asked.value == before { await Task.yield() }
+        await auth.turn()
         leaving.cancel()
         _ = await mayEnd.next()
         #expect(await Self.failure { _ = try await leaving.value } is CancellationError)
@@ -245,4 +256,9 @@ struct HaRenewOnRefusalTests {
         #expect(await count.value == 3)
     }
     actor Count { private(set) var value = 0; func next() -> Int { value += 1; return value } }
+}
+
+private extension HaAuth {
+    /// Returns once the actor has finished what it was doing.
+    func turn() {}
 }

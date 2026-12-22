@@ -39,7 +39,12 @@ public func alarmCommand(_ reading: HaStateReading, entityID: String, action: St
     return command
 }
 
-public enum AlarmActionResult: Sendable, Equatable { case confirmed, obsolete, rejected, unconfirmed }
+public enum AlarmActionResult: Sendable, Equatable {
+    case confirmed, obsolete, rejected, unconfirmed
+    /// Home Assistant answered 401 (QA-193) and no read says how it ended: it started and never got there, or the
+    /// read told nothing. Nothing may send it again (`alarmSafetyRetryApplies`).
+    case refusedUnconfirmed
+}
 
 /// Reads live state, posts at most once, then observes the bound entity until its exact target.
 /// Transition states and HTTP acknowledgement never stand in for confirmed security telemetry.
@@ -62,13 +67,23 @@ public func executeAlarmAction(entityID: String, action: String,
     guard isCurrent() else { return .obsolete }
     if state.state == target.target { return .confirmed }
     guard let command = alarmCommand(initial, entityID: entityID, action: action) else { return .rejected }
+    var refused = false
     do { try await send(command) } catch where widgetSendFailure(error) == .refusedNotSent {
         // A 401 can come after the change already started (a permission missing inside its template): one read decides.
-        guard let reading = try? await read(), let after = alarmObservation(reading, entityID: entityID),
-              after.state == command.target || alarmMoving(after.state, from: state.state, to: command.target) else { throw WidgetNotSent() }
+        let reading = try? await read()
+        let after = reading.flatMap { alarmObservation($0, entityID: entityID) }
         guard isCurrent() else { return .obsolete }
-        try await observe(reading)
-        if after.state == command.target { return .confirmed }
+        switch refusedReading(after?.state, from: state.state, done: after?.state == command.target,
+                              moving: after.map { alarmMoving($0.state, from: state.state, to: command.target) } ?? false) {
+        case .unchanged: throw WidgetNotSent()
+        case .unknown: return .refusedUnconfirmed
+        case .done:
+            if let reading { try await observe(reading) }
+            return .confirmed
+        case .moving:
+            if let reading { try await observe(reading) }
+            refused = true
+        }
     }
     for _ in 0..<max(0, confirmationAttempts) {
         try Task.checkCancellation()
@@ -76,14 +91,32 @@ public func executeAlarmAction(entityID: String, action: String,
         try await wait()
         try Task.checkCancellation()
         guard isCurrent() else { return .obsolete }
-        let reading = try await read()
+        let reading: HaStateReading
+        do { reading = try await read() } catch where refused && !(error is CancellationError) { return .refusedUnconfirmed }
         guard isCurrent() else { return .obsolete }
         guard let observed = alarmObservation(reading, entityID: entityID) else { throw HaError("Couldn't read the selected device") }
         try await observe(reading)
         guard isCurrent() else { return .obsolete }
         if observed.state == command.target { return .confirmed }
     }
-    return .unconfirmed
+    return refused ? .refusedUnconfirmed : .unconfirmed
+}
+
+/// What the one read after a command answered 401 says (QA-193): Home Assistant can refuse after the change
+/// already started (a permission missing inside its template).
+enum RefusedReading: Equatable {
+    case done, moving
+    /// As before the command: it wasn't sent.
+    case unchanged
+    /// No answer, no known state, or another change: nothing says whether it went.
+    case unknown
+}
+
+func refusedReading(_ after: String?, from start: String?, done: Bool, moving: Bool) -> RefusedReading {
+    if done { return .done }
+    if moving { return .moving }
+    guard let after, after == start, !["unknown", "unavailable"].contains(after) else { return .unknown }
+    return .unchanged
 }
 
 /// Whether `state` shows the panel or lock on its way to `target` since `start`.

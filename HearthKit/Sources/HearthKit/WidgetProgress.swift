@@ -263,11 +263,13 @@ public enum WidgetHeldOutcome: String, Codable, Sendable, CaseIterable {
     /// card says "wasn't sent"; for safety it is a refusal like any other: a Close's alert is owed, and Lock's
     /// approved retry (F-59) runs.
     case refusedNotSent
+    /// The same 401, and nothing read says whether it went: the words of no answer, and for safety a refusal.
+    case refusedUnconfirmed
 
     /// The words are "wasn't sent · Check again".
     public var saysNotSent: Bool { self == .notSent || self == .refusedNotSent }
     /// A definite failure, for the safety alerts.
-    public var isDefiniteFailure: Bool { [.refused, .wrongEnd, .jammed, .refusedNotSent].contains(self) }
+    public var isDefiniteFailure: Bool { [.refused, .wrongEnd, .jammed, .refusedNotSent, .refusedUnconfirmed].contains(self) }
 }
 
 /// What a held line's key does.
@@ -305,7 +307,7 @@ public func widgetHeldLine(_ action: WidgetProgressAction, _ outcome: WidgetHeld
     let title: String
     let key: WidgetHeldKey
     switch outcome {
-    case .noAnswer:
+    case .noAnswer, .refusedUnconfirmed:
         return WidgetHeldLine(forms: [action.noAnswerTitle + widgetSeparator + widgetCheckAgain,
                                       action.noAnswerTitle, widgetNoAnswer], key: .checkAgain)
     case .stillMoving:
@@ -502,7 +504,8 @@ public func widgetSendClassifying(_ send: () async throws -> Void, unknown: () a
 
 /// Whether Safety alerts' existing background retry for an Alarm action may run: only for an Arm
 /// (the safe direction), never for Disarm (ruling F-63: a disarm only ever comes from the user's
-/// own authenticated tap, as Unlock), and never after a send of unknown delivery.
+/// own authenticated tap, as Unlock), never after a send of unknown delivery, and
+/// never after a 401 (QA-193: only Lock's retry may follow one).
 public func alarmSafetyRetryApplies(_ result: AlarmActionResult, action: String, sendUncertain: Bool,
                                     enabled: Bool) -> Bool {
     guard AlarmAction(rawValue: action)?.isArm == true else { return false }
