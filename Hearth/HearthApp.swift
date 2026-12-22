@@ -567,8 +567,6 @@ struct ContentView: View {
                         }
                 }
                 .id(sheet.id)
-            case .houseConfirm(_):
-                houseConfirmSheetView(for: sheet)
             case .devicePicks(_):
                 DevicePicksSheet(runtime: LiveSettingsRuntime.shared) {
                     guard presentedSheet?.id == sheet.id else { return }
@@ -725,25 +723,6 @@ struct ContentView: View {
         }
     }
 
-    @ViewBuilder private func houseConfirmSheetView(for sheet: HearthSheet) -> some View {
-        HouseConfirmSheet(
-            title: "Leaving for Event?",
-            actions: [
-                HouseAction(icon: "lock", hue: .green, title: "Lock Front door", subtitle: "Secure the entry"),
-                HouseAction(icon: "shield.checkered", hue: .blue, title: "Arm Home alarm", subtitle: "Set to Away mode")
-            ],
-            onConfirm: {
-                guard presentedSheet?.id == sheet.id else { return }
-                presentedSheet = nil
-            },
-            onCancel: {
-                guard presentedSheet?.id == sheet.id else { return }
-                presentedSheet = nil
-            }
-        )
-        .id(sheet.id)
-    }
-
     private func refreshFromHome() {
         RefreshSignal.shared.bump()
         if let context = HaConfigStore.context(), let selection = ThermostatSelectionOrigin(context) {
@@ -778,8 +757,6 @@ struct ContentView: View {
             presentedSheet = .goodnight(UUID())
         } else if args.contains("-routines") {
             presentedSheet = .routines(UUID())
-        } else if args.contains("-houseConfirm") {
-            presentedSheet = .houseConfirm(UUID())
         } else if let index = args.firstIndex(of: "-cpConfirm"), index + 1 < args.count {
             // Render harness: `-cpConfirm <kind>[:<auto mode>]`, a widget key's sheet over a fixed
             // site; its answer sends nothing (the fixture origin matches no card).
@@ -846,7 +823,6 @@ private enum HearthSheet: Identifiable {
     case travelDays(UUID)
     case safetyAlerts(UUID)
     case goodnight(UUID)
-    case houseConfirm(UUID)
     case devicePicks(UUID)
     case allLights(UUID)
     /// The sheet's kind, for the tap matrix's landing check (`screen.<kind>`).
@@ -871,7 +847,6 @@ private enum HearthSheet: Identifiable {
         case .travelDays(let id): "travelDays:\(id)"
         case .safetyAlerts(let id): "safetyAlerts:\(id)"
         case .goodnight(let id): "goodnight:\(id)"
-        case .houseConfirm(let id): "houseConfirm:\(id)"
         case .devicePicks(let id): "devicePicks:\(id)"
         case .allLights(let id): "allLights:\(id)"
         }
