@@ -89,7 +89,7 @@ enum ClimateActionRuntime {
         return ClimateState.fromJson(json)
     }
     static func notify() async {
-        WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.thermostat")
+        WidgetReloads.changed(kind: "com.rohit.hearth.thermostat")
         await MainActor.run { RefreshSignal.shared.bump() }
     }
     static func perform(scope: String, entityID: String, revision: String, resumeID: String,

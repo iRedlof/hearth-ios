@@ -16,8 +16,11 @@ struct WidgetRefreshIntent: AppIntent {
     init() { kind = ""; thermostatOrigin = "" }
     init(_ kind: String, thermostatOrigin: String = "") { self.kind = kind; self.thermostatOrigin = thermostatOrigin }
 
-    @MainActor
-    func perform() async throws -> some IntentResult {
+    @MainActor func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: kind.isEmpty ? nil : kind) { try await change() }
+    }
+
+    @MainActor private func change() async throws -> some IntentResult {
         if kind == "com.rohit.hearth.chargepoint" {
             if CpSessionStore.fixtureReloadHandled() { return .result() }
             // The ChargePoint key is "Check now" (`CpWidgetRefreshKey`): in brain mode it asks the
@@ -33,7 +36,7 @@ struct WidgetRefreshIntent: AppIntent {
             guard let origin = HearthKit.thermostatOrigin(from: thermostatOrigin),
                   let context = HaConfigStore.context(), origin.matches(context) else { return .result() }
             RefreshTurnsStore.bump(kind: kind)
-            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+            WidgetReloads.changed(kind: kind)
             RefreshSignal.shared.requestThermostatRefresh(ThermostatRefreshRequest(selection: origin))
             return .result()
         }
@@ -44,7 +47,7 @@ struct WidgetRefreshIntent: AppIntent {
         if kind.isEmpty {
             WidgetReloads.all(.intent)
         } else {
-            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+            WidgetReloads.changed(kind: kind)
         }
         RefreshSignal.shared.bump()   // so the in-app Live view re-fetches when the glyph is tapped there
         return .result()

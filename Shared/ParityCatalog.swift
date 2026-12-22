@@ -69,7 +69,7 @@ struct ParityWidgetSelection: Sendable {
                           "liveKeys": arguments.contains("-parityLiveKeys")],
                          forKey: "parityWidgetSelection")
         fixtureStore.synchronize()
-        WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.\(prefix)")
+        WidgetReloads.changed(kind: "com.rohit.hearth.\(prefix)")
     }
     static func deactivateWidget() {
         fixtureStore.set(UUID().uuidString, forKey: "parityWidgetInteractionGeneration")

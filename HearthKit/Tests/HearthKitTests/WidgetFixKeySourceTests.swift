@@ -98,7 +98,7 @@ struct WidgetFixKeySourceTests {
         let intent = try Self.block(try Self.source("Shared/WidgetTapCatcher.swift"), from: "struct WidgetBlankTapIntent")
         #expect(intent.contains("WidgetBlankTapStore.stamps.stamp(kind: widget, at: Date())"))
         let serve = try Self.source("HearthWidgets/WidgetTimelineServe.swift")
-        #expect(serve.contains("if WidgetBlankTapStore.stamps.spend(kind: kind, family: size, now: askedAt),\n           let hit = kept.kept(key, as: Entry.self)"))
+        #expect(serve.contains("if WidgetBlankTapStore.stamps.spend(kind: kind, family: size, now: askedAt),\n           let hit = kept.kept(key, unchangedAt: change, as: Entry.self)"))
     }
 
     @Test("The fix key replaces the slot's key, never stacks with it")
@@ -138,9 +138,9 @@ struct WidgetFixKeySourceTests {
         let refresh = try Self.block(try Self.source("Shared/WidgetRefreshIntent.swift"), from: "struct WidgetRefreshIntent")
         #expect(!refresh.contains("openAppWhenRun") && !refresh.contains("HaSetupGate") && !refresh.contains("openURL"))
         // Every size of the kind reloads on a ↻; the tapped size's two reloads share one read (serve).
-        #expect(refresh.contains("} else {\n            WidgetCenter.shared.reloadTimelines(ofKind: kind)"))
+        #expect(refresh.contains("} else {\n            WidgetReloads.changed(kind: kind)"))
         let serve = try Self.source("HearthWidgets/WidgetTimelineServe.swift")
-        #expect(serve.contains("switch kept.admit(key, now: askedAt, as: Entry.self, waiter:"))
+        #expect(serve.contains("switch kept.admit(key, now: askedAt, stamp: change, as: Entry.self, waiter:"))
     }
 
     // MARK: The tap-matrix gate's two checks

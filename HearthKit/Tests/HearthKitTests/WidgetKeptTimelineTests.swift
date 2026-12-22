@@ -51,8 +51,8 @@ struct WidgetKeptTimelineTests {
     func keptTimeline() {
         let kept = WidgetKeptTimelines()
         let later = now.addingTimeInterval(900)
-        #expect(kept.admit("quick|systemMedium", now: now, as: Int.self) { _ in } == .read)
-        kept.finish([1, 2], nextReload: later, for: "quick|systemMedium", at: now)
+        #expect(kept.admit("quick|systemMedium", now: now, stamp: "a", as: Int.self) { _ in } == .read)
+        _ = kept.finish([1, 2], nextReload: later, for: "quick|systemMedium", at: now, stamp: "a")
         let hit = kept.kept("quick|systemMedium", as: Int.self)
         #expect(hit?.entries == [1, 2])
         #expect(hit?.nextReload == later)
@@ -60,19 +60,24 @@ struct WidgetKeptTimelineTests {
         #expect(kept.kept("quick|systemMedium", as: String.self) == nil)
     }
 
-    @Test("Reloads that pile up on one read share it: one read for a ↻'s two reloads")
+    @Test("Reloads that pile up on one read share it, in its window and before its own next reload is due")
     func coalescing() {
         let kept = WidgetKeptTimelines()
         let key = "activity|systemMedium"
-        #expect(kept.admit(key, now: now, as: Int.self) { _ in } == .read)
+        #expect(kept.admit(key, now: now, stamp: "a", as: Int.self) { _ in } == .read)
         nonisolated(unsafe) var joined: [Int] = []
-        #expect(kept.admit(key, now: now.addingTimeInterval(0.01), as: Int.self) { joined = $0.entries } == .joined)
-        kept.finish([7], nextReload: now.addingTimeInterval(900), for: key, at: now.addingTimeInterval(0.5))
+        #expect(kept.admit(key, now: now.addingTimeInterval(0.01), stamp: "a", as: Int.self) { joined = $0.entries } == .joined)
+        let landed = kept.finish([7], nextReload: now.addingTimeInterval(4), for: key, at: now.addingTimeInterval(0.5), stamp: "a")
+        #expect(landed == .init(nextReload: now.addingTimeInterval(4), readsAgain: false))
         #expect(joined == [7], "the joined reload draws the one read")
-        // Just after the read: shared, no second read.
-        #expect(kept.admit(key, now: now.addingTimeInterval(1), as: Int.self) { _ in } == .recent)
-        // Later: a read of its own.
-        #expect(kept.admit(key, now: now.addingTimeInterval(1 + WidgetKeptTimelines.coalesceWindow), as: Int.self) { _ in } == .read)
+        // Just after the read: shared, no second read. Its own scheduled reload reads.
+        #expect(kept.admit(key, now: now.addingTimeInterval(1), stamp: "a", as: Int.self) { _ in } == .recent)
+        #expect(kept.admit(key, now: now.addingTimeInterval(4), stamp: "a", as: Int.self) { _ in } == .read)
+        _ = kept.finish([8], nextReload: now.addingTimeInterval(900), for: key, at: now.addingTimeInterval(5), stamp: "a")
+        // Past the window, or with the clock set back: a read of its own.
+        #expect(kept.admit(key, now: now.addingTimeInterval(5 + WidgetKeptTimelines.coalesceWindow), stamp: "a", as: Int.self) { _ in } == .read)
+        _ = kept.finish([9], nextReload: now.addingTimeInterval(900), for: key, at: now.addingTimeInterval(11), stamp: "a")
+        #expect(kept.admit(key, now: now.addingTimeInterval(-3600), stamp: "a", as: Int.self) { _ in } == .read)
     }
 
     @Test("A blank tap's kept redraw reads again within 30 s at most (a reload WidgetKit folded in is never lost)")
