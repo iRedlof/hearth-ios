@@ -166,6 +166,12 @@ not_in_line() { [ "$(fake_state | jq -r .inLine)" = "false" ]; }
 # No autoOn while watch-only is off, and no watchOnlyOff while Auto is on (the fake counts both).
 no_violations() { [ "$(fake_state | jq -r .violations)" = "0" ]; }
 run_ended() { [ "$(fake_state | jq -r .runActive)" = "false" ]; }
+# The leaves sent, in order: the target each one named, or null.
+leave_targets() { jq -sc '[.[] | select(.body.command == "leave") | .body.target]' "$REQUEST_LOG"; }
+# Seconds from the first leave posted to the second (999 when there is no second).
+leave_to_leave() {
+    jq -s '[.[] | select(.body.command == "leave") | .t] | if length > 1 then .[1] - .[0] else 999 end' "$REQUEST_LOG"
+}
 # Seconds from the first join posted to the first leave posted (999 when either is missing).
 join_to_leave() {
     jq -s '([.[] | select(.body.command == "join")][0].t) as $j | ([.[] | select(.body.command == "leave")][0].t) as $l
@@ -323,6 +329,9 @@ expect "the commands ran in the approved order" \
 expect "Auto was on only while watch-only was on" no_violations
 expect "the run ended" run_ended
 expect "the leave was sent within 25 s of the join" leave_within 25
+expect "the leave named the snapshot's own target, whole (QA-183)" \
+    [ "$(leave_targets)" = '[{"phase":"WAITING","stationIds":[1,2],"deviceId":null,"port":null,"startMs":null}]' ]
+expect "it says the leave named its target" out_has "the leave named the place it was shown"
 expect "the isolation probe used a random install" \
     [ "$(count_requests '.path == "/api/hearth_brain/sandbox/phone/snapshot" and (.install | test("^[0-9a-f-]{36}$"))')" -eq 1 ]
 expect "production is only read at admin/brain" production_read_only
@@ -504,6 +513,42 @@ expect "it fails leave-and-clean" out_has "FAIL  leave-and-clean"
 expect "it raises ATTENTION for the run" out_has "ATTENTION"
 expect "a lingering run: watch-only is on" watch_only_on
 expect "a lingering run: no record" no_record
+
+echo "- a leave that names its target and is refused: a plain leave at once, and the step fails (QA-183)"
+for case in target-wrong target-now-offer target-400 target-500; do
+    start_fake "$case"
+    run_e2e --write-record
+    expect "$case: the run fails" rc_is 1
+    expect "$case: it fails leave-and-clean, naming the target" out_has "FAIL  leave-and-clean: the leave naming its target"
+    expect "$case: exactly two leaves, the second with no target" \
+        [ "$(leave_targets | jq -c '[length, .[0] != null, .[1] == null]')" = '[2,true,true]' ]
+    expect "$case: the plain leave follows within 2 s" awk -v d="$(leave_to_leave)" 'BEGIN { exit !(d <= 2) }'
+    expect "$case: one join only" [ "$(count_requests '.body.command == "join"')" -eq 1 ]
+    expect "$case: not in line afterwards" not_in_line
+    expect "$case: nothing left for ATTENTION" out_lacks "ATTENTION"
+    expect "$case: watch-only is back on" watch_only_on
+    expect "$case: no Auto/watch-only violation" no_violations
+    expect "$case: no record" no_record
+done
+start_fake target-wrong
+run_e2e
+expect "a wrong target: the brain's own words are reported" out_has "The offer changed — check again"
+start_fake target-wrong
+EXTRA_ENV="BRAIN_E2E_POLL_SECONDS=4" run_e2e
+expect "a refusal is seen at the in-line pace, not the slower one after a leave" \
+    awk -v d="$(leave_to_leave)" 'BEGIN { exit !(d <= 3.5) }'
+start_fake target-missing
+run_e2e --write-record
+expect "no target to name while in line fails the step" out_has "FAIL  leave-and-clean: the snapshot named no target"
+expect "no target: one plain leave" [ "$(leave_targets)" = '[null]' ]
+expect "no target: not in line afterwards" not_in_line
+expect "no target: watch-only is back on" watch_only_on
+expect "no target: no record" no_record
+start_fake no-leave-target
+run_e2e
+expect "a brain that takes no target is left as before (passes)" rc_is 0
+expect "... with one plain leave" [ "$(leave_targets)" = '[null]' ]
+expect "... and the run says so" out_has "this brain takes no target with a leave"
 
 echo "- the clean-up's watch-only off runs every guard first, and a held place is still left"
 start_fake autoon-fails-then-prod-hold
