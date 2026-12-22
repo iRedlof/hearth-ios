@@ -268,7 +268,8 @@ public func cpConfirmFailedTitle(_ step: CpConfirmStep) -> String {
         case "unsnooze", "rejoin": return "Couldn't rejoin"
         case "stop": return "Couldn't stop"
         case "done": return "Couldn't finish"
-        case "still": return "Couldn't keep charging"
+        // About the tap, never the car: "Couldn't keep charging" reads as charging having stopped.
+        case "still": return "Keep charging didn't go through"
         default: return "Didn't work"
         }
     case .setAuto(.join): return "Couldn't join"

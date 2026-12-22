@@ -45,6 +45,7 @@ enum CpCardStageCatalog {
     static let origin = "render-fixture"
     private static let token = "render-token"
     private static let acceptWire = "perform:accept"
+    private static let keepWire = "perform:still"
 
     static func stages(now: Date) -> [CpCardStage] {
         CpCardStageInputs.all(now: now).map {
@@ -108,7 +109,7 @@ enum CpCardStageCatalog {
         return ([longLevels, leave, leaveSix] + failedCheck).map {
             let card = CpCardStageInputs.homeCard($0, now: now)
             return CpCardStage(input: $0, content: live($0, now: now), card: card, confirm: widgetConfirm($0, card: card, now: now))
-        } + outcomeStages(inputs, now: now)
+        } + outcomeStages(inputs, now: now) + keepStages(inputs, now: now)
     }
 
     /// The phone's own command outcomes (QA-41, QA-68) on the run card, as `displaySnapshot` words
@@ -135,6 +136,17 @@ enum CpCardStageCatalog {
         }
     }
 
+    /// How Keep charging ended on the Live Activity (QA-182).
+    private static func keepStages(_ inputs: [CpCardStageInput], now: Date) -> [CpCardStage] {
+        guard let base = inputs.first(where: { $0.id == "21-not-charging" }) else { return [] }
+        let ends: [(String, CpCardStageInput.LiveStep)] = [("not-sent", .keepNotSent), ("refused", .keepRefused), ("no-answer", .keepNoAnswer)]
+        return ends.map { id, step in
+            var input = CpCardStageInput(id: "outcome-keep-\(id)", title: base.title, caption: base.caption, state: base.state)
+            input.liveStep = step
+            return CpCardStage(input: input, content: live(input, now: now), card: CpCardStageInputs.homeCard(input, now: now))
+        }
+    }
+
     private static func live(_ input: CpCardStageInput, now: Date) -> CpLiveContent {
         guard let base = cpLiveContent(input.state, origin: origin, checkedAt: now.addingTimeInterval(-CpCardStageInputs.readAge),
                                        offerExcluded: input.excluded, portNote: input.portNote) else {
@@ -149,6 +161,9 @@ enum CpCardStageCatalog {
         case .failed:
             return cpLiveFailedContent(shown: working(base, until: until), answer: acceptWire, token: token, until: until) ?? base
         case .noAnswer: return cpLiveDrawn(working(base, until: until), stale: true)
+        case .keepNotSent: return base.showing(cpLiveFailedStep(answer: keepWire, token: token, notSent: true), until: until)
+        case .keepRefused: return base.showing(cpLiveFailedStep(answer: keepWire, token: token), until: until)
+        case .keepNoAnswer: return cpLiveDrawn(base.showing(cpLiveWorkingStep(answer: keepWire, token: token), until: until), stale: true)
         }
     }
 
@@ -159,7 +174,7 @@ enum CpCardStageCatalog {
                                       now: Date) -> (step: CpPendingConfirm, phase: CpConfirmSendPhase?)? {
         let kind: CpConfirmKind
         switch input.liveStep {
-        case .none: return nil
+        case .none, .keepNotSent, .keepRefused, .keepNoAnswer: return nil
         case .ask(let name): kind = CpConfirmKind(rawValue: name) ?? .accept
         case .tapAgain, .working, .failed, .noAnswer: kind = .accept
         }
@@ -172,7 +187,7 @@ enum CpCardStageCatalog {
                                           now: now.addingTimeInterval(-3))
         guard let choice = record.content.choices.first?.step else { return (record, nil) }
         switch input.liveStep {
-        case .none, .ask: return (record, nil)
+        case .none, .ask, .keepNotSent, .keepRefused, .keepNoAnswer: return (record, nil)
         case .tapAgain:
             record.earlyTapAt = now.addingTimeInterval(-0.3)
             return (record, nil)

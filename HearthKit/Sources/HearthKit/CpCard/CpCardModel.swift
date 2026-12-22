@@ -369,7 +369,11 @@ func cpCardStepCaption(_ kind: CpConfirmKind, autoOn: Bool) -> String {
 
 let cpCardNoAnswerCaption = "No answer yet · may still go through"
 
-func cpCardFailedCaption(_ step: CpConfirmStep) -> String { "\(cpConfirmFailedTitle(step)) · try again" }
+/// `notSent`: known never to have left the phone, which Keep charging says as such.
+func cpCardFailedCaption(_ step: CpConfirmStep, notSent: Bool = false) -> String {
+    let title = notSent && step == .perform("still") ? cpNotSentLine("still") : cpConfirmFailedTitle(step)
+    return "\(title) · try again"
+}
 
 // MARK: The shared rules
 

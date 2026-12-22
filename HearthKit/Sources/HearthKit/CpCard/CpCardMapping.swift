@@ -19,7 +19,7 @@ public extension CpCardModel {
             let retry = failed.buttons.first { $0.isChoice }
             let step: CpConfirmStep? = { if case .choose(let s)? = retry?.answer { return s }; return nil }()
             // How a command ended is never dropped: its short form where the line doesn't fit.
-            card.caption = CpCardCaption(text: unanswered ? cpCardNoAnswerCaption : step.map(cpCardFailedCaption) ?? failed.title,
+            card.caption = CpCardCaption(text: unanswered ? cpCardNoAnswerCaption : step.map { cpCardFailedCaption($0, notSent: cpLiveStepNotSent(c)) } ?? failed.title,
                                          warn: true, short: failed.title)
             card.keys = cpCardStepKeys(failed.buttons, autoOn: c.autoOn) { button in
                 button.isChoice ? .liveAnswer(token: failed.token, answer: button.answer) : .liveCancel(token: failed.token)
@@ -115,7 +115,7 @@ public extension CpCardModel {
             keys = []
             caption = nil
         case .failed(let why)?:
-            caption = CpCardCaption(text: step.sentStep.map(cpCardFailedCaption) ?? why, warn: true)
+            caption = CpCardCaption(text: step.sentStep.map { cpCardFailedCaption($0) } ?? why, warn: true)
             keys = cpCardStepKeys(buttons, autoOn: autoOn, action: action)
         case .noAnswer?:
             caption = CpCardCaption(text: cpCardNoAnswerCaption, warn: true)

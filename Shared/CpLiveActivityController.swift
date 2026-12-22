@@ -290,6 +290,25 @@ enum CpLiveActivityController {
                               readingAfter: brain?.readingAfter, corrected: brain?.corrected, now: Date())
     }
 
+    /// Reads the state behind the activity again (Hearth Brain's, else ChargePoint's: never Auto, nothing
+    /// sent); false when it could not be read.
+    static func readNow() async -> Bool {
+        if CpBrainModeCache.runsChargePoint {
+            guard let result = await CpBrainViewCache.read() else { return false }
+            return result.failure == nil
+        }
+        do { _ = try await CpSessionStore.runtime().refresh(runAuto: false) } catch {
+            CpPhoneLog.error("liveRead", code: "readFailed", message: "ChargePoint not read")
+            return false
+        }
+        return true
+    }
+
+    /// What the last read shows for the activity's account; nil when it shows no run.
+    static var contentRead: CpLiveContent? {
+        enabledHere ? showing.flatMap { storedContent(accountName: $0.attributes.accountName) } : nil
+    }
+
     /// The content the activity shows now, for a key sent at once; nil without an activity.
     static var shownContent: CpLiveContent? { enabledHere ? showing?.content.state : nil }
 

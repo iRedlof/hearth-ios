@@ -36,7 +36,10 @@ public func cpLiveRunShown(_ record: CpPendingConfirm?, on content: CpLiveConten
     case .finding:
         return content.showing(working, until: cpConfirmFindingEnds(sending))
     case .failed, .joinedWithoutAuto:
-        return content.showing(cpLiveFailedStep(answer: sending.answer, token: record.token), until: record.expiresAt)
+        // By its line: only a command that never left the phone is given it (`cpNotSentLine`, F-64).
+        let notSent = record.sentStep.flatMap(cpLiveKeyCommand).map { sending.failure == cpNotSentLine($0) } ?? false
+        return content.showing(cpLiveFailedStep(answer: sending.answer, token: record.token, notSent: notSent),
+                               until: record.expiresAt)
     case .noAnswer:
         // The phone's own path has no row to ask: a ChargePoint reading made since is the answer.
         if let ended = sending.unansweredAt, let checked = content.checkedAt, checked > ended { return nil }
@@ -87,6 +90,25 @@ public func cpLiveDrawn(_ content: CpLiveContent, stale: Bool, record: CpPending
 private func cpLiveRanStep(_ content: CpLiveContent) -> CpConfirmStep? {
     [cpLiveWorkingKindPrefix, cpLiveFailedKindPrefix, cpLiveNoAnswerKindPrefix]
         .lazy.compactMap { cpLiveStepChoice(content, prefix: $0) }.first
+}
+
+/// What Try again on Keep charging may do, from ChargePoint's (or Hearth Brain's) state read after its tap.
+public enum CpLiveRetryCheck: Equatable, Sendable {
+    /// Its prompt still stands: send it, for this origin (the phone's own changes with each reading).
+    case send(origin: String)
+    /// The prompt has gone or is another one: send nothing, the card shows the state now.
+    case gone
+    /// The state could not be read, so nothing is sent.
+    case unread
+}
+
+/// Keep charging is sent without asking, so its Try again checks first that the prompt it answers
+/// still applies. `read`: whether the state was read since the tap; `content`: what that read shows
+/// (nil: no run to show).
+public func cpLiveRetryCheck(_ record: CpPendingConfirm?, read: Bool, on content: CpLiveContent?, now: Date) -> CpLiveRetryCheck {
+    guard read else { return .unread }
+    guard let record, let content, cpLiveStands(record, on: content, now: now) else { return .gone }
+    return .send(origin: content.origin)
 }
 
 /// What a tap on a key sent at once did with its record.

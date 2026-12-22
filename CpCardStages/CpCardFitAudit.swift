@@ -57,6 +57,7 @@ struct CpCardFitAuditScreen: View {
         var checkingCards = 0, checkFailedCards = 0
         // A command's outcome is drawn on every layout, whole or in its short form, never cut or dropped.
         var outcomeLines = 0, outcomeWhole = 0, outcomeLost = 0
+        var cardOutcomes = 0, cardOutcomesWhole = 0, cardOutcomesLost = 0   // the same, on the Live Activity's card
         // F-102: the least clear gap between two tracker circles, per surface, over every layout.
         var cardGap = CGFloat.infinity, widgetGap = CGFloat.infinity
         var flags: [(category: String, line: String)] = []
@@ -76,6 +77,13 @@ struct CpCardFitAuditScreen: View {
                 for type in dynamicTypes {
                     let context = "\(stage.id) card \(Int(size.width)) \(type)"
                     record(layout(live, size: size, style: .default, type: type, context: context, now: now), context)
+                    if let caption = live.caption, let short = caption.short {
+                        let look = beaconLook(.default)
+                        let drawn = CpCardFit(card: live, size: size, railWidth: beaconSplit(width: size.width).rail,
+                                              dynamicType: type, textScale: look.textScale, keyTextScale: look.textScale).caption?.text
+                        cardOutcomes += 1
+                        if drawn == caption.text { cardOutcomesWhole += 1 } else if drawn != short { cardOutcomesLost += 1 }
+                    }
                     if let gap = CpTrackerPixelAudit.trackerGap(live, size: size, style: .default, type: type) {
                         cardGap = min(cardGap, gap)
                     }
@@ -149,6 +157,7 @@ struct CpCardFitAuditScreen: View {
         return "checked=\(checked) stages=\(stages.count) levels=\(levels.count) extras=\(extras.count) "
             + "widgetCards=\(widgetCards) checkingCards=\(checkingCards) checkFailedCards=\(checkFailedCards) "
             + "tightLeave=\(tightReport) outcomeLines=\(outcomeLines) outcomeWhole=\(outcomeWhole) outcomeLost=\(outcomeLost) "
+            + "cardOutcomes=\(cardOutcomes) cardOutcomesWhole=\(cardOutcomesWhole) cardOutcomesLost=\(cardOutcomesLost) "
             + "badgeGlyph=\(String(format: "%.2f", glyphLeast)) badgeCircle=\(String(format: "%.2f", circleLeast)) "
             + "badgeClashes=\(clashes) badgeRectOverlaps=\(rectOverlaps) badgeRise=\(String(format: "%.2f", rise)) headerGap=\(String(format: "%.2f", CpCardFit.trackerGap)) "
             + "badgeRises=\(CpTrackerMilestone.allCases.map { String(format: "%.1f", CpTrackerBadgePlacement.rise($0, fit: tracker, scale: 1)) }.joined(separator: "/")) "

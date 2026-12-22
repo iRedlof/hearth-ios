@@ -34,7 +34,7 @@ import HearthKit
 }
 
 /// The Live Activity's Check again without the brain, after a command with no reply: ChargePoint is
-/// read once (never Auto, nothing sent) and the activity drawn from it. A failed read leaves "No answer".
+/// read once (never Auto, nothing sent) and the activity drawn from it. A failed read leaves "No answer yet".
 struct CpLivePhoneCheckIntent: LiveActivityIntent {
     static var title: LocalizedStringResource { "Check ChargePoint" }
     static var isDiscoverable: Bool { false }
@@ -43,9 +43,7 @@ struct CpLivePhoneCheckIntent: LiveActivityIntent {
 
     @MainActor func perform() async throws -> some IntentResult {
         defer { CpLiveWake.start(.intent) }
-        do { _ = try await CpSessionStore.runtime().refresh(runAuto: false) } catch {
-            CpPhoneLog.error("phoneCheck", code: "readFailed", message: "ChargePoint not read")
-        }
+        _ = await CpLiveActivityController.readNow()
         await CpLiveActivityController.syncFromStore()
         CpWidgetOperation.reload(.ownWait)
         return .result()

@@ -257,7 +257,9 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
         // (QA-182). Never sent again by itself, and no row to read: Try again only follows a failure.
         guard outcome.retries == nil else { return }
         await cpConfirmRedraw(surface, token: token, wire: wire)
-        await cpLiveRunOnPhone(chosen.step, origin: chosen.origin, token: token, runId: runId, deadline: phoneDeadline, tapAt: tapAt)
+        guard let origin = await cpLiveRetryOrigin(chosen.step, origin: chosen.origin, token: token, runId: runId, tapAt: tapAt)
+        else { return }
+        await cpLiveRunOnPhone(chosen.step, origin: origin, token: token, runId: runId, deadline: phoneDeadline, tapAt: tapAt)
         return
     }
     guard brainMode else {
@@ -284,15 +286,42 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
             break
         }
     }
-    // The send deadline runs from this tap, the row's read above included (F-61).
+    guard let origin = surface == .widget ? chosen.origin
+        : await cpLiveRetryOrigin(chosen.step, origin: chosen.origin, token: token, runId: runId, tapAt: tapAt) else { return }
+    // The send deadline runs from this tap, the reads above included (F-61).
     await CpBrainDispatch.$tapped.withValue(dispatch) {
-        await CpConfirmHandoff.send(chosen.step, origin: chosen.origin, via: via, requestIds: sending.requestIds,
+        await CpConfirmHandoff.send(chosen.step, origin: origin, via: via, requestIds: sending.requestIds,
                                     stillCurrent: { await MainActor.run { CpPendingConfirmStore.load(surface)?.sending?.runId == runId } },
                                     ended: { result in
                                         await cpConfirmSettle(surface, token: token, runId: runId,
                                                               end: cpConfirmSendEnd(result: result), step: chosen.step,
                                                               tapAt: tapAt)
                                     })
+    }
+}
+
+/// The origin a Live Activity answer is sent for; nil when nothing is sent. Keep charging's answer is
+/// always a Try again (it never asks), so its state is read first (`cpLiveRetryCheck`): a prompt that
+/// has gone closes the step, and an unread one says it wasn't sent. Any other step's is `origin`.
+@MainActor private func cpLiveRetryOrigin(_ step: CpConfirmStep, origin: String, token: String, runId: String,
+                                          tapAt: Date) async -> String? {
+    guard step == .perform("still") else { return origin }
+    let read = await CpLiveActivityController.readNow()
+    guard let record = CpPendingConfirmStore.load(.liveActivity), record.token == token, record.sending?.runId == runId
+    else { return nil }   // cancelled or replaced while it read
+    switch cpLiveRetryCheck(record, read: read, on: CpLiveActivityController.contentRead, now: Date()) {
+    case .send(let now):
+        CpPendingConfirmStore.retarget(.liveActivity, token: token, to: now)
+        return now
+    case .gone:
+        CpPendingConfirmStore.clear(.liveActivity)
+        await CpLiveActivityController.drawStep(nil, closing: token)
+        await CpLiveActivityController.syncFromStore()
+        CpPhoneLog.confirmEnded(step, end: .failed(CpBrainCommandText.cardChanged), surface: .liveActivity, tapAt: tapAt)
+        return nil
+    case .unread:
+        await cpConfirmSettle(.liveActivity, token: token, runId: runId, end: .failed(cpNotSentLine("still")), step: step, tapAt: tapAt)
+        return nil
     }
 }
 

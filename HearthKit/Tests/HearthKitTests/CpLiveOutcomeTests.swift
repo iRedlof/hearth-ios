@@ -89,12 +89,31 @@ struct CpLiveOutcomeTests {
     func keepChargingEnds() throws {
         let failed = Self.drawn(Self.notCharging(), try Self.record("still", kind: .still, on: Self.notCharging(),
                                                                    ends: .failed(CpBrainText.unreachable)), at: 21)
-        #expect(failed.caption?.text == "Couldn't keep charging · try again" && failed.caption?.short == "Couldn't keep charging")
+        #expect(failed.caption?.text == "Keep charging didn't go through · try again" && failed.caption?.short == "Didn't go through")
         #expect(failed.keys.map(\.action) == [.liveCancel(token: "tok"),
                                               .liveAnswer(token: "tok", answer: .choose(.perform("still")))])
         let unanswered = Self.drawn(Self.notCharging(), try Self.record("still", kind: .still, on: Self.notCharging()),
                                     at: CpBrainCommandFeedback.pendingFor + 1)
-        #expect(unanswered.caption?.text == cpCardNoAnswerCaption)
+        #expect(unanswered.caption?.text == cpCardNoAnswerCaption && unanswered.caption?.short == "No response")
+        let notSent = Self.drawn(Self.notCharging(), try Self.record("still", kind: .still, on: Self.notCharging(),
+                                                                    ends: .failed("Keep charging wasn't sent")), at: 21)
+        #expect(notSent.caption?.text == "Keep charging wasn't sent · try again" && notSent.caption?.short == "Not sent")
+        #expect(notSent.keys == failed.keys, "the same Try again")
+    }
+
+    @Test("Keep charging's Try again goes only to the prompt it was tapped on, read again first")
+    func keepChargingRetryChecksFirst() throws {
+        let run = try Self.record("still", kind: .still, on: Self.notCharging(), ends: .failed("x"))
+        let now = Self.t0.addingTimeInterval(22)
+        #expect(cpLiveRetryCheck(run, read: true, on: Self.notCharging(at: 21), now: now) == .send(origin: Self.origin))
+        #expect(cpLiveRetryCheck(run, read: false, on: Self.notCharging(), now: now) == .unread)
+        var later = Self.notCharging(at: 21), charging = Self.notCharging(at: 21)
+        later.deadline = Self.t0.addingTimeInterval(900)
+        charging.phase = .charging; charging.holdKind = nil; charging.deadline = nil
+        for gone in [later, charging, Self.offer(at: 21), nil] {
+            #expect(cpLiveRetryCheck(run, read: true, on: gone, now: now) == .gone)
+        }
+        #expect(cpLiveRetryCheck(nil, read: true, on: Self.notCharging(), now: now) == .gone)
     }
 
     @Test("Keep charging confirmed: the card again, never no answer")
