@@ -70,6 +70,12 @@ import json,sys
 d=json.load(open(sys.argv[1])); s={g["seed"].get("contentSize") for g in d["groups"] if g["method"]==sys.argv[2]}-{None}
 print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   xcrun simctl ui "$udid" content_size "$size" >/dev/null 2>&1 || log "  $m: text size $size not set"
+  # A probe is filmed, and the app's own log around it is kept (which intent ran, 2026-12-21).
+  video=""
+  if [[ "$m" == testProbe* ]]; then
+    xcrun simctl io "$udid" recordVideo --force "$evidence/$m.mp4" > /dev/null 2>&1 & video=$!
+    sleep 2
+  fi
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
   TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" \
   taskpolicy -b xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
@@ -91,6 +97,11 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     sleep 5
   done
   wait "$xb" 2>/dev/null; rc=$?
+  if [ -n "$video" ]; then
+    kill -INT "$video" 2>/dev/null; sleep 3
+    xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
+      --predicate 'subsystem BEGINSWITH "com.rohit.hearth"' > "$evidence/$m-applog.txt" 2>&1
+  fi
   # Review C2: the method's exit, for the record (a non-zero exit or the watchdog fails the run).
   printf '{"method":"%s","rc":%d,"watchdog":%s}\n' "$m" "$rc" "$watchdog" >> "$work/methods.jsonl"
   grep -o 'TAPMATRIX-RESULT {.*}' "$work/test-$m.log" | sed 's/^TAPMATRIX-RESULT //' >> "$TAPMATRIX_RESULTS_FILE"

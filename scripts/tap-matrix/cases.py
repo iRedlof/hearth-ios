@@ -194,12 +194,12 @@ BEACON_RULES = [
 ]
 BEACON = {
     "B-idle": [("CPB-IDLE-JOIN", key("Join"), step("Join the waitlist?", "Cancel", "Auto-run", "Join")),
-               ("CPB-IDLE-JOINAUTO", key("Join + Auto"), step("Start auto-run?", "Cancel", "Join & start auto")),
+               ("CPB-IDLE-JOINAUTO", key("Join and start Auto"), step("Start auto-run?", "Cancel", "Join & start auto")),
                ("CPB-JOINSTEP-CANCEL", ANSWER("Join", "Cancel"), expect("closes")),
                ("CPB-JOINSTEP-JOIN", ANSWER("Join", "Join"), expect("sends", command="join")),
                ("CPB-JOINSTEP-AUTORUN", ANSWER("Join", "Auto-run"), expect("sends", command="joinAuto")),
-               ("CPB-AUTOSTEP-CANCEL", ANSWER("Join + Auto", "Cancel"), expect("closes")),
-               ("CPB-AUTOSTEP-GO", ANSWER("Join + Auto", "Join & start auto"), expect("sends", command="joinAuto")),
+               ("CPB-AUTOSTEP-CANCEL", ANSWER("Join and start Auto", "Cancel"), expect("closes")),
+               ("CPB-AUTOSTEP-GO", ANSWER("Join and start Auto", "Join & start auto"), expect("sends", command="joinAuto")),
                ("CPB-STEP-TEXT", flow(TAP("Join"), WAIT(1.0), {"tapText": "^Join the waitlist\\?$"}), expect("noop")),
                ("CPB-IDLE-PILL", key("Auto off. Join and start Auto"),
                 dict(step("Start auto-run?", "Cancel", "Join & start auto"), sameStepAs="CPB-IDLE-JOINAUTO"))],
@@ -662,6 +662,9 @@ def cases():
             g.update(extra)
         groups.append(g)
 
+    # Probes (not gated: surface "probe"): exactly one tap, then watching; run with --only.
+    add_group("probe:accept", "testProbeAcceptOnce", "probe", {"stage": "04-offer", "key": "Accept now"}, [])
+    add_group("probe:rejoin-lock", "testProbeRejoinLockOnce", "probe", {"stage": "19-snoozed", "key": "Rejoin", "lock": True}, [])
     # First, on the fresh Simulator before any widget is placed: Home's Get started card shows only then.
     add_group("app:first-run", "testAppFirstRun", "app", {},
               [("APP-HOME-GETSTARTED", A({"appTap": "How"}), expect("appShows", all=["Hide"]))])
@@ -925,6 +928,12 @@ final class TapMatrixTests: XCTestCase {{
         // Round-4: text is there if it exists, covered or below the fold (never only when hittable).
         XCTAssertTrue(TapMatrix.hasText([(exists: true, hittable: false)]), "a covered or below-the-fold text counted as absent")
         XCTAssertFalse(TapMatrix.hasText([]), "no match counted as text")
+        // Rerun 1: a ticking time is matched by its shape, so its element can't vanish between query and read.
+        XCTAssertEqual(TapMatrix.livePattern("26:50"), "[0-9]+:[0-9]+")
+        XCTAssertEqual(TapMatrix.livePattern("By 1:35 PM"), "By [0-9]+:[0-9]+ PM")
+        XCTAssertTrue(NSPredicate(format: "SELF MATCHES %@", TapMatrix.livePattern("26:50")).evaluate(with: "26:49"), "a ticked countdown no longer matched")
+        XCTAssertFalse(NSPredicate(format: "SELF MATCHES %@", TapMatrix.livePattern("26:50")).evaluate(with: "Snooze"), "a word matched a time")
+        XCTAssertEqual(TapMatrix.livePredicate("Leave").predicateFormat, "label == \\"Leave\\"", "a label with no digits isn't matched exactly")
         // Round-4 minor: a widget's family decides its size.
         XCTAssertTrue(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "small"))
         XCTAssertFalse(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "medium"), "a small widget fit a medium")

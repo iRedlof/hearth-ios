@@ -1,6 +1,27 @@
 {
  "groups": [
   {
+   "cases": [],
+   "id": "probe:accept",
+   "method": "testProbeAcceptOnce",
+   "seed": {
+    "key": "Accept now",
+    "stage": "04-offer"
+   },
+   "surface": "probe"
+  },
+  {
+   "cases": [],
+   "id": "probe:rejoin-lock",
+   "method": "testProbeRejoinLockOnce",
+   "seed": {
+    "key": "Rejoin",
+    "lock": true,
+    "stage": "19-snoozed"
+   },
+   "surface": "probe"
+  },
+  {
    "cases": [
     {
      "expect": {
@@ -4815,7 +4836,7 @@
      "row": "CPB-IDLE-JOINAUTO",
      "target": {
       "kind": "key",
-      "label": "Join + Auto"
+      "label": "Join and start Auto"
      }
     },
     {
@@ -4893,7 +4914,7 @@
       "kind": "flow",
       "steps": [
        {
-        "tap": "Join + Auto"
+        "tap": "Join and start Auto"
        },
        {
         "wait": 1.6
@@ -4915,7 +4936,7 @@
       "kind": "flow",
       "steps": [
        {
-        "tap": "Join + Auto"
+        "tap": "Join and start Auto"
        },
        {
         "wait": 1.6
@@ -5001,7 +5022,7 @@
    "expectLabels": [
     "Auto off. Join and start Auto",
     "Join",
-    "Join + Auto"
+    "Join and start Auto"
    ],
    "id": "cpb:B-idle",
    "method": "testCpBeacon00",

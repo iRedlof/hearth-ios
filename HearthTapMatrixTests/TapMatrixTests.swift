@@ -113,6 +113,12 @@ final class TapMatrixTests: XCTestCase {
         // Round-4: text is there if it exists, covered or below the fold (never only when hittable).
         XCTAssertTrue(TapMatrix.hasText([(exists: true, hittable: false)]), "a covered or below-the-fold text counted as absent")
         XCTAssertFalse(TapMatrix.hasText([]), "no match counted as text")
+        // Rerun 1: a ticking time is matched by its shape, so its element can't vanish between query and read.
+        XCTAssertEqual(TapMatrix.livePattern("26:50"), "[0-9]+:[0-9]+")
+        XCTAssertEqual(TapMatrix.livePattern("By 1:35 PM"), "By [0-9]+:[0-9]+ PM")
+        XCTAssertTrue(NSPredicate(format: "SELF MATCHES %@", TapMatrix.livePattern("26:50")).evaluate(with: "26:49"), "a ticked countdown no longer matched")
+        XCTAssertFalse(NSPredicate(format: "SELF MATCHES %@", TapMatrix.livePattern("26:50")).evaluate(with: "Snooze"), "a word matched a time")
+        XCTAssertEqual(TapMatrix.livePredicate("Leave").predicateFormat, "label == \"Leave\"", "a label with no digits isn't matched exactly")
         // Round-4 minor: a widget's family decides its size.
         XCTAssertTrue(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "small"))
         XCTAssertFalse(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "medium"), "a small widget fit a medium")
@@ -141,6 +147,8 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertEqual(ScreenText.normalized("I\u{2019}m done\u{2026}"), "i'm done...")
     }
 
+    func testProbeAcceptOnce() throws { try run("testProbeAcceptOnce") }
+    func testProbeRejoinLockOnce() throws { try run("testProbeRejoinLockOnce") }
     func testAppFirstRun() throws { try run("testAppFirstRun") }
     func testCpWidget00() throws { try run("testCpWidget00") }
     func testCpWidget01() throws { try run("testCpWidget01") }

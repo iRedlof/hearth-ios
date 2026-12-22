@@ -112,6 +112,7 @@ final class TapMatrix {
         case "widget": runWidget(group, gid: gid, seed: seed)
         case "deeplink": runDeepLinks(group, gid: gid)
         case "app": runApp(group, gid: gid)
+        case "probe": runProbe(group, gid: gid, seed: seed)
         default: XCTFail("unknown surface \(surface) in \(gid)")
         }
     }
@@ -405,7 +406,8 @@ final class TapMatrix {
         let missing = expected.filter { want in !items.contains { $0.label.hasPrefix(want) } }
         if items.isEmpty || !missing.isEmpty {
             record(gid: gid, row: "*", target: "discovery", pass: false,
-                   detail: items.isEmpty ? "labels(in:) read nothing on the card" : "the card doesn't draw \(missing) (read \(items.count) labels)")
+                   detail: items.isEmpty ? "labels(in:) read nothing on the card"
+                       : "the card doesn't draw \(missing); it draws \(items.map { ($0.isButton ? "[b] " : "") + $0.label })")
             return
         }
         if let fault = lastReadFault {
@@ -622,7 +624,13 @@ final class TapMatrix {
             // nothing opened by Hearth, and the card still there afterwards.
             let noSheet = front != "hearth" || screen == nil || screen == "home"
             var cardStays = true
-            if front != "springboard" { home(); cardStays = cardRelocate?() != nil || currentMarker == nil }
+            if front != "springboard" {
+                home()
+                if let relocate = cardRelocate {
+                    let f = relocate(); cardStays = f != nil
+                    if let f { cardCache = f; rebaselineHome() }   // the proof re-taken, as restore() does (fix A)
+                } else { cardStays = currentMarker == nil }
+            }
             pass = noSheet && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty && cardStays
         case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
         case "opensApp", "exception":
@@ -751,6 +759,13 @@ final class TapMatrix {
     private var cardCache: CGRect?
     private var cardRelocate: (() -> CGRect?)?
 
+    /// The card was just found again on the Home Screen: re-take the dock-strip proof from here.
+    private func rebaselineHome() {
+        let until = Date().addingTimeInterval(3)
+        while homeHash() != homeBase && Date() < until { Thread.sleep(forTimeInterval: 0.5) }
+        if homeHash() != homeBase { homeBase = homeHash() }
+    }
+
     private func restore(frame: () -> CGRect, base: String, reseed: () -> Void) {
         if frontmost() != "springboard" {
             home()
@@ -760,9 +775,7 @@ final class TapMatrix {
                 // differently (page dots for the search pill), so the "on the Home Screen" proof is
                 // re-taken here, from a state the card itself proves (recorded run 1: one app coming
                 // forward failed every later case of its group).
-                let until = Date().addingTimeInterval(3)
-                while homeHash() != homeBase && Date() < until { Thread.sleep(forTimeInterval: 0.5) }
-                if homeHash() != homeBase { homeBase = homeHash() }
+                rebaselineHome()
             }
         }
     }
@@ -790,7 +803,13 @@ final class TapMatrix {
         allowLiveActivities()
         // The cell's frame is in the Lock Screen list's own space (probe P2: it reads y 0 while the
         // card is drawn under the clock): the list's top on this device is added.
-        let card = CGRect(x: cell.minX, y: Self.lockListTop + cell.minY, width: cell.width, height: 160)
+        // Where the card is: its site line found by OCR (recorded rerun: it sat ~100 pt below the old
+        // constant); the constant only when the site isn't drawn (a notice).
+        var top = Self.lockListTop + cell.minY
+        if let site = ScreenText.find(Self.site, in: ScreenText.read(springboard.frame)).first(where: { $0.minY > 200 }) {
+            top = site.minY - Self.lockSiteInset
+        }
+        let card = CGRect(x: cell.minX, y: top, width: cell.width, height: 160)
         let stageKeys = seed["keys"] as? [String] ?? []
         let reseed = { self.unlock(); _ = start(); self.home(); self.lockAndWake() }
         let baseRow = regionHash(keyRow(card))
@@ -872,6 +891,9 @@ final class TapMatrix {
 
     /// Where the Lock Screen's list starts (iPhone 17 Pro, no Lock Screen widgets; probe P2's
     /// screenshot: the card's top at ~481 pt). TAPMATRIX_LOCK_LIST_TOP overrides it.
+    /// The site line's top inside the Lock Screen card (probe screenshot 2026-12-21: ~14 pt).
+    static let lockSiteInset: CGFloat = 14
+
     static var lockListTop: CGFloat {
         CGFloat(Double(ProcessInfo.processInfo.environment["TAPMATRIX_LOCK_LIST_TOP"] ?? "") ?? 481)
     }
@@ -1219,6 +1241,49 @@ final class TapMatrix {
         if !pass { Render.shot("tapmatrix__\(gid)__\(row)", group: "tap-matrix", reached: "\(gid) \(target)", shows: detail, source: "Hearth") }
     }
 
+    // MARK: - Probes: exactly one tap, then only watching (the Accept / Rejoin question, 2026-12-21)
+
+    /// One key tapped ONCE on a fresh stage, by a single coordinate tap, then 20 s of watching only:
+    /// every 2 s the stub's commands since the tap and what the card draws. No other tap, no reset,
+    /// no re-read retry (labels are read without the settle loop). sim_session records the screen and
+    /// the app's log around the method.
+    private func runProbe(_ group: [String: Any], gid: String, seed: [String: Any]) {
+        let key = seed["key"] as? String ?? ""
+        let lock = seed["lock"] as? Bool == true
+        guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "PROBE", target: key, pass: false, detail: "not seeded") }
+        home()
+        var at: CGPoint?
+        var card = CGRect.zero
+        if lock {
+            lockAndWake(); Thread.sleep(forTimeInterval: 2)
+            let shot = ScreenText.read(springboard.frame)
+            if let site = ScreenText.find(Self.site, in: shot).first {
+                card = CGRect(x: 10, y: site.minY - 16, width: springboard.frame.width - 20, height: 170)
+            }
+            at = ScreenText.keys(key, in: ScreenText.read(card)).first.map { CGPoint(x: $0.midX, y: $0.midY) }
+        } else {
+            if waitForCard({ self.cardFrame() }, timeout: 10) == nil { placeChargePoint(); seedStage(seed); home() }
+            guard let f = waitForCard({ self.cardFrame() }) else { return record(gid: gid, row: "PROBE", target: key, pass: false, detail: "no card") }
+            card = f
+            at = readCard(in: f).first(where: { $0.isButton && $0.label == key }).map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+        }
+        guard let point = at else { return record(gid: gid, row: "PROBE", target: key, pass: false, detail: "'\(key)' not found") }
+        Thread.sleep(forTimeInterval: 3)
+        let seq = stubSeq()
+        NSLog("TAPMATRIX-PROBE %@", "the one tap on '\(key)' at \(point)")
+        tap(point)
+        var lines: [String] = []
+        for i in 1...10 {
+            Thread.sleep(forTimeInterval: 2)
+            let log = stubLog(since: seq)
+            let words = lock ? ScreenText.describe(ScreenText.read(card)) : readCard(in: card).map(\.label).joined(separator: " | ")
+            let line = "+\(i * 2)s commands=\(log.commands.map { $0.0 }) services=\(log.services) opens=\(log.opens) card: \(words)"
+            NSLog("TAPMATRIX-PROBE %@", line); lines.append(line)
+        }
+        record(gid: gid, row: "PROBE", target: key, pass: true, detail: lines.joined(separator: " || "))
+        if lock { unlock() }
+    }
+
     // MARK: - Seeding
 
     /// The stub serves `seed.stage` (and its probe / command mode); then Hearth is opened with the
@@ -1384,6 +1449,22 @@ final class TapMatrix {
     /// An in-app change that sends nothing: no brain command at all and no service call.
     static func appNoSendPass(_ log: StubLog) -> Bool { log.commands.isEmpty && log.services.isEmpty }
 
+    /// The live query for a label: exact, or with every run of digits as any digits (pure, self-tested).
+    static func livePredicate(_ label: String) -> NSPredicate {
+        guard label.rangeOfCharacter(from: .decimalDigits) != nil else { return NSPredicate(format: "label == %@", label) }
+        return NSPredicate(format: "label MATCHES %@", livePattern(label))
+    }
+
+    static func livePattern(_ label: String) -> String {
+        var out = "", digits = false
+        for ch in label {
+            if ch.isNumber { if !digits { out += "[0-9]+" }; digits = true; continue }
+            digits = false
+            out += NSRegularExpression.escapedPattern(for: String(ch))
+        }
+        return out
+    }
+
     /// A text drawn in the app's topmost layer: it exists and takes a tap (nothing covers it).
     func appShowsHittable(_ text: String) -> Bool {
         let q = hearth.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text))
@@ -1524,7 +1605,10 @@ final class TapMatrix {
         var out: [Item] = []
         for (key, items) in groups {
             let isButton = key.hasPrefix("b:"), label = String(key.dropFirst(2))
-            let q = (isButton ? scope.buttons : scope.staticTexts).matching(NSPredicate(format: "label == %@", label))
+            // A label with digits is matched digit-insensitively ("26:50" as a time of the same shape): a
+            // countdown ticks between the query and the frame read, and an exact-label element that no
+            // longer exists fails the whole method (rerun 1: three methods failed and then lingered).
+            let q = (isButton ? scope.buttons : scope.staticTexts).matching(Self.livePredicate(label))
             var live: [(frame: CGRect, hittable: Bool)] = []
             for i in 0..<min(q.count, 6) {
                 let el = q.element(boundBy: i)
@@ -1624,7 +1708,10 @@ final class TapMatrix {
     @MainActor struct Target {
         let engine: TapMatrix; let frame: CGRect; var element: XCUIElement? = nil
         func tap() {
-            if let element, element.exists { element.tap() } else { engine.tap(CGPoint(x: frame.midX, y: frame.midY)) }
+            if let element, element.exists {
+                NSLog("TAPMATRIX-TAP %@", "{\"at\":\(Date().timeIntervalSince1970),\"element\":\"\(element.label)\"}")
+                element.tap()
+            } else { engine.tap(CGPoint(x: frame.midX, y: frame.midY)) }
         }
     }
 
@@ -1674,7 +1761,10 @@ final class TapMatrix {
         springboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x, dy: p.y))
     }
 
-    func tap(_ p: CGPoint) { coordinate(p).tap() }
+    func tap(_ p: CGPoint) {
+        NSLog("TAPMATRIX-TAP %@", "{\"at\":\(Date().timeIntervalSince1970),\"x\":\(p.x),\"y\":\(p.y),\"case\":\"\(currentCase ?? "-")\"}")
+        coordinate(p).tap()
+    }
 
     func home() { XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.5) }
 
