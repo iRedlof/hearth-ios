@@ -21,6 +21,7 @@ enum TapMatrixSeams {
     static let stubOffFlag = "-tapMatrixStubOff"
     static let placeholderFlag = "-tapMatrixPlaceholder"
     static let noDoorFlag = "-tapMatrixNoDoor"
+    static let noAlarmFlag = "-tapMatrixNoAlarm"
     static let signedOutFlag = "-tapMatrixSignedOut"
     static let signInAfterFlag = "-tapMatrixSignInAfter"
     static let exportFlag = "-tapMatrixExport"
@@ -72,6 +73,7 @@ enum TapMatrixSeams {
             config.lockId = ""; config.garageId = nil
             config.doorIdsJson = #"["binary_sensor.back_door","binary_sensor.patio_door"]"#
         }
+        if arguments.contains(noAlarmFlag) { config.entityId = "" }   // APP-GOODNIGHT-ADDALARM: connected, no alarm chosen
         do {
             try HaConfigStore.save(config)
             defaults?.set(config.baseUrl, forKey: stubKey)

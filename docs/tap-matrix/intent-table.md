@@ -411,6 +411,8 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | APP-TEXT-DISCARD-ASK | Rename with the text changed | swipe down | asks "Discard changes?" (A10, #295) | dropped it with no prompt until #295 | MISMATCH (QA-121) |
 | APP-TEXT-DISCARD-YES | Rename · "Discard changes?" | Discard | closes and saves nothing; the page keeps the saved name | no prompt until #295 | MISMATCH (QA-121) |
 | APP-TEXT-DISCARD-KEEP | Rename · "Discard changes?" | Keep editing | the question goes, the sheet and the typed text stay | no prompt until #295 | MISMATCH (QA-121) |
+| APP-EDIT-CANCEL | the six other edit sheets of #295 (Hours, Arm mode, Keep on, Web address, Accept offers, ChargePoint sign-in) with one change | Cancel | closes, saves nothing and never asks (A10; coordinator ruling 2026-12-22) | as expected, read in the code | OK |
+| APP-EDIT-DISCARD | the same six sheets with one change | swipe down, then Discard | asks "Discard changes?", then closes and saves nothing (A10, #295) | as expected, read in the code | OK |
 | APP-WIDGET-REMOVE | WidgetPage | "Remove from home screen" | the label matches the effect: it's a how-to, so label it as help (mirror of Android QA-93) | opens a how-to sheet | MISMATCH (QA-103) |
 | APP-GOODNIGHT-ADDALARM | GoodnightPage · no Alarm widget | "Add Alarm" | the Alarm widget's page at its Uses; the Home Assistant page first while it isn't connected (#301) | always the HA page until #301 | MISMATCH (QA-103) |
 | APP-CPEXCLUDED-BACK | CpExcludedChargersPage with unsaved switches | Back | asks "Discard changes?": Discard leaves, Keep editing stays (#301) | dropped them silently until #301 | MISMATCH (QA-103) |

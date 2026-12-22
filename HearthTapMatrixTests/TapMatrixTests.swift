@@ -4144,6 +4144,8 @@ final class TapMatrixTests: XCTestCase {
     func testAppScreens04() throws { try run("testAppScreens04") }
     func testAppScreens05() throws { try run("testAppScreens05") }
     func testAppScreens06() throws { try run("testAppScreens06") }
+    func testAppScreens07() throws { try run("testAppScreens07") }
+    func testAppScreens08() throws { try run("testAppScreens08") }
     func testAppSheets00() throws { try run("testAppSheets00") }
     func testAppSheets01() throws { try run("testAppSheets01") }
     func testAppSheets02() throws { try run("testAppSheets02") }

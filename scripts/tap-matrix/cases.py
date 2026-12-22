@@ -836,6 +836,17 @@ A = lambda *steps, **opts: dict(flow(*steps), **opts)   # an app flow; opts: arg
 TYPED = "Zq"   # in no word the app draws
 SWIPE_DOWN = {"sheetDown": "Cancel"}
 RENAMED = lambda *steps: A({"appTap": "Rename"}, {"type": ["Widget name", TYPED]}, *steps, args=["-widgetPage", "alarm"])
+# #295's other six edit sheets, each with one thing changed: (its steps, what goes with it, what the page behind still says,
+# how the app is opened). "Discard" is tapped, so the question was asked. "Keep editing" is the shared question's own, tapped on Rename.
+GOODNIGHT, BRAIN = {"args": ["-goodnight"]}, {"link": "bound"}
+EDIT_SHEETS = [
+    ([{"appTap": "Hours"}, {"appTap": "Start hour"}, {"appTap": "3 AM"}], ["Start hour", "3 AM"], ["9 PM–5 AM"], GOODNIGHT),
+    ([{"appTap": "Arm mode"}, {"appTap": "Home"}], ["Night guards the doors"], ["Night (Home if the panel has no Night)"], GOODNIGHT),
+    ([{"appTap": "Keep on"}, {"appTap": "Kitchen"}], ["Keep on at night", "Kitchen"], ["No lights"], GOODNIGHT),
+    ([{"appTap": "Home Assistant"}, {"appTap": "Web address"}, {"type": ["Web address", TYPED]}], [TYPED], ["Web address"], {}),
+    ([{"appTap": "ChargePoint"}, {"appTap": "Accept offers"}, {"appTap": "In the last 2 minutes"}], ["In the last 2 minutes"], ["Accept offers"], BRAIN),
+    ([{"appTap": "ChargePoint"}, {"appTap": "Sign-in"}, {"type": ["Email", TYPED]}], [TYPED, "ChargePoint sign-in"], ["Sign-in"], BRAIN),
+]
 # The sheet is gone without a question, and the page behind it has the name it had.
 RENAME_CLOSED = expect("appAbsent", all=["Discard changes?", "Widget name", TYPED], still=["Home Alarm", "Card style"])
 EXCLUDED_BACK = lambda *steps: A({"appTap": "ChargePoint"}, {"appTap": "Excluded chargers"}, {"appSwitch": "HBR7-14"}, MARK,
@@ -876,6 +887,10 @@ APP_EXTRA = [
      expect("appAbsent", all=["Discard changes?"], still=["Widget name", TYPED])),
     ("APP-WIDGET-REMOVE", A(args=["-widgetPage", "alarm"]), expect("appAbsent", all=["Remove from home screen"])),
     ("APP-GOODNIGHT-ADDALARM", A({"appTap": "Add Alarm"}, args=["-tapMatrixStubOff", "-goodnight"]), expect("opensApp", screen="homeAssistantPage")),   # #301: Home Assistant first while it isn't connected
+    ("APP-GOODNIGHT-ADDALARM", A({"appTap": "Add Alarm"}, args=["-goodnight", "-tapMatrixNoAlarm"]), expect("opensApp", screen="widgetPage")),   # connected, no alarm chosen
+    *[(row, A(*steps, *end, **how), expect("appAbsent", all=["Discard changes?", *gone], still=still))
+      for steps, gone, still, how in EDIT_SHEETS
+      for row, end in (("APP-EDIT-CANCEL", [{"appTap": "Cancel"}]), ("APP-EDIT-DISCARD", [SWIPE_DOWN, {"wait": 1}, {"appTap": "Discard"}]))],
     ("APP-SIGNIN-GO", A({"appTap": "Our Home"}, args=["-tapMatrixStubOff", "-haDiscoverFixture", "two"]),
      expect("systemAlert", contains="Wants to Use")),
     ("APP-CPB-*", A({"appTap": "ChargePoint"}, {"appTap": "Watch-only"}, link="bound"),

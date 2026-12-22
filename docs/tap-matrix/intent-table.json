@@ -2422,6 +2422,24 @@
    "today": "no prompt until #295"
   },
   {
+   "context": "the six other edit sheets of #295 (Hours, Arm mode, Keep on, Web address, Accept offers, ChargePoint sign-in) with one change",
+   "expected": "closes, saves nothing and never asks (A10; coordinator ruling 2026-12-22)",
+   "flag": "OK",
+   "id": "APP-EDIT-CANCEL",
+   "section": "8. The app's main screens and sheets",
+   "target": "Cancel",
+   "today": "as expected, read in the code"
+  },
+  {
+   "context": "the same six sheets with one change",
+   "expected": "asks \"Discard changes?\", then closes and saves nothing (A10, #295)",
+   "flag": "OK",
+   "id": "APP-EDIT-DISCARD",
+   "section": "8. The app's main screens and sheets",
+   "target": "swipe down, then Discard",
+   "today": "as expected, read in the code"
+  },
+  {
    "context": "WidgetPage",
    "expected": "the label matches the effect: it's a how-to, so label it as help (mirror of Android QA-93)",
    "flag": "MISMATCH (QA-103)",

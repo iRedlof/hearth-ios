@@ -20031,10 +20031,482 @@
     },
     {
      "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage"
+     },
+     "id": "app:4#3",
+     "row": "APP-GOODNIGHT-ADDALARM",
+     "target": {
+      "args": [
+       "-goodnight",
+       "-tapMatrixNoAlarm"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Add Alarm"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "Start hour",
+       "3 AM"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "9 PM–5 AM"
+      ]
+     },
+     "id": "app:4#4",
+     "row": "APP-EDIT-CANCEL",
+     "target": {
+      "args": [
+       "-goodnight"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Hours"
+       },
+       {
+        "appTap": "Start hour"
+       },
+       {
+        "appTap": "3 AM"
+       },
+       {
+        "appTap": "Cancel"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "Start hour",
+       "3 AM"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "9 PM–5 AM"
+      ]
+     },
+     "id": "app:4#5",
+     "row": "APP-EDIT-DISCARD",
+     "target": {
+      "args": [
+       "-goodnight"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Hours"
+       },
+       {
+        "appTap": "Start hour"
+       },
+       {
+        "appTap": "3 AM"
+       },
+       {
+        "sheetDown": "Cancel"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Discard"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:4",
+   "method": "testAppScreens04",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "Night guards the doors"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "Night (Home if the panel has no Night)"
+      ]
+     },
+     "id": "app:5#0",
+     "row": "APP-EDIT-CANCEL",
+     "target": {
+      "args": [
+       "-goodnight"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Arm mode"
+       },
+       {
+        "appTap": "Home"
+       },
+       {
+        "appTap": "Cancel"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "Night guards the doors"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "Night (Home if the panel has no Night)"
+      ]
+     },
+     "id": "app:5#1",
+     "row": "APP-EDIT-DISCARD",
+     "target": {
+      "args": [
+       "-goodnight"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Arm mode"
+       },
+       {
+        "appTap": "Home"
+       },
+       {
+        "sheetDown": "Cancel"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Discard"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "Keep on at night",
+       "Kitchen"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "No lights"
+      ]
+     },
+     "id": "app:5#2",
+     "row": "APP-EDIT-CANCEL",
+     "target": {
+      "args": [
+       "-goodnight"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Keep on"
+       },
+       {
+        "appTap": "Kitchen"
+       },
+       {
+        "appTap": "Cancel"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "Keep on at night",
+       "Kitchen"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "No lights"
+      ]
+     },
+     "id": "app:5#3",
+     "row": "APP-EDIT-DISCARD",
+     "target": {
+      "args": [
+       "-goodnight"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Keep on"
+       },
+       {
+        "appTap": "Kitchen"
+       },
+       {
+        "sheetDown": "Cancel"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Discard"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "Zq"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "Web address"
+      ]
+     },
+     "id": "app:5#4",
+     "row": "APP-EDIT-CANCEL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Home Assistant"
+       },
+       {
+        "appTap": "Web address"
+       },
+       {
+        "type": [
+         "Web address",
+         "Zq"
+        ]
+       },
+       {
+        "appTap": "Cancel"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "Zq"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "Web address"
+      ]
+     },
+     "id": "app:5#5",
+     "row": "APP-EDIT-DISCARD",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Home Assistant"
+       },
+       {
+        "appTap": "Web address"
+       },
+       {
+        "type": [
+         "Web address",
+         "Zq"
+        ]
+       },
+       {
+        "sheetDown": "Cancel"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Discard"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:5",
+   "method": "testAppScreens05",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "In the last 2 minutes"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "Accept offers"
+      ]
+     },
+     "id": "app:6#0",
+     "row": "APP-EDIT-CANCEL",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Accept offers"
+       },
+       {
+        "appTap": "In the last 2 minutes"
+       },
+       {
+        "appTap": "Cancel"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "In the last 2 minutes"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "Accept offers"
+      ]
+     },
+     "id": "app:6#1",
+     "row": "APP-EDIT-DISCARD",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Accept offers"
+       },
+       {
+        "appTap": "In the last 2 minutes"
+       },
+       {
+        "sheetDown": "Cancel"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Discard"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "Zq",
+       "ChargePoint sign-in"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "Sign-in"
+      ]
+     },
+     "id": "app:6#2",
+     "row": "APP-EDIT-CANCEL",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Sign-in"
+       },
+       {
+        "type": [
+         "Email",
+         "Zq"
+        ]
+       },
+       {
+        "appTap": "Cancel"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "Zq",
+       "ChargePoint sign-in"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "Sign-in"
+      ]
+     },
+     "id": "app:6#3",
+     "row": "APP-EDIT-DISCARD",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Sign-in"
+       },
+       {
+        "type": [
+         "Email",
+         "Zq"
+        ]
+       },
+       {
+        "sheetDown": "Cancel"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Discard"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
       "contains": "Wants to Use",
       "outcome": "systemAlert"
      },
-     "id": "app:4#3",
+     "id": "app:6#4",
      "row": "APP-SIGNIN-GO",
      "target": {
       "args": [
@@ -20057,7 +20529,7 @@
       ],
       "outcome": "appShows"
      },
-     "id": "app:4#4",
+     "id": "app:6#5",
      "row": "APP-CPB-*",
      "target": {
       "kind": "flow",
@@ -20071,7 +20543,15 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "app:6",
+   "method": "testAppScreens06",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "all": [
@@ -20079,7 +20559,7 @@
       ],
       "outcome": "appShows"
      },
-     "id": "app:4#5",
+     "id": "app:7#0",
      "row": "APP-CPB-*",
      "target": {
       "kind": "flow",
@@ -20093,15 +20573,7 @@
        }
       ]
      }
-    }
-   ],
-   "id": "app:4",
-   "method": "testAppScreens04",
-   "seed": {},
-   "surface": "app"
-  },
-  {
-   "cases": [
+    },
     {
      "expect": {
       "all": [
@@ -20109,7 +20581,7 @@
       ],
       "outcome": "appShows"
      },
-     "id": "app:5#0",
+     "id": "app:7#1",
      "row": "APP-CPEXCLUDED-BACK",
      "target": {
       "kind": "flow",
@@ -20144,7 +20616,7 @@
        "Excluded chargers"
       ]
      },
-     "id": "app:5#1",
+     "id": "app:7#2",
      "row": "APP-CPEXCLUDED-BACK",
      "target": {
       "kind": "flow",
@@ -20184,7 +20656,7 @@
        "HBR7-14"
       ]
      },
-     "id": "app:5#2",
+     "id": "app:7#3",
      "row": "APP-CPEXCLUDED-BACK",
      "target": {
       "kind": "flow",
@@ -20220,7 +20692,7 @@
       "noAlert": true,
       "outcome": "appSends"
      },
-     "id": "app:5#3",
+     "id": "app:7#4",
      "row": "DL-CONFIRM",
      "target": {
       "kind": "flow",
@@ -20249,7 +20721,7 @@
       ],
       "wait": 20
      },
-     "id": "app:5#4",
+     "id": "app:7#5",
      "row": "DL-CONFIRM",
      "target": {
       "kind": "flow",
@@ -20274,13 +20746,21 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "app:7",
+   "method": "testAppScreens07",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "outcome": "opensApp",
       "screen": "reconnect"
      },
-     "id": "app:5#5",
+     "id": "app:8#0",
      "row": "DL-HOME",
      "target": {
       "kind": "flow",
@@ -20302,21 +20782,13 @@
        }
       ]
      }
-    }
-   ],
-   "id": "app:5",
-   "method": "testAppScreens05",
-   "seed": {},
-   "surface": "app"
-  },
-  {
-   "cases": [
+    },
     {
      "expect": {
       "outcome": "opensApp",
       "screen": "homeAssistantPage"
      },
-     "id": "app:6#0",
+     "id": "app:8#1",
      "row": "DL-HOME",
      "target": {
       "args": [
@@ -20337,7 +20809,7 @@
       ],
       "outcome": "appAbsent"
      },
-     "id": "app:6#1",
+     "id": "app:8#2",
      "row": "APP-HOME-TOAST",
      "target": {
       "args": [
@@ -20361,7 +20833,7 @@
       "outcome": "opensApp",
       "screen": "chargePointDetails"
      },
-     "id": "app:6#2",
+     "id": "app:8#3",
      "row": "N-CP-BRAIN",
      "target": {
       "background": true,
@@ -20388,7 +20860,7 @@
       "outcome": "opensApp",
       "screen": "chargePointDetails"
      },
-     "id": "app:6#3",
+     "id": "app:8#4",
      "row": "N-CP-LOCAL",
      "target": {
       "background": true,
@@ -20415,7 +20887,7 @@
       "outcome": "opensApp",
       "screen": "home"
      },
-     "id": "app:6#4",
+     "id": "app:8#5",
      "row": "N-SAFETY",
      "target": {
       "background": true,
@@ -20436,8 +20908,8 @@
      }
     }
    ],
-   "id": "app:6",
-   "method": "testAppScreens06",
+   "id": "app:8",
+   "method": "testAppScreens08",
    "seed": {},
    "surface": "app"
   },
@@ -21190,5 +21662,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "8b55924467a66f52b5766a15c3e30070f0f6a16d2c0d25df5cb1ab5cbbdfc68f"
+ "tableSha256": "6ee8426bed55f7cddc4efa50de422e5572b7b20fdc36f7891532b9d97823a62f"
 }

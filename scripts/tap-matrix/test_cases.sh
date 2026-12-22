@@ -157,6 +157,11 @@ thread = re.search(r'static let thread = "(\w+)"', "".join(t for t in swift.valu
 pushes = {r: t["steps"][0]["push"]["aps"].get("thread-id") for r, t, _ in cases.APP_EXTRA if r.startswith("N-")}
 assert pushes == {"N-CP-BRAIN": thread, "N-CP-LOCAL": thread, "N-SAFETY": None}, pushes
 print("ok   every ChargePoint alert the phone makes has the thread its tap needs, and the test pushes carry it")
+# Every edit sheet that asks before a swipe drops a change (#295) is tapped: Rename, and the six in EDIT_SHEETS.
+asking = {f: t.count(".hearthDiscardGuard(") for f, t in swift.items() if ".hearthDiscardGuard(" in t}
+assert sum(asking.values()) == len(cases.EDIT_SHEETS) + 1, ("an edit sheet with no case, or a case with no sheet", asking)
+assert 'noAlarmFlag = "-tapMatrixNoAlarm"' in swift["Hearth/TapMatrixSeams.swift"] and 'arguments.contains(noAlarmFlag) { config.entityId = "" }' in swift["Hearth/TapMatrixSeams.swift"]
+print("ok   every edit sheet that asks is tapped, both ways out")
 # W-LIGHTS-TILE-PENDING: the second tap is inside the pending time, and the house confirms only after it.
 ttl = float(re.search(r"lightPendingTTL: TimeInterval = (\d+)", swift["HearthKit/Sources/HearthKit/LightsPending.swift"]).group(1))
 light = next(w for w in cases.WIDGET_STATES if w[0] == "lights-pending")
