@@ -160,6 +160,9 @@ targets:
     sources:
       - HearthTapMatrixTests
       - path: HearthRenderTests/RenderSupport.swift
+      # Where the app plans a key's touch area (QA-177): the near-key rows tap by the same functions.
+      - path: HearthKit/Sources/HearthKit/Panels/KeyTouchArea.swift
+      - path: HearthKit/Sources/HearthKit/AlarmDoorRowsLayout.swift
     dependencies:
       - target: Hearth
     settings:

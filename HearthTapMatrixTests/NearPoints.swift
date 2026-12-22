@@ -68,9 +68,9 @@ enum NearPoints {
     }
 
     /// Points just inside each of the key's edges, and its centre when asked: each must work.
-    static func edges(key: CGRect, sides: [Side], centre: Bool) -> [Point] {
+    static func edges(key: CGRect, sides: [Side], centre: Bool, inset: CGFloat = edgeInset) -> [Point] {
         (centre ? [Point(name: "centre", at: CGPoint(x: key.midX, y: key.midY))] : [])
-            + sides.map { Point(name: "\($0.rawValue) edge", at: point(key, $0, outside: -edgeInset)) }
+            + sides.map { Point(name: "\($0.rawValue) edge", at: point(key, $0, outside: -inset)) }
     }
 
     private static func point(_ key: CGRect, _ side: Side, outside d: CGFloat) -> CGPoint {

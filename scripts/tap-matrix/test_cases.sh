@@ -381,10 +381,21 @@ large = {(w, "large") for w in ("Lights", "Favourites", "Activity")}   # the res
 assert sizes | large == tapped, (sizes | large) ^ tapped
 print("ok   QA-177: every widget and size, the three large ones too, is tapped beside its keys")
 for g in near:   # a method has 12 launches: 1 or 2 to seed, 2 per alarm command, 3 kept in reserve
-    sends = sum(len(r["sides"]) + r["centre"] for r in g.get("near", []) if r["mode"] == "edges")
+    sends = sum(len(r["sides"]) + r["centre"] + r.get("reported", False) for r in g.get("near", []) if r["mode"] == "edges")
     if cases.NEAR.get(g["id"].split(":")[1], {}).get("safety"): assert 1 + 2 * max(sends - 1, 0) + 3 <= 12, (g["id"], sends)
     if re.search("Sweep(Above|Below|Left|Right)$", g["id"]): assert len(g["near"]) == 1 and len(g["near"][0]["sides"]) == 1, g["id"]
 print("ok   QA-177: each method's commands fit its launches, also where every sweep point sends")
+# The keys that take taps around their drawing: planned by the app's own functions, which count with the app's own numbers.
+kit = sys.argv[1] + "/../../HearthKit/Sources/HearthKit/"; tests = sys.argv[1] + "/../../HearthTapMatrixTests/"
+numbers = lambda path: dict(re.findall(r"public static let (\w+) = ([0-9.]+)$", open(path).read(), re.M))
+app, copy = numbers(kit + "Panels/PanelLayout.swift"), numbers(tests + "PanelNumbers.swift")
+assert len(copy) == 6 and all(app.get(k) == v for k, v in copy.items()), "PanelNumbers.swift differs from the app's PanelLayout"
+yml = open(sys.argv[1] + "/../../project.yml").read()
+assert all("      - path: HearthKit/Sources/HearthKit/" + f in yml for f in ("Panels/KeyTouchArea.swift", "AlarmDoorRowsLayout.swift")), "the areas aren't the app's"
+grown = {r["keys"] for g, r in rules if r.get("reported")}
+assert grown == {k for sid, st in cases.NEAR.items() if st["safety"] or sid == "ThermoMedium" for k, _ in st["keys"]}, "a key that grows has no Grown method"
+assert "key.frame" not in eng[eng.index("static func nearTaps("):eng.index("private static func areaList(")].replace("area == key.frame", "").replace("key.frame.offsetBy", "").replace("x: key.frame.midX, y: key.frame.midY", ""), "a near-key point is measured from a reported frame"
+print("ok   QA-177: a key that grows is tapped by its planned area, counted with the app's own numbers")
 n = fn("near"); assert "if plan.taps.isEmpty, " in n and "pass: false" in n[n.index("if plan.taps.isEmpty, "):], "a rule with nothing to tap passes unseen"
 t = fn("nearTap"); assert t.index("skipped(gid:") < t.index("tap(CGPoint") < t.index("judge(gid:") < t.index("restore(gid:")
 assert "notSent" not in eng

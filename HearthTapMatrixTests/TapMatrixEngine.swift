@@ -760,13 +760,18 @@ final class TapMatrix {
         // on each side that stays inside the card and off every other control, nothing may happen.
         if let edge = rules.first(where: { $0["edge"] as? Bool == true }) {
             let buttons = items.filter(\.isButton)
+            // A key that grows (`NearAreas`) is measured by its planned area, 2 pt outside it: the middle of nobody's 4 pt.
+            guard let areas = Self.touchAreas(buttons, items: items, card: f) else {
+                return record(gid: gid, row: edge["row"] as? String ?? "?", target: "edge", pass: false,
+                              detail: "HARNESS FAULT: a key is reported outside its planned area")
+            }
             var points: [(String, CGPoint)] = []
-            for b in buttons {
-                let r = b.frame
-                for (side, p) in [("left", CGPoint(x: r.minX - 3, y: r.midY)), ("right", CGPoint(x: r.maxX + 3, y: r.midY)),
-                                  ("above", CGPoint(x: r.midX, y: r.minY - 3)), ("below", CGPoint(x: r.midX, y: r.maxY + 3))] {
+            for (b, r) in zip(buttons, areas) {
+                let d: CGFloat = r == b.frame ? 3 : 2
+                for (side, p) in [("left", CGPoint(x: r.minX - d, y: r.midY)), ("right", CGPoint(x: r.maxX + d, y: r.midY)),
+                                  ("above", CGPoint(x: r.midX, y: r.minY - d)), ("below", CGPoint(x: r.midX, y: r.maxY + d))] {
                     guard f.insetBy(dx: 2, dy: 2).contains(p),
-                          !buttons.contains(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(p) }) else { continue }
+                          !areas.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(p) }) else { continue }
                     points.append(("\(b.label) \(side)", p))
                 }
             }
@@ -779,7 +784,7 @@ final class TapMatrix {
                 }
                 operations = []   // a point expects no command
                 var expect = edge["expect"] as? [String: Any] ?? ["outcome": "noop"]
-                expect["nearest"] = Self.nearestKeys(to: p, buttons)
+                expect["nearest"] = Self.nearestKeys(to: p, buttons, areas: areas)
                 if let why = expectCaught(&expect) {
                     record(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)", pass: false, detail: "HARNESS FAULT: \(why)"); continue
                 }
@@ -863,13 +868,29 @@ final class TapMatrix {
     }
 
     /// The labels of the keys nearest to `p` as measured, for a point's result: it expects none of them to act.
-    private static func nearestKeys(to p: CGPoint, _ buttons: [Item]) -> [String] {
-        NearPoints.nearestKeys(to: p, in: buttons.map(\.frame)).map { buttons[$0].label }
+    private static func nearestKeys(to p: CGPoint, _ buttons: [Item], areas: [CGRect]) -> [String] {
+        NearPoints.nearestKeys(to: p, in: areas).map { buttons[$0].label }
+    }
+
+    /// Where each of `keys` takes taps, on the screen: its planned area (`NearAreas`), or its reported frame when it
+    /// doesn't grow. nil: a key is reported outside its planned area, so the card isn't laid out as planned.
+    private static func touchAreas(_ keys: [Item], items: [Item], card f: CGRect) -> [CGRect]? {
+        let labels: [NearAreas.Label] = items.map { ($0.label, $0.isButton, $0.frame.offsetBy(dx: -f.minX, dy: -f.minY)) }
+        var out: [CGRect] = []
+        for key in keys {
+            let own = key.frame.offsetBy(dx: -f.minX, dy: -f.minY)
+            guard let area = NearAreas.area(of: (key.label, true, own), in: labels, card: f.size) else { out.append(key.frame); continue }
+            guard area.insetBy(dx: -1, dy: -1).contains(own) else { return nil }
+            out.append(area.offsetBy(dx: f.minX, dy: f.minY))
+        }
+        return out
     }
 
     /// The taps one near-key rule makes on the card `items` (offsets from the card's corner). `mode`:
     /// reading (each reading, at its point closest to each key), sweep (set distances outside each key)
-    /// or edges (just inside each key's edges).
+    /// or edges (just inside each key's edges). A key that grows (`NearAreas`) is measured by its planned area: inside
+    /// it exactly that key acts, in the gap beside it none does. `reported`: also the middle of the frame iOS reports,
+    /// where VoiceOver activates it.
     /// `skipped`: the keys of an "any key" rule with no reading within its reach, so none is left out unseen.
     private static func nearTaps(_ rule: [String: Any], items: [Item], card f: CGRect) -> (taps: [NearTap], skipped: [String]) {
         func matches(_ pattern: String, _ label: String) -> Bool { label.range(of: pattern, options: .regularExpression) != nil }
@@ -877,51 +898,63 @@ final class TapMatrix {
         let buttons = items.filter(\.isButton)
         let keys = buttons.filter { matches(rule["keys"] as? String ?? "$^", $0.label) }
         let sides = (rule["sides"] as? [String])?.compactMap(NearPoints.Side.init(rawValue:)) ?? NearPoints.Side.allCases
+        guard let areas = touchAreas(buttons, items: items, card: f) else { return ([], []) }   // the rule fails
         var taps: [NearTap] = [], skipped: [String] = []
         func add(_ target: String, _ p: CGPoint, _ key: Item, _ wanted: [String: Any]) {
             var expect = wanted
-            expect["nearest"] = nearestKeys(to: p, buttons)
+            expect["nearest"] = nearestKeys(to: p, buttons, areas: areas)
             taps.append(NearTap(row: row, target: target, offset: CGVector(dx: p.x - f.minX, dy: p.y - f.minY), expect: expect,
                                 key: key, keyAt: key.frame.offsetBy(dx: -f.minX, dy: -f.minY)))
         }
-        for key in keys {
+        for (key, area) in zip(buttons, areas) where keys.contains(key) {
             switch rule["mode"] as? String {
             case "reading":
                 let wanted = rule["reading"] as? String ?? ".", places = rule["places"] as? [String] ?? ["above", "beside", "below"]
                 // A control's own words are the control, never a reading, unless the rule says the reading is one
                 // (`links`: #290's small Thermostat draws its room readings as one link).
                 let links = rule["links"] as? Bool == true ? buttons.filter { !keys.contains($0) && matches(wanted, $0.label) } : []
-                let controls = buttons.filter { !links.contains($0) }.map(\.frame)
+                let controls = zip(buttons, areas).filter { !links.contains($0.0) }.map(\.1)
                 let texts = items.filter { i in
                     !i.isButton && matches(wanted, i.label) && !controls.contains { $0.contains(CGPoint(x: i.frame.midX, y: i.frame.midY)) }
                 }
-                let readings = (texts + links).filter { places.contains(NearPoints.place(of: $0.frame, from: key.frame)) }
+                let readings = (texts + links).filter { places.contains(NearPoints.place(of: $0.frame, from: area)) }
                 // Each key on its own: a rule for two keys never leaves one out because the other has a reading.
                 let within = rule["within"] as? Double ?? 15
-                let picked = NearPoints.chosen(readings.map { ($0.frame, key.frame) }, limit: within)
-                if rule["keys"] as? String == ".", picked.allSatisfy({ NearPoints.gap(readings[$0].frame, key.frame) > within }) {
+                let picked = NearPoints.chosen(readings.map { ($0.frame, area) }, limit: within)
+                if rule["keys"] as? String == ".", picked.allSatisfy({ NearPoints.gap(readings[$0].frame, area) > within }) {
                     skipped.append(key.label); continue   // far from every reading: the key's sweep taps around it
                 }
                 if picked.isEmpty { return ([], skipped) }   // a key the rule names has no reading: the rule fails
                 for n in picked {
                     let r = readings[n]
-                    add("'\(r.label)' \(Int(NearPoints.gap(r.frame, key.frame).rounded())) pt from \(key.label)",
-                        NearPoints.nearest(in: r.frame, to: key.frame), key, expect)
+                    add("'\(r.label)' \(Int(NearPoints.gap(r.frame, area).rounded())) pt from \(key.label)",
+                        NearPoints.nearest(in: r.frame, to: area), key, expect)
                 }
             case "sweep":
                 let distances = (rule["distances"] as? [Double] ?? []).map { CGFloat($0) }
-                for p in NearPoints.sweep(key: key.frame, sides: sides, distances: distances, card: f,
-                                          others: buttons.filter { $0 != key }.map(\.frame)) { add("\(key.label), \(p.name)", p.at, key, expect) }
+                for p in NearPoints.sweep(key: area, sides: sides, distances: distances, card: f,
+                                          others: zip(buttons, areas).filter { $0.0 != key }.map(\.1)) { add("\(key.label), \(p.name)", p.at, key, expect) }
             case "edges":
                 guard let own = ownCall(expect, label: key.label) else { return ([], skipped) }   // the rule fails: whose command is it?
-                for p in NearPoints.edges(key: key.frame, sides: sides, centre: rule["centre"] as? Bool ?? false) {
+                for p in NearPoints.edges(key: area, sides: sides, centre: rule["centre"] as? Bool ?? false,
+                                          inset: area == key.frame ? NearPoints.edgeInset : NearPoints.inset) {
                     add("\(key.label), \(p.name)", p.at, key, own)
+                }
+                if rule["reported"] as? Bool == true {
+                    add("\(key.label), reported middle", CGPoint(x: key.frame.midX, y: key.frame.midY), key, own)
                 }
             default: break
             }
         }
         if let least = rule["least"] as? Int, keys.count < least { return ([], skipped) }
         return (taps, skipped)
+    }
+
+    /// The planned areas of the keys that grow, from the card's corner, for the result.
+    private static func areaList(_ items: [Item], card f: CGRect) -> [String] {
+        let buttons = items.filter(\.isButton)
+        guard let areas = touchAreas(buttons, items: items, card: f) else { return ["a key is reported outside its planned area"] }
+        return zip(buttons, areas).filter { $0.0.frame != $0.1 }.map { "\($0.0.label) \(brief($0.1.offsetBy(dx: -f.minX, dy: -f.minY)))" }
     }
 
     /// Runs a group's near-key rules. A rule that finds nothing to tap fails: it never passes unseen.
@@ -941,11 +974,12 @@ final class TapMatrix {
         let plans = rules.map { ($0, Self.nearTaps($0, items: items, card: f)) }
         record(gid: gid, row: "DISCOVERY", target: "near", pass: true, detail: items.map {
             "\($0.isButton ? "[b] " : "")\($0.label) \(Self.brief($0.frame.offsetBy(dx: -f.minX, dy: -f.minY)))" }.joined(separator: "; "),
-               facts: ["planned": plans.flatMap { $0.1.taps.map { [$0.row, $0.target] } }, "noReadingNear": Set(plans.flatMap(\.1.skipped)).sorted()])
+               facts: ["planned": plans.flatMap { $0.1.taps.map { [$0.row, $0.target] } }, "noReadingNear": Set(plans.flatMap(\.1.skipped)).sorted(),
+                       "areas": Self.areaList(items, card: f)])
         for (rule, plan) in plans {
             if plan.taps.isEmpty, rule["keys"] as? String != "." || plan.skipped.isEmpty {
                 record(gid: gid, row: rule["row"] as? String ?? "?", target: "\(rule["mode"] ?? "?") \(rule["keys"] ?? "?")", pass: false,
-                       detail: "nothing to tap: the card draws too few such keys, no reading or free space by one, or no one command is a key's")
+                       detail: "nothing to tap: the card draws too few such keys, no reading or free space by one, no one command is a key's, or a key is reported outside its planned area")
             }
             for t in plan.taps { nearTap(t, gid: gid, frame: frame, base: base, reseed: reseed) }
         }

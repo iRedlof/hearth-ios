@@ -13915,6 +13915,260 @@
   },
   {
    "cases": [],
+   "id": "near:Alarm:GrownDoor",
+   "identity": [
+    "^Arm home$"
+   ],
+   "method": "testNearAlarmGrownDoor",
+   "near": [
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Check again$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Unlock Front Door$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "centre": false,
+     "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
+      "outcome": "sends",
+      "service": "lock.unlock"
+     },
+     "keys": "^Unlock Front Door$",
+     "mode": "edges",
+     "reported": true,
+     "row": "W-NEAR-EDGE",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:Alarm:GrownGarage",
+   "identity": [
+    "^Arm home$"
+   ],
+   "method": "testNearAlarmGrownGarage",
+   "near": [
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Open Garage$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "centre": false,
+     "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.open_cover"
+       }
+      ],
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "keys": "^Open Garage$",
+     "mode": "edges",
+     "reported": true,
+     "row": "W-NEAR-EDGE",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:Alarm:GrownArmHome",
+   "identity": [
+    "^Arm home$"
+   ],
+   "method": "testNearAlarmGrownArmHome",
+   "near": [
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Arm home$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "centre": false,
+     "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_home"
+       }
+      ],
+      "outcome": "sends",
+      "service": "alarm_control_panel.alarm_arm_home"
+     },
+     "keys": "^Arm home$",
+     "mode": "edges",
+     "reported": true,
+     "row": "W-NEAR-EDGE",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:Alarm:GrownArmAway",
+   "identity": [
+    "^Arm home$"
+   ],
+   "method": "testNearAlarmGrownArmAway",
+   "near": [
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Arm away$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "centre": false,
+     "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_away"
+       }
+      ],
+      "outcome": "sends",
+      "service": "alarm_control_panel.alarm_arm_away"
+     },
+     "keys": "^Arm away$",
+     "mode": "edges",
+     "reported": true,
+     "row": "W-NEAR-EDGE",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
    "id": "near:Alarm:OnMain",
    "identity": [
     "^Arm home$"
@@ -16778,6 +17032,216 @@
   },
   {
    "cases": [],
+   "id": "near:AlarmArmed:GrownDoor",
+   "identity": [
+    "^Disarm$"
+   ],
+   "method": "testNearAlarmArmedGrownDoor",
+   "near": [
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Lock Front Door$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "centre": false,
+     "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
+      "outcome": "sends",
+      "service": "lock.lock"
+     },
+     "keys": "^Lock Front Door$",
+     "mode": "edges",
+     "reported": true,
+     "row": "W-NEAR-EDGE",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_away"
+     },
+     "cover.garage_door": {
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:AlarmArmed:GrownGarage",
+   "identity": [
+    "^Disarm$"
+   ],
+   "method": "testNearAlarmArmedGrownGarage",
+   "near": [
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Close Garage$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "centre": false,
+     "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.close_cover"
+       }
+      ],
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "keys": "^Close Garage$",
+     "mode": "edges",
+     "reported": true,
+     "row": "W-NEAR-EDGE",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_away"
+     },
+     "cover.garage_door": {
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:AlarmArmed:GrownDisarm",
+   "identity": [
+    "^Disarm$"
+   ],
+   "method": "testNearAlarmArmedGrownDisarm",
+   "near": [
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Disarm$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "centre": false,
+     "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_disarm"
+       }
+      ],
+      "outcome": "sends",
+      "service": "alarm_control_panel.alarm_disarm"
+     },
+     "keys": "^Disarm$",
+     "mode": "edges",
+     "reported": true,
+     "row": "W-NEAR-EDGE",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_away"
+     },
+     "cover.garage_door": {
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
    "id": "near:AlarmMoving",
    "identity": [
     "^Stop Garage$"
@@ -17693,6 +18157,70 @@
      "keys": "^Stop Garage$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "cover.garage_door": {
+      "state": "opening"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:AlarmMoving:GrownGarage",
+   "identity": [
+    "^Stop Garage$"
+   ],
+   "method": "testNearAlarmMovingGrownGarage",
+   "near": [
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Stop Garage$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "centre": false,
+     "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.stop_cover"
+       }
+      ],
+      "outcome": "sends",
+      "service": "cover.stop_cover"
+     },
+     "keys": "^Stop Garage$",
+     "mode": "edges",
+     "reported": true,
+     "row": "W-NEAR-EDGE",
      "sides": [
       "above",
       "below",
@@ -18740,6 +19268,86 @@
   },
   {
    "cases": [],
+   "id": "near:AlarmOneDoor:GrownDoor",
+   "identity": [
+    "^Unlock Front Door$"
+   ],
+   "method": "testNearAlarmOneDoorGrownDoor",
+   "near": [
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Check again$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Unlock Front Door$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "centre": false,
+     "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
+      "outcome": "sends",
+      "service": "lock.unlock"
+     },
+     "keys": "^Unlock Front Door$",
+     "mode": "edges",
+     "reported": true,
+     "row": "W-NEAR-EDGE",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "args": [
+     "-tapMatrixNoGarage"
+    ],
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
    "id": "near:AlarmOneDoor:OnMain",
    "identity": [
     "^Unlock Front Door$"
@@ -19750,6 +20358,73 @@
      "keys": "^Lock Front Door$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "args": [
+     "-tapMatrixNoGarage"
+    ],
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:AlarmOneDoorUnlocked:GrownDoor",
+   "identity": [
+    "^Lock Front Door$"
+   ],
+   "method": "testNearAlarmOneDoorUnlockedGrownDoor",
+   "near": [
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Lock Front Door$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "centre": false,
+     "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
+      "outcome": "sends",
+      "service": "lock.lock"
+     },
+     "keys": "^Lock Front Door$",
+     "mode": "edges",
+     "reported": true,
+     "row": "W-NEAR-EDGE",
      "sides": [
       "above",
       "below",
@@ -22904,6 +23579,123 @@
      "keys": "^Raise heat setpoint",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "marker": "Hallway"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:ThermoMedium:GrownSteps",
+   "identity": [
+    "^Raise heat setpoint, now "
+   ],
+   "method": "testNearThermoMediumGrownSteps",
+   "near": [
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Check again$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^(Lower|Raise) heat setpoint",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "centre": false,
+     "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
+      "outcome": "sends",
+      "service": "climate.set_temperature",
+      "wait": 3
+     },
+     "keys": "^Lower heat setpoint",
+     "mode": "edges",
+     "reported": true,
+     "row": "W-NEAR-EDGE",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "centre": false,
+     "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
+      "outcome": "sends",
+      "service": "climate.set_temperature",
+      "wait": 3
+     },
+     "keys": "^Raise heat setpoint",
+     "mode": "edges",
+     "reported": true,
+     "row": "W-NEAR-EDGE",
      "sides": [
       "above",
       "below",

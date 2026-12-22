@@ -727,6 +727,20 @@ NEAR_IDLE = {"LightsMedium": "^Kitchen, ", "FavouritesMedium": "^Coffee maker, "
 IDLE_WATCH = 35
 
 
+RELOAD_KEY = "^Check again$"
+# The keys that take taps around their drawing (QA-177, `NearAreas`): 1 pt inside each side of its planned area and at the
+# middle of the frame iOS reports, a key acts once; 2 pt outside, in the gap that is nobody's, nothing does; the points
+# past that gap are the neighbour's own, 1 pt inside its area. {state: [(name, its keys' indices, keys whose gaps are tapped)]}
+GROWN = {"Alarm": [("Door", [0], [RELOAD_KEY, "^Unlock Front Door$"]), ("Garage", [1], ["^Open Garage$"]), ("ArmHome", [2], ["^Arm home$"]), ("ArmAway", [3], ["^Arm away$"])],
+         "AlarmOneDoor": [("Door", [0], [RELOAD_KEY, "^Unlock Front Door$"])], "ThermoMedium": [("Steps", [0, 1], [RELOAD_KEY, "^(Lower|Raise) heat setpoint"])],
+         "AlarmArmed": [("Door", [0], ["^Lock Front Door$"]), ("Garage", [1], ["^Close Garage$"]), ("Disarm", [2], ["^Disarm$"])],
+         "AlarmMoving": [("Garage", [0], ["^Stop Garage$"])], "AlarmOneDoorUnlocked": [("Door", [0], ["^Lock Front Door$"])]}
+
+
+def grown(keys, e):
+    return dict(edges(keys, e), reported=True)
+
+
 def near_groups():
     """[(method, group id, state, rules, proofOnly)]. A full run taps every reading once, one 7 pt sweep and two
     edges per key. The rest is the proof's (proofOnly, run by --only, chosen by near_proof.py): the readings
@@ -753,6 +767,8 @@ def near_groups():
         # so the readings three times and every key's sweep fit one method.
         if sid in NEAR_GATE: add("Gate", st["rules"] * NEAR_GATE_READINGS + [sweep(k, NEAR_GATE_SWEEP) for k, _ in keys])
         if sid in NEAR_IDLE: add("Idle", [dict(sweep(NEAR_IDLE[sid], [2], ["above"]), expect=dict(NOTHING, quietFor=IDLE_WATCH))])
+        for name, inside, gaps in GROWN.get(sid, []):
+            add(f"Grown{name}", [sweep(k, [2]) for k in gaps] + [grown(*keys[i]) for i in inside])
         if sid in NEAR_ON_MAIN: add("OnMain", [sweep(NEAR_ON_MAIN[sid], [4], ["above"])])
     return out
 
