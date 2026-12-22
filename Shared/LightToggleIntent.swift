@@ -1,6 +1,7 @@
 import AppIntents
 import WidgetKit
 import HearthKit
+import os
 
 /// Toggle a light straight from the widget tile (`light.turn_on` / `turn_off`), then reload so the
 /// tile verifies against real HA state (never fakes success). Lights aren't gated.
@@ -20,7 +21,13 @@ struct LightToggleIntent: AppIntent {
         guard id.hasPrefix("light.") else { return .result() }
         // A second tap while this light is still "Turning on…" the same way does nothing (F-105
         // Q16, QA-98): the first tap's call is the one that counts.
-        guard !lightTapIsRepeat(LightsPendingStore.load()[id], turnOn: turnOn, now: .now) else { return .result() }
+        guard !lightTapIsRepeat(LightsPendingStore.load()[id], turnOn: turnOn, now: .now) else {
+            #if DEBUG
+            // The tap tests' only proof that this tap arrived: it changes nothing else. No light is named.
+            Logger(subsystem: "com.rohit.hearth", category: "LightTap").notice("light tap sends nothing: a repeat")
+            #endif
+            return .result()
+        }
         // Pending (never flipped) until a reload shows HA agreeing or the entry expires. Claimed
         // before the read, so a tap landing during it is a repeat too.
         let pending = LightPending(turnOn: turnOn, at: .now)
