@@ -82,8 +82,14 @@ final class RacingSave: @unchecked Sendable {
             defer { other = nil }
             return other
         }) else { return 0 }
-        let started = Task { await work() }
+        let running = DispatchSemaphore(value: 0)
+        let started = Task(priority: .high) {
+            running.signal()
+            return await work()
+        }
         lock.withLock { task = started }
+        // Running first, however busy the machine is; then a moment to queue on the runtime.
+        _ = running.wait(timeout: .now() + 20)
         Thread.sleep(forTimeInterval: 0.2)
         return EIO
     }
