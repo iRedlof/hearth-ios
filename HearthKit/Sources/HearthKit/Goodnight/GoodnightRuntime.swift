@@ -29,9 +29,9 @@ public enum GoodnightRuntime {
     ///   - injectedFetchState: Optional injected closure for fetching HA state (for testing). Returns (allLights, panelSupportsNight).
     ///   - injectedCloseCover: Optional injected closure for closing covers (for testing).
     ///   - injectedTurnOffLights: Optional injected closure for turning off lights (for testing).
-    ///   - injectedLock: Optional injected closure for locking (for testing).
-    ///   - injectedArm: Optional injected closure for arming (for testing).
     ///   - injectedRecord: Optional injected closure for recording action history (for testing). Defaults to ActionHistoryStore.record.
+    ///   - client: Optional Home Assistant client (for testing). The lock and alarm steps have no stand-in: a test runs their real checks (QA-216).
+    ///   - wait: The pause before each confirming read.
     /// - Returns: Per-step success flags.
     public static func run(
         config: GoodnightConfig,
@@ -40,15 +40,17 @@ public enum GoodnightRuntime {
         injectedFetchState: (@Sendable (HaConfig) async -> ([String], Bool))? = nil,
         injectedCloseCover: (@Sendable (String) async throws -> Void)? = nil,
         injectedTurnOffLights: (@Sendable ([String]) async throws -> Void)? = nil,
-        injectedLock: (@Sendable () async -> Bool)? = nil,
-        injectedArm: (@Sendable (String) async -> Bool)? = nil,
-        injectedRecord: (@Sendable (ActionHistoryRecord) -> Void)? = nil
+        injectedRecord: (@Sendable (ActionHistoryRecord) -> Void)? = nil,
+        client injectedClient: HaClient? = nil,
+        wait: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(2)) }
     ) async -> GoodnightResult {
+        let client = injectedClient ?? HaClient(haConfig)
+
         // Fetch all lights and alarm state to build the plan
         let (allLights, panelSupportsNight) = if let injected = injectedFetchState {
             await injected(haConfig)
         } else {
-            await fetchStateForPlanning(haConfig: haConfig)
+            await fetchStateForPlanning(client: client)
         }
 
         // Build the plan
@@ -103,11 +105,7 @@ public enum GoodnightRuntime {
         // Step 3: Lock
         let locked: Bool
         if let lockId = plan.lockId {
-            if let injected = injectedLock {
-                locked = await injected()
-            } else {
-                locked = await performLockAction(entityID: lockId, haConfig: haConfig)
-            }
+            locked = await performLockAction(entityID: lockId, client: client, wait: wait)
         } else {
             locked = true  // No lock configured = not applicable = success
         }
@@ -116,11 +114,7 @@ public enum GoodnightRuntime {
         let armed: Bool
         if let armMode = plan.armMode {
             let action = armModeToAction(armMode)
-            if let injected = injectedArm {
-                armed = await injected(action)
-            } else {
-                armed = await performArmAction(entityID: haConfig.entityId, action: action, haConfig: haConfig)
-            }
+            armed = await performArmAction(entityID: haConfig.entityId, action: action, client: client, wait: wait)
         } else {
             armed = true  // No alarm configured = not applicable = success
         }
@@ -173,8 +167,8 @@ public enum GoodnightRuntime {
     ///   - panelSupportsNight: true if we couldn't read the panel (assume Night capable) OR
     ///     if the panel actually supports Night; false only if we successfully read a panel that
     ///     lacks Night support.
-    private static func fetchStateForPlanning(haConfig: HaConfig) async -> ([String], Bool) {
-        let client = HaClient(haConfig)
+    private static func fetchStateForPlanning(client: HaClient) async -> ([String], Bool) {
+        let haConfig = client.config
 
         // Fetch 1: All lights (independent)
         let allLights: [String]
@@ -211,8 +205,8 @@ public enum GoodnightRuntime {
     /// **Reduced confirmation budget:** Lock-screen intents have tight execution windows.
     /// Uses 3 confirmation attempts (6s) instead of the interactive default (10 attempts = 20s)
     /// to fit lock + arm within the OS's intent budget.
-    private static func performLockAction(entityID: String, haConfig: HaConfig) async -> Bool {
-        let client = HaClient(haConfig)
+    private static func performLockAction(entityID: String, client: HaClient,
+                                          wait: @Sendable () async throws -> Void) async -> Bool {
         let isCurrent: @Sendable () -> Bool = { true }  // Goodnight runs unconditionally
         do {
             let result = try await executeAlarmAction(
@@ -229,7 +223,7 @@ public enum GoodnightRuntime {
                 send: { command in
                     try await client.callService(domain: command.domain, service: command.service, entityId: command.entityID)
                 },
-                wait: { try await Task.sleep(for: .seconds(2)) },
+                wait: wait,
                 confirmationAttempts: 3  // Reduced for lock-screen intent (vs default 10)
             )
             return result == .confirmed
@@ -244,8 +238,8 @@ public enum GoodnightRuntime {
     /// **Reduced confirmation budget:** Lock-screen intents have tight execution windows.
     /// Uses 3 confirmation attempts (6s) instead of the interactive default (10 attempts = 20s)
     /// to fit lock + arm within the OS's intent budget.
-    private static func performArmAction(entityID: String, action: String, haConfig: HaConfig) async -> Bool {
-        let client = HaClient(haConfig)
+    private static func performArmAction(entityID: String, action: String, client: HaClient,
+                                         wait: @Sendable () async throws -> Void) async -> Bool {
         let isCurrent: @Sendable () -> Bool = { true }  // Goodnight runs unconditionally
         do {
             let result = try await executeAlarmAction(
@@ -262,7 +256,7 @@ public enum GoodnightRuntime {
                 send: { command in
                     try await client.callService(domain: command.domain, service: command.service, entityId: command.entityID)
                 },
-                wait: { try await Task.sleep(for: .seconds(2)) },
+                wait: wait,
                 confirmationAttempts: 3  // Reduced for lock-screen intent (vs default 10)
             )
             return result == .confirmed
