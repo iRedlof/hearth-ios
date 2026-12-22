@@ -132,6 +132,21 @@ struct ArmFollowUpTests {
         #expect(shared.contains("await HouseNotify.cancelAll(where: goesWithSafetyAlerts)"))
     }
 
+    // MARK: A Disarm that left and failed
+
+    @Test("The reading from before it decides only after a plain refusal", arguments: [
+        (HaError("Service rejected", code: 400), true), (HaError(HaClientText.notSent, code: 401), false),
+        (HaError("Sign-in rejected: check the token", code: 401), false), (HaError("Bad gateway", code: 502), false),
+        (URLError(.timedOut), false), (CancellationError(), false), (URLError(.cancelled), false),
+    ] as [(any Error, Bool)])
+    func failedDisarm(_ error: any Error, _ decides: Bool) {
+        let disarm = CardDisarm(store: House().store, alert: GoodnightAlert(show: { _, _ in }, remove: {}), runs: nil, home: "home")
+        disarm.saw(Self.reading("disarmed"))
+        #expect(disarm.readsDisarmed)
+        disarm.failed(error)
+        #expect(disarm.readsDisarmed == decides, "\(error)")
+    }
+
     // MARK: 401, three readings
 
     @Test("An Arm answered 401 is read up to three times before \"wasn't sent\"", arguments: [
