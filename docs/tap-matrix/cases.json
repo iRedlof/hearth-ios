@@ -18322,8 +18322,10 @@
         "tap": "Kitchen, On · 80%"
        },
        {
+        "before": 9.8,
+        "lands": "/api/template",
         "tap": "Kitchen, Turning off…",
-        "within": 9.0
+        "within": 8.0
        }
       ]
      }
@@ -18341,6 +18343,645 @@
    "tellApart": [
     "^Lights( ›)?$",
     "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "light.turn_on",
+      "tile": "Bedroom, Off",
+      "turns": true
+     },
+     "id": "ws:lights-double#0",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "apart": 0.4,
+        "tapTwice": "Bedroom, Off"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lights-double",
+   "method": "testWidgetState08",
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:thermo-greyed#0",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "ha": 500,
+         "id": "B-idle"
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tapText": "^Lower heat setpoint, .*, unavailable$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:thermo-greyed#1",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "ha": 500,
+         "id": "B-idle"
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tapText": "^Mode(, .*, control unavailable)?$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:thermo-greyed#2",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "ha": 500,
+         "id": "B-idle"
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tapText": "^Fan(, .*, control unavailable)?$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:thermo-greyed#3",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "ha": 500,
+         "id": "B-idle"
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tapText": "^Resume(, control unavailable)?$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:thermo-greyed",
+   "method": "testWidgetState09",
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "marker": "Hallway"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Raise heat setpoint, now "
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:thermo-greyed-working#0",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapKey": "^Raise heat setpoint"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "climate.set_temperature"
+        ]
+       },
+       {
+        "tapText": "^Lower heat setpoint, .*, unavailable$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:thermo-greyed-working",
+   "method": "testWidgetState09",
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "marker": "Hallway",
+    "serviceMode": "hang"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Raise heat setpoint, now "
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "switch.turn_on",
+      "tile": "Coffee maker, Off",
+      "turns": true
+     },
+     "id": "ws:fav-double#0",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "apart": 0.4,
+        "tapTwice": "Coffee maker, Off"
+       },
+       {
+        "appSaid": [
+         "TileRun",
+         "tile tap sends nothing"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:fav-double",
+   "method": "testWidgetState10",
+   "seed": {
+    "family": "medium",
+    "gallery": "Favourites",
+    "marker": "Coffee"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Favourites$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "switch.turn_on"
+     },
+     "id": "ws:fav-running#0",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Coffee maker, Off"
+       },
+       {
+        "tap": "Coffee maker, Turning on…",
+        "within": 9.0
+       },
+       {
+        "appSaid": [
+         "TileRun",
+         "tile tap sends nothing"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:fav-running",
+   "method": "testWidgetState10",
+   "seed": {
+    "family": "medium",
+    "gallery": "Favourites",
+    "marker": "Coffee",
+    "serviceMode": "hang"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Favourites$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "ws:fav-noanswer#0",
+     "row": "W-TILE-UNCONFIRMED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Guest mode, Off"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "input_boolean.turn_on"
+        ]
+       },
+       {
+        "tap": "Guest mode, No answer · Check again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "ws:fav-noanswer#1",
+     "row": "W-TILE-UNCONFIRMED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Guest mode, Off"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "input_boolean.turn_on"
+        ]
+       },
+       {
+        "stub": {
+         "id": "B-idle",
+         "serviceMode": "fail",
+         "tileRecord": "locked"
+        }
+       },
+       {
+        "tap": "Guest mode, No answer · Check again"
+       },
+       {
+        "appSaid": [
+         "TileRun",
+         "tile tap not recorded"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:fav-noanswer",
+   "method": "testWidgetState11",
+   "seed": {
+    "family": "medium",
+    "gallery": "Favourites",
+    "marker": "Coffee",
+    "serviceMode": "fail"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Favourites$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "light.turn_on",
+      "tile": "Corner lamp, Off",
+      "turns": true
+     },
+     "id": "ws:fav-notsent#0",
+     "row": "W-TILE-NOTRUN",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Corner lamp, Off"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "light.turn_on"
+        ]
+       },
+       {
+        "stub": {
+         "id": "B-idle"
+        }
+       },
+       {
+        "tap": "Corner lamp, Not sent · Try again"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:fav-notsent",
+   "method": "testWidgetState11",
+   "seed": {
+    "family": "medium",
+    "gallery": "Favourites",
+    "marker": "Coffee",
+    "serviceMode": "refuse"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Favourites$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "script.turn_on"
+     },
+     "id": "ws:quick-double#0",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "apart": 0.4,
+        "tapTwice": "Movie time, Never run"
+       },
+       {
+        "appSaid": [
+         "TileRun",
+         "tile tap sends nothing"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:quick-double",
+   "method": "testWidgetState12",
+   "seed": {
+    "family": "medium",
+    "gallery": "Quick",
+    "marker": "Movie"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Quick actions$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "script.turn_on"
+     },
+     "id": "ws:quick-running#0",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Good night, Never run"
+       },
+       {
+        "tap": "Good night, running",
+        "within": 9.0
+       },
+       {
+        "appSaid": [
+         "TileRun",
+         "tile tap sends nothing"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:quick-running",
+   "method": "testWidgetState12",
+   "seed": {
+    "family": "medium",
+    "gallery": "Quick",
+    "marker": "Movie",
+    "serviceMode": "hang"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Quick actions$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "script.turn_on"
+     },
+     "id": "ws:quick-notconfirmed#0",
+     "row": "W-TILE-UNCONFIRMED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "All lights off, Never run"
+       },
+       {
+        "wait": 4
+       },
+       {
+        "mark": true,
+        "sent": [
+         "script.turn_on"
+        ]
+       },
+       {
+        "stub": {
+         "id": "B-idle"
+        }
+       },
+       {
+        "tap": "All lights off may have run; not confirmed."
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:quick-notconfirmed",
+   "method": "testWidgetState13",
+   "seed": {
+    "family": "medium",
+    "gallery": "Quick",
+    "marker": "Movie",
+    "serviceMode": "fail"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Quick actions$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "script.turn_on"
+     },
+     "id": "ws:quick-notrun#0",
+     "row": "W-TILE-NOTRUN",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Clean floor, Never run"
+       },
+       {
+        "wait": 4
+       },
+       {
+        "mark": true,
+        "sent": [
+         "script.turn_on"
+        ]
+       },
+       {
+        "stub": {
+         "id": "B-idle"
+        }
+       },
+       {
+        "tap": "Clean floor, Didn't run · Try again"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:quick-notrun",
+   "method": "testWidgetState13",
+   "seed": {
+    "family": "medium",
+    "gallery": "Quick",
+    "marker": "Movie",
+    "serviceMode": "refuse"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Quick actions$"
    ]
   },
   {
@@ -20549,5 +21190,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "3deb83beaede2ca1eb3efbffb935aed791a4cbe37cb549f7bf846d7a7cb52f39"
+ "tableSha256": "8b55924467a66f52b5766a15c3e30070f0f6a16d2c0d25df5cb1ab5cbbdfc68f"
 }

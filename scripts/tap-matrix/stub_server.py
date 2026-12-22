@@ -13,7 +13,7 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
   snapshot (`<data>/stages/<id>.json`, its times moved to now); `command` answers 202 with the request
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
 - Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost][, "after": {command: stage id}][, "ha": 401]
-  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|hang][, "confirmAfter": <seconds until a switched entity reads so>]} or {"probe": <http code>} (the brain
+  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
   [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
 
@@ -202,6 +202,47 @@ def settle(row, mode):
                 STATE["snapshot"] = json.load(open(os.path.join(DATA["dir"], "stages", f"{then}.json")))
 
 
+def lock_tile_record(locked):
+    """The tiles' own record (#307, TileRunRuntime) can't be written while `locked`; every other stage post frees it. The run's
+    own Simulator only. Why it couldn't be done, or None."""
+    if locked == DATA.get("tileRecordLocked", False):
+        return None
+    if not DATA.get("udid"):
+        return "no Simulator to lock the tile record in"
+    got = subprocess.run(["xcrun", "simctl", "get_app_container", DATA["udid"], "com.rohit.hearth", "groups"], capture_output=True, text=True)
+    dirs = [os.path.join(line.split("\t", 1)[1].strip(), "Library/Application Support/TileRuns") for line in got.stdout.splitlines() if "\t" in line]
+    dirs = [d for d in dirs if os.path.isdir(d)]
+    if len(dirs) != 1:
+        return f"{len(dirs)} tile records found, not one"
+    os.chmod(dirs[0], 0o500 if locked else 0o700)
+    DATA["tileRecordLocked"] = locked
+    record({"kind": "control", "tileRecord": "locked" if locked else "free"})
+    return None
+
+
+def said_since(lines, words, since):
+    """How many log lines (`log show --style ndjson`) say `words` at or after `since`."""
+    count = 0
+    for line in lines:
+        try:
+            e = json.loads(line)
+            at = datetime.datetime.strptime(e["timestamp"], "%Y-%m-%d %H:%M:%S.%f%z").timestamp()
+        except (ValueError, KeyError, TypeError):
+            continue   # the header and the closing line are no entries
+        count += words in (e.get("eventMessage") or "") and at >= since
+    return count
+
+
+def app_said(category, words, since):
+    """What Hearth itself logged in the run's Simulator: the proof that a tap which must send nothing did reach it."""
+    if not DATA.get("udid") or not re.fullmatch(r"\w+", category) or not words:
+        return None
+    last = max(10, int(time.time() - since) + 5)
+    got = subprocess.run(["xcrun", "simctl", "spawn", DATA["udid"], "log", "show", "--last", f"{last}s", "--style", "ndjson", "--predicate",
+                          f'subsystem == "com.rohit.hearth" AND category == "{category}"'], capture_output=True, text=True)
+    return said_since(got.stdout.splitlines(), words, since) if got.returncode == 0 else None
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "HearthTapMatrixStub/1"
 
@@ -287,6 +328,8 @@ class Handler(BaseHTTPRequestHandler):
                 mode = STATE["serviceMode"]
             if mode == "fail":
                 return self.reply(500, {"message": "tap-matrix stub service failure"})
+            if mode == "refuse":   # Home Assistant's own "no": known not to have run
+                return self.reply(400, {"message": "tap-matrix stub refuses the service"})
             if mode == "hang":
                 time.sleep(SERVICE_HANG_S)
             else:
@@ -356,17 +399,24 @@ class Handler(BaseHTTPRequestHandler):
                     STATE["ha"] = parsed["ha"]
             with LOCK:   # every stage post sets these (absent = the demo house as is, services answer)
                 STATE["haPatch"] = parsed.get("haPatch") if isinstance(parsed.get("haPatch"), dict) else {}
-                STATE["serviceMode"] = parsed.get("serviceMode") if parsed.get("serviceMode") in ("ok", "fail", "hang") else "ok"
+                STATE["serviceMode"] = parsed.get("serviceMode") if parsed.get("serviceMode") in ("ok", "fail", "refuse", "hang") else "ok"
                 wait = parsed.get("confirmAfter")
                 STATE["confirmAfter"] = wait if isinstance(wait, (int, float)) and 0 < wait <= 60 else 0
                 STATE["posts"] += 1
                 STATE["after"] = parsed.get("after") if isinstance(parsed.get("after"), dict) else {}
                 STATE["link"] = "bound" if parsed.get("link") == "bound" else None
+            fault = lock_tile_record(parsed.get("tileRecord") == "locked")
+            if fault:
+                return self.reply(500, {"error": fault})
             if parsed.get("commandMode") in ("ok", "fail", "slow", "hang", "lost"):
                 with LOCK:
                     STATE["commandMode"] = parsed["commandMode"]
             record({"kind": "control", "stage": parsed.get("id"), "commandMode": STATE["commandMode"]})
             return self.reply(200, {"ok": True, "stage": parsed.get("id")})
+        if p == "/_stub/said":
+            q = parse_qs(u.query)
+            said = app_said((q.get("category") or [""])[0], (q.get("words") or [""])[0], float((q.get("since") or ["0"])[0]))
+            return self.reply(200, {"count": said}) if said is not None else self.reply(500, {"error": "the Simulator's log can't be read"})
         if p == "/_stub/push" and method == "POST":
             # A notification for the run's own Simulator (N-* rows): simctl push, on this host.
             udid = DATA.get("udid")

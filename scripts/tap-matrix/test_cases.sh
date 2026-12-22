@@ -160,8 +160,22 @@ print("ok   every ChargePoint alert the phone makes has the thread its tap needs
 # W-LIGHTS-TILE-PENDING: the second tap is inside the pending time, and the house confirms only after it.
 ttl = float(re.search(r"lightPendingTTL: TimeInterval = (\d+)", swift["HearthKit/Sources/HearthKit/LightsPending.swift"]).group(1))
 light = next(w for w in cases.WIDGET_STATES if w[0] == "lights-pending")
-assert light[5][0][1]["steps"][-1]["within"] < ttl < light[4]["confirmAfter"], "the second tap isn't on a pending light"
+second = light[5][0][1]["steps"][-1]
+assert second["within"] < second["before"] < ttl < light[4]["confirmAfter"], "the second tap isn't on a pending light, or its proof outlasts the pending time"
+assert second["lands"] == "/api/template" and "/api/template" in open("HearthCore/Sources/HearthCore/HaClient.swift", encoding="utf-8").read(), "the Lights card reads its lights elsewhere"
 print("ok   the pending light: tapped again within its pending time, confirmed after it")
+# The tiles' steps (#307): the words the cases tap and the log lines they rest on are the app's own.
+run, look = swift["Shared/TileRunRuntime.swift"], swift["HearthKit/Sources/HearthKit/TileRun.swift"]
+assert 'category: "TileRun"' in run and 'logger.notice("tile tap sends nothing: ' in run and 'logger.error("tile tap not recorded, not sent: ' in run
+assert "Application Support/TileRuns" in run and "Application Support/TileRuns" in open("scripts/tap-matrix/stub_server.py").read()
+assert all(f'"{w}"' in look for w in ("Turning on…", ", running", "Not sent · Try again", "Didn't run · Try again", "No answer · Check again", " may have run; not confirmed."))
+tiles_ = {w[0]: w for w in cases.WIDGET_STATES if w[0].startswith(("fav-", "quick-")) and w[0] != "quick-unavailable"}
+assert {r for w in tiles_.values() for r, _, _ in w[5]} == {"W-TILE-RUNNING", "W-TILE-NOTRUN", "W-TILE-UNCONFIRMED"} and len(tiles_) == 8, sorted(tiles_)
+for w in tiles_.values():
+    for r, t, e in w[5]:
+        proven = any("appSaid" in s for s in t["steps"])
+        assert r != "W-TILE-RUNNING" or proven and e["count"] == 1, ("a tap that sends nothing, with no proof that it landed", w[0])
+print("ok   the tiles' running, not run and not confirmed cases tap the app's own words, and prove each tap that sends nothing")
 # Review of d140f8d2: where the evidence rules (tested in testSelfEvidence) are used.
 def fun(name): b = eng[eng.index(f"func {name}("):]; return b[:b.index("\n    }\n")]
 for f in ("judge", "judgeLock", "judgeApp"):   # every verdict that can pass a tap: one rule, after the last read of the log
@@ -247,7 +261,9 @@ for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
-            if "within" in s: assert g["surface"] != "cp-lock" and set(s) == {"tap", "within"} and i, ("within limits a tap after another", gid, c["row"]); s = {"tap": s["tap"]}
+            if "within" in s: assert g["surface"] != "cp-lock" and set(s) - {"lands", "before"} == {"tap", "within"} and i and ("lands" in s) == ("before" in s), ("within limits a tap after another", gid, c["row"]); s = {"tap": s["tap"]}
+            if "tapTwice" in s: assert set(s) == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and c["expect"].get("count") == 1, ("two taps, one command", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
+            if "appSaid" in s: assert i == len(steps) - 1 and any(k in steps[i - 1] for k in ("tap", "tapTwice")), ("the app's log is read for the last tap", gid, c["row"])
             assert set(s) - {"sent"} <= (lock if g["surface"] == "cp-lock" else other) and len(set(s) - {"sent"}) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {" in open("HearthTapMatrixTests/TapMatrixEngine.swift").read()
@@ -333,6 +349,19 @@ with tempfile.TemporaryDirectory() as d:
     call("/_stub/stage", {"id": "s", "commandMode": "fail", "after": {"accept": "t"}}); accept("a"); assert until(lambda: rows() == [("a", "failed")]) and now_stage() is None
     call("/_stub/stage", {"id": "s", "commandMode": "slow", "after": {"accept": "t"}}); accept("a"); call("/_stub/stage", {"id": "s"}); time.sleep(2.5)
     assert rows() == [] and now_stage() is None and stub.STATE["after"] == {}, "a stage posted again takes nothing of the last one"
+    # A refused service is Home Assistant's own "no" (4xx), a failed one isn't; and the app's log is counted by words and time.
+    import urllib.error
+    def code(mode):
+        call("/_stub/stage", {"id": "s", "serviceMode": mode})
+        try: call("/api/services/light/turn_on", {"entity_id": "light.b"}); return 200
+        except urllib.error.HTTPError as e: return e.code
+    assert (code("refuse"), code("fail"), code("ok"), code("nonsense")) == (400, 500, 200, 200)
+    line = lambda t, m: json.dumps({"timestamp": f"2026-12-22 13:50:{t:02d}.500000-0800", "eventMessage": m})
+    at = 1797976235.0   # 13:50:35 there
+    lines = ["Filtering the log data", line(30, "tile tap sends nothing: used"), line(36, "tile tap sends nothing: used"), line(37, "tile command done"), "", '{"count": 3}']
+    assert stub.said_since(lines, "tile tap sends nothing", at) == 1 and stub.said_since(lines, "tile tap", at - 10) == 2 and stub.said_since(lines, "none", 0) == 0
+    assert stub.lock_tile_record(False) is None and stub.lock_tile_record(True), "with no Simulator nothing can be locked, and it says so"
+    assert stub.app_said("TileRun", "x", 0) is None, "with no Simulator its log can't be read"
     server.shutdown(); server.server_close()
 twins = seeds["w:Home Alarm:ha-401"]["cases"]
 assert [(c["row"], c["target"]["label"], c["target"]["nth"], c["expect"]["screen"]) for c in twins] == [("W-ALL-SETUP", "Sign in", n, "reconnect") for n in (0, 1)]

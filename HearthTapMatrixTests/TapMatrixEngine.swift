@@ -443,8 +443,49 @@ final class TapMatrix {
                         lastAmbiguity = String(format: "TIMING: '%@' was ready %.1f s after the tap before it, its limit is %.0f s: not tapped", label, Date().timeIntervalSince(tappedAt), limit)
                         return false
                     }
+                    let first = tappedAt.timeIntervalSince1970, tapping = Date().timeIntervalSince1970
                     guard el.tap() else { return false }
                     flowTaps.append(label); tappedAt = Date()
+                    if let path = step["lands"] as? String, let before = step["before"] as? Double {
+                        // The proof that a tap which must send nothing reached its tile: iOS reloads a widget once after its key's
+                        // work, so the widget reads anew. Only a read before `before` s after the first tap counts: then its own comes.
+                        var landed = false
+                        repeat {
+                            landed = Self.landed(stubLog(since: caseSeq), path: path, after: tapping, until: first + before)
+                            if !landed { Thread.sleep(forTimeInterval: 0.3) }
+                        } while !landed && Date().timeIntervalSince1970 < first + before + 0.5
+                        guard landed else {
+                            lastAmbiguity = String(format: "LANDING NOT SEEN: '%@' was tapped %.1f s after the tap before it, but its widget didn't read again by %.1f s", label, tapping - first, before)
+                            return false
+                        }
+                    }
+                } else if let label = step["tapTwice"] as? String {
+                    // A person's double tap: the same point again `apart` s after the first tap, whatever is drawn there by then.
+                    guard let el = waitLiveButton(label, in: frame, timeout: 8) else { return false }
+                    let at = CGPoint(x: el.frame.midX, y: el.frame.midY)
+                    guard el.tap() else { return false }
+                    let one = Date()
+                    Thread.sleep(forTimeInterval: step["apart"] as? Double ?? 0.4)
+                    tap(at)
+                    let gap = Date().timeIntervalSince(one)
+                    flowTaps.append(label); tappedAt = one
+                    NSLog("TAPMATRIX double tap on '%@': %.2f s apart", label, gap)
+                    guard Self.isDoubleTap(gap) else {
+                        lastAmbiguity = String(format: "TIMING: the two taps were %.2f s apart, not %.1f to %.1f s", gap, Self.doubleTap.lowerBound, Self.doubleTap.upperBound)
+                        return false
+                    }
+                } else if let words = step["appSaid"] as? [String], words.count == 2 {
+                    // Hearth's own log says what the last tap did ([category, words]), once: the tap reached it.
+                    let since = tappedAt.timeIntervalSince1970 - 1, until = Date().addingTimeInterval(20)
+                    var said: Int?
+                    repeat {
+                        said = appSaid(category: words[0], words: words[1], since: since)
+                        if said ?? 0 == 0 { Thread.sleep(forTimeInterval: 1) }
+                    } while said ?? 0 == 0 && Date() < until
+                    guard said == 1 else {
+                        lastAmbiguity = "LANDING NOT SEEN: Hearth logged '\(words[1])' \(said.map { "\($0) times" } ?? "(its log can't be read)") after the tap, not once"
+                        return false
+                    }
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
                 } else if let word = step["waitDrawn"] as? String {
@@ -897,6 +938,25 @@ final class TapMatrix {
         return (turn, turn.seconds == nil ? "TILE: \(Int(Self.tileLimit)) s after its command it doesn't say '\(want)'" : nil)
     }
 
+    /// The gap a person's double tap has, in seconds.
+    static let doubleTap = 0.3...1.0
+    static func isDoubleTap(_ gap: TimeInterval) -> Bool { doubleTap.contains(gap) }
+
+    /// Whether the stub's log has a request to `path` in that time (pure, self-tested). An unread log proves nothing.
+    static func landed(_ log: StubLog, path: String, after: Double, until: Double) -> Bool {
+        log.readable && log.entries.contains { e in
+            guard e["path"] as? String == path, let t = e["t"] as? Double else { return false }
+            return t > after && t < until
+        }
+    }
+
+    /// How often Hearth logged `words` since then; nil: the log can't be read.
+    private func appSaid(category: String, words: String, since: Double) -> Int? {
+        var parts = URLComponents()
+        parts.queryItems = [URLQueryItem(name: "category", value: category), URLQueryItem(name: "words", value: words), URLQueryItem(name: "since", value: "\(since)")]
+        return stubGet("/_stub/said?" + (parts.percentEncodedQuery ?? ""))?["count"] as? Int
+    }
+
     /// What tile_times.py lists; null: not drawn within the limit.
     static func tileFacts(_ turn: TileTurn?) -> [String: Any] {
         guard let turn else { return [:] }
@@ -945,7 +1005,7 @@ final class TapMatrix {
         // A tile that must turn is followed from here instead, at least as long: its time is part of the result.
         var tile: (turn: TileTurn?, miss: String?)?
         if outcome == "sends", expect["turns"] as? Bool == true, front == "springboard", log.matches(expect) {
-            tile = followTile(target, in: frame(), sentAt: log.serviceTimes.last)
+            tile = followTile(expect["tile"] as? String ?? target, in: frame(), sentAt: log.serviceTimes.last)
         }
         if front == "springboard", !stepFirst, tile?.turn == nil { Thread.sleep(forTimeInterval: outcome == "sends" ? 2.5 : 1.2) }
         // A step can draw late (the intent, then WidgetKit's redraw): wait for its words, up to 10 s in

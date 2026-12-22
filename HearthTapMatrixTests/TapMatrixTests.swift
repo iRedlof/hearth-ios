@@ -3240,7 +3240,7 @@ final class TapMatrixTests: XCTestCase {
     /// Every outcome cases.json expects.
     static let outcomes = ["appAbsent", "appNoSend", "appReads", "appSends", "appShows", "busy", "closes", "drawn", "early", "exception", "noop", "openAppKey", "opensApp", "opensUrl", "reads", "sends", "step", "systemAlert"]
     /// Every widget group and the size it needs.
-    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
+    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("ws:lights-double", "medium"), ("ws:thermo-greyed", "medium"), ("ws:thermo-greyed-working", "medium"), ("ws:fav-double", "medium"), ("ws:fav-running", "medium"), ("ws:fav-noanswer", "medium"), ("ws:fav-notsent", "medium"), ("ws:quick-double", "medium"), ("ws:quick-running", "medium"), ("ws:quick-notconfirmed", "medium"), ("ws:quick-notrun", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
 
     override func setUp() {
         continueAfterFailure = true
@@ -3279,6 +3279,16 @@ final class TapMatrixTests: XCTestCase {
     /// The stub's log: unread is never "nothing sent", a late send is its own tap's, a reset is only a known
     /// key's command, a button only a rule for any button covers is unmapped, a gated key not drawn is missing.
     func testSelfEvidence() {
+        // A double tap is two taps 0.3 to 1 s apart; and a tap that sends nothing landed only if its widget read again in time.
+        XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
+        func reread(_ entries: [[String: Any]], readable: Bool = true) -> Bool {
+            TapMatrix.landed(TapMatrix.StubLog(entries: entries, readable: readable), path: "/api/template", after: 100, until: 109.8)
+        }
+        XCTAssertTrue(reread([["path": "/api/template", "t": 101.0]]), "a re-read after the tap wasn't seen")
+        XCTAssertFalse(reread([]), "a tap with no re-read counted as landed"); XCTAssertFalse(reread([["path": "/api/template", "t": 99.0]]), "a read before the tap counted")
+        XCTAssertFalse(reread([["path": "/api/template", "t": 110.0]]), "the widget's own re-read at 10 s counted")
+        XCTAssertFalse(reread([["path": "/api/states/light.kitchen", "t": 101.0]]), "the first tap's own wait counted")
+        XCTAssertFalse(reread([["path": "/api/template", "t": 101.0]], readable: false), "an unread log proved a landing")
         typealias Log = TapMatrix.StubLog
         let unlock: [String: Any] = ["method": "POST", "path": "/api/services/lock/unlock"]
         let check: [String: Any] = ["method": "POST", "path": "/v1/phone/command", "t": 20.0, "body": ["command": "checkPlugs", "via": "card"],
@@ -4118,6 +4128,11 @@ final class TapMatrixTests: XCTestCase {
     func testWidgetState06() throws { try run("testWidgetState06") }
     func testWidgetState07() throws { try run("testWidgetState07") }
     func testWidgetState08() throws { try run("testWidgetState08") }
+    func testWidgetState09() throws { try run("testWidgetState09") }
+    func testWidgetState10() throws { try run("testWidgetState10") }
+    func testWidgetState11() throws { try run("testWidgetState11") }
+    func testWidgetState12() throws { try run("testWidgetState12") }
+    func testWidgetState13() throws { try run("testWidgetState13") }
     func testWidgetSignedOut00() throws { try run("testWidgetSignedOut00") }
     func testWidgetSignedOut01() throws { try run("testWidgetSignedOut01") }
     func testDeepLinks() throws { try run("testDeepLinks") }

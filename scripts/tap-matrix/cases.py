@@ -731,6 +731,9 @@ SIGNED_OUT_CASES = {"Home Alarm": [("W-ALL-SETUP", key("Sign in", nth=n), expect
 STUB = lambda **control: {"stub": dict({"id": "B-idle"}, **control)}
 LOCK, GARAGE, ALARM = "lock.front_door", "cover.garage_door", "alarm_control_panel.home_alarm"
 unlocked = {LOCK: {"state": "unlocked"}}
+OLD_READING = [STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs")]
+TWICE = lambda label: {"tapTwice": label, "apart": 0.4}
+TILE_USED = {"appSaid": ["TileRun", "tile tap sends nothing"]}   # Hearth's own log: a tap on a used drawing arrived, once
 WIDGET_STATES = [
     # (id, gallery, family, marker, seed extras, cases)
     ("alarm-unconfirmed", "Home Alarm", "medium", "Front door", {}, [
@@ -778,8 +781,43 @@ WIDGET_STATES = [
     # #296: a second tap while the tile says "Turning off…" sends nothing. The house confirms after the pending time
     # (lightPendingTTL, 10 s) is over, and the second tap must come before that, or it is a new tap.
     ("lights-pending", "Lights", "medium", "Kitchen", {"confirmAfter": 20}, [
-        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tap": "Kitchen, Turning off…", "within": 9.0}),
+        # The second tap must send nothing, so its landing is proven by the re-read iOS gives a widget after its key's work: the
+        # card reads its lights again before 10 s, when the pending time ends and it would read anyway.
+        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tap": "Kitchen, Turning off…", "within": 8.0, "lands": "/api/template", "before": 9.8}),
          expect("sends", service="light.turn_off", count=1))]),
+    ("lights-double", "Lights", "medium", "Kitchen", {}, [
+        ("W-LIGHTS-TILE-PENDING", flow(TWICE("Bedroom, Off")), expect("sends", service="light.turn_on", count=1, turns=True, tile="Bedroom, Off"))]),
+    # Every greyed key of the Thermostat (QA-223): on an old reading, and while a command runs. Nothing sent, Hearth not opened.
+    ("thermo-greyed", "Thermostat", "medium", "Hallway", {}, [
+        ("W-ALL-DISABLED", flow(*OLD_READING, {"tapText": f"^{word}$"}), expect("noop"))
+        for word in ("Lower heat setpoint, .*, unavailable", "Mode(, .*, control unavailable)?", "Fan(, .*, control unavailable)?", "Resume(, control unavailable)?")]),
+    ("thermo-greyed-working", "Thermostat", "medium", "Hallway", {"serviceMode": "hang"}, [
+        ("W-ALL-DISABLED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(1.5), SENT("climate.set_temperature"), {"tapText": "^Lower heat setpoint, .*, unavailable$"}),
+         expect("noop"))]),
+    # The tiles' own steps (#307, QA-41): one command for each start, however often the tile is tapped. A failed tile keeps its
+    # words for 5 min, so each group taps tiles the ones before it left alone.
+    ("fav-double", "Favourites", "medium", "Coffee", {}, [
+        ("W-TILE-RUNNING", flow(TWICE("Coffee maker, Off"), TILE_USED), expect("sends", service="switch.turn_on", count=1, turns=True, tile="Coffee maker, Off"))]),
+    ("fav-running", "Favourites", "medium", "Coffee", {"serviceMode": "hang"}, [
+        ("W-TILE-RUNNING", flow(TAP("Coffee maker, Off"), {"tap": "Coffee maker, Turning on…", "within": 9.0}, TILE_USED), expect("sends", service="switch.turn_on", count=1))]),
+    ("fav-noanswer", "Favourites", "medium", "Coffee", {"serviceMode": "fail"}, [
+        ("W-TILE-UNCONFIRMED", flow(TAP("Guest mode, Off"), WAIT(3), SENT("input_boolean.turn_on"), TAP("Guest mode, No answer · Check again")), expect("reads")),
+        # The same key when its tap can't be written down (40ec928c): still only a read.
+        ("W-TILE-UNCONFIRMED", flow(TAP("Guest mode, Off"), WAIT(3), SENT("input_boolean.turn_on"), STUB(serviceMode="fail", tileRecord="locked"),
+                                    TAP("Guest mode, No answer · Check again"), {"appSaid": ["TileRun", "tile tap not recorded"]}), expect("reads"))]),
+    ("fav-notsent", "Favourites", "medium", "Coffee", {"serviceMode": "refuse"}, [
+        ("W-TILE-NOTRUN", flow(TAP("Corner lamp, Off"), WAIT(3), SENT("light.turn_on"), STUB(), TAP("Corner lamp, Not sent · Try again")),
+         expect("sends", service="light.turn_on", count=1, turns=True, tile="Corner lamp, Off"))]),
+    ("quick-double", "Quick", "medium", "Movie", {}, [
+        ("W-TILE-RUNNING", flow(TWICE("Movie time, Never run"), TILE_USED), expect("sends", service="script.turn_on", count=1))]),
+    ("quick-running", "Quick", "medium", "Movie", {"serviceMode": "hang"}, [
+        ("W-TILE-RUNNING", flow(TAP("Good night, Never run"), {"tap": "Good night, running", "within": 9.0}, TILE_USED), expect("sends", service="script.turn_on", count=1))]),
+    ("quick-notconfirmed", "Quick", "medium", "Movie", {"serviceMode": "fail"}, [
+        ("W-TILE-UNCONFIRMED", flow(TAP("All lights off, Never run"), WAIT(4), SENT("script.turn_on"), STUB(), TAP("All lights off may have run; not confirmed.")),
+         expect("sends", service="script.turn_on", count=1))]),
+    ("quick-notrun", "Quick", "medium", "Movie", {"serviceMode": "refuse"}, [
+        ("W-TILE-NOTRUN", flow(TAP("Clean floor, Never run"), WAIT(4), SENT("script.turn_on"), STUB(), TAP("Clean floor, Didn't run · Try again")),
+         expect("sends", service="script.turn_on", count=1))]),
 ]
 
 # --- deep links (section 7): the system opens the URL; the landing is asserted ---------------------
@@ -1285,6 +1323,16 @@ final class TapMatrixTests: XCTestCase {{
     /// The stub's log: unread is never "nothing sent", a late send is its own tap's, a reset is only a known
     /// key's command, a button only a rule for any button covers is unmapped, a gated key not drawn is missing.
     func testSelfEvidence() {{
+        // A double tap is two taps 0.3 to 1 s apart; and a tap that sends nothing landed only if its widget read again in time.
+        XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
+        func reread(_ entries: [[String: Any]], readable: Bool = true) -> Bool {{
+            TapMatrix.landed(TapMatrix.StubLog(entries: entries, readable: readable), path: "/api/template", after: 100, until: 109.8)
+        }}
+        XCTAssertTrue(reread([["path": "/api/template", "t": 101.0]]), "a re-read after the tap wasn't seen")
+        XCTAssertFalse(reread([]), "a tap with no re-read counted as landed"); XCTAssertFalse(reread([["path": "/api/template", "t": 99.0]]), "a read before the tap counted")
+        XCTAssertFalse(reread([["path": "/api/template", "t": 110.0]]), "the widget's own re-read at 10 s counted")
+        XCTAssertFalse(reread([["path": "/api/states/light.kitchen", "t": 101.0]]), "the first tap's own wait counted")
+        XCTAssertFalse(reread([["path": "/api/template", "t": 101.0]], readable: false), "an unread log proved a landing")
         typealias Log = TapMatrix.StubLog
         let unlock: [String: Any] = ["method": "POST", "path": "/api/services/lock/unlock"]
         let check: [String: Any] = ["method": "POST", "path": "/v1/phone/command", "t": 20.0, "body": ["command": "checkPlugs", "via": "card"],
