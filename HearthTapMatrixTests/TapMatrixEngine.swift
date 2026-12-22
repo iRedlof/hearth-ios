@@ -714,6 +714,7 @@ final class TapMatrix {
                                                drawsAll: { ScreenText.drawsAll($0, in: seen) })
                 pass = visible
                 stepDetail += " visible(re-host OCR)=\(visible): \(ScreenText.describe(seen).prefix(160))"
+                    + (lastWrapped.isEmpty ? "" : " keys drawn on two lines: \(lastWrapped)")
             }
         case "closes":
             // Positive evidence, as on the Lock Screen (re-review I-4): each of its base keys is back
@@ -731,6 +732,7 @@ final class TapMatrix {
                                                 absentDrawn: ScreenText.drawsAny(closeAbsent, in: seen))
                 pass = visible
                 stepDetail += " visible(re-host OCR)=\(visible): \(ScreenText.describe(seen).prefix(160))"
+                    + (lastWrapped.isEmpty ? "" : " keys drawn on two lines: \(lastWrapped)")
             }
         case "early":
             // Nothing sent or opened, "Tap again" drawn, and the step's own caption still on the card (a
@@ -1824,6 +1826,8 @@ final class TapMatrix {
     private var caseBaseItems: [Item] = []
     /// The base key whose place a flow tapped blind (recorded in the case's detail).
     private var blindTap: String?
+    /// Labels the last re-host read drew on two lines (recorded: coordinator, 2026-12-22, the Snooze keys).
+    private var lastWrapped: [String] = []
 
     /// Which of the step's words the card drew (live) just before the judged tap (or the flow's mark);
     /// nil when not read, and then no step passes.
@@ -2117,7 +2121,9 @@ final class TapMatrix {
         // Right of the rail, where the keys and the step's caption are drawn (the rail's hero can draw a
         // key's own word, e.g. the Beacon's "Join").
         let rail = card.width * 0.36
-        return ScreenText.stacked(ScreenText.read(CGRect(x: card.minX + rail, y: card.minY, width: card.width - rail, height: card.height)))
+        let read = ScreenText.stackedWithJoins(ScreenText.read(CGRect(x: card.minX + rail, y: card.minY, width: card.width - rail, height: card.height)))
+        lastWrapped = read.joined
+        return read.lines
     }
 
     /// A step is seen when each of its keys is drawn once as a whole key line ("Accept now" inside the
