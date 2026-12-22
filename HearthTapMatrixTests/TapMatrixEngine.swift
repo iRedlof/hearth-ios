@@ -1016,10 +1016,15 @@ final class TapMatrix {
 
     /// The card was just found again on the Home Screen: re-take the dock-strip proof from here.
     private func rebaselineHome() {
+        guard Self.mayRebaseline(front: frontmost(), cardFound: true) else { return }   // the callers just found the card
         let until = Date().addingTimeInterval(3)
         while homeHash() != homeBase && Date() < until { Thread.sleep(forTimeInterval: 0.5) }
         if homeHash() != homeBase { homeBase = homeHash() }
     }
+
+    /// The dock-strip proof may be re-taken only from the Home Screen itself, with the card on it: never
+    /// from an app in front, whose own pixels would then count as the Home Screen.
+    static func mayRebaseline(front: String, cardFound: Bool) -> Bool { front == "springboard" && cardFound }
 
     private func restore(frame: () -> CGRect, base: String, reseed: () -> Void) {
         if frontmost() != "springboard" {
@@ -1373,6 +1378,11 @@ final class TapMatrix {
                           detail: "the widget isn't on the Home Screen (texts drawn: \(shown))")
         }
         let locate = { self.findWidget(marker: marker, swipe: false) ?? found }
+        // As runCard: after a tap brought an app forward the card is found again and the "on the Home
+        // Screen" proof re-taken (rerun L: without it every later row of the group failed onHome).
+        cardCache = found
+        cardRelocate = { self.findWidget(marker: marker) }
+        defer { cardRelocate = nil }
         let base = bodyHash(found)
         markerPrefix = false   // the other widgets are found by their marker inside a text (findWidget)
         currentMarker = marker

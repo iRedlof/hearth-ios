@@ -74,6 +74,10 @@ final class TapMatrixTests: XCTestCase {
                        "a proof already drawn before the action counted")
         XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: [], drawnNow: false), "a proof not drawn (or covered) counted")
         XCTAssertTrue(TapMatrix.proofIsNew("Discard changes?", before: [], drawnNow: true), "a new proof didn't count")
+        // Rerun L: the "on the Home Screen" proof is re-taken only from the Home Screen, with the card on it.
+        XCTAssertTrue(TapMatrix.mayRebaseline(front: "springboard", cardFound: true), "the Home Screen's proof couldn't be re-taken")
+        XCTAssertFalse(TapMatrix.mayRebaseline(front: "hearth", cardFound: true), "an app in front became the Home Screen's proof")
+        XCTAssertFalse(TapMatrix.mayRebaseline(front: "springboard", cardFound: false), "a page without the card became the proof")
         // 2026-12-21: a widget step and close are judged by the card's live elements, never by pixels.
         let step = ["Tap Accept now again to confirm", "Not yet", "Accept now"], all = Set(step)
         func stepPass(quiet: Bool = true, words: [String] = step, before: Set<String> = ["Accept now"], after: Set<String> = all) -> Bool {

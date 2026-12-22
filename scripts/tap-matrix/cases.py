@@ -327,10 +327,12 @@ WIDGETS = {
         {"match": "^Arm home$", "row": "W-ALARM-ARM", "expect": expect("sends", service="alarm_control_panel.alarm_arm_home")},
         {"match": "^Arm away$", "row": "W-ALARM-ARM", "expect": expect("sends", service="alarm_control_panel.alarm_arm_away")},
         {"match": "^Disarm$", "row": "W-ALARM-DISARM", "expect": expect("sends", service="alarm_control_panel.alarm_disarm")},
-        {"match": "^Lock$", "row": "W-LOCK-LOCK", "expect": expect("sends", service="lock.lock")},
-        {"match": "^Unlock$", "row": "W-LOCK-UNLOCK", "expect": expect("sends", service="lock.unlock")},
-        {"match": "^Open$", "row": "W-GARAGE-OPEN", "expect": expect("sends", service="cover.open_cover")},
-        {"match": "^Close$", "row": "W-GARAGE-CLOSE", "expect": expect("sends", service="cover.close_cover")},
+        # The row keys are spoken with their door (rowKeyAccessibilityLabel), exactly: "Open Settings" or a
+        # held "Try again, Unlock Front Door" is another key, and stays unmapped here (rerun L).
+        {"match": "^Lock Front Door$", "row": "W-LOCK-LOCK", "expect": expect("sends", service="lock.lock")},
+        {"match": "^Unlock Front Door$", "row": "W-LOCK-UNLOCK", "expect": expect("sends", service="lock.unlock")},
+        {"match": "^Open Garage$", "row": "W-GARAGE-OPEN", "expect": expect("sends", service="cover.open_cover")},
+        {"match": "^Close Garage$", "row": "W-GARAGE-CLOSE", "expect": expect("sends", service="cover.close_cover")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"match": "^(Checked|Checking)", "type": "text", "row": "W-ALL-STAMP", "expect": expect("noop")},
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
@@ -951,6 +953,10 @@ final class TapMatrixTests: XCTestCase {{
                        "a proof already drawn before the action counted")
         XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: [], drawnNow: false), "a proof not drawn (or covered) counted")
         XCTAssertTrue(TapMatrix.proofIsNew("Discard changes?", before: [], drawnNow: true), "a new proof didn't count")
+        // Rerun L: the "on the Home Screen" proof is re-taken only from the Home Screen, with the card on it.
+        XCTAssertTrue(TapMatrix.mayRebaseline(front: "springboard", cardFound: true), "the Home Screen's proof couldn't be re-taken")
+        XCTAssertFalse(TapMatrix.mayRebaseline(front: "hearth", cardFound: true), "an app in front became the Home Screen's proof")
+        XCTAssertFalse(TapMatrix.mayRebaseline(front: "springboard", cardFound: false), "a page without the card became the proof")
         // 2026-12-21: a widget step and close are judged by the card's live elements, never by pixels.
         let step = ["Tap Accept now again to confirm", "Not yet", "Accept now"], all = Set(step)
         func stepPass(quiet: Bool = true, words: [String] = step, before: Set<String> = ["Accept now"], after: Set<String> = all) -> Bool {{
