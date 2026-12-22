@@ -57,8 +57,13 @@ join is in). Watch-only on and off apply at once.
   line-502         production's snapshot answers 502 from the join on; line-502-once: one time
   refused-502      the target is refused, and production's snapshot answers 502 from then on;
                    refused-502-once: one time; refused-hangs: it takes 10 s to answer
+  leave-blinks     the first leave finishes and is ignored, and the next two snapshots show no place
+  leave-stuck      a plain leave never ends
   refused-role-502 the target is refused, and the sandbox's own admin/brain then answers 502 twice
+  refused-role-gone  ... from then on
   refused-role-production  ... and it then says it is production
+  snapshot-hangs   the sandbox's snapshot takes 25 s to answer from the join on
+  offer-before-auto  an offer comes while Auto on is still in the brain's queue (3 s)
   autooff-fails    every autoOff finishes "failed" (Auto stays on)
   run-lingers      the run stays active after the leave
   autoon-fails-then-prod-hold  autoOn fails, and production turns blocked once autoOff arrives (so
@@ -92,6 +97,7 @@ import asyncio
 import json
 import math
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import uuid
 from pathlib import Path
@@ -132,9 +138,29 @@ def fixture(name: str) -> Any:
     return json.loads((FIXTURES / name).read_text())
 
 
+@dataclass
+class Pace:
+    """How slow everything is. The defaults (all 0) answer at once, as the other tests need."""
+
+    delay: float = 0.0  # added to every Home Assistant call
+    delay_from: str = "start"  # or "join", "leave": only from the first of those commands on
+    join: float = 0.0  # ChargePoint's own time for a join and a leave, and the re-read after each
+    leave: float = 0.0
+    reread: float = 0.0
+
+    @property
+    def live(self) -> bool:
+        return self.join > 0 or self.leave > 0
+
+
 class Brain:
-    def __init__(self, scenario: str) -> None:
+    def __init__(self, scenario: str, pace: Pace) -> None:
         self.scenario = scenario
+        self.pace = pace
+        self.received: set[str] = set()  # the commands sent so far (Pace.delay_from)
+        self.lane = 0.0  # when the brain's one command lane is free (live times only)
+        self.place: dict[str, float] = {}  # when ChargePoint took the join and the last leave (epoch)
+        self.leaving: tuple[str, float] | None = None  # the re-read after a leave
         self.watch_only = True
         self.auto = False
         self.run_active = False
@@ -153,9 +179,10 @@ class Brain:
         self.prod_health = {"prod-blocked": "blocked", "prod-capped": "capped"}.get(scenario, "signedIn")
         self.prod_snapshot_reads = 0
         self.prod_failures = 0.0  # how many of production's next snapshot reads answer 502
-        self.role_failures = 0  # the same for the sandbox's own admin/brain
+        self.role_failures = 0.0  # the same for the sandbox's own admin/brain
         self.refused_a_target = False
         self.leaves_done = 0
+        self.blinks = 0
 
     def production_snapshot(self) -> dict[str, Any]:
         """Production 0.2.16's legacy GET /v1/snapshot (the fields the script reads)."""
@@ -184,14 +211,20 @@ class Brain:
 
     def snapshot(self) -> dict[str, Any]:
         snap: dict[str, Any] = fixture("brain-snapshot.json")
+        snap["requests"] = self.request_rows()  # first: what a row that just ended did shows with it
         reread = getattr(self, "reread", None)
         if reread and time.monotonic() >= reread[1]:
             self.in_line, self.reread, reread = True, None, None
-        snap["readingAfter"] = reread[0] if reread else None
+        if self.leaving and time.monotonic() >= self.leaving[1]:
+            self.in_line, self.offer, self.leaving = False, False, None
+        after = reread or self.leaving
+        snap["readingAfter"] = after[0] if after else None
         spot = None
+        blinks = self.blinks > 0  # leave-blinks: a snapshot without the place, which is still held
+        self.blinks -= 1
         offer = self.in_line and self.offer
         late = self.scenario == "spot-late" and time.monotonic() < getattr(self, "joined_at", 0.0) + SPOT_LATE_SECONDS
-        if self.in_line and not late:  # QueueSpotJSON's keys
+        if self.in_line and not late and not blinks:  # QueueSpotJSON's keys
             spot = {"position": 1 if offer else 3, "building": "x", "chargers": 0, "joinedAt": snap["now"],
                     "state": "ACCEPT_PENDING" if offer else "WAITING",
                     "offer": {"charger": "x", "offeredAt": snap["now"], "until": snap["now"]} if offer else None}
@@ -207,7 +240,6 @@ class Brain:
         snap["capabilities"]["leaveTarget"] = self.scenario != "no-leave-target"
         snap["settings"].update({"acceptMode": self.accept_mode, "location": self.location,
                                  "watchOnly": self.watch_only})
-        snap["requests"] = self.request_rows()
         return snap
 
     def shown_target(self) -> dict[str, Any] | None:
@@ -238,7 +270,7 @@ class Brain:
             running = seen == 0 or time.monotonic() < settle_at
             if not running and settle_at and not row.get("applied"):
                 row["applied"] = True
-                final, note = self.effect(row.get("effect", row["command"]), row["id"])
+                final, note = self.act(row.get("effect", row["command"]), row["id"], row.get("target"), settle_at)
                 row["final"] = final
                 if note:
                     row["note"] = note
@@ -249,15 +281,36 @@ class Brain:
                          "durationMs": None if running else 50})
         return list(reversed(rows))
 
-    def effect(self, word: str, request_id: str) -> tuple[str, str | None]:
-        """A queued command's outcome and state change: at once, or when its row settles."""
+    def act(self, word: str, request_id: str, target: Any, at: float | None = None) -> tuple[str, str | None]:
+        """A queued command, its target looked at first."""
+        if target is not None and self.scenario == "target-now-offer":
+            self.offer = True
+        if target is not None and not self.allows_leave(target):
+            self.refused_a_target = True
+            self.prod_failures = {"refused-502": math.inf, "refused-502-once": 1}.get(self.scenario, 0)
+            self.role_failures = {"refused-role-502": 2, "refused-role-gone": math.inf}.get(self.scenario, 0)
+            return "failed", OFFER_CHANGED
+        if target is not None and self.scenario == "target-hangs":
+            return "running", None
+        return self.effect(word, request_id, at)
+
+    def effect(self, word: str, request_id: str, at: float | None = None) -> tuple[str, str | None]:
+        """A queued command's outcome and state change: at once, or when its row settles (`at`)."""
+        moment = time.monotonic() if at is None else at
         if word == "join":
             if self.scenario == "join-fails":
                 return "failed", None
+            self.place["joined"] = time.time() - time.monotonic() + moment
+            if self.pace.live:
+                self.offer = self.scenario == "offer-after-join"
+                self.run_active = True
+                self.reread = (request_id, moment + self.pace.reread)
+                return "finished", None
             if self.scenario == "reread-after":
+                self.run_active = True  # the run starts before the join's row ends (AccountRuntime)
                 self.reread = (request_id, time.monotonic() + REREAD_SECONDS)
                 return "finished", None
-            self.in_line = True
+            self.in_line = self.run_active = True
             self.joined_at = time.monotonic()
             self.offer = self.scenario == "offer-after-join"
             self.prod_failures = {"line-502": math.inf, "line-502-once": 1}.get(self.scenario, 0)
@@ -267,10 +320,19 @@ class Brain:
             if self.scenario == "leave-fails":
                 return "failed", None
             self.leaves_done += 1
+            if self.scenario == "leave-blinks" and self.leaves_done == 1:
+                self.blinks = 2
+                return "finished", None
             if self.scenario == "leave-ignored" or (self.scenario == "leave-ignored-once" and self.leaves_done == 1):
                 return "finished", None
-            self.in_line = False
-            self.offer = False
+            if self.pace.live and ("joined" not in self.place or "left" in self.place):
+                return "failed", NOT_IN_LINE
+            self.place["left"] = time.time() - time.monotonic() + moment
+            if self.pace.live:
+                self.leaving = (request_id, moment + self.pace.reread)
+            else:
+                self.in_line = False
+                self.offer = False
             if self.scenario != "run-lingers":
                 self.run_active = False
         elif word == "autoOn":
@@ -278,6 +340,8 @@ class Brain:
                 return "failed", "Auto couldn't be saved; nothing changed"
             if not self.run_active and not self.in_line:
                 return "failed", NOT_IN_LINE
+            if not self.watch_only:
+                self.violations += 1  # it was queued, and watch-only went off before it ran
             self.auto = True
             self.run_active = True
         elif word == "autoOff":
@@ -308,6 +372,7 @@ class Brain:
 
     def command(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         word = body.get("command")
+        self.received.add(str(word))
         request_id = body.get("requestId")
         if body.get("source") not in ("iphone", "dashboard"):
             return 400, {"error": "source must be iphone or dashboard"}
@@ -344,24 +409,28 @@ class Brain:
             pending = [r["settle_at"] for r in self.requests
                        if r.get("settle_at", 0.0) > now and not r.get("applied")]
             delay = {("join", "join-slow"): JOIN_SLOW_SECONDS, ("join", "join-stuck"): math.inf,
+                     ("leave", "leave-stuck"): math.inf, ("autoOn", "offer-before-auto"): 3,
                      ("autoOn", "slow-auto"): SLOW_AUTO_SECONDS}.get((word, self.scenario))
+            if word == "autoOn" and self.scenario == "offer-before-auto":
+                self.offer = True
+            if self.pace.live and delay is None:
+                refused = target is not None and not self.allows_leave(target)
+                took = {"join": self.pace.join, "leave": 1.2 if refused else self.pace.leave}.get(word, 0.05)
+                settle = max(now, self.lane) + took
+                hangs = target is not None and self.scenario == "target-hangs"
+                if not hangs:
+                    self.lane = settle + (self.pace.reread if word in ("join", "leave") else 0)
+                self.requests.append({"id": request_id, "command": word, "final": "finished",
+                                      "settle_at": settle, "effect": word, "target": target})
+                self.commands += 1
+                return 202, {"requestId": request_id}
             if pending or delay is not None:
-                settle = max(pending) + 0.05 if pending else now + delay
+                settle = (max(pending) + 0.05 if pending else now) + (delay or 0)
                 self.requests.append({"id": request_id, "command": word, "final": "finished",
                                       "settle_at": settle, "effect": word})
                 self.commands += 1
                 return 202, {"requestId": request_id}
-            if target is not None and self.scenario == "target-now-offer":
-                self.offer = True
-            if target is not None and not self.allows_leave(target):
-                final, note = "failed", OFFER_CHANGED
-                self.refused_a_target = True
-                self.prod_failures = {"refused-502": math.inf, "refused-502-once": 1}.get(self.scenario, 0)
-                self.role_failures = 2 if self.scenario == "refused-role-502" else 0
-            elif target is not None and self.scenario == "target-hangs":
-                final = "running"
-            else:
-                final, note = self.effect(word, str(request_id))
+            final, note = self.act(word, str(request_id), target)
         else:
             return 400, {"error": "Unknown command"}
         row: dict[str, Any] = {"id": request_id, "command": word, "final": final}
@@ -391,8 +460,8 @@ def supervisor_info(scenario: str) -> dict[str, Any]:
     return info
 
 
-def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Application:
-    brain = Brain(scenario)
+def build_app(scenario: str, request_log: Path, nonce: str | None, pace: Pace) -> web.Application:
+    brain = Brain(scenario, pace)
     prefix = "/api/hearth_brain/sandbox/admin/accounts/" + ACCOUNT_ID
 
     @web.middleware
@@ -418,6 +487,8 @@ def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Applic
         is_ha = request.path.startswith("/api/") and request.path != "/api/websocket"
         if is_ha and not entry["ha_token"]:
             return web.json_response({"message": "Unauthorized"}, status=401)
+        if is_ha and pace.delay and (pace.delay_from == "start" or pace.delay_from in brain.received):
+            await asyncio.sleep(pace.delay)
         return await handler(request)
 
     async def sandbox_brain(_: web.Request) -> web.Response:
@@ -466,6 +537,8 @@ def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Applic
         return web.json_response({"accounts": [summary]})
 
     async def snapshot(_: web.Request) -> web.Response:
+        if scenario == "snapshot-hangs" and "join" in brain.received:
+            await asyncio.sleep(25)
         return web.json_response(brain.snapshot())
 
     async def requests(_: web.Request) -> web.Response:
@@ -571,7 +644,7 @@ def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Applic
         return web.json_response({"nonce": nonce, "watchOnly": brain.watch_only, "auto": brain.auto,
                                   "inLine": brain.in_line, "acceptMode": brain.accept_mode,
                                   "commands": brain.commands, "runActive": brain.run_active,
-                                  "violations": brain.violations})
+                                  "violations": brain.violations, "place": brain.place})
 
     app = web.Application(middlewares=[record])
     app.router.add_get("/api/hearth_brain/sandbox/admin/brain", sandbox_brain)
@@ -601,8 +674,13 @@ async def main() -> None:
     parser.add_argument("--request-log", type=Path, required=True)
     parser.add_argument("--port-file", type=Path, required=True)
     parser.add_argument("--nonce")
+    parser.add_argument("--delay", type=float, default=0.0, help="seconds added to every HA call")
+    parser.add_argument("--delay-from", choices=("start", "join", "leave"), default="start")
+    parser.add_argument("--live-times", nargs=3, type=float, default=(0.0, 0.0, 0.0),
+                        metavar=("JOIN", "LEAVE", "REREAD"), help="ChargePoint's own times, one command at a time")
     args = parser.parse_args()
-    runner = web.AppRunner(build_app(args.scenario, args.request_log, args.nonce), access_log=None)
+    pace = Pace(args.delay, args.delay_from, *args.live_times)
+    runner = web.AppRunner(build_app(args.scenario, args.request_log, args.nonce, pace), access_log=None)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0)
     await site.start()
