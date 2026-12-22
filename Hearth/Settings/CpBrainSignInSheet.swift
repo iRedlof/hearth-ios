@@ -103,7 +103,8 @@ struct CpBrainSignInSheet: View {
     }
 
     /// Anything typed: the sheet always opens empty (the brain never sends the saved email back).
-    private var hasChanges: Bool { !email.isEmpty || !password.isEmpty }
+    /// Not while a request is out: what was typed has been sent, so there is nothing to discard.
+    private var hasChanges: Bool { !busy && (!email.isEmpty || !password.isEmpty) }
 
     private var canSave: Bool {
         !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty

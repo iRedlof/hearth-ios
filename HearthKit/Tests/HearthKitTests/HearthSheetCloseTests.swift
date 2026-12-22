@@ -87,4 +87,11 @@ struct HearthSheetDiscardWiringTests {
         // SwiftUI's own delegate keeps every other call: wrapped and forwarded, never replaced.
         #expect(guardSource.contains("forwardingTarget(for selector: Selector!)"))
     }
+
+    /// While Save, Sign in now or Forget is out, the typed details are already sent: closing the
+    /// ChargePoint sign-in never asks to discard them (#295 review).
+    @Test func theSignInSheetHasNothingToDiscardWhileBusy() throws {
+        let text = try source("Hearth/Settings/CpBrainSignInSheet.swift")
+        #expect(text.contains("private var hasChanges: Bool { !busy && (!email.isEmpty || !password.isEmpty) }"))
+    }
 }
