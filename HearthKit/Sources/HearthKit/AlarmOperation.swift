@@ -57,6 +57,15 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     }
 }
 
+/// The panel has moved on from what an unchanged Arm said (`left`): its line is over, also if the panel is
+/// that way again later.
+func armLeftPassed(_ operation: AlarmOperation, reading: HaStateReading?) -> Bool {
+    guard let left = operation.left, let endedAt = operation.endedAt, let reading, reading.checkedAt > endedAt,
+          let state = alarmObservation(reading, entityID: operation.entityID)?.state,
+          !["unknown", "unavailable"].contains(state) else { return false }
+    return state != left
+}
+
 public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation?,
                                    lockReading: HaStateReading? = nil, now: Date = .now) -> AlarmSnapshot {
     guard let operation, operation.entityID == snapshot.entityID || operation.entityID == snapshot.lockID else { return snapshot }

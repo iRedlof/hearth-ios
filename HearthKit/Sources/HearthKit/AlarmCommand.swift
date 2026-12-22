@@ -81,8 +81,11 @@ public func executeAlarmAction(entityID: String, action: String,
     var refused = false
     do { try await send(command) } catch where widgetSendFailure(error) == .refusedNotSent {
         // A 401 can come after the change already started (a permission missing inside its template): one read decides.
+        // For an Arm up to three, as Home Assistant can be behind the panel.
         // Not with an Arm still to land: "disarmed" may be from before it, so the readings below decide.
-        let reading = lateArm == nil ? try? await read() : nil
+        let isArm = AlarmAction(rawValue: action)?.isArm == true
+        let reading = lateArm != nil ? nil : isArm
+            ? try await readAfterRefusal(entityID, isCurrent: isCurrent, read: read, observe: observe, wait: wait) : try? await read()
         let after = reading.flatMap { alarmObservation($0, entityID: entityID) }
         guard isCurrent() else { return .obsolete }
         if lateArm != nil { refused = true } else { switch refusedReading(after?.state, from: state.state, done: after?.state == command.target,
@@ -90,10 +93,10 @@ public func executeAlarmAction(entityID: String, action: String,
         case .unchanged: throw WidgetNotSent()
         case .unknown: return .refusedUnconfirmed
         case .done:
-            if let reading { try await observe(reading) }
+            if !isArm, let reading { try await observe(reading) }
             return .confirmed
         case .moving:
-            if let reading { try await observe(reading) }
+            if !isArm, let reading { try await observe(reading) }
             refused = true
         } }
     } catch {
@@ -102,7 +105,8 @@ public func executeAlarmAction(entityID: String, action: String,
         if lateArm == nil {
             guard AlarmAction(rawValue: action)?.isArm == true else { throw error }
             // It may have been armed a moment before: its state decides, and the Arm isn't sent again.
-            guard let left = try await armAfterRefusal(entityID, isCurrent: isCurrent, read: read, observe: observe, wait: wait)
+            guard let last = try await readAfterRefusal(entityID, isCurrent: isCurrent, read: read, observe: observe, wait: wait),
+                  let left = alarmObservation(last, entityID: entityID)?.state
             else { return .refusedUnconfirmed }
             guard isCurrent() else { return .obsolete }
             switch left {
@@ -135,21 +139,21 @@ public func executeAlarmAction(entityID: String, action: String,
 
 private let refusedArmReads = 3
 
-/// The panel's state after Home Assistant refused an Arm, read a few times as it can be behind the panel.
+/// The panel after Home Assistant refused an Arm, read a few times as it can be behind the panel, and observed.
 /// nil: nothing readable.
-private func armAfterRefusal(_ entityID: String, isCurrent: @Sendable () -> Bool,
-                             read: @Sendable () async throws -> HaStateReading,
-                             observe: @Sendable (HaStateReading) async throws -> Void,
-                             wait: @Sendable () async throws -> Void) async throws -> String? {
-    var last: String?
+private func readAfterRefusal(_ entityID: String, isCurrent: @Sendable () -> Bool,
+                              read: @Sendable () async throws -> HaStateReading,
+                              observe: @Sendable (HaStateReading) async throws -> Void,
+                              wait: @Sendable () async throws -> Void) async throws -> HaStateReading? {
+    var last: HaStateReading?
     for number in 0..<refusedArmReads {
         if number > 0 { try await wait() }
         guard isCurrent() else { return last }
         guard let reading = try? await read(), let state = alarmObservation(reading, entityID: entityID)?.state,
               !["unknown", "unavailable"].contains(state) else { continue }
         try await observe(reading)
-        last = state
-        if !["disarmed", "disarming"].contains(state) { return state }
+        last = reading
+        if !["disarmed", "disarming"].contains(state) { return reading }
     }
     return last
 }

@@ -372,8 +372,8 @@ struct StepRefusedNotSentTests {
             wait: {})
     }
 
-    @Test("Arm answered 401: one read decides, and it is sent once")
-    func armReadsOnce() async throws {
+    @Test("Arm answered 401: the readings after it decide, and it is sent once")
+    func arm401() async throws {
         let home = Home("disarmed")
         await #expect(throws: WidgetNotSent.self) { _ = try await Self.arm(home) }
         #expect(await home.commands == ["alarm_arm_home"])

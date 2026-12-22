@@ -194,6 +194,8 @@ public enum GarageSafetyText {
     public static let didntCloseBody = "Tap to check"
     public static let unconfirmed = "Can't confirm the garage closed"
     public static let unconfirmedBody = "Check again"
+    /// Then the Close's id.
+    public static let unconfirmedPrefix = "safety-garage-close-unconfirmed-"
 }
 
 /// The held ending a garage step reaches at its window's end from the newest reading kept for it
