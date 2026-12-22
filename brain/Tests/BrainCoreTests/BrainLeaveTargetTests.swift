@@ -133,6 +133,16 @@ import Testing
         #expect(h.stub.count(.userStatus) == reads + 1, "the one read Leave always makes")
     }
 
+    /// Leave's own looser rule is the one asked, not the accept's: the offer shown is over, and it is left.
+    @Test func aLeaveFromAnOfferCardThatIsWaitingAgainGoesThrough() async throws {
+        let h = try await Self.acting(StubActionBodies.waiting)
+        defer { h.cleanup() }
+        let row = try await Self.leave(h, Self.shown("ACCEPT_PENDING", stations: [13_104_611], charger: .value(Self.charger),
+                                                     port: .value(1), start: .value(1000)))
+        #expect(row.outcome == "finished" && row.note == "Left the waitlist")
+        #expect(h.stub.count(.leave) == 1)
+    }
+
     /// The same calls with a target that still holds as with none (0.3.41's Leave).
     @Test func aTargetAddsNoCall() async throws {
         var calls: [[StubChargePoint.Kind]] = []
