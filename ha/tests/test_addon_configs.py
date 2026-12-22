@@ -117,9 +117,10 @@ def test_excludes_cover_account_secrets(path: Path, secret: str) -> None:
 
 # No secret: restored, the heartbeat would read as an outage since the backup was made (QA-127).
 @pytest.mark.parametrize("path", CONFIGS.values(), ids=CONFIGS.keys())
-@pytest.mark.parametrize("heartbeat", ["uptime.json", "uptime.json" + TEMPORARY])
-def test_backups_leave_out_the_heartbeat(path: Path, heartbeat: str) -> None:
-    assert excluded(load(path), heartbeat), f"{heartbeat} would be backed up"
+@pytest.mark.parametrize("heartbeat", ["uptime.json", f"{ACCOUNT}/outage.json"])
+@pytest.mark.parametrize("suffix", ["", TEMPORARY])
+def test_backups_leave_out_the_heartbeat(path: Path, heartbeat: str, suffix: str) -> None:
+    assert excluded(load(path), heartbeat + suffix), f"{heartbeat + suffix} would be backed up"
 
 
 @pytest.mark.parametrize("path", CONFIGS.values(), ids=CONFIGS.keys())

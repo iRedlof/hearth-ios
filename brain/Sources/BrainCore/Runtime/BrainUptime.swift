@@ -33,8 +33,8 @@ struct BrainLastUp: Codable, Sendable, Equatable {
 /// The brain's own heartbeat (QA-127: it was off for 9 h 34 min and nothing said so): the time is
 /// written once a minute while it runs, and once more, marked clean, when it stops as asked. The
 /// next start reads it, and the last line of every account's journal: the newer one is when the brain
-/// last ran, so heartbeats that could not be written (or an older brain, which writes none) are no
-/// outage. Every account's outage is saved before the first new beat.
+/// last ran, so heartbeats that could not be written (or an older brain in between, which writes none)
+/// are no outage. Every account's outage is saved before the first new beat.
 actor BrainUptime {
     static let fileName = "uptime.json"
     static let beatEvery: TimeInterval = 60
@@ -134,16 +134,16 @@ struct BrainOff: Sendable, Equatable {
     let down: BrainDowntime
 
     /// From the newer of the heartbeat and the journals' last lines (`lastLines`), none of them later
-    /// than `now` (the clock went back). Nil when there is nothing to measure from.
+    /// than `now` (the clock went back). Nil without a heartbeat: a line only ever shortens the time
+    /// off, since a restored backup has the journals and no heartbeat.
     init?(heartbeat: BrainLastUp?, lastLines: [Date], at now: Date) {
-        let beat = heartbeat.flatMap { $0.at <= now ? $0 : nil }
-        let line = lastLines.filter { $0 <= now }.max()
-        guard let since = [beat?.at, line].compactMap({ $0 }).max() else { return nil }
+        guard let beat = heartbeat, beat.at <= now else { return nil }
+        let since = max(beat.at, lastLines.filter { $0 <= now }.max() ?? beat.at)
         self.since = since
         until = now
         // Lines well after the last beat: heartbeats were not written, so how it stopped is not known.
-        let known = beat.map { since.timeIntervalSince($0.at) <= 2 * BrainUptime.beatEvery } ?? false
-        let stop = !known ? BrainDowntime.unknown : beat?.clean == true ? BrainDowntime.clean : BrainDowntime.unclean
+        let known = since.timeIntervalSince(beat.at) <= 2 * BrainUptime.beatEvery
+        let stop = !known ? BrainDowntime.unknown : beat.clean ? BrainDowntime.clean : BrainDowntime.unclean
         down = BrainDowntime(ms: BrainDowntime.ms(from: since, to: now), stop: stop)
     }
 }
