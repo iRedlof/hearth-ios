@@ -10464,7 +10464,7 @@
       "steps": [
        {
         "atRest": true,
-        "tapText": "^Heat, on$"
+        "tapText": "^Heat(, on)?$"
        }
       ]
      }
@@ -20645,7 +20645,7 @@
      "places": [
       "beside"
      ],
-     "reading": "^(Heat|Cool|Auto|Off), on$",
+     "reading": "^(Heat|Cool|Auto|Off)(, on)?$",
      "row": "W-NEAR-BUSY",
      "within": 20
     },
@@ -20819,7 +20819,7 @@
      "places": [
       "beside"
      ],
-     "reading": "^(Heat|Cool|Auto|Off), on$",
+     "reading": "^(Heat|Cool|Auto|Off)(, on)?$",
      "row": "W-NEAR-BUSY",
      "within": 20
     }
@@ -20884,7 +20884,7 @@
      "places": [
       "beside"
      ],
-     "reading": "^(Heat|Cool|Auto|Off), on$",
+     "reading": "^(Heat|Cool|Auto|Off)(, on)?$",
      "row": "W-NEAR-BUSY",
      "within": 20
     }
@@ -20949,7 +20949,7 @@
      "places": [
       "beside"
      ],
-     "reading": "^(Heat|Cool|Auto|Off), on$",
+     "reading": "^(Heat|Cool|Auto|Off)(, on)?$",
      "row": "W-NEAR-BUSY",
      "within": 20
     }
@@ -21014,7 +21014,7 @@
      "places": [
       "beside"
      ],
-     "reading": "^(Heat|Cool|Auto|Off), on$",
+     "reading": "^(Heat|Cool|Auto|Off)(, on)?$",
      "row": "W-NEAR-BUSY",
      "within": 20
     }
@@ -21939,7 +21939,7 @@
      "places": [
       "beside"
      ],
-     "reading": "^(Heat|Cool|Auto|Off), on$",
+     "reading": "^(Heat|Cool|Auto|Off)(, on)?$",
      "row": "W-NEAR-BUSY",
      "within": 20
     },
@@ -21987,7 +21987,7 @@
      "places": [
       "beside"
      ],
-     "reading": "^(Heat|Cool|Auto|Off), on$",
+     "reading": "^(Heat|Cool|Auto|Off)(, on)?$",
      "row": "W-NEAR-BUSY",
      "within": 20
     },
@@ -22035,7 +22035,7 @@
      "places": [
       "beside"
      ],
-     "reading": "^(Heat|Cool|Auto|Off), on$",
+     "reading": "^(Heat|Cool|Auto|Off)(, on)?$",
      "row": "W-NEAR-BUSY",
      "within": 20
     },

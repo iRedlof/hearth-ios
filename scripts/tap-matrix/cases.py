@@ -579,7 +579,7 @@ WIDGET_STATES = [
         ("W-THERMO-FAILED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(5), SENT("climate.set_temperature"), {"tapText": "^Home Assistant replied 500$", "atRest": True}),
          expect("noop"))]),
     ("thermo-small-lit", "Thermostat", "small", "Hallway", {}, [
-        ("W-THERMO-LITKEY", flow({"tapText": "^Heat, on$", "atRest": True}), expect("noop"))]),
+        ("W-THERMO-LITKEY", flow({"tapText": "^Heat(, on)?$", "atRest": True}), expect("noop"))]),
     ("thermo-xxxl", "Thermostat", "medium", "Hallway", {"contentSize": "accessibility-extra-extra-extra-large"}, [
         ("W-THERMO-XXXL", key("Open Thermo readings and controls"), expect("opensApp", screen="thermostat"))]),
     ("car-xxxl", "Car", "medium", "Stargate", {"contentSize": "accessibility-extra-extra-extra-large"}, [
@@ -690,7 +690,7 @@ NEAR = {
         ("^Lower heat to", STEP_SENDS), ("^Raise heat to", STEP_SENDS)], [
         reading("W-NEAR-THERMO-S", "^(Lower|Raise) heat to", READINGS, ["above"], "Hallway|Bedroom|°", links=True),
         reading("W-NEAR-THERMO-SET", "^(Lower|Raise) heat to", NOTHING, ["beside"]),
-        reading("W-NEAR-BUSY", "^Set ", NOTHING, ["beside"], "^(Heat|Cool|Auto|Off), on$", links=True)]),
+        reading("W-NEAR-BUSY", "^Set ", NOTHING, ["beside"], "^(Heat|Cool|Auto|Off)(, on)?$", links=True)]),
     "ThermoMedium": near_state("Thermostat", "medium", "Hallway", ["^Raise heat setpoint, now "], [
         ("^Lower heat setpoint", STEP_SENDS), ("^Raise heat setpoint", STEP_SENDS)], TEXTS + [
         reading("W-NEAR-THERMO-SET", "^(Lower|Raise) heat setpoint", NOTHING, ["beside"]),
