@@ -83,6 +83,8 @@ public actor AccountHost {
     /// Every credential save, one at a time across all accounts, so the duplicate-email check
     /// and the save it allows can never interleave with another account's save.
     private var credentialSaves = FIFOGate()
+    /// The brain's heartbeat (QA-127).
+    private let uptime: BrainUptime
     /// Every push registration, one at a time across all accounts (`registerPush`).
     var pushRegistrations = FIFOGate()
 
@@ -98,6 +100,7 @@ public actor AccountHost {
         self.clock = clock
         self.keyDirectory = keyDirectory
         self.factory = factory
+        uptime = BrainUptime(directory: keyDirectory, clock: clock, log: log)
     }
 
     // MARK: - Start, run and stop
@@ -106,16 +109,18 @@ public actor AccountHost {
     /// bound install id becomes a secret first: it selects an account, so it is never logged.
     public func start() async throws {
         for record in try await registry.load() where units[record.id] == nil {
-            _ = try await adopt(record)
+            _ = try await adopt(record, lastUp: uptime.previous)
         }
         await settleSharedTokens()
         await log.info("\(units.count) account(s) loaded (\(role.rawValue), at most \(role.maxAccounts))")
     }
 
-    private func adopt(_ record: AccountRecord) async throws -> AccountUnit {
+    /// `lastUp`: when the brain last ran, for an account it had then (nil for one made now).
+    private func adopt(_ record: AccountRecord, lastUp: BrainLastUp? = nil) async throws -> AccountUnit {
         await registerInstalls(of: record)
         let pause = PauseSwitch(record.state == .paused)
         let unit = try await factory(record, await registry.directory(for: record.id), pause)
+        await unit.runtime.follow(uptime, lastUp: lastUp)
         units[record.id] = unit
         if running { launch(unit) }
         return unit
@@ -145,6 +150,7 @@ public actor AccountHost {
         guard !running else { return }
         running = true
         for unit in units.values { launch(unit) }
+        let beats = Task { [uptime] in await uptime.run() }
         while !Task.isCancelled {
             // Throws only on cancellation, which ends the wait.
             do { try await Task.sleep(nanoseconds: 3_600_000_000_000) } catch { break }
@@ -154,6 +160,8 @@ public actor AccountHost {
         loops = [:]
         stopping.values.forEach { $0.cancel() }
         for loop in stopping.values { await loop.value }
+        beats.cancel()
+        await beats.value
     }
 
     private func launch(_ unit: AccountUnit) {
@@ -184,6 +192,7 @@ public actor AccountHost {
     /// After `run` ended: every account's APNs clients are shut down and its store checkpointed,
     /// and `accounts.json` gets its last `lastSeenAt` (`AccountRegistry.flush`).
     public func shutdown() async {
+        await uptime.stop()
         await reportTouchFailures()
         do {
             try await registry.flush()

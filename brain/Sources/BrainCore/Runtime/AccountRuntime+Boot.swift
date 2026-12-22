@@ -46,6 +46,7 @@ extension AccountRuntime {
         await log.info("Booted: sign-in \(state.machine.health.rawValue), "
             + "credentials \(read == nil ? "unreadable" : saved == nil ? "not saved" : "saved"), session \(session.isLive ? "kept" : "none"), "
             + "watch-only \(settings.watchOnly ? "on" : "off"), run \(runRecord == nil ? "none" : "active")")
+        await noteDowntime(at: now)
         guard state.holdUntil == nil else { return }
         // Paused or dormant: no sign-in until the owner resumes it or a phone calls (`step`).
         if context.pause.isOn || isDormant(at: now) { reconcileAfterPause = true } else { await reconcile(at: now) }

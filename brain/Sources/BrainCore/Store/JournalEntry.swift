@@ -56,6 +56,9 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         /// (`source`: which kind of client opened it, a fixed word; `deadline`: until when) or
         /// ended (`deadline`: when it ended).
         case stationInfo
+        /// The brain is back after it was off (QA-127, 0.3.42; `outcome`: clean or unclean, how it
+        /// stopped; `ms`: how long it was off, up to `t`; `note`: that in words).
+        case downtime
     }
 
     /// The line's own id (a lowercase UUID, set when it is logged): the admin view's cursor.

@@ -220,9 +220,22 @@ struct HostHarness {
             .appendingPathComponent("brain-host-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let clock = ManualClock(t0)
+        let registry = StubRegistry(role: role, root: root, clock: clock, ids: ids)
+        return try await open(role: role, root: root, clock: clock, registry: registry, saved: saved, stubs: stubs,
+                              wrap: wrap)
+    }
+
+    /// The brain started again on the same files, accounts and clock: a new process.
+    func restarted(stubs: [AccountId: StubChargePoint] = [:]) async throws -> HostHarness {
+        try await Self.open(role: host.role, root: root, clock: clock, registry: registry, saved: nil, stubs: stubs)
+    }
+
+    private static func open(role: BrainRole, root: URL, clock: ManualClock, registry: StubRegistry,
+                             saved: CpCredentials?, stubs: [AccountId: StubChargePoint],
+                             wrap: (@Sendable (AccountId, @escaping CpClient.Transport) -> CpClient.Transport)? = nil)
+        async throws -> HostHarness {
         let secrets = SecretRegistry()
         await secrets.add(credentials: [apiSecret])
-        let registry = StubRegistry(role: role, root: root, clock: clock, ids: ids)
         let gate = StubGate()
         let logs = LogCapture()
         let accounts = Accounts()

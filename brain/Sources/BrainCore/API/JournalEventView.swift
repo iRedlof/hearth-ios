@@ -106,7 +106,7 @@ struct JournalView {
             return "Session ended · \(e.note.map { Self.words(camel: $0) } ?? "")"
         case .chargingNumbers:
             return e.note ?? "Charging numbers"
-        case .error, .journal, .selfCheck:
+        case .error, .journal, .selfCheck, .downtime:
             return e.note ?? "Error"
         case .phone:
             return PhoneJournalText.text(e)
@@ -234,6 +234,9 @@ struct JournalView {
             return e.outcome == "ok" ? "ok" : "fail"
         case .signedOut, .journal:
             return "warn"
+        case .downtime:
+            return e.outcome == BrainDowntime.unclean || (e.ms ?? 0) > DailyHealthBudget.brainDownMinPerDay * 60_000
+                ? "warn" : "plain"
         case .selfCheck:
             switch e.outcome {
             case "ok": return "ok"

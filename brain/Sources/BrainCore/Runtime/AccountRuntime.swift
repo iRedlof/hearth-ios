@@ -191,6 +191,9 @@ public actor AccountRuntime {
     /// What the owner was last told. A sign-in alert ends with its cause (`clearSignInAlert`).
     var lastAlert: String?
     var bootedAt: Date?
+    /// The brain's heartbeat, and when it last ran before this start (QA-127; set by the host).
+    var uptime: BrainUptime?
+    var lastUp: BrainLastUp?
     /// When the "waiting for the clock" warning was last logged (it repeats hourly).
     var waitingForClockLoggedAt: Date?
     /// New sessions the map host refused in a row (the map read backs off while it does).
