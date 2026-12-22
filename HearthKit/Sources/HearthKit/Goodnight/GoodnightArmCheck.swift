@@ -32,7 +32,7 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
     let target: String
     let sentAt: Date
     var noticeAt: Date
-    /// What else the run didn't do, when nobody saw its answer.
+    /// What the doors didn't do, when nobody saw the run's answer.
     var untold: String?
     /// Its notice has been counted as shown.
     var shown = false
@@ -49,8 +49,16 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
     /// When a widget should read, to settle it before its notice.
     public var readAt: Date { noticeAt.addingTimeInterval(-Self.slack + 5) }
 
-    func notice(_ words: String = Self.words) -> GoodnightNotice {
-        disarm == nil ? GoodnightNotice(body: [untold, words].compactMap { $0 }.joined(separator: " ")) : notice(disarm: nil)
+    func notice() -> GoodnightNotice {
+        if disarm != nil { return notice(disarm: nil) }
+        guard let untold else { return GoodnightNotice(title: GoodnightAlert.title, body: Self.words) }
+        return GoodnightNotice(title: GoodnightNotice.didntFinish, body: untold + " " + Self.words)
+    }
+
+    /// A reading found it not as asked.
+    func notice(notArmed line: String) -> GoodnightNotice {
+        guard let untold else { return .later(line) }
+        return GoodnightNotice(title: GoodnightNotice.didntFinish, body: untold + " " + line)
     }
 
     /// The person's Disarm isn't confirmed; `state` as last read.

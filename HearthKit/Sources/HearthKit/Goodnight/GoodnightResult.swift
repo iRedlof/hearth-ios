@@ -104,12 +104,10 @@ public struct GoodnightResult: Sendable, Equatable {
     /// But for the lights it can't tell about.
     private var stepsDone: Bool { garagesClosed && lights == .done && locked }
     var allUntold: [String] { untoldLights + rememberedLights }
-    /// The lights it couldn't tell about are all there is to say, but for the alarm.
-    var onlyUntoldLights: Bool { stepsDone && keptWentOff.isEmpty && !allUntold.isEmpty }
 
     /// What the action answers, and what its late notification says.
     public var summary: String {
-        ([headline].compactMap { $0 } + otherNotes + alarmNotes).joined(separator: " ")
+        ([headline].compactMap { $0 } + otherNotes(closed: "wasn't closed") + alarmNotes).joined(separator: " ")
     }
     /// nil: neither finished nor failed, as only an exit delay is left, or some lights can't be told.
     private var headline: String? {
@@ -118,9 +116,9 @@ public struct GoodnightResult: Sendable, Equatable {
     }
     private var isLeftArmed: Bool { if case .leftArmed = alarm { true } else { false } }
 
-    /// What there is to say but for the alarm. nil: nothing.
+    /// For the notification: what a door didn't do, with the lights beside it. nil: every door is as asked.
     var untold: String? {
-        otherNotes.isEmpty ? nil : ((stepsDone ? [] : [Self.didntFinish]) + otherNotes).joined(separator: " ")
+        garagesClosed && locked ? nil : otherNotes(closed: "didn't close").joined(separator: " ")
     }
 
     private static let didntFinish = "Goodnight didn't finish."
@@ -132,7 +130,7 @@ public struct GoodnightResult: Sendable, Equatable {
     static let isNotArmed = "The alarm isn't armed."
 
     /// One sentence for each thing to say, but for the alarm.
-    private var otherNotes: [String] {
+    private func otherNotes(closed: String) -> [String] {
         let several = garages.count > 1
         var lines = garages.compactMap { garage -> String? in
             switch garage.outcome {
@@ -140,7 +138,7 @@ public struct GoodnightResult: Sendable, Equatable {
             case .unread: "Couldn't read \(several ? garage.name : "the garage"), so it wasn't closed."
             case .noAnswer: "No answer from \(several ? garage.name : "the garage")."
             case .left(let left): left.sentence(several ? garage.name : "the garage")
-            case .notDone, .partly, .arming, .armedOther, .leftArmed, .leftBusy: "\(several ? garage.name : "Garage") wasn't closed."
+            case .notDone, .partly, .arming, .armedOther, .leftArmed, .leftBusy: "\(several ? garage.name : "Garage") \(closed)."
             }
         }
         switch lights {
@@ -162,7 +160,7 @@ public struct GoodnightResult: Sendable, Equatable {
         return lines
     }
 
-    private var alarmNotes: [String] {
+    var alarmNotes: [String] {
         switch alarm {
         case .done: []
         case .arming: [Self.arming]

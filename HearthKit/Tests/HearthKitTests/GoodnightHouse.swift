@@ -125,7 +125,8 @@ final class GoodnightHouse: @unchecked Sendable {
     func run(_ config: GoodnightConfig = GoodnightConfig(enabled: true), ha: HaConfig? = nil, clock: GoodnightClock? = nil,
              latest: (@Sendable () -> GoodnightConfig)? = nil, ours: @escaping @Sendable () -> Bool = { true },
              commanded: @escaping @Sendable (String, Date) throws -> PersonCommand? = { _, _ in nil },
-             arms: HaStateStore? = nil, willArm: @Sendable () async -> Void = {}) async -> GoodnightResult {
+             arms: HaStateStore? = nil, open: @escaping @Sendable ([String]) async -> Void = { _ in },
+             willArm: @Sendable () async -> Void = {}) async -> GoodnightResult {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let ha = ha ?? haConfig()
@@ -137,7 +138,7 @@ final class GoodnightHouse: @unchecked Sendable {
             }
             hook.0?(hook.1)
         }
-        return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, arms: arms, willArm: willArm, client: client,
+        return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, arms: arms, open: open, willArm: willArm, client: client,
                                           calendar: calendar, sleep: {
                                               while self.lock.withLock({ self.held }) { try await Task.sleep(for: .milliseconds(1)) }
                                               self.pass($0)

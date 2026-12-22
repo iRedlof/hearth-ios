@@ -70,34 +70,6 @@ struct GoodnightKeptLightsTests {
         #expect(await Self.run(arming).summary == "Couldn't tell for 1 light. Alarm is arming.")
     }
 
-    /// Unseen runs: said once, not every night, until another light can't be told.
-    @Test func aLeftoverLightAlertsOnce() async {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("goodnight-" + UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let store = GoodnightRunStore(directory: folder)
-        func night(_ old: [String], exitDelay: TimeInterval = 0) async -> String? {
-            let house = House([House.light("test_lamp")] + old.map { House.light($0, "unavailable", Self.restored) } + House.secure)
-            house.exitDelay = exitDelay
-            house.before = { if $0 == 0 { house.pass(90) } }     // its answer comes too late to be seen
-            let clock = house.clock(), last = Last()
-            let alert = GoodnightAlert(show: { body, _ in last.set(body) }, remove: { last.set(nil) })
-            _ = await alert.covering(clock, home: "home", store: store) { await house.run(ha: house.haConfig(garage: nil), clock: clock, ours: $0) }
-            return last.value
-        }
-        #expect(await night(["test_old"]) == "Couldn't tell for 1 light.")
-        #expect(await night(["test_old"]) == nil)
-        #expect(await night(["test_old"], exitDelay: 60) == "Couldn't confirm the alarm armed · Check again")
-        #expect(await night(["test_old", "test_new"]) == "Couldn't tell for 2 lights.")
-        #expect(await night([]) == "Goodnight completed successfully.")
-        #expect(await night(["test_old"]) == "Couldn't tell for 1 light.", "back again: a new outage")
-    }
-    private final class Last: @unchecked Sendable {
-        private let lock = NSLock()
-        private var stored: String?
-        var value: String? { lock.withLock { stored } }
-        func set(_ new: String?) { lock.withLock { stored = new } }
-    }
-
     // MARK: - The "Keep on" sheet
 
     /// A listed group has no row to untick, so only a choice that isn't available now says so.

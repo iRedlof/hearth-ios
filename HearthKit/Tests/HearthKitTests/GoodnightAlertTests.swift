@@ -9,7 +9,7 @@ import Testing
 struct GoodnightAlertTests {
     typealias House = GoodnightHouse
     private static let night = "alarm_control_panel/alarm_arm_night"
-    private static let scheduled = "in 310: Goodnight may not have finished. Check the doors and the alarm."
+    private static let scheduled = "scheduled"
 
     /// One phone: the shared folder, the notification, and what it was told.
     private final class Phone: @unchecked Sendable {
@@ -20,17 +20,29 @@ struct GoodnightAlertTests {
         init() { store = GoodnightRunStore(directory: folder) }
         deinit { try? FileManager.default.removeItem(at: folder) }
 
-        var log: [String] { lock.withLock { all } }
+        /// Everything the notification was, in order.
+        var every: [String] { lock.withLock { all } }
+        /// The same, with the notice for an ended run as one line however often its names changed, and a
+        /// notice taken away twice in a row once.
+        var log: [String] {
+            every.reduce(into: []) { log, line in
+                let line = line.contains(": Goodnight may not have finished. ") ? "scheduled" : line
+                if !(line == "scheduled" && log.contains(line)), log.last != line { log.append(line) }
+            }
+        }
         private func add(_ line: String) { lock.withLock { all.append(line) } }
         var alert: GoodnightAlert {
-            GoodnightAlert(show: { notice, after in self.add("\(after.map { "in \(Int($0.rounded()))" } ?? "now"): \(notice.body)") },
+            GoodnightAlert(show: { notice, after in
+                self.add("\(after.map { "in \(Int($0.rounded()))" } ?? "now"): \(notice.title == GoodnightAlert.title ? "" : notice.title + ". ")\(notice.body)")
+            },
                            remove: { self.add("removed") })
         }
         func goodnight(_ house: House, ha: HaConfig? = nil,
                        commanded: @escaping @Sendable (String, Date) throws -> PersonCommand? = { _, _ in nil }) async -> String {
             let clock = house.clock()
-            return await alert.covering(clock, home: "home", store: store) { ours in
-                await house.run(ha: ha ?? house.haConfig(), clock: clock, ours: ours, commanded: commanded)
+            let ha = ha ?? house.haConfig()
+            return await alert.covering(clock, home: "home", store: store, steps: GoodnightRuntime.steps(config: GoodnightConfig(enabled: true), haConfig: ha)) { ours, open in
+                await house.run(ha: ha, clock: clock, ours: ours, commanded: commanded, open: open)
             }
         }
         func read(_ house: House, home: String = "home") async {
@@ -60,15 +72,15 @@ struct GoodnightAlertTests {
         #expect(houseSafetyAlertPresentsInForeground(GoodnightAlert.id))
     }
 
-    /// Its answer came too late to be seen: the notification says it instead, good or bad.
+    /// Its answer came too late to be seen: the notification says what failed, and nothing when all is as asked.
     @Test func aLateEndReplacesTheAlertWithTheResult() async {
-        for (pause, at, summary) in [(400.0, 2, "Goodnight didn't finish. Garage wasn't closed. Lights weren't turned off. Door wasn't locked. Alarm wasn't armed."),
-                                     (31, 0, "Goodnight completed successfully.")] {
+        for (pause, at, last) in [(400.0, 2, "now: Goodnight didn't finish. Garage didn't close. Lights weren't turned off. Door wasn't locked. Alarm wasn't armed."),
+                                  (31, 0, "removed")] {
             let (house, phone) = (House(), Phone())
             house.closing = 3
             house.before = { if $0 == at { house.pass(pause) } }
             _ = await phone.goodnight(house)
-            #expect(phone.log == [Self.scheduled, "now: \(summary)"])
+            #expect(phone.log == [Self.scheduled, last])
         }
     }
 
@@ -133,7 +145,7 @@ struct GoodnightAlertTests {
         _ = await phone.goodnight(house, ha: Self.alarmOnly(house))
         house.pass(40)
         await phone.read(house)
-        #expect(phone.log.last == "now: The alarm isn't armed.")
+        #expect(phone.log.last == "now: Goodnight didn't arm the alarm. The alarm isn't armed.")
         #expect(try phone.counted() == [.notArmedByRead: 1])
 
         for (ends, words) in [("armed_home", "Home"), ("armed_away", "Away"), ("armed_custom_bypass", "Custom bypass")] {
@@ -142,7 +154,7 @@ struct GoodnightAlertTests {
             _ = await phone.goodnight(house, ha: Self.alarmOnly(house))
             house.pass(40)
             await phone.read(house)
-            #expect(phone.log.last == "now: The alarm is armed \(words), not Night.")
+            #expect(phone.log.last == "now: Goodnight didn't finish. The alarm is armed \(words), not Night.")
         }
 
         for (ends, wait) in [("disarmed", 9 * 3600.0), ("armed_home", 9 * 3600), ("unavailable", 40), ("triggered", 40)] {
@@ -172,10 +184,10 @@ struct GoodnightAlertTests {
         house.exitDelay = 60
         house.before = { if $0 == 0 { house.pass(70) } }
         _ = await phone.goodnight(house)
-        #expect(phone.log.last?.hasSuffix(": Goodnight didn't finish. Garage wasn't closed. Couldn't confirm the alarm armed · Check again") == true)
+        #expect(phone.log.last?.hasSuffix(": Goodnight didn't finish. Garage didn't close. Couldn't confirm the alarm armed · Check again") == true)
         house.pass(60)
         await phone.read(house)
-        #expect(phone.log.last == "now: Goodnight didn't finish. Garage wasn't closed.")
+        #expect(phone.log.last == "now: Goodnight didn't finish. Garage didn't close.")
     }
 
     // MARK: - Lost replies and other modes
@@ -218,7 +230,7 @@ struct GoodnightAlertTests {
                 Thread.detachNewThread { Task { answer.set(await phone.goodnight(second)); done.signal() } }
                 done.wait()
             }
-            let summary = await phone.alert.covering(first, home: "home", store: phone.store) { await house.run(clock: first, ours: $0) }
+            let summary = await phone.alert.covering(first, home: "home", store: phone.store, steps: ["the alarm"]) { await house.run(clock: first, ours: $0, open: $1) }
             #expect(answer.value == "Goodnight is already running.")
             #expect(second.paths.isEmpty && house.commands.count == 4)
             #expect(summary == "Goodnight completed successfully.")
@@ -261,7 +273,7 @@ struct GoodnightAlertTests {
             if looks.next() == 3 { house.pass(31); _ = try? phone.store.begin(now: base.now) }
             return (base.now, start.advanced(by: .seconds(house.elapsed)))
         })
-        let answer = await phone.alert.covering(clock, home: "home", store: phone.store) { await house.run(clock: clock, ours: $0) }
+        let answer = await phone.alert.covering(clock, home: "home", store: phone.store, steps: ["the alarm"]) { await house.run(clock: clock, ours: $0, open: $1) }
         #expect(answer == "Goodnight is already running.")
         #expect(phone.log.isEmpty && house.paths.isEmpty)
 
@@ -272,15 +284,15 @@ struct GoodnightAlertTests {
                                        (true, true, "in 89: Couldn't confirm the alarm armed · Check again")] {
             let (house, phone, calls) = (House(), Phone(), Counter())
             let clock = house.clock()
-            let alert = GoodnightAlert(show: { body, after in
+            let alert = GoodnightAlert(show: { notice, after in
                 if calls.next() == 1 {
                     house.pass(31)
                     let id = try! phone.store.begin(now: clock.now)!.id
                     if ends { _ = try! phone.store.end(id, check: watching ? check : nil, confirmed: false, now: clock.now) }
                 }
-                await phone.alert.show(body, after)
+                await phone.alert.show(notice, after)
             }, remove: { await phone.alert.remove() })
-            _ = await alert.covering(clock, home: "home", store: phone.store) { await house.run(clock: clock, ours: $0) }
+            _ = await alert.covering(clock, home: "home", store: phone.store, steps: ["the alarm"]) { await house.run(clock: clock, ours: $0, open: $1) }
             #expect(phone.log.last == last)
             #expect(house.paths.isEmpty)
         }
@@ -303,7 +315,7 @@ struct GoodnightAlertTests {
             try? FileManager.default.removeItem(at: folder)
             try? Data().write(to: folder)
         }
-        let summary = await phone.alert.covering(clock, home: "home", store: store) { await house.run(clock: clock, ours: $0) }
+        let summary = await phone.alert.covering(clock, home: "home", store: store, steps: ["the alarm"]) { await house.run(clock: clock, ours: $0, open: $1) }
         #expect(house.services() == ["cover/close_cover"])
         #expect(summary.hasPrefix("Goodnight didn't finish."))
     }
@@ -324,8 +336,8 @@ struct GoodnightAlertTests {
 
     /// Found arming, by a keypad or Home Assistant: nothing is sent, and it is watched to its end like
     /// Goodnight's own.
-    @Test(arguments: [("armed_night", "removed"), ("disarmed", "now: The alarm isn't armed."),
-                      ("armed_away", "now: The alarm is armed Away, not Night.")])
+    @Test(arguments: [("armed_night", "removed"), ("disarmed", "now: Goodnight didn't arm the alarm. The alarm isn't armed."),
+                      ("armed_away", "now: Goodnight didn't finish. The alarm is armed Away, not Night.")])
     func anAlarmFoundArmingIsWatched(ends: String, last: String) async throws {
         let (house, phone) = (House(), Phone())
         house.set(House.panel, "arming")
@@ -375,7 +387,7 @@ struct GoodnightAlertTests {
 
         let (during, other) = (Self.arming(60), Phone())
         let clock = during.clock()
-        _ = await other.alert.covering(clock, home: "home", store: other.store) { ours in
+        _ = await other.alert.covering(clock, home: "home", store: other.store, steps: ["the alarm"]) { ours, _ in
             let result = await during.run(ha: Self.alarmOnly(during), clock: clock, ours: ours)
             await other.alert.superseded(store: other.store, now: during.clock().now)
             return result
@@ -413,7 +425,7 @@ struct GoodnightAlertTests {
         for store in [nil, GoodnightRunStore(directory: URL(fileURLWithPath: "/dev/null/none"))] {
             let (house, phone) = (House(), Phone())
             let clock = house.clock()
-            _ = await phone.alert.covering(clock, home: "home", store: store) { await house.run(clock: clock, ours: $0) }
+            _ = await phone.alert.covering(clock, home: "home", store: store, steps: ["the alarm"]) { await house.run(clock: clock, ours: $0, open: $1) }
             #expect(house.commands.count == 4)
         }
     }
@@ -429,7 +441,9 @@ struct GoodnightAlertTests {
             < (try #require(perform.range(of: "GoodnightStore.load()"))).lowerBound)
         let start = try #require(perform.range(of: "GoodnightClock()")), stamp = try #require(perform.range(of: "WidgetChange.perform("))
         #expect(start.lowerBound < stamp.lowerBound, "the limits count from the tap, not from after the widgets' stamp")
-        #expect(perform.contains("await GoodnightShared.alert.covering(clock, home: haConfig.baseUrl, store: GoodnightShared.store) { ours in"))
+        #expect(perform.contains("await GoodnightShared.alert.covering(clock, home: haConfig.baseUrl, store: GoodnightShared.store,"))
+        #expect(perform.contains("steps: GoodnightRuntime.steps(config: config, haConfig: haConfig)) { ours, open in"))
+        #expect(perform.contains("open: open)"))
         #expect(perform.contains("clock: clock, latest: { GoodnightStore.load() }, ours: ours,"))
         #expect(perform.contains(#".result(dialog: "\(answer)")"#))
         let notify = try String(contentsOf: root.appendingPathComponent("Shared/HouseNotify.swift"), encoding: .utf8)

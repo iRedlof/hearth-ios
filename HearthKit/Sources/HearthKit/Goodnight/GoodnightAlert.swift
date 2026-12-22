@@ -10,7 +10,6 @@ public struct GoodnightAlert: Sendable {
     /// "safety-": it shows with Hearth in the foreground too (`houseSafetyAlertPresentsInForeground`).
     public static let id = "safety-goodnight"
     public static let title = "Goodnight"
-    public static let mayNotHaveFinished = "Goodnight may not have finished. Check the doors and the alarm."
     public static let alreadyRunning = "Goodnight is already running."
     /// Just after nothing more can be sent.
     public static let delay: TimeInterval = GoodnightClock.runLimit + 10
@@ -29,11 +28,13 @@ public struct GoodnightAlert: Sendable {
     }
 
     /// Runs `body` as the only Goodnight going, under the notification, and returns what the action
-    /// answers. `body` gets a check to ask right before each send: false once another run took over.
+    /// answers. `body` gets a check to ask right before each send: false once another run took over; and
+    /// where to say which steps are still open, so that the notification names only those.
+    /// `steps`: all of the run's (`GoodnightRuntime.steps`).
     ///
     /// Without a shared folder the run still goes: a Goodnight that doesn't run is worse than two.
-    public func covering(_ clock: GoodnightClock, home: String, store: GoodnightRunStore?,
-                         _ body: (_ ours: @escaping @Sendable () -> Bool) async -> GoodnightResult) async -> String {
+    public func covering(_ clock: GoodnightClock, home: String, store: GoodnightRunStore?, steps: [String],
+                         _ body: (_ ours: @escaping @Sendable () -> Bool, _ open: @escaping @Sendable ([String]) async -> Void) async -> GoodnightResult) async -> String {
         var id: UUID?
         var kept: GoodnightArmCheck?
         if let store {
@@ -49,14 +50,16 @@ public struct GoodnightAlert: Sendable {
         }
         // Paused by iOS right here, it may come back after another run took over: that one has the notice.
         guard standing() != false else { return Self.alreadyRunning }
-        await show(GoodnightNotice(body: Self.mayNotHaveFinished), Self.delay)
+        await showOpen(steps, clock)
         guard standing() != false else { await handBack(store, clock); return Self.alreadyRunning }
-        let result = await body { standing() == true }
+        let result = await body({ standing() == true }, { open in
+            guard standing() == true else { return }
+            await showOpen(open, clock)
+            if standing() == false { await handBack(store, clock) }
+        })
         guard standing() != false else { return result.summary }     // the notification is the newer run's now
         let seen = clock.within(Self.seenWithin) && !Task.isCancelled
-        var repeated = false
-        if let store { do { repeated = try store.toldBefore(result.allUntold) && result.onlyUntoldLights } catch { Self.log(error) } }
-        let untold = seen || repeated ? nil : result.untold
+        let untold = seen ? nil : result.untold
         var check = [.arming, .alreadyArming].contains(result.alarm) ? result.arm.map { GoodnightArmCheck($0, home: home, untold: untold, now: clock.now) } : nil
         // Still arming from the Goodnight before this one: its check goes on.
         if result.alarm == .alreadyArming, var before = kept, before.home == home, !before.shown {
@@ -73,7 +76,7 @@ public struct GoodnightAlert: Sendable {
         if let check {
             // Scheduled before it is stored: a reading that settles it always finds it to remove.
             await show(check.notice(), check.noticeAt.timeIntervalSince(clock.now))
-        } else if seen || (repeated && result.completed) { await remove() } else { await show(GoodnightNotice(body: result.summary), nil) }
+        } else if !seen, let notice = result.notice { await show(notice, nil) } else { await remove() }
         if let store, let id {
             do {
                 switch try store.end(id, check: check, arm: arm, seenOn: result.arm?.seenOn, untold: untold,
@@ -86,6 +89,12 @@ public struct GoodnightAlert: Sendable {
             } catch { Self.log(error) }
         }
         return result.summary
+    }
+
+    /// The notice for a run iOS ends, due just after nothing more can be sent.
+    private func showOpen(_ steps: [String], _ clock: GoodnightClock) async {
+        guard let notice = GoodnightNotice.pending(steps) else { return await remove() }
+        await show(notice, max(1, Self.delay - clock.age))
     }
 
     /// This run's notice went up over a newer run's. One still going replaces it at its end; one that has
@@ -105,7 +114,7 @@ public struct GoodnightAlert: Sendable {
         do {
             guard let (check, settled) = try store.settle(by: reading, home: home, now: now) else { return }
             switch settled {
-            case .notArmed(let words): await show(check.notice(words), nil)
+            case .notArmed(let words): await show(check.notice(notArmed: words), nil)
             case .stillOn(let state): await show(check.notice(disarm: state), nil)
             case .armed, .disarmed, .waiting: await withdraw(check)
             }
@@ -150,7 +159,7 @@ public struct GoodnightAlert: Sendable {
 
     /// Takes the alarm's notice away; what nobody was told stays told.
     private func withdraw(_ check: GoodnightArmCheck) async {
-        if let untold = check.untold { await show(GoodnightNotice(body: untold), nil) } else { await remove() }
+        if let untold = check.untold { await show(GoodnightNotice(title: GoodnightNotice.didntFinish, body: untold), nil) } else { await remove() }
     }
 
     static func log(_ error: Error) {

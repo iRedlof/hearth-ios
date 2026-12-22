@@ -40,10 +40,11 @@ struct RunGoodnightIntent: AppIntent {
         }
 
         // Its one notification is scheduled before anything is sent, so a run iOS ends is still told.
-        let answer = await GoodnightShared.alert.covering(clock, home: haConfig.baseUrl, store: GoodnightShared.store) { ours in
+        let answer = await GoodnightShared.alert.covering(clock, home: haConfig.baseUrl, store: GoodnightShared.store,
+                                                           steps: GoodnightRuntime.steps(config: config, haConfig: haConfig)) { ours, open in
             await GoodnightRuntime.run(config: config, haConfig: haConfig, clock: clock, latest: { GoodnightStore.load() }, ours: ours,
                                        commanded: { try GoodnightShared.commanded($0, since: $1) },
-                                       arms: HaConfigStore.store)
+                                       arms: HaConfigStore.store, open: open)
         }
 
         // Reload widgets to reflect the new state

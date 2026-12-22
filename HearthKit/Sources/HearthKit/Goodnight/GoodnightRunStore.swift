@@ -31,8 +31,6 @@ public struct GoodnightRunStore: Sendable {
         /// What the last run's notification says it didn't do, but for the alarm.
         var untold: String?
         var endings: [String: Int] = [:]
-        /// The lights the last run couldn't tell about.
-        var untoldLights: [String]?
     }
 
     private let directory: URL
@@ -154,15 +152,6 @@ public struct GoodnightRunStore: Sendable {
             stored.run?.disarm = nil
             defer { stored.check = nil }
             return stored.check.map { Self.countShown($0, &stored, now: now) }
-        }
-    }
-
-    /// Notes the lights a run couldn't tell about. true: the run before had said so of all of them, so a
-    /// light that was removed doesn't bring an alert every night.
-    func toldBefore(_ lights: [String]) throws -> Bool {
-        try change { stored in
-            defer { stored.untoldLights = lights }
-            return Set(lights).isSubset(of: stored.untoldLights ?? [])
         }
     }
 

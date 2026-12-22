@@ -232,7 +232,7 @@ struct GoodnightNewerCommandTests {
             .deletingLastPathComponent().deletingLastPathComponent()
         let intent = try String(contentsOf: root.appendingPathComponent("Shared/RunGoodnightIntent.swift"), encoding: .utf8)
         #expect(intent.contains("commanded: { try GoodnightShared.commanded($0, since: $1) },"))
-        #expect(intent.contains("arms: HaConfigStore.store)"))
+        #expect(intent.contains("arms: HaConfigStore.store, open: open)"))
         let shared = try String(contentsOf: root.appendingPathComponent("Shared/GoodnightShared.swift"), encoding: .utf8)
         #expect(shared.contains(#"guard let store = HaConfigStore.store else { throw HaError("Shared storage is unavailable") }"#))
         #expect(shared.contains("return try store.personCommand(entityID, since: since)"))

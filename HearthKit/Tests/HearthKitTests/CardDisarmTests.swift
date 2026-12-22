@@ -39,8 +39,8 @@ struct CardDisarmTests {
 
         func goodnight() async -> String {
             let clock = house.clock()
-            return await alert.covering(clock, home: "home", store: runs) { ours in
-                await self.house.run(ha: self.ha, clock: clock, ours: ours, commanded: { try self.store.personCommand($0, since: $1) }, arms: self.store)
+            return await alert.covering(clock, home: "home", store: runs, steps: ["the alarm"]) { ours, open in
+                await self.house.run(ha: self.ha, clock: clock, ours: ours, commanded: { try self.store.personCommand($0, since: $1) }, arms: self.store, open: open)
             }
         }
 
@@ -403,7 +403,7 @@ struct CardDisarmTests {
         for exit in [0.0, 60] {
             let phone = Self.phone(exit)
             let clock = phone.house.clock()
-            _ = await phone.alert.covering(clock, home: "home", store: phone.runs) { ours in
+            _ = await phone.alert.covering(clock, home: "home", store: phone.runs, steps: ["the alarm"]) { ours, _ in
                 let result = await phone.house.run(ha: phone.ha, clock: clock, ours: ours, arms: phone.store)
                 await phone.alert.disarmBegan(store: phone.runs, now: clock.now)
                 return result
