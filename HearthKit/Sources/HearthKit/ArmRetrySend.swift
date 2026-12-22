@@ -3,6 +3,7 @@ import Foundation
 /// The Arm retry's one send. A person's newer command to the panel wins, counted from their tap (F-61b): it is
 /// looked for in the same locked step that keeps this Arm for their Disarm (`HearthArm`), right before the
 /// request leaves. When that can't be told, nothing is sent. `call` asks `allowed` at that moment.
+/// After any 401 the Arm may still land, so it is kept as unknown.
 /// - Parameter inTime: its dispatch window (N5); asked last, as the checks before it read files.
 public func sendArmRetry(_ operation: AlarmOperation, target: String, store: HaStateStore,
                          now: @escaping @Sendable () -> Date = { Date() },
@@ -28,7 +29,7 @@ public func sendArmRetry(_ operation: AlarmOperation, target: String, store: HaS
         }
         ended(.accepted)
     } catch {
-        if !left.value { ended(nil) } else if case .refused = widgetSendFailure(error) { ended(.refused) } else { ended(.unknown) }
+        if !left.value { ended(nil) } else if case .refused = widgetSendFailure(error), !haAnswered401(error) { ended(.refused) } else { ended(.unknown) }
         throw error
     }
 }

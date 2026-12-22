@@ -73,7 +73,10 @@ struct CardDisarmTests {
                             do {
                                 try await client.callService(domain: command.domain, service: command.service, entityId: command.entityID,
                                                              isAuthorized: { clock.inTime(id: operation.id) })
-                            } catch where clock.expiredAtBoundary { throw WidgetNotSent() }
+                            } catch where clock.expiredAtBoundary { throw WidgetNotSent() } catch {
+                                disarm.failed(error)
+                                throw error
+                            }
                         }, unknown: {})
                         disarm.sent()
                         self.house.hold(false)
@@ -312,6 +315,24 @@ struct CardDisarmTests {
         #expect(await phone.disarm() == (works ? .confirmed : .unconfirmed))
         #expect(phone.house.services() == [Self.arm, Self.disarm])
         #expect(phone.notice == (works ? nil : "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm."))
+    }
+
+    /// It worked, was answered 401, and nothing can be read after it: the reading from before the Disarm says
+    /// nothing about it (QA-193).
+    @Test(arguments: [401, 400]) func aDisarmAnswered401ThatNothingCanConfirm(status: Int) async {
+        let phone = Self.phone()
+        _ = await phone.goodnight()
+        phone.house.status = [Self.disarmPath: status]
+        phone.house.onItsWay = {
+            guard $0 == Self.disarmPath else { return }
+            phone.house.set(House.panel, status == 401 ? "disarmed" : "armed_night")
+            phone.house.status = ["/api/states/" + House.panel: 502]
+        }
+        #expect(await phone.disarm() != .confirmed)
+        #expect(phone.house.services() == [Self.arm, Self.disarm], "sent once")
+        // Any other 4xx is a refusal: it is on, as last read.
+        #expect(phone.notice == (status == 401 ? "later: Couldn't confirm the alarm is disarmed / Check the alarm."
+            : "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm."))
     }
 
     /// In the exit delay, with the run over: the Disarm is as always, and Goodnight's notice goes with it.
@@ -618,6 +639,7 @@ struct CardDisarmTests {
         #expect(card.components(separatedBy: "client.callService(").count == 2, "one Disarm")
         #expect(try at("if disarm?.readsDisarmed == true {") < at("throw HaError(outcome == .rejected"))
         #expect(try at("unknown: {") < at("disarm?.sent()"))
+        #expect(perform.contains("if left.value { disarm?.failed(error) }\n                            throw error"), "only a request that left")
         #expect(try at("disarm?.sent()") < at("disarm?.saw(reading)"))
         #expect(perform.contains("lateArm: lateArm)"))
         #expect(perform.contains("case .confirmed:\n                await disarm?.ended(confirmed: true)"))

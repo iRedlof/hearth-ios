@@ -58,6 +58,9 @@ public final class CardDisarm: @unchecked Sendable {
         if let runs { alert.disarmSent(store: runs, now: now()) }
     }
 
+    /// Its request left and failed. After a 401 it may have worked, so the reading from before it says nothing now.
+    public func failed(_ error: any Error) { if haAnswered401(error) { sent() } }
+
     /// The last reading says disarmed, and it wasn't enough to confirm it: it didn't fail either.
     public var readsDisarmed: Bool { lock.withLock { last == AlarmAction.disarm.target } }
 

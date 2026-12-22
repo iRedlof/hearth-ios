@@ -51,6 +51,29 @@ struct ArmNewerCommandTests {
         func add(_ line: String) { lock.withLock { all.append(line) } }
     }
 
+    // MARK: A first Arm answered 401
+
+    /// It may have been sent: whatever the readings say, the retry never sends it again (QA-193).
+    @Test("A first Arm answered 401, signed in or with a pasted token, never reaches the retry", arguments: [
+        HaClientText.notSent, HaClientText.signedOut, HaClientText.unavailable, "Sign-in rejected: check the token",
+    ], [["disarmed"], ["unavailable"], ["disarmed", "arming"], ["arming", "disarmed"], ["armed_away"], ["armed_home"], []])
+    func firstArm401(_ message: String, _ after: [String]) async throws {
+        nonisolated(unsafe) var sends = 0, reads = 0
+        var result: AlarmActionResult?
+        do {
+            result = try await executeAlarmAction(entityID: Self.panel, action: "armHome", isCurrent: { true }, read: {
+                defer { reads += 1 }
+                if reads > 0, after.isEmpty { throw URLError(.timedOut) }
+                let state = reads == 0 ? "disarmed" : after[min(reads, after.count) - 1]
+                return HaStateReading(entityID: Self.panel, json: #"{"entity_id":"\#(Self.panel)","state":"\#(state)","attributes":{"supported_features":7}}"#,
+                                      checkedAt: Date(timeIntervalSince1970: TimeInterval(reads)))
+            }, send: { _ in sends += 1; throw HaError(message, code: 401) }, wait: {})
+        } catch { #expect(after == ["disarmed"], "only a panel read as disarmed is a failed Arm: \(error)") }
+        #expect(sends == 1)
+        if let result { #expect(!alarmSafetyRetryApplies(result, action: "armHome", sendUncertain: false, enabled: true), "\(result)") }
+        #expect((result == .confirmed) == (after == ["armed_home"]))
+    }
+
     // MARK: The one send
 
     /// What reached Home Assistant. `meanwhile` runs right before the request leaves; `answer` is thrown after it.
@@ -76,7 +99,7 @@ struct ArmNewerCommandTests {
     }
 
     @Test("Its own tap doesn't stop it; it is kept for a Disarm, with how it ended", arguments: [
-        (nil, .accepted), (HaError("no", code: 400), .refused), (HaError(HaClientText.notSent, code: 401), .unknown),
+        (nil, .accepted), (HaError("no", code: 400), .refused), (HaError(HaClientText.notSent, code: 401), .unknown), (HaError("Sign-in rejected: check the token", code: 401), .unknown),
         (HaError("bad", code: 502), .unknown), (URLError(.timedOut), .unknown),
     ] as [((any Error)?, HearthArm.Ending)])
     func kept(_ answer: (any Error)?, _ ending: HearthArm.Ending) async throws {
