@@ -3904,7 +3904,7 @@ final class TapMatrixTests: XCTestCase {
                                          ("alarm-progress-lock_timed", "^Locking…$", .init(ring: true, line: ["Locking front door…", "Waiting for the lock…"])),
                                          ("chargepoint-working_accept", "^Accepting…$", .init(ring: true, line: []))] {
             let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
-            func look(_ moving: TapMatrix.Moving?) throws -> TapMatrix.CardPicture {
+            func look(_ moving: TapMatrix.Moving?, before pattern: String = pattern) throws -> TapMatrix.CardPicture {
                 let texts = TapMatrix.drawnTexts(try app.snapshot()), names = texts.map(\.name)
                 let card = texts.reduce(CGRect.null) { $0.union($1.at) }.insetBy(dx: -4, dy: -4)
                 var parts: [TapMatrix.Part] = []
@@ -3937,7 +3937,11 @@ final class TapMatrixTests: XCTestCase {
             if moving.ring {
                 XCTAssertNotNil(TapMatrix.pictureDiffers(before: bare, after: later), "\(state): nothing moved, so nothing was proven")
             } else {
-                XCTAssertNotNil(TapMatrix.pictureDiffers(before: try look(.init(ring: true, line: [])), after: try look(.init(ring: true, line: []))), "\(state): a ring was found where the app draws none")
+                // The arm key keeps its icon where a ring would be. Compared whole, above, the card held still: a ring there
+                // would have moved. Before the time nothing is drawn, so a case that names a ring there must fail.
+                XCTAssertEqual(first.working, [], "\(state): a part of a still card was left out")
+                let empty = TapMatrix.Moving(ring: true, line: []), time = "^9:41"
+                XCTAssertEqual(TapMatrix.pictureDiffers(before: try look(empty, before: time), after: try look(empty, before: time)), "no ring is drawn before the word", state)
             }
             app.terminate()
         }

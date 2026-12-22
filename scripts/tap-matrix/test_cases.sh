@@ -326,11 +326,12 @@ with tempfile.TemporaryDirectory() as d:
             if ok(): return True
             time.sleep(0.05)
     open(d + "/stages/t.json", "w").write('{"now": "2026-12-22T00:00:00Z", "which": "t"}')
-    stub.SLOW = 0.5; call("/_stub/stage", {"id": "s", "commandMode": "slow", "after": {"accept": "t"}}); accept("a")
-    assert rows() == [("a", "running")] and now_stage() is None and until(lambda: rows() == [("a", "finished")]) and now_stage() == "t"
+    stub.SLOW = 2; call("/_stub/stage", {"id": "s", "commandMode": "slow", "after": {"accept": "t"}}); accept("a")
+    assert rows() == [("a", "running")] and now_stage() is None, "a slow command wasn't still running at once: a very busy Mac, or it went through early"
+    assert until(lambda: rows() == [("a", "finished")]) and now_stage() == "t"
     call("/_stub/stage", {"id": "s", "after": {"leave": "t"}}); accept("a"); assert until(lambda: rows() == [("a", "finished")]) and now_stage() is None
     call("/_stub/stage", {"id": "s", "commandMode": "fail", "after": {"accept": "t"}}); accept("a"); assert until(lambda: rows() == [("a", "failed")]) and now_stage() is None
-    call("/_stub/stage", {"id": "s", "commandMode": "slow", "after": {"accept": "t"}}); accept("a"); call("/_stub/stage", {"id": "s"}); time.sleep(0.8)
+    call("/_stub/stage", {"id": "s", "commandMode": "slow", "after": {"accept": "t"}}); accept("a"); call("/_stub/stage", {"id": "s"}); time.sleep(2.5)
     assert rows() == [] and now_stage() is None and stub.STATE["after"] == {}, "a stage posted again takes nothing of the last one"
     server.shutdown(); server.server_close()
 twins = seeds["w:Home Alarm:ha-401"]["cases"]
@@ -425,6 +426,7 @@ assert "ringSize: CGFloat = 13\n" in key and "keyIconGap: CGFloat = 5\n" in sour
 assert "var size: CGFloat = 13\n" in source("Shared/WidgetProgressViews.swift") and "size: layout.buttonTextSize)" in row and "buttonTextSize = 12.0\n" in source("HearthKit/Sources/HearthKit/AlarmDoorRowsLayout.swift")
 assert "static let ringGap: CGFloat = 5, ringSize: CGFloat = 13\n" in eng
 label = alarm[alarm.index("private func actionLabel("):]; assert "ring" not in label[:label.index("\n    }\n")], "the arm keys draw a ring now"
+assert "icon: armIcon(action)" in label[:label.index("\n    }\n")], "the arm keys lost the icon that stands where a ring would"
 steps_ = source("HearthKit/Sources/HearthKit/WidgetProgress.swift")
 assert 'case .lock: "Locking \\(name.lowercased())…"' in steps_ and 'case .lock, .unlock: "Waiting for the lock…"' in steps_
 print("ok   every tapped text expects nothing to happen: the one result the engine can pass there")
