@@ -802,6 +802,10 @@
     },
     {
      "expect": {
+      "all": [
+       "Tap Accept now again to confirm",
+       "Tap again"
+      ],
       "outcome": "early"
      },
      "id": "cpw:04-offer#4",
@@ -7759,6 +7763,9 @@
     },
     {
      "expect": {
+      "all": [
+       "Tap again"
+      ],
       "outcome": "early"
      },
      "id": "di:04-offer#1",

@@ -149,7 +149,7 @@ CP_FLOWS = {
     "04-offer": [
         ("CPW-11-ACCEPT", ANSWER("Accept now", "Accept now"), expect("sends", command="accept")),
         ("CPW-11-NOTYET", ANSWER("Accept now", "Not yet"), expect("closes")),
-        ("CPW-11-EARLY", flow(TAP("Accept now"), WAIT(0.6), EARLY_AT("Snooze")), expect("early")),
+        ("CPW-11-EARLY", flow(TAP("Accept now"), WAIT(0.6), EARLY_AT("Snooze")), expect("early", all=[ACCEPT_STEP["all"][0], "Tap again"])),
         ("CPW-12-ACCEPT", flow(TAP("Accept now"), WAIT(0.6), EARLY_AT("Snooze"), WAIT(1.6), TAP("Accept now")),
          expect("sends", command="accept")),
         ("CPW-12-NOTYET", flow(TAP("Accept now"), WAIT(0.6), EARLY_AT("Snooze"), WAIT(1.0), TAP("Not yet")), expect("closes")),
@@ -303,7 +303,8 @@ ISLAND_RULES = [
 ISLAND = {  # expanded: the stages whose island differs (keys or none)
     "02-in-line": [("DI-X-INLINE", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
     "04-offer": [("DI-X-KEYS", key("Accept now"), ACCEPT_STEP),
-                 ("DI-X-TAPAGAIN", flow(TAP("Accept now"), WAIT(0.6), EARLY_AT("Snooze")), expect("early")),
+                 # The island's step caption IS "Tap again" after an early tap (QA-61: it takes the caption line's place).
+                 ("DI-X-TAPAGAIN", flow(TAP("Accept now"), WAIT(0.6), EARLY_AT("Snooze")), expect("early", all=["Tap again"])),
                  ("DI-X-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(0.8), MARK, {"tapText": "…$"}),
                   expect("noop"))],
     "19-snoozed": [("DI-X-KEYS", key("Rejoin"), REJOIN_STEP)],

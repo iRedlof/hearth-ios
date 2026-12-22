@@ -320,7 +320,7 @@ final class TapMatrix {
                     // see it (an early tap must land inside the step's first second, and the tree shows the
                     // step only ~2 s after the tap); the case's verdict still needs the step's own words.
                     guard let at = caseBaseItems.first(where: { $0.isButton && $0.label == slot })?.frame else { return false }
-                    tap(CGPoint(x: at.midX, y: at.midY))
+                    tap(CGPoint(x: at.midX, y: at.midY)); blindTap = slot
                     // A working line ("Accepting…") lasts only while its command runs: by live query too.
                     guard let el = liveTarget(button: false, NSPredicate(format: "label MATCHES %@", ".*" + pattern), in: frame, name: "/\(pattern)/")
                             ?? text(matching: pattern, in: frame) else { return false }
@@ -603,7 +603,7 @@ final class TapMatrix {
         let outcome = expect["outcome"] as? String ?? "noop"
         titleMiss = nil
         var stepDetail = ""
-        defer { stepBefore = nil; keysBefore = nil }   // measured before each tap, used by this judge only
+        defer { stepBefore = nil; keysBefore = nil; blindTap = nil }   // measured before each tap, used by this judge only
         let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? 12) : 4
         var front = "springboard"
         let deadline = Date().addingTimeInterval(window)
@@ -708,7 +708,13 @@ final class TapMatrix {
                 pass = visible
                 stepDetail += " visible(re-host OCR)=\(visible): \(ScreenText.describe(seen).prefix(160))"
             }
-        case "early": pass = front == "springboard" && sent.isEmpty && drawn(["Tap again"], contains: true)
+        case "early":
+            // Nothing sent or opened, "Tap again" drawn, and the step's own caption still on the card (a
+            // blind second tap that hit the base's key instead opens another step: another caption).
+            let caption = (expect["all"] as? [String] ?? []).filter { $0 != "Tap again" }
+            let captionDrawn = caption.allSatisfy { w in liveCount(w, button: false, in: frame()) >= 1 }
+            pass = Self.isQuiet(front: front, log) && drawn(["Tap again"], contains: true) && captionDrawn
+            stepDetail = " caption \(caption) drawn=\(captionDrawn)"
         case "refused":
             // The key is refused where it is: nothing sent, and the card says so in its own words.
             let words = expect["contains"] as? [String] ?? []
@@ -781,7 +787,8 @@ final class TapMatrix {
         // (openAppKey proves its card is back above, after returning to the Home Screen.)
         if !onHome { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
-            + stepDetail + (titleMiss.map { " " + $0 } ?? "")
+            + stepDetail
+            + (blindTap.map { " the second tap was blind at the base's '\($0)' key slot (step not yet in AX)" } ?? "") + (titleMiss.map { " " + $0 } ?? "")
             + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))")
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
         if !pass {
@@ -1778,6 +1785,8 @@ final class TapMatrix {
     private var caseBaseKeys: [String] = []
     /// The card's elements when the case began (a flow's `tapWhere` taps a base key's place).
     private var caseBaseItems: [Item] = []
+    /// The base key whose place a flow tapped blind (recorded in the case's detail).
+    private var blindTap: String?
 
     /// Which of the step's words the card drew (live) just before the judged tap (or the flow's mark);
     /// nil when not read, and then no step passes.
