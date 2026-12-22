@@ -39,8 +39,9 @@ def plan(which, sent=frozenset()):
         return [f"testNear{sid}OnMain" for sid in cases.NEAR_ON_MAIN]
     if which == "gate":   # Lights first: the card the bug was measured on
         order = sorted(cases.NEAR_GATE, key=lambda s: not s.startswith("Lights"))
-        return [f"testNear{sid}Gate" for sid in order] + ["testNearWorking"] + [
-            f"testNear{sid}Edges{i // 2}" for sid in order for i in range(0, len(cases.NEAR[sid]["keys"]), 2)]
+        # The Lights tiles' own taps before all: a tap on a key still acts there, which every "nothing sent" beside one rests on.
+        edges = [f"testNear{sid}Edges{i // 2}" for sid in order for i in range(0, len(cases.NEAR[sid]["keys"]), 2)]
+        return edges[:1] + [f"testNear{sid}Gate" for sid in order] + ["testNearWorking"] + edges[1:]
     out = []
     for sid, st in cases.NEAR.items():
         times = TIMES[st["safety"]]
