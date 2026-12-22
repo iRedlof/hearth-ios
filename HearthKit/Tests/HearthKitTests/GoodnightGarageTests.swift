@@ -59,9 +59,9 @@ struct GoodnightGarageTests {
             injectedFetchState: { _ in ([], true) },
             injectedCloseCover: { await closed.record($0) },
             injectedTurnOffLights: { _ in },
-            injectedLock: { true },
-            injectedArm: { _ in true },
-            injectedRecord: { _ in }
+            injectedRecord: { _ in },
+            client: GoodnightTestHouse().client(haConfig()),
+            wait: {}
         )
         #expect(await closed.ids == ["cover.side_gate", "cover.garage"])
         #expect(result.garagesClosed)
@@ -77,9 +77,9 @@ struct GoodnightGarageTests {
             injectedFetchState: { _ in ([], true) },
             injectedCloseCover: { await closed.record($0) },
             injectedTurnOffLights: { _ in },
-            injectedLock: { true },
-            injectedArm: { _ in true },
-            injectedRecord: { _ in }
+            injectedRecord: { _ in },
+            client: GoodnightTestHouse().client(haConfig()),
+            wait: {}
         )
         #expect(await closed.ids == ["cover.garage"])
     }

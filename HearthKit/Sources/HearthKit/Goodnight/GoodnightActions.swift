@@ -17,12 +17,12 @@ func closeCover(id: String, config: HaConfig) async throws {
 ///
 /// - Parameters:
 ///   - ids: The entity IDs of the lights to turn off (e.g., ["light.living_room", "light.bedroom"]).
-///   - config: Home Assistant configuration for authentication and URL.
+///   - keepOn: Lights never sent, whatever `ids` says.
+///   - client: The Home Assistant client that sends the calls.
 /// - Throws: `HaError` if at least one service call failed (after attempting all).
-func turnOffLights(ids: [String], config: HaConfig) async throws {
-    let client = HaClient(config)
+func turnOffLights(ids: [String], keepOn: [String], client: HaClient) async throws {
     var anyFailed = false
-    for id in ids {
+    for id in lightsToTurnOff(all: ids, keepOn: keepOn) {
         do {
             try await client.callService(domain: "light", service: "turn_off", entityId: id)
         } catch {

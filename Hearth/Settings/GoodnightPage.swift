@@ -11,7 +11,7 @@ struct GoodnightPage: View {
     @State private var showHoursPicker = false
     @State private var showArmModePicker = false
     @State private var showKeepOnPicker = false
-    @State private var allLights: [String] = []
+    @State private var lights = GoodnightLights()
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -107,15 +107,20 @@ struct GoodnightPage: View {
         }
         .sheet(isPresented: $showKeepOnPicker) {
             KeepOnLightsSheet(
-                selectedLights: config.keepOnLights,
-                allLights: allLights,
-                onSave: { lights in
-                    config.keepOnLights = lights
+                // A group saved before QA-202 shows as its lamps, or as a line when they can't be told.
+                selectedLights: lights.ticked(config),
+                allLights: lights.ids,
+                unlisted: lights.unlisted(config),
+                unknownLines: lights.unknownLines(config),
+                onSave: { kept in
+                    config = lights.saving(kept, over: config)
                     GoodnightStore.save(config)
                     showKeepOnPicker = false
                 },
                 onCancel: { showKeepOnPicker = false }
             )
+            // Opened before the lights were read: start again from the read list, with its ticks.
+            .id(lights.isLoaded)
         }
         .task {
             // Load available lights for keep-on picker
@@ -127,16 +132,14 @@ struct GoodnightPage: View {
 
     private func loadAvailableLights() async {
         guard let haConfig = HaConfigStore.load(), haConfig.hasAuth else {
-            allLights = []
+            lights = GoodnightLights()
             return
         }
         do {
             let client = HaClient(haConfig)
-            let statesJson = try await client.allStatesJson()
-            let entities = parseEntities(statesJson)
-            allLights = entities.filter { $0.id.hasPrefix("light.") }.map(\.id)
+            lights = try GoodnightLights(statesJson: await client.allStatesJson())
         } catch {
-            allLights = []
+            lights = GoodnightLights()
         }
     }
 
@@ -436,14 +439,20 @@ private struct KeepOnLightsSheet: View {
     /// The lights as saved; their order isn't a change (A10).
     private let saved: Set<String>
     let allLights: [String]
+    /// Saved choices that aren't available now: listed last, ticked, so only a tap drops one.
+    let unlisted: [GoodnightLights.Unlisted]
+    /// A saved group whose lights Hearth can't tell, one line each.
+    let unknownLines: [String]
     let onSave: ([String]) -> Void
     let onCancel: () -> Void
 
-    init(selectedLights: [String], allLights: [String], onSave: @escaping ([String]) -> Void,
-         onCancel: @escaping () -> Void) {
+    init(selectedLights: [String], allLights: [String], unlisted: [GoodnightLights.Unlisted], unknownLines: [String],
+         onSave: @escaping ([String]) -> Void, onCancel: @escaping () -> Void) {
         _selectedLights = State(initialValue: selectedLights)
         saved = Set(selectedLights)
         self.allLights = allLights
+        self.unlisted = unlisted
+        self.unknownLines = unknownLines
         self.onSave = onSave
         self.onCancel = onCancel
     }
@@ -451,23 +460,23 @@ private struct KeepOnLightsSheet: View {
     var body: some View {
         NavigationStack {
             HearthPage("Keep on at night") {
-                if allLights.isEmpty {
+                if allLights.isEmpty && unlisted.isEmpty {
                     HearthGroup {
                         HearthTextRow("No lights found. Check that Home Assistant is connected.")
                     }
                 } else {
-                    HearthLazyGroup(allLights, id: \.self) { lightId in
-                        Button {
-                            if selectedLights.contains(lightId) {
-                                selectedLights.removeAll { $0 == lightId }
-                            } else {
-                                selectedLights.append(lightId)
-                            }
-                        } label: {
-                            HearthChoiceRow(lightName(lightId), selected: selectedLights.contains(lightId))
+                    if !unknownLines.isEmpty {
+                        HearthGroup {
+                            ForEach(unknownLines, id: \.self) { HearthTextRow($0) }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityValue(selectedLights.contains(lightId) ? "Selected" : "Not selected")
+                    }
+                    if !allLights.isEmpty {
+                        HearthLazyGroup(allLights, id: \.self) { choice($0, name: GoodnightLights.name($0)) }
+                    }
+                    if !unlisted.isEmpty {
+                        HearthGroup {
+                            ForEach(unlisted) { choice($0.id, name: $0.name, subtitle: "Not available now") }
+                        }
                     }
                 }
             }
@@ -477,8 +486,18 @@ private struct KeepOnLightsSheet: View {
         .hearthDiscardGuard(hasChanges: Set(selectedLights) != saved, onDiscard: onCancel)
     }
 
-    private func lightName(_ entityId: String) -> String {
-        entityId.split(separator: ".").last.map { String($0).replacingOccurrences(of: "_", with: " ").capitalized } ?? entityId
+    private func choice(_ id: String, name: String, subtitle: String? = nil) -> some View {
+        Button {
+            if selectedLights.contains(id) {
+                selectedLights.removeAll { $0 == id }
+            } else {
+                selectedLights.append(id)
+            }
+        } label: {
+            HearthChoiceRow(name, subtitle: subtitle, selected: selectedLights.contains(id))
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(selectedLights.contains(id) ? "Selected" : "Not selected")
     }
 }
 
