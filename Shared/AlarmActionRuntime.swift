@@ -76,12 +76,20 @@ enum AlarmActionRuntime {
                     }
                     // A timeout, a lost connection or a 5xx is delivery unknown, not a refusal:
                     // it keeps reading, and neither Try again nor Safety alerts' retry follow it.
+                    let left = LockedFlag()
                     try await widgetSendClassifying({
                         do {
-                            try await client.callService(domain: command.domain, service: command.service,
-                                entityId: command.entityID, isAuthorized: { isCurrent() && clock.inTime(id: operation.id) })
+                            try await client.callService(domain: command.domain, service: command.service, entityId: command.entityID,
+                                isAuthorized: {
+                                    guard isCurrent(), clock.inTime(id: operation.id) else { return false }
+                                    left.set()
+                                    return true
+                                })
                         } catch where clock.expiredAtBoundary {
                             throw WidgetNotSent()
+                        } catch {
+                            if left.value { disarm?.failed(error) }
+                            throw error
                         }
                     }, unknown: {
                         do { try store.markLockSendUncertain(expectedScope: scope, operationID: operation.id) } catch {
