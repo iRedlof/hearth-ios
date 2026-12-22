@@ -926,6 +926,17 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 2, "Snooze": 1], absentDrawn: []), "a close with a key drawn twice passed")
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": -1, "Snooze": 1], absentDrawn: []), "an unscoped read passed as a close")
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 1], absentDrawn: ["Not yet"]), "a close with Not yet left passed")
+        // A no-op is proven by the card's live keys as well as its pixels (which can hold still).
+        let keys = ["Accept now": 1, "Snooze": 1, "Not yet": 0, "Cancel": 0]
+        XCTAssertTrue(TapMatrix.keysUnchanged(before: keys, after: keys), "an unchanged card failed the no-op")
+        XCTAssertFalse(TapMatrix.keysUnchanged(before: nil, after: keys), "a no-op whose keys weren't read before passed")
+        XCTAssertFalse(TapMatrix.keysUnchanged(before: [:], after: [:]), "a no-op with nothing read passed")
+        XCTAssertFalse(TapMatrix.keysUnchanged(before: keys, after: ["Accept now": 1, "Snooze": 1, "Not yet": 1, "Cancel": 0]),
+                       "a tap that opened a step (Not yet drawn) passed as a no-op")
+        XCTAssertFalse(TapMatrix.keysUnchanged(before: keys, after: ["Accept now": 0, "Snooze": 1, "Not yet": 0, "Cancel": 0]),
+                       "a tap that took a key away passed as a no-op")
+        XCTAssertFalse(TapMatrix.keysUnchanged(before: keys.mapValues {{ _ in -1 }}, after: keys.mapValues {{ _ in -1 }}),
+                       "two unscoped reads (the card not found) passed as a no-op")
         // After any tap the card is read live: a cached read by picture never crosses a tap.
         XCTAssertTrue(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: true, sameFrame: true, age: 2), "a same-picture read before any tap wasn't reused")
         XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 4, samePicture: true, sameFrame: true, age: 2), "a cached read crossed a tap")

@@ -246,7 +246,7 @@ final class TapMatrix {
         let target = c["target"] as? [String: Any] ?? [:]
         let expect = c["expect"] as? [String: Any] ?? [:]
         currentStepWords = expect["outcome"] as? String == "step" ? expect["all"] as? [String] : nil
-        stepBefore = nil
+        stepBefore = nil; keysBefore = nil
         ensureBase(frame: frame, base: base, reseed: reseed)
         // A case acts only on a settled card (the same picture twice, 0.8 s apart, up to 8 s) and never
         // on a read cached by an earlier case: a step drawn late, past the last judge's window, put its
@@ -262,6 +262,7 @@ final class TapMatrix {
         if expect["outcome"] as? String == "step", let all = expect["all"] as? [String] {
             stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: f)
         }
+        if expect["outcome"] as? String ?? "noop" == "noop" { keysBefore = liveKeys(in: f) }
         let seq = stubSeq()
         lastAmbiguity = nil
         if let overlay = systemOverlay() {
@@ -326,6 +327,7 @@ final class TapMatrix {
                 } else if step["mark"] as? Bool == true {
                     markSeq = stubSeq(); markHash = bodyHash(frame)
                     if let all = currentStepWords { stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: frame) }
+                    if keysBefore != nil { keysBefore = liveKeys(in: frame) }   // a no-op judged from here
                     proofBefore = proofWords.filter(appHasText)   // absent before the action: not drawn ANYWHERE (round-4)
                 } else if let control = step["stub"] as? [String: Any] {
                     // The brain changes its answer mid-case (e.g. stops answering after a good read).
@@ -518,6 +520,7 @@ final class TapMatrix {
                 expect["coveredPoint"] = true; expect["fullBefore"] = regionHash(frame())
             }
             let before = bodyHash(frame()), seq = stubSeq()
+            if expect["outcome"] as? String ?? "noop" == "noop" { keysBefore = liveKeys(in: frame()) }
             tap(CGPoint(x: f.midX, y: f.midY))
             judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + name + (coveredPoint ? " (covered point)" : ""),
                   expect: expect, seq: seq, before: before, frame: frame)
@@ -541,6 +544,7 @@ final class TapMatrix {
             for (name, p) in points {
                 ensureBase(frame: frame, base: base, reseed: reseed)
                 let before = bodyHash(frame()), seq = stubSeq()
+                keysBefore = liveKeys(in: frame())   // edges and blank points are no-ops
                 tap(p)
                 judge(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)",
                       expect: edge["expect"] as? [String: Any] ?? ["outcome": "noop"], seq: seq, before: before, frame: frame)
@@ -551,6 +555,7 @@ final class TapMatrix {
             for (i, p) in blankPoints(in: f, items: items).enumerated() {
                 ensureBase(frame: frame, base: base, reseed: reseed)
                 let before = bodyHash(frame()), seq = stubSeq()
+                keysBefore = liveKeys(in: frame())   // edges and blank points are no-ops
                 tap(p)
                 judge(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i) (\(Int(p.x - f.minX)),\(Int(p.y - f.minY)))",
                       expect: blank["expect"] as? [String: Any] ?? [:], seq: seq, before: before, frame: frame)
@@ -590,7 +595,7 @@ final class TapMatrix {
         let outcome = expect["outcome"] as? String ?? "noop"
         titleMiss = nil
         var stepDetail = ""
-        defer { stepBefore = nil }   // measured before each tap, used by this judge only
+        defer { stepBefore = nil; keysBefore = nil }   // measured before each tap, used by this judge only
         let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? 12) : 4
         var front = "springboard"
         let deadline = Date().addingTimeInterval(window)
@@ -643,7 +648,11 @@ final class TapMatrix {
         case _ where expect["coveredPoint"] as? Bool == true && outcome != "noop":
             pass = false   // a covered point is only ever judged as a no-op (fail closed)
         case "noop":
-            pass = Self.isQuiet(front: front, log) && !changed
+            // Pixels alone never prove "nothing changed" (2026-12-21: the Home Screen's pictures can hold
+            // still while the card redraws): the card's keys, and the absence of a step's keys, by live query too.
+            let keysAfter = front == "springboard" ? liveKeys(in: frame()) : [:]
+            pass = Self.isQuiet(front: front, log) && !changed && Self.keysUnchanged(before: keysBefore, after: keysAfter)
+            stepDetail = keysBefore == keysAfter ? "" : " keys before=\(Self.describeCounts(keysBefore ?? [:])) after=\(Self.describeCounts(keysAfter))"
             if expect["coveredPoint"] as? Bool == true {
                 pass = pass && log.reads == 0 && regionHash(frame()) == expect["fullBefore"] as? String
             }
@@ -1651,6 +1660,22 @@ final class TapMatrix {
     /// Which of the step's words the card drew (live) just before the judged tap (or the flow's mark);
     /// nil when not read, and then no step passes.
     private var stepBefore: Set<String>?
+    /// The card's key counts (live) just before a no-op's tap (or its mark); nil: not read, no no-op passes.
+    private var keysBefore: [String: Int]?
+
+    /// The card's keys at its base and a step's own keys, each counted by live query.
+    func liveKeys(in frame: CGRect) -> [String: Int] {
+        Dictionary(uniqueKeysWithValues: Set(caseBaseKeys).union(Self.stepButtonWords).map { ($0, liveCount($0, button: true, in: frame)) })
+    }
+
+    /// A no-op left the card's keys as they were (pure, self-tested): read before and after, both real
+    /// reads (no -1: the card's scope not found), and every count the same.
+    static func keysUnchanged(before: [String: Int]?, after: [String: Int]) -> Bool {
+        guard let before, !before.isEmpty, before.values.allSatisfy({ $0 >= 0 }) else { return false }
+        return before == after
+    }
+
+    static func describeCounts(_ c: [String: Int]) -> String { c.sorted { $0.key < $1.key }.map { "\($0.key)×\($0.value)" }.joined(separator: ",") }
     /// The current case's step words (its `all`), for a flow's mark.
     private var currentStepWords: [String]?
 
