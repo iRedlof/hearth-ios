@@ -69,12 +69,16 @@ extension AccountRuntime {
         let (outcome, pulled) = await CpLane.working(.background) {
             await exclusively { () -> (RequestOutcome, Bool) in
                 let pulled = pullRunReadForward(for: command)
-                return (await checkPlugs(), pulled)
+                let answer = pulled ? nil : answerFromLastReading(command)
+                let outcome = await checkPlugs()
+                // Never "Updated just now" beside "Couldn't read the plugs".
+                refreshAnswer = outcome.succeeded ? answer : nil
+                return (outcome, pulled)
             }
         }
         releasePlugCheck(command.requestId)
         await log.info("checkPlugs \(command.requestId.uuidString.lowercased()) from \(command.source.rawValue): "
-            + outcome.note + (pulled ? " · the run's next read pulled to now" : ""))
+            + outcome.note + (pulled ? " · the run's next read pulled to now" : refreshAnswer.map { " · \($0.note)" } ?? ""))
         await finishRequest(command.requestId, outcome)
         wakeEarly()
     }
