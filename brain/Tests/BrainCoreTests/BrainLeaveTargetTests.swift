@@ -77,6 +77,17 @@ import Testing
             .allowsLeave(of: Self.nowOffered()), "a part left out is not checked")
     }
 
+    /// An offer or a hold that names no charger is told apart by its stations (QA-212).
+    @Test(arguments: [("ACCEPT_PENDING", "ACCEPT_PENDING"), ("PENDING_PLUG_IN", "PENDING_PLUG_IN"),
+                      ("ACCEPT_PENDING", "PENDING_PLUG_IN")])
+    func namelessOffersAreComparedByStation(shown phase: String, now current: String) {
+        let there = Self.now(current, stations: [555])
+        #expect(!Self.shown(phase).allowsLeave(of: there), "another place's")
+        #expect(!Self.shown(phase, charger: .unchecked).allowsLeave(of: there))
+        #expect(Self.shown(phase).allowsLeave(of: Self.now(current)), "the same")
+        #expect(Self.shown(phase, stations: nil).allowsLeave(of: there), "no station named: nothing to compare")
+    }
+
     @Test func theSameChargerHeldSinceIsTheSameEntry() {
         for new in ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"] {
             #expect(Self.offered().allowsLeave(of: Self.nowOffered(new, start: 2000)), "accepted meanwhile")
@@ -176,6 +187,106 @@ import Testing
         let row = try await Self.leave(h, CommandTarget(phase: "WAITING", stationIds: [13_104_611]))
         #expect(row.outcome == "failed" && row.note == ActionNotes.offerChanged)
         #expect(h.stub.count(.leave) == 1, "only the one ChargePoint refused with a 401")
+    }
+
+    // MARK: - The view after a refusal (QA-212)
+
+    /// The brain shows Waiting, the check finds an offer: refused, and the view shows the offer at once,
+    /// with no request more than the check itself, and the next read when it was due anyway.
+    @Test(arguments: [BrainCommandKind.leave, .accept]) func aRefusalShowsWhatItsCheckRead(kind: BrainCommandKind) async throws {
+        let h = try await Self.waitingThenOffered()
+        defer { h.cleanup() }
+        #expect(await h.runtime.spot?.state == "WAITING")
+        let before = h.stub.requests.count, next = await h.runtime.schedule?.nextMap
+        let command = BrainCommand(requestId: UUID(), source: .iphone, kind: kind, target: Self.shown("WAITING", stations: nil))
+        #expect(try await h.runtime.acceptCommand(command))
+        await h.runtime.runCommand(command)
+        let row = try await h.row(command.requestId)
+        #expect(row.outcome == "failed" && row.note == ActionNotes.offerChanged)
+        #expect(await h.runtime.spot?.state == "ACCEPT_PENDING")
+        let shown = await h.runtime.snapshot(client: .iphone)
+        #expect(shown.target?.phase == "ACCEPT_PENDING" && shown.phone?.state.waitlist != .notQueued)
+        #expect(h.stub.requests.dropFirst(before).map(\.kind) == [.userStatus], "the check's own read, and no other")
+        #expect(await h.runtime.schedule?.nextMap == next, "the next read is not moved")
+        #expect(await h.runtime.auto.pending == nil, "Auto acts on its own readings, when it did before")
+    }
+
+    /// What the new card shows can be acted on: a second Leave, naming the offer, goes through.
+    @Test func theCardAfterARefusalCanBeLeft() async throws {
+        let h = try await Self.waitingThenOffered()
+        defer { h.cleanup() }
+        #expect(try await Self.leave(h, Self.shown("WAITING", stations: nil)).outcome == "failed")
+        let target = try #require(await h.runtime.currentTarget())
+        let again = CommandTarget(phase: target.phase, stationIds: target.stationIds, deviceId: target.deviceId,
+                                  port: target.port, startMs: target.startMs)
+        #expect(try await Self.leave(h, again).outcome == "finished")
+        #expect(h.stub.count(.leave) == 1)
+    }
+
+    /// No entry left at all: refused as before, and the view says so at once.
+    @Test func aRefusalForNoEntryShowsNone() async throws {
+        let h = try await Self.waitingThenOffered()
+        defer { h.cleanup() }
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        let row = try await Self.leave(h, Self.shown("OTHER", stations: nil))
+        #expect(row.outcome == "failed" && row.note == ActionNotes.notOpen(.leave))
+        #expect(await h.runtime.spot == nil)
+    }
+
+    /// The place in line, which the check doesn't read, is read at the next reading, not 5 min later.
+    @Test func thePlaceIsReadAtTheNextReadingAfterARefusal() async throws {
+        let h = try await Self.waitingThenOffered()
+        defer { h.cleanup() }
+        _ = try await Self.leave(h, Self.shown("WAITING", stations: nil))
+        let places = h.stub.count(.inlineStatus)
+        await h.runFor(90)
+        #expect(h.stub.count(.inlineStatus) == places + 1)
+    }
+
+    /// Auto's own refused act changes nothing before Auto's next reading, as before.
+    @Test func autosRefusalLeavesTheViewToItsNextReading() async throws {
+        let h = try await Self.waitingThenOffered()
+        defer { h.cleanup() }
+        let command = BrainCommand(requestId: UUID(), source: .auto, kind: .accept, target: Self.shown("WAITING", stations: nil))
+        #expect(try await h.runtime.acceptCommand(command))
+        await h.runtime.runCommand(command)
+        #expect(await h.runtime.spot?.state == "WAITING")
+    }
+
+    /// The widget hears of it once, not once for the result and once for the view.
+    @Test func aRefusalPushesTheWidgetOnce() async throws {
+        let h = try await Self.waitingThenOffered(phone: PushFixtures.device(widget: PushFixtures.widget))
+        defer { h.cleanup() }
+        #expect(await h.runtime.widgetMoment?.waitlist == "WAITING", "the phone's widget has the view before the refusal")
+        // As the push loop does: what the result queued is sent before the command's act ends.
+        await h.runtime.setAfterFinishHook { [pushes = h.runtime.pushes] _ in await pushes.drain() }
+        let before = await BrainWidgetPushTests.widgetPushes(h)
+        _ = try await Self.leave(h, Self.shown("WAITING", stations: nil))
+        #expect(await h.runtime.widgetMoment?.waitlist == "ACCEPT_PENDING")
+        let after = await BrainWidgetPushTests.widgetPushes(h)
+        #expect(after == before + 1)
+    }
+
+    /// The snoozes left, which the check doesn't read either, come with the next reading.
+    @Test func theSnoozesLeftAreReadAtTheNextReadingAfterARefusal() async throws {
+        let h = try await Self.waitingThenOffered()
+        defer { h.cleanup() }
+        _ = try await Self.leave(h, Self.shown("WAITING", stations: nil))
+        #expect(h.stub.count(.snoozeDetail) == 0)
+        await h.runFor(ReadPolicy.mapEvery + 30)
+        #expect(h.stub.count(.snoozeDetail) == 1)
+    }
+
+    /// The brain has read Waiting; ChargePoint has made an offer since.
+    static func waitingThenOffered(phone: PushDevice? = nil) async throws -> RuntimeHarness {
+        let h = try await RuntimeHarness.make()
+        h.stub.confirmActions()
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        await h.runtime.tick()
+        try await h.runtime.setWatchOnly(false)
+        if let phone { try await h.setUpPushes([phone]) }
+        h.stub.setDefault(.userStatus, .http(200, body: offerNow()))
+        return h
     }
 
     // MARK: - On the wire

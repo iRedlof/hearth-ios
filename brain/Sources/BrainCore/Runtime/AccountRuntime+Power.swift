@@ -113,12 +113,7 @@ extension AccountRuntime {
               phone.evidence?.reading.observation.provider.charging?.sessionId == power.sessionId else { return }
         let now = clock.now()
         guard now >= at, now < moveBy else { return }
-        power.moveByTold = true
-        // Told only once power.json says so (#279 re-review): unsaved, it waits for the next step.
-        guard await keepPowerIfChanged() else {
-            power.moveByTold = false
-            return
-        }
+        guard await keepTold(.moveBy, lastChance: now >= moveBy - PowerRules.moveByLastChance) else { return }
         let content = cpMoveByAlert(by: ActionAlerts.clockTime(moveBy, in: config.timeZone), charger: sessionCharger)
         await log.info("Charging alert: \(content.title)")
         guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else { return }
@@ -136,16 +131,31 @@ extension AccountRuntime {
         // The state holds 5 min after power returns (its way back): never told while the last read
         // drew power. Not spent either, so a stop that follows may still tell it (#279 re-review).
         guard power.kw.map({ PowerRules.tenths($0) == 0 }) ?? true else { return }
-        power.notDrawingTold = true
-        // Told only once power.json says so: a restart never tells it twice. Unsaved, it waits.
-        guard await keepPowerIfChanged() else {
-            power.notDrawingTold = false
-            return
-        }
+        // It has no deadline: unsaved, it waits for a save.
+        guard await keepTold(.notDrawing, lastChance: false) else { return }
         let content = cpNotDrawingAlert(since: ActionAlerts.clockTime(since, in: config.timeZone), charger: sessionCharger)
         await log.info("Charging alert: \(content.title)")
         guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else { return }
         await pushAlert(.doneCharging, content)
+    }
+
+    /// Whether `alert` may be told now: only once power.json says it was (#279 re-review), so a restart
+    /// never tells it twice. Unsaved, it waits for the next step and that is logged once a session;
+    /// at its last chance it is told anyway (QA-107: better twice after a restart than never).
+    private func keepTold(_ alert: ChargingAlert, lastChance: Bool) async -> Bool {
+        let session = power.sessionId
+        power.setTold(alert, true)
+        let saved = await keepPowerIfChanged()
+        // Another session began, or this one ended, while it was saved: nothing of it is told.
+        guard power.sessionId == session else { return false }
+        // Another save may have kept it as told while this one failed: it is told, not lost.
+        let kept = powerKeptOnDisk.map { $0.sessionId == session && $0.told(alert) } ?? false
+        if saved || kept || lastChance { return true }
+        power.setTold(alert, false)
+        if power.heldTold.insert(alert).inserted {
+            await log.warning("Charging alert held (\(alert.rawValue)): power.json could not be saved")
+        }
+        return false
     }
 
     /// The session ended (a reading with no session): nothing of it is kept or woken for.

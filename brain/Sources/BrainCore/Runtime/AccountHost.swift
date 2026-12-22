@@ -85,8 +85,10 @@ public actor AccountHost {
     private var credentialSaves = FIFOGate()
     /// The brain's heartbeat (QA-127).
     private let uptime: BrainUptime
-    /// Every push registration, one at a time across all accounts (`registerPush`).
+    /// Every push registration, and every unlink, one at a time across all accounts (`registerPush`).
     var pushRegistrations = FIFOGate()
+    /// Phones let go at the start whose own account could not save them yet (`keepStrays`).
+    var strays: [PushDevice] = []
 
     public init(role: BrainRole, registry: any AccountRegistry, gate: any CallGate, secrets: SecretRegistry,
                 log: BrainLog, clock: any BrainClock, keyDirectory: URL, phoneIds: PhoneIds,
@@ -152,6 +154,7 @@ public actor AccountHost {
         running = true
         for unit in units.values { launch(unit) }
         let beats = Task { [uptime] in await uptime.run() }
+        let retries = Task { await keepStrays() }
         while !Task.isCancelled {
             // Throws only on cancellation, which ends the wait.
             do { try await Task.sleep(nanoseconds: 3_600_000_000_000) } catch { break }
@@ -162,7 +165,9 @@ public actor AccountHost {
         stopping.values.forEach { $0.cancel() }
         for loop in stopping.values { await loop.value }
         beats.cancel()
+        retries.cancel()
         await beats.value
+        await retries.value
     }
 
     private func launch(_ unit: AccountUnit) {
@@ -371,7 +376,7 @@ public actor AccountHost {
         await unit.runtime.retire()
         // Its phones' Live Activities end before its pushes stop (the files go with the account).
         let bound = (try? await registry.load().first { $0.id == id }?.bindings) ?? [] // `try?`: none known.
-        for binding in bound { await unit.runtime.forgetPhone(binding.installId.uuidString) }
+        await forgetPhones(bound.map(\.installId), on: unit.runtime)
         if let loop = loops.removeValue(forKey: id) {
             loop.cancel()
             await loop.value
@@ -402,11 +407,10 @@ public actor AccountHost {
         guard units[id] != nil, !leaving.contains(id) else { throw HostRefusal.unknownAccount }
         guard await registry.account(forInstall: install) == id else { throw HostRefusal.notBound }
         do {
-            try await registry.unbind(install: install)
+            try await unbindPhone(install, from: id)
         } catch {
             throw map(error)
         }
-        await units[id]?.runtime.forgetPhone(install.uuidString)
         await log.info("A phone was unlinked from \(id.rawValue)")
     }
 
@@ -473,11 +477,10 @@ public actor AccountHost {
     public func unlink(_ install: UUID) async throws {
         guard let id = await registry.account(forInstall: install) else { throw HostRefusal.notBound }
         do {
-            try await registry.unbind(install: install)
+            try await unbindPhone(install, from: id)
         } catch {
             throw map(error)
         }
-        await units[id]?.runtime.forgetPhone(install.uuidString)
         await log.info("A phone unlinked itself from \(id.rawValue)")
     }
 

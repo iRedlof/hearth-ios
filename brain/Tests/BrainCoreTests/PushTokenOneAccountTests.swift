@@ -384,6 +384,57 @@ import Testing
         #expect(h.allLogs.contains { $0.contains("belongs to another account: \(Self.accountA.rawValue) released it") })
     }
 
+    /// ... and it is tried again: a minute later, then less often, until it is saved (QA-212).
+    @Test func aStrayThatCouldNotBeSavedIsSavedLater() async throws {
+        let (h, a, b) = try await Self.twoAccounts()
+        defer { h.cleanup() }
+        let stray = PushFixtures.device(PushFixtures.deviceB, start: nil, at: t0)
+        try await a.runtime.pushes.register(stray)
+        let blocked = b.dir.appendingPathComponent("push-tokens.json/x", isDirectory: true)
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        try await h.host.start()
+        #expect(await h.host.retryStrays() == 1, "still blocked: kept for later")
+        #expect(await Self.holders(h, of: PushFixtures.alert) == [])
+        try FileManager.default.removeItem(at: blocked.deletingLastPathComponent())
+        #expect(await h.host.retryStrays() == 0)
+        #expect(await Self.holders(h, of: PushFixtures.alert) == [Self.accountB])
+        #expect(await b.runtime.pushes.device(PushFixtures.deviceB)?.registrationTime == t0, "as it registered")
+        #expect(h.allLogs.filter { $0.contains("could not move to") }.count == 1, "said once")
+        #expect(StrayRetry.delay(after: 0) == 60 && StrayRetry.delay(after: 9) == 3600)
+    }
+
+    /// The brain's loop does it, with nobody asking.
+    @Test func theRunningBrainRetriesAStray() async throws {
+        let (h, a, b) = try await Self.twoAccounts()
+        defer { h.cleanup() }
+        try await a.runtime.pushes.register(PushFixtures.device(PushFixtures.deviceB, start: nil, at: t0))
+        let blocked = b.dir.appendingPathComponent("push-tokens.json/x", isDirectory: true)
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        try await h.host.start()
+        try FileManager.default.removeItem(at: blocked.deletingLastPathComponent())
+        let loop = Task { await h.host.keepStrays() }
+        for _ in 0..<400 where h.clock.sleeperCount == 0 { try await Task.sleep(nanoseconds: 5_000_000) }
+        h.clock.advance(61)
+        await loop.value
+        #expect(await Self.holders(h, of: PushFixtures.alert) == [Self.accountB])
+    }
+
+    /// The phone registered itself meanwhile, with a new token: the old one is not put back.
+    @Test func aStrayThatRegisteredMeanwhileIsNotPutBack() async throws {
+        let (h, a, b) = try await Self.twoAccounts()
+        defer { h.cleanup() }
+        try await a.runtime.pushes.register(PushFixtures.device(PushFixtures.deviceB, start: nil, at: t0))
+        let blocked = b.dir.appendingPathComponent("push-tokens.json/x", isDirectory: true)
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        try await h.host.start()
+        try FileManager.default.removeItem(at: blocked.deletingLastPathComponent())
+        let fresh = PushFixtures.token("9")
+        try await Self.register(h, Self.after, ["alertToken": fresh])
+        #expect(await h.host.retryStrays() == 0)
+        #expect(await b.runtime.pushes.device(PushFixtures.deviceB)?.alertToken == fresh)
+        #expect(await Self.holders(h, of: PushFixtures.alert) == [])
+    }
+
     @Test func aRegistrationThatCannotBeSavedMovesNothing() async throws {
         let (h, _, b) = try await Self.twoAccounts()
         defer { h.cleanup() }

@@ -92,6 +92,8 @@ enum PowerRules {
     static let measuredWithin: TimeInterval = 60 * 60
     /// The move-by alert, this long before the site's limit.
     static let moveByLead: TimeInterval = 15 * 60
+    /// QA-107: this near the limit it is told even when power.json could not be saved.
+    static let moveByLastChance: TimeInterval = 5 * 60
     /// The most samples kept for one session.
     static let maxSamples = 600
 
@@ -190,6 +192,19 @@ struct PowerKept: Codable, Sendable, Equatable {
     let measuredDone: Bool
     /// F-66b (0.3.41): the session's one not-drawing alert was told. Absent in a 0.3.40 file.
     var notDrawingTold: Bool?
+
+    func told(_ alert: ChargingAlert) -> Bool {
+        switch alert {
+        case .moveBy: moveByTold
+        case .notDrawing: notDrawingTold == true
+        }
+    }
+}
+
+/// The charging alerts that wait for power.json (`AccountRuntime.keepTold`); its words in the log.
+enum ChargingAlert: String, Sendable {
+    case moveBy = "move by"
+    case notDrawing = "not drawing"
 }
 
 /// The live session's power as the brain follows it. Its series is memory only (a restart reads
@@ -222,6 +237,15 @@ struct PowerTrack: Sendable, Equatable {
     var notDrawingSince: Date?
     /// F-66b: the session's one not-drawing alert was told (kept, so a restart never tells it twice).
     var notDrawingTold = false
+    /// The alerts said to be held for a save in this session (QA-107). Memory only.
+    var heldTold: Set<ChargingAlert> = []
+
+    mutating func setTold(_ alert: ChargingAlert, _ told: Bool) {
+        switch alert {
+        case .moveBy: moveByTold = told
+        case .notDrawing: notDrawingTold = told
+        }
+    }
 
     /// F-66b: when the not-drawing state, earned `CP_NOT_DRAWING_SECONDS` after the stop, has held
     /// `CP_NOT_DRAWING_ALERT_SECONDS`; nil while drawing, or once told.
