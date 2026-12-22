@@ -259,24 +259,39 @@ enum CpLiveActivityController {
         await write(live, next, staleDate: next.activityStaleDate)
     }
 
-    /// The run under the activity's working step failed: the row says so ("Couldn't accept") with
-    /// Try again and Cancel, for the card's failure time (`cpLiveFailedContent`); never a silent
-    /// return to the keys.
-    static func drawFailed(answer: String, token: String) async {
+    /// The step `token`'s run drawn on the newest content (`cpLiveRunShown`): running, how it failed, or
+    /// no answer, also where a push or a re-read of a newer state took the step away (QA-182). A run
+    /// that is over and confirmed, or whose offer has gone, draws the card. `onlyIfLost`: only when the
+    /// activity shows no step (a tap on a step drawn from its record alone needs it in the content).
+    static func drawRun(token: String, onlyIfLost: Bool = false) async {
         guard enabledHere, !inExtension else { return }
+        // Checked before the gate too: a tap on a step the content carries never waits here.
+        if onlyIfLost, showing?.content.state.pendingStep != nil { return }
         await CpLiveSyncGate.shared.run {
-            guard let live = showing else { return }
+            guard let live = showing, let record = CpPendingConfirmStore.load(.liveActivity), record.token == token else { return }
             let shown = live.content.state
-            let until = Date().addingTimeInterval(CpBrainCommandFeedback.failureShownFor)
-            guard let next = cpLiveFailedContent(shown: shown, answer: answer, token: token, until: until),
-                  cpLiveLocalWrite(next, over: shown, localStart: CpLiveStartTimes.time(live.id)) != .refused else {
-                // The working step stays: at its deadline it draws no answer, with Try again.
-                log.notice("Live Activity failed step not drawn; the working step stays")
+            if onlyIfLost, shown.pendingStep != nil { return }
+            let base = cpLiveStepContent(shown: shown, stored: storedContent(accountName: live.attributes.accountName),
+                                         step: nil, origin: nil, until: nil)
+            let next = runShown(record, on: base) ?? base
+            guard next != shown else { return }
+            guard cpLiveLocalWrite(next, over: shown, localStart: CpLiveStartTimes.time(live.id)) != .refused else {
+                // Still drawn from its record at the activity's next draw (`cpLiveDrawn`).
+                log.notice("Live Activity run not written: this brain state's step writes are used up")
                 return
             }
             await write(live, next, staleDate: next.activityStaleDate)
         }
     }
+
+    private static func runShown(_ record: CpPendingConfirm?, on content: CpLiveContent) -> CpLiveContent? {
+        let brain = CpBrainModeCache.runsChargePoint ? CpBrainViewCache.current() : nil
+        return cpLiveRunShown(record, on: content, feedback: CpBrainCommands.latestFeedback(),
+                              readingAfter: brain?.readingAfter, corrected: brain?.corrected, now: Date())
+    }
+
+    /// The content the activity shows now, for a key sent at once; nil without an activity.
+    static var shownContent: CpLiveContent? { enabledHere ? showing?.content.state : nil }
 
     /// A refresh's content over a shown working or failed step: the step kept while it stands
     /// (`cpLiveKeepingWorking`). A working step stands until its run's own end settles the step's
@@ -284,8 +299,11 @@ enum CpLiveActivityController {
     /// must not take it back to the keys, or a failure would have no step left to be shown on.
     private static func keepingWorking(_ content: CpLiveContent, over shown: CpLiveContent) -> CpLiveContent {
         let record = CpPendingConfirmStore.load(.liveActivity)
-        let running = record?.token == shown.pendingStep?.token && record?.sending.map { $0.failure == nil } == true
-        return cpLiveKeepingWorking(content, over: shown, running: running, now: Date())
+        let running = record?.token == shown.pendingStep?.token
+            && record?.sending.map { $0.failure == nil && $0.doneAt == nil } == true
+        let kept = cpLiveKeepingWorking(content, over: shown, running: running, now: Date())
+        // A newer state has no step of its own: the run's is put on it, until its own end (QA-182).
+        return kept.pendingStep == nil ? runShown(record, on: content) ?? kept : kept
     }
 
     /// The content the store holds now for this activity's account; nil when it holds none to draw.

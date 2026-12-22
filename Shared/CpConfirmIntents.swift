@@ -119,6 +119,7 @@ struct CpLiveConfirmCancelIntent: LiveActivityIntent {
         // held while a confirm step is open, so it never delays the step's next draw.
         defer { CpLiveWake.start(.confirmIntent) }
         let tapAt = Date()
+        await CpLiveActivityController.drawRun(token: token, onlyIfLost: true)
         _ = CpPendingConfirmStore.answer(.liveActivity, token: token, answer: .cancel)
         await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ await CpLiveActivityController.drawStep(nil, closing: token) }) {
             CpPhoneLog.intent("confirmCancel", surface: .liveActivity, tapAt: tapAt)
@@ -198,6 +199,8 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
 @MainActor func cpConfirmAnswer(_ surface: CpConfirmSurface, token: String, answer wire: String) async {
     let tapAt = Date()
     let dispatch = CpBrainDispatch(clock: WidgetDispatchClock(tap: tapAt))
+    // A step drawn from its record alone is put in the content first, so its answer redraws it.
+    if surface == .liveActivity { await CpLiveActivityController.drawRun(token: token, onlyIfLost: true) }
     let phoneDeadline = CpSendDeadline(tap: tapAt)
     // On the widget, WidgetKit draws it again once this returns, on every path (a tooSoon, a busy, a
     // cancel, a send): that draw is named for it, after any reload the run left before (F-96).
@@ -215,7 +218,8 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     // From the tap (`now: tapAt`): the run's start is its tap, the key its diagnostics share (F-96).
     let outcome = CpPendingConfirmStore.answer(surface, token: token, answer: answer, now: tapAt,
                                                shownOrigin: CpPendingConfirmStore.shownOrigin(surface), runId: runId,
-                                               requestIds: requestIds, keepsStep: brainMode)
+                                               requestIds: requestIds,
+                                               keepsStep: brainMode || surface == .liveActivity)
     // A tap while the choice runs (`busy`) leaves the step as drawn. A double tap (`tooSoon`)
     // leaves it open, its choices reading "Tap again", so the tap is seen to have been taken.
     if outcome == .tooSoon {
@@ -248,6 +252,14 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     }
     // The run's intent returns (F-96): its entry, keyed by the tap.
     defer { CpPhoneLog.intent("confirmAnswer", surface: logSurface, tapAt: tapAt) }
+    if !brainMode, surface == .liveActivity {
+        // The phone's own ChargePoint, on the Live Activity: its step shows the run and its end
+        // (QA-182). Never sent again by itself, and no row to read: Try again only follows a failure.
+        guard outcome.retries == nil else { return }
+        await cpConfirmRedraw(surface, token: token, wire: wire)
+        await cpLiveRunOnPhone(chosen.step, origin: chosen.origin, token: token, runId: runId, deadline: phoneDeadline, tapAt: tapAt)
+        return
+    }
     guard brainMode else {
         // The phone's own ChargePoint: the step closed; the card shows its run, as before.
         await cpConfirmRedraw(surface, token: token, wire: nil)
@@ -265,7 +277,7 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
             // Still running at the brain: loading again; its push, a read or the deadline settles it.
             return
         case .settled(let end):
-            await cpConfirmSettle(surface, token: token, runId: runId, wire: wire, end: end, step: chosen.step,
+            await cpConfirmSettle(surface, token: token, runId: runId, end: end, step: chosen.step,
                                   tapAt: tapAt)
             return
         case .resend:
@@ -277,7 +289,7 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
         await CpConfirmHandoff.send(chosen.step, origin: chosen.origin, via: via, requestIds: sending.requestIds,
                                     stillCurrent: { await MainActor.run { CpPendingConfirmStore.load(surface)?.sending?.runId == runId } },
                                     ended: { result in
-                                        await cpConfirmSettle(surface, token: token, runId: runId, wire: wire,
+                                        await cpConfirmSettle(surface, token: token, runId: runId,
                                                               end: cpConfirmSendEnd(result: result), step: chosen.step,
                                                               tapAt: tapAt)
                                     })
@@ -302,15 +314,30 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
 /// working step draws it: `cpLiveDrawn`).
 /// The run's own end is recorded (F-96: `confirm.<command>`, keyed by its tap), and on the widget the
 /// redraw it asks for is the phone's own wait's (`ownWait`), never taken for the brain's push.
-@MainActor private func cpConfirmSettle(_ surface: CpConfirmSurface, token: String, runId: String, wire: String,
-                                        end: CpConfirmSendEnd, step: CpConfirmStep, tapAt: Date) async {
+@MainActor func cpConfirmSettle(_ surface: CpConfirmSurface, token: String, runId: String,
+                                end: CpConfirmSendEnd, step: CpConfirmStep, tapAt: Date) async {
     let settled = CpPendingConfirmStore.finish(surface, token: token, runId: runId, end: end)
     CpPhoneLog.confirmEnded(step, end: end, surface: surface == .widget ? .widget : .liveActivity, tapAt: tapAt)
     switch surface {
     case .widget: CpPendingConfirmStore.reloadWidget(.ownWait)
     case .liveActivity:
-        if case .failed? = settled { await CpLiveActivityController.drawFailed(answer: wire, token: token) }
+        // Its end on whatever the activity shows by now: the failure, no answer, or the card.
+        if settled != nil { await CpLiveActivityController.drawRun(token: token) }
     }
+}
+
+/// A Live Activity step's run on the phone's own ChargePoint (no brain), and its end on the step.
+@MainActor func cpLiveRunOnPhone(_ step: CpConfirmStep, origin: String, token: String, runId: String,
+                                 deadline: CpSendDeadline, tapAt: Date) async {
+    guard case .perform(let name, let minutes) = step else { return }
+    let awake = CpProcessAwake(reason: "ChargePoint command")
+    let end = await CpWidgetOperation.performOnPhone(name, origin: origin, snoozeMinutes: minutes, deadline: deadline)
+    // The phone's origin changes with each action: Try again is for the same offer as it is now.
+    if let shown = CpLiveActivityController.shownOrigin {
+        CpPendingConfirmStore.retarget(.liveActivity, token: token, to: shown)
+    }
+    await cpConfirmSettle(.liveActivity, token: token, runId: runId, end: end, step: step, tapAt: tapAt)
+    awake.end()
 }
 
 /// The request a key's intent carries; nil for anything a key never sends.

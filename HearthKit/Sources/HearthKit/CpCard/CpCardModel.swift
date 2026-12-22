@@ -173,6 +173,8 @@ public enum CpCardKeyAction: Equatable, Sendable {
     case brainPage
     /// Check ChargePoint now (the Live Activity's check; the widget's is `.widgetRoute(.checkAgain, …)`).
     case check
+    /// The same without the brain, after a command with no reply: one read of ChargePoint, nothing sent.
+    case phoneCheck
     case inert
 }
 

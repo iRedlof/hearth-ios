@@ -36,7 +36,7 @@ public struct CpPendingConfirm: Codable, Equatable, Sendable {
     public let kind: CpConfirmKind
     public let autoMode: CpDesiredAutoAction?
     /// The target captured at the first tap: what the second tap sends, whatever the card says by then.
-    public let origin: String
+    public private(set) var origin: String
     /// The first tap's identity. A step's buttons name it, so a replaced step's buttons send nothing.
     public let token: String
     public let content: CpConfirmContent
@@ -47,6 +47,9 @@ public struct CpPendingConfirm: Codable, Equatable, Sendable {
     /// The last choice refused as too soon: the double-tap guard runs again from it (QA-04). nil
     /// while none was (and in records written before it existed).
     public var earlyTapAt: Date? = nil
+    /// The time to act by on the card it was tapped on (a Live Activity's step): a newer offer of the
+    /// same charger has another, and is never covered (QA-182).
+    public var deadline: Date? = nil
 
     /// When a choice is first taken: 1 s after the opening, and 0.5 s after the last early tap.
     public var answersFrom: Date {
@@ -71,6 +74,15 @@ public struct CpPendingConfirm: Codable, Equatable, Sendable {
         var next = self
         next.sending = CpConfirmSending(answer: CpConfirmAnswer.choose(step).wire, requestIds: requestIds,
                                         runId: runId, startedAt: now)
+        return next
+    }
+
+    /// The same run aimed at `origin`, when it names the same target as it is now (the phone's own
+    /// origin changes with each action): what Try again then sends to. Else unchanged.
+    public func retargeted(to origin: String) -> CpPendingConfirm {
+        guard cpLiveSameTarget(self.origin, origin) else { return self }
+        var next = self
+        next.origin = origin
         return next
     }
 
@@ -343,6 +355,11 @@ public struct CpPendingConfirmBook: Sendable {
         case .failed(let line):
             var next = record
             next.sending = sending.failed(line, at: now)
+            do { try save(next) } catch { clear(surface) }
+            return next
+        case .noAnswer:
+            var next = record
+            next.sending = sending.unanswered(at: now)
             do { try save(next) } catch { clear(surface) }
             return next
         case .unsettled:

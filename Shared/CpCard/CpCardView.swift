@@ -410,6 +410,8 @@ struct CpCardKeyButton<Label: View>: View {
             Link(destination: cpBrainPageLink) { label() }
         case .check:
             Button(intent: CpWidgetRefreshIntent()) { label() }.buttonStyle(.plain)
+        case .phoneCheck:
+            Button(intent: CpLivePhoneCheckIntent()) { label() }.buttonStyle(.plain)
         case .inert:
             label()
         }

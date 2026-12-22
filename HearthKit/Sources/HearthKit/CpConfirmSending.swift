@@ -26,6 +26,8 @@ public struct CpConfirmSending: Codable, Equatable, Sendable {
     /// When this run's own wait saw the brain's row done (`CpPendingConfirmBook.finish`); nil
     /// before. The step then shows `.finding` while the brain still reads the place (0.3.12).
     public var doneAt: Date? = nil
+    /// The run is over and its outcome unknown (the phone's own path): no answer now, not at the deadline.
+    public var unansweredAt: Date? = nil
 
     public init(answer: String, requestIds: [String], runId: String, startedAt: Date) {
         self.answer = answer; self.requestIds = requestIds; self.runId = runId; self.startedAt = startedAt
@@ -46,6 +48,14 @@ public struct CpConfirmSending: Codable, Equatable, Sendable {
     public func failed(_ failure: String, at date: Date) -> CpConfirmSending {
         var next = self
         next.failure = failure
+        next.endedAt = date
+        return next
+    }
+
+    /// The run ended at `date` with its outcome unknown.
+    public func unanswered(at date: Date) -> CpConfirmSending {
+        var next = self
+        next.unansweredAt = date
         next.endedAt = date
         return next
     }
@@ -146,7 +156,7 @@ public func cpConfirmSendPhase(_ sending: CpConfirmSending, feedback: CpBrainCom
     if let mine, let failure = mine.failure, mine.endedAt != nil, failure != CpBrainCommandText.timeout {
         return cpConfirmFailurePhase(failure)
     }
-    return now < sending.deadline ? .loading : .noAnswer
+    return now < sending.deadline && sending.unansweredAt == nil ? .loading : .noAnswer
 }
 
 /// A failure line's phase: a join that went through with Auto refused is its own step.
@@ -161,6 +171,8 @@ public enum CpConfirmSendEnd: Equatable, Sendable {
     /// Hearth Brain finished it: the step closes.
     case done
     case failed(String)
+    /// Over, and not known (the phone's own ChargePoint path, which has no row to read later).
+    case noAnswer
     /// Not known: the phone stopped waiting (a lost 202, a row not seen in time, the brain still
     /// running it), or this process's time ran out. The step keeps loading; the brain's push, a
     /// read, or the deadline (no answer) settles it. Never the card, never a failure.
@@ -256,6 +268,7 @@ public func cpConfirmFailedTitle(_ step: CpConfirmStep) -> String {
         case "unsnooze", "rejoin": return "Couldn't rejoin"
         case "stop": return "Couldn't stop"
         case "done": return "Couldn't finish"
+        case "still": return "Couldn't keep charging"
         default: return "Didn't work"
         }
     case .setAuto(.join): return "Couldn't join"

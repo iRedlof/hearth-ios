@@ -12,6 +12,9 @@ public enum CpConfirmKind: String, Codable, Sendable, CaseIterable {
     case join, auto, accept, snooze, leave, unsnooze, stop
     /// I'm done (not charging or unplugged): always asks first (F-85, QA-110).
     case done
+    /// Keep charging on the Live Activity: never asked, sent at once (`CpPendingConfirmBook.sendAtOnce`);
+    /// its record only carries how it ended (QA-182).
+    case still
 }
 
 /// One sheet request, as the widget's key link carries it.
@@ -40,7 +43,8 @@ public struct CpConfirmRequest: Equatable, Sendable {
     public init?(url: URL) {
         guard url.scheme == "hearth", url.host == Self.host,
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let kind = CpConfirmKind(rawValue: String(parts.path.dropFirst())), parts.path == "/" + kind.rawValue else { return nil }
+              let kind = CpConfirmKind(rawValue: String(parts.path.dropFirst())), parts.path == "/" + kind.rawValue,
+              kind != .still else { return nil }
         var values: [String: String] = [:]
         for item in parts.percentEncodedQueryItems ?? [] {
             guard Self.queryKeys.contains(item.name), values[item.name] == nil,
@@ -224,6 +228,9 @@ public func cpConfirmContent(_ request: CpConfirmRequest, context: CpConfirmCont
         // ChargePoint's "Still need to charge?" answered no: the charger goes to the next person.
         return ask(site, "Done with this charger?", "ChargePoint ends your session and frees the charger for the next person.",
                    cancel: "Not yet", CpConfirmChoice(title: "I'm done", step: .perform("done"), destructive: true))
+    case .still:
+        // Never asked; the record's words name its one choice.
+        return ask(site, "Keep charging?", "", CpConfirmChoice(title: "Keep charging", step: .perform("still")))
     case .leave:
         return ask(site, "Leave the waitlist?",
                    context.autoArmed ? "You'll lose your place in line, and the auto-run ends with it." : "You'll lose your place in line.",
