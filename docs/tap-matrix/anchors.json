@@ -5,8 +5,6 @@
    "DL-DETAILS"
   ],
   "HearthWidgets/HearthWidgetBundle.swift::CompactThermostatEntryView.body::widget-url::thermostatReadingsURL": [
-   "W-THERMO-BLANK",
-   "W-THERMO-LITKEY",
    "W-THERMO-LOCKRECT",
    "W-THERMO-LOCKCIRC",
    "DL-THERMO"
@@ -69,7 +67,8 @@
    "CPB-ALL-REFRESH"
   ],
   "Shared/BeaconFreshness.swift::BeaconFreshness.body::button-intent::WidgetRefreshIntent": [
-   "W-ALL-REFRESH"
+   "W-ALL-REFRESH",
+   "W-THERMO-REFRESH-NOORIGIN"
   ],
   "Shared/BeaconFreshness.swift::BeaconFreshness.body::invalidatable-label::invalidatableContent": [
    "CPB-ALL-TEXT",
@@ -555,7 +554,9 @@
    "W-ALL-TAPTO",
    "W-ALL-MORE",
    "W-THERMO-LITKEY",
-   "W-THERMO-FAILED"
+   "W-THERMO-FAILED",
+   "W-LIGHTS-UNAVAIL",
+   "W-TILE-UNAVAIL"
   ],
   "Shared/WidgetTapCatcher.swift::WidgetTapCatcher.body::hit-shape::contentShape": [
    "W-ALL-EDGE"
