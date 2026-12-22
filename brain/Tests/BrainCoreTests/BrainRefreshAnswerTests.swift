@@ -8,32 +8,47 @@ import Testing
 @Suite struct BrainRefreshAnswerTests {
     typealias R = BrainLiveReadsTests
 
-    /// A run in a hold, its plugs just checked, and its map read `seconds` ago.
-    static func readAgo(_ seconds: TimeInterval, plugsFail: Bool = false) async throws -> (h: RuntimeHarness, readAt: Date) {
+    /// The saved site's two plugs, free.
+    static let plugs = BrainPlugCheckTests.allFree.replacingOccurrences(of: ":101,", with: ":13104611,")
+        .replacingOccurrences(of: ":102,", with: ":16235001,")
+
+    /// A run in a hold whose map was read `seconds` ago. `checked`: its plugs were checked just before
+    /// that; otherwise not for longer than a check's cooldown.
+    static func readAgo(_ seconds: TimeInterval, plugsFail: Bool = false, checked: Bool = false) async throws
+        -> (h: RuntimeHarness, readAt: Date) {
         let h = try await BrainRunPushTests.phoneRun()
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.held(now: h.clock.now(), secondsLeft: 1800)))
-        h.stub.setDefault(.stations, plugsFail ? .http(503, body: "") : .http(200, body: BrainPlugCheckTests.allFree))
+        h.stub.setDefault(.stations, plugsFail ? .http(503, body: "") : .http(200, body: Self.plugs))
         // The join's own plug read failed (no reply set yet); past its cooldown a check reads again.
         await h.runFor(plugsFail ? 31 : PlugCheckPolicy.cooldown + 31)
-        h.clock.advance(25)
-        let first = try await R.checkPlugs(h)
-        #expect((first.note == PlugCheckNotes.failed) == plugsFail, "\(first.note)")
-        await h.runtime.tick()
+        if checked || plugsFail {
+            h.clock.advance(25)
+            let first = try await R.checkPlugs(h)
+            #expect((first.note == PlugCheckNotes.failed) == plugsFail, "\(first.note)")
+            await h.runtime.tick()
+        } else {
+            let last = await h.runtime.lastMapReadAt
+            for _ in 0..<120 where await h.runtime.lastMapReadAt == last {
+                h.clock.advance(1)
+                await h.runtime.tick()
+            }
+        }
         let readAt = h.clock.now()
+        #expect(await h.runtime.lastMapReadAt == readAt)
         h.clock.advance(seconds)
         return (h, readAt)
     }
 
     static func refreshed(_ h: RuntimeHarness) async -> RefreshAnswer? { await h.runtime.snapshot().refreshed }
 
-    @Test func aRefreshSoonAfterAReadingIsAnsweredFromItWithNoRequest() async throws {
+    /// The plugs are read anew, and nothing else is asked: the run's reading is the answer.
+    @Test func aRefreshSoonAfterAReadingIsAnsweredFromIt() async throws {
         let (h, readAt) = try await Self.readAgo(12)
         defer { h.cleanup() }
-        #expect(await Self.refreshed(h) == nil, "the refresh before it was a real read")
-        let requests = h.stub.requests.count
+        let requests = h.stub.requests.count, plugs = h.stub.count(.stations)
         let row = try await R.checkPlugs(h)
         await h.runtime.tick()
-        #expect(h.stub.requests.count == requests, "nothing asked of ChargePoint")
+        #expect(h.stub.requests.count == requests + 1 && h.stub.count(.stations) == plugs + 1, "the plugs alone")
         #expect(await Self.refreshed(h) == RefreshAnswer(requestId: row.id, readAt: readAt, note: "Updated just now"))
     }
 
@@ -57,17 +72,67 @@ import Testing
         #expect(await Self.refreshed(h) == nil, "60 s is no longer just now")
     }
 
+    /// Old counts are never "Updated just now", whatever the check answers with (#313's follow-up).
+    @Test func countsTheCheckDidNotReadAreNotUpdatedJustNow() async throws {
+        let (h, _) = try await Self.readAgo(12, checked: true)
+        defer { h.cleanup() }
+        #expect(try await R.checkPlugs(h).note == PlugCheckNotes.justNow)
+        #expect(await Self.refreshed(h) == nil)
+    }
+
+    /// A reply that names none of the site's plugs brought no counts.
+    @Test func aCheckThatFoundNoneOfTheSitesPlugsIsNotUpdatedJustNow() async throws {
+        let (h, _) = try await Self.readAgo(12)
+        defer { h.cleanup() }
+        h.stub.setDefault(.stations, .http(200, body: BrainPlugCheckTests.allFree))
+        #expect(try await R.checkPlugs(h).note == "Checked")
+        #expect(await Self.refreshed(h) == nil)
+    }
+
+    /// Blocked, then held back: the counts from before, right after a good reading of the run.
+    @Test func aCheckHeldBackByTheLimitIsNotUpdatedJustNow() async throws {
+        let (h, _) = try await Self.readAgo(12, checked: true)
+        defer { h.cleanup() }
+        h.stub.setDefault(.stations, .http(403, body: StubBodies.dataDomeBlock))
+        h.clock.advance(PlugCheckPolicy.cooldown + 10)
+        #expect(try await R.checkPlugs(h).note == PlugCheckNotes.limited)
+        try await Self.expectOldCounts(h, PlugCheckNotes.limitedShowing)
+    }
+
+    @Test func aCheckPastTheHoursLimitIsNotUpdatedJustNow() async throws {
+        let (h, _) = try await Self.readAgo(12, checked: true)
+        defer { h.cleanup() }
+        for _ in 0..<PublicMapPolicy.hourlyCalls {
+            h.clock.advance(PlugCheckPolicy.cooldown + 1)
+            _ = try await R.checkPlugs(h)
+        }
+        try await Self.expectOldCounts(h, PlugCheckNotes.budgetSpent)
+    }
+
+    /// Past the cooldown, 12 s after a good reading of the run: `note`, and nothing says it was updated.
+    static func expectOldCounts(_ h: RuntimeHarness, _ note: String) async throws {
+        h.clock.advance(PlugCheckPolicy.cooldown + 1)
+        await h.runtime.tick()
+        h.clock.advance(12)
+        let reads = h.stub.count(.userStatus)
+        let row = try await R.checkPlugs(h)
+        #expect(row.note.hasPrefix(note) && row.outcome == "finished", "\(row.note)")
+        await h.runtime.tick()
+        #expect(h.stub.count(.userStatus) == reads, "the run had just read")
+        #expect(await refreshed(h) == nil)
+    }
+
     /// `lastMapReadAt` is stamped as a read starts: one that failed updated nothing.
     @Test func aFailedReadIsNeverUpdatedJustNow() async throws {
-        let (h, _) = try await Self.readAgo(25)
+        let (h, readAt) = try await Self.readAgo(1)
         defer { h.cleanup() }
         h.stub.setDefault(.userStatus, .http(503, body: ""))
-        _ = try await R.checkPlugs(h)
-        await h.runtime.tick()
+        for _ in 0..<120 where await h.runtime.lastMapReadAt == readAt {
+            h.clock.advance(1)
+            await h.runtime.tick()
+        }
         h.clock.advance(3)
-        let requests = h.stub.requests.count
-        _ = try await R.checkPlugs(h)
-        #expect(h.stub.requests.count == requests)
+        #expect(try await R.checkPlugs(h).outcome == "finished", "the plugs were read")
         #expect(await Self.refreshed(h) == nil)
     }
 

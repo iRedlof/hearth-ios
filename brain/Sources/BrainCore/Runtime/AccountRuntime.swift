@@ -273,6 +273,8 @@ public actor AccountRuntime {
     var widgetMoment: WidgetMoment?
     /// The place-only widget pushes of the last day (`WidgetPlacePolicy`, 0.3.23).
     var widgetPlaceBudget = WidgetPlaceBudget()
+    /// When the last pushed "numbers unavailable" was pushed away again (`WidgetNumbersPolicy`).
+    var widgetNumbersBackAt: Date?
     /// This runtime's copy of the station-detail book for the saved site (0.3.9), refreshed each
     /// step: the views read it without waiting on the shared book.
     var sharedKnown: [String: StationInfoEntry] = [:]

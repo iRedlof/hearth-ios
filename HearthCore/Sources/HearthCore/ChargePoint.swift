@@ -283,10 +283,15 @@ public func cpSessionId(_ statusJson: String?) -> Int64? {
     return id > 0 ? id : nil
 }
 
+/// Whether `object` has an `error` or `error_message`. A key that is null says nothing went wrong.
+func cpSaysError(_ object: [String: Any]) -> Bool {
+    ["error", "error_message"].contains { key in object[key].map { !($0 is NSNull) } ?? false }
+}
+
 /// A session's numbers from ChargePoint's session details (`charging_status`); error/no reply -> nil.
 public func cpChargingFrom(_ detailJson: String?) -> CpCharging? {
     guard let root = asObject(parse(detailJson)), let c = asObject(root["charging_status"]) else { return nil }
-    if c["error_message"] != nil || c["error"] != nil { return nil }
+    if cpSaysError(c) { return nil }
     let seconds = (optDoubleFinite(c, "session_time") ?? optDoubleFinite(c, "charging_time"))
         .flatMap { CpNumberLimits.sessionLength($0 / 1000) }.map { Int($0) }
     func reading(_ key: String) -> Double? { optDoubleFinite(c, key).flatMap(CpNumberLimits.reading) }

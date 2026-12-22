@@ -53,6 +53,20 @@ enum StaleNumbersPolicy {
         return status == nil ? "no charging_status" : "no numbers"
     }
 
+    /// Whether the reply has an error key (missing, null or present) and whether energy and minutes came
+    /// with it, for the log (QA-181). Never the error's words, a number or an id.
+    static func errorAndNumbers(_ body: String) -> String {
+        // `try?`: a body that is not JSON has neither.
+        let root = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] ?? [:]
+        let status = root["charging_status"] as? [String: Any] ?? [:]
+        let errors = [root, status].flatMap { place in ["error", "error_message"].compactMap { place[$0] } }
+        let error = errors.isEmpty ? "missing" : errors.allSatisfy { $0 is NSNull } ? "null" : "present"
+        func came(_ keys: String...) -> String {
+            keys.contains { SessionPower.number(status[$0]) != nil } ? "yes" : "no"
+        }
+        return "error \(error) · energy \(came("energy_kwh")) · minutes \(came("session_time", "charging_time"))"
+    }
+
     /// The session a reply names (`charging_status.session_id`, even beside an error); nil when it
     /// names none, which is never taken as another session's.
     static func namedSession(_ body: String) -> Int64? {
@@ -91,7 +105,7 @@ enum StaleNumbersPolicy {
     /// "error in charging_status (object, code 401)", for each error key `object` has.
     private static func errors(in object: [String: Any], _ place: String) -> [String] {
         ["error", "error_message"].compactMap { key in
-            guard let value = object[key] else { return nil }
+            guard let value = object[key], !(value is NSNull) else { return nil } // null is no error
             let code = Self.code(value) ?? Self.codeKeys.lazy.compactMap { object[$0].flatMap(Self.number) }.first
             return "\(key) in \(place) (\(Self.kind(of: value))\(code.map { ", code \($0)" } ?? ""))"
         }
@@ -122,7 +136,6 @@ enum StaleNumbersPolicy {
 
     private static func kind(of value: Any) -> String {
         switch value {
-        case is NSNull: "null"
         case let text as String: text.isEmpty ? "empty text" : "text"
         case let number as NSNumber: Self.isBool(number) ? "true or false" : "number"
         case let object as [String: Any]: object.isEmpty ? "empty object" : "object"

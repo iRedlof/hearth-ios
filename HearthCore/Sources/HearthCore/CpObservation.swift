@@ -260,8 +260,7 @@ private func cpOwnedCharging(sessionID: Int64?, details: CpDetailEvidence) throw
     if let requested = details.chargingSessionID, requested != sessionID { throw CpObservationError.detailsChanged }
     guard let sessionID else { return nil }
     if details.chargingSessionID == sessionID, let json = details.chargingJson, let root = cpOwnedObject(json),
-       root["error"] == nil, root["error_message"] == nil, let charging = root["charging_status"] as? [String: Any],
-       charging["error"] == nil, charging["error_message"] == nil {
+       !cpSaysError(root), let charging = root["charging_status"] as? [String: Any], !cpSaysError(charging) {
         guard cpOwnedInteger(charging["session_id"]) == sessionID else { throw CpObservationError.detailsChanged }
         for key in ["session_time", "charging_time"] {
             if let number = charging[key] as? NSNumber {

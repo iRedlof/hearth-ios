@@ -70,9 +70,9 @@ extension AccountRuntime {
             await exclusively { () -> (RequestOutcome, Bool) in
                 let pulled = pullRunReadForward(for: command)
                 let answer = pulled ? nil : answerFromLastReading(command)
-                let outcome = await checkPlugs()
-                // Never "Updated just now" beside "Couldn't read the plugs".
-                refreshAnswer = outcome.succeeded ? answer : nil
+                let (outcome, newCounts) = await checkPlugs()
+                // Never "Updated just now" beside old counts, nor beside "Couldn't read the plugs".
+                refreshAnswer = newCounts ? answer : nil
                 return (outcome, pulled)
             }
         }
@@ -83,29 +83,33 @@ extension AccountRuntime {
         wakeEarly()
     }
 
-    private func checkPlugs() async -> RequestOutcome {
-        guard let location = settings.location else { return .failed(ActionNotes.noLocation) }
-        guard !credentialsChanged, session.isLive else { return .failed(ActionNotes.notSignedIn) }
+    /// The check's outcome, and whether it read new counts of the site's plugs.
+    private func checkPlugs() async -> (outcome: RequestOutcome, newCounts: Bool) {
+        guard let location = settings.location else { return (.failed(ActionNotes.noLocation), false) }
+        guard !credentialsChanged, session.isLive else { return (.failed(ActionNotes.notSignedIn), false) }
         let now = clock.now()
-        if runIsReadingPlugs(location, at: now) { return .finished(PlugCheckNotes.duringRun) }
+        if runIsReadingPlugs(location, at: now) { return (.finished(PlugCheckNotes.duringRun), false) }
         if phone.stations.attempted(within: PlugCheckPolicy.cooldown, of: now) {
             // The last attempt is this recent: its answer stands, good or not.
-            return phone.stations.kept(location) != nil ? .finished(PlugCheckNotes.justNow) : .failed(PlugCheckNotes.failed)
+            let kept = phone.stations.kept(location) != nil
+            return (kept ? .finished(PlugCheckNotes.justNow) : .failed(PlugCheckNotes.failed), false)
         }
-        if let held = heldBack(at: now) { return held }
+        if let held = heldBack(at: now) { return (held, false) }
         let reply: SideReply<[CpStation]>
         switch await publicStations(location.bounds, owners: true) {
         case .stations(let stations): reply = .ok(stations)
         case .blocked: reply = .blocked
         case .failed: reply = .failed
-        case .heldBack: return heldBack(at: clock.now()) ?? .failed(PlugCheckNotes.limited)
+        case .heldBack: return (heldBack(at: clock.now()) ?? .failed(PlugCheckNotes.limited), false)
         }
         // The counts belong to the site they were read for, even if it changed meanwhile.
         phone.stations = phone.stations.after(reply, for: location, at: now)
         switch reply {
-        case .ok(let stations): return .finished(PlugCheckNotes.counts(PlugCounts.from(stations, at: location, checkedAt: now)))
-        case .blocked: return .failed(PlugCheckNotes.limited)
-        case .failed: return .failed(PlugCheckNotes.failed)
+        case .ok(let stations):
+            let counts = PlugCounts.from(stations, at: location, checkedAt: now)
+            return (.finished(PlugCheckNotes.counts(counts)), counts.now != nil)
+        case .blocked: return (.failed(PlugCheckNotes.limited), false)
+        case .failed: return (.failed(PlugCheckNotes.failed), false)
         }
     }
 
