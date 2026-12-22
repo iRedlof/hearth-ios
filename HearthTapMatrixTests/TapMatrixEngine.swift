@@ -323,8 +323,13 @@ final class TapMatrix {
                     tap(CGPoint(x: at.midX, y: at.midY)); blindTap = slot
                 } else if let pattern = step["tapText"] as? String {
                     // A working line ("Accepting…") lasts only while its command runs: by live query too.
-                    guard let el = liveTarget(button: false, NSPredicate(format: "label MATCHES %@", ".*" + pattern), in: frame, name: "/\(pattern)/")
-                            ?? text(matching: pattern, in: frame) else { return false }
+                    // Matched here, not by the query (XCUITest's MATCHES took "Harbor Garage" for /…$/, rerun C):
+                    // the card's texts that match, then that one label by an exact live query.
+                    let found = liveTextLabels(in: frame).filter { $0.range(of: pattern, options: .regularExpression) != nil }
+                    if Set(found).count > 1 { lastAmbiguity = "AMBIGUOUS: texts \(found) match /\(pattern)/ in one card"; return false }
+                    guard let label = found.first,
+                          let el = liveTarget(button: false, NSPredicate(format: "label == %@", label), in: frame, name: "'\(label)'")
+                    else { return false }
                     el.tap()
                 } else if let pattern = step["tapKey"] as? String {
                     // A key whose label carries a live value ("Raise heat setpoint, now 72°"): by pattern, one match only.
@@ -892,7 +897,7 @@ final class TapMatrix {
     /// The card's live elements at its base, by digit shape (sorted), for ensureBase; nil without a scope.
     private var baseSignature: [String]?
     func liveSignature(_ frame: CGRect) -> [String]? {
-        guard let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3,
+        guard let scope = scopeFor(frame),
               let snap = try? scope.snapshot() else { return nil }
         var out: [String] = []
         func walk(_ n: XCUIElementSnapshot) {
@@ -1848,7 +1853,7 @@ final class TapMatrix {
             readTimes.append(ms)
             if let f = lastReadFault { readFaults.append(f) }
         }
-        if let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3 {
+        if let scope = scopeFor(frame) {
             // The same picture of the card (pixel hash of the whole card) within 15 s is the same read: a
             // card read costs ~5 s (probe 4), and discovery reads before every tap. Only while nothing was
             // tapped since (2026-12-21 probe: the Home Screen's pixels held still for 20 s while the step
@@ -1981,7 +1986,7 @@ final class TapMatrix {
         // No widget scope (the island): SpringBoard's own snapshot of the frame, outside any widget (never
         // cached: only a widget's scope read is), so a Home Screen card under the island never counts.
         if scope == nil { return labels(in: frame).filter { $0.label == label && $0.isButton == button }.count }
-        guard let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3 else { return -1 }
+        guard let scope = scopeFor(frame) else { return -1 }
         // One snapshot of the card's scope (it throws, never fails the method: per-element reads end
         // the method when an element vanishes mid-redraw, XCTExpectFailure or not, rerun A): its SET of
         // elements is one consistent picture; only its frames can't be trusted, and none is needed here.
@@ -2013,6 +2018,30 @@ final class TapMatrix {
     }
 
     static let stepButtonWords: Set<String> = ["Not yet", "Cancel"]
+
+    /// The card's text labels now (one snapshot of its scope; empty when it has none).
+    func liveTextLabels(in frame: CGRect) -> [String] {
+        guard let scope = scopeFor(frame), let snap = try? scope.snapshot() else { return [] }
+        var out: [String] = []
+        func walk(_ n: XCUIElementSnapshot) { if n.elementType == .staticText, !n.label.isEmpty { out.append(n.label) }; n.children.forEach(walk) }
+        walk(snap)
+        return out
+    }
+
+    /// The card's scope element for `frame`, re-found by the group's marker when it no longer is the card
+    /// there: a page swipe (a re-host) re-indexes SpringBoard's containers, and the old index then names
+    /// another element (rerun C: CPW-04-SNOOZE read nothing after CPW-04-ACCEPT's re-host).
+    func scopeFor(_ frame: CGRect) -> XCUIElement? {
+        func matches(_ el: XCUIElement?) -> Bool {
+            guard let el, el.exists else { return false }
+            let f = el.frame
+            return abs(f.minX - frame.minX) < 3 && abs(f.minY - frame.minY) < 3
+        }
+        if matches(scope) { return scope }
+        guard let marker = currentMarker, marker != "placeholder" else { return nil }
+        _ = widgetFrame(containing: marker, family: widgetFamily) ?? widgetFrame(containing: marker, prefix: false, family: widgetFamily)   // sets `scope`
+        return matches(scope) ? scope : nil
+    }
 
     /// A step word is drawn once (pure, self-tested): as exactly one key, or, for a word that need not be a
     /// key, as no key and exactly one text.
@@ -2222,7 +2251,7 @@ final class TapMatrix {
     /// exactly one on the card, and it takes a tap there. Several: ambiguous (nil); covered: nil. Without
     /// a widget scope (the island), the card read (SpringBoard's snapshot, never cached).
     private func liveTarget(button: Bool, _ predicate: NSPredicate, in frame: CGRect, name: String) -> Target? {
-        guard let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3 else {
+        guard let scope = scopeFor(frame) else {
             return nil
         }
         settleTree(scope)

@@ -817,7 +817,7 @@
         "tap": "Accept now"
        },
        {
-        "wait": 0.6
+        "wait": 0.15
        },
        {
         "tapWhere": "Snooze"
@@ -839,7 +839,7 @@
         "tap": "Accept now"
        },
        {
-        "wait": 0.6
+        "wait": 0.15
        },
        {
         "tapWhere": "Snooze"
@@ -869,7 +869,7 @@
         "tap": "Accept now"
        },
        {
-        "wait": 0.6
+        "wait": 0.15
        },
        {
         "tapWhere": "Snooze"
@@ -7777,7 +7777,7 @@
         "tap": "Accept now"
        },
        {
-        "wait": 0.6
+        "wait": 0.15
        },
        {
         "tapWhere": "Snooze"
