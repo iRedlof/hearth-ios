@@ -140,6 +140,12 @@ The verdict for a widget step (and close) is therefore:
    by OCR: each step key drawn once as a whole key line and the caption's words drawn (a close: each
    stage key once, no step word). Every such record says "visible(re-host OCR)=…".
 A no-op needs nothing sent or opened, the card's keys unchanged by live read, and its pixels unchanged.
+Live reads are query counts by exact label (no whole-card snapshot, no element attribute): on this Simulator a
+snapshot or a MATCHES count of a widget with a step up blocked for >12 s, and an element read that misses
+ends the method. An early second tap is placed blind at the base's second key slot (the tree shows a step
+~2 s late, its guard is 1 s) and passes only on "Tap again" plus the Accept step's own keys (coordinator,
+2026-12-22). A key drawn on two lines (the Snooze step's four keys) is read as one label and noted in the
+case's detail ("keys drawn on two lines"); accepted as shipped design, polish filed as QA-163.
 
 ### 2.6 Surfaces XCUITest may not reach, and the documented substitutes
 
