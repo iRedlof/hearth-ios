@@ -27,6 +27,8 @@ public enum GoodnightOutcome: Sendable, Equatable {
 /// The command Goodnight gave way to.
 public enum GoodnightLeft: Sendable, Equatable {
     case disarmed, unlocked, opened, stopped
+    /// Done by anyone since the run's start reading: at a keypad, with a key, in Home Assistant.
+    case disarmedSince, unlockedSince, openedSince
 
     /// nil: the person asked for what Goodnight wants too.
     init?(_ command: PersonCommand) {
@@ -46,6 +48,9 @@ public enum GoodnightLeft: Sendable, Equatable {
         case .unlocked: "You unlocked \(name), so Goodnight left it unlocked."
         case .opened: "You opened \(name), so Goodnight left it open."
         case .stopped: "You stopped \(name), so Goodnight left it alone."
+        case .disarmedSince: "The alarm was disarmed after Goodnight started, so it was left disarmed."
+        case .unlockedSince: "\(name.prefix(1).uppercased() + name.dropFirst()) was unlocked after Goodnight started, so it was left unlocked."
+        case .openedSince: "\(name.prefix(1).uppercased() + name.dropFirst()) was opened after Goodnight started, so it was left open."
         }
     }
 }

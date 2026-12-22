@@ -62,18 +62,18 @@ public struct GoodnightRuntime: Sendable {
 
     /// The result, and the garages and lights it saw to.
     private func perform(calendar: Calendar, willArm: @Sendable () async -> Void) async -> (GoodnightResult, [String]) {
-        let plan = planGoodnight(config: config, haConfig: haConfig, allLights: [],
-                                 panelSupportsNight: await panelSupportsNight())
+        let start = await startReading()
+        let plan = planGoodnight(config: config, haConfig: haConfig, allLights: [], panelSupportsNight: start.panelSupportsNight)
         guard clock.within(GoodnightClock.startLimit),
               goodnightActive(now: clock.now, startHour: config.startHour, endHour: config.endHour, calendar: calendar)
         else { return (notStarted(plan), []) }
 
         if plan.armMode != nil { await willArm() }
         var garages: [GarageStep] = []
-        for id in plan.covers { if let step = await closeGarage(id) { garages.append(step) } }
+        for id in plan.covers { if let step = await closeGarage(id, start) { garages.append(step) } }
         var lights = await turnOffLights()
-        let lock = await secure(plan.lockId, action: LockAction.lock.rawValue)
-        var alarm = await arm(plan.armMode)
+        let lock = await secure(plan.lockId, action: LockAction.lock.rawValue, start)
+        var alarm = await arm(plan.armMode, start)
         await confirm(&garages, &lights, &alarm)
         return (GoodnightResult(garages: garages.map { .init(name: $0.name, outcome: $0.outcome) },
                                 lights: lights.outcome, lock: lock.outcome, alarm: alarm.outcome, arm: alarm.theirs ? nil : alarm.sent,
@@ -98,12 +98,38 @@ public struct GoodnightRuntime: Sendable {
                         lock: plan.lockId == nil ? .done : .notDone, alarm: plan.armMode == nil ? .done : .notDone)
     }
 
-    /// False only when the panel was read and has no Night. Unread, Night stands: if Home Assistant
-    /// then refuses it, that is a failure to report, never a quiet step down to Home.
-    private func panelSupportsNight() async -> Bool {
-        guard haConfig.entityId.hasPrefix("alarm_control_panel.") else { return false }
-        guard let json = try? await client.stateJson(haConfig.entityId) else { return true }
-        return AlarmState.fromJson(json)?.supportedFeatures.map { $0 & 4 != 0 } ?? false
+    // MARK: - The start
+
+    private struct Start {
+        /// False only when the panel was read and has no Night. Unread, Night stands: if Home Assistant
+        /// then refuses it, that is a failure to report, never a quiet step down to Home.
+        var panelSupportsNight = false
+        /// Shut, locked or armed when the run began. Found otherwise at its step, someone changed it since,
+        /// and the step isn't sent (F-61b). Empty when it couldn't be read: each step's own reading decides.
+        var secured: Set<String> = []
+    }
+
+    /// One request for all of it, in place of the panel's own: the first step waits no longer than before.
+    private func startReading() async -> Start {
+        let panel = haConfig.entityId.hasPrefix("alarm_control_panel.") ? haConfig.entityId : nil
+        guard panel != nil || lockID != nil || !goodnightCovers(haConfig).isEmpty else { return Start() }
+        if let json = try? await client.allStatesJson(), let states = Self.states(json) {
+            let secured = states.filter { id, state in
+                switch state {
+                case "closed": id.hasPrefix("cover.")
+                case "locked": id.hasPrefix("lock.")
+                default: state.hasPrefix("armed_") && id == panel
+                }
+            }
+            return Start(panelSupportsNight: panel.map { Self.supportsNight(Self.row($0, in: json)) } ?? false, secured: Set(secured.keys))
+        }
+        guard let panel else { return Start() }
+        guard let json = try? await client.stateJson(panel) else { return Start(panelSupportsNight: true) }
+        return Start(panelSupportsNight: Self.supportsNight(json))
+    }
+
+    private static func supportsNight(_ json: String?) -> Bool {
+        json.flatMap(AlarmState.fromJson)?.supportedFeatures.map { $0 & 4 != 0 } ?? false
     }
 
     // MARK: - Garages
@@ -117,7 +143,7 @@ public struct GoodnightRuntime: Sendable {
 
     /// Closes one garage, only if a reading made now says it is open. nil: the cover isn't a garage, so
     /// it is left alone.
-    private func closeGarage(_ id: String) async -> GarageStep? {
+    private func closeGarage(_ id: String, _ start: Start) async -> GarageStep? {
         let step = clock.step()
         // A failed read is the step's own result ("Couldn't read the garage"), so its error adds nothing.
         guard let json = asGarage(id, (try? await client.stateJson(id)) ?? "") else { return nil }
@@ -129,6 +155,7 @@ public struct GoodnightRuntime: Sendable {
         func ended(_ outcome: GoodnightOutcome) -> GarageStep { GarageStep(id: id, name: door.name, outcome: outcome) }
         if let left = left(id) { return ended(.left(left)) }
         if door.state == "closed" { return ended(.done) }
+        if ["open", "opening"].contains(door.state), start.secured.contains(id) { return ended(.left(.openedSince)) }
         if door.state == "closing" { return ended(.noAnswer) }      // on its way: only its end is missing
         guard let command = doorCommand(HaStateReading(entityID: id, json: json, checkedAt: readAt), entityID: id,
                                         action: DoorAction.close.rawValue, now: readAt) else { return ended(.notDone) }
@@ -201,10 +228,10 @@ public struct GoodnightRuntime: Sendable {
     }
 
     /// Sends the one Arm. How it ends is read with the garages and lights, as an exit delay takes a while.
-    private func arm(_ mode: GoodnightArmMode?) async -> AlarmStep {
+    private func arm(_ mode: GoodnightArmMode?, _ start: Start) async -> AlarmStep {
         guard let mode else { return AlarmStep(outcome: .done) }
         let action: AlarmAction = mode == .home ? .armHome : .armNight
-        let step = await secure(haConfig.entityId, action: action.rawValue, mode: mode, confirmationAttempts: 0)
+        let step = await secure(haConfig.entityId, action: action.rawValue, start, mode: mode, confirmationAttempts: 0)
         return AlarmStep(outcome: step.outcome, sent: step.sentAt.map {
             GoodnightArm(entityID: haConfig.entityId, target: action.target, sentAt: $0)
         }, theirs: step.theirs)
@@ -212,7 +239,7 @@ public struct GoodnightRuntime: Sendable {
 
     /// Locks or arms `entityID` and reads it again `confirmationAttempts` times. nil: not set up, so not
     /// needed. `sentAt`: when its command left, if it may have arrived. `theirs`: it was the person's.
-    private func secure(_ entityID: String?, action: String, mode: GoodnightArmMode? = nil,
+    private func secure(_ entityID: String?, action: String, _ start: Start, mode: GoodnightArmMode? = nil,
                         confirmationAttempts: Int = Self.confirmationAttempts) async -> (outcome: GoodnightOutcome, sentAt: Date?, theirs: Bool) {
         guard let entityID else { return (.done, nil, false) }
         if let left = left(entityID) { return (.left(left), nil, false) }
@@ -220,6 +247,15 @@ public struct GoodnightRuntime: Sendable {
         let seen = Noted<String>()
         let sent = Noted<Sent>()
         let sentAt = Noted<Date>()
+        // Its state now, if it was secured when the run began and isn't any more.
+        @Sendable func undoneSince() -> GoodnightLeft? {
+            guard start.secured.contains(entityID) else { return nil }
+            switch seen.value {
+            case "disarmed", "disarming": return .disarmedSince
+            case "unlocked", "unlocking", "open", "opening": return .unlockedSince
+            default: return nil
+            }
+        }
         do {
             let result = try await executeAlarmAction(
                 entityID: entityID, action: action, isCurrent: { true },
@@ -229,6 +265,7 @@ public struct GoodnightRuntime: Sendable {
                     return HaStateReading(entityID: entityID, json: json, checkedAt: clock.now)
                 },
                 send: { command in
+                    guard undoneSince() == nil else { throw WidgetNotSent() }
                     let leaving = clock.now
                     let end = await send(step, id: entityID, device: entityID) { allowed in
                         try await client.callService(domain: command.domain, service: command.service,
@@ -247,12 +284,13 @@ public struct GoodnightRuntime: Sendable {
                 if let left = left(entityID) { return (.left(left), nil, false) }
                 return (.noAnswer, sentAt.value, sent.value == .theirs)
             case .rejected, .obsolete:
+                if let left = undoneSince() { return (.left(left), nil, false) }
                 if let mode, let left = GoodnightResult.alarmLeft(seen.value, wanted: mode) { return (left, nil, false) }
                 // Already locking when read: nothing to send, and its end isn't known yet.
                 return (seen.value == "locking" ? .noAnswer : .notDone, nil, false)
             }
         } catch {
-            if let left = left(entityID) { return (.left(left), nil, false) }
+            if let left = left(entityID) ?? (sent.value == nil ? undoneSince() : nil) { return (.left(left), nil, false) }
             return (sent.value?.mayHaveArrived == true ? .noAnswer : .notDone, sentAt.value, sent.value == .theirs)
         }
     }
@@ -348,6 +386,13 @@ public struct GoodnightRuntime: Sendable {
 
     private static func on(_ ids: [String], in states: [String: String]) -> Set<String> {
         Set(ids.filter { states[$0] == "on" })
+    }
+
+    /// One entity of `GET /api/states`, as its own request would answer.
+    private static func row(_ id: String, in json: String) -> String? {
+        let rows = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [[String: Any]]
+        return rows?.first { $0["entity_id"] as? String == id }
+            .flatMap { try? JSONSerialization.data(withJSONObject: $0) }.map { String(decoding: $0, as: UTF8.self) }
     }
 
     /// Each entity's state in `GET /api/states`. nil: not a list of states.

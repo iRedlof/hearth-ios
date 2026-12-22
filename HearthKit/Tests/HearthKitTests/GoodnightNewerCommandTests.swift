@@ -114,6 +114,53 @@ struct GoodnightNewerCommandTests {
         #expect(result.summary == "Goodnight didn't finish. Garage wasn't closed. Door wasn't locked. Alarm wasn't armed.")
     }
 
+    // MARK: - Changed by anyone since the start
+
+    /// Shut, locked or armed when the run began, and not at its step: someone undid it since, at a keypad,
+    /// with a key or in Home Assistant. It is left, and named.
+    @Test func whatWasUndoneSinceTheStartIsLeft() async {
+        let cases = [(House.panel, "armed_home", "disarmed", Self.arm, "The alarm was disarmed after Goodnight started, so it was left disarmed."),
+                     (House.door, "locked", "unlocked", "lock/lock", "Test Door was unlocked after Goodnight started, so it was left unlocked."),
+                     (House.door, "locked", "unlocking", "lock/lock", "Test Door was unlocked after Goodnight started, so it was left unlocked."),
+                     (House.garage, "closed", "open", "cover/close_cover", "The garage was opened after Goodnight started, so it was left open."),
+                     (House.garage, "closed", "opening", "cover/close_cover", "The garage was opened after Goodnight started, so it was left open.")]
+        for (id, before, after, service, words) in cases {
+            for at in 1...(await request(of: service) - 1) {     // from the first step up to that step's own reading
+                let house = House()
+                house.set(id, before)
+                house.before = { if $0 == at { house.set(id, after) } }
+                let result = await house.run()
+                #expect(!house.services().contains(service), "\(id) before request \(at)")
+                #expect(result.summary == "Goodnight didn't finish. \(words)")
+                #expect(house.record == nil)
+            }
+        }
+    }
+
+    /// Open or unlocked already when it began: Goodnight sees to it as always. Without a start reading,
+    /// each step's own reading decides, and the panel's modes are still read.
+    @Test func whatWasOpenAtTheStartIsSeenTo() async {
+        let usual = House()
+        #expect(await usual.run().completed)
+        #expect(usual.services() == Self.all)
+
+        let house = House([House.cover(House.garage, "closed"), (id: House.door, state: "locked", more: ""),
+                           (id: House.panel, state: "disarmed", more: #","supported_features":3"#)])
+        house.status = ["/api/states": 502]
+        house.before = {
+            if $0 == 2 { house.status = [:]; house.set(House.garage, "open"); house.set(House.door, "unlocked") }
+        }
+        #expect(await house.run().completed)
+        #expect(house.services() == ["cover/close_cover", "lock/lock", "alarm_control_panel/alarm_arm_home"])
+    }
+
+    /// The start reading is one request, before the first step's own.
+    @Test func theStartReadingIsOneRequest() async {
+        let house = House()
+        _ = await house.run()
+        #expect(house.paths.prefix(3) == ["/api/states", "/api/states/\(House.garage)", "/api/services/cover/close_cover"])
+    }
+
     // MARK: - The record
 
     @Test func onlyAnAcceptedTapIsRecordedAndOldRecordsLoad() throws {
