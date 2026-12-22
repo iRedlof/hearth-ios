@@ -158,6 +158,23 @@ struct KeyTouchAreaTests {
         #expect(alarm.contains(".environment(\\.keyTouchGrowth, touch.garage ?? .none)"))
     }
 
+    /// The tiles of Lights, Quick actions and Favourites keep the area they draw, at every size: the space between two
+    /// tiles, and between a tile and the header's ↻ or a fix key, is the catcher's. So no tile further away, no
+    /// neighbour of a lock or a door, and no device under "Check again" acts on a tap outside its own tile.
+    @Test("Tiles never reach past their drawing, and at least the 4 pt lie between any two", arguments: [PanelSize.medium, .large])
+    func tilesKeepTheirDrawing(_ size: PanelSize) throws {
+        let metrics = try Self.source("Shared/Panels/PanelMetrics.swift")
+        let gap = try #require(metrics.firstMatch(of: /static let gridSpacing: CGFloat = ([0-9.]+)/).flatMap { Double($0.1) })
+        #expect(gap * Double(size.growth) >= KeyTouchArea.safetyGap)
+        let grid = try Self.source("Shared/Panels/BeaconTileGrid.swift")
+        #expect(grid.components(separatedBy: "spacing: PanelMetrics.gridSpacing * panelSize.growth)").count == 3, "rows and columns")
+        for path in ["Shared/Panels/BeaconTilePanelView.swift", "Shared/Panels/BeaconTileGrid.swift", "Shared/Panels/BeaconPanelTile.swift",
+                     "Shared/Panels/LightsPagedPanelView.swift", "Shared/Panels/LightsTile.swift"] {
+            let source = try Self.source(path)
+            for wider in ["GrownKey", "keyTouchGrowth", ".contentShape(", ".padding(-"] { #expect(!source.contains(wider), "\(path): \(wider)") }
+        }
+    }
+
     @Test("The area is a control's own, taken back outside it, and no row clips it")
     func areaIsInvisible() throws {
         let key = try Self.source("Shared/GrownKey.swift")
