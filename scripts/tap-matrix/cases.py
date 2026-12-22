@@ -593,9 +593,9 @@ WIDGET_STATES = [
         ("W-TILE-UNAVAIL", flow({"tapText": "^Movie time, Unavailable$", "atRest": True}), expect("noop"))]),
     ("lights-unavailable", "Lights", "medium", "Kitchen", {}, [
         ("W-ALL-DISABLED", flow({"tapText": "^Previous page, unavailable$", "atRest": True}), expect("noop")),
-        ("W-ALL-DISABLED", flow({"tapKey": "^Next page$"}, WAIT(3), {"tapText": "^Next page, unavailable$", "atRest": True}), expect("noop")),
         ("W-LIGHTS-UNAVAIL", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Kitchen, Unavailable$", "atRest": True}),
-         expect("noop"))]),
+         expect("noop")),
+        ("W-ALL-DISABLED", flow({"tapKey": "^Next page$"}, WAIT(3), {"tapText": "^Next page, unavailable$", "atRest": True}), expect("noop"))]),
     # At its limit "+" can't be used; one step down and it is a real key again, whose first tap acts.
     ("thermo-limit", "Thermostat", "medium", "Hallway", {"haPatch": {HALLWAY: {"attributes": {"temperature": 95}}}}, [
         ("W-ALL-DISABLED", flow({"tapText": "^Raise heat setpoint, now 95°, unavailable$", "atRest": True}), expect("noop")),

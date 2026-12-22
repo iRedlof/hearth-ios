@@ -10679,28 +10679,6 @@
       "outcome": "noop"
      },
      "id": "ws:lights-unavailable#1",
-     "row": "W-ALL-DISABLED",
-     "target": {
-      "kind": "flow",
-      "steps": [
-       {
-        "tapKey": "^Next page$"
-       },
-       {
-        "wait": 3
-       },
-       {
-        "atRest": true,
-        "tapText": "^Next page, unavailable$"
-       }
-      ]
-     }
-    },
-    {
-     "expect": {
-      "outcome": "noop"
-     },
-     "id": "ws:lights-unavailable#2",
      "row": "W-LIGHTS-UNAVAIL",
      "target": {
       "kind": "flow",
@@ -10729,6 +10707,28 @@
        {
         "atRest": true,
         "tapText": "^Kitchen, Unavailable$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:lights-unavailable#2",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapKey": "^Next page$"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "atRest": true,
+        "tapText": "^Next page, unavailable$"
        }
       ]
      }
