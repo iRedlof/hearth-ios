@@ -16,8 +16,42 @@ struct HaSendOutcomeTests {
 
     @Test("A refusal is not sent; a server error is unknown")
     func replies() {
-        for code in [400, 401, 403, 404, 429, 499] { #expect(haSendFailure(HaError("", code: code)) == .notSent) }
+        for code in [400, 403, 404, 429, 499] { #expect(haSendFailure(HaError("", code: code)) == .notSent) }
         for code in [500, 502, 504, 302] { #expect(haSendFailure(HaError("", code: code)) == .unknown) }
+    }
+
+    @Test("A 401 is never plain \"not sent\": part of it may be done, so a reading comes before another send")
+    func unauthorised() async {
+        #expect(haSendFailure(HaError("", code: 401)) == .refusedReadFirst)
+        let client = HaClient(HaConfig(baseUrl: "https://ha.example", token: "t", entityId: ""), tokenProvider: { "t" }, transport: { request in
+            (Data(), HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!)
+        })
+        let left = HaSendLeft()
+        await #expect { try await client.callService(domain: "script", service: "turn_on", entityIds: ["script.a"], isAuthorized: left.watch()) }
+            throws: { haSendFailure($0, left: left.value) == .refusedReadFirst }
+    }
+
+    @Test("A renewal that fails before the request: not sent, whatever its error",
+          arguments: [URLError(.timedOut), URLError(.networkConnectionLost), HaError("", code: 503), HaError("", code: 401)] as [any Error])
+    func renewalFails(_ error: any Error) async {
+        let client = HaClient(HaConfig(baseUrl: "https://ha.example", token: "", entityId: ""),
+                              auth: HaAuth(renew: { _, _ in throw error }), transport: { _ in throw URLError(.timedOut) })
+        let left = HaSendLeft()
+        await #expect { try await client.callService(domain: "light", service: "turn_off", entityIds: ["light.a"], isAuthorized: left.watch()) }
+            throws: { haSendFailure($0, left: left.value) == .notSent }
+    }
+
+    @Test("Stopped at the boundary it never left; let through, it did")
+    func whetherItLeft() async {
+        for allowed in [true, false] {
+            let client = HaClient(HaConfig(baseUrl: "https://ha.example", token: "t", entityId: ""), tokenProvider: { "t" },
+                                  transport: { _ in throw URLError(.timedOut) })
+            let left = HaSendLeft()
+            #expect(!left.value)
+            await #expect { try await client.callService(domain: "light", service: "turn_off", entityIds: ["light.a"], isAuthorized: left.watch { allowed }) }
+                throws: { haSendFailure($0, left: left.value) == (allowed ? .unknown : .notSent) }
+            #expect(left.value == allowed)
+        }
     }
 
     @Test func anythingElseIsUnknown() {
