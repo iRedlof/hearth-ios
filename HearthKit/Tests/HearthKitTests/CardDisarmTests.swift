@@ -19,9 +19,9 @@ struct CardDisarmTests {
         private var _looks = 0
         private var card: Task<AlarmActionResult?, Never>?
 
-        init(_ house: House) {
+        init(_ house: House, garage: String? = nil) {
             self.house = house
-            ha = house.haConfig(garage: nil, lock: "")
+            ha = house.haConfig(garage: garage, lock: "")
             store = HaStateStore(directory: folder, initialConfig: ha, initialScope: "scope")
             runs = GoodnightRunStore(directory: folder)
         }
@@ -489,6 +489,29 @@ struct CardDisarmTests {
         #expect(result == .unconfirmed)
         #expect(phone.house.services() == [Self.disarm], "sent though it reads disarmed")
         #expect(try #require(phone.house.commands.first).at <= 10.5)
+    }
+
+    /// The alarm was read armed, by this run's Arm or before it, and Goodnight still waits for the garage: the
+    /// person's Disarm since then is read. It never says "completed" with a Disarm that failed.
+    @Test(arguments: ["disarmed", "armed_night"], [true, false]) func aDisarmAfterTheArmWasConfirmed(began: String, works: Bool) async throws {
+        let house = House([(id: House.panel, state: began, more: #","supported_features":7"#),
+                           (id: House.garage, state: "open", more: #","device_class":"garage""#)])
+        house.ignored = [House.garage]
+        let phone = Phone(house, garage: House.garage)
+        let once = Once()
+        house.onItsWay = {
+            // Goodnight's first look at the garage after the alarm's step.
+            guard $0 == "/api/states", house.paths.contains("/api/states/" + House.panel), once.first() else { return }
+            #expect(phone.state == "armed_night")
+            if !works { house.ignored = [House.garage, House.panel] }
+            #expect(await phone.disarm() == (works ? .confirmed : .unconfirmed))
+            house.set(House.garage, "closed")
+        }
+        #expect(await phone.goodnight() == "Goodnight didn't finish. " + (works ? "The alarm isn't armed." : "The alarm is still armed."))
+        #expect(house.record == nil)
+        #expect(house.services().filter { $0 == Self.disarm }.count == 1)
+        let told = works ? nil : "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm."
+        #expect(phone.notice == (began == "disarmed" ? told : nil), "\(phone.log)")
     }
 
     /// More than 60 s after the Arm, "disarmed" still says nothing from before the Disarm went.

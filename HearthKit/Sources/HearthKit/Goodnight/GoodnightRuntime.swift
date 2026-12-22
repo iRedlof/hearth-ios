@@ -78,6 +78,7 @@ public struct GoodnightRuntime: Sendable {
         let lock = await secure(plan.lockId, action: LockAction.lock.rawValue, start)
         var alarm = await arm(plan.armMode, start)
         await confirm(&garages, &lights, &alarm)
+        if let mode = plan.armMode { await readAfterDisarm(&alarm, mode) }
         return (GoodnightResult(garages: garages.map { .init(name: $0.name, outcome: $0.outcome) },
                                 lights: lights.outcome, lock: lock.outcome, alarm: alarm.outcome, arm: alarm.theirs ? nil : alarm.sent,
                                 untoldLights: lights.untold, lockName: lockName), garages.map(\.id) + lights.ids)
@@ -460,6 +461,21 @@ public struct GoodnightRuntime: Sendable {
             lights.outcome = on.isEmpty ? (missing.isEmpty ? .done : .noAnswer)
                 : on.isSuperset(of: lights.wereOn) ? .notDone : .partly
         }
+    }
+
+    /// Found armed, and disarmed by the person while the rest went on: read once more, as "completed" needs the
+    /// alarm to be on because it was asked to be, not because their Disarm failed.
+    private func readAfterDisarm(_ alarm: inout AlarmStep, _ mode: GoodnightArmMode) async {
+        guard alarm.outcome == .done, left(haConfig.entityId) != nil else { return }
+        var last = alarm
+        last.outcome = .noAnswer
+        if last.sent == nil {       // armed already, not by this run
+            last.sent = GoodnightArm(entityID: haConfig.entityId, target: (mode == .home ? AlarmAction.armHome : .armNight).target, sentAt: clock.now)
+            last.found = true
+        }
+        await confirmAlarm(&last)
+        alarm.outcome = last.outcome
+        if alarm.sent != nil { alarm.sent = last.sent }
     }
 
     /// One more look at the alarm after its Arm, never another Arm. A failed or empty read changes nothing.
