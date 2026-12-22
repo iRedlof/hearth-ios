@@ -16,7 +16,8 @@ extension PushCenter {
         let changed = book.devices.filter { next.device($0.deviceId) != $0 }
         let ids = gone.map(\.deviceId)
         // All before anything suspends: from here no push of this account goes to the phone.
-        released.formUnion(tokens)
+        // The phones that went have tokens of their own the new install did not register.
+        released.formUnion(tokens + gone.flatMap(\.tokens))
         queue.removeAll { ids.contains($0.deviceId) }
         for id in ids { dropActivityLoss(of: id) }
         let saved = Result { try writeBook(next) }
