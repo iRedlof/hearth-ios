@@ -873,9 +873,14 @@ final class TapMatrix {
             return bodyHash(frame()) == base
         }
         if atBase() { return }
-        // A step left open: its own cancel (not a judged tap), then the stage again if needed.
+        // A step left open: its own cancel (not a judged tap), then the stage again if needed. Found by
+        // count and one live key, never by a whole-card read: a step's caption text has no hit point, and
+        // asking its hittability ends the method (rerun G: "Not yet" StaticText).
         for word in ["Not yet", "Cancel"] {
-            if let b = button(word, in: frame()) { b.tap(); Thread.sleep(forTimeInterval: 2.5) }
+            let key = scope == nil ? button(word, in: frame())
+                : liveCount(word, button: true, in: frame()) == 1
+                    ? liveTarget(button: true, NSPredicate(format: "label == %@", word), in: frame(), name: "'\(word)'") : nil
+            if let key { key.tap(); Thread.sleep(forTimeInterval: 2.5) }
         }
         let deadline = Date().addingTimeInterval(12)
         while Date() < deadline {
@@ -1970,6 +1975,10 @@ final class TapMatrix {
         // that is what the live query matches (rerun 3: "'P2': 1 in the snapshot, 4 live" sent every
         // Beacon read to the slow fallback). Each live element's own label is the one kept.
         let groups = Dictionary(grouping: raw) { ($0.isButton ? "b:" : "t:") + Self.liveKey($0.label) }
+        // A key's own label text (the "Not yet" text inside the "Not yet" key) has no hit point of its own:
+        // asking its hittability ends the method (rerun G). It is never a target (discovery skips a text
+        // inside a key), so it is read without hittability.
+        let keyLabels = Set(raw.filter(\.isButton).map(\.label))
         var out: [Item] = []
         for (_, items) in groups {
             let isButton = items[0].isButton, label = items[0].label
@@ -1980,7 +1989,8 @@ final class TapMatrix {
             var live: [(label: String, frame: CGRect, hittable: Bool)] = []
             for i in 0..<min(q.count, 12) {
                 let el = q.element(boundBy: i)
-                guard let snap = try? el.snapshot(), let read = liveRead(el) else { continue }   // read without failing the method
+                let ask = isButton || !keyLabels.contains(label)
+                guard let snap = try? el.snapshot(), let read = liveRead(el, hittability: ask) else { continue }   // read without failing the method
                 live.append((snap.label, read.0, read.1))
             }
             guard live.count == items.count else {
