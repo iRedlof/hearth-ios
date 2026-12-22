@@ -26,12 +26,24 @@ public enum CpBrainForeground {
 
     /// Whether a tap on a ChargePoint alert reads the brain itself (#292 review). With Hearth already
     /// open (`active`) nothing else does: no foreground follows the tap. Coming from the background
-    /// one does, and reads. `lastRead`: the last good answer; one from before the alert can't show
-    /// what the alert is about.
+    /// one does, and reads. `lastRead`: when the last good read began; one asked before the alert may
+    /// not show what the alert is about.
     public static func alertTapReads(active: Bool, alertAt: Date, lastRead: Date?, now: Date) -> Bool {
         guard active else { return false }
         guard let lastRead, lastRead >= alertAt else { return true }
         let age = now.timeIntervalSince(lastRead)
         return age < 0 || age >= justRead
+    }
+
+    /// A tapped alert's read. It joins a read already running; when that one began before the alert,
+    /// its answer may miss what the alert is about, so it reads once more after it, at most once.
+    public static func readForAlert(at alertAt: Date, gate: CpBrainPlugAskGate = gate,
+                                    _ read: @escaping @Sendable () async -> Bool) async {
+        let running = await gate.began
+        let (joined, own) = AsyncStream<Void>.makeStream()
+        _ = await gate.run { own.yield(); return await read() }
+        own.finish()
+        for await _ in joined { return }     // its own read ran
+        if let running, running < alertAt { _ = await gate.run(read) }
     }
 }

@@ -29,9 +29,9 @@ public enum GoodnightRuntime {
     ///   - injectedFetchState: Optional injected closure for fetching HA state (for testing). Returns (allLights, panelSupportsNight).
     ///   - injectedCloseCover: Optional injected closure for closing covers (for testing).
     ///   - injectedTurnOffLights: Optional injected closure for turning off lights (for testing).
-    ///   - injectedLock: Optional injected closure for locking (for testing).
-    ///   - injectedArm: Optional injected closure for arming (for testing).
     ///   - injectedRecord: Optional injected closure for recording action history (for testing). Defaults to ActionHistoryStore.record.
+    ///   - client: Optional Home Assistant client for every read and send but the garage's (for testing). The lock and alarm steps have no stand-in: a test runs their real checks (QA-216).
+    ///   - wait: The pause before each confirming read.
     /// - Returns: Per-step success flags.
     public static func run(
         config: GoodnightConfig,
@@ -40,23 +40,31 @@ public enum GoodnightRuntime {
         injectedFetchState: (@Sendable (HaConfig) async -> ([String], Bool))? = nil,
         injectedCloseCover: (@Sendable (String) async throws -> Void)? = nil,
         injectedTurnOffLights: (@Sendable ([String]) async throws -> Void)? = nil,
-        injectedLock: (@Sendable () async -> Bool)? = nil,
-        injectedArm: (@Sendable (String) async -> Bool)? = nil,
-        injectedRecord: (@Sendable (ActionHistoryRecord) -> Void)? = nil
+        injectedRecord: (@Sendable (ActionHistoryRecord) -> Void)? = nil,
+        client injectedClient: HaClient? = nil,
+        wait: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(2)) }
     ) async -> GoodnightResult {
+        let client = injectedClient ?? HaClient(haConfig)
+
         // Fetch all lights and alarm state to build the plan
-        let (allLights, panelSupportsNight) = if let injected = injectedFetchState {
-            await injected(haConfig)
+        let house: HouseState
+        if let injected = injectedFetchState {
+            let (lights, panelSupportsNight) = await injected(haConfig)
+            house = HouseState(allLights: lights, keepOn: config.keepOnLights, lightsProblem: nil,
+                               panelSupportsNight: panelSupportsNight)
         } else {
-            await fetchStateForPlanning(haConfig: haConfig)
+            house = await fetchStateForPlanning(client: client, config: config)
         }
+        let allLights = house.allLights
+        // The lights to keep on, with a group saved before QA-202 read as its lamps.
+        let keeping = config.keepingOn(house.keepOn)
 
         // Build the plan
         let plan = planGoodnight(
-            config: config,
+            config: keeping,
             haConfig: haConfig,
             allLights: allLights,
-            panelSupportsNight: panelSupportsNight
+            panelSupportsNight: house.panelSupportsNight
         )
 
         // Execute each step, capturing specific values before async closures
@@ -87,12 +95,13 @@ public enum GoodnightRuntime {
         // Step 2: Turn off lights
         let lightsOff: Bool
         do {
+            if let problem = house.lightsProblem { throw problem }
             let lightIds = plan.lightsOff
             if !lightIds.isEmpty {
                 if let injected = injectedTurnOffLights {
                     try await injected(lightIds)
                 } else {
-                    try await turnOffLights(ids: lightIds, config: haConfig)
+                    try await turnOffLights(ids: lightIds, keepOn: keeping.keepOnLights, client: client)
                 }
             }
             lightsOff = true
@@ -103,11 +112,7 @@ public enum GoodnightRuntime {
         // Step 3: Lock
         let locked: Bool
         if let lockId = plan.lockId {
-            if let injected = injectedLock {
-                locked = await injected()
-            } else {
-                locked = await performLockAction(entityID: lockId, haConfig: haConfig)
-            }
+            locked = await performLockAction(entityID: lockId, client: client, wait: wait)
         } else {
             locked = true  // No lock configured = not applicable = success
         }
@@ -116,11 +121,7 @@ public enum GoodnightRuntime {
         let armed: Bool
         if let armMode = plan.armMode {
             let action = armModeToAction(armMode)
-            if let injected = injectedArm {
-                armed = await injected(action)
-            } else {
-                armed = await performArmAction(entityID: haConfig.entityId, action: action, haConfig: haConfig)
-            }
+            armed = await performArmAction(entityID: haConfig.entityId, action: action, client: client, wait: wait)
         } else {
             armed = true  // No alarm configured = not applicable = success
         }
@@ -138,7 +139,7 @@ public enum GoodnightRuntime {
             let alarmIdCaptured = haConfig.entityId
 
             // Build the action-set in execution order
-            let actionSet = config.actionSet(
+            let actionSet = keeping.actionSet(
                 allLights: allLightsCaptured,
                 garageIDs: coverIdsCaptured,
                 lockID: lockIdCaptured,
@@ -161,6 +162,17 @@ public enum GoodnightRuntime {
         return result
     }
 
+    /// What Goodnight plans from.
+    private struct HouseState {
+        /// The single lights (`GoodnightLights`).
+        let allLights: [String]
+        /// The lights to keep on.
+        let keepOn: [String]
+        /// Why no light may be switched: the lights weren't read, or a kept choice's lamps can't be told.
+        let lightsProblem: HaError?
+        let panelSupportsNight: Bool
+    }
+
     /// Fetches HA state for planning: all lights and panel Night support.
     ///
     /// **Decoupled fetches:** Lights and panel capability are fetched independently. A panel-read
@@ -168,22 +180,23 @@ public enum GoodnightRuntime {
     /// (the preferred mode remains authoritative; if HA later rejects Night, the arm step will record
     /// a real failure rather than silently arming the weaker Home mode).
     ///
-    /// - Returns: (allLights, panelSupportsNight) where:
-    ///   - allLights: empty on fetch failure, otherwise all `light.*` entity IDs
+    /// - Returns: the house, where:
+    ///   - allLights: every single light (never a group, QA-202); empty, with a `lightsProblem`, on
+    ///     fetch failure
     ///   - panelSupportsNight: true if we couldn't read the panel (assume Night capable) OR
     ///     if the panel actually supports Night; false only if we successfully read a panel that
     ///     lacks Night support.
-    private static func fetchStateForPlanning(haConfig: HaConfig) async -> ([String], Bool) {
-        let client = HaClient(haConfig)
+    private static func fetchStateForPlanning(client: HaClient, config: GoodnightConfig) async -> HouseState {
+        let haConfig = client.config
 
         // Fetch 1: All lights (independent)
-        let allLights: [String]
+        let lights: GoodnightLights
+        var lightsProblem: HaError?
         do {
-            let statesJson = try await client.allStatesJson()
-            let entities = parseEntities(statesJson)
-            allLights = entities.filter { $0.id.hasPrefix("light.") }.map(\.id)
+            lights = try GoodnightLights(statesJson: await client.allStatesJson())
         } catch {
-            allLights = []
+            lights = GoodnightLights()
+            lightsProblem = HaError("Couldn't read the lights")
         }
 
         // Fetch 2: Panel Night capability (independent)
@@ -202,7 +215,11 @@ public enum GoodnightRuntime {
             panelSupportsNight = false
         }
 
-        return (allLights, panelSupportsNight)
+        if lights.isStillLoading { lightsProblem = HaError("Home Assistant hasn't loaded the lights") }
+        let kept = lights.keptOn(config)
+        if !kept.unknown.isEmpty { lightsProblem = HaError("Couldn't tell which lights a kept group holds") }
+        return HouseState(allLights: lights.ids, keepOn: kept.lights, lightsProblem: lightsProblem,
+                          panelSupportsNight: panelSupportsNight)
     }
 
     /// Performs a lock action via the existing AlarmActionRuntime path.
@@ -211,8 +228,8 @@ public enum GoodnightRuntime {
     /// **Reduced confirmation budget:** Lock-screen intents have tight execution windows.
     /// Uses 3 confirmation attempts (6s) instead of the interactive default (10 attempts = 20s)
     /// to fit lock + arm within the OS's intent budget.
-    private static func performLockAction(entityID: String, haConfig: HaConfig) async -> Bool {
-        let client = HaClient(haConfig)
+    private static func performLockAction(entityID: String, client: HaClient,
+                                          wait: @Sendable () async throws -> Void) async -> Bool {
         let isCurrent: @Sendable () -> Bool = { true }  // Goodnight runs unconditionally
         do {
             let result = try await executeAlarmAction(
@@ -229,7 +246,7 @@ public enum GoodnightRuntime {
                 send: { command in
                     try await client.callService(domain: command.domain, service: command.service, entityId: command.entityID)
                 },
-                wait: { try await Task.sleep(for: .seconds(2)) },
+                wait: wait,
                 confirmationAttempts: 3  // Reduced for lock-screen intent (vs default 10)
             )
             return result == .confirmed
@@ -244,8 +261,8 @@ public enum GoodnightRuntime {
     /// **Reduced confirmation budget:** Lock-screen intents have tight execution windows.
     /// Uses 3 confirmation attempts (6s) instead of the interactive default (10 attempts = 20s)
     /// to fit lock + arm within the OS's intent budget.
-    private static func performArmAction(entityID: String, action: String, haConfig: HaConfig) async -> Bool {
-        let client = HaClient(haConfig)
+    private static func performArmAction(entityID: String, action: String, client: HaClient,
+                                         wait: @Sendable () async throws -> Void) async -> Bool {
         let isCurrent: @Sendable () -> Bool = { true }  // Goodnight runs unconditionally
         do {
             let result = try await executeAlarmAction(
@@ -262,7 +279,7 @@ public enum GoodnightRuntime {
                 send: { command in
                     try await client.callService(domain: command.domain, service: command.service, entityId: command.entityID)
                 },
-                wait: { try await Task.sleep(for: .seconds(2)) },
+                wait: wait,
                 confirmationAttempts: 3  // Reduced for lock-screen intent (vs default 10)
             )
             return result == .confirmed
