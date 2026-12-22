@@ -663,8 +663,9 @@ def cases():
         groups.append(g)
 
     # Probes (not gated: surface "probe"): exactly one tap, then watching; run with --only.
-    add_group("probe:accept", "testProbeAcceptOnce", "probe", {"stage": "04-offer", "key": "Accept now"}, [])
-    add_group("probe:rejoin-lock", "testProbeRejoinLockOnce", "probe", {"stage": "19-snoozed", "key": "Rejoin", "lock": True}, [])
+    add_group("probe:accept", "testProbeAcceptOnce", "probe", {"stage": "04-offer", "key": "Accept now", "caption": "Tap Accept now again to confirm"}, [])
+    add_group("probe:rejoin-lock", "testProbeRejoinLockOnce", "probe", {"stage": "19-snoozed", "key": "Rejoin", "lock": True,
+                                                                       "caption": "Tap Rejoin again to go back in line"}, [])
     # First, on the fresh Simulator before any widget is placed: Home's Get started card shows only then.
     add_group("app:first-run", "testAppFirstRun", "app", {},
               [("APP-HOME-GETSTARTED", A({"appTap": "How"}), expect("appShows", all=["Hide"]))])

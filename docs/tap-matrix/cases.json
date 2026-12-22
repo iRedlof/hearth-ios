@@ -5,6 +5,7 @@
    "id": "probe:accept",
    "method": "testProbeAcceptOnce",
    "seed": {
+    "caption": "Tap Accept now again to confirm",
     "key": "Accept now",
     "stage": "04-offer"
    },
@@ -15,6 +16,7 @@
    "id": "probe:rejoin-lock",
    "method": "testProbeRejoinLockOnce",
    "seed": {
+    "caption": "Tap Rejoin again to go back in line",
     "key": "Rejoin",
     "lock": true,
     "stage": "19-snoozed"

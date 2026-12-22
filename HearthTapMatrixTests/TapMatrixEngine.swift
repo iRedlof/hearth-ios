@@ -246,6 +246,11 @@ final class TapMatrix {
         let target = c["target"] as? [String: Any] ?? [:]
         let expect = c["expect"] as? [String: Any] ?? [:]
         ensureBase(frame: frame, base: base, reseed: reseed)
+        // A case acts only on a settled card (the same picture twice, 0.8 s apart, up to 8 s) and never
+        // on a read cached by an earlier case: a step drawn late, past the last judge's window, put its
+        // answer key where the next case's key had been (rerun 1: an "Accept now" answered by "Snooze").
+        readCache = nil
+        settle(frame())
         let f = frame()
         let before = bodyHash(f)
         // The card's own keys at its base, for a close's positive evidence (re-review I-4).
@@ -561,6 +566,14 @@ final class TapMatrix {
         }
         // Settle: a second (duplicate) send or an open after the first match is still seen (review I6).
         if front == "springboard" { Thread.sleep(forTimeInterval: outcome == "sends" ? 2.5 : 1.2) }
+        // A step can draw late (the intent, then WidgetKit's redraw): wait for its words, up to 10 s in
+        // all, so no case moves on while it is still coming (rerun 1).
+        if front == "springboard", outcome == "step", let all = expect["all"] as? [String], !all.isEmpty {
+            let until = Date().addingTimeInterval(6)
+            while Date() < until, !all.allSatisfy({ w in labels(in: frame()).contains { $0.label == w } }) {
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
         log = stubLog(since: seq)
         let screen = front == "hearth" ? currentScreen() : nil
         readFaults = []; lastReadPath = "pre-tap"   // what this judge reads itself, below
@@ -758,6 +771,20 @@ final class TapMatrix {
     private var widgetFamily = "medium"
     private var cardCache: CGRect?
     private var cardRelocate: (() -> CGRect?)?
+
+    /// Wait until the card's picture holds still (two equal hashes 0.8 s apart), up to 8 s.
+    private func settle(_ f: CGRect) {
+        guard f.width > 0 else { return }
+        var last = regionHash(f)
+        let until = Date().addingTimeInterval(8)
+        while Date() < until {
+            Thread.sleep(forTimeInterval: 0.8)
+            let now = regionHash(f)
+            if now == last { return }
+            last = now
+        }
+        NSLog("TAPMATRIX card didn't settle in 8 s")
+    }
 
     /// The card was just found again on the Home Screen: re-take the dock-strip proof from here.
     private func rebaselineHome() {
@@ -1269,17 +1296,31 @@ final class TapMatrix {
         }
         guard let point = at else { return record(gid: gid, row: "PROBE", target: key, pass: false, detail: "'\(key)' not found") }
         Thread.sleep(forTimeInterval: 3)
+        let caption = seed["caption"] as? String ?? ""
         let seq = stubSeq()
         NSLog("TAPMATRIX-PROBE %@", "the one tap on '\(key)' at \(point)")
+        let tappedAt = Date()
         tap(point)
+        // Tap -> the step visible: OCR of the card (a screenshot and Vision, ~0.3 s a look; the
+        // accessibility read takes ~5 s, too slow to time this), every look until 20 s.
+        var visibleAfter: Double?
         var lines: [String] = []
-        for i in 1...10 {
-            Thread.sleep(forTimeInterval: 2)
-            let log = stubLog(since: seq)
-            let words = lock ? ScreenText.describe(ScreenText.read(card)) : readCard(in: card).map(\.label).joined(separator: " | ")
-            let line = "+\(i * 2)s commands=\(log.commands.map { $0.0 }) services=\(log.services) opens=\(log.opens) card: \(words)"
-            NSLog("TAPMATRIX-PROBE %@", line); lines.append(line)
+        var nextLog = 2.0
+        while Date().timeIntervalSince(tappedAt) < 20 {
+            let drawn = ScreenText.read(card)
+            let t = Date().timeIntervalSince(tappedAt)
+            if visibleAfter == nil, !caption.isEmpty, ScreenText.drawsAll([caption], in: drawn) {
+                visibleAfter = t
+                NSLog("TAPMATRIX-PROBE %@", String(format: "step visible %.2f s after the tap", t))
+            }
+            if t >= nextLog {
+                let log = stubLog(since: seq)
+                let line = String(format: "+%.1fs", t) + " commands=\(log.commands.map { $0.0 }) services=\(log.services) opens=\(log.opens) card: \(ScreenText.describe(drawn))"
+                NSLog("TAPMATRIX-PROBE %@", line); lines.append(line); nextLog += 2
+            }
+            Thread.sleep(forTimeInterval: 0.1)
         }
+        lines.insert(visibleAfter.map { String(format: "step visible %.2f s after the one tap", $0) } ?? "step NOT visible within 20 s", at: 0)
         record(gid: gid, row: "PROBE", target: key, pass: true, detail: lines.joined(separator: " || "))
         if lock { unlock() }
     }
