@@ -72,12 +72,13 @@ mutant() {   # mutant <label> <python replace: old> <new>
   python3 -I - "$here/run.sh" "$t/mutant.sh" "$2" "$3" <<'PY'
 import sys; src, dst, old, new = sys.argv[1:]; s = open(src).read(); assert old in s, old; open(dst, "w").write(s.replace(old, new))
 PY
+  [ $? = 0 ] || { echo "FAIL mutant's rule not found in run.sh: $1"; exit 1; }   # else the mutant before it would answer
   suite "$t/mutant.sh" >/dev/null 2>&1; n=$?
   [ "$n" -gt 0 ] && echo "ok   mutant caught ($n checks fail): $1" || { echo "FAIL mutant NOT caught: $1"; exit 1; }
 }
 mutant "the evidence root not an override" 'TAPMATRIX_ONLY|TAPMATRIX_EVIDENCE_ROOT)' 'TAPMATRIX_ONLY)'
 mutant "the caller's untracked files ignored" 'git status --porcelain --untracked-files=all)" ] && ! printf' 'git status --porcelain --untracked-files=no)" ] && ! printf'
-mutant "no cd into the fresh tree" '(cd "$src" && TAPMATRIX_FRESH' '(TAPMATRIX_FRESH'
+mutant "no cd into the fresh tree" '{ cd "$src" && TAPMATRIX_FRESH' '{ TAPMATRIX_FRESH'
 mutant "no SHA check" '[ "$sha" = "$TAPMATRIX_SHA" ] ||' 'true ||'
 mutant "no nonce check" 'if [ "$(cat "/tmp/tapmatrix-fresh-$run_id" 2>/dev/null)" != "$TAPMATRIX_FRESH $(pwd -P)" ]; then' 'if false; then'
 mutant "the run's tree check ignores untracked files" 'tree_clean() { [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain --untracked-files=all)" ]; }' 'tree_clean() { [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain --untracked-files=no)" ]; }'
@@ -100,17 +101,19 @@ stub lockf 'while :; do case "$1" in -k) shift ;; -t) shift 2 ;; *) break ;; esa
 stub xcrun '[ "${SIMCTL:-}" = hang ] && { sleep 30 & wait; }; [ "${SIMCTL:-}" = fail ] && { echo no simctl; exit 72; }; echo "{\"runtimes\":[]}"'
 stub df 'gb=100; [ "$2" = "${LOW:-}" ] && gb="$LOW_GB"; printf "Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/x 1 1 %s 1%% /\n" $((gb * 1048576))'
 stub swap 'case "$1" in xcode) cp "$T/new.plist" "$T/X.app/Contents/version.plist" ;; sim) cp "$T/new-sim.plist" "$T/coresim.plist" ;; gone) rm "$T/X.app/Contents/version.plist" ;; esac'
-stub xcodebuild 'echo BUILD >> "$T/calls"; while [ "$1" != -derivedDataPath ]; do shift; done
+stub xcodebuild 'echo BUILD >> "$T/calls"; [ "${HANG_AT:-}" = build ] && { hang & hang; }; while [ "$1" != -derivedDataPath ]; do shift; done
 mkdir -p "$2/Build/Products/Debug-iphonesimulator/Hearth.app"; [ "${SWAP_AT:-}" = build ] && swap "$SWAP"
 [ -n "${BUILD_FAILS:-}" ] && { echo "error: missing SDK file"; exit 65; }; echo "** TEST BUILD SUCCEEDED **"'
+# A step that never ends: it ignores TERM when asked to, as a stuck xcodebuild may.
+stub hang '[ -z "${DEAF:-}" ] || trap "" TERM; echo $$ >> "$T/hangs"; while :; do sleep 0.2; done'
 plists NEW 2; cp "$t/X.app/Contents/version.plist" "$t/new.plist"; cp "$t/coresim.plist" "$t/new-sim.plist"
 
 full_setup() {   # full_setup <run.sh>: the throwaway repo again, now with every later step stubbed
-  setup "$1"; plists OLD 1; mkdir -p "$t/cache"; rm -rf "$t/calls" "$t/build.who" "$t/dd" "$locks"/* "$t/evidence"; : > "$t/calls"; mkdir -p docs/tap-matrix
+  setup "$1"; plists OLD 1; mkdir -p "$t/cache"; rm -rf "$t/calls" "$t/hangs" "$t/build.who" "$t/dd" "$locks"/* "$t/evidence"; : > "$t/calls"; mkdir -p docs/tap-matrix
   cp scripts/tap-matrix/cases.py scripts/tap-matrix/coverage.py; cp scripts/tap-matrix/cases.py scripts/tap-matrix/build_identity.py
   printf 'import os\ndef known_allowed(entry, scope): return False\nif __name__ == "__main__": open(os.environ["T"] + "/calls", "a").write("RECORD\\n")\n' > scripts/tap-matrix/record.py
   cp "$here/scope_rows.py" "$here/symptoms.py" scripts/tap-matrix/
-  printf 'echo "$*" >> "$T/calls"; echo "ROWS=$TAPMATRIX_SCOPE_ROWS" >> "$T/calls"\n[ "${SWAP_AT:-}" = "$*" ] && swap "$SWAP"\n[ "${FAIL_AT:-}" != "$*" ]\n' > scripts/tap-matrix/sim_session.sh
+  printf 'echo "$*" >> "$T/calls"; echo "ROWS=$TAPMATRIX_SCOPE_ROWS" >> "$T/calls"\n[ "${HANG_AT:-}" = "$*" ] && { hang & hang; }\n[ "${SWAP_AT:-}" = "$*" ] && swap "$SWAP"\n[ "${FAIL_AT:-}" != "$*" ]\n' > scripts/tap-matrix/sim_session.sh
   echo '{"groups":[{"id":"g","surface":"s","method":"testLast"}]}' > docs/tap-matrix/cases.json; echo '{"rows":[{"id":"R-IN"},{"id":"R-OUT"}]}' > docs/tap-matrix/intent-table.json; echo '{"rows":{}}' > docs/tap-matrix/known-failing.json
   echo '{"s":{"rows":["R-IN"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}},"none":{"rows":["X-*"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}}}' > docs/tap-matrix/scopes.json
   # Only paths and the time limit differ from the real files: never the Mac's own locks or DerivedData.
@@ -120,7 +123,7 @@ def put(src, dst, *subs):
     s = open(src).read()
     for a, b in subs: assert a in s, a; s = s.replace(a, b)
     open(dst, "w").write(s)
-put("scripts/tap-matrix/run.sh", "scripts/tap-matrix/run.sh", ("/tmp/hearth-locks", t + "/locks"), ("/Volumes/xHome/DevCache/tapmatrix-dd/$short", t + "/dd"), ("/Volumes/xHome/DevCache", t + "/cache"), ("--within 60", "--within 2"))
+put("scripts/tap-matrix/run.sh", "scripts/tap-matrix/run.sh", ("/tmp/hearth-locks", t + "/locks"), ("/Volumes/xHome/DevCache/tapmatrix-dd/$short", t + "/dd"), ("/Volumes/xHome/DevCache", t + "/cache"), ("--within 60", "--within 2"), ("minutes * 60", "minutes * 10"), ("$(seq 1 40)", "$(seq 1 6)"))
 put(tool, "scripts/tap-matrix/toolchain.py", ("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/Info.plist", t + "/coresim.plist"),
     ('os.environ.get("DEVELOPER_DIR")', repr(t + "/X.app/Contents/Developer")))   # not the env: git and python3 are Xcode shims on a Mac
 PY
@@ -197,6 +200,59 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
   check "an unreadable Xcode version stops the run" 1 "can't tell which Xcode" - -- full
   fails=$((total + fails)); cd "$here"; return $fails
 }
+# --- A stop ends the running step AND the script (2026-12-22: it ended only the outer script) ---
+none_left() { local p; [ "$(cat "$t/hangs" 2>/dev/null | wc -l)" -ge 2 ] || return 1; for p in $(cat "$t/hangs"); do ! kill -0 "$p" 2>/dev/null || return 1; done; }
+tidy() { [ -z "$(git worktree list --porcelain | grep "worktree .*tapmatrix-src")" ] && ! pgrep -f "$t/r|tapmatrix-src-$(git rev-parse HEAD | cut -c1-10)" >/dev/null; }
+let_go() { grep -q "^free" "$locks/xcodebuild.who" && { [ "$1" = build ] || grep -q "^free" "$locks/sim-03.who"; }; }
+stop_when_running() {   # stop_when_running <signal> <env…>: a whole run, sent the signal once its step hangs
+  local sig="$1" p i; shift
+  # (A script's background job ignores INT and can't take it back: perl gives it the terminal's own.)
+  perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' env T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh --no-record --keep > "$t/out" 2>&1 & p=$!
+  for i in $(seq 1 240); do [ "$(cat "$t/hangs" 2>/dev/null | wc -l)" -ge 2 ] && break; sleep 0.25; done
+  kill "-$sig" "$p"; for i in $(seq 1 60); do kill -0 "$p" 2>/dev/null || break; sleep 0.25; done
+  ! kill -0 "$p" 2>/dev/null || { echo "STILL RUNNING"; kill -KILL "$p"; }
+  wait; cat "$t/out"
+}
+stop_suite() {   # stop_suite <run.sh>: the number of failed checks
+  local total=0 case where
+  for case in "TERM|method testSelfEvidence|" "INT|method testSelfEvidence|" "TERM|method testSelfEvidence|1" "TERM|setup|" "TERM|build|" "limit|method testSelfEvidence|"; do
+    [ -z "${STOP_CASE:-}" ] || [ "$case" = "$STOP_CASE" ] || continue
+    IFS='|' read -r sig where deaf <<< "$case"; full_setup "$1"; fails=0
+    if [ "$sig" = limit ]; then
+      check "at the time limit the step and the script end" 143 "limit: 1 minutes" "STILL RUNNING" -- full_limited HANG_AT="$where"
+    else
+      check "a $sig during '$where'${deaf:+ (deaf to TERM)}: stopped" 0 "nothing of this run is left running" "STILL RUNNING" -- stop_when_running "$sig" HANG_AT="$where" DEAF="$deaf"
+    fi
+    expect "... its processes are gone" none_left
+    expect "... no later step ran" not called "method testSelfLockJudge"
+    expect "... no record" not called RECORD
+    expect "... the fresh tree and the scripts are gone" tidy
+    expect "... the locks' notes say free" let_go "$where"
+    [ "$where" = build ] || expect "... torn down" called teardown
+    for p in $(cat "$t/hangs" 2>/dev/null) $(pgrep -f "tapmatrix-src-$(git rev-parse HEAD | cut -c1-10)"); do kill -KILL "$p" 2>/dev/null; done
+    total=$((total + fails)); [ -z "${VERBOSE:-}" ] && [ "$total" -gt 0 ] && break
+  done
+  fails=$total; cd "$here"; return $fails
+}
+full_limited() {   # its own cap, for a limit that does nothing
+  env T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh --no-record --keep --minutes 1 & local p=$! i
+  for i in $(seq 1 120); do kill -0 "$p" 2>/dev/null || break; sleep 0.25; done
+  ! kill -0 "$p" 2>/dev/null || { echo "STILL RUNNING"; kill -KILL "$p"; }
+  wait "$p"
+}
+VERBOSE=1 stop_suite "$here/run.sh"; real=$?
+[ "$real" = 0 ] || { echo "run tree: $real stop checks failed on the real run.sh"; exit 1; }
+suite() { stop_suite "$1"; }   # each mutant answers to the one stop it breaks (CI allows this job 5 minutes)
+STOP_CASE="TERM|method testSelfEvidence|"
+mutant "a stop isn't passed to the nested run" 'kill -TERM "$child" 2>/dev/null'"'"' TERM INT' ':'"'"' TERM INT'
+mutant "a stop leaves the running step" '[ -z "$child" ] || stop_tree "$child"' ':'
+STOP_CASE="TERM|method testSelfEvidence|1"
+mutant "a deaf step isn't killed" 'for p in $left; do kill -KILL "$p" 2>/dev/null || true; done' ':'
+STOP_CASE="TERM|method testSelfEvidence|"
+mutant "a stop doesn't tear down" '  finish
+  log "stopped: nothing' '  log "stopped: nothing'
+STOP_CASE="limit|method testSelfEvidence|"
+mutant "the time limit does nothing" 'sleep $((minutes * 60)); kill -TERM $$' 'sleep $((minutes * 60)); :'
 VERBOSE=1 toolchain_suite "$here/run.sh"; real=$?
 [ "$real" = 0 ] || { echo "run tree: $real toolchain checks failed on the real run.sh"; exit 1; }
 suite() { toolchain_suite "$1"; }   # the mutants below answer to the toolchain checks
