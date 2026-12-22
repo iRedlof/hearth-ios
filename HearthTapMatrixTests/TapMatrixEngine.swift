@@ -252,6 +252,7 @@ final class TapMatrix {
                      reseed: { self.seedStage(seed); self.home() })
         }
         if let rules = group["near"] as? [[String: Any]] {
+            nearsChargePoint = true; defer { nearsChargePoint = false }
             near(rules: rules, identity: [], gid: gid, frame: { self.cardCache ?? frame }, base: base,
                  reseed: { self.seedStage(seed); self.home() })
         }
@@ -797,21 +798,43 @@ final class TapMatrix {
     /// Launches one method may still make before a tap (a sent alarm command costs two, its re-seed one
     /// more): `Render` fails the method past its own budget.
     private static let nearLaunchReserve = 3
+    private static let nearSettle: TimeInterval = 90
+    /// ChargePoint's card has a catcher, and a count, of its own.
+    private var nearsChargePoint = false
 
-    private struct NearTap { let row: String, target: String, offset: CGVector, expect: [String: Any] }
+    private struct NearTap { let row: String, target: String, offset: CGVector, expect: [String: Any], key: Item, keyAt: CGRect }
+
+    /// The one command the key labelled `label` sends, from the expectation's `calls` (a neighbour's command must
+    /// not pass for it): its exact service, its entity and, for a step ("…, now 72°"), the temperature one step
+    /// up or down. nil: no call, or more than one, is the key's.
+    static func ownCall(_ expect: [String: Any], label: String) -> [String: Any]? {
+        guard let calls = expect["calls"] as? [[String: Any]] else { return nil }
+        let own = calls.filter { label.range(of: $0["key"] as? String ?? "$^", options: .regularExpression) != nil }
+        guard own.count == 1, let service = own[0]["service"] as? String, let entity = own[0]["entity"] as? String else { return nil }
+        var out = expect
+        out["calls"] = nil; out["service"] = service; out["entity"] = entity
+        if let step = own[0]["step"] as? Double {
+            guard let now = label.range(of: "now ", options: .backwards).map({ label[$0.upperBound...].prefix { $0.isNumber || $0 == "." } }).flatMap({ Double($0) })
+            else { return nil }
+            out["temperature"] = now + step
+        }
+        return out
+    }
 
     /// The taps one near-key rule makes on the card `items` (offsets from the card's corner). `mode`:
     /// reading (each reading, at its point closest to each key), sweep (set distances outside each key)
     /// or edges (just inside each key's edges).
-    private static func nearTaps(_ rule: [String: Any], items: [Item], card f: CGRect) -> [NearTap] {
+    /// `skipped`: the keys of an "any key" rule with no reading within its reach, so none is left out unseen.
+    private static func nearTaps(_ rule: [String: Any], items: [Item], card f: CGRect) -> (taps: [NearTap], skipped: [String]) {
         func matches(_ pattern: String, _ label: String) -> Bool { label.range(of: pattern, options: .regularExpression) != nil }
         let row = rule["row"] as? String ?? "?", expect = rule["expect"] as? [String: Any] ?? [:]
         let buttons = items.filter(\.isButton)
         let keys = buttons.filter { matches(rule["keys"] as? String ?? "$^", $0.label) }
         let sides = (rule["sides"] as? [String])?.compactMap(NearPoints.Side.init(rawValue:)) ?? NearPoints.Side.allCases
-        var taps: [NearTap] = [], pairs: [(key: Item, reading: Item)] = []
-        func add(_ target: String, _ p: CGPoint) {
-            taps.append(NearTap(row: row, target: target, offset: CGVector(dx: p.x - f.minX, dy: p.y - f.minY), expect: expect))
+        var taps: [NearTap] = [], skipped: [String] = []
+        func add(_ target: String, _ p: CGPoint, _ key: Item, _ expect: [String: Any]) {
+            taps.append(NearTap(row: row, target: target, offset: CGVector(dx: p.x - f.minX, dy: p.y - f.minY), expect: expect,
+                                key: key, keyAt: key.frame.offsetBy(dx: -f.minX, dy: -f.minY)))
         }
         for key in keys {
             switch rule["mode"] as? String {
@@ -825,23 +848,32 @@ final class TapMatrix {
                     !i.isButton && matches(wanted, i.label) && !controls.contains { $0.contains(CGPoint(x: i.frame.midX, y: i.frame.midY)) }
                 }
                 let readings = (texts + links).filter { places.contains(NearPoints.place(of: $0.frame, from: key.frame)) }
-                pairs += readings.map { (key, $0) }
+                // Each key on its own: a rule for two keys never leaves one out because the other has a reading.
+                let within = rule["within"] as? Double ?? 15
+                let picked = NearPoints.chosen(readings.map { ($0.frame, key.frame) }, limit: within)
+                if rule["keys"] as? String == ".", picked.allSatisfy({ NearPoints.gap(readings[$0].frame, key.frame) > within }) {
+                    skipped.append(key.label); continue   // far from every reading: the key's sweep taps around it
+                }
+                if picked.isEmpty { return ([], skipped) }   // a key the rule names has no reading: the rule fails
+                for n in picked {
+                    let r = readings[n]
+                    add("'\(r.label)' \(Int(NearPoints.gap(r.frame, key.frame).rounded())) pt from \(key.label)",
+                        NearPoints.nearest(in: r.frame, to: key.frame), key, expect)
+                }
             case "sweep":
                 let distances = (rule["distances"] as? [Double] ?? []).map { CGFloat($0) }
                 for p in NearPoints.sweep(key: key.frame, sides: sides, distances: distances, card: f,
-                                          others: buttons.filter { $0 != key }.map(\.frame)) { add("\(key.label), \(p.name)", p.at) }
+                                          others: buttons.filter { $0 != key }.map(\.frame)) { add("\(key.label), \(p.name)", p.at, key, expect) }
             case "edges":
+                guard let own = ownCall(expect, label: key.label) else { return ([], skipped) }   // the rule fails: whose command is it?
                 for p in NearPoints.edges(key: key.frame, sides: sides, centre: rule["centre"] as? Bool ?? false) {
-                    add("\(key.label), \(p.name)", p.at)
+                    add("\(key.label), \(p.name)", p.at, key, own)
                 }
             default: break
             }
         }
-        for n in NearPoints.chosen(pairs.map { ($0.reading.frame, $0.key.frame) }, limit: rule["within"] as? Double ?? 15) {
-            let (key, r) = pairs[n]
-            add("'\(r.label)' \(Int(NearPoints.gap(r.frame, key.frame).rounded())) pt from \(key.label)", NearPoints.nearest(in: r.frame, to: key.frame))
-        }
-        return taps
+        if let least = rule["least"] as? Int, keys.count < least { return ([], skipped) }
+        return (taps, skipped)
     }
 
     /// Runs a group's near-key rules. A rule that finds nothing to tap fails: it never passes unseen.
@@ -856,17 +888,40 @@ final class TapMatrix {
         }
         caseBaseKeys = items.filter(\.isButton).map(\.label)
         currentStepWords = nil
-        // The frames every point is measured from: with them a result gives each key's size and gaps.
+        // The frames every point is measured from (with them a result gives each key's size and gaps), and every
+        // tap planned: near_proof.py fails a group that didn't make them all.
+        let plans = rules.map { ($0, Self.nearTaps($0, items: items, card: f)) }
         record(gid: gid, row: "DISCOVERY", target: "near", pass: true, detail: items.map {
-            "\($0.isButton ? "[b] " : "")\($0.label) \(Self.brief($0.frame.offsetBy(dx: -f.minX, dy: -f.minY)))" }.joined(separator: "; "))
-        for rule in rules {
-            let row = rule["row"] as? String ?? "?", taps = Self.nearTaps(rule, items: items, card: f)
-            if taps.isEmpty {
-                record(gid: gid, row: row, target: "\(rule["mode"] ?? "?") \(rule["keys"] ?? "?")", pass: false,
-                       detail: "nothing to tap: the card draws no such key, or no reading or free space by it")
+            "\($0.isButton ? "[b] " : "")\($0.label) \(Self.brief($0.frame.offsetBy(dx: -f.minX, dy: -f.minY)))" }.joined(separator: "; "),
+               facts: ["planned": plans.flatMap { $0.1.taps.map { [$0.row, $0.target] } }, "noReadingNear": Set(plans.flatMap(\.1.skipped)).sorted()])
+        for (rule, plan) in plans {
+            if plan.taps.isEmpty, rule["keys"] as? String != "." || plan.skipped.isEmpty {
+                record(gid: gid, row: rule["row"] as? String ?? "?", target: "\(rule["mode"] ?? "?") \(rule["keys"] ?? "?")", pass: false,
+                       detail: "nothing to tap: the card draws too few such keys, no reading or free space by one, or no one command is a key's")
             }
-            for t in taps { nearTap(t, gid: gid, frame: frame, base: base, reseed: reseed) }
+            for t in plan.taps { nearTap(t, gid: gid, frame: frame, base: base, reseed: reseed) }
         }
+    }
+
+    /// Waits until the stub's log is quiet (3 s without a request), so a read after the tap is the tap's own.
+    private func quietLog() -> Bool {
+        var end = stubSeq()
+        for _ in 0..<15 {
+            Thread.sleep(forTimeInterval: 3)
+            let now = stubSeq()
+            if now >= 0, now == end { return true }
+            end = now
+        }
+        return false
+    }
+
+    /// How many taps the card's catcher has taken (`widget.blankTaps`, #290), read by the stub from the Simulator's
+    /// App Group; nil: this build has no catcher. -1: it has, and the count can't be read.
+    private func blankTaps() -> Int? {
+        guard let answer = stubGet("/_stub/blank-taps") else { return -1 }
+        let kind = nearsChargePoint ? "chargePoint" : "widget"
+        guard let count = answer[kind] as? Int else { return answer[kind] is NSNull ? nil : -1 }
+        return count
     }
 
     private func nearTap(_ t: NearTap, gid: String, frame: () -> CGRect, base: String, reseed: () -> Void) {
@@ -878,14 +933,37 @@ final class TapMatrix {
         guard ensureBase(frame: frame, base: base, reseed: reseed) else { return fault(baseFault ?? "base not shown") }
         if let overlay = systemOverlay() { return fault("OVERLAY: \(overlay)") }
         let noop = t.expect["outcome"] as? String == "noop"
+        guard quietLog() else { return fault("NOT TAPPED: the card's own reads didn't end in 45 s") }
+        // The key is where it was when the point was chosen: else the tap would be beside nothing, or on it.
+        // A tile whose command ran can say "Turning off…" for more than 20 s: it gets up to 90 to settle.
+        func inPlace(_ now: CGRect) -> Bool {
+            labels(in: now).contains { i in
+                i.isButton && i.label == t.key.label && Self.sameFrame(i.frame.offsetBy(dx: -now.minX, dy: -now.minY), t.keyAt) }
+        }
+        let until = Date().addingTimeInterval(Self.nearSettle)
+        var now = frame()
+        while !inPlace(now), Date() < until { Thread.sleep(forTimeInterval: 2); now = frame() }
+        guard inPlace(now) else {
+            return fault("NOT TAPPED: '\(t.key.label)' isn't where it was: \(labelDump(now))")
+        }
         // Only a tap inside a key may send: its own command (what the alarm's reset then finds expected).
         operations = [t.expect["service"] as? String].compactMap { $0 }
-        let before = noop ? freshBodyHash(frame()) : bodyHash(frame()), seq = caseStart()
+        var expect = t.expect
+        if noop {
+            let taken = blankTaps()
+            if taken == -1 { return fault("NOT TAPPED: the catcher's count can't be read") }
+            expect["blankTaps"] = taken
+        }
+        let before = noop ? freshBodyHash(frame()) : bodyHash(frame())
         if noop { keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame()) }
-        let f = frame()
+        let f = frame(), seq = caseStart()
         tap(CGPoint(x: f.minX + t.offset.dx, y: f.minY + t.offset.dy))
-        judge(gid: gid, row: t.row, target: t.target, expect: t.expect, seq: seq, before: before, frame: frame)
+        judge(gid: gid, row: t.row, target: t.target, expect: expect, seq: seq, before: before, frame: frame)
         restore(gid: gid, frame: frame, base: base, reseed: reseed)
+    }
+
+    static func sameFrame(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) <= 1 && abs(a.minY - b.minY) <= 1 && abs(a.width - b.width) <= 1 && abs(a.height - b.height) <= 1
     }
 
     private static func brief(_ r: CGRect) -> String {
@@ -1022,7 +1100,11 @@ final class TapMatrix {
             let sigAfter = front == "springboard" ? cardSignature(frame()) : nil
             pass = Self.noopPass(quiet: Self.isQuiet(front: front, log), changed: changed, keysBefore: keysBefore, keysAfter: keysAfter,
                                  sigBefore: sigBefore, sigAfter: sigAfter)
-            stepDetail = (keysBefore == keysAfter ? "" : " keys before=\(Self.describeCounts(keysBefore ?? [:])) after=\(Self.describeCounts(keysAfter))")
+            if expect["noReads"] as? Bool == true, log.reads > 0 { pass = false }
+            let landed = (expect["blankTaps"] as? Int).map { was in (was, blankTaps() ?? -1) }
+            if let landed, landed.1 != landed.0 + 1 { pass = false }
+            stepDetail = landed.map { " taken by the catcher: \($0.0) → \($0.1)" } ?? ""
+            stepDetail += (keysBefore == keysAfter ? "" : " keys before=\(Self.describeCounts(keysBefore ?? [:])) after=\(Self.describeCounts(keysAfter))")
                 + (sigBefore != nil && sigBefore == sigAfter ? "" : " card before=\(sigBefore ?? ["(unread)"]) after=\(sigAfter ?? ["(unread)"])")
             if let open = openStep {
                 let card = frame()
@@ -3360,6 +3442,17 @@ final class TapMatrix {
                 return p.dropFirst("/api/services/".count).replacingOccurrences(of: "/", with: ".")
             }
         }
+        /// What each service call carried, in the order of `services`.
+        var bodies: [[String: Any]] {
+            entries.filter { $0["method"] as? String == "POST" && ($0["path"] as? String)?.hasPrefix("/api/services/") == true }
+                .map { $0["body"] as? [String: Any] ?? [:] }
+        }
+        /// A call to the entity (and, for a step, with the temperature) the case names; a case that names none takes any.
+        static func isFor(_ expect: [String: Any], body: [String: Any]) -> Bool {
+            if let entity = expect["entity"] as? String, body["entity_id"] as? String != entity { return false }
+            if let degrees = expect["temperature"] as? Double, (body["temperature"] as? NSNumber)?.doubleValue != degrees { return false }
+            return true
+        }
         var opens: [String] {
             entries.compactMap { e in
                 guard e["kind"] as? String == "event", let ev = e["event"] as? [String: Any] else { return nil }
@@ -3392,7 +3485,7 @@ final class TapMatrix {
             }
             if let service = expect["service"] as? String {
                 let hits = services.filter { service.isEmpty || $0.hasPrefix(service) || $0.contains(service) }.count
-                return hits == want && services.count == want && commands.isEmpty
+                return hits == want && services.count == want && commands.isEmpty && bodies.allSatisfy { Self.isFor(expect, body: $0) }
             }
             return false
         }

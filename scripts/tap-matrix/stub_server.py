@@ -105,6 +105,22 @@ def current_snapshot():
     return body
 
 
+def blank_taps(key):
+    """How often a card's catcher was tapped (a count in the app's App Group, read through the Simulator's own
+    `defaults`, so it is never a stale file). 0 before the first; an error's text when it can't be read."""
+    run = lambda *a: subprocess.run(["xcrun", "simctl", *a], capture_output=True, text=True, timeout=20)
+    try:
+        group = run("get_app_container", DATA["udid"], "com.rohit.hearth", "group.com.rohit.hearth")
+        if group.returncode != 0:
+            return f"no App Group: {group.stderr.strip()[:200]}"
+        out = run("spawn", DATA["udid"], "defaults", "read", group.stdout.strip() + "/Library/Preferences/group.com.rohit.hearth", key)
+    except (subprocess.TimeoutExpired, OSError, TypeError) as error:
+        return f"not read: {error}"
+    if out.returncode != 0:
+        return 0 if "does not exist" in out.stderr and "pair" in out.stderr else f"not read: {out.stderr.strip()[:200]}"
+    return int(out.stdout) if out.stdout.strip().isdigit() else f"not a count: {out.stdout[:80]}"
+
+
 def patched_states(states):
     """The demo house's states with the group's overrides ({entity_id: {"state": …, "attributes": {…}}})."""
     with LOCK:
@@ -276,6 +292,9 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 entries = [e for e in LOG if e["seq"] > since]
                 return self.reply(200, {"seq": len(LOG), "stage": STATE["stage"], "entries": entries})
+        if p == "/_stub/blank-taps":
+            return self.reply(200, {kind: blank_taps(key) if kind in DATA["catchers"] else None
+                                    for kind, key in (("widget", "widget.blankTaps"), ("chargePoint", "cp.widget.blankTaps"))})
         if p == "/_stub/reset" and method == "POST":
             with LOCK:
                 LOG.clear(); STATE["rows"] = []
@@ -327,10 +346,12 @@ def main():
     ap.add_argument("--data", required=True, help="the -tapMatrixExport folder (ha.json, stages/)")
     ap.add_argument("--log", help="JSONL request log")
     ap.add_argument("--stage", help="the first stage to serve")
+    ap.add_argument("--catchers", default="", help="the cards of this build with a blank-tap count: widget, chargePoint")
     ap.add_argument("--udid", help="the run's Simulator (for /_stub/push)")
     args = ap.parse_args()
     DATA["dir"] = args.data
     DATA["udid"] = args.udid
+    DATA["catchers"] = [c for c in args.catchers.split(",") if c]
     ha_path = os.path.join(args.data, "ha.json")
     DATA["ha"] = json.load(open(ha_path)) if os.path.exists(ha_path) else {}
     LOG_FILE["path"] = args.log

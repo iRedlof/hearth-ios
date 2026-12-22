@@ -46,9 +46,13 @@ print(sorted(rs,key=lambda r:r["version"])[-1]["identifier"])')"
 stub)
   # Not a heavy step, and run OUTSIDE the locks: a background child of a locked step would inherit
   # the lock's descriptor and hold the build lock for the whole run.
+  # Which cards count the taps their catcher takes, from the source this run was built from (#290 adds the widgets').
+  catchers=""; for c in widget:WidgetTapCatcher chargePoint:CpWidgetTapCatcher; do
+    grep -qs 'blankTaps"' "$here/../../Shared/${c#*:}.swift" && catchers="$catchers,${c%%:*}"
+  done
   port=$(( 18400 + RANDOM % 400 ))
   nohup python3 -I "$here/stub_server.py" --port "$port" --cert "$certs/server.pem" --key "$certs/server.key" \
-    --data "$data" --log "$evidence/stub-log.jsonl" --stage B-idle --udid "$udid" > "$work/stub.out" 2>&1 < /dev/null &
+    --data "$data" --log "$evidence/stub-log.jsonl" --stage B-idle --udid "$udid" --catchers "$catchers" > "$work/stub.out" 2>&1 < /dev/null &
   echo $! > "$work/stub.pid"
   for i in $(seq 1 20); do
     curl -s --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/health" >/dev/null && break

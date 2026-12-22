@@ -4,18 +4,18 @@
   near_proof.py plan gate                          before the merge, on the fix: every card with a lock, garage, alarm
                                                    or thermostat key and Lights: readings 3 times, sweeps and edges once
   near_proof.py plan gate-main                     before the merge, on main: one point a card, to show the test can fail
-  near_proof.py verdict gate RESULTS.jsonl...
+  near_proof.py verdict gate RESULTS.jsonl... --methods METHODS.jsonl...
   near_proof.py plan main                          on main: readings as often as on the fix; edges and sweeps once
   near_proof.py plan head                          on the fix: safety keys (Unlock, Lock, Open, Close, Stop, Arm,
                                                    Disarm) readings and edges 5 times, sweeps 3; the rest 3, 3 and 1
   near_proof.py plan repeat --main MAIN.jsonl      on the fix, the passes up to 5 wherever main sent a command
-  near_proof.py verdict head --main MAIN.jsonl RESULTS.jsonl...
+  near_proof.py verdict head --main MAIN.jsonl RESULTS.jsonl... --methods METHODS.jsonl...
 
 `plan` prints the methods, comma-separated, for run.sh --only or the hosted run's `only`. The verdict has no
-majority: one tap that fails, in any pass, fails its point, and a planned group that never read its card, or
-tapped nothing, fails. Coordinator's ruling, 2026-12-22. Standard library only; run with `python3 -I`.
+majority: one tap that fails, in any pass, fails its point. So does a method that didn't finish, a failure of
+the method itself, and any planned tap that wasn't made, in any pass. Coordinator's ruling, 2026-12-22. Standard library only; run with `python3 -I`.
 """
-import argparse, json, os, re, sys
+import argparse, collections, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cases  # noqa: E402
@@ -98,40 +98,75 @@ def sent_on_main(rows):
     return out
 
 
-def verdict(methods, rows):
-    """(problems, {(state, row, target): [passed, failed]}) for the planned methods' groups."""
-    groups = {}
-    for g in cases.cases():
-        if g["method"] in methods:
-            groups[g["id"]] = g
-    problems, points, read, tapped = [], {}, set(), set()
+CLOCK = re.compile(r"[0-9]{1,2}:[0-9]{2}\s[AP]M")
+
+
+def same(target):
+    """A point's name without the clock it may quote, which differs from pass to pass."""
+    return CLOCK.sub("<time>", str(target))
+
+
+def verdict(methods, rows, runs):
+    """(problems, {(state, row, target): [passed, failed]}). `rows`: every result of the runs; `runs`: their
+    methods.jsonl. A pass needs every planned method to have finished cleanly each time it ran, no failed result
+    anywhere (a method's own failure too), and every tap that a group planned made as often as it was planned, the
+    same ones in every pass of the same rules."""
+    groups = {g["id"]: g for g in cases.cases() if g["method"] in methods}
+    known = {g["method"] for g in groups.values()}
+    problems, points, planned, made = [f"NO SUCH METHOD {m}" for m in methods if m not in known], {}, {}, {}
+    for m in methods:
+        ran = [r for r in runs if r.get("method") == m]
+        if not ran:
+            problems.append(f"NOT RUN {m}")
+        problems += [f"DIDN'T FINISH {m}: exit {r.get('rc')}, stopped by the watchdog: {r.get('watchdog')}" for r in ran
+                     if r.get("rc") != 0 or r.get("watchdog") is not False]
+        # How often its groups must have made their taps: once per run of the method.
+        for g in groups.values():
+            if g["method"] == m:
+                g["runs"] = len(ran)
     for r in rows:
-        gid = r.get("group")
+        gid, row, ok = r.get("group"), str(r.get("row")), r.get("result") == "passed"
+        if row == "RESET" and r.get("result") == "reset":
+            continue
+        if not ok:
+            problems.append(f"FAILED {gid} {row} {r.get('target')}: {str(r.get('detail'))[:200]}")
         if gid not in groups:
             continue
-        ok = r.get("result") == "passed"
-        if r.get("row") == "DISCOVERY":
-            read |= {gid} if ok else set(); continue
-        if r.get("row") == "RESET" and r.get("result") == "reset":
-            continue
-        if str(r.get("row")).startswith("W-NEAR-"):
-            tapped.add(gid)
-        point = (gid[len("near:"):].partition(":")[0], r.get("row"), r.get("target"))
-        points.setdefault(point, [0, 0])[0 if ok else 1] += 1
-        if not ok:
-            problems.append(f"FAILED {gid} {r.get('row')} {r.get('target')}: {str(r.get('detail'))[:200]}")
+        if row == "DISCOVERY":
+            if ok:
+                planned.setdefault(gid, []).append(collections.Counter((x, same(t)) for x, t in (r.get("facts") or {}).get("planned") or []))
+        elif row.startswith("W-NEAR-"):
+            point = (row, same(r.get("target")))
+            made.setdefault(gid, collections.Counter())[point] += 1
+            points.setdefault((gid[len("near:"):].partition(":")[0], *point), [0, 0])[0 if ok else 1] += 1
+    alike = {}
     for gid, g in groups.items():
-        if g.get("near") and gid not in read:
-            problems.append(f"NOT READ {gid}")
-        if gid not in tapped:
-            problems.append(f"NOTHING TAPPED {gid}")
-    return problems + [f"NO SUCH METHOD {m}" for m in methods if m not in {g["method"] for g in groups.values()}], points
+        taps = made.get(gid, collections.Counter())
+        if not g.get("near"):   # explicit cases: each made once a run
+            wanted = collections.Counter({c["row"]: 0 for c in g["cases"]}); wanted.update(c["row"] for c in g["cases"])
+            got = collections.Counter()
+            for (row, _), n in taps.items(): got[row] += n
+            problems += [f"MISSING {gid} {row}: made {got[row]} of {n * g['runs']}" for row, n in wanted.items() if got[row] != n * g["runs"]]
+            continue
+        plans = planned.get(gid, [])
+        if len(plans) != g["runs"] or not g["runs"] or not all(plans):
+            problems.append(f"NOT READ {gid}: {len(plans)} of {g['runs']} runs planned their taps")
+        total = sum(plans, collections.Counter())
+        problems += [f"MISSING {gid} {row} {t}: made {taps[(row, t)]} of {n}" for (row, t), n in total.items() if taps[(row, t)] != n]
+        problems += [f"NOT PLANNED {gid} {row} {t}" for row, t in taps if (row, t) not in total]
+        for plan in plans:   # two passes of the same rules on the same card plan the same points
+            key = json.dumps([g["seed"], g["near"]], sort_keys=True)
+            first = alike.setdefault(key, (gid, plan))
+            if first[1] != plan:
+                problems.append(f"NOT THE SAME POINTS {gid} and {first[0]}: {sorted((first[1] - plan) + (plan - first[1]))[:4]}")
+    return problems, points
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("what", choices=["plan", "verdict"]); ap.add_argument("which", choices=["gate", "gate-main", "main", "head", "repeat"])
     ap.add_argument("results", nargs="*"); ap.add_argument("--main")
+    ap.add_argument("--methods", action="append", default=[], help="a run's methods.jsonl (its evidence's logs/), one per results file")
     a = ap.parse_args()
     sent = sent_on_main(results(a.main)) if a.main else set()
     if a.which == "repeat" and not a.main:
@@ -141,7 +176,9 @@ def main():
         print(",".join(methods)); return 0
     if a.main and a.which == "head":
         methods += plan("repeat", sent)
-    problems, points = verdict(methods, [r for p in a.results for r in results(p)])
+    if len(a.methods) != len(a.results) or not a.results:
+        print("near_proof: a verdict needs each run's results.jsonl and its methods.jsonl (--methods)"); return 2
+    problems, points = verdict(methods, [r for p in a.results for r in results(p)], [r for p in a.methods for r in results(p)])
     for (sid, row, target), (good, bad) in sorted(points.items(), key=str):
         print(f"{'FAIL' if bad else 'ok  '} {good}/{good + bad} {sid} {row} {target}")
     print("\n".join(problems)); print(f"{len(points)} points, {len(problems)} problems")

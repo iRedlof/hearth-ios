@@ -149,7 +149,7 @@ starts = {n: fun(n).count("caseStart()") for n in ("runCase", "discover", "runLi
 assert starts == {"runCase": 1, "discover": 3, "runLiveActivity": 2, "runApp": 1, "runDeepLinks": 1, "finish": 1}, starts
 names = [(m.start(), m.group(1)) for m in re.finditer(r"\n    (?:private |static )*func (\w+)", eng)]
 readers = {[n for at, n in names if at < m.start()][-1] for m in re.finditer(r"stubSeq\(\)", eng)}
-assert readers == {"stubSeq", "seedStage", "caseStart", "sentWhile", "runProbe", "runWidget", "mark", "resetAlarm"}, (readers, "a case that starts at a new read of the log")
+assert readers == {"stubSeq", "quietLog", "seedStage", "caseStart", "sentWhile", "runProbe", "runWidget", "mark", "resetAlarm"}, (readers, "a case that starts at a new read of the log")
 b = fun("caseStart"); assert b.count("stubLog(since: tap.seq)") == 1 and "return now.readable ? now.end : stubSeq()" in b and "record(gid: tap.gid, row: tap.row" in b
 assert fun("finish").index("caseStart()") < fun("finish").index("TAPMATRIX-END")
 print("ok   evidence: every case starts exactly where the last read of the log ended; what falls between is the last tap's")
@@ -335,7 +335,7 @@ for g, r in rules:
     o = r["expect"]
     if r["mode"] == "edges": assert o["outcome"] == "sends" and o["service"], g["id"]
     elif r["row"] == "W-NEAR-THERMO-S": assert o == {"outcome": "opensApp", "screen": "thermostat"}, g["id"]
-    else: assert o == {"outcome": "noop"}, (g["id"], o)
+    else: assert o == {"outcome": "noop", "noReads": True}, (g["id"], o)
 print("ok   QA-177: a tap beside a key never expects a command; only a tap inside a key does")
 # Every widget and size has a card with its stamp and texts tapped, and every key of it that sends is swept.
 sizes = {(g["seed"]["gallery"], g["seed"]["family"]) for g in groups if g["surface"] == "widget" and not g["id"].startswith("near:")}
@@ -348,7 +348,7 @@ for g in near:   # a method has 12 launches: 1 or 2 to seed, 2 per alarm command
     if cases.NEAR.get(g["id"].split(":")[1], {}).get("safety"): assert 1 + 2 * max(sends - 1, 0) + 3 <= 12, (g["id"], sends)
     if re.search("Sweep(Above|Below|Left|Right)$", g["id"]): assert len(g["near"]) == 1 and len(g["near"][0]["sides"]) == 1, g["id"]
 print("ok   QA-177: each method's commands fit its launches, also where every sweep point sends")
-n = fn("near"); assert "if taps.isEmpty {" in n and "pass: false" in n[n.index("if taps.isEmpty {"):], "a rule with nothing to tap passes unseen"
+n = fn("near"); assert "if plan.taps.isEmpty, " in n and "pass: false" in n[n.index("if plan.taps.isEmpty, "):], "a rule with nothing to tap passes unseen"
 t = fn("nearTap"); assert t.index("skipped(gid:") < t.index("tap(CGPoint") < t.index("judge(gid:") < t.index("restore(gid:")
 assert "notSent" not in eng
 print("ok   QA-177: a rule that finds nothing fails, and a tap is judged before the card is restored")
@@ -375,10 +375,52 @@ sent = np.sent_on_main([row("near:LightsMedium", "W-NEAR-STAMP", "x", sent=["lig
 assert sent == {("LightsMedium", None), ("Alarm", 1)}, sent
 assert np.plan("repeat", sent) == ["testNearAlarmKey1SweepP4", "testNearAlarmKey1SweepP5", "testNearLightsMediumP4", "testNearLightsMediumP5"]
 print("ok   QA-177: the proof runs each part as often as ruled, and five times wherever main sent a command")
-gid, m = "near:LightsMedium:P2", ["testNearLightsMediumP2"]
-good = [row(gid, "DISCOVERY", "near", "passed"), row(gid, "W-NEAR-STAMP", "t", "passed")]
-assert np.verdict(m, good)[0] == [] and np.verdict(m, good * 4 + [row(gid, "W-NEAR-STAMP", "t")])[0], "one wrong command among passes must fail"
-assert np.verdict(m, [])[0] and np.verdict(m, good[:1])[0] and np.verdict(m, good[1:])[0] and np.verdict(["testNope"], good)[0]
-print("ok   QA-177: one failed tap in any pass fails the proof; so does a group unread or untapped")
+gid, m = "near:LightsMedium:P2", "testNearLightsMediumP2"; other, m3 = "near:LightsMedium:P3", "testNearLightsMediumP3"
+def ran(g, points, failed=(), planned=None): return [dict(row(g, "DISCOVERY", "near", "passed"), facts={"planned": [["W-NEAR-STAMP", p] for p in (planned or points)]})] + [
+    row(g, "W-NEAR-STAMP", p, "failed" if p in failed else "passed") for p in points]
+end = lambda method, rc=0, watchdog=False: {"method": method, "rc": rc, "watchdog": watchdog}
+two = ["'9:41 AM' 12 pt from Porch, On", "'Checked' 14 pt from Porch, On"]; later = [t.replace("9:41", "9:52") for t in two]
+problems = lambda rows, runs, methods=(m,): np.verdict(list(methods), rows, runs)[0]
+assert problems(ran(gid, two), [end(m)]) == []
+assert problems(ran(gid, two) + ran(other, later), [end(m), end(m3)], (m, m3)) == [], "the clock in a point's name is no difference"
+for why, rows, runs, methods in [
+        ("one wrong command among passes", ran(gid, two) + ran(other, later, failed=later[:1]), [end(m), end(m3)], (m, m3)),
+        ("a method that stopped after one tap", ran(gid, two[:1], planned=two), [end(m)], (m,)),
+        ("a point tapped in one pass of two", ran(gid, two) + ran(other, later[:1]), [end(m), end(m3)], (m, m3)),
+        ("a failure under the method's name", ran(gid, two) + [row(m, "*", "results")], [end(m)], (m,)),
+        ("a method that failed at its end", ran(gid, two), [end(m, rc=65)], (m,)),
+        ("a method the watchdog stopped", ran(gid, two), [end(m, watchdog=True)], (m,)),
+        ("a clean rerun after a stopped run", ran(gid, two[:1], planned=two) + ran(gid, two), [end(m, rc=65), end(m)], (m,)),
+        ("a method with no end", ran(gid, two), [], (m,)), ("no results at all", [], [end(m)], (m,)),
+        ("a card read and not tapped", ran(gid, [], planned=two), [end(m)], (m,)), ("a plan of nothing", ran(gid, []), [end(m)], (m,)),
+        ("taps with no plan", ran(gid, two)[1:], [end(m)], (m,)), ("no such method", ran(gid, two), [end(m)], (m, "testNope")),
+        ("a pass missing", ran(gid, two), [end(m)], (m, m3))]:
+    assert problems(rows, runs, methods), why
+work = [row("near:Working", "W-NEAR-WORKING", str(i), "passed") for i in range(2)]
+assert problems(work, [end("testNearWorking")], ("testNearWorking",)) == [] and problems(work[:1], [end("testNearWorking")], ("testNearWorking",))
+print("ok   QA-177: the proof fails on a wrong command, an unfinished method, a method's own failure, a missing pass and a missing tap")
+# Every key that sends has one command of its own, by service and entity; a step by its temperature.
+for sid, st in cases.NEAR.items():
+    for pattern, e in st["keys"]:
+        assert e["calls"] and all(c["service"].startswith(e["service"]) or e["service"] in c["service"] for c in e["calls"]), sid
+        assert all(c["entity"].count(".") == 1 for c in e["calls"]), sid
+        if "set_temperature" in e["service"]: assert sorted(c["step"] for c in e["calls"]) == [-1.0, 1.0], sid
+for n in ("near", "nearTap"): assert fn(n)
+t = fn("nearTap"); order = ["quietLog()", "sameFrame(", "blankTaps()", "caseStart()", "tap(CGPoint"]
+assert [t.index(x) for x in order] == sorted(t.index(x) for x in order), "the key's place, the quiet log and the catcher's count are read before the tap"
+j = fn("judge"); assert 'expect["noReads"] as? Bool == true, log.reads > 0 { pass = false }' in j and "landed.1 != landed.0 + 1 { pass = false }" in j
+print("ok   QA-177: an edge tap needs its own key's command; a no-op beside a key reads nothing and lands on the catcher")
+import importlib.util
+stub = importlib.util.module_from_spec(importlib.util.spec_from_file_location("stub_server", sys.argv[1] + "/stub_server.py")); stub.__spec__.loader.exec_module(stub)
+class Answer:
+    def __init__(self, rc, out="", err=""): self.returncode, self.stdout, self.stderr = rc, out, err
+def count(answer, group=Answer(0, "/g")):
+    real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: group if a[2] == "get_app_container" else answer
+    try: return stub.blank_taps("widget.blankTaps")
+    finally: stub.subprocess.run = real
+stub.DATA["udid"] = "U"
+assert count(Answer(0, "7\n")) == 7 and count(Answer(1, "", "The domain/default pair of (/g, widget.blankTaps) does not exist")) == 0
+assert isinstance(count(Answer(1, "", "Unable to lookup")), str) and isinstance(count(Answer(0, "x")), str) and isinstance(count(Answer(0, "7"), Answer(2, "", "no device")), str)
+print("ok   QA-177: the catcher's count is a number, 0 before the first, and never a guess")
 print("cases lint: all tests passed")
 PY

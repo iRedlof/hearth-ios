@@ -10896,9 +10896,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -10912,9 +10914,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -10926,9 +10930,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -10940,9 +10946,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -10957,6 +10965,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -10974,6 +10983,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
@@ -10991,6 +11001,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm home$",
@@ -11008,6 +11019,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm away$",
@@ -11039,6 +11051,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -11053,6 +11072,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.open_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.open_cover"
      },
@@ -11083,6 +11109,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_home"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_home"
      },
@@ -11097,6 +11130,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_away"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_away"
      },
@@ -11126,9 +11166,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11142,9 +11184,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11156,9 +11200,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11170,9 +11216,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11201,9 +11249,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11217,9 +11267,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11231,9 +11283,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11245,9 +11299,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11276,9 +11332,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11292,9 +11350,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11306,9 +11366,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11320,9 +11382,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11351,9 +11415,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11367,9 +11433,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11381,9 +11449,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11395,9 +11465,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -11432,6 +11504,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -11464,6 +11537,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -11502,6 +11582,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -11534,6 +11615,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -11572,6 +11660,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -11604,6 +11693,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -11642,6 +11738,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -11674,6 +11771,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -11712,6 +11816,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -11744,6 +11849,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -11782,6 +11894,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -11816,6 +11929,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -11850,6 +11964,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -11884,6 +11999,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -11918,6 +12034,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
@@ -11950,6 +12067,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.open_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.open_cover"
      },
@@ -11988,6 +12112,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
@@ -12020,6 +12145,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.open_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.open_cover"
      },
@@ -12058,6 +12190,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
@@ -12090,6 +12223,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.open_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.open_cover"
      },
@@ -12128,6 +12268,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
@@ -12160,6 +12301,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.open_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.open_cover"
      },
@@ -12198,6 +12346,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
@@ -12230,6 +12379,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.open_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.open_cover"
      },
@@ -12268,6 +12424,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
@@ -12302,6 +12459,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
@@ -12336,6 +12494,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
@@ -12370,6 +12529,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
@@ -12404,6 +12564,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm home$",
@@ -12436,6 +12597,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_home"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_home"
      },
@@ -12474,6 +12642,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm home$",
@@ -12506,6 +12675,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_home"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_home"
      },
@@ -12544,6 +12720,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm home$",
@@ -12576,6 +12753,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_home"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_home"
      },
@@ -12614,6 +12798,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm home$",
@@ -12646,6 +12831,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_home"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_home"
      },
@@ -12684,6 +12876,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm home$",
@@ -12716,6 +12909,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_home"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_home"
      },
@@ -12754,6 +12954,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm home$",
@@ -12788,6 +12989,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm home$",
@@ -12822,6 +13024,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm home$",
@@ -12856,6 +13059,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm home$",
@@ -12890,6 +13094,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm away$",
@@ -12922,6 +13127,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_away"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_away"
      },
@@ -12960,6 +13172,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm away$",
@@ -12992,6 +13205,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_away"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_away"
      },
@@ -13030,6 +13250,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm away$",
@@ -13062,6 +13283,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_away"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_away"
      },
@@ -13100,6 +13328,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm away$",
@@ -13132,6 +13361,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_away"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_away"
      },
@@ -13170,6 +13406,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm away$",
@@ -13202,6 +13439,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_arm_away"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_away"
      },
@@ -13240,6 +13484,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm away$",
@@ -13274,6 +13519,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm away$",
@@ -13308,6 +13554,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm away$",
@@ -13342,6 +13589,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm away$",
@@ -13370,9 +13618,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13386,9 +13636,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13400,9 +13652,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13414,9 +13668,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13428,9 +13684,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13444,9 +13702,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13458,9 +13718,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13472,9 +13734,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13486,9 +13750,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13502,9 +13768,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13516,9 +13784,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13530,9 +13800,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13548,6 +13820,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -13566,6 +13839,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Open Garage$",
@@ -13584,6 +13858,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm home$",
@@ -13602,6 +13877,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm away$",
@@ -13636,6 +13912,7 @@
       4
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -13664,9 +13941,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13678,9 +13957,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13692,9 +13973,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13709,6 +13992,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -13726,6 +14010,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
@@ -13743,6 +14028,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
@@ -13785,6 +14071,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.lock"
      },
@@ -13799,6 +14092,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.close_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.close_cover"
      },
@@ -13840,6 +14140,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_disarm"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
@@ -13880,9 +14187,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13894,9 +14203,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13908,9 +14219,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13950,9 +14263,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13964,9 +14279,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -13978,9 +14295,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -14020,9 +14339,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -14034,9 +14355,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -14048,9 +14371,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -14090,9 +14415,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -14104,9 +14431,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -14118,9 +14447,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -14166,6 +14497,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -14209,6 +14541,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.lock"
      },
@@ -14258,6 +14597,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -14301,6 +14641,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.lock"
      },
@@ -14350,6 +14697,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -14393,6 +14741,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.lock"
      },
@@ -14442,6 +14797,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -14485,6 +14841,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.lock"
      },
@@ -14534,6 +14897,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -14577,6 +14941,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.lock"
      },
@@ -14626,6 +14997,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -14671,6 +15043,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -14716,6 +15089,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -14761,6 +15135,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -14806,6 +15181,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
@@ -14849,6 +15225,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.close_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.close_cover"
      },
@@ -14898,6 +15281,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
@@ -14941,6 +15325,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.close_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.close_cover"
      },
@@ -14990,6 +15381,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
@@ -15033,6 +15425,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.close_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.close_cover"
      },
@@ -15082,6 +15481,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
@@ -15125,6 +15525,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.close_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.close_cover"
      },
@@ -15174,6 +15581,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
@@ -15217,6 +15625,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.close_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.close_cover"
      },
@@ -15266,6 +15681,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
@@ -15311,6 +15727,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
@@ -15356,6 +15773,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
@@ -15401,6 +15819,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
@@ -15446,6 +15865,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
@@ -15489,6 +15909,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_disarm"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
@@ -15538,6 +15965,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
@@ -15581,6 +16009,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_disarm"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
@@ -15630,6 +16065,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
@@ -15673,6 +16109,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_disarm"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
@@ -15722,6 +16165,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
@@ -15765,6 +16209,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_disarm"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
@@ -15814,6 +16265,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
@@ -15857,6 +16309,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "alarm_control_panel.home_alarm",
+        "key": ".",
+        "service": "alarm_control_panel.alarm_disarm"
+       }
+      ],
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
@@ -15906,6 +16365,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
@@ -15951,6 +16411,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
@@ -15996,6 +16457,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
@@ -16041,6 +16503,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
@@ -16080,9 +16543,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16094,9 +16559,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16108,9 +16575,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16122,9 +16591,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16136,9 +16607,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16150,9 +16623,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16164,9 +16639,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16178,9 +16655,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16192,9 +16671,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16210,6 +16691,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -16228,6 +16710,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Close Garage$",
@@ -16246,6 +16729,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Disarm$",
@@ -16288,9 +16772,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16305,6 +16791,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
@@ -16341,6 +16828,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.stop_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.stop_cover"
      },
@@ -16375,9 +16869,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16411,9 +16907,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16447,9 +16945,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16483,9 +16983,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -16525,6 +17027,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
@@ -16562,6 +17065,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.stop_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.stop_cover"
      },
@@ -16605,6 +17115,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
@@ -16642,6 +17153,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.stop_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.stop_cover"
      },
@@ -16685,6 +17203,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
@@ -16722,6 +17241,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.stop_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.stop_cover"
      },
@@ -16765,6 +17291,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
@@ -16802,6 +17329,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.stop_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.stop_cover"
      },
@@ -16845,6 +17379,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
@@ -16882,6 +17417,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "cover.garage_door",
+        "key": ".",
+        "service": "cover.stop_cover"
+       }
+      ],
       "outcome": "sends",
       "service": "cover.stop_cover"
      },
@@ -16925,6 +17467,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
@@ -16964,6 +17507,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
@@ -17003,6 +17547,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
@@ -17042,6 +17587,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
@@ -17075,9 +17621,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17089,9 +17637,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17103,9 +17653,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17121,6 +17673,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Stop Garage$",
@@ -17157,9 +17710,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17171,9 +17726,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17188,6 +17745,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -17222,6 +17780,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -17254,9 +17819,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17268,9 +17835,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17302,9 +17871,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17316,9 +17887,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17350,9 +17923,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17364,9 +17939,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17398,9 +17975,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17412,9 +17991,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17452,6 +18033,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -17487,6 +18069,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -17528,6 +18117,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -17563,6 +18153,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -17604,6 +18201,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -17639,6 +18237,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -17680,6 +18285,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -17715,6 +18321,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -17756,6 +18369,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -17791,6 +18405,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.unlock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -17832,6 +18453,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -17869,6 +18491,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -17906,6 +18529,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -17943,6 +18567,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -17974,9 +18599,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -17988,9 +18615,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -18002,9 +18631,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -18016,9 +18647,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -18030,9 +18663,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -18044,9 +18679,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Arm (home|away)$",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -18062,6 +18699,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -18099,6 +18737,7 @@
       4
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Unlock Front Door$",
@@ -18130,9 +18769,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -18147,6 +18788,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -18186,6 +18828,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.lock"
      },
@@ -18223,9 +18872,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -18262,9 +18913,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -18301,9 +18954,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -18340,9 +18995,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -18385,6 +19042,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -18425,6 +19083,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.lock"
      },
@@ -18471,6 +19136,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -18511,6 +19177,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.lock"
      },
@@ -18557,6 +19230,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -18597,6 +19271,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.lock"
      },
@@ -18643,6 +19324,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -18683,6 +19365,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.lock"
      },
@@ -18729,6 +19418,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -18769,6 +19459,13 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "lock.front_door",
+        "key": ".",
+        "service": "lock.lock"
+       }
+      ],
       "outcome": "sends",
       "service": "lock.lock"
      },
@@ -18815,6 +19512,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -18857,6 +19555,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -18899,6 +19598,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -18941,6 +19641,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -18977,9 +19678,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -18991,9 +19694,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -19005,9 +19710,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -19023,6 +19730,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lock Front Door$",
@@ -19066,6 +19774,7 @@
       "screen": "thermostat"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": true,
      "mode": "reading",
      "places": [
@@ -19077,9 +19786,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -19091,9 +19802,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Set ",
+     "least": 1,
      "links": true,
      "mode": "reading",
      "places": [
@@ -19108,6 +19821,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat to",
@@ -19125,6 +19839,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat to",
@@ -19156,6 +19871,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -19171,6 +19900,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -19205,6 +19948,7 @@
       "screen": "thermostat"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": true,
      "mode": "reading",
      "places": [
@@ -19216,9 +19960,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -19230,9 +19976,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Set ",
+     "least": 1,
      "links": true,
      "mode": "reading",
      "places": [
@@ -19265,6 +20013,7 @@
       "screen": "thermostat"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": true,
      "mode": "reading",
      "places": [
@@ -19276,9 +20025,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -19290,9 +20041,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Set ",
+     "least": 1,
      "links": true,
      "mode": "reading",
      "places": [
@@ -19325,6 +20078,7 @@
       "screen": "thermostat"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": true,
      "mode": "reading",
      "places": [
@@ -19336,9 +20090,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -19350,9 +20106,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Set ",
+     "least": 1,
      "links": true,
      "mode": "reading",
      "places": [
@@ -19385,6 +20143,7 @@
       "screen": "thermostat"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": true,
      "mode": "reading",
      "places": [
@@ -19396,9 +20155,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -19410,9 +20171,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Set ",
+     "least": 1,
      "links": true,
      "mode": "reading",
      "places": [
@@ -19447,6 +20210,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat to",
@@ -19479,6 +20243,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -19518,6 +20296,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat to",
@@ -19550,6 +20329,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -19589,6 +20382,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat to",
@@ -19621,6 +20415,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -19660,6 +20468,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat to",
@@ -19692,6 +20501,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -19731,6 +20554,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat to",
@@ -19763,6 +20587,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -19802,6 +20640,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat to",
@@ -19834,6 +20673,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -19873,6 +20726,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat to",
@@ -19905,6 +20759,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -19944,6 +20812,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat to",
@@ -19976,6 +20845,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -20015,6 +20898,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat to",
@@ -20047,6 +20931,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -20086,6 +20984,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat to",
@@ -20118,6 +21017,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -20155,6 +21068,7 @@
       "screen": "thermostat"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": true,
      "mode": "reading",
      "places": [
@@ -20166,9 +21080,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20180,9 +21096,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Set ",
+     "least": 1,
      "links": true,
      "mode": "reading",
      "places": [
@@ -20198,6 +21116,7 @@
       "screen": "thermostat"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": true,
      "mode": "reading",
      "places": [
@@ -20209,9 +21128,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20223,9 +21144,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Set ",
+     "least": 1,
      "links": true,
      "mode": "reading",
      "places": [
@@ -20241,6 +21164,7 @@
       "screen": "thermostat"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": true,
      "mode": "reading",
      "places": [
@@ -20252,9 +21176,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat to",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20266,9 +21192,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Set ",
+     "least": 1,
      "links": true,
      "mode": "reading",
      "places": [
@@ -20284,6 +21212,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat to",
@@ -20302,6 +21231,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat to",
@@ -20333,9 +21263,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20349,9 +21281,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20365,9 +21299,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat setpoint",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20379,9 +21315,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Mode|Fan|Resume)",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20396,6 +21334,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat setpoint",
@@ -20413,6 +21352,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat setpoint",
@@ -20444,6 +21384,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -20459,6 +21413,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -20489,9 +21457,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20505,9 +21475,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20521,9 +21493,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat setpoint",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20535,9 +21509,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Mode|Fan|Resume)",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20566,9 +21542,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20582,9 +21560,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20598,9 +21578,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat setpoint",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20612,9 +21594,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Mode|Fan|Resume)",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20643,9 +21627,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20659,9 +21645,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20675,9 +21663,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat setpoint",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20689,9 +21679,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Mode|Fan|Resume)",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20720,9 +21712,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20736,9 +21730,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20752,9 +21748,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat setpoint",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20766,9 +21764,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Mode|Fan|Resume)",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -20803,6 +21803,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat setpoint",
@@ -20835,6 +21836,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -20874,6 +21889,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat setpoint",
@@ -20906,6 +21922,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -20945,6 +21975,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat setpoint",
@@ -20977,6 +22008,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -21016,6 +22061,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat setpoint",
@@ -21048,6 +22094,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -21087,6 +22147,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat setpoint",
@@ -21119,6 +22180,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -21158,6 +22233,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat setpoint",
@@ -21190,6 +22266,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -21229,6 +22319,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat setpoint",
@@ -21261,6 +22352,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -21300,6 +22405,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat setpoint",
@@ -21332,6 +22438,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -21371,6 +22491,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat setpoint",
@@ -21403,6 +22524,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -21442,6 +22577,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat setpoint",
@@ -21474,6 +22610,20 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "climate.hallway",
+        "key": "^Lower heat",
+        "service": "climate.set_temperature",
+        "step": -1.0
+       },
+       {
+        "entity": "climate.hallway",
+        "key": "^Raise heat",
+        "service": "climate.set_temperature",
+        "step": 1.0
+       }
+      ],
       "outcome": "sends",
       "service": "climate.set_temperature",
       "wait": 3
@@ -21507,9 +22657,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21523,9 +22675,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21539,9 +22693,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat setpoint",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21553,9 +22709,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Mode|Fan|Resume)",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21567,9 +22725,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21583,9 +22743,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21599,9 +22761,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat setpoint",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21613,9 +22777,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Mode|Fan|Resume)",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21627,9 +22793,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21643,9 +22811,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21659,9 +22829,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Lower|Raise) heat setpoint",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21673,9 +22845,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Mode|Fan|Resume)",
+     "least": 2,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21691,6 +22865,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Lower heat setpoint",
@@ -21709,6 +22884,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat setpoint",
@@ -21743,6 +22919,7 @@
       4
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Raise heat setpoint",
@@ -21772,9 +22949,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21788,9 +22967,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21807,6 +22988,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -21839,6 +23021,58 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "light."
      },
@@ -21869,9 +23103,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21885,9 +23121,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21919,9 +23157,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21935,9 +23175,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21969,9 +23211,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -21985,9 +23229,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22019,9 +23265,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22035,9 +23283,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22075,6 +23325,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -22108,6 +23359,58 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "light."
      },
@@ -22147,6 +23450,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -22180,6 +23484,58 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "light."
      },
@@ -22219,6 +23575,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -22252,6 +23609,58 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "light."
      },
@@ -22291,6 +23700,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -22324,6 +23734,58 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "light."
      },
@@ -22363,6 +23825,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -22396,6 +23859,58 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "light."
      },
@@ -22429,9 +23944,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22445,9 +23962,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22461,9 +23980,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22477,9 +23998,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22493,9 +24016,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22509,9 +24034,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22529,6 +24056,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -22561,9 +24089,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22577,9 +24107,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22596,6 +24128,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -22628,6 +24161,58 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "light."
      },
@@ -22658,9 +24243,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22674,9 +24261,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22708,9 +24297,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22724,9 +24315,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22758,9 +24351,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22774,9 +24369,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22808,9 +24405,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22824,9 +24423,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -22864,6 +24465,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -22897,6 +24499,58 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "light."
      },
@@ -22936,6 +24590,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -22969,6 +24624,58 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "light."
      },
@@ -23008,6 +24715,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -23041,6 +24749,58 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "light."
      },
@@ -23080,6 +24840,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -23113,6 +24874,58 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "light."
      },
@@ -23152,6 +24965,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -23185,6 +24999,58 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.kitchen",
+        "key": "^Kitchen, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.living_room",
+        "key": "^Living Room, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.bedroom",
+        "key": "^Bedroom, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.porch",
+        "key": "^Porch, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "light."
      },
@@ -23218,9 +25084,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23234,9 +25102,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23250,9 +25120,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23266,9 +25138,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23282,9 +25156,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23298,9 +25174,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23318,6 +25196,7 @@
       11
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -23353,6 +25232,7 @@
       4
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^Kitchen, ",
@@ -23381,9 +25261,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23397,9 +25279,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23416,6 +25300,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
@@ -23447,6 +25332,48 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, On",
+        "service": "switch.turn_off"
+       },
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, Off",
+        "service": "switch.turn_on"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, On",
+        "service": "fan.turn_off"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, Off",
+        "service": "fan.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, On",
+        "service": "input_boolean.turn_off"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, Off",
+        "service": "input_boolean.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": ".turn_"
      },
@@ -23476,9 +25403,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23492,9 +25421,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23525,9 +25456,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23541,9 +25474,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23574,9 +25509,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23590,9 +25527,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23623,9 +25562,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23639,9 +25580,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -23678,6 +25621,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
@@ -23710,6 +25654,48 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, On",
+        "service": "switch.turn_off"
+       },
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, Off",
+        "service": "switch.turn_on"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, On",
+        "service": "fan.turn_off"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, Off",
+        "service": "fan.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, On",
+        "service": "input_boolean.turn_off"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, Off",
+        "service": "input_boolean.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": ".turn_"
      },
@@ -23748,6 +25734,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
@@ -23780,6 +25767,48 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, On",
+        "service": "switch.turn_off"
+       },
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, Off",
+        "service": "switch.turn_on"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, On",
+        "service": "fan.turn_off"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, Off",
+        "service": "fan.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, On",
+        "service": "input_boolean.turn_off"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, Off",
+        "service": "input_boolean.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": ".turn_"
      },
@@ -23818,6 +25847,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
@@ -23850,6 +25880,48 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, On",
+        "service": "switch.turn_off"
+       },
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, Off",
+        "service": "switch.turn_on"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, On",
+        "service": "fan.turn_off"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, Off",
+        "service": "fan.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, On",
+        "service": "input_boolean.turn_off"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, Off",
+        "service": "input_boolean.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": ".turn_"
      },
@@ -23888,6 +25960,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
@@ -23920,6 +25993,48 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, On",
+        "service": "switch.turn_off"
+       },
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, Off",
+        "service": "switch.turn_on"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, On",
+        "service": "fan.turn_off"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, Off",
+        "service": "fan.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, On",
+        "service": "input_boolean.turn_off"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, Off",
+        "service": "input_boolean.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": ".turn_"
      },
@@ -23958,6 +26073,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
@@ -23990,6 +26106,48 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, On",
+        "service": "switch.turn_off"
+       },
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, Off",
+        "service": "switch.turn_on"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, On",
+        "service": "fan.turn_off"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, Off",
+        "service": "fan.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, On",
+        "service": "input_boolean.turn_off"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, Off",
+        "service": "input_boolean.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": ".turn_"
      },
@@ -24022,9 +26180,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24038,9 +26198,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24057,6 +26219,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
@@ -24088,6 +26251,48 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, On",
+        "service": "switch.turn_off"
+       },
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, Off",
+        "service": "switch.turn_on"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, On",
+        "service": "fan.turn_off"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, Off",
+        "service": "fan.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, On",
+        "service": "input_boolean.turn_off"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, Off",
+        "service": "input_boolean.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": ".turn_"
      },
@@ -24117,9 +26322,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24133,9 +26340,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24166,9 +26375,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24182,9 +26393,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24215,9 +26428,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24231,9 +26446,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24264,9 +26481,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24280,9 +26499,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24319,6 +26540,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
@@ -24351,6 +26573,48 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, On",
+        "service": "switch.turn_off"
+       },
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, Off",
+        "service": "switch.turn_on"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, On",
+        "service": "fan.turn_off"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, Off",
+        "service": "fan.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, On",
+        "service": "input_boolean.turn_off"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, Off",
+        "service": "input_boolean.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": ".turn_"
      },
@@ -24389,6 +26653,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
@@ -24421,6 +26686,48 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, On",
+        "service": "switch.turn_off"
+       },
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, Off",
+        "service": "switch.turn_on"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, On",
+        "service": "fan.turn_off"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, Off",
+        "service": "fan.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, On",
+        "service": "input_boolean.turn_off"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, Off",
+        "service": "input_boolean.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": ".turn_"
      },
@@ -24459,6 +26766,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
@@ -24491,6 +26799,48 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, On",
+        "service": "switch.turn_off"
+       },
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, Off",
+        "service": "switch.turn_on"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, On",
+        "service": "fan.turn_off"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, Off",
+        "service": "fan.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, On",
+        "service": "input_boolean.turn_off"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, Off",
+        "service": "input_boolean.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": ".turn_"
      },
@@ -24529,6 +26879,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
@@ -24561,6 +26912,48 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, On",
+        "service": "switch.turn_off"
+       },
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, Off",
+        "service": "switch.turn_on"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, On",
+        "service": "fan.turn_off"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, Off",
+        "service": "fan.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, On",
+        "service": "input_boolean.turn_off"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, Off",
+        "service": "input_boolean.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": ".turn_"
      },
@@ -24599,6 +26992,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Coffee maker|Bedroom fan|Corner lamp|Guest mode), (On|Off)$",
@@ -24631,6 +27025,48 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, On",
+        "service": "switch.turn_off"
+       },
+       {
+        "entity": "switch.coffee_maker",
+        "key": "^Coffee maker, Off",
+        "service": "switch.turn_on"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, On",
+        "service": "fan.turn_off"
+       },
+       {
+        "entity": "fan.bedroom",
+        "key": "^Bedroom fan, Off",
+        "service": "fan.turn_on"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, On",
+        "service": "light.turn_off"
+       },
+       {
+        "entity": "light.corner_lamp",
+        "key": "^Corner lamp, Off",
+        "service": "light.turn_on"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, On",
+        "service": "input_boolean.turn_off"
+       },
+       {
+        "entity": "input_boolean.guest_mode",
+        "key": "^Guest mode, Off",
+        "service": "input_boolean.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": ".turn_"
      },
@@ -24663,9 +27099,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24679,9 +27117,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24698,6 +27138,7 @@
       7
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Movie time|Good night|All lights off|Clean floor), (Never run|Last: .+)$",
@@ -24729,6 +27170,28 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "script.movie_time",
+        "key": "^Movie time, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.good_night",
+        "key": "^Good night, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.all_lights_off",
+        "key": "^All lights off, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.clean_floor",
+        "key": "^Clean floor, ",
+        "service": "script.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "script.turn_on"
      },
@@ -24758,9 +27221,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24774,9 +27239,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24807,9 +27274,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24823,9 +27292,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24856,9 +27327,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24872,9 +27345,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24905,9 +27380,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24921,9 +27398,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -24960,6 +27439,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Movie time|Good night|All lights off|Clean floor), (Never run|Last: .+)$",
@@ -24992,6 +27472,28 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "script.movie_time",
+        "key": "^Movie time, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.good_night",
+        "key": "^Good night, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.all_lights_off",
+        "key": "^All lights off, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.clean_floor",
+        "key": "^Clean floor, ",
+        "service": "script.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "script.turn_on"
      },
@@ -25030,6 +27532,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Movie time|Good night|All lights off|Clean floor), (Never run|Last: .+)$",
@@ -25062,6 +27565,28 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "script.movie_time",
+        "key": "^Movie time, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.good_night",
+        "key": "^Good night, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.all_lights_off",
+        "key": "^All lights off, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.clean_floor",
+        "key": "^Clean floor, ",
+        "service": "script.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "script.turn_on"
      },
@@ -25100,6 +27625,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Movie time|Good night|All lights off|Clean floor), (Never run|Last: .+)$",
@@ -25132,6 +27658,28 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "script.movie_time",
+        "key": "^Movie time, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.good_night",
+        "key": "^Good night, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.all_lights_off",
+        "key": "^All lights off, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.clean_floor",
+        "key": "^Clean floor, ",
+        "service": "script.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "script.turn_on"
      },
@@ -25170,6 +27718,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Movie time|Good night|All lights off|Clean floor), (Never run|Last: .+)$",
@@ -25202,6 +27751,28 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "script.movie_time",
+        "key": "^Movie time, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.good_night",
+        "key": "^Good night, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.all_lights_off",
+        "key": "^All lights off, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.clean_floor",
+        "key": "^Clean floor, ",
+        "service": "script.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "script.turn_on"
      },
@@ -25240,6 +27811,7 @@
       15
      ],
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(Movie time|Good night|All lights off|Clean floor), (Never run|Last: .+)$",
@@ -25272,6 +27844,28 @@
     {
      "centre": false,
      "expect": {
+      "calls": [
+       {
+        "entity": "script.movie_time",
+        "key": "^Movie time, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.good_night",
+        "key": "^Good night, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.all_lights_off",
+        "key": "^All lights off, ",
+        "service": "script.turn_on"
+       },
+       {
+        "entity": "script.clean_floor",
+        "key": "^Clean floor, ",
+        "service": "script.turn_on"
+       }
+      ],
       "outcome": "sends",
       "service": "script.turn_on"
      },
@@ -25304,9 +27898,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25320,9 +27916,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25352,9 +27950,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25368,9 +27968,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25401,9 +28003,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25417,9 +28021,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25450,9 +28056,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25466,9 +28074,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25499,9 +28109,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25515,9 +28127,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25549,9 +28163,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25565,9 +28181,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25598,9 +28216,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25614,9 +28234,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25648,9 +28270,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25664,9 +28288,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25698,9 +28324,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25714,9 +28342,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25748,9 +28378,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25764,9 +28396,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25798,9 +28432,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25814,9 +28450,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25847,9 +28485,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25863,9 +28503,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25897,9 +28539,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25913,9 +28557,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25947,9 +28593,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25963,9 +28611,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -25997,9 +28647,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26013,9 +28665,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26047,9 +28701,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26063,9 +28719,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26096,9 +28754,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26112,9 +28772,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26146,9 +28808,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26162,9 +28826,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26196,9 +28862,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26212,9 +28880,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26246,9 +28916,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26262,9 +28934,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26295,9 +28969,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(?!Check again)",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26332,9 +29008,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(?!Check again)",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26370,9 +29048,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(?!Check again)",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26408,9 +29088,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(?!Check again)",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26446,9 +29128,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(?!Check again)",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26484,9 +29168,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(?!Check again)",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26521,9 +29207,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(?!Check again)",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26559,9 +29247,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(?!Check again)",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26597,9 +29287,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(?!Check again)",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26635,9 +29327,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": "^(?!Check again)",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26757,9 +29451,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26773,9 +29469,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26800,9 +29498,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26816,9 +29516,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26843,9 +29545,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26859,9 +29563,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26886,9 +29592,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -26902,9 +29610,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27017,9 +29727,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27033,9 +29745,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27061,9 +29775,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27077,9 +29793,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27105,9 +29823,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27121,9 +29841,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27149,9 +29871,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27165,9 +29889,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27281,9 +30007,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27297,9 +30025,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27325,9 +30055,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27341,9 +30073,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27369,9 +30103,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27385,9 +30121,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27413,9 +30151,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27429,9 +30169,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27545,9 +30287,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27561,9 +30305,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27589,9 +30335,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27605,9 +30353,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27633,9 +30383,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27649,9 +30401,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27677,9 +30431,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27693,9 +30449,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27809,9 +30567,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27825,9 +30585,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27853,9 +30615,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27869,9 +30633,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27897,9 +30663,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27913,9 +30681,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27941,9 +30711,11 @@
    "near": [
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [
@@ -27957,9 +30729,11 @@
     },
     {
      "expect": {
+      "noReads": true,
       "outcome": "noop"
      },
      "keys": ".",
+     "least": 1,
      "links": false,
      "mode": "reading",
      "places": [

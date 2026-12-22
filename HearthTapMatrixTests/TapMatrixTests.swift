@@ -3737,6 +3737,21 @@ final class TapMatrixTests: XCTestCase {
     /// QA-177: the near-key rules tap a reading at its point closest to the key, and never nothing.
     func testSelfNear() {
         XCTAssertNil(NearPoints.selfTest())
+        // An edge tap's command is its own key's: the neighbour's never passes (review of ca9a52ce).
+        let steps: [String: Any] = ["outcome": "sends", "service": "climate.set_temperature", "calls": [
+            ["key": "^Lower heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": -1.0],
+            ["key": "^Raise heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": 1.0]]]
+        let up = TapMatrix.ownCall(steps, label: "Raise heat setpoint, now 72°") ?? [:]
+        XCTAssertEqual(up["temperature"] as? Double, 73); XCTAssertNil(up["calls"])
+        XCTAssertNil(TapMatrix.ownCall(steps, label: "Mode")); XCTAssertNil(TapMatrix.ownCall(steps, label: "Raise heat setpoint"))
+        XCTAssertNil(TapMatrix.ownCall(["service": "light."], label: "Porch, On"))
+        let hall = "climate.hallway"
+        XCTAssertTrue(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 73]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 71]), "− passed for +")
+        XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": "climate.other", "temperature": 73]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor(["entity": "light.porch"], body: ["entity_id": "light.kitchen"]), "Kitchen passed for Porch")
+        XCTAssertTrue(TapMatrix.sameFrame(CGRect(x: 0, y: 0, width: 40, height: 40), CGRect(x: 0.5, y: 0, width: 40, height: 40)))
+        XCTAssertFalse(TapMatrix.sameFrame(CGRect(x: 0, y: 0, width: 40, height: 40), CGRect(x: 0, y: 8, width: 40, height: 40)))
     }
 
     /// Review C1: OCR finds the words a card draws, and where.

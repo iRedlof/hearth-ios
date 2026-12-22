@@ -588,15 +588,33 @@ WIDGET_STATES = [
 # A reading, stamp or title beside a key is tapped at its point closest to that key; the free space around the
 # key at set distances (2 pt is the middle of the 4 pt two safety keys keep between them); and the key just
 # inside its own edges. Distances are from the key's touch frame.
-NOTHING = expect("noop")
+NOTHING = expect("noop", noReads=True)   # not even a re-read: beside ↻ that is the thing to catch
 READINGS = expect("opensApp", screen="thermostat")   # F-105 Q13: the square's room readings are the link (nothing sent)
-STEP_SENDS = expect("sends", service="climate.set_temperature", wait=3)
+
+
+def call(key, service, entity, **kw):
+    return dict(key=key, service=service, entity=entity, **kw)
+
+
+def sends(service, *calls, **kw):
+    """A key's own command: `calls` name each key's exact service and entity, so a neighbour's never passes for it."""
+    return expect("sends", service=service, calls=list(calls), **kw)
+
+
+HALLWAY = "climate.hallway"
+STEP_SENDS = sends("climate.set_temperature", call("^Lower heat", "climate.set_temperature", HALLWAY, step=-1.0),
+                   call("^Raise heat", "climate.set_temperature", HALLWAY, step=1.0), wait=3)
+TOGGLED = lambda name, entity: [call(f"^{name}, On", entity.split(".")[0] + ".turn_off", entity), call(f"^{name}, Off", entity.split(".")[0] + ".turn_on", entity)]
+LIGHT_IDS = ["light.kitchen", "light.living_room", "light.bedroom", "light.porch", "light.corner_lamp"]
+FAV_IDS = ["switch.coffee_maker", "fan.bedroom", "light.corner_lamp", "input_boolean.guest_mode"]
+QUICK_IDS = ["script.movie_time", "script.good_night", "script.all_lights_off", "script.clean_floor"]
 SIDES, FULL_SWEEP = ["above", "below", "left", "right"], [2, 7, 11, 15]
 ANY_KEY = "."
 
 
 def reading(row, keys, e, places=("above", "beside", "below"), words=".", links=False):
-    return {"mode": "reading", "row": row, "keys": keys, "reading": words, "places": list(places), "within": 20, "links": links, "expect": e}
+    least = 2 if "|" in keys and "?!" not in keys else 1   # a rule that names two keys needs both on the card
+    return {"mode": "reading", "row": row, "keys": keys, "least": least, "reading": words, "places": list(places), "within": 20, "links": links, "expect": e}
 
 
 def sweep(keys, distances, sides=None):
@@ -612,10 +630,10 @@ STAMP_WORDS = r"^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\s[AP]M)$"
 # "Porch" tile, 11.8 pt below), then every other text (title, rail, row, notice) against every key near it.
 HEADER = [reading("W-NEAR-STAMP", ANY_KEY, NOTHING, words=STAMP_WORDS)]
 TEXTS = HEADER + [reading("W-NEAR-TEXT", ANY_KEY, NOTHING, words=r"^(?!Checked$|Checking$|[0-9]{1,2}:[0-9]{2}\s[AP]M$)")]
-ALARM_SENDS = lambda service: expect("sends", service="alarm_control_panel." + service)
-LIGHT_TILES = [(tiles(DEMO_LIGHTS, r"On( · [0-9]+%)?|Off"), expect("sends", service="light."))]
-FAV_TILES = [(tiles(DEMO_FAVOURITES, "On|Off"), expect("sends", service=".turn_"))]
-QUICK_TILES = [(tiles(DEMO_QUICK, "Never run|Last: .+"), expect("sends", service="script.turn_on"))]
+ALARM_SENDS = lambda service: sends("alarm_control_panel." + service, call(".", "alarm_control_panel." + service, ALARM))
+LIGHT_TILES = [(tiles(DEMO_LIGHTS, r"On( · [0-9]+%)?|Off"), sends("light.", *[c for n, e in zip(DEMO_LIGHTS, LIGHT_IDS) for c in TOGGLED(n, e)]))]
+FAV_TILES = [(tiles(DEMO_FAVOURITES, "On|Off"), sends(".turn_", *[c for n, e in zip(DEMO_FAVOURITES, FAV_IDS) for c in TOGGLED(n, e)]))]
+QUICK_TILES = [(tiles(DEMO_QUICK, "Never run|Last: .+"), sends("script.turn_on", *[call(f"^{n}, ", "script.turn_on", e) for n, e in zip(DEMO_QUICK, QUICK_IDS)]))]
 
 
 def near_state(gallery, family, marker, identity, keys, rules, seed=None, safety=False):
@@ -625,13 +643,13 @@ def near_state(gallery, family, marker, identity, keys, rules, seed=None, safety
 
 NEAR = {
     "Alarm": near_state("Home Alarm", "medium", "Front door", ["^Arm home$"], [
-        ("^Unlock Front Door$", expect("sends", service="lock.unlock")), ("^Open Garage$", expect("sends", service="cover.open_cover")),
+        ("^Unlock Front Door$", sends("lock.unlock", call(".", "lock.unlock", LOCK))), ("^Open Garage$", sends("cover.open_cover", call(".", "cover.open_cover", GARAGE))),
         ("^Arm home$", ALARM_SENDS("alarm_arm_home")), ("^Arm away$", ALARM_SENDS("alarm_arm_away"))], HEADER + [
         reading("W-NEAR-LOCK", "^Unlock Front Door$", NOTHING, ["beside"]),
         reading("W-NEAR-GARAGE", "^Open Garage$", NOTHING, ["beside"]),
         reading("W-NEAR-ARM", "^Arm (home|away)$", NOTHING, ["above"])], safety=True),
     "AlarmArmed": near_state("Home Alarm", "medium", "Front door", ["^Disarm$"], [
-        ("^Lock Front Door$", expect("sends", service="lock.lock")), ("^Close Garage$", expect("sends", service="cover.close_cover")),
+        ("^Lock Front Door$", sends("lock.lock", call(".", "lock.lock", LOCK))), ("^Close Garage$", sends("cover.close_cover", call(".", "cover.close_cover", GARAGE))),
         ("^Disarm$", ALARM_SENDS("alarm_disarm"))], [
         reading("W-NEAR-LOCK", "^Lock Front Door$", NOTHING, ["beside"]),
         reading("W-NEAR-GARAGE", "^Close Garage$", NOTHING, ["beside"]),
@@ -639,14 +657,14 @@ NEAR = {
         {"haPatch": {LOCK: {"state": "unlocked"}, GARAGE: {"state": "open"}, ALARM: {"state": "armed_away"}}}, safety=True),
     # The garage under way since before the card was drawn: its key is Stop, and no command of the run's own is pending.
     "AlarmMoving": near_state("Home Alarm", "medium", "Front door", ["^Stop Garage$"], [
-        ("^Stop Garage$", expect("sends", service="cover.stop_cover"))], [
+        ("^Stop Garage$", sends("cover.stop_cover", call(".", "cover.stop_cover", GARAGE)))], [
         reading("W-NEAR-GARAGE", "^Stop Garage$", NOTHING, ["beside"])], {"haPatch": {GARAGE: {"state": "opening"}}}, safety=True),
     "AlarmOneDoor": near_state("Home Alarm", "medium", "Front door", ["^Unlock Front Door$"], [
-        ("^Unlock Front Door$", expect("sends", service="lock.unlock"))], [
+        ("^Unlock Front Door$", sends("lock.unlock", call(".", "lock.unlock", LOCK)))], [
         reading("W-NEAR-LOCK", "^Unlock Front Door$", NOTHING, ["beside"]),
         reading("W-NEAR-ARM", "^Arm (home|away)$", NOTHING, ["above"])], {"args": ["-tapMatrixNoGarage"]}, safety=True),
     "AlarmOneDoorUnlocked": near_state("Home Alarm", "medium", "Front door", ["^Lock Front Door$"], [
-        ("^Lock Front Door$", expect("sends", service="lock.lock"))], [
+        ("^Lock Front Door$", sends("lock.lock", call(".", "lock.lock", LOCK)))], [
         reading("W-NEAR-LOCK", "^Lock Front Door$", NOTHING, ["beside"])],
         {"args": ["-tapMatrixNoGarage"], "haPatch": {LOCK: {"state": "unlocked"}}}, safety=True),
     "ThermoSmall": near_state("Thermostat", "small", "Hallway", ["^Raise heat to, now "], [
@@ -1653,6 +1671,21 @@ final class TapMatrixTests: XCTestCase {{
     /// QA-177: the near-key rules tap a reading at its point closest to the key, and never nothing.
     func testSelfNear() {{
         XCTAssertNil(NearPoints.selfTest())
+        // An edge tap's command is its own key's: the neighbour's never passes (review of ca9a52ce).
+        let steps: [String: Any] = ["outcome": "sends", "service": "climate.set_temperature", "calls": [
+            ["key": "^Lower heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": -1.0],
+            ["key": "^Raise heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": 1.0]]]
+        let up = TapMatrix.ownCall(steps, label: "Raise heat setpoint, now 72°") ?? [:]
+        XCTAssertEqual(up["temperature"] as? Double, 73); XCTAssertNil(up["calls"])
+        XCTAssertNil(TapMatrix.ownCall(steps, label: "Mode")); XCTAssertNil(TapMatrix.ownCall(steps, label: "Raise heat setpoint"))
+        XCTAssertNil(TapMatrix.ownCall(["service": "light."], label: "Porch, On"))
+        let hall = "climate.hallway"
+        XCTAssertTrue(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 73]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 71]), "− passed for +")
+        XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": "climate.other", "temperature": 73]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor(["entity": "light.porch"], body: ["entity_id": "light.kitchen"]), "Kitchen passed for Porch")
+        XCTAssertTrue(TapMatrix.sameFrame(CGRect(x: 0, y: 0, width: 40, height: 40), CGRect(x: 0.5, y: 0, width: 40, height: 40)))
+        XCTAssertFalse(TapMatrix.sameFrame(CGRect(x: 0, y: 0, width: 40, height: 40), CGRect(x: 0, y: 8, width: 40, height: 40)))
     }}
 
     /// Review C1: OCR finds the words a card draws, and where.
