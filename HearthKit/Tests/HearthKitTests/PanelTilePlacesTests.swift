@@ -135,13 +135,19 @@ struct PanelTilePlacesTests {
         }
     }
 
+    /// Edge by edge: Linux's `CGRect.contains` compares unions exactly and fails on rounding.
+    static func holds(_ outer: CGRect, _ inner: CGRect) -> Bool {
+        inner.minX >= outer.minX - 0.01 && inner.minY >= outer.minY - 0.01
+            && inner.maxX <= outer.maxX + 0.01 && inner.maxY <= outer.maxY + 0.01
+    }
+
     /// A notice, its key, or both, coming or going: no point of a tile's place ever belongs to another tile.
     static func expectNoticeMovesNothing(_ card: Card, sourceLocation: SourceLocation = #_sourceLocation) {
         let without = card.frames(card.plan(card.calm))
         for taken in stride(from: CGFloat(10), through: card.height, by: 9) {
             let plan = card.plan(card.calm, notice: taken), with = card.frames(plan)
             for (id, frame) in with {
-                #expect(without[id]?.insetBy(dx: -0.01, dy: -0.01).contains(frame) == true, "\(id) with a notice of \(taken): \(card.label)", sourceLocation: sourceLocation)
+                #expect(without[id].map { holds($0, frame) } == true, "\(id) with a notice of \(taken): \(card.label), \(frame) not in \(String(describing: without[id]))", sourceLocation: sourceLocation)
                 #expect(frame.maxY <= card.height - taken + 0.001, "\(id) under the notice (\(taken)): \(card.label)", sourceLocation: sourceLocation)
             }
             #expect(plan.tiles.count + plan.hiddenCount == card.names.count, "\(card.label)", sourceLocation: sourceLocation)

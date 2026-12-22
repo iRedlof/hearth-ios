@@ -486,7 +486,8 @@ private func panelTilePlan(_ plan: PanelTilePlan, saying tiles: [PanelTile], pag
     let real = Dictionary(tiles.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let last = Set(plan.rows == plan.tileRows.count ? plan.tileRows.last?.map(\.tile.id) ?? [] : [])
     func cell(_ planned: PanelPlannedTile) -> PanelCell {
-        PanelCell(height: last.contains(planned.tile.id) ? plan.lastRowHeight : plan.rowHeight, inner: (planned.fullWidth ? page.size.width : plan.columnWidth) - 2 * page.geometry.horizontalPadding,
+        PanelCell(height: last.contains(planned.tile.id) ? plan.lastRowHeight : plan.rowHeight,
+                  inner: (planned.fullWidth ? page.size.width : plan.columnWidth) - 2 * page.geometry.horizontalPadding,
                   fullWidth: planned.fullWidth)
     }
     // The states share one size, the largest at which each that can fit does; a message has its own.

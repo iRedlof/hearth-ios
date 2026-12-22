@@ -138,8 +138,8 @@ struct PanelTilePlanCoreTextTests {
     }
 
     /// F-108e's measured table (four favourites, the long name first, on the four medium cards'
-    /// bodies): tiles shown at normal, 1.3x and 2x text. Before it, "Dehumidifier" at 1.3x left one.
-    @Test func oneLongNameTakesNoOtherTileOffTheCard() {
+    /// bodies): tiles shown at normal, 1.3x and 2x text. The first favourite stays first even where it leaves one tile.
+    @Test func aLongFirstNameLeavesAsManyTilesAsMeasured() {
         let bodies: [CGFloat: [(CGFloat, CGFloat)]] = [1: [(158, 95), (181, 109), (187, 112), (204, 124)],
                                                        1.3: [(158, 95), (181, 102), (187, 105), (204, 117)],
                                                        2: [(158, 95), (181, 109), (187, 112), (204, 99)]]
