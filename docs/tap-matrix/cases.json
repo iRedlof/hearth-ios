@@ -11014,8 +11014,13 @@
    "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
   },
   "CPW-X-LATEDONE": {
-   "substitute": false,
-   "why": "awaiting the coordinator's sign-off: SUBSTITUTE (proposed): the keys leave the card at the deadline itself (CpCardModelTests QA-111 deadline tests); a tap racing that redraw is refused by the brain's phase rules (its command tests); a seeded stage can't hold the past-deadline keys on screen"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved: the card removes its keys at the deadline itself (pinned by HearthKit's CpCardModelTests QA-111 at-deadline tests), and a tap that races WidgetKit's redraw is refused by the brain's phase rules"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE: the card removes its keys at the deadline itself (pinned by HearthKit's CpCardModelTests QA-111 at-deadline tests), and a tap that races WidgetKit's redraw is refused by the brain's phase rules; a seeded stage can't hold the past-deadline keys on screen"
   },
   "CPW-X-PROMPTUP-OPEN": {
    "approval": {

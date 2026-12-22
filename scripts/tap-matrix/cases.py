@@ -579,9 +579,9 @@ NOT_AUTOMATED = {
     # Recorded run 1: the card drops Keep charging / I'm done AT the deadline (QA-111, CpCardModelTests "at the
     # deadline itself … the hourglass"), so "tapped just past the deadline" is a race with WidgetKit's redraw that no
     # seeded stage can hold open. Proposed substitute, awaiting sign-off (unsigned it counts as notRun).
-    "CPW-X-LATEDONE": ("SUBSTITUTE (proposed): the keys leave the card at the deadline itself (CpCardModelTests QA-111 "
-                       "deadline tests); a tap racing that redraw is refused by the brain's phase rules (its command "
-                       "tests); a seeded stage can't hold the past-deadline keys on screen", True),
+    "CPW-X-LATEDONE": ("SUBSTITUTE: the card removes its keys at the deadline itself (pinned by HearthKit's CpCardModelTests "
+                       "QA-111 at-deadline tests), and a tap that races WidgetKit's redraw is refused by the brain's phase "
+                       "rules; a seeded stage can't hold the past-deadline keys on screen", True),
     **{r: ("SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with "
            "cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays", True)
        for r in OPEN_ROWS},
@@ -621,6 +621,8 @@ APPROVED = {
     "DL-CPSETUP": "approved", "DL-TESLA": "approved",
     "W-ALL-PLACEHOLDER": "provisional: QA-94's fix must add a test that each provider's placeholder body sits on the no-open catcher",
     "W-THERMO-REFRESH-NOORIGIN": "approved as unreachable",
+    "CPW-X-LATEDONE": ("approved: the card removes its keys at the deadline itself (pinned by HearthKit's CpCardModelTests "
+                       "QA-111 at-deadline tests), and a tap that races WidgetKit's redraw is refused by the brain's phase rules"),
     **{r: "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the "
           "Simulator case asserts no Hearth sheet, nothing sent, the card stays"
        for r in OPEN_ROWS},
