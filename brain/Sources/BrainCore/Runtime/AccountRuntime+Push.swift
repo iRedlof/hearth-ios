@@ -336,6 +336,16 @@ extension AccountRuntime {
         await pushes.forgetDevice(id, ending: ending)
     }
 
+    /// `phone` registered with another account (QA-48): this one no longer pushes to it
+    /// (`PushCenter.release`), and a run tied to it goes on, off the phone. Whether it held any.
+    func releasePhone(to phone: PushDevice) async -> Bool {
+        let gone = await pushes.release(to: phone)
+        if let record = runRecord, let tied = pushTrack.device ?? record.deviceId, gone.contains(tied) {
+            pushTrack = PushTrack(run: record.startedAt)
+        }
+        return !gone.isEmpty
+    }
+
     // MARK: - Helpers
 
     /// ChargePoint's phases while it waits for a charged car to leave (HearthCore's move states).

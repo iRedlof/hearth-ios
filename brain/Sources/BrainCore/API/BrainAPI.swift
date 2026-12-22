@@ -484,7 +484,7 @@ public struct BrainAPI: Sendable {
             return await refusal(.badRequest, APIInput.phoneDeviceRule)
         }
         do {
-            try await unit.runtime.pushes.register(device, merge: merge)
+            try await host.registerPush(device, merge: merge, on: unit)
             await unit.runtime.noteRegistration()
             return Response(status: .noContent)
         } catch {

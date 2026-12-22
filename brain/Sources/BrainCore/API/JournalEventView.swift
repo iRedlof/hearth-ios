@@ -261,6 +261,9 @@ struct JournalView {
 
     /// "iPhone …2486 registered · 1 Live Activity · push-to-start · widget · alerts".
     static func registrationText(_ e: JournalEntry) -> String {
+        if e.outcome == JournalEntry.releasedOutcome {
+            return ["iPhone …\(e.device ?? "") released", e.note].compactMap { $0 }.joined(separator: " · ")
+        }
         let counts = [(e.activityTokens ?? 0) > 0 ? "\(e.activityTokens ?? 0) Live Activity" : "no Live Activity",
                       (e.pushToStartTokens ?? 0) > 0 ? "push-to-start" : "no push-to-start",
                       (e.widgetTokens ?? 0) > 0 ? "widget" : nil, (e.alertTokens ?? 0) > 0 ? "alerts" : nil]
