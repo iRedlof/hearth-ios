@@ -66,12 +66,12 @@ extension TileRun {
         case .notSent?: return since < tileRunEndingShownFor ? .notSent : .idle
         case .unconfirmed?: return since < tileRunEndingShownFor ? .unconfirmed : .idle
         case nil:
-            if since < tileRunBound { return .running }
             guard since < tileRunBound + tileRunEndingShownFor else { return .idle }
-            // Never claimed, and too late to be: it was not sent. An entry drawn ahead comes from a record
-            // read while it still could be claimed, so that one can't say so.
-            let settled = (readAt ?? now).timeIntervalSince(startedAt) >= tileRunBound
-            return sentAt == nil && settled ? .notSent : .unconfirmed
+            // Read after the send deadline and never claimed: it was not sent. An entry drawn ahead comes
+            // from a record read while it still could be claimed, and nothing runs when iOS shows it, so
+            // that one can't say so.
+            if sentAt == nil, (readAt ?? now).timeIntervalSince(startedAt) > widgetDispatchHardCap { return .notSent }
+            return since < tileRunBound ? .running : .unconfirmed
         }
     }
 

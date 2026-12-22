@@ -308,14 +308,18 @@ struct TileRunTests {
         #expect(tileRunRedrawDates(store.runs(), after: t) == [bound, gone])
         #expect(tileRunNextRead(store.runs(), now: t, normal: gone) == t.addingTimeInterval(tileRunReadBackAfter))
         #expect(tileRunNextRead(store.runs(), now: bound, normal: gone) == gone)
-        #expect(begun.phase(now: bound.addingTimeInterval(-0.1)) == .running)
         // Never claimed, read once it can't be: not sent. Drawn ahead while it still could be: not known.
+        let deadline = t.addingTimeInterval(widgetDispatchHardCap)
+        #expect(begun.phase(now: deadline) == .running)
+        #expect(begun.phase(now: deadline.addingTimeInterval(0.1)) == .notSent)
         #expect(begun.phase(now: bound) == .notSent)
+        #expect(begun.phase(now: bound.addingTimeInterval(-0.1), readAt: deadline) == .running)
         #expect(begun.phase(now: bound, readAt: t) == .unconfirmed)
         // Resumed after the bound, it still can't send.
         #expect(try store.claimDispatch(begun, preflightEnded: bound, monotonicAge: tileRunBound, now: bound) == .late(.hardCap))
         #expect(try store.claimDispatch(begun, preflightEnded: t, monotonicAge: 1, now: t.addingTimeInterval(1)) == .claimed)
         let claimed = try #require(store.runs()[script])
+        #expect(claimed.phase(now: bound.addingTimeInterval(-0.1)) == .running)
         #expect(claimed.phase(now: bound) == .unconfirmed)
         for run in [begun, claimed] {
             #expect(run.phase(now: gone) == .idle)
