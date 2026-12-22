@@ -1813,6 +1813,7 @@ final class TapMatrix {
                 return cache.items
             }
             var snapshotCount = 0
+            settleTree(scope)
             if let trusted = snapshotLabels(scope, frame: frame, count: &snapshotCount) {
                 lastReadPath = "snapshot"
                 readCache = (picture, frame, Date(), tapEpoch, trusted)
@@ -1960,6 +1961,29 @@ final class TapMatrix {
     }
 
     static let stepButtonWords: Set<String> = ["Not yet", "Cancel"]
+
+    /// After any tap, per-element reads wait until the card's tree holds still (the same labels in two
+    /// snapshots 0.3 s apart, up to 3 s): an element read while WidgetKit swaps the entry can vanish
+    /// between its query and its frame, and XCUITest then ends the method (rerun A, "[0-9]+ min").
+    private var settledEpoch = -1
+    func settleTree(_ scope: XCUIElement) {
+        guard settledEpoch != tapEpoch else { return }
+        func labels() -> [String]? {
+            guard let snap = try? scope.snapshot() else { return nil }
+            var out: [String] = []
+            func walk(_ n: XCUIElementSnapshot) { if !n.label.isEmpty { out.append("\(n.elementType.rawValue):\(n.label)") }; n.children.forEach(walk) }
+            walk(snap); return out
+        }
+        let until = Date().addingTimeInterval(3)
+        var last = labels()
+        while Date() < until {
+            Thread.sleep(forTimeInterval: 0.3)
+            let now = labels()
+            if now != nil, now == last { settledEpoch = tapEpoch; return }
+            last = now
+        }
+        NSLog("TAPMATRIX card tree didn't hold still in 3 s")
+    }
 
     /// What the card draws once SpringBoard has re-hosted it (a page away and back): the headless
     /// Simulator draws a Home Screen widget's new entries only then (2026-12-21, plan.md).
@@ -2131,6 +2155,7 @@ final class TapMatrix {
         guard let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3 else {
             return nil
         }
+        settleTree(scope)
         let q = (button ? scope.buttons : scope.staticTexts).matching(predicate)
         var hits: [(CGRect, Bool)] = []
         for i in 0..<min(q.count, 6) {
