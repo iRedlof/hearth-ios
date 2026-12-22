@@ -3523,6 +3523,8 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNotNil(TapMatrix.pictureDiffers(before: working([ring, word]), after: working([ring, word], ink: (30, 15))), "a change beside the ring passed")
         XCTAssertNotNil(TapMatrix.pictureDiffers(before: working([ring, word]), after: working([word])), "a ring that went passed")
         XCTAssertNotNil(TapMatrix.pictureDiffers(before: working([ring, ring, word]), after: working([ring, ring, word])), "three working parts passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: working([ring, word]), after: working([ring])), "a working part that went away passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: working([ring, word]), after: working([ring, word.offsetBy(dx: 5, dy: 0)])), "a working part that moved passed")
         // Just before a tap: what was read is still there.
         func live(_ l: String, _ x: CGFloat, key: Bool = true, hittable: Bool = true) -> TapMatrix.Item {
             TapMatrix.Item(label: l, isButton: key, frame: CGRect(x: x, y: 0, width: 10, height: 10), hittable: hittable)
