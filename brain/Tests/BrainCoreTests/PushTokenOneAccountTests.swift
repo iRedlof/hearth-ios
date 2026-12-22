@@ -126,6 +126,38 @@ import Testing
         #expect(h.apns.sent.count == 2)
     }
 
+    /// The moved phone's own other tokens too: its new install registered with others.
+    @Test func aRetryToAnotherTokenOfThePhoneThatMovedIsNotSent() async throws {
+        let moving = Moving()
+        let h = try await PushHarness.make(pause: { _ in await moving.move() })
+        defer { h.cleanup() }
+        try await h.center.saveKey(try PushFixtures.key())
+        try await h.center.register(PushFixtures.device(widget: PushFixtures.widget))
+        await moving.set {
+            _ = await h.center.release(to: PushFixtures.device(PushFixtures.deviceB, start: nil, activities: []))
+        }
+        h.apns.reply(.status(503, reason: nil))
+        await h.center.enqueueWidgets(urgent: true)
+        await h.center.drain()
+        #expect(h.apns.sent.map(\.token) == [PushFixtures.widget], "the first try only")
+    }
+
+    /// The phone back in the account: the run tells it everything again, as to a phone it never told.
+    @Test func aPhoneThatComesBackIsToldTheRunAgain() async throws {
+        let h = try await BrainRunPushTests.phoneRun()
+        defer { h.cleanup() }
+        await h.runFor(120)
+        let phone = try #require(await h.runtime.pushes.registeredDevices().first)
+        let started = try #require(await h.runtime.runRecord?.startedAt)
+        try #require(await h.runtime.pushTrack.shown != nil)
+        #expect(await h.runtime.releasePhone(to: PushFixtures.device(PushFixtures.deviceB, start: nil)))
+        #expect(await h.runtime.pushTrack == PushTrack(run: started), "nothing of what the gone phone was shown")
+        let before = await h.pushesSent().count
+        try await h.runtime.pushes.register(phone)
+        await h.runFor(60)
+        #expect(await h.pushesSent().dropFirst(before).contains { $0.pushType == "liveactivity" })
+    }
+
     /// What happens while a retry waits.
     actor Moving {
         private var step: (@Sendable () async -> Void)?
@@ -196,6 +228,99 @@ import Testing
             #expect(await Self.holders(h, of: PushFixtures.alert).count == 1, "one account, never two or none")
             #expect(await h.secrets.all().contains(PushFixtures.alert), "and the token stays a secret")
         }
+    }
+
+    /// The overlap itself, held open: a second registration never begins while one is under way.
+    @Test func aSecondRegistrationWaitsForTheOneUnderWay() async throws {
+        let (h, a, b) = try await Self.twoAccounts()
+        defer { h.cleanup() }
+        let inside = Inside()
+        for center in await [a.runtime.pushes, b.runtime.pushes] {
+            await center.setRegistrationHook {
+                await inside.enter()
+                // Long enough for the other one to arrive, were nothing holding it back.
+                for _ in 0..<40 {
+                    if await inside.now > 1 { break }
+                    try? await Task.sleep(nanoseconds: 5_000_000)
+                }
+                await inside.leave()
+            }
+        }
+        async let one: Void = Self.register(h, Self.before)
+        async let two: Void = Self.register(h, Self.after, Self.afterTokens)
+        _ = try await (one, two)
+        #expect(await inside.most == 1, "one at a time across the accounts")
+        #expect(await Self.holders(h, of: PushFixtures.alert).count == 1)
+    }
+
+    actor Inside {
+        private(set) var now = 0
+        private(set) var most = 0
+        func enter() { now += 1; most = max(most, now) }
+        func leave() { now -= 1 }
+    }
+
+    // MARK: - The account a phone is linked to (#308's review)
+
+    static func registerTheOldWay(_ h: HostHarness, _ install: UUID, _ changes: [String: Any] = [:]) async throws {
+        let body = jsonBody(registration(install, changes))
+        try await h.test { client in
+            try await client.execute(uri: "/v1/push/register", method: .post, headers: authorized(),
+                                     body: body) { #expect($0.status == .noContent, "\($0.text)") }
+        }
+    }
+
+    /// B's phone registers once through `/v1/push/register`, which reaches the account bound first (A):
+    /// it stays B's, with what it sent, and A never has it.
+    @Test func aLinkedPhoneRegisteringTheOldWayStaysWithItsAccount() async throws {
+        let (h, a, b) = try await Self.twoAccounts()
+        defer { h.cleanup() }
+        try await Self.register(h, Self.after)
+        try await Self.registerTheOldWay(h, Self.after, ["widgetToken": PushFixtures.token("9", length: 128)])
+        #expect(await Self.holders(h, of: PushFixtures.alert) == [Self.accountB])
+        #expect(await a.runtime.pushes.book.devices.isEmpty)
+        #expect(await b.runtime.pushes.device(PushFixtures.deviceB)?.widgetToken == PushFixtures.token("9", length: 128))
+        #expect(await Self.registrationLines(a).isEmpty)
+        #expect(await Self.registrationLines(b).allSatisfy { $0.outcome == nil }, "never released")
+        await b.runtime.pushes.enqueue(.alert(CpAlertContent(title: "T", body: "B", id: "test"), timeSensitive: true),
+                                       for: PushFixtures.deviceB)
+        await b.runtime.pushes.drain()
+        #expect(b.apns.sent.map(\.token) == [PushFixtures.alert], "B still alerts it")
+    }
+
+    /// A phone linked to no account registers with the account bound first, as before.
+    @Test func aPhoneNotLinkedRegistersTheOldWayWithTheFirstAccount() async throws {
+        let (h, a, b) = try await Self.twoAccounts()
+        defer { h.cleanup() }
+        try await Self.registerTheOldWay(h, try #require(UUID(uuidString: Self.otherPhone)))
+        #expect(await a.runtime.pushes.device(Self.otherPhone) != nil)
+        #expect(await b.runtime.pushes.book.devices.isEmpty)
+    }
+
+    /// An admin route names its account: another account's phone is refused there, and nothing moves.
+    @Test func anAdminRouteNeverTakesAnotherAccountsPhone() async throws {
+        let (h, a, _) = try await Self.twoAccounts()
+        defer { h.cleanup() }
+        try await Self.register(h, Self.after)
+        let body = jsonBody(Self.registration(Self.after))
+        try await h.test { client in
+            try await client.execute(uri: "/v1/accounts/\(Self.accountA.rawValue)/push/register", method: .post,
+                                     headers: authorized(), body: body) { #expect($0.status == .conflict, "\($0.text)") }
+        }
+        #expect(await Self.holders(h, of: PushFixtures.alert) == [Self.accountB])
+        #expect(await a.runtime.pushes.book.devices.isEmpty)
+    }
+
+    /// 0.3.41 left the same install in both books after an old-way registration: as the brain starts it
+    /// goes to the account it is linked to, not to the newer registration.
+    @Test func atTheStartAPhoneInBothBooksGoesToTheAccountItIsLinkedTo() async throws {
+        let (h, a, b) = try await Self.twoAccounts()
+        defer { h.cleanup() }
+        try await b.runtime.pushes.register(PushFixtures.device(PushFixtures.deviceB, start: nil, at: t0))
+        h.clock.advance(60)
+        try await a.runtime.pushes.register(PushFixtures.device(PushFixtures.deviceB, start: nil, at: h.clock.now()))
+        try await h.host.start()
+        #expect(await Self.holders(h, of: PushFixtures.alert) == [Self.accountB])
     }
 
     @Test func aRegistrationThatCannotBeSavedMovesNothing() async throws {

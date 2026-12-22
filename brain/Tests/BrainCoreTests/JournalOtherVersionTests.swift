@@ -46,6 +46,34 @@ import Testing
         #expect(!report.status.isEmpty)
     }
 
+    /// 0.3.42's `released` lines (QA-48): a kind 0.3.41 knows, with an outcome and a note it does not.
+    @Test func aJournalWithReleaseLinesIsReadWhole() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("journal-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appendingPathComponent(JournalPolicy.directoryName)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let time = try Date("2026-12-22T12:56:09Z", strategy: .iso8601)
+        let ms = Int64(time.timeIntervalSince1970 * 1000)
+        let notes = ["the phone registered with another account", "one token registered with another account"]
+        let lines = notes.enumerated().map { index, note in
+            Self.line("\(ms + Int64(index) * 1000)-0000000\(index)", "12:56:0\(9 - 1 + index)",
+                      #""device":"4f2a","kind":"registration","note":"\#(note)","outcome":"released""#)
+        }
+        try Data((lines.joined(separator: "\n") + "\n").utf8)
+            .write(to: directory.appendingPathComponent("events-2026-12-22.jsonl"))
+        let journal = EventJournal(directory: directory, timeZone: losAngeles, secrets: SecretRegistry())
+        journal.log(JournalEntry(t: time + 60, kind: .error).with { $0.note = "written after the rollback" })
+        await journal.flush()
+        let entries = await journal.entries(onDayOf: time)
+        #expect(entries.map(\.kind) == [.registration, .registration, .error])
+        #expect(entries.prefix(2).map(\.note) == notes && entries[0].outcome == "released")
+        #expect(await journal.newest(before: nil, limit: 100).count == 3)
+        let view = JournalView(timeZone: losAngeles, secrets: [])
+        #expect(entries.allSatisfy { !JournalView.registrationText($0).isEmpty && !view.tone($0).isEmpty })
+        let report = DailyHealth.report(day: "2026-12-22", lines: entries, after: [], partial: false, at: time + 3600)
+        #expect(report.status == "ok")
+    }
+
     /// The day's kept report too: 0.3.42's has numbers and findings 0.3.41 does not know.
     @Test func aKeptReportWithNumbersThisBrainDoesNotKnowIsRead() throws {
         let kept = #"{"day":"2026-12-22","computedAt":"2026-12-23T08:00:00-08:00","partial":false,"status":"p2","#
