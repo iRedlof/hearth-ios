@@ -73,7 +73,8 @@ enum TapMatrixSeams {
             config.lockId = ""; config.garageId = nil
             config.doorIdsJson = #"["binary_sensor.back_door","binary_sensor.patio_door"]"#
         }
-        if arguments.contains(noGarageFlag) { config.garageId = nil }   // W-NEAR-*: the alarm card's single door row
+        // W-NEAR-*: the alarm card's single door row. "" is None; nil is "never chosen", and Hearth then takes the one garage in Doors.
+        if arguments.contains(noGarageFlag) { config.garageId = "" }
         do {
             try HaConfigStore.save(config)
             defaults?.set(config.baseUrl, forKey: stubKey)

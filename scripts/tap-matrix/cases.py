@@ -431,7 +431,7 @@ WIDGETS = {
     "Home Alarm": {"family": "medium", "marker": "Front door", "identity": ["^Arm home$"], "rules": [
         {"match": "^Arm home$", "row": "W-ALARM-ARM", "expect": expect("sends", service="alarm_control_panel.alarm_arm_home")},
         {"match": "^Arm away$", "row": "W-ALARM-ARM", "expect": expect("sends", service="alarm_control_panel.alarm_arm_away")},
-        {"match": "^Disarm$", "row": "W-ALARM-DISARM", "expect": expect("sends", service="alarm_control_panel.alarm_disarm")},
+        {"match": "^Disarm, Disarm$", "row": "W-ALARM-DISARM", "expect": expect("sends", service="alarm_control_panel.alarm_disarm")},
         # The row keys are spoken with their door (rowKeyAccessibilityLabel), exactly: "Open Settings" or a
         # held "Try again, Unlock Front Door" is another key, and stays unmapped here (rerun L).
         {"match": "^Lock Front Door$", "row": "W-LOCK-LOCK", "expect": expect("sends", service="lock.lock")},
@@ -656,9 +656,15 @@ FAV_TILES = [(tiles(DEMO_FAVOURITES, "On|Off"), sends(".turn_", *[c for n, e in 
 QUICK_TILES = [(tiles(DEMO_QUICK, "Never run|Last: .+"), sends("script.turn_on", *[call(f"^{n}, ", "script.turn_on", e) for n, e in zip(DEMO_QUICK, QUICK_IDS)]))]
 
 
-def near_state(gallery, family, marker, identity, keys, rules, seed=None, safety=False):
+def near_state(gallery, family, marker, identity, keys, rules, seed=None, safety=False, hides=()):
+    """`hides`: what this card must not draw; with it, it is another card and nothing is tapped."""
     return {"seed": dict({"gallery": gallery, "family": family, "marker": marker}, **(seed or {})), "identity": identity,
-            "keys": keys, "rules": rules, "safety": safety}
+            "keys": keys, "rules": rules, "safety": safety, "hides": list(hides)}
+
+
+def near_card(sid):
+    """What a near group's card must and must not draw before any tap."""
+    return dict({"identity": NEAR[sid]["identity"]}, **({"hides": NEAR[sid]["hides"]} if NEAR[sid]["hides"] else {}))
 
 
 NEAR = {
@@ -670,10 +676,10 @@ NEAR = {
         reading("W-NEAR-ARM", "^Arm (home|away)$", NOTHING, ["above"])], safety=True),
     "AlarmArmed": near_state("Home Alarm", "medium", "Front door", ["^Disarm$"], [
         ("^Lock Front Door$", sends("lock.lock", call(".", "lock.lock", LOCK))), ("^Close Garage$", sends("cover.close_cover", call(".", "cover.close_cover", GARAGE))),
-        ("^Disarm$", ALARM_SENDS("alarm_disarm"))], [
+        ("^Disarm, Disarm$", ALARM_SENDS("alarm_disarm"))], [   # said twice: QA-239; its fix changes this name
         reading("W-NEAR-LOCK", "^Lock Front Door$", NOTHING, ["beside"]),
         reading("W-NEAR-GARAGE", "^Close Garage$", NOTHING, ["beside"]),
-        reading("W-NEAR-ARM", "^Disarm$", NOTHING, ["above"])],
+        reading("W-NEAR-ARM", "^Disarm, Disarm$", NOTHING, ["above"])],
         {"haPatch": {LOCK: {"state": "unlocked"}, GARAGE: {"state": "open"}, ALARM: {"state": "armed_away"}}}, safety=True),
     # The garage under way since before the card was drawn: its key is Stop, and no command of the run's own is pending.
     "AlarmMoving": near_state("Home Alarm", "medium", "Front door", ["^Stop Garage$"], [
@@ -682,11 +688,11 @@ NEAR = {
     "AlarmOneDoor": near_state("Home Alarm", "medium", "Front door", ["^Unlock Front Door$"], [
         ("^Unlock Front Door$", sends("lock.unlock", call(".", "lock.unlock", LOCK)))], [
         reading("W-NEAR-LOCK", "^Unlock Front Door$", NOTHING, ["beside"]),
-        reading("W-NEAR-ARM", "^Arm (home|away)$", NOTHING, ["above"])], {"args": ["-tapMatrixNoGarage"]}, safety=True),
+        reading("W-NEAR-ARM", "^Arm (home|away)$", NOTHING, ["above"])], {"args": ["-tapMatrixNoGarage"]}, safety=True, hides=["Garage"]),
     "AlarmOneDoorUnlocked": near_state("Home Alarm", "medium", "Front door", ["^Lock Front Door$"], [
         ("^Lock Front Door$", sends("lock.lock", call(".", "lock.lock", LOCK)))], [
         reading("W-NEAR-LOCK", "^Lock Front Door$", NOTHING, ["beside"])],
-        {"args": ["-tapMatrixNoGarage"], "haPatch": {LOCK: {"state": "unlocked"}}}, safety=True),
+        {"args": ["-tapMatrixNoGarage"], "haPatch": {LOCK: {"state": "unlocked"}}}, safety=True, hides=["Garage"]),
     "ThermoSmall": near_state("Thermostat", "small", "Hallway", ["^Raise heat to, now "], [
         ("^Lower heat to", STEP_SENDS), ("^Raise heat to", STEP_SENDS)], [
         reading("W-NEAR-THERMO-S", "^(Lower|Raise) heat to", READINGS, ["above"], "Hallway|Bedroom|°", links=True),
@@ -744,7 +750,7 @@ RELOAD_KEY = "^Check again$"
 # past that gap are the neighbour's own, 1 pt inside its area. {state: [(name, its keys' indices, keys whose gaps are tapped)]}
 GROWN = {"Alarm": [("Door", [0], [RELOAD_KEY, "^Unlock Front Door$"]), ("Garage", [1], ["^Open Garage$"]), ("ArmHome", [2], ["^Arm home$"]), ("ArmAway", [3], ["^Arm away$"])],
          "AlarmOneDoor": [("Door", [0], [RELOAD_KEY, "^Unlock Front Door$"])], "ThermoMedium": [("Steps", [0, 1], [RELOAD_KEY, "^(Lower|Raise) heat setpoint"])],
-         "AlarmArmed": [("Door", [0], ["^Lock Front Door$"]), ("Garage", [1], ["^Close Garage$"]), ("Disarm", [2], ["^Disarm$"])],
+         "AlarmArmed": [("Door", [0], ["^Lock Front Door$"]), ("Garage", [1], ["^Close Garage$"]), ("Disarm", [2], ["^Disarm, Disarm$"])],
          "AlarmMoving": [("Garage", [0], ["^Stop Garage$"])], "AlarmOneDoorUnlocked": [("Door", [0], ["^Lock Front Door$"])]}
 
 
@@ -1120,10 +1126,10 @@ def cases():
                   extra={"identity": spec["identity"]})
     for method, gid, sid, rules, proof in near_groups():
         add_group(gid, method, "widget", NEAR[sid]["seed"], [],
-                  extra=dict({"identity": NEAR[sid]["identity"], "near": rules}, **({"proofOnly": True} if proof else {})))
+                  extra=dict(near_card(sid), near=rules, **({"proofOnly": True} if proof else {})))
     # Each Alarm card with other keys than the usual one, opened and read, never tapped: its keys' names and areas for a few seconds' cost.
     for sid in ("AlarmArmed", "AlarmMoving", "AlarmOneDoor", "AlarmOneDoorUnlocked"):
-        add_group(f"near:{sid}:Read", "testNearReadCards", "widget", NEAR[sid]["seed"], [], extra={"identity": NEAR[sid]["identity"], "near": [], "proofOnly": True})
+        add_group(f"near:{sid}:Read", "testNearReadCards", "widget", NEAR[sid]["seed"], [], extra=dict(near_card(sid), near=[], proofOnly=True))
     for word, limit in (("Raise", 95), ("Lower", 45)):
         add_group(f"near:ThermoLimit:{word}", f"testNearThermoLimit{word}", "widget", dict(NEAR["ThermoMedium"]["seed"], haPatch={HALLWAY: {"attributes": {"temperature": limit}}}), [],
                   extra={"identity": [f"^{word} heat setpoint, now {limit}°, unavailable$"], "near": [unusable(f"^{word} heat setpoint, .*, unavailable$")], "proofOnly": True})

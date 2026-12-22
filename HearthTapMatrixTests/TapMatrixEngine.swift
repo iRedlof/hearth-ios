@@ -966,7 +966,9 @@ final class TapMatrix {
             return record(gid: gid, row: "*", target: "near", pass: false, detail: "HARNESS FAULT: \(baseFault ?? "base not shown")")
         }
         let f = frame(), items = labels(in: f)
-        if let fault = lastReadFault ?? (items.isEmpty ? "nothing read on the card" : identity.lazy.compactMap({ Self.identityMissing($0, labels: items.map(\.label)) }).first) {
+        let hides = groups.first { $0["id"] as? String == gid }?["hides"] as? [String] ?? []
+        if let fault = lastReadFault ?? (items.isEmpty ? "nothing read on the card" : identity.lazy.compactMap({ Self.identityMissing($0, labels: items.map(\.label)) }).first)
+            ?? Self.hiddenDrawn(hides, labels: items.map(\.label)) {
             return record(gid: gid, row: "*", target: "near", pass: false, detail: "card read (\(lastReadPath)): \(fault)")
         }
         caseBaseKeys = items.filter(\.isButton).map(\.label)
@@ -2679,6 +2681,16 @@ final class TapMatrix {
         }
         walk(snap)
         return out.sorted()
+    }
+
+    /// What the group's card must not draw (`hides`, pure, self-tested): with it, it is another card than the case names.
+    static func hiddenDrawn(_ hides: [String], labels: [String]) -> String? {
+        for pattern in hides {
+            if let drawn = labels.first(where: { $0.range(of: pattern, options: .regularExpression) != nil }) {
+                return "not the card this case names: it draws '\(drawn)'"
+            }
+        }
+        return nil
     }
 
     /// Why the widget read isn't the group's own (pure, self-tested); nil when it is, or none is named.

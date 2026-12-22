@@ -18,7 +18,7 @@ enum NearAreas {
             CGRect(x: x - g.leading, y: top - g.top, width: g.leading + width + g.trailing, height: g.top + height + g.bottom)
         }
         let door = has("^(Unlock|Lock) Front Door$", key.text), garage = has("^(Open|Close|Stop) Garage$", key.text)
-        if door || garage || has("^(Arm home|Arm away|Disarm)$", key.text) {
+        if door || garage || has("^(Arm home|Arm away|Disarm, Disarm)$", key.text) {
             let rows = labels.contains { has("Garage", $0.text) } ? alarmDoorRowsLayout(availableHeight: available, textScale: 1) : nil
             let touch = alarmKeyTouch(available: available, rows: rows)
             guard door || garage else { return grown(touch.arm, top: keysTop, height: PanelLayout.keyHeight, x: r.minX, width: r.width) }
@@ -61,11 +61,12 @@ enum NearAreas {
         let home = key("Arm home", 142, 124.3, 94.3, 34), two = [unlock, open, home]
         let one = [key("Unlock Front Door", 277.3, 57.7, 52.3, 32), home]
         let value: Label = ("72°", false, CGRect(x: 280, y: 70, width: 30, height: 20))
+        let disarm = key("Disarm, Disarm", 142, 124.3, 194.7, 34)   // spoken twice: QA-239
         let minus = key("Lower heat setpoint, now 72°", 233, 57.7, 31, 31), plus = key("Raise heat setpoint, now 72°", 313, 57.7, 31, 31)
         let steps = [minus, value, plus]
         if let why = wrong(unlock, two, 277.3...336.6, 39.0...76.7) ?? wrong(open, two, 277.3...336.6, 80.7...118.3)
             ?? wrong(home, two, 142...236.3, 122.3...164.3) ?? wrong(one[0], one, 277.3...336.6, 57.7...101.7)
-            ?? wrong(home, one, 142...236.3, 120.3...164.3)
+            ?? wrong(home, one, 142...236.3, 120.3...164.3) ?? wrong(disarm, [unlock, open, disarm], 142...336.7, 122.3...164.3)
             ?? wrong(minus, steps, 233...277, 57.7...101.7) ?? wrong(plus, steps, 313...357, 57.7...101.7) { return why }
         guard area(of: minus, in: [minus, plus], card: card)?.isNull == true else { return "a − without its value was placed" }
         return area(of: key("Kitchen, On", 10, 50, 100, 50), in: two, card: card) == nil ? nil : "a Lights tile grew"

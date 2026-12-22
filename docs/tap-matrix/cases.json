@@ -8976,7 +8976,7 @@
        "outcome": "sends",
        "service": "alarm_control_panel.alarm_disarm"
       },
-      "match": "^Disarm$",
+      "match": "^Disarm, Disarm$",
       "row": "W-ALARM-DISARM"
      },
      {
@@ -14398,7 +14398,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "least": 1,
      "links": false,
      "mode": "reading",
@@ -14453,7 +14453,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
@@ -14572,7 +14572,7 @@
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "edges",
      "row": "W-NEAR-EDGE",
      "sides": [
@@ -14644,7 +14644,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "least": 1,
      "links": false,
      "mode": "reading",
@@ -14720,7 +14720,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "least": 1,
      "links": false,
      "mode": "reading",
@@ -14796,7 +14796,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "least": 1,
      "links": false,
      "mode": "reading",
@@ -14872,7 +14872,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "least": 1,
      "links": false,
      "mode": "reading",
@@ -16290,7 +16290,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
@@ -16341,7 +16341,7 @@
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "edges",
      "row": "W-NEAR-EDGE",
      "sides": [
@@ -16390,7 +16390,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
@@ -16441,7 +16441,7 @@
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "edges",
      "row": "W-NEAR-EDGE",
      "sides": [
@@ -16490,7 +16490,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
@@ -16541,7 +16541,7 @@
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "edges",
      "row": "W-NEAR-EDGE",
      "sides": [
@@ -16590,7 +16590,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
@@ -16641,7 +16641,7 @@
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "edges",
      "row": "W-NEAR-EDGE",
      "sides": [
@@ -16690,7 +16690,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
@@ -16741,7 +16741,7 @@
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "edges",
      "row": "W-NEAR-EDGE",
      "sides": [
@@ -16790,7 +16790,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
@@ -16836,7 +16836,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
@@ -16882,7 +16882,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
@@ -16928,7 +16928,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
@@ -17000,7 +17000,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "least": 1,
      "links": false,
      "mode": "reading",
@@ -17048,7 +17048,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "least": 1,
      "links": false,
      "mode": "reading",
@@ -17096,7 +17096,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "least": 1,
      "links": false,
      "mode": "reading",
@@ -17154,7 +17154,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
@@ -17340,7 +17340,7 @@
       "noReads": true,
       "outcome": "noop"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
@@ -17363,7 +17363,7 @@
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
-     "keys": "^Disarm$",
+     "keys": "^Disarm, Disarm$",
      "mode": "edges",
      "reported": true,
      "row": "W-NEAR-EDGE",
@@ -18398,6 +18398,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor",
    "identity": [
     "^Unlock Front Door$"
@@ -18467,6 +18470,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Edges0",
    "identity": [
     "^Unlock Front Door$"
@@ -18507,6 +18513,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:P2",
    "identity": [
     "^Unlock Front Door$"
@@ -18559,6 +18568,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:P3",
    "identity": [
     "^Unlock Front Door$"
@@ -18611,6 +18623,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:P4",
    "identity": [
     "^Unlock Front Door$"
@@ -18663,6 +18678,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:P5",
    "identity": [
     "^Unlock Front Door$"
@@ -18715,6 +18733,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0SweepP1",
    "identity": [
     "^Unlock Front Door$"
@@ -18756,6 +18777,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0EdgesP1",
    "identity": [
     "^Unlock Front Door$"
@@ -18799,6 +18823,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0SweepP2",
    "identity": [
     "^Unlock Front Door$"
@@ -18840,6 +18867,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0EdgesP2",
    "identity": [
     "^Unlock Front Door$"
@@ -18883,6 +18913,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0SweepP3",
    "identity": [
     "^Unlock Front Door$"
@@ -18924,6 +18957,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0EdgesP3",
    "identity": [
     "^Unlock Front Door$"
@@ -18967,6 +19003,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0SweepP4",
    "identity": [
     "^Unlock Front Door$"
@@ -19008,6 +19047,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0EdgesP4",
    "identity": [
     "^Unlock Front Door$"
@@ -19051,6 +19093,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0SweepP5",
    "identity": [
     "^Unlock Front Door$"
@@ -19092,6 +19137,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0EdgesP5",
    "identity": [
     "^Unlock Front Door$"
@@ -19135,6 +19183,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0SweepAbove",
    "identity": [
     "^Unlock Front Door$"
@@ -19173,6 +19224,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0SweepBelow",
    "identity": [
     "^Unlock Front Door$"
@@ -19211,6 +19265,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0SweepLeft",
    "identity": [
     "^Unlock Front Door$"
@@ -19249,6 +19306,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Key0SweepRight",
    "identity": [
     "^Unlock Front Door$"
@@ -19287,6 +19347,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Gate",
    "identity": [
     "^Unlock Front Door$"
@@ -19422,6 +19485,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:GrownDoor",
    "identity": [
     "^Unlock Front Door$"
@@ -19502,6 +19568,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:OnMain",
    "identity": [
     "^Unlock Front Door$"
@@ -19537,6 +19606,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked",
    "identity": [
     "^Lock Front Door$"
@@ -19595,6 +19667,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Edges0",
    "identity": [
     "^Lock Front Door$"
@@ -19640,6 +19715,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:P2",
    "identity": [
     "^Lock Front Door$"
@@ -19681,6 +19759,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:P3",
    "identity": [
     "^Lock Front Door$"
@@ -19722,6 +19803,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:P4",
    "identity": [
     "^Lock Front Door$"
@@ -19763,6 +19847,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:P5",
    "identity": [
     "^Lock Front Door$"
@@ -19804,6 +19891,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0SweepP1",
    "identity": [
     "^Lock Front Door$"
@@ -19850,6 +19940,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0EdgesP1",
    "identity": [
     "^Lock Front Door$"
@@ -19898,6 +19991,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0SweepP2",
    "identity": [
     "^Lock Front Door$"
@@ -19944,6 +20040,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0EdgesP2",
    "identity": [
     "^Lock Front Door$"
@@ -19992,6 +20091,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0SweepP3",
    "identity": [
     "^Lock Front Door$"
@@ -20038,6 +20140,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0EdgesP3",
    "identity": [
     "^Lock Front Door$"
@@ -20086,6 +20191,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0SweepP4",
    "identity": [
     "^Lock Front Door$"
@@ -20132,6 +20240,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0EdgesP4",
    "identity": [
     "^Lock Front Door$"
@@ -20180,6 +20291,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0SweepP5",
    "identity": [
     "^Lock Front Door$"
@@ -20226,6 +20340,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0EdgesP5",
    "identity": [
     "^Lock Front Door$"
@@ -20274,6 +20391,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0SweepAbove",
    "identity": [
     "^Lock Front Door$"
@@ -20317,6 +20437,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0SweepBelow",
    "identity": [
     "^Lock Front Door$"
@@ -20360,6 +20483,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0SweepLeft",
    "identity": [
     "^Lock Front Door$"
@@ -20403,6 +20529,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Key0SweepRight",
    "identity": [
     "^Lock Front Door$"
@@ -20446,6 +20575,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Gate",
    "identity": [
     "^Lock Front Door$"
@@ -20538,6 +20670,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:GrownDoor",
    "identity": [
     "^Lock Front Door$"
@@ -30434,6 +30569,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoor:Read",
    "identity": [
     "^Unlock Front Door$"
@@ -30453,6 +30591,9 @@
   },
   {
    "cases": [],
+   "hides": [
+    "Garage"
+   ],
    "id": "near:AlarmOneDoorUnlocked:Read",
    "identity": [
     "^Lock Front Door$"
