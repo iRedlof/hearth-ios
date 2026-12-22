@@ -13545,9 +13545,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -13565,9 +13563,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -13585,9 +13581,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -13605,9 +13599,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -16215,9 +16207,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -16235,9 +16225,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -16255,9 +16243,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -17132,9 +17118,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -18075,9 +18059,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -19038,9 +19020,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -20301,9 +20281,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -20321,9 +20299,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -21712,9 +21688,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -21732,9 +21706,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -22554,9 +22526,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"
@@ -23345,9 +23315,7 @@
     {
      "distances": [
       2,
-      7,
-      11,
-      15
+      11
      ],
      "expect": {
       "outcome": "noop"

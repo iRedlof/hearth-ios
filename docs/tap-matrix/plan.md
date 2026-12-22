@@ -451,7 +451,7 @@ lands, a release's job summary prints every substitute with its sign-off, so a r
   prints the list; `near_proof.py verdict` judges the results: any failed tap in any pass fails, no majority.
 - Passes: safety keys' readings and edges 5, sweeps 3; everything else 3, 3 and 1; 5 wherever main sent a command.
 - Before the merge (coordinator, 2026-12-22): `plan gate` on the fix (every card with a lock, garage, alarm or
-  thermostat key, and Lights; the readings three times, each key's whole sweep and its top and bottom edge once)
+  thermostat key, and Lights; the readings three times, each key at 2 and 11 pt and inside its top and bottom edge once)
   and `plan gate-main` on main, one point a card. The other cards are tapped by the next full run: every reading
   once and each key at 7 pt and inside its top and bottom edge. The rest of the repeats stays available.
 - The whole proof: `plan main` on main, `plan head` and `plan repeat --main <main's results>` on the fix. Main must

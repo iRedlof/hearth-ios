@@ -691,6 +691,7 @@ NEAR_PASSES = 5   # every reading, edge and sweep can run this often; near_proof
 # The cards with a lock, garage, alarm or thermostat key, and Lights: tapped on the fix before it merges.
 NEAR_GATE = ["Alarm", "AlarmArmed", "AlarmMoving", "AlarmOneDoor", "AlarmOneDoorUnlocked", "ThermoSmall", "ThermoMedium", "LightsMedium", "LightsLarge"]
 NEAR_GATE_READINGS = 3
+NEAR_GATE_SWEEP = [2, 11]   # the middle of the safety gap, and just inside the reach measured on main (12 pt sent, 16 didn't); 7 is in every full run
 # One point on main for each card the probe of 2026-12-22 hadn't shown sending (it had: medium Lights, small Thermostat).
 NEAR_ON_MAIN = {"Alarm": "^Unlock Front Door$", "AlarmOneDoor": "^Unlock Front Door$", "ThermoMedium": "^Raise heat setpoint", "LightsLarge": "^Kitchen, "}
 
@@ -718,8 +719,8 @@ def near_groups():
                 for side in SIDES:
                     add(f"Key{i}Sweep{side.capitalize()}", [sweep(k, FULL_SWEEP, [side])])
         # Before the merge (near_proof.py plan gate, coordinator 2026-12-22): on the fix nothing sends beside a key,
-        # so the readings three times and every key's whole sweep fit one method.
-        if sid in NEAR_GATE: add("Gate", st["rules"] * NEAR_GATE_READINGS + [sweep(k, FULL_SWEEP) for k, _ in keys])
+        # so the readings three times and every key's sweep fit one method.
+        if sid in NEAR_GATE: add("Gate", st["rules"] * NEAR_GATE_READINGS + [sweep(k, NEAR_GATE_SWEEP) for k, _ in keys])
         if sid in NEAR_ON_MAIN: add("OnMain", [sweep(NEAR_ON_MAIN[sid], [4], ["above"])])
     return out
 

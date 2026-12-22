@@ -360,7 +360,7 @@ assert set(gate + once) <= known and len(set(gate)) == len(gate) == 21 and len(o
 for sid, st in cases.NEAR.items():   # every card with a safety or thermostat key, and Lights: each key swept and edge-tapped
     if not (st["safety"] or sid.startswith(("Thermo", "Lights"))): assert f"testNear{sid}Gate" not in gate; continue
     g = byMethod[f"testNear{sid}Gate"]["near"]
-    assert {r["keys"] for r in g if r["mode"] == "sweep" and r["distances"] == [2, 7, 11, 15] and len(r["sides"]) == 4} == {k for k, _ in st["keys"]}, sid
+    assert {r["keys"] for r in g if r["mode"] == "sweep" and r["distances"] == [2, 11] and len(r["sides"]) == 4} == {k for k, _ in st["keys"]}, sid
     assert all(sum(r == x for r in g) == 3 * st["rules"].count(x) for x in st["rules"]), sid
     assert {r["keys"] for m in gate if m.startswith(f"testNear{sid}Edges") for r in byMethod[m]["near"]} == {k for k, _ in st["keys"]}, sid
 print("ok   QA-177: before the merge every lock, garage, alarm, thermostat and Lights key is swept and tapped inside its edges")
