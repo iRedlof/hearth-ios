@@ -1971,7 +1971,8 @@ final class TapMatrix {
         func labels() -> [String]? {
             guard let snap = try? scope.snapshot() else { return nil }
             var out: [String] = []
-            func walk(_ n: XCUIElementSnapshot) { if !n.label.isEmpty { out.append("\(n.elementType.rawValue):\(n.label)") }; n.children.forEach(walk) }
+            // By shape: a ticking countdown is the same element from one second to the next.
+            func walk(_ n: XCUIElementSnapshot) { if !n.label.isEmpty { out.append("\(n.elementType.rawValue):\(Self.liveKey(n.label))") }; n.children.forEach(walk) }
             walk(snap); return out
         }
         let until = Date().addingTimeInterval(3)
