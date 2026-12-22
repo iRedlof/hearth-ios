@@ -993,7 +993,10 @@ print("held", flush=True); time.sleep(600)' "$@" >"$WORK/holder" &
     HOLDER=$!
     until [ -s "$WORK/holder" ]; do sleep 0.1; done
 }
-free_locks() { kill "$HOLDER" && wait "$HOLDER" 2>/dev/null || true; }
+free_locks() {
+    kill "$HOLDER" 2>/dev/null || true
+    wait "$HOLDER" 2>/dev/null || true
+}
 hold_locks "$LOCKS/xcodebuild.lock"
 quiet_run 1
 refused_as_busy "a held build lock" "xcodebuild.lock is held"
