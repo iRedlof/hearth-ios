@@ -30,17 +30,17 @@ struct LightToggleIntent: AppIntent {
         do {
             current = try favouriteFromState(await client.stateJson(id), id: id)
         } catch {
-            LightsPendingStore.set(id, nil)
+            LightsPendingStore.drop([id], evaluated: [id: pending])
             throw error
         }
         guard current.available else {
-            LightsPendingStore.set(id, nil)
+            LightsPendingStore.drop([id], evaluated: [id: pending])
             return .result()
         }
         do {
             try await client.callService(domain: "light", service: turnOn ? "turn_on" : "turn_off", entityId: id)
         } catch {
-            LightsPendingStore.set(id, nil)
+            LightsPendingStore.drop([id], evaluated: [id: pending])
             throw error
         }
         // iOS reloads once after the intent; wait briefly so that reload sees HA's new state.

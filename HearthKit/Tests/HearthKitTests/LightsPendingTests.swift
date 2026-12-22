@@ -228,4 +228,17 @@ struct LightTapRepeatTests {
         let call = try #require(text.range(of: "client.callService(domain: \"light\""))
         #expect(check.lowerBound < claim.lowerBound && claim.lowerBound < read.lowerBound && read.lowerBound < call.lowerBound)
     }
+
+    /// This tap's failure clears only its own mark: a newer tap the other way keeps its own (#296 review).
+    @Test func aFailedTapClearsOnlyItsOwnMark() throws {
+        let mine = LightPending(turnOn: true, at: t), newer = LightPending(turnOn: false, at: t.addingTimeInterval(1))
+        #expect(lightsPendingAfterDrop(current: ["light.desk": newer], ids: ["light.desk"],
+                                       evaluated: ["light.desk": mine]) == ["light.desk": newer])
+        #expect(lightsPendingAfterDrop(current: ["light.desk": mine], ids: ["light.desk"],
+                                       evaluated: ["light.desk": mine]).isEmpty)
+        let text = try String(contentsOf: Self.root.appendingPathComponent("Shared/LightToggleIntent.swift"), encoding: .utf8)
+        #expect(!text.contains("LightsPendingStore.set(id, nil)"))
+        // The failed read, the unavailable light, the failed call, and the confirmed change.
+        #expect(text.components(separatedBy: "LightsPendingStore.drop([id], evaluated: [id: pending])").count == 5)
+    }
 }
