@@ -94,6 +94,13 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 2, "Snooze": 1], absentDrawn: []), "a close with a key drawn twice passed")
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": -1, "Snooze": 1], absentDrawn: []), "an unscoped read passed as a close")
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 1], absentDrawn: ["Not yet"]), "a close with Not yet left passed")
+        // Rerun B: a step's own key that isn't a stage key ("10 min") counts as a key; a caption as a text.
+        XCTAssertTrue(TapMatrix.drawnOnce(mustBeKey: false, keys: 1, texts: { 1 }), "the step's own key (10 min) wasn't drawn")
+        XCTAssertTrue(TapMatrix.drawnOnce(mustBeKey: false, keys: 0, texts: { 1 }), "a caption wasn't drawn")
+        XCTAssertFalse(TapMatrix.drawnOnce(mustBeKey: true, keys: 0, texts: { 1 }), "Not yet as text only counted as its key")
+        XCTAssertFalse(TapMatrix.drawnOnce(mustBeKey: false, keys: 2, texts: { 0 }), "a word drawn as two keys counted once")
+        XCTAssertFalse(TapMatrix.drawnOnce(mustBeKey: false, keys: 0, texts: { 2 }), "a caption drawn twice counted once")
+        XCTAssertFalse(TapMatrix.drawnOnce(mustBeKey: false, keys: 0, texts: { 0 }), "a word not drawn counted")
         // A step and a close are also SEEN, after a re-host (OCR): words, never "some pixels changed".
         let stepKeys = ["Not yet", "Accept now"]
         XCTAssertTrue(TapMatrix.stepVisible(all: step, keys: stepKeys, keyCount: { _ in 1 }, drawsAll: { _ in true }), "a seen step failed")

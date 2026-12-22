@@ -1954,13 +1954,25 @@ final class TapMatrix {
     func liveDrawn(_ words: [String], baseKeys: [String], in frame: CGRect) -> Set<String> {
         let items: [Item]? = scope == nil ? labels(in: frame) : nil   // the island: one snapshot for all words
         return Set(words.filter { w in
-            let asButton = Self.stepButtonWords.contains(w) || baseKeys.contains(w)
-            if let items { return items.filter { $0.label == w && $0.isButton == asButton }.count == 1 }
-            return liveCount(w, button: asButton, in: frame) == 1
+            // A step key ("Not yet", the stage's own key) must be a key; any other word is a key of the step
+            // ("10 min") or its caption, so it counts drawn once as a key, or (no key of it) once as a text.
+            let mustBeKey = Self.stepButtonWords.contains(w) || baseKeys.contains(w)
+            let count: (Bool) -> Int = { button in
+                if let items { return items.filter { $0.label == w && $0.isButton == button }.count }
+                return self.liveCount(w, button: button, in: frame)
+            }
+            return Self.drawnOnce(mustBeKey: mustBeKey, keys: count(true), texts: { count(false) })
         })
     }
 
     static let stepButtonWords: Set<String> = ["Not yet", "Cancel"]
+
+    /// A step word is drawn once (pure, self-tested): as exactly one key, or, for a word that need not be a
+    /// key, as no key and exactly one text.
+    static func drawnOnce(mustBeKey: Bool, keys: Int, texts: () -> Int) -> Bool {
+        if keys == 1 { return true }
+        return !mustBeKey && keys == 0 && texts() == 1
+    }
 
     /// After any tap, per-element reads wait until the card's tree holds still (the same labels in two
     /// snapshots 0.3 s apart, up to 3 s): an element read while WidgetKit swaps the entry can vanish
