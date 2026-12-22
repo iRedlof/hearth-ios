@@ -55,7 +55,7 @@ public enum GoodnightRuntime {
             house = HouseState(allLights: lights, keepOn: config.keepOnLights, lightsProblem: nil,
                                panelSupportsNight: panelSupportsNight)
         } else {
-            house = await fetchStateForPlanning(client: client, keepOn: config.keepOnLights)
+            house = await fetchStateForPlanning(client: client, config: config)
         }
         let allLights = house.allLights
         // The lights to keep on, with a group saved before QA-202 read as its lamps.
@@ -178,7 +178,7 @@ public enum GoodnightRuntime {
         let allLights: [String]
         /// The lights to keep on.
         let keepOn: [String]
-        /// Why no light may be switched: the lights weren't read, or a kept group's lamps can't be told.
+        /// Why no light may be switched: the lights weren't read, or a kept choice's lamps can't be told.
         let lightsProblem: HaError?
         let panelSupportsNight: Bool
     }
@@ -196,7 +196,7 @@ public enum GoodnightRuntime {
     ///   - panelSupportsNight: true if we couldn't read the panel (assume Night capable) OR
     ///     if the panel actually supports Night; false only if we successfully read a panel that
     ///     lacks Night support.
-    private static func fetchStateForPlanning(client: HaClient, keepOn: [String]) async -> HouseState {
+    private static func fetchStateForPlanning(client: HaClient, config: GoodnightConfig) async -> HouseState {
         let haConfig = client.config
 
         // Fetch 1: All lights (independent)
@@ -225,7 +225,7 @@ public enum GoodnightRuntime {
             panelSupportsNight = false
         }
 
-        let kept = lights.keptOn(keepOn)
+        let kept = lights.keptOn(config)
         if !kept.unknown.isEmpty { lightsProblem = HaError("Couldn't tell which lights a kept group holds") }
         return HouseState(allLights: lights.ids, keepOn: kept.lights, lightsProblem: lightsProblem,
                           panelSupportsNight: panelSupportsNight)

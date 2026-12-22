@@ -35,8 +35,21 @@ struct GoodnightLightGroupsTests {
         var recorded: [String]? { lock.withLock { record?.entityIDs } }
     }
 
+    /// Settings saved before QA-202, or (`single`) by this version's sheet.
+    private static func saved(_ keepOn: [String], single: Bool = false) -> GoodnightConfig {
+        GoodnightConfig(enabled: true).keepingOn(keepOn, single: single ? true : nil)
+    }
+
+    /// `/api/states` of only these lights: id, name, and more attributes as JSON.
+    private static func home(_ lights: [(id: String, name: String, more: String)]) -> String {
+        "[" + lights.map {
+            #"{"entity_id":"\#($0.id)","state":"on","attributes":{"friendly_name":"\#($0.name)"\#($0.more)}}"#
+        }.joined(separator: ",") + "]"
+    }
+
     /// Runs the production Goodnight against a scripted Home Assistant; no lock, alarm or garage.
-    private func goodnight(keepOn: [String], statesReply: String = Self.states, statesCode: Int = 200) async -> (sent: Sent, result: GoodnightResult) {
+    private func goodnight(keepOn: [String], single: Bool = false, statesReply: String = Self.states,
+                           statesCode: Int = 200, failing: Set<String> = []) async -> (sent: Sent, result: GoodnightResult) {
         let sent = Sent()
         let config = HaConfig(baseUrl: "https://home.invalid", token: "inert", entityId: "")
         let client = HaClient(config, tokenProvider: { "inert" }, transport: { request in
@@ -44,12 +57,14 @@ struct GoodnightLightGroupsTests {
             if url.path == "/api/services/light/turn_off" {
                 let body = try #require(request.httpBody)
                 let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
-                sent.add(try #require(json["entity_id"] as? String))
+                let id = try #require(json["entity_id"] as? String)
+                sent.add(id)
+                if failing.contains(id) { throw HaError("Test failure") }
             }
             let isStates = url.path == "/api/states"
             return (Data((isStates ? statesReply : "[]").utf8), HTTPURLResponse(url: url, statusCode: isStates ? statesCode : 200, httpVersion: nil, headerFields: nil)!)
         })
-        let result = await GoodnightRuntime.run(config: GoodnightConfig(enabled: true, keepOnLights: keepOn),
+        let result = await GoodnightRuntime.run(config: Self.saved(keepOn, single: single),
                                                 haConfig: config, now: Date(timeIntervalSince1970: 1_800_000_000),
                                                 injectedRecord: { sent.keep($0) }, client: client)
         return (sent, result)
@@ -127,7 +142,7 @@ struct GoodnightLightGroupsTests {
     @Test func aRoomWithOneUnknownNameIsNotFullyKnown() throws {
         let json = Self.states.replacingOccurrences(of: #""lights":["Test lamp","Test spot"]"#,
                                                     with: #""lights":["Test lamp","Renamed lamp"]"#)
-        let kept = try GoodnightLights(statesJson: json).keptOn(["light.test_room"])
+        let kept = try GoodnightLights(statesJson: json).keptOn(Self.saved(["light.test_room"]))
         #expect(kept.lights == ["light.test_lamp"])
         #expect(kept.unknown == ["light.test_room"])
     }
@@ -136,28 +151,117 @@ struct GoodnightLightGroupsTests {
 
     @Test func theSheetSaysWhichGroupItCantTell() throws {
         let lights = try GoodnightLights(statesJson: Self.states)
-        #expect(lights.unknownLines(["light.test_zone", "light.test_spot", "light.test_room"])
+        #expect(lights.unknownLines(Self.saved(["light.test_zone", "light.test_spot", "light.test_room"]))
             == ["Hearth can't tell which lights are in Test zone. Choose them here."])
-        #expect(lights.unknownLines(["light.test_spot"]).isEmpty)
+        #expect(lights.unknownLines(Self.saved(["light.test_spot"])).isEmpty)
     }
 
-    /// Saved with the light choices untouched, a group stays: dropping it would let the next
-    /// Goodnight switch its lamps off.
-    @Test func saveWithoutAChangeKeepsTheGroup() throws {
+    /// Save is the person's answer: exactly the lights ticked, marked as single. A group Hearth can't
+    /// tell goes, changed or not, so the sheet always ends the "can't tell" (no dead end).
+    @Test(arguments: [["light.test_zone"], ["light.test_zone", "light.test_spot"], ["light.test_room"], []])
+    func saveStoresExactlyTheLightsTicked(before: [String]) throws {
         let lights = try GoodnightLights(statesJson: Self.states)
-        for saved in [["light.test_zone"], ["light.test_zone", "light.test_spot"], ["light.test_room"]] {
-            let ticked = lights.keptOn(saved).lights
-            #expect(lights.saving(ticked, over: saved) == saved)
-            #expect(lights.saving(ticked.reversed(), over: saved) == saved, "ticked off and on again")
+        let old = Self.saved(before)
+        for ticked in [lights.keptOn(old).lights, ["light.test_lamp"], []] {
+            let new = lights.saving(ticked, over: old)
+            #expect(new.keepOnLights == ticked)
+            #expect(new.keepOnAreSingle == true)
+            #expect(lights.keptOn(new).unknown.isEmpty && lights.unknownLines(new).isEmpty)
+            #expect(new.enabled && new.startHour == old.startHour)
         }
+        // A group ticked before the list was read is never stored as a single light.
+        #expect(lights.saving(["light.test_zone", "light.test_lamp"], over: old).keepOnLights == ["light.test_lamp"])
     }
 
-    /// Changed light choices replace the group: its line asked the person to choose.
-    @Test func saveWithAChangeDropsTheGroup() throws {
-        let lights = try GoodnightLights(statesJson: Self.states)
-        #expect(lights.saving(["light.test_lamp"], over: ["light.test_zone"]) == ["light.test_lamp"])
-        #expect(lights.saving([], over: ["light.test_zone", "light.test_spot"]) == [])
-        #expect(lights.saving(["light.test_lamp"], over: ["light.test_room"]) == ["light.test_lamp"])
+    /// With no list to choose from, the choices stand as saved, unmarked, and no line shows.
+    @Test func saveWithoutAListKeepsTheGroup() {
+        let old = Self.saved(["light.test_zone"])
+        #expect(GoodnightLights().saving([], over: old) == old)
+        #expect(GoodnightLights().keptOn(old).lights == ["light.test_zone"])
+        #expect(GoodnightLights().unknownLines(old).isEmpty)
+    }
+
+    // MARK: - Choices Hearth can't tell (#322 review)
+
+    /// A segment's strip, by id only: renamed or named another way, Hearth can't tell what switches it.
+    @Test func aSavedSegmentKeepsItsStripOrCantTell() async {
+        let renamed = Self.home([("light.h6199_segment_1", "Test strip Segment 1", ""), ("light.tv_strip", "Test strip", "")])
+        let byName = Self.home([("light.strip_1", "Strip Segment 1", ""), ("light.strip", "Strip", "")])
+        for (saved, states) in [("light.h6199_segment_1", renamed), ("light.strip_1", byName)] {
+            let (sent, result) = await goodnight(keepOn: [saved], statesReply: states)
+            #expect(sent.all.isEmpty && !result.lightsOff, "\(saved)")
+        }
+        let wled = Self.home([("light.wled", "Test WLED", ""), ("light.wled_main", "Test WLED Main", ""),
+                              ("light.wled_segment_1", "Test WLED Segment 1", ""), ("light.test_lamp", "Test lamp", "")])
+        let (sent, result) = await goodnight(keepOn: ["light.wled_segment_1"], statesReply: wled)
+        #expect(sent.all == ["light.test_lamp"])
+        #expect(result.lightsOff)
+    }
+
+    /// After a restart, a light whose integration hasn't loaded is `restored`, without the attributes
+    /// that mark a group. It is never switched or listed; kept, it can't be told, marked or not.
+    @Test func aRestoredKeptLightCantBeTold() async throws {
+        let states = Self.home([("light.test_lamp", "Test lamp", ""), ("light.test_room", "Test room", #","restored":true"#)])
+        #expect(try GoodnightLights(statesJson: states).ids == ["light.test_lamp"])
+        for single in [false, true] {
+            let (sent, result) = await goodnight(keepOn: ["light.test_room"], single: single, statesReply: states)
+            #expect(sent.all.isEmpty && !result.lightsOff)
+        }
+        #expect(try GoodnightLights(statesJson: states).unknownLines(Self.saved(["light.test_room"]))
+            == ["Hearth can't tell which lights are in Test room. Choose them here."])
+        let group = Self.home([("light.test_lamp", "Test lamp", ""), ("light.test_inner", "Test inner", #","restored":true"#),
+                               ("light.test_group", "Test group", #","entity_id":["light.test_inner"]"#)])
+        #expect(try GoodnightLights(statesJson: group).keptOn(Self.saved(["light.test_group"])).unknown == ["light.test_group"])
+        // Restored, but not kept: the rest are switched.
+        #expect(await goodnight(keepOn: [], statesReply: states).sent.all == ["light.test_lamp"])
+    }
+
+    /// One kept bulb without power is unavailable, not restored: it doesn't stop the others.
+    @Test func anUnavailableKeptBulbDoesNotBlock() async {
+        let (sent, result) = await goodnight(keepOn: ["light.test_strip"])
+        #expect(sent.all == ["light.test_lamp", "light.test_spot"])
+        #expect(result.lightsOff)
+    }
+
+    /// Gone from Home Assistant: an old choice may have been a group; one this version saved was a bulb.
+    @Test func aMissingChoiceIsUnknownUnlessSavedAsSingle() async throws {
+        let old = await goodnight(keepOn: ["light.test_gone", "light.test_lamp"])
+        #expect(old.sent.all.isEmpty && !old.result.lightsOff)
+        #expect(try GoodnightLights(statesJson: Self.states).unknownLines(Self.saved(["light.test_gone"]))
+            == ["Hearth can't tell which lights are in Test Gone. Choose them here."])
+        let new = await goodnight(keepOn: ["light.test_gone", "light.test_lamp"], single: true)
+        #expect(new.sent.all == ["light.test_spot", "light.test_strip"])
+        #expect(new.result.lightsOff)
+    }
+
+    /// The mark is stored, and settings stored before it still load, unmarked.
+    @Test func theMarkIsStoredAndOldSettingsLoad() throws {
+        let marked = Self.saved(["light.test_lamp"], single: true)
+        #expect(try JSONDecoder().decode(GoodnightConfig.self, from: JSONEncoder().encode(marked)) == marked)
+        let old = #"{"enabled":true,"startHour":22,"endHour":6,"armMode":"home","keepOnLights":["light.test_room"]}"#
+        let loaded = try JSONDecoder().decode(GoodnightConfig.self, from: Data(old.utf8))
+        #expect(loaded.keepOnLights == ["light.test_room"] && loaded.startHour == 22)
+        #expect(loaded.keepOnAreSingle == nil)
+    }
+
+    @Test func aGroupIsKnownOnlyWithAllItsLights() throws {
+        func unknown(_ more: String) throws -> Bool {
+            let states = Self.home([("light.a", "Twin", ""), ("light.b", "Other", ""), ("light.g", "Test g", more)])
+            return try !GoodnightLights(statesJson: states).keptOn(Self.saved(["light.g"])).unknown.isEmpty
+        }
+        #expect(try !unknown(#","is_hue_group":true,"lights":["Twin","Other"]"#))
+        #expect(try unknown(#","is_hue_group":true,"lights":["Twin","Twin"]"#), "two lights named Twin, one found")
+        #expect(try unknown(#","entity_id":[]"#), "an empty member list")
+        #expect(try unknown(#","entity_id":["light.a","light.gone"]"#), "a member that is gone")
+        #expect(try !unknown(#","entity_id":["light.a","switch.test_plug"]"#), "not a light: never switched")
+    }
+
+    /// One light's call fails: the others are still sent, and lights are reported as failed.
+    @Test func oneFailedCallAmongSeveralIsReported() async {
+        let (sent, result) = await goodnight(keepOn: [], failing: ["light.test_spot"])
+        #expect(sent.all == ["light.test_lamp", "light.test_spot", "light.test_strip"])
+        #expect(!result.lightsOff)
+        #expect(sent.recorded == nil)
     }
 
     // MARK: - Routines learned before QA-202
@@ -183,13 +287,6 @@ struct GoodnightLightGroupsTests {
         #expect(learned(try stored(["lock.test_door"], old: true)) == [["lock.test_door"]])
     }
 
-    /// A single light, and one Home Assistant no longer lists, stay as they were saved.
-    @Test func savedSingleLightsAreUnchanged() throws {
-        let kept = try GoodnightLights(statesJson: Self.states).keptOn(["light.test_spot", "light.gone", "light.test_spot"])
-        #expect(kept.lights == ["light.test_spot", "light.gone"])
-        #expect(kept.unknown.isEmpty)
-    }
-
     /// The send drops kept lights once more, whatever the list says.
     @Test func theSendNeverNamesAKeptLight() async throws {
         let sent = Sent()
@@ -211,9 +308,10 @@ struct GoodnightLightGroupsTests {
         let page = try String(contentsOf: root.appendingPathComponent("Hearth/Settings/GoodnightPage.swift"), encoding: .utf8)
         #expect(page.contains("lights = try GoodnightLights(statesJson: await client.allStatesJson())"))
         #expect(page.contains("allLights: lights.ids"))
-        #expect(page.contains("selectedLights: lights.keptOn(config.keepOnLights).lights"))
-        #expect(page.contains("unknownLines: lights.unknownLines(config.keepOnLights)"))
-        #expect(page.contains("config.keepOnLights = lights.saving(kept, over: config.keepOnLights)"))
+        #expect(page.contains("selectedLights: lights.keptOn(config).lights"))
+        #expect(page.contains("unknownLines: lights.unknownLines(config)"))
+        #expect(page.contains("config = lights.saving(kept, over: config)"))
+        #expect(page.contains(".id(lights.isLoaded)"))
         #expect(page.contains("ForEach(unknownLines, id: \\.self) { HearthTextRow($0) }"))
         #expect(!page.contains(#"hasPrefix("light.")"#))
     }

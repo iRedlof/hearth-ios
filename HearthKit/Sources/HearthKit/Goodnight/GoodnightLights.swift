@@ -6,8 +6,13 @@ import Foundation
 public struct GoodnightLights: Sendable, Equatable {
     /// The single lights, in Home Assistant's order.
     public let ids: [String]
-    /// What each light left out holds.
+    /// False before the first read, or after a failed one: nothing is known about any light.
+    public let isLoaded: Bool
+    /// What each group and segment holds.
     private let held: [String: Held]
+    /// Lights Home Assistant only remembers (`restored`), by name: their integration hasn't loaded, so
+    /// a group among them has lost what marks it as one.
+    private let restored: [String: String]
 
     /// The entities a group holds, and whether that is all of them.
     private struct Held: Sendable, Equatable {
@@ -16,10 +21,12 @@ public struct GoodnightLights: Sendable, Equatable {
         let complete: Bool
     }
 
-    /// No lights: before the first read, or after a failed one (the page's list).
+    /// Not read.
     public init() {
         ids = []
+        isLoaded = false
         held = [:]
+        restored = [:]
     }
 
     /// Throws when the reply isn't a list of states: the lights weren't read, which is not "no lights".
@@ -28,41 +35,61 @@ public struct GoodnightLights: Sendable, Equatable {
             throw HaError("Couldn't read the lights")
         }
         let rows = states.compactMap(Row.init)
-        let single = rows.filter(\.isSingle)
+        let live = rows.filter { !$0.isRestored }
+        let single = live.filter(\.isSingle)
+        let singleIDs = Set(single.map(\.id))
         let idsByName = Dictionary(grouping: single, by: \.name).mapValues { $0.map(\.id) }
         ids = single.map(\.id)
-        let singleIDs = Set(ids)
-        held = Dictionary(rows.filter { !$0.isSingle }.map { ($0.id, $0.held(idsByName: idsByName, singleIDs: singleIDs)) },
+        isLoaded = true
+        held = Dictionary(live.filter { !$0.isSingle }.map { ($0.id, $0.held(idsByName: idsByName, singleIDs: singleIDs)) },
                           uniquingKeysWith: { first, _ in first })
+        restored = Dictionary(rows.filter(\.isRestored).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// The lights a saved "Keep on" choice keeps on, each once. A group chosen before QA-202 stands for
-    /// the lights it holds, a segment for its strip. `unknown`: the saved groups some of whose lights Hearth can't tell.
-    public func keptOn(_ saved: [String]) -> (lights: [String], unknown: [String]) {
+    /// The lights the saved "Keep on" choices keep on, each once. A group chosen before QA-202 stands
+    /// for the lights it holds, a segment for its strip. `unknown`: the choices whose lights Hearth
+    /// can't tell, so no light may be switched. Before a read the choices stand as saved.
+    public func keptOn(_ config: GoodnightConfig) -> (lights: [String], unknown: [String]) {
+        guard isLoaded else { return (config.keepOnLights, []) }
         var seen = Set<String>()
-        let resolved = saved.map { (id: $0, kept: resolve($0, within: [])) }
+        let resolved = config.keepOnLights.map { (id: $0, kept: resolve($0, in: config)) }
         return (resolved.flatMap(\.kept.lights).filter { seen.insert($0).inserted },
                 resolved.filter { !$0.kept.complete }.map(\.id))
     }
 
-    /// What the "Keep on" sheet says for each saved group whose lights Hearth can't tell.
-    public func unknownLines(_ saved: [String]) -> [String] {
-        keptOn(saved).unknown.map {
-            "Hearth can't tell which lights are in \(held[$0]?.name ?? $0). Choose them here."
+    /// What the "Keep on" sheet says for each saved choice whose lights Hearth can't tell.
+    public func unknownLines(_ config: GoodnightConfig) -> [String] {
+        keptOn(config).unknown.map {
+            "Hearth can't tell which lights are in \(held[$0]?.name ?? restored[$0] ?? Self.name($0)). Choose them here."
         }
     }
 
-    /// What Save stores for the lights ticked, `chosen`. Unchanged, the saved choice stands with its
-    /// groups: dropping one would let the next Goodnight switch its lights off. Changed, `chosen` it is.
-    public func saving(_ chosen: [String], over saved: [String]) -> [String] {
-        Set(chosen) == Set(keptOn(saved).lights) ? saved : chosen
+    /// The settings Save stores for the lights ticked, `chosen`: exactly those, marked as single lights.
+    /// A choice Hearth couldn't tell goes, as its line asked the person to choose. With no list to
+    /// choose from, the settings stand.
+    public func saving(_ chosen: [String], over config: GoodnightConfig) -> GoodnightConfig {
+        guard isLoaded else { return config }
+        return config.keepingOn(chosen.filter { resolve($0, in: config) == ([$0], true) }, single: true)
     }
 
-    private func resolve(_ id: String, within parents: Set<String>) -> (lights: [String], complete: Bool) {
-        guard let held = held[id] else { return ([id], true) }   // a single light, or one HA no longer lists
-        guard !parents.contains(id) else { return ([], true) }      // a group inside itself adds nothing
-        let parts = held.ids.map { resolve($0, within: parents.union([id])) }
-        return (parts.flatMap(\.lights), held.complete && parts.allSatisfy(\.complete))
+    /// A light's name from its id, as the page lists it.
+    public static func name(_ id: String) -> String {
+        id.split(separator: ".").last.map { String($0).replacingOccurrences(of: "_", with: " ").capitalized } ?? id
+    }
+
+    private func resolve(_ id: String, in config: GoodnightConfig,
+                         within parents: Set<String> = []) -> (lights: [String], complete: Bool) {
+        if let held = held[id] {
+            guard !parents.contains(id) else { return ([], true) }   // a group inside itself adds nothing
+            let parts = held.ids.map { resolve($0, in: config, within: parents.union([id])) }
+            return (parts.flatMap(\.lights), held.complete && parts.allSatisfy(\.complete))
+        }
+        if ids.contains(id) { return ([id], true) }
+        if restored[id] != nil { return ([], false) }
+        guard id.hasPrefix("light.") else { return ([], true) }      // Goodnight switches only lights
+        // Gone from Home Assistant. Chosen as a single light it is a removed bulb; an older choice, or
+        // a group's member, may have been a group whose lights are still there.
+        return parents.isEmpty && config.keepOnAreSingle == true ? ([id], true) : ([], false)
     }
 
     /// One `light.*` state.
@@ -70,6 +97,7 @@ public struct GoodnightLights: Sendable, Equatable {
         let id: String
         let name: String
         let isSingle: Bool
+        let isRestored: Bool
         private let isSegmentOnly: Bool
         private let memberIDs: [String]?
         private let memberNames: [String]?
@@ -88,22 +116,28 @@ public struct GoodnightLights: Sendable, Equatable {
             ]
             isSingle = lightIsSingle(row)
             isSegmentOnly = !isSingle && !lightIsGroup(row)
+            isRestored = attributes["restored"] as? Bool ?? false
             memberIDs = attributes["entity_id"] as? [String]
             memberNames = attributes["lights"] as? [String]
         }
 
         /// A segment's strip, or the entities this group holds: its member list, else its Hue lights,
-        /// which Home Assistant lists by name only. A name no light has leaves the group incomplete.
+        /// which Home Assistant lists by name only.
         func held(idsByName: [String: [String]], singleIDs: Set<String>) -> Held {
-            if let memberIDs { return Held(name: name, ids: memberIDs, complete: true) }
-            if isSegmentOnly {
-                // A strip with no light of its own: nothing else switches the segment.
-                let strip = id.replacingOccurrences(of: "_segment_?[0-9]+.*$", with: "", options: .regularExpression)
-                return Held(name: name, ids: singleIDs.contains(strip) ? [strip] : [], complete: true)
-            }
-            guard let memberNames, !memberNames.isEmpty else { return Held(name: name, ids: [], complete: false) }
-            return Held(name: name, ids: memberNames.flatMap { idsByName[$0] ?? [] },
-                        complete: memberNames.allSatisfy { idsByName[$0] != nil })
+            if let memberIDs { return Held(name: name, ids: memberIDs, complete: !memberIDs.isEmpty) }
+            if isSegmentOnly { return strip(singleIDs) }
+            // A name too few lights have leaves the group incomplete.
+            let counts = Dictionary(grouping: memberNames ?? [], by: { $0 }).mapValues(\.count)
+            return Held(name: name, ids: (memberNames ?? []).flatMap { idsByName[$0] ?? [] },
+                        complete: !counts.isEmpty && counts.allSatisfy { (idsByName[$0.key]?.count ?? 0) >= $0.value })
+        }
+
+        /// The strip by the segment's id, with WLED's own main light. Not found (renamed, or named
+        /// another way), Hearth can't tell which light switches the segment.
+        private func strip(_ singleIDs: Set<String>) -> Held {
+            let strip = id.replacingOccurrences(of: "_segment_?[0-9]+.*$", with: "", options: .regularExpression)
+            return Held(name: name, ids: [strip, strip + "_main", strip + "_master"].filter(singleIDs.contains),
+                        complete: singleIDs.contains(strip))
         }
     }
 }

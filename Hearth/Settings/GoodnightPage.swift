@@ -103,16 +103,18 @@ struct GoodnightPage: View {
         .sheet(isPresented: $showKeepOnPicker) {
             KeepOnLightsSheet(
                 // A group saved before QA-202 shows as its lamps, or as a line when they can't be told.
-                selectedLights: lights.keptOn(config.keepOnLights).lights,
+                selectedLights: lights.keptOn(config).lights,
                 allLights: lights.ids,
-                unknownLines: lights.unknownLines(config.keepOnLights),
+                unknownLines: lights.unknownLines(config),
                 onSave: { kept in
-                    config.keepOnLights = lights.saving(kept, over: config.keepOnLights)
+                    config = lights.saving(kept, over: config)
                     GoodnightStore.save(config)
                     showKeepOnPicker = false
                 },
                 onCancel: { showKeepOnPicker = false }
             )
+            // Opened before the lights were read: start again from the read list, with its ticks.
+            .id(lights.isLoaded)
         }
         .task {
             // Load available lights for keep-on picker
@@ -468,7 +470,7 @@ private struct KeepOnLightsSheet: View {
     }
 
     private func lightName(_ entityId: String) -> String {
-        entityId.split(separator: ".").last.map { String($0).replacingOccurrences(of: "_", with: " ").capitalized } ?? entityId
+        GoodnightLights.name(entityId)
     }
 }
 

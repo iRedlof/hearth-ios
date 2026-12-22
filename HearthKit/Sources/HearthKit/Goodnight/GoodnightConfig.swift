@@ -18,6 +18,9 @@ public struct GoodnightConfig: Sendable, Codable, Equatable {
     public var armMode: GoodnightArmMode
     /// Entity IDs of lights to keep on (not turn off).
     public var keepOnLights: [String]
+    /// True once `keepOnLights` was saved from a list of single lights (QA-202). nil: saved before
+    /// that, so any of them may be a group. Optional, so older stored settings still decode.
+    public private(set) var keepOnAreSingle: Bool?
 
     public init(
         enabled: Bool = false,
@@ -36,9 +39,12 @@ public struct GoodnightConfig: Sendable, Codable, Equatable {
     /// Default configuration: disabled, 21:00→5:00, night mode, no keep-on lights.
     public static let `default` = GoodnightConfig()
 
-    /// A copy that keeps `lights` on instead.
-    func keepingOn(_ lights: [String]) -> GoodnightConfig {
-        GoodnightConfig(enabled: enabled, startHour: startHour, endHour: endHour, armMode: armMode, keepOnLights: lights)
+    /// A copy that keeps `lights` on instead; `single`: they were chosen from single lights.
+    func keepingOn(_ lights: [String], single: Bool? = nil) -> GoodnightConfig {
+        var copy = self
+        copy.keepOnLights = lights
+        copy.keepOnAreSingle = single ?? keepOnAreSingle
+        return copy
     }
 
     /// Returns the action-set entity IDs in Goodnight execution order: garages, lights (filtered by keepOn), lock, alarm.
