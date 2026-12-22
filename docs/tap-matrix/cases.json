@@ -11001,6 +11001,61 @@
       "kind": "key",
       "label": "Leave"
      }
+    },
+    {
+     "expect": {
+      "command": "unsnooze",
+      "outcome": "sends"
+     },
+     "id": "la:19-snoozed#2",
+     "row": "LA-19-REJOIN",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Rejoin again to go back in line",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Rejoin"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Rejoin again to go back in line"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:19-snoozed#3",
+     "row": "LA-19-REJOIN",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -11203,6 +11258,58 @@
       "kind": "key",
       "label": "I'm done"
      }
+    },
+    {
+     "expect": {
+      "command": "done",
+      "outcome": "sends"
+     },
+     "id": "la:21-not-charging#2",
+     "row": "LA-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Not yet",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "I'm done"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "la:21-not-charging#3",
+     "row": "LA-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -11291,6 +11398,61 @@
      "target": {
       "kind": "key",
       "label": "Stop"
+     }
+    },
+    {
+     "expect": {
+      "command": "stop",
+      "outcome": "sends"
+     },
+     "id": "la:23-charging#1",
+     "row": "LA-23-STOP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Stop again to end charging"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:23-charging#2",
+     "row": "LA-23-STOP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
      }
     }
    ],
@@ -11784,6 +11946,1577 @@
    "cases": [
     {
      "expect": {
+      "all": [
+       "Tap Accept again to confirm",
+       "Not yet",
+       "Accept"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:05-offer-auto-off#0",
+     "row": "LA-04-ACCEPT",
+     "target": {
+      "kind": "key",
+      "label": "Accept"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Snooze for how long?",
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:05-offer-auto-off#1",
+     "row": "LA-04-SNOOZE",
+     "target": {
+      "kind": "key",
+      "label": "Snooze"
+     }
+    },
+    {
+     "expect": {
+      "command": "accept",
+      "outcome": "sends"
+     },
+     "id": "la:05-offer-auto-off#2",
+     "row": "LA-11-ACCEPT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Accept"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Accept again to confirm"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:05-offer-auto-off#3",
+     "row": "LA-11-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Accept",
+    "Snooze"
+   ],
+   "gated": [
+    {
+     "label": "Accept",
+     "row": "LA-04-ACCEPT",
+     "ruling": "a key this stage draws",
+     "target": "^key Accept$"
+    },
+    {
+     "label": "Snooze",
+     "row": "LA-04-SNOOZE",
+     "ruling": "a key this stage draws",
+     "target": "^key Snooze$"
+    }
+   ],
+   "id": "la:05-offer-auto-off",
+   "method": "testLiveActivity15",
+   "seed": {
+    "keys": [
+     "Accept",
+     "Snooze"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "05-offer-auto-off"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:01-joined-no-place#0",
+     "row": "LA-01-LEAVE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Leave"
+   ],
+   "gated": [
+    {
+     "label": "Leave",
+     "row": "LA-01-LEAVE",
+     "ruling": "a key this stage draws",
+     "target": "^key Leave$"
+    }
+   ],
+   "id": "la:01-joined-no-place",
+   "method": "testLiveActivity16",
+   "seed": {
+    "keys": [
+     "Leave"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "01-joined-no-place"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:02-in-line-long-levels#0",
+     "row": "LA-01-LEAVE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Leave"
+   ],
+   "gated": [
+    {
+     "label": "Leave",
+     "row": "LA-01-LEAVE",
+     "ruling": "a key this stage draws",
+     "target": "^key Leave$"
+    }
+   ],
+   "id": "la:02-in-line-long-levels",
+   "method": "testLiveActivity17",
+   "seed": {
+    "keys": [
+     "Leave"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "02-in-line-long-levels"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:02-in-line-6levels-leave-asks#0",
+     "row": "LA-01-LEAVE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Leave"
+   ],
+   "gated": [
+    {
+     "label": "Leave",
+     "row": "LA-01-LEAVE",
+     "ruling": "a key this stage draws",
+     "target": "^key Leave$"
+    }
+   ],
+   "id": "la:02-in-line-6levels-leave-asks",
+   "method": "testLiveActivity18",
+   "seed": {
+    "keys": [
+     "Leave"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "02-in-line-6levels-leave-asks"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:03-in-line-auto-off#0",
+     "row": "LA-01-LEAVE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Leave"
+   ],
+   "gated": [
+    {
+     "label": "Leave",
+     "row": "LA-01-LEAVE",
+     "ruling": "a key this stage draws",
+     "target": "^key Leave$"
+    }
+   ],
+   "id": "la:03-in-line-auto-off",
+   "method": "testLiveActivity19",
+   "seed": {
+    "keys": [
+     "Leave"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "03-in-line-auto-off"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Accept now again to confirm",
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:04-offer-check-failed#0",
+     "row": "LA-04-ACCEPT",
+     "target": {
+      "kind": "key",
+      "label": "Accept now"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Snooze for how long?",
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:04-offer-check-failed#1",
+     "row": "LA-04-SNOOZE",
+     "target": {
+      "kind": "key",
+      "label": "Snooze"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Accept now",
+    "Snooze"
+   ],
+   "gated": [
+    {
+     "label": "Accept now",
+     "row": "LA-04-ACCEPT",
+     "ruling": "a key this stage draws",
+     "target": "^key Accept\\ now$"
+    },
+    {
+     "label": "Snooze",
+     "row": "LA-04-SNOOZE",
+     "ruling": "a key this stage draws",
+     "target": "^key Snooze$"
+    }
+   ],
+   "id": "la:04-offer-check-failed",
+   "method": "testLiveActivity20",
+   "seed": {
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "04-offer-check-failed"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Accept now again to confirm",
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:06-offer-shared-busy#0",
+     "row": "LA-04-ACCEPT",
+     "target": {
+      "kind": "key",
+      "label": "Accept now"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Snooze for how long?",
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:06-offer-shared-busy#1",
+     "row": "LA-04-SNOOZE",
+     "target": {
+      "kind": "key",
+      "label": "Snooze"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Accept now",
+    "Snooze"
+   ],
+   "gated": [
+    {
+     "label": "Accept now",
+     "row": "LA-04-ACCEPT",
+     "ruling": "a key this stage draws",
+     "target": "^key Accept\\ now$"
+    },
+    {
+     "label": "Snooze",
+     "row": "LA-04-SNOOZE",
+     "ruling": "a key this stage draws",
+     "target": "^key Snooze$"
+    }
+   ],
+   "id": "la:06-offer-shared-busy",
+   "method": "testLiveActivity21",
+   "seed": {
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "06-offer-shared-busy"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Accept now again to confirm",
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:09-offer-no-level#0",
+     "row": "LA-04-ACCEPT",
+     "target": {
+      "kind": "key",
+      "label": "Accept now"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Snooze for how long?",
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:09-offer-no-level#1",
+     "row": "LA-04-SNOOZE",
+     "target": {
+      "kind": "key",
+      "label": "Snooze"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Accept now",
+    "Snooze"
+   ],
+   "gated": [
+    {
+     "label": "Accept now",
+     "row": "LA-04-ACCEPT",
+     "ruling": "a key this stage draws",
+     "target": "^key Accept\\ now$"
+    },
+    {
+     "label": "Snooze",
+     "row": "LA-04-SNOOZE",
+     "ruling": "a key this stage draws",
+     "target": "^key Snooze$"
+    }
+   ],
+   "id": "la:09-offer-no-level",
+   "method": "testLiveActivity22",
+   "seed": {
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "09-offer-no-level"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "still",
+      "outcome": "sends"
+     },
+     "id": "la:22-unplugged#0",
+     "row": "LA-21-KEEP",
+     "target": {
+      "kind": "key",
+      "label": "Keep charging"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "I'm done"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:22-unplugged#1",
+     "row": "LA-21-DONE",
+     "target": {
+      "kind": "key",
+      "label": "I'm done"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "I'm done",
+    "Keep charging"
+   ],
+   "gated": [
+    {
+     "label": "Keep charging",
+     "row": "LA-21-KEEP",
+     "ruling": "a key this stage draws",
+     "target": "^key Keep\\ charging$"
+    },
+    {
+     "label": "I'm done",
+     "row": "LA-21-DONE",
+     "ruling": "a key this stage draws",
+     "target": "^key I'm\\ done$"
+    }
+   ],
+   "id": "la:22-unplugged",
+   "method": "testLiveActivity23",
+   "seed": {
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "22-unplugged"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Stop again to end charging",
+       "Not yet",
+       "Stop"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:24-charging-slowed#0",
+     "row": "LA-23-STOP",
+     "target": {
+      "kind": "key",
+      "label": "Stop"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Stop"
+   ],
+   "gated": [
+    {
+     "label": "Stop",
+     "row": "LA-23-STOP",
+     "ruling": "a key this stage draws",
+     "target": "^key Stop$"
+    }
+   ],
+   "id": "la:24-charging-slowed",
+   "method": "testLiveActivity24",
+   "seed": {
+    "keys": [
+     "Stop"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "24-charging-slowed"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Stop again to end charging",
+       "Not yet",
+       "Stop"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:25-charging-no-numbers#0",
+     "row": "LA-23-STOP",
+     "target": {
+      "kind": "key",
+      "label": "Stop"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Stop"
+   ],
+   "gated": [
+    {
+     "label": "Stop",
+     "row": "LA-23-STOP",
+     "ruling": "a key this stage draws",
+     "target": "^key Stop$"
+    }
+   ],
+   "id": "la:25-charging-no-numbers",
+   "method": "testLiveActivity25",
+   "seed": {
+    "keys": [
+     "Stop"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "25-charging-no-numbers"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Stop again to end charging",
+       "Not yet",
+       "Stop"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:26-charging-numbers-unavailable#0",
+     "row": "LA-23-STOP",
+     "target": {
+      "kind": "key",
+      "label": "Stop"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Stop"
+   ],
+   "gated": [
+    {
+     "label": "Stop",
+     "row": "LA-23-STOP",
+     "ruling": "a key this stage draws",
+     "target": "^key Stop$"
+    }
+   ],
+   "id": "la:26-charging-numbers-unavailable",
+   "method": "testLiveActivity26",
+   "seed": {
+    "keys": [
+     "Stop"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "26-charging-numbers-unavailable"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "la:28-overdue#0",
+     "row": "LA-27-OPEN",
+     "target": {
+      "kind": "key",
+      "label": "Open app"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Open app"
+   ],
+   "gated": [
+    {
+     "label": "Open app",
+     "row": "LA-27-OPEN",
+     "ruling": "a key this stage draws",
+     "target": "^key Open\\ app$"
+    }
+   ],
+   "id": "la:28-overdue",
+   "method": "testLiveActivity27",
+   "seed": {
+    "keys": [
+     "Open app"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "28-overdue"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "la:X-hold-up#0",
+     "row": "LA-18-OPEN",
+     "target": {
+      "kind": "key",
+      "label": "Open app"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:X-hold-up#1",
+     "row": "LA-18-LEAVE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Leave",
+    "Open app"
+   ],
+   "gated": [
+    {
+     "label": "Open app",
+     "row": "LA-18-OPEN",
+     "ruling": "a key this stage draws",
+     "target": "^key Open\\ app$"
+    },
+    {
+     "label": "Leave",
+     "row": "LA-18-LEAVE",
+     "ruling": "a key this stage draws",
+     "target": "^key Leave$"
+    }
+   ],
+   "id": "la:X-hold-up",
+   "method": "testLiveActivity28",
+   "seed": {
+    "keys": [
+     "Open app",
+     "Leave"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "X-hold-up"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "la:X-snooze-up#0",
+     "row": "LA-18-OPEN",
+     "target": {
+      "kind": "key",
+      "label": "Open app"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:X-snooze-up#1",
+     "row": "LA-18-LEAVE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Leave",
+    "Open app"
+   ],
+   "gated": [
+    {
+     "label": "Open app",
+     "row": "LA-18-OPEN",
+     "ruling": "a key this stage draws",
+     "target": "^key Open\\ app$"
+    },
+    {
+     "label": "Leave",
+     "row": "LA-18-LEAVE",
+     "ruling": "a key this stage draws",
+     "target": "^key Leave$"
+    }
+   ],
+   "id": "la:X-snooze-up",
+   "method": "testLiveActivity29",
+   "seed": {
+    "keys": [
+     "Open app",
+     "Leave"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "X-snooze-up"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:X-pending#0",
+     "row": "LA-01-LEAVE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Leave"
+   ],
+   "gated": [
+    {
+     "label": "Leave",
+     "row": "LA-01-LEAVE",
+     "ruling": "a key this stage draws",
+     "target": "^key Leave$"
+    }
+   ],
+   "id": "la:X-pending",
+   "method": "testLiveActivity30",
+   "seed": {
+    "keys": [
+     "Leave"
+    ],
+    "points": [
+     "body",
+     "top-right"
+    ],
+    "stage": "X-pending"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "absent": [
        "Tap Accept now again to confirm"
       ],
@@ -11944,6 +13677,2071 @@
     ],
     "liveSeam": true,
     "stage": "04-offer"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:07-offer-no-snoozes:stale#0",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 40
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:07-offer-no-snoozes:stale",
+   "method": "testLiveActivityStale00",
+   "seed": {
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Accept again to confirm",
+       "Not yet",
+       "Accept"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:05-offer-auto-off:stale#0",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 40
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Accept"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:05-offer-auto-off:stale",
+   "method": "testLiveActivityStale00",
+   "seed": {
+    "keys": [
+     "Accept",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "05-offer-auto-off"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Rejoin again to go back in line",
+       "Not yet",
+       "Rejoin"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:19-snoozed:stale#0",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Rejoin again to go back in line",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 40
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Rejoin"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:19-snoozed:stale",
+   "method": "testLiveActivityStale00",
+   "seed": {
+    "keys": [
+     "Rejoin",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "19-snoozed"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "la:20-on-hold:stale#0",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Snooze for how long?",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 40
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Open app"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:20-on-hold:stale",
+   "method": "testLiveActivityStale01",
+   "seed": {
+    "keys": [
+     "Open app",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "20-on-hold"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "still",
+      "outcome": "sends"
+     },
+     "id": "la:21-not-charging:stale#0",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Not yet",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 40
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Keep charging"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "I'm done"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:21-not-charging:stale#1",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Not yet",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 40
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "I'm done"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:21-not-charging:stale",
+   "method": "testLiveActivityStale01",
+   "seed": {
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
+    "points": [],
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Stop again to end charging",
+       "Not yet",
+       "Stop"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:23-charging:stale#0",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 40
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Stop"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:23-charging:stale",
+   "method": "testLiveActivityStale01",
+   "seed": {
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "la:X-offer-no-deadline:stale#0",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 40
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Check again"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:X-offer-no-deadline:stale",
+   "method": "testLiveActivityStale02",
+   "seed": {
+    "keys": [
+     "Check again",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "X-offer-no-deadline"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "la:05-offer-auto-off:inert#0",
+     "row": "LA-ALL-INERT",
+     "target": {
+      "kind": "key",
+      "label": "Accept"
+     }
+    }
+   ],
+   "id": "la:05-offer-auto-off:inert",
+   "method": "testLiveActivityInert00",
+   "seed": {
+    "keys": [
+     "Accept",
+     "Snooze"
+    ],
+    "liveSeam": true,
+    "points": [],
+    "stage": "05-offer-auto-off"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "la:07-offer-no-snoozes:inert#0",
+     "row": "LA-ALL-INERT",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "id": "la:07-offer-no-snoozes:inert",
+   "method": "testLiveActivityInert00",
+   "seed": {
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "liveSeam": true,
+    "points": [],
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "la:19-snoozed:inert#0",
+     "row": "LA-ALL-INERT",
+     "target": {
+      "kind": "key",
+      "label": "Rejoin"
+     }
+    }
+   ],
+   "id": "la:19-snoozed:inert",
+   "method": "testLiveActivityInert00",
+   "seed": {
+    "keys": [
+     "Rejoin",
+     "Leave"
+    ],
+    "liveSeam": true,
+    "points": [],
+    "stage": "19-snoozed"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "la:21-not-charging:inert#0",
+     "row": "LA-ALL-INERT",
+     "target": {
+      "kind": "key",
+      "label": "Keep charging"
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "la:21-not-charging:inert#1",
+     "row": "LA-ALL-INERT",
+     "target": {
+      "kind": "key",
+      "label": "I'm done"
+     }
+    }
+   ],
+   "id": "la:21-not-charging:inert",
+   "method": "testLiveActivityInert01",
+   "seed": {
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
+    "liveSeam": true,
+    "points": [],
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "la:23-charging:inert#0",
+     "row": "LA-ALL-INERT",
+     "target": {
+      "kind": "key",
+      "label": "Stop"
+     }
+    }
+   ],
+   "id": "la:23-charging:inert",
+   "method": "testLiveActivityInert01",
+   "seed": {
+    "keys": [
+     "Stop"
+    ],
+    "liveSeam": true,
+    "points": [],
+    "stage": "23-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:04-offer:slow:accept#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
+       },
+       {
+        "tapWorking": true
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:slow:accept",
+   "method": "testLiveActivitySlowAccept",
+   "seed": {
+    "commandMode": "slow",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "04-offer"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:04-offer:slow:snooze#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Snooze for how long?",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tapWorking": true
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:slow:snooze",
+   "method": "testLiveActivitySlowSnooze",
+   "seed": {
+    "commandMode": "slow",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "04-offer"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 10,
+      "outcome": "sends"
+     },
+     "id": "la:04-offer:fail:snooze#0",
+     "row": "LA-16-10",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Snooze for how long?",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:04-offer:fail:snooze#1",
+     "row": "LA-16-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Snooze for how long?",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:fail:snooze",
+   "method": "testLiveActivityFailSnooze",
+   "seed": {
+    "commandMode": "fail",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "04-offer"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 10,
+      "outcome": "sends"
+     },
+     "id": "la:04-offer:lost:snooze#0",
+     "row": "LA-16-10",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Snooze for how long?",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:04-offer:lost:snooze#1",
+     "row": "LA-16-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Snooze for how long?",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:lost:snooze",
+   "method": "testLiveActivityLostSnooze",
+   "seed": {
+    "commandMode": "lost",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "04-offer"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:07-offer-no-snoozes:slow:leave#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tapWorking": true
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:07-offer-no-snoozes:slow:leave",
+   "method": "testLiveActivitySlowLeave",
+   "seed": {
+    "commandMode": "slow",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "leave",
+      "outcome": "sends"
+     },
+     "id": "la:07-offer-no-snoozes:fail:leave#0",
+     "row": "LA-17-LEAVE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:07-offer-no-snoozes:fail:leave#1",
+     "row": "LA-17-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:07-offer-no-snoozes:fail:leave",
+   "method": "testLiveActivityFailLeave",
+   "seed": {
+    "commandMode": "fail",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "leave",
+      "outcome": "sends"
+     },
+     "id": "la:07-offer-no-snoozes:lost:leave#0",
+     "row": "LA-17-LEAVE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:07-offer-no-snoozes:lost:leave#1",
+     "row": "LA-17-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:07-offer-no-snoozes:lost:leave",
+   "method": "testLiveActivityLostLeave",
+   "seed": {
+    "commandMode": "lost",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:19-snoozed:slow:unsnooze#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Rejoin again to go back in line",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "unsnooze"
+        ]
+       },
+       {
+        "tapWorking": true
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:19-snoozed:slow:unsnooze",
+   "method": "testLiveActivitySlowUnsnooze",
+   "seed": {
+    "commandMode": "slow",
+    "keys": [
+     "Rejoin",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "19-snoozed"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "unsnooze",
+      "outcome": "sends"
+     },
+     "id": "la:19-snoozed:fail:unsnooze#0",
+     "row": "LA-19-REJOIN",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Rejoin again to go back in line",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "unsnooze"
+        ]
+       },
+       {
+        "tap": "Rejoin"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Rejoin again to go back in line"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:19-snoozed:fail:unsnooze#1",
+     "row": "LA-19-REJOIN",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Rejoin again to go back in line",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "unsnooze"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:19-snoozed:fail:unsnooze",
+   "method": "testLiveActivityFailUnsnooze",
+   "seed": {
+    "commandMode": "fail",
+    "keys": [
+     "Rejoin",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "19-snoozed"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "unsnooze",
+      "outcome": "sends"
+     },
+     "id": "la:19-snoozed:lost:unsnooze#0",
+     "row": "LA-19-REJOIN",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Rejoin again to go back in line",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "unsnooze"
+        ]
+       },
+       {
+        "tap": "Rejoin"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Rejoin again to go back in line"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:19-snoozed:lost:unsnooze#1",
+     "row": "LA-19-REJOIN",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Rejoin again to go back in line",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "unsnooze"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:19-snoozed:lost:unsnooze",
+   "method": "testLiveActivityLostUnsnooze",
+   "seed": {
+    "commandMode": "lost",
+    "keys": [
+     "Rejoin",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "19-snoozed"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:23-charging:slow:stop#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tapWorking": true
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:23-charging:slow:stop",
+   "method": "testLiveActivitySlowStop",
+   "seed": {
+    "commandMode": "slow",
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "stop",
+      "outcome": "sends"
+     },
+     "id": "la:23-charging:fail:stop#0",
+     "row": "LA-23-STOP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tap": "Stop"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Stop again to end charging"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:23-charging:fail:stop#1",
+     "row": "LA-23-STOP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:23-charging:fail:stop",
+   "method": "testLiveActivityFailStop",
+   "seed": {
+    "commandMode": "fail",
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "stop",
+      "outcome": "sends"
+     },
+     "id": "la:23-charging:lost:stop#0",
+     "row": "LA-23-STOP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tap": "Stop"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Stop again to end charging"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:23-charging:lost:stop#1",
+     "row": "LA-23-STOP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:23-charging:lost:stop",
+   "method": "testLiveActivityLostStop",
+   "seed": {
+    "commandMode": "lost",
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:21-not-charging:slow:done#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Not yet",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tapWorking": true
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:21-not-charging:slow:done",
+   "method": "testLiveActivitySlowDone",
+   "seed": {
+    "commandMode": "slow",
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
+    "points": [],
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "done",
+      "outcome": "sends"
+     },
+     "id": "la:21-not-charging:fail:done#0",
+     "row": "LA-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Not yet",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tap": "I'm done"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "la:21-not-charging:fail:done#1",
+     "row": "LA-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Not yet",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:21-not-charging:fail:done",
+   "method": "testLiveActivityFailDone",
+   "seed": {
+    "commandMode": "fail",
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
+    "points": [],
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "done",
+      "outcome": "sends"
+     },
+     "id": "la:21-not-charging:lost:done#0",
+     "row": "LA-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Not yet",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tap": "I'm done"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "la:21-not-charging:lost:done#1",
+     "row": "LA-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Not yet",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:21-not-charging:lost:done",
+   "method": "testLiveActivityLostDone",
+   "seed": {
+    "commandMode": "lost",
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
+    "points": [],
+    "stage": "21-not-charging"
    },
    "surface": "cp-lock"
   },
