@@ -12,7 +12,7 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
 - Hearth Brain at /api/hearth_brain/<instance>/phone/…: `snapshot` answers the current stage's
   snapshot (`<data>/stages/<id>.json`, its times moved to now); `command` answers 202 with the request
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
-- Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|hang|lost][, "ha": 401]
+- Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost][, "after": {command: stage id}][, "ha": 401]
   [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|hang][, "confirmAfter": <seconds until a switched entity reads so>]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
   [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
@@ -27,11 +27,12 @@ from urllib.parse import parse_qs, urlparse
 LOCK = threading.Lock()
 LOG = []
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "posts": 0, "link": None, "lost": {}}
+         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "posts": 0, "link": None, "lost": {}}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
 SERVICE_HANG_S = 90   # longer than any widget's own hold (it must give up first)
 DELAY = float(os.environ.get("STUB_DELAY", "2"))
+SLOW = 50.0
 DATA = {"dir": None, "ha": {}}
 LOG_FILE = {"path": None}
 
@@ -184,15 +185,21 @@ def lose(rid, command, path):
 
 
 def settle(row, mode):
-    """ok: the row finishes after STUB_DELAY; fail: it fails (ChargePoint refused); hang: it never ends."""
+    """ok: the row finishes after STUB_DELAY; slow: after SLOW (the phone still waits: it gives up at 65 s); fail: it fails
+    (ChargePoint refused); hang: it never ends. A command named in the stage's `after` then leaves the brain in that stage."""
     if mode == "hang":
         return
-    time.sleep(DELAY)
+    time.sleep(SLOW if mode == "slow" else DELAY)
     with LOCK:
+        if row not in STATE["rows"]:   # the stage was posted again meanwhile: a late row changes nothing of the new one
+            return
         if mode == "fail":
             row["outcome"], row["note"] = "failed", "ChargePoint didn't accept it (tap-matrix stub)"
         else:
             row["outcome"] = "finished"
+            then = STATE["after"].get(row["command"])
+            if then:
+                STATE["snapshot"] = json.load(open(os.path.join(DATA["dir"], "stages", f"{then}.json")))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -353,8 +360,9 @@ class Handler(BaseHTTPRequestHandler):
                 wait = parsed.get("confirmAfter")
                 STATE["confirmAfter"] = wait if isinstance(wait, (int, float)) and 0 < wait <= 60 else 0
                 STATE["posts"] += 1
+                STATE["after"] = parsed.get("after") if isinstance(parsed.get("after"), dict) else {}
                 STATE["link"] = "bound" if parsed.get("link") == "bound" else None
-            if parsed.get("commandMode") in ("ok", "fail", "hang", "lost"):
+            if parsed.get("commandMode") in ("ok", "fail", "slow", "hang", "lost"):
                 with LOCK:
                     STATE["commandMode"] = parsed["commandMode"]
             record({"kind": "control", "stage": parsed.get("id"), "commandMode": STATE["commandMode"]})

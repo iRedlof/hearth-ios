@@ -3238,7 +3238,7 @@ final class TapMatrixTests: XCTestCase {
 }
 """#
     /// Every outcome cases.json expects.
-    static let outcomes = ["appAbsent", "appNoSend", "appReads", "appSends", "appShows", "closes", "drawn", "early", "exception", "noop", "openAppKey", "opensApp", "opensUrl", "reads", "sends", "step", "systemAlert"]
+    static let outcomes = ["appAbsent", "appNoSend", "appReads", "appSends", "appShows", "busy", "closes", "drawn", "early", "exception", "noop", "openAppKey", "opensApp", "opensUrl", "reads", "sends", "step", "systemAlert"]
     /// Every widget group and the size it needs.
     static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
 
@@ -3478,6 +3478,19 @@ final class TapMatrixTests: XCTestCase {
         for label in ["27:45", "0:09", "1:02:03"] { XCTAssertTrue(TapMatrix.isCountdown(label), label) }
         for label in ["9:27 AM", "By 9:27 AM", "27:45 left", "Time's up", "27", "Accepting… 0:12", "0/11", ""] { XCTAssertFalse(TapMatrix.isCountdown(label), label) }
         // The rest of a covered point's rule: a text's tap that sends, opens or changes a key or a word fails.
+        // After a command: each key the brain's state draws, once, and the step gone (a card still on its step, or drawn twice, fails).
+        XCTAssertTrue(TapMatrix.afterSend(["Auto on. Stop Auto": 1, "Not yet": 0, "Cancel": 0], then: ["Auto on. Stop Auto"]))
+        for bad in [["Auto on. Stop Auto": 0, "Not yet": 0, "Cancel": 0], ["Auto on. Stop Auto": 2, "Not yet": 0, "Cancel": 0],
+                    ["Auto on. Stop Auto": 1, "Not yet": 0, "Cancel": 1], ["Auto on. Stop Auto": 1, "Not yet": -1, "Cancel": 0],
+                    ["Auto on. Stop Auto": 1, "Not yet": 0], [:]] {
+            XCTAssertFalse(TapMatrix.afterSend(bad, then: ["Auto on. Stop Auto"]), "\(bad)")
+        }
+        XCTAssertFalse(TapMatrix.afterSend(["Not yet": 0, "Cancel": 0], then: []))
+        // A working step: as many keys after the tap as before it, both read, and quiet.
+        XCTAssertTrue(TapMatrix.busyStill(true, keysBefore: 3, keysNow: 3))
+        for (quiet, a, b) in [(false, 3, 3), (true, nil, 3), (true, 3, nil), (true, 3, 2), (true, 0, 0)] as [(Bool, Int?, Int?)] {
+            XCTAssertFalse(TapMatrix.busyStill(quiet, keysBefore: a, keysNow: b), "\(quiet) \(String(describing: a)) \(String(describing: b))")
+        }
         XCTAssertFalse(TapMatrix.noopPass(quiet: false, changed: false, keysBefore: ["Accept now": 1], keysAfter: ["Accept now": 1],
                                           sigBefore: ["t:27"], sigAfter: ["t:27"]), "a text tap that sent or opened something passed")
         XCTAssertFalse(TapMatrix.noopPass(quiet: true, changed: false, keysBefore: ["Accept now": 1], keysAfter: ["Accept now": 0],
@@ -3972,8 +3985,38 @@ final class TapMatrixTests: XCTestCase {
     func testCpWidgetFailFail() throws { try run("testCpWidgetFailFail") }
     func testCpWidgetFailHang() throws { try run("testCpWidgetFailHang") }
     func testCpPlaceholder() throws { try run("testCpPlaceholder") }
-    func testCpBeaconFailHang() throws { try run("testCpBeaconFailHang") }
-    func testCpBeaconFailFail() throws { try run("testCpBeaconFailFail") }
+    func testCpWidgetSlowSnooze() throws { try run("testCpWidgetSlowSnooze") }
+    func testCpWidgetFailSnooze() throws { try run("testCpWidgetFailSnooze") }
+    func testCpWidgetLostSnooze() throws { try run("testCpWidgetLostSnooze") }
+    func testCpWidgetSlowLeave() throws { try run("testCpWidgetSlowLeave") }
+    func testCpWidgetFailLeave() throws { try run("testCpWidgetFailLeave") }
+    func testCpWidgetLostLeave() throws { try run("testCpWidgetLostLeave") }
+    func testCpWidgetSlowUnsnooze() throws { try run("testCpWidgetSlowUnsnooze") }
+    func testCpWidgetFailUnsnooze() throws { try run("testCpWidgetFailUnsnooze") }
+    func testCpWidgetLostUnsnooze() throws { try run("testCpWidgetLostUnsnooze") }
+    func testCpWidgetSlowStop() throws { try run("testCpWidgetSlowStop") }
+    func testCpWidgetFailStop() throws { try run("testCpWidgetFailStop") }
+    func testCpWidgetLostStop() throws { try run("testCpWidgetLostStop") }
+    func testCpWidgetSlowDone() throws { try run("testCpWidgetSlowDone") }
+    func testCpWidgetFailDone() throws { try run("testCpWidgetFailDone") }
+    func testCpWidgetLostDone() throws { try run("testCpWidgetLostDone") }
+    func testCpWidgetStale00() throws { try run("testCpWidgetStale00") }
+    func testCpWidgetStale01() throws { try run("testCpWidgetStale01") }
+    func testCpWidgetStale02() throws { try run("testCpWidgetStale02") }
+    func testCpWidgetStale03() throws { try run("testCpWidgetStale03") }
+    func testCpBeaconSlowJoin() throws { try run("testCpBeaconSlowJoin") }
+    func testCpBeaconFailJoin() throws { try run("testCpBeaconFailJoin") }
+    func testCpBeaconLostJoin() throws { try run("testCpBeaconLostJoin") }
+    func testCpBeaconSlowJoinAuto() throws { try run("testCpBeaconSlowJoinAuto") }
+    func testCpBeaconFailJoinAuto() throws { try run("testCpBeaconFailJoinAuto") }
+    func testCpBeaconLostJoinAuto() throws { try run("testCpBeaconLostJoinAuto") }
+    func testCpBeaconSlowAutoOff() throws { try run("testCpBeaconSlowAutoOff") }
+    func testCpBeaconFailAutoOff() throws { try run("testCpBeaconFailAutoOff") }
+    func testCpBeaconLostAutoOff() throws { try run("testCpBeaconLostAutoOff") }
+    func testCpBeaconSlowAutoOn() throws { try run("testCpBeaconSlowAutoOn") }
+    func testCpBeaconFailAutoOn() throws { try run("testCpBeaconFailAutoOn") }
+    func testCpBeaconLostAutoOn() throws { try run("testCpBeaconLostAutoOn") }
+    func testCpBeaconStale() throws { try run("testCpBeaconStale") }
     func testCpBeacon00() throws { try run("testCpBeacon00") }
     func testCpBeacon01() throws { try run("testCpBeacon01") }
     func testCpBeacon02() throws { try run("testCpBeacon02") }
@@ -3984,7 +4027,6 @@ final class TapMatrixTests: XCTestCase {
     func testCpBeacon07() throws { try run("testCpBeacon07") }
     func testCpBeacon08() throws { try run("testCpBeacon08") }
     func testCpBeacon09() throws { try run("testCpBeacon09") }
-    func testCpBeacon10() throws { try run("testCpBeacon10") }
     func testCpBeaconProbe403() throws { try run("testCpBeaconProbe403") }
     func testCpBeaconProbe409() throws { try run("testCpBeaconProbe409") }
     func testCpBeaconProbe401() throws { try run("testCpBeaconProbe401") }

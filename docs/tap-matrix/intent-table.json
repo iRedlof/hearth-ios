@@ -811,6 +811,15 @@
    "today": "Button(intent) that refuses (CpConfirmStepView.swift:150)"
   },
   {
+   "context": "\"Stop auto\" while it runs, and once it failed",
+   "expected": "the step says what was asked: \"Stopping Auto…\", then \"Couldn't stop Auto\"; the working key does nothing, Cancel closes",
+   "flag": "NEW (QA-209: fails until its fix)",
+   "id": "CPB-STEP-STOPWORDS",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "the working key; Cancel",
+   "today": "\"Enabling Auto…\" and \"Couldn't start Auto\" (CpConfirmSending.swift, `.setAuto`)"
+  },
+  {
    "context": "A step that failed or got no answer",
    "expected": "re-sends once / closes",
    "flag": "OK",
