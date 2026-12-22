@@ -4,7 +4,7 @@
 Every tappable element in the widget and Live Activity sources must have a row in the approved
 intent table (`docs/tap-matrix/intent-table.md`), through `docs/tap-matrix/anchors.json`:
 
-1. Source scan of Shared/ and HearthWidgets/ for `Button(intent:`, `Link(destination:`, `.widgetURL(`,
+1. Source scan of Shared/ and HearthWidgets/ for `Button(intent:`, `UsableKey(intent:` (QA-223), `Link(destination:`, `.widgetURL(`,
    `.onTapGesture`, `Toggle(... intent:`, bare key labels (`label()`, a key face drawn with no Button)
    -> anchors: "<file>::<Type>.<member>::<mechanism>::<symbol>[#n]". Line numbers are never part
    of an anchor (they drift).
@@ -34,8 +34,8 @@ SCAN_DIRS = ["Shared", "HearthWidgets"]
 # The DEBUG-only harness and probe sources are not shipping UI.
 SKIP_FILES = {"Shared/TapProbe.swift", "Shared/TapMatrixSeams.swift"}
 PATTERNS = [
-    ("button-intent", re.compile(r"Button\(\s*intent:\s*([A-Za-z_][A-Za-z0-9_]*)")),
-    ("button-intent", re.compile(r"Button\(\s*intent:\s*(\w+\(\w*\))")),
+    ("button-intent", re.compile(r"(?:Button|UsableKey)\(\s*intent:\s*([A-Za-z_][A-Za-z0-9_]*)")),
+    ("button-intent", re.compile(r"(?:Button|UsableKey)\(\s*intent:\s*(\w+\(\w*\))")),
     ("toggle-intent", re.compile(r"Toggle\([^)]*intent:\s*([A-Za-z_][A-Za-z0-9_]*)")),
     ("link", re.compile(r'Link\(\s*destination:\s*(URL\(string:\s*"[^"]*"\)!?|[A-Za-z_][\w.]*)')),
     ("widget-url", re.compile(r"\.widgetURL\(\s*([A-Za-z_][\w.]*)")),
