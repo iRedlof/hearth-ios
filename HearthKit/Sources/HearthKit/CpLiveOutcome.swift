@@ -98,15 +98,17 @@ public enum CpLiveRetryCheck: Equatable, Sendable {
     case send(origin: String)
     /// The prompt has gone or is another one: send nothing, the card shows the state now.
     case gone
-    /// The state could not be read, so nothing is sent.
-    case unread
+    /// The state could not be read, so nothing is sent; `end`: what the step then says.
+    case unread(end: CpConfirmSendEnd)
 }
 
 /// Keep charging is sent without asking, so its Try again checks first that the prompt it answers
 /// still applies. `read`: whether the state was read since the tap; `content`: what that read shows
-/// (nil: no run to show).
-public func cpLiveRetryCheck(_ record: CpPendingConfirm?, read: Bool, on content: CpLiveContent?, now: Date) -> CpLiveRetryCheck {
-    guard read else { return .unread }
+/// (nil: no run to show). `resend`: the same request again, after no answer. The first one may have
+/// gone through, so unread it is still not known, never "wasn't sent".
+public func cpLiveRetryCheck(_ record: CpPendingConfirm?, read: Bool, on content: CpLiveContent?, resend: Bool,
+                             now: Date) -> CpLiveRetryCheck {
+    guard read else { return .unread(end: resend ? .unsettled : .failed(cpNotSentLine("still"))) }
     guard let record, let content, cpLiveStands(record, on: content, now: now) else { return .gone }
     return .send(origin: content.origin)
 }
