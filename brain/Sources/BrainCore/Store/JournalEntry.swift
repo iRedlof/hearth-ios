@@ -60,6 +60,9 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         /// stopped; `ms`: how long it was off, up to `t`; `note`: that in words), or its alert was not sent after all
         /// (`outcome`: alertCancelled; `note`: why).
         case downtime
+        /// What a charge shows of its ChargePoint session's age (QA-181, 0.3.42; `outcome`: started, reply
+        /// or numbers; `ms`: the session's age; `why`: a fixed word, or a reply's shape; `note`).
+        case chargeSession
     }
 
     /// The line's own id (a lowercase UUID, set when it is logged): the admin view's cursor.

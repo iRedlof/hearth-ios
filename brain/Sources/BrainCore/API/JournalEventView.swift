@@ -106,6 +106,8 @@ struct JournalView {
             return "Session ended · \(e.note.map { Self.words(camel: $0) } ?? "")"
         case .chargingNumbers:
             return e.note ?? "Charging numbers"
+        case .chargeSession:
+            return e.note ?? "Charging session"
         case .error, .journal, .selfCheck, .downtime:
             return e.note ?? "Error"
         case .phone:
@@ -255,7 +257,7 @@ struct JournalView {
             case "notSignedIn": return "fail"
             default: return "warn"
             }
-        case .request, .state, .run, .auto, .sessionEnded, .stationInfo:
+        case .request, .state, .run, .auto, .sessionEnded, .stationInfo, .chargeSession:
             return "plain"
         }
     }

@@ -237,9 +237,10 @@ import Testing
         #expect(P.classify(R.detail(kwh: 1)) == .numbers)
         #expect(P.classify(#"{"charging_status":{"session_id":1,"power_kw":0}}"#) == .numbers, "0 kW is a number")
         let shapes = ["{}": "no charging_status", Self.emptyDetail: "no numbers",
-                      #"{"error":"busy"}"#: "an error in the reply",
-                      #"{"charging_status":{"error":"x"}}"#: "an error in the reply",
-                      #"{"charging_status":{"error_message":null}}"#: "an error in the reply",
+                      #"{"error":"busy"}"#: "an error in the reply: error in the reply (text)",
+                      #"{"charging_status":{"error":"x"}}"#: "an error in the reply: error in charging_status (text)",
+                      #"{"charging_status":{"error_message":null}}"#:
+                          "an error in the reply: error_message in charging_status (null)",
                       "not json": "not a JSON object", "[]": "not a JSON object"]
         for (body, shape) in shapes {
             #expect(P.classify(body) == .empty, "\(body)")

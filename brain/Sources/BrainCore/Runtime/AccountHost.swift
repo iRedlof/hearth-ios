@@ -377,6 +377,7 @@ public actor AccountHost {
             await loop.value
         }
         await unit.runtime.pushes.shutdown()
+        await unit.runtime.forgetRun()
         units[id] = nil
         leaving.remove(id)
         await gate.forget(account: id)

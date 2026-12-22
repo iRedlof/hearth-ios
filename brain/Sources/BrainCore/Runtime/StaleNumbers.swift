@@ -40,14 +40,16 @@ enum StaleNumbersPolicy {
         return charging.powerKw == nil && charging.energyKwh == nil && charging.minutes == nil ? .empty : .numbers
     }
 
-    /// What an empty reply looked like, for the journal (fixed words, never the body's text).
+    /// What an empty reply looked like, for the journal and the log: fixed words, the place of each
+    /// error key, the kind of its value and a short numeric code (QA-181). Never the body's text.
     static func emptyShape(_ body: String) -> String {
         // `try?`: a body that is not JSON is itself the answer here.
         guard let root = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] else {
             return "not a JSON object"
         }
         let status = root["charging_status"] as? [String: Any]
-        if Self.hasError(root) || status.map(Self.hasError) == true { return "an error in the reply" }
+        let errors = Self.errors(in: root, "the reply") + (status.map { Self.errors(in: $0, "charging_status") } ?? [])
+        if !errors.isEmpty { return "an error in the reply: " + errors.joined(separator: "; ") }
         return status == nil ? "no charging_status" : "no numbers"
     }
 
@@ -86,8 +88,46 @@ enum StaleNumbersPolicy {
         }
     }
 
-    private static func hasError(_ object: [String: Any]) -> Bool {
-        object["error"] != nil || object["error_message"] != nil
+    /// "error in charging_status (object, code 401)", for each error key `object` has.
+    private static func errors(in object: [String: Any], _ place: String) -> [String] {
+        ["error", "error_message"].compactMap { key in
+            guard let value = object[key] else { return nil }
+            let code = Self.code(value) ?? Self.codeKeys.lazy.compactMap { object[$0].flatMap(Self.number) }.first
+            return "\(key) in \(place) (\(Self.kind(of: value))\(code.map { ", code \($0)" } ?? ""))"
+        }
+    }
+
+    private static let codeKeys = ["error_code", "code", "status_code", "status"]
+
+    private static func code(_ value: Any) -> Int? {
+        guard let object = value as? [String: Any] else { return Self.number(value) }
+        return Self.codeKeys.lazy.compactMap { object[$0].flatMap(Self.number) }.first
+    }
+
+    /// A whole number of at most five digits, or the text of one: a code, never an id or a time.
+    private static func number(_ value: Any) -> Int? {
+        let found: Int? = switch value {
+        case let text as String: Int(text)
+        case let number as NSNumber where !Self.isBool(number): Int(exactly: number.doubleValue)
+        default: nil
+        }
+        // Never `abs`: it traps on Int.min.
+        return found.flatMap { (-99_999...99_999).contains($0) ? $0 : nil }
+    }
+
+    private static func isBool(_ number: NSNumber) -> Bool {
+        let type = String(cString: number.objCType)
+        return type == "c" || type == "B"
+    }
+
+    private static func kind(of value: Any) -> String {
+        switch value {
+        case is NSNull: "null"
+        case let text as String: text.isEmpty ? "empty text" : "text"
+        case let number as NSNumber: Self.isBool(number) ? "true or false" : "number"
+        case let object as [String: Any]: object.isEmpty ? "empty object" : "object"
+        default: "list"
+        }
     }
 
     /// Whether this reading is CHARGING in the rule's sense: a live session in a run, not ending.

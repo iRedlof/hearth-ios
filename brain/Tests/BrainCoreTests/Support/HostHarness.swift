@@ -239,6 +239,7 @@ struct HostHarness {
         let gate = StubGate()
         let logs = LogCapture()
         let accounts = Accounts()
+        let runs = ActiveRuns()
         let factory: AccountUnitFactory = { record, directory, pause in
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let stub = stubs[record.id] ?? StubChargePoint()
@@ -246,7 +247,7 @@ struct HostHarness {
                 dir: directory, secrets: secrets, clock: clock, saved: saved, stub: stub, role: role, id: record.id,
                 admission: gate, transport: gate.transport(wrap?(record.id, stub.transport) ?? stub.transport,
                                                            account: record.id), pause: pause,
-                phoneSeenAt: record.lastSeenAt ?? record.createdAt)
+                phoneSeenAt: record.lastSeenAt ?? record.createdAt, runs: runs)
             let queue = CommandQueue()
             accounts.add(h, queue)
             return AccountUnit(id: record.id, runtime: h.runtime, commands: queue, pause: pause)
