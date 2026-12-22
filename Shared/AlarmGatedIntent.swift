@@ -27,6 +27,10 @@ struct AlarmGatedIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: "com.rohit.hearth.alarm") { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
         guard ["disarm", "unlock"].contains(action) else { return .result() }
         try await AlarmActionRuntime.perform(scope: scope, revision: revision, entityID: entityID, action: action,
                                              jammedRetry: jammedRetry && action == "unlock")

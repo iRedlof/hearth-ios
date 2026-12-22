@@ -218,6 +218,7 @@ final class TapMatrixTests: XCTestCase {
     func testWidgetState05() throws { try run("testWidgetState05") }
     func testWidgetState06() throws { try run("testWidgetState06") }
     func testWidgetState07() throws { try run("testWidgetState07") }
+    func testWidgetState08() throws { try run("testWidgetState08") }
     func testWidgetSignedOut00() throws { try run("testWidgetSignedOut00") }
     func testWidgetSignedOut01() throws { try run("testWidgetSignedOut01") }
     func testDeepLinks() throws { try run("testDeepLinks") }

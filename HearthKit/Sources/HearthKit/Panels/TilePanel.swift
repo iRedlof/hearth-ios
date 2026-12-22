@@ -72,6 +72,9 @@ public struct TilePanel: Sendable, Equatable {
     public let tiles: [PanelTile]
     /// The time after "Checked"; nil: no stamp.
     public let checked: String?
+    /// F-106a: the fix key under the tiles when a read partly answered and the rest needs the person
+    /// (`panelFix`); nil otherwise.
+    public let fix: PanelAction?
 }
 
 /// The numbers an on/off rail is built from.

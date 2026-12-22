@@ -22,7 +22,8 @@ public func favouritesPanel(_ snap: FavSnapshot) -> TilePanel {
     let failed = snap.state == .failed
     return TilePanel(rail: favouritesRail(snap.state, tiles: tiles), prompt: prompt,
                      notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),
-                     tiles: tiles, checked: panelHeaderChecked(snap.checkedAt, failed: failed))
+                     tiles: tiles, checked: panelHeaderChecked(snap.checkedAt, failed: failed),
+                     fix: panelFix(error: snap.error, prompt: prompt))
 }
 
 /// A favourite is live only when it reported and Home Assistant answered; otherwise it is last

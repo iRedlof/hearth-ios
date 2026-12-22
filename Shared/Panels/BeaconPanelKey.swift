@@ -18,6 +18,9 @@ enum BeaconKeyStyle: Equatable {
 /// wrap (a long label beside another key) then takes two lines; last, the label shrinks.
 struct BeaconPanelKey: View {
     let title: String
+    /// F-108d: the key's short label ("Settings"), taken before the label would shrink or be cut;
+    /// nil when it has none (`PanelAction.distinctShortLabel`).
+    var shortTitle: String? = nil
     var icon: String? = nil
     var style: BeaconKeyStyle = .plain
     /// A long label may take two lines before it shrinks.
@@ -63,11 +66,16 @@ struct BeaconPanelKey: View {
 
     private var labelScale: CGFloat { textScale * CGFloat(measured?.scale ?? 1) }
 
-    private var label: Text {
-        TightEllipsis.text(measured?.text ?? title, pointSize: HearthFont.groupLabel.pointSize(scale: labelScale))
+    private var label: Text { labelText(measured?.text ?? title) }
+
+    private func labelText(_ words: String) -> Text {
+        TightEllipsis.text(words, pointSize: HearthFont.groupLabel.pointSize(scale: labelScale))
             // Medium: the weight Android's widgets can draw too (they have no semibold).
             .font(HearthFont.groupLabel.font(scale: labelScale).weight(PanelMetrics.keyLabelWeight))
     }
+
+    /// What gives way last: the short label when there is one, shrinking.
+    private var lastLabel: Text { shortTitle.map { labelText($0) } ?? label }
 
     var body: some View {
         fitted
@@ -123,11 +131,23 @@ struct BeaconPanelKey: View {
                     label.lineLimit(1).fixedSize()
                 }
                 label.lineLimit(1).fixedSize()
+                if let shortTitle {
+                    HStack(spacing: PanelMetrics.keyIconGap) {
+                        Image(systemName: icon).font(HearthFont.caption.font.weight(.semibold))
+                        labelText(shortTitle).lineLimit(1).fixedSize()
+                    }
+                    .accessibilityElement(children: .combine).accessibilityLabel(title)
+                    // The short label at its natural width, before the label shrinks (F-108d).
+                    labelText(shortTitle).lineLimit(1).fixedSize().accessibilityLabel(title)
+                }
                 last
             }
         } else {
             ViewThatFits(in: .horizontal) {
                 label.lineLimit(1).fixedSize()
+                if let shortTitle {
+                    labelText(shortTitle).lineLimit(1).fixedSize().accessibilityLabel(title)
+                }
                 last
             }
         }
@@ -149,7 +169,7 @@ struct BeaconPanelKey: View {
     static let spinnerRoom: CGFloat = ringSize + PanelMetrics.keyIconGap
 
     private var last: some View {
-        label.multilineTextAlignment(.center)
+        lastLabel.multilineTextAlignment(.center)
             .lineLimit(wraps ? PanelMetrics.keyWrapLines : 1)
             .minimumScaleFactor(PanelMetrics.keyLabelShrink)
     }
