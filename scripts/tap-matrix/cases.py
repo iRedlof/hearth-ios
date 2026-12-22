@@ -954,6 +954,25 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 2, "Snooze": 1], absentDrawn: []), "a close with a key drawn twice passed")
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": -1, "Snooze": 1], absentDrawn: []), "an unscoped read passed as a close")
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 1], absentDrawn: ["Not yet"]), "a close with Not yet left passed")
+        // A step and a close are also SEEN, after a re-host (OCR): words, never "some pixels changed".
+        let stepKeys = ["Not yet", "Accept now"]
+        XCTAssertTrue(TapMatrix.stepVisible(all: step, keys: stepKeys, keyCount: {{ _ in 1 }}, drawsAll: {{ _ in true }}), "a seen step failed")
+        XCTAssertFalse(TapMatrix.stepVisible(all: step, keys: stepKeys, keyCount: {{ _ in 1 }}, drawsAll: {{ _ in false }}),
+                       "a step whose caption isn't seen passed")
+        XCTAssertFalse(TapMatrix.stepVisible(all: step, keys: stepKeys, keyCount: {{ $0 == "Not yet" ? 0 : 1 }}, drawsAll: {{ _ in true }}),
+                       "a step whose Not yet isn't seen as a key passed (the caption's words alone)")
+        XCTAssertFalse(TapMatrix.stepVisible(all: step, keys: stepKeys, keyCount: {{ _ in 2 }}, drawsAll: {{ _ in true }}),
+                       "a step with a key seen twice passed")
+        XCTAssertFalse(TapMatrix.stepVisible(all: [], keys: [], keyCount: {{ _ in 1 }}, drawsAll: {{ _ in true }}), "a step with no words passed as seen")
+        XCTAssertTrue(TapMatrix.closeVisible(baseKeys: base, absent: absent, keyCount: {{ _ in 1 }}, drawsAny: {{ _ in false }}), "a seen close failed")
+        XCTAssertFalse(TapMatrix.closeVisible(baseKeys: base, absent: absent, keyCount: {{ _ in 1 }}, drawsAny: {{ _ in true }}),
+                       "a close with the step's words still seen passed")
+        XCTAssertFalse(TapMatrix.closeVisible(baseKeys: base, absent: absent, keyCount: {{ _ in 0 }}, drawsAny: {{ _ in false }}),
+                       "a close whose keys aren't seen passed")
+        XCTAssertFalse(TapMatrix.closeVisible(baseKeys: base, absent: absent, keyCount: {{ _ in 2 }}, drawsAny: {{ _ in false }}),
+                       "a close with a key seen twice passed")
+        XCTAssertFalse(TapMatrix.closeVisible(baseKeys: [], absent: absent, keyCount: {{ _ in 1 }}, drawsAny: {{ _ in false }}),
+                       "a close with no base keys passed as seen")
         // A no-op is proven by the card's live keys as well as its pixels (which can hold still).
         let keys = ["Accept now": 1, "Snooze": 1, "Not yet": 0, "Cancel": 0]
         XCTAssertTrue(TapMatrix.keysUnchanged(before: keys, after: keys), "an unchanged card failed the no-op")

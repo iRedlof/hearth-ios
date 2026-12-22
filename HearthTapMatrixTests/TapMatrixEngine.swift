@@ -672,6 +672,17 @@ final class TapMatrix {
                                      before: stepBefore ?? Set(stepAll), after: stepAfter)
             }
             stepDetail = " step before=\(stepBefore.map { $0.sorted() } ?? ["(not read)"]) after=\(stepAfter.sorted())"
+            // Seen, not only in the tree: the headless Simulator redraws a Home Screen widget only at
+            // discrete moments (2026-12-21 experiments), so the card is re-hosted (a page away and back)
+            // and its words read by OCR. Recorded per case.
+            if pass, scope != nil {
+                let seen = rehostedText(frame())
+                let keys = stepAll.filter { Self.stepButtonWords.contains($0) || caseBaseKeys.contains($0) }
+                let visible = Self.stepVisible(all: stepAll, keys: keys, keyCount: { ScreenText.keys($0, in: seen).count },
+                                               drawsAll: { ScreenText.drawsAll($0, in: seen) })
+                pass = visible
+                stepDetail += " visible(re-host OCR)=\(visible): \(ScreenText.describe(seen).prefix(160))"
+            }
         case "closes":
             // Positive evidence, as on the Lock Screen (re-review I-4): each of its base keys is back
             // exactly once and the step's words are gone, by live query; and the card's full read (live:
@@ -680,6 +691,14 @@ final class TapMatrix {
                 && Self.liveCloses(keyCounts: closeCounts, absentDrawn: closeLeft)
                 && Self.cardCloses(labels(in: frame()), baseKeys: caseBaseKeys, absent: closeAbsent)
             stepDetail = " close keys=\(closeCounts.sorted { $0.key < $1.key }.map { "\($0.key)×\($0.value)" }) left=\(closeLeft)"
+            if pass, scope != nil {
+                let seen = rehostedText(frame())
+                let visible = Self.closeVisible(baseKeys: caseBaseKeys, absent: closeAbsent,
+                                                keyCount: { ScreenText.keys($0, in: seen).count },
+                                                drawsAny: { ScreenText.drawsAny($0, in: seen) })
+                pass = visible
+                stepDetail += " visible(re-host OCR)=\(visible): \(ScreenText.describe(seen).prefix(160))"
+            }
         case "early": pass = front == "springboard" && sent.isEmpty && drawn(["Tap again"], contains: true)
         case "refused":
             // The key is refused where it is: nothing sent, and the card says so in its own words.
@@ -1941,6 +1960,29 @@ final class TapMatrix {
     }
 
     static let stepButtonWords: Set<String> = ["Not yet", "Cancel"]
+
+    /// What the card draws once SpringBoard has re-hosted it (a page away and back): the headless
+    /// Simulator draws a Home Screen widget's new entries only then (2026-12-21, plan.md).
+    func rehostedText(_ card: CGRect) -> [ScreenText.Line] {
+        tapEpoch += 1
+        springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8)
+        springboard.swipeRight(); Thread.sleep(forTimeInterval: 1.0)
+        // Right of the rail, where the keys and the step's caption are drawn (the rail's hero can draw a
+        // key's own word, e.g. the Beacon's "Join").
+        let rail = card.width * 0.36
+        return ScreenText.read(CGRect(x: card.minX + rail, y: card.minY, width: card.width - rail, height: card.height))
+    }
+
+    /// A step is seen when each of its keys is drawn once as a whole key line ("Accept now" inside the
+    /// caption never counts) and its other words (the caption) are drawn (pure, self-tested).
+    static func stepVisible(all: [String], keys: [String], keyCount: (String) -> Int, drawsAll: ([String]) -> Bool) -> Bool {
+        !all.isEmpty && keys.allSatisfy { keyCount($0) == 1 } && drawsAll(all.filter { !keys.contains($0) })
+    }
+
+    /// A close is seen when each base key is drawn once as a key and none of the step's words is (pure).
+    static func closeVisible(baseKeys: [String], absent: [String], keyCount: (String) -> Int, drawsAny: ([String]) -> Bool) -> Bool {
+        !baseKeys.isEmpty && Set(baseKeys).allSatisfy { keyCount($0) == 1 } && !drawsAny(absent)
+    }
 
     /// A live element's screen frame and hittability, read so that an element that vanishes or has no
     /// valid point never fails the method: XCUITest turns either into a test failure that ends the

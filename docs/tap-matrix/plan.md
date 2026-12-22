@@ -117,6 +117,30 @@ live-join HARD RULE). Hundreds of Join / Accept / Leave taps therefore must not 
   and countdown labels masked. A screenshot of the widget's frame goes into the evidence folder either way.
 - **Commands:** the stub log delta between tap and settle (10 s for a send, 3 s for the rest).
 
+### 2.5a Judging a Home Screen widget's step on the headless Simulator (2026-12-21)
+
+The experiments of 2026-12-21 (evidence in hearth-task-artifacts/tap-matrix/accept-step-probe-2026-12-21/
+and runs/4324d96d83, d22fe52de3, f60bdb1a03, 06ed59ead1-e4a-headless, 1a6a6544a1, e887dc1c1d) showed:
+
+- On the headless iOS 27 Simulator (this Xcode ships no Simulator.app), a Home Screen widget is drawn
+  on the display only at discrete moments: a Home press, a tap on the widget, a page change. Between
+  them nothing redraws, timers included: the card's Text(timerInterval:) countdown held one value for
+  10–21 s on a brand-new Simulator, with or without accessibility queries, in light and dark, and with
+  the timer replaced by static text.
+- Meanwhile WidgetKit works: chronod logs "reload: succeeded" ~0.5 s after the tap, WidgetRenderer logs
+  "View entry update completed" for the step's entry, and the accessibility tree carries the step's
+  "Not yet", caption and answer key ~2 s after the tap. No archival failure and no EXC_RESOURCE.
+- So a "the display is live" precondition (a visibly ticking timer) cannot be met here, and is not used.
+
+The verdict for a widget step (and close) is therefore:
+1. the card's own elements by a live accessibility read (one snapshot of the card's scope): every step
+   word drawn after the tap, its new words absent before it; for a close, each stage key back exactly
+   once and no step word left; never a pixel change, never a read cached across a tap;
+2. AND seen: the card re-hosted (a Home Screen page away and back) and its body, right of the rail, read
+   by OCR: each step key drawn once as a whole key line and the caption's words drawn (a close: each
+   stage key once, no step word). Every such record says "visible(re-host OCR)=…".
+A no-op needs nothing sent or opened, the card's keys unchanged by live read, and its pixels unchanged.
+
 ### 2.6 Surfaces XCUITest may not reach, and the documented substitutes
 
 Each is probed on day 1 of Phase 2 (§7 step 0). A substitute is used only if the probe fails, and the
