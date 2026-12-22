@@ -721,6 +721,10 @@ NEAR_GATE_READINGS = 3
 NEAR_GATE_SWEEP = [2, 11]   # the middle of the safety gap, and just inside the reach measured on main (12 pt sent, 16 didn't); 7 is in every full run
 # One point on main for each card the probe of 2026-12-22 hadn't shown sending (it had: medium Lights, small Thermostat).
 NEAR_ON_MAIN = {"Alarm": "^Unlock Front Door$", "AlarmOneDoor": "^Unlock Front Door$", "ThermoMedium": "^Raise heat setpoint", "LightsLarge": "^Kitchen, "}
+# A tap on the empty space over a tile must cost no read later either: the log is watched for 35 s after it, past the 30 s
+# in which a widget asked to read again before #290's da5b4a48. One point on one Lights and one Favourites card.
+NEAR_IDLE = {"LightsMedium": "^Kitchen, ", "FavouritesMedium": "^Coffee maker, "}
+IDLE_WATCH = 35
 
 
 def near_groups():
@@ -748,6 +752,7 @@ def near_groups():
         # Before the merge (near_proof.py plan gate, coordinator 2026-12-22): on the fix nothing sends beside a key,
         # so the readings three times and every key's sweep fit one method.
         if sid in NEAR_GATE: add("Gate", st["rules"] * NEAR_GATE_READINGS + [sweep(k, NEAR_GATE_SWEEP) for k, _ in keys])
+        if sid in NEAR_IDLE: add("Idle", [dict(sweep(NEAR_IDLE[sid], [2], ["above"]), expect=dict(NOTHING, quietFor=IDLE_WATCH))])
         if sid in NEAR_ON_MAIN: add("OnMain", [sweep(NEAR_ON_MAIN[sid], [4], ["above"])])
     return out
 
@@ -1804,6 +1809,8 @@ final class TapMatrixTests: XCTestCase {{
         // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
         XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
         XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))
+        XCTAssertTrue(TapMatrix.staysQuiet(reads: 0, readable: true)); XCTAssertFalse(TapMatrix.staysQuiet(reads: 1, readable: true))
+        XCTAssertFalse(TapMatrix.staysQuiet(reads: 0, readable: false), "an unreadable log passed")
         // An edge tap's command is its own key's: the neighbour's never passes (review of ca9a52ce).
         let steps: [String: Any] = ["outcome": "sends", "service": "climate.set_temperature", "calls": [
             ["key": "^Lower heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": -1.0],

@@ -24094,6 +24094,40 @@
   },
   {
    "cases": [],
+   "id": "near:LightsMedium:Idle",
+   "identity": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ],
+   "method": "testNearLightsMediumIdle",
+   "near": [
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop",
+      "quietFor": 35
+     },
+     "keys": "^Kitchen, ",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "marker": "Kitchen"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
    "id": "near:LightsLarge",
    "identity": [
     "^Lights( ›)?$",
@@ -26173,6 +26207,39 @@
       "below",
       "left",
       "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Favourites",
+    "marker": "Coffee"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:FavouritesMedium:Idle",
+   "identity": [
+    "^Favourites$"
+   ],
+   "method": "testNearFavouritesMediumIdle",
+   "near": [
+    {
+     "distances": [
+      2
+     ],
+     "expect": {
+      "noReads": true,
+      "outcome": "noop",
+      "quietFor": 35
+     },
+     "keys": "^Coffee maker, ",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above"
      ]
     }
    ],

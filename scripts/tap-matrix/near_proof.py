@@ -41,7 +41,8 @@ def plan(which, sent=frozenset()):
         order = sorted(cases.NEAR_GATE, key=lambda s: not s.startswith("Lights"))
         # The Lights tiles' own taps before all: a tap on a key still acts there, which every "nothing sent" beside one rests on.
         edges = [f"testNear{sid}Edges{i // 2}" for sid in order for i in range(0, len(cases.NEAR[sid]["keys"]), 2)]
-        return edges[:1] + [f"testNear{sid}Gate" for sid in order] + ["testNearWorking"] + edges[1:]
+        idle = [f"testNear{sid}Idle" for sid in cases.NEAR_IDLE]   # no read in the 35 s after a tap on empty space
+        return edges[:1] + idle + [f"testNear{sid}Gate" for sid in order] + ["testNearWorking"] + edges[1:]
     out = []
     for sid, st in cases.NEAR.items():
         times = TIMES[st["safety"]]

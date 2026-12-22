@@ -372,7 +372,7 @@ for g, r in rules:
     o = r["expect"]
     if r["mode"] == "edges": assert o["outcome"] == "sends" and o["service"], g["id"]
     elif r["row"] == "W-NEAR-THERMO-S": assert o == {"outcome": "opensApp", "screen": "thermostat"}, g["id"]
-    else: assert o == {"outcome": "noop", "noReads": True}, (g["id"], o)
+    else: assert o == dict({"outcome": "noop", "noReads": True}, **({"quietFor": 35} if g["id"].endswith(":Idle") else {})), (g["id"], o)
 print("ok   QA-177: a tap beside a key never expects a command; only a tap inside a key does")
 # Every widget and size has a card with its stamp and texts tapped, and every key of it that sends is swept.
 sizes = {(g["seed"]["gallery"], g["seed"]["family"]) for g in groups if g["surface"] == "widget" and not g["id"].startswith("near:")}
@@ -393,13 +393,17 @@ print("ok   QA-177: a rule that finds nothing fails, and a tap is judged before 
 import near_proof as np
 main, head = np.plan("main"), np.plan("head"); known = {g["method"] for g in groups}
 gate, once = np.plan("gate"), np.plan("gate-main"); byMethod = {g["method"]: g for g in near}
-assert set(gate + once) <= known and len(set(gate)) == len(gate) == 21 and len(once) == 4, (len(gate), len(once), set(gate + once) - known)
+assert set(gate + once) <= known and len(set(gate)) == len(gate) == 23 and len(once) == 4, (len(gate), len(once), set(gate + once) - known)
 for sid, st in cases.NEAR.items():   # every card with a safety or thermostat key, and Lights: each key swept and edge-tapped
     if not (st["safety"] or sid.startswith(("Thermo", "Lights"))): assert f"testNear{sid}Gate" not in gate; continue
     g = byMethod[f"testNear{sid}Gate"]["near"]
     assert {r["keys"] for r in g if r["mode"] == "sweep" and r["distances"] == [2, 11] and len(r["sides"]) == 4} == {k for k, _ in st["keys"]}, sid
     assert all(sum(r == x for r in g) == 3 * st["rules"].count(x) for x in st["rules"]), sid
     assert {r["keys"] for m in gate if m.startswith(f"testNear{sid}Edges") for r in byMethod[m]["near"]} == {k for k, _ in st["keys"]}, sid
+assert gate[:3] == ["testNearLightsMediumEdges0", "testNearLightsMediumIdle", "testNearFavouritesMediumIdle"], gate[:3]
+for m in gate[1:3]:
+    (r,) = byMethod[m]["near"]; assert r["distances"] == [2] and r["sides"] == ["above"] and r["expect"] == {"outcome": "noop", "noReads": True, "quietFor": 35}, r
+q = fn("judge"); q = q[q.index('expect["quietFor"]'):]; assert q.index("since(lastTap)") < q.index("log = stubLog(since: seq)") < q.index("Self.staysQuiet(") < q.index("Self.caught("), "the log is read again only once the watch is over"
 print("ok   QA-177: before the merge every lock, garage, alarm, thermostat and Lights key is swept and tapped inside its edges")
 assert len(set(main)) == len(main) and len(set(head)) == len(head) and set(main) | set(head) <= known, set(main + head) - known
 count = lambda ms, stem: sum(bool(re.fullmatch(stem + r"(P[0-9])?", m)) for m in ms)

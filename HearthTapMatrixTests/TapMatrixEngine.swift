@@ -997,6 +997,9 @@ final class TapMatrix {
     /// Pure, self-tested.
     static func catcherReadOver(widgetReads: Int, waited: TimeInterval) -> Bool { widgetReads > 0 || waited >= catcherReadLimit }
 
+    /// Nothing was read in the whole time watched after a tap on nothing (pure, self-tested); an unreadable log proves nothing.
+    static func staysQuiet(reads: Int, readable: Bool) -> Bool { readable && reads == 0 }
+
     /// What a tap that must reach no key left behind (pure, self-tested): no read when none may follow, and the
     /// catcher's count up by exactly one (`was` nil: this build's card has none).
     static func caught(reads: Int, noReads: Bool, was: Int?, now: Int?) -> Bool {
@@ -1215,6 +1218,12 @@ final class TapMatrix {
                     pass = pass && still
                     stepDetail += " '\(word)' still drawn=\(still)"
                 }
+            }
+            if let watch = expect["quietFor"] as? Double {   // no read later either: nothing taps or seeds the widget meanwhile
+                Thread.sleep(forTimeInterval: max(0, watch - Date().timeIntervalSince(lastTap)))
+                log = stubLog(since: seq)
+                pass = pass && Self.staysQuiet(reads: log.reads, readable: log.readable)
+                stepDetail += " reads in the \(Int(watch)) s after the tap: \(log.reads)" + (log.readable ? "" : ", the log unreadable")
             }
             // Last, so no branch above answers over it.
             pass = pass && Self.caught(reads: after.reads, noReads: noReads, was: landed?.0, now: landed?.1)
