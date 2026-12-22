@@ -40,8 +40,9 @@ struct RefusedLateArmTests {
         for worked in [true, false] {
             let house = House(House.usual.filter { $0.id != "light.test_spot" })
             let path = "/api/services/" + service
+            house.signedIn = true
             house.status[path] = 401
-            if worked { house.before = { _ in if house.paths.contains(path) { house.set(id, done) } } }
+            if worked { house.onItsWay = { if $0 == path { house.set(id, done) } } }
             let result = await house.run()
             #expect(house.paths.filter { $0 == path }.count == 1, "\(service)")
             #expect(result.completed == worked, "\(service) \(result.summary)")

@@ -48,6 +48,8 @@ final class GoodnightHouse: @unchecked Sendable {
     var before: (@Sendable (Int) -> Void)?
     /// The status a path answers instead; the command isn't done.
     var status: [String: Int] = [:]
+    /// Signed in, with a sign-in that renews, not a pasted token.
+    var signedIn = false
     /// Accepted, but nothing happens.
     var ignored: Set<String> = []
     /// What a light becomes when it is switched off, if not `off`.
@@ -109,7 +111,7 @@ final class GoodnightHouse: @unchecked Sendable {
 
     func haConfig(doors: [String] = [], garage: String? = GoodnightHouse.garage, lock: String = GoodnightHouse.door,
                   panel: String = GoodnightHouse.panel) -> HaConfig {
-        HaConfig(baseUrl: "https://home.invalid", token: "inert", entityId: panel, lockId: lock,
+        HaConfig(baseUrl: "https://home.invalid", token: signedIn ? "" : "inert", entityId: panel, refreshToken: signedIn ? "inert" : "", lockId: lock,
                  doorIdsJson: "[" + doors.map { #""\#($0)""# }.joined(separator: ",") + "]", garageId: garage ?? "")
     }
 
@@ -138,11 +140,14 @@ final class GoodnightHouse: @unchecked Sendable {
 
     /// Home Assistant as one of Hearth's processes reaches it. `asking` runs right before a request leaves.
     func client(_ ha: HaConfig, asking: @escaping @Sendable () -> Void = {}) -> HaClient {
-        HaClient(ha, tokenProvider: { asking(); return "inert" }, transport: {
+        let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
             let answer = try self.answer($0)
             await self.lock.withLock { self.onItsWay }?($0.url!.path)
             return answer
-        })
+        }
+        guard signedIn else { return HaClient(ha, tokenProvider: { asking(); return "inert" }, transport: transport) }
+        let auth = HaAuth(renew: { _, _ in HaTokens(access: UUID().uuidString, expiresAt: .greatestFiniteMagnitude, refresh: nil) }, nowMilliseconds: { 0 })
+        return HaClient(ha, auth: auth, transport: transport)
     }
 
     private func answer(_ request: URLRequest) throws -> (Data, URLResponse) {
