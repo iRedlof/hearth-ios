@@ -52,7 +52,7 @@ public enum GoodnightRuntime {
         let house: HouseState
         if let injected = injectedFetchState {
             let (lights, panelSupportsNight) = await injected(haConfig)
-            house = HouseState(allLights: lights, keepOn: config.keepOnLights, unknownKept: [],
+            house = HouseState(allLights: lights, keepOn: config.keepOnLights, lightsProblem: nil,
                                panelSupportsNight: panelSupportsNight)
         } else {
             house = await fetchStateForPlanning(client: client, keepOn: config.keepOnLights)
@@ -97,9 +97,7 @@ public enum GoodnightRuntime {
         // Step 2: Turn off lights
         let lightsOff: Bool
         do {
-            guard house.unknownKept.isEmpty else {
-                throw HaError("Couldn't tell which lights a kept group holds")
-            }
+            if let problem = house.lightsProblem { throw problem }
             let lightIds = plan.lightsOff
             if !lightIds.isEmpty {
                 if let injected = injectedTurnOffLights {
@@ -178,9 +176,10 @@ public enum GoodnightRuntime {
     private struct HouseState {
         /// The single lights (`GoodnightLights`).
         let allLights: [String]
-        /// The lights to keep on, and the kept groups whose lamps couldn't be told.
+        /// The lights to keep on.
         let keepOn: [String]
-        let unknownKept: [String]
+        /// Why no light may be switched: the lights weren't read, or a kept group's lamps can't be told.
+        let lightsProblem: HaError?
         let panelSupportsNight: Bool
     }
 
@@ -192,7 +191,8 @@ public enum GoodnightRuntime {
     /// a real failure rather than silently arming the weaker Home mode).
     ///
     /// - Returns: the house, where:
-    ///   - allLights: empty on fetch failure, otherwise every single light (never a group, QA-202)
+    ///   - allLights: every single light (never a group, QA-202); empty, with a `lightsProblem`, on
+    ///     fetch failure
     ///   - panelSupportsNight: true if we couldn't read the panel (assume Night capable) OR
     ///     if the panel actually supports Night; false only if we successfully read a panel that
     ///     lacks Night support.
@@ -201,10 +201,12 @@ public enum GoodnightRuntime {
 
         // Fetch 1: All lights (independent)
         let lights: GoodnightLights
+        var lightsProblem: HaError?
         do {
-            lights = GoodnightLights(statesJson: try await client.allStatesJson())
+            lights = try GoodnightLights(statesJson: await client.allStatesJson())
         } catch {
             lights = GoodnightLights()
+            lightsProblem = HaError("Couldn't read the lights")
         }
 
         // Fetch 2: Panel Night capability (independent)
@@ -224,7 +226,8 @@ public enum GoodnightRuntime {
         }
 
         let kept = lights.keptOn(keepOn)
-        return HouseState(allLights: lights.ids, keepOn: kept.lights, unknownKept: kept.unknown,
+        if !kept.unknown.isEmpty { lightsProblem = HaError("Couldn't tell which lights a kept group holds") }
+        return HouseState(allLights: lights.ids, keepOn: kept.lights, lightsProblem: lightsProblem,
                           panelSupportsNight: panelSupportsNight)
     }
 

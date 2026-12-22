@@ -11,19 +11,23 @@ public struct GoodnightLights: Sendable, Equatable {
 
     /// The entities a group holds, and whether that is all of them.
     private struct Held: Sendable, Equatable {
+        let name: String
         let ids: [String]
         let complete: Bool
     }
 
-    /// No lights: before the first read, or after a failed one.
+    /// No lights: before the first read, or after a failed one (the page's list).
     public init() {
         ids = []
         held = [:]
     }
 
-    public init(statesJson: String) {
-        let parsed = statesJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) }
-        let rows = ((parsed as? [[String: Any]]) ?? []).compactMap(Row.init)
+    /// Throws when the reply isn't a list of states: the lights weren't read, which is not "no lights".
+    public init(statesJson: String) throws {
+        guard let states = try JSONSerialization.jsonObject(with: Data(statesJson.utf8)) as? [[String: Any]] else {
+            throw HaError("Couldn't read the lights")
+        }
+        let rows = states.compactMap(Row.init)
         let single = rows.filter(\.isSingle)
         let idsByName = Dictionary(grouping: single, by: \.name).mapValues { $0.map(\.id) }
         ids = single.map(\.id)
@@ -39,6 +43,19 @@ public struct GoodnightLights: Sendable, Equatable {
         let resolved = saved.map { (id: $0, kept: resolve($0, within: [])) }
         return (resolved.flatMap(\.kept.lights).filter { seen.insert($0).inserted },
                 resolved.filter { !$0.kept.complete }.map(\.id))
+    }
+
+    /// What the "Keep on" sheet says for each saved group whose lights Hearth can't tell.
+    public func unknownLines(_ saved: [String]) -> [String] {
+        keptOn(saved).unknown.map {
+            "Hearth can't tell which lights are in \(held[$0]?.name ?? $0). Choose them here."
+        }
+    }
+
+    /// What Save stores for the lights ticked, `chosen`. Unchanged, the saved choice stands with its
+    /// groups: dropping one would let the next Goodnight switch its lights off. Changed, `chosen` it is.
+    public func saving(_ chosen: [String], over saved: [String]) -> [String] {
+        Set(chosen) == Set(keptOn(saved).lights) ? saved : chosen
     }
 
     private func resolve(_ id: String, within parents: Set<String>) -> (lights: [String], complete: Bool) {
@@ -78,14 +95,14 @@ public struct GoodnightLights: Sendable, Equatable {
         /// A segment's strip, or the entities this group holds: its member list, else its Hue lights,
         /// which Home Assistant lists by name only. A name no light has leaves the group incomplete.
         func held(idsByName: [String: [String]], singleIDs: Set<String>) -> Held {
-            if let memberIDs { return Held(ids: memberIDs, complete: true) }
+            if let memberIDs { return Held(name: name, ids: memberIDs, complete: true) }
             if isSegmentOnly {
                 // A strip with no light of its own: nothing else switches the segment.
                 let strip = id.replacingOccurrences(of: "_segment_?[0-9]+.*$", with: "", options: .regularExpression)
-                return Held(ids: singleIDs.contains(strip) ? [strip] : [], complete: true)
+                return Held(name: name, ids: singleIDs.contains(strip) ? [strip] : [], complete: true)
             }
-            guard let memberNames, !memberNames.isEmpty else { return Held(ids: [], complete: false) }
-            return Held(ids: memberNames.flatMap { idsByName[$0] ?? [] },
+            guard let memberNames, !memberNames.isEmpty else { return Held(name: name, ids: [], complete: false) }
+            return Held(name: name, ids: memberNames.flatMap { idsByName[$0] ?? [] },
                         complete: memberNames.allSatisfy { idsByName[$0] != nil })
         }
     }

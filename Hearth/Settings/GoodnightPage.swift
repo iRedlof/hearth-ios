@@ -102,11 +102,12 @@ struct GoodnightPage: View {
         }
         .sheet(isPresented: $showKeepOnPicker) {
             KeepOnLightsSheet(
-                // A group saved before QA-202 shows as its lamps, which Save then keeps.
+                // A group saved before QA-202 shows as its lamps, or as a line when they can't be told.
                 selectedLights: lights.keptOn(config.keepOnLights).lights,
                 allLights: lights.ids,
+                unknownLines: lights.unknownLines(config.keepOnLights),
                 onSave: { kept in
-                    config.keepOnLights = kept
+                    config.keepOnLights = lights.saving(kept, over: config.keepOnLights)
                     GoodnightStore.save(config)
                     showKeepOnPicker = false
                 },
@@ -128,7 +129,7 @@ struct GoodnightPage: View {
         }
         do {
             let client = HaClient(haConfig)
-            lights = GoodnightLights(statesJson: try await client.allStatesJson())
+            lights = try GoodnightLights(statesJson: await client.allStatesJson())
         } catch {
             lights = GoodnightLights()
         }
@@ -419,13 +420,16 @@ private struct ArmModePickerSheet: View {
 private struct KeepOnLightsSheet: View {
     @State private var selectedLights: [String]
     let allLights: [String]
+    /// A saved group whose lights Hearth can't tell, one line each.
+    let unknownLines: [String]
     let onSave: ([String]) -> Void
     let onCancel: () -> Void
 
-    init(selectedLights: [String], allLights: [String], onSave: @escaping ([String]) -> Void,
-         onCancel: @escaping () -> Void) {
+    init(selectedLights: [String], allLights: [String], unknownLines: [String],
+         onSave: @escaping ([String]) -> Void, onCancel: @escaping () -> Void) {
         _selectedLights = State(initialValue: selectedLights)
         self.allLights = allLights
+        self.unknownLines = unknownLines
         self.onSave = onSave
         self.onCancel = onCancel
     }
@@ -438,6 +442,11 @@ private struct KeepOnLightsSheet: View {
                         HearthTextRow("No lights found. Check that Home Assistant is connected.")
                     }
                 } else {
+                    if !unknownLines.isEmpty {
+                        HearthGroup {
+                            ForEach(unknownLines, id: \.self) { HearthTextRow($0) }
+                        }
+                    }
                     HearthLazyGroup(allLights, id: \.self) { lightId in
                         Button {
                             if selectedLights.contains(lightId) {
