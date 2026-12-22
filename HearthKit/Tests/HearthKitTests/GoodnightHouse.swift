@@ -48,8 +48,10 @@ final class GoodnightHouse: @unchecked Sendable {
     var before: (@Sendable (Int) -> Void)?
     /// The status a path answers instead; the command isn't done.
     var status: [String: Int] = [:]
-    /// Signed in, not with a pasted token.
+    /// Signed in, with a sign-in that renews, not a pasted token.
     var signedIn = false
+    /// Home Assistant doesn't accept that sign-in any more.
+    var renewalRefused = false
     /// Accepted, but nothing happens.
     var ignored: Set<String> = []
     /// What a light becomes when it is switched off, if not `off`.
@@ -140,11 +142,18 @@ final class GoodnightHouse: @unchecked Sendable {
 
     /// Home Assistant as one of Hearth's processes reaches it. `asking` runs right before a request leaves.
     func client(_ ha: HaConfig, asking: @escaping @Sendable () -> Void = {}) -> HaClient {
-        HaClient(ha, tokenProvider: { asking(); return "inert" }, transport: {
+        let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
             let answer = try self.answer($0)
             await self.lock.withLock { self.onItsWay }?($0.url!.path)
             return answer
-        })
+        }
+        guard signedIn else { return HaClient(ha, tokenProvider: { asking(); return "inert" }, transport: transport) }
+        let refused = renewalRefused
+        let auth = HaAuth(renew: { _, _ in
+            guard !refused else { throw HaError(HaClientText.signedOut, code: 400) }
+            return HaTokens(access: UUID().uuidString, expiresAt: .greatestFiniteMagnitude, refresh: nil)
+        }, nowMilliseconds: { 0 })
+        return HaClient(ha, auth: auth, transport: transport)
     }
 
     private func answer(_ request: URLRequest) throws -> (Data, URLResponse) {

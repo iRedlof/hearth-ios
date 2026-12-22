@@ -552,6 +552,7 @@ struct CardDisarmTests {
         // A sign-in that is really refused still says so.
         let house = House()
         house.signedIn = signedIn
+        house.renewalRefused = true
         house.status = ["/api/states/" + House.panel: 401]
         await #expect { try await house.client(house.haConfig()).stateJson(House.panel) } throws: {
             ($0 as? HaError)?.message == (signedIn ? "Signed out: sign in again" : "Sign-in rejected: check the token")
