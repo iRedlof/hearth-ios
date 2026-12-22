@@ -172,6 +172,93 @@ import Testing
         }
     }
 
+    // MARK: - A phone's own registration, once it has the turn
+
+    /// The status `/v1/phone/push/register` gives `install`, with its tokens.
+    static func ownRegistration(_ h: HostHarness, _ install: UUID) async throws -> (HTTPResponse.Status, String) {
+        let body = jsonBody(Phones.registration(install))
+        return try await h.test { client in
+            try await client.execute(uri: "/v1/phone/push/register", method: .post, headers: phone(install),
+                                     body: body) { ($0.status, $0.text) }
+        }
+    }
+
+    /// Holds account A's save of another phone; `first`, then B's phone's own registration, wait behind it.
+    static func registeringBehind(_ h: HostHarness, _ a: RuntimeHarness, takesATurn: Bool = true,
+                                  _ first: @escaping @Sendable () async throws -> Void = {},
+                                  whileWaiting: @Sendable () async throws -> Void = {}) async throws
+        -> (HTTPResponse.Status, String) {
+        let hold = Hold()
+        await a.runtime.pushes.setRegistrationHook { await hold.pass() }
+        let holding = Task { try await Phones.registerOtherPhone(h) }
+        try await hold.waitUntilReached()
+        let before = Task { try await first() }
+        if takesATurn { try await waitInTurn(h, 1) } else { try await before.value }
+        let registering = Task { try await ownRegistration(h, Phones.after) }
+        try await waitInTurn(h, takesATurn ? 2 : 1)
+        try await whileWaiting()
+        await hold.open()
+        try await holding.value
+        try await before.value
+        return try await registering.value
+    }
+
+    static func waitInTurn(_ h: HostHarness, _ count: Int) async throws {
+        for _ in 0..<1000 where await h.host.pushRegistrations.waiting < count {
+            try await Task.sleep(nanoseconds: 2_000_000)
+        }
+        try #require(await h.host.pushRegistrations.waiting == count)
+    }
+
+    @Test func aRegistrationBehindItsOwnUnlinkIsRefused() async throws {
+        let (h, a, b) = try await Phones.twoAccounts()
+        defer { h.cleanup() }
+        let host = h.host
+        let (status, text) = try await Self.registeringBehind(h, a) { try await host.unlink(Phones.after) }
+        #expect(status == .conflict && text.contains("not-bound"), "\(status) \(text)")
+        #expect(await b.runtime.pushes.book.devices.isEmpty, "the account it left never alerts it")
+        #expect(await Phones.holders(h, of: PushFixtures.alert) == [])
+    }
+
+    /// Unlinked and linked to the other account while it waited: not on the one its route reached.
+    @Test func aRegistrationBehindAMoveIsRefusedToo() async throws {
+        let (h, a, b) = try await Phones.twoAccounts()
+        defer { h.cleanup() }
+        let registry = h.registry
+        let (status, text) = try await Self.registeringBehind(h, a, takesATurn: false, whileWaiting: {
+            try await registry.unbind(install: Phones.after)
+            try await registry.unbind(install: Phones.before)
+            try await registry.bind(Phones.after, to: Phones.accountA, model: nil, appVersion: nil, haUserId: nil)
+        })
+        #expect(status == .conflict && text.contains("not-bound"), "\(status) \(text)")
+        #expect(await b.runtime.pushes.book.devices.isEmpty)
+        #expect(await Phones.holders(h, of: PushFixtures.alert) == [])
+    }
+
+    /// With nothing unlinked it registers, behind another one or not.
+    @Test func aLinkedPhonesRegistrationIsAsBefore() async throws {
+        let (h, a, b) = try await Phones.twoAccounts()
+        defer { h.cleanup() }
+        #expect(try await Self.registeringBehind(h, a) { try await Phones.register(h, Phones.before, Self.off) }.0 == .noContent)
+        #expect(await b.runtime.pushes.device(PushFixtures.deviceB)?.alertToken == PushFixtures.alert)
+        #expect(try await Self.ownRegistration(h, Phones.after).0 == .noContent)
+    }
+
+    /// The old route names no account, and the admin's names one: a phone linked to none registers there still.
+    @Test(arguments: ["/v1/push/register", "/v1/accounts/\(Phones.accountB.rawValue)/push/register"])
+    func aPhoneNeverLinkedStillRegistersWhereNoLinkIsNeeded(_ route: String) async throws {
+        let (h, _, _) = try await Phones.twoAccounts()
+        defer { h.cleanup() }
+        let body = jsonBody(BrainPushAPITests.registration(["deviceId": Phones.otherPhone]))
+        try await h.test { client in
+            try await client.execute(uri: route, method: .post, headers: authorized(), body: body) {
+                #expect($0.status == .noContent, "\($0.text)")
+            }
+        }
+        #expect(await Phones.holders(h, of: PushFixtures.alert)
+            == [route == "/v1/push/register" ? Phones.accountA : Phones.accountB])
+    }
+
     // MARK: - The list of those waiting
 
     @Test func aPhoneAddedDuringARetrySurvivesIt() async throws {

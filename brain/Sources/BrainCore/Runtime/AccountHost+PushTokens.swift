@@ -6,19 +6,25 @@ extension AccountHost {
     /// account. One at a time across the brain, so two accounts registering the same token at once
     /// never both keep it, nor both let it go. One that cannot be saved moves nothing.
     ///
-    /// A phone linked to an account registers there, whichever account the route reached: the old
-    /// `/v1/push/register` names none (`named` false) and reaches the one bound first. A route that
-    /// `named` another account is refused (`installBound`).
-    func registerPush(_ device: PushDevice, merge: PushRegistrationMerge, on unit: AccountUnit, named: Bool) async throws {
+    /// The phone's link is read once this has the turn: an unlink may have come first. By route:
+    /// - `/v1/phone/push/register`: linked to `unit`, or refused (`notBound`). It was when the route began.
+    /// - `/v1/accounts/{id}/push/register` (admin): a phone linked to none may register there; one linked to
+    ///   another account is refused (`installBound`).
+    /// - the old `/v1/push/register` names no account and reaches the one bound first: a linked phone
+    ///   registers with its own instead, and one linked to none there (apps before
+    ///   TestFlight 70, and a later one that finds no phone route while Home Assistant starts).
+    func registerPush(_ device: PushDevice, merge: PushRegistrationMerge, on unit: AccountUnit,
+                      scope: RouteScope) async throws {
         if !pushRegistrations.claim() { await withCheckedContinuation { pushRegistrations.wait($0) } }
         defer { pushRegistrations.leave() }
         let linked = await linkedAccount(device)
+        if scope == .phone, linked != unit.id { throw HostRefusal.notBound }
         guard let linked, linked != unit.id else {
             try await register(device, merge: merge, on: unit)
             return registered(device)
         }
         // Being removed: refused too. The account reached is not this phone's, and must never alert it.
-        guard !named, case .success(let own) = await lease(.account(linked)) else { throw HostRefusal.installBound }
+        guard scope == .legacy, case .success(let own) = await lease(.account(linked)) else { throw HostRefusal.installBound }
         defer { release(own.id) }
         try await register(device, merge: merge, on: own)
         registered(device)
@@ -41,7 +47,9 @@ extension AccountHost {
         await forget(install, on: runtimes.first { $0.id == id })
     }
 
-    /// The phones of an account being removed, in the same turn. Its routes have ended (`remove`).
+    /// The phones of an account being removed, in the same turn. No test can show the turn matters: a save
+    /// under way holds the account's lease, and `remove` waits for every lease first. The turn keeps this
+    /// right should a save ever go without one.
     func forgetPhones(_ installs: [UUID], on runtime: AccountRuntime) async {
         if !pushRegistrations.claim() { await withCheckedContinuation { pushRegistrations.wait($0) } }
         defer { pushRegistrations.leave() }
