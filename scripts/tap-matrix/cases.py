@@ -155,7 +155,6 @@ CP_FLOWS = {
         ("CPW-12-ACCEPT", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze"), WAIT(1.6), TAP("Accept now")),
          expect("sends", command="accept")),
         ("CPW-12-NOTYET", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze"), WAIT(1.0), TAP("Not yet")), expect("closes")),
-        ("CPW-13-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(0.8), MARK, {"tapText": "…$"}), expect("noop")),
         ("CPW-16-NOTYET", ANSWER("Snooze", "Not yet"), expect("closes")),
         ("CPW-16-10", ANSWER("Snooze", "10 min"), expect("sends", command="snooze", minutes=10)),
         ("CPW-16-30", ANSWER("Snooze", "30 min"), expect("sends", command="snooze", minutes=30)),
@@ -188,7 +187,11 @@ CP_FAIL_FLOWS = {
              ("CPW-14-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), MARK, TAP("Not yet")), expect("closes"))],
     "hang": [("CPW-15-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), TAP("Accept now")),
               expect("sends", command="accept", count=2)),
-             ("CPW-15-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), MARK, TAP("Not yet")), expect("closes"))],
+             ("CPW-15-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), MARK, TAP("Not yet")), expect("closes")),
+             # Last in the hang group: the command never settles, so its working line stays drawn long enough
+             # for the tree (~2 s late) to show it and the tap to land on it (in the ok group it settles in
+             # ~2 s, rerun D); the hung record is cleared before the next method (sim_session).
+             ("CPW-13-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(3), MARK, {"tapText": "…$"}), expect("noop"))],
 }
 
 # --- the Beacon card's states (section 2), on the stub (exported B-* stages and brain probes) ------

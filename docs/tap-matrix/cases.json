@@ -885,42 +885,12 @@
     },
     {
      "expect": {
-      "outcome": "noop"
-     },
-     "id": "cpw:04-offer#7",
-     "row": "CPW-13-WORKING",
-     "target": {
-      "kind": "flow",
-      "steps": [
-       {
-        "tap": "Accept now"
-       },
-       {
-        "wait": 1.6
-       },
-       {
-        "tap": "Accept now"
-       },
-       {
-        "wait": 0.8
-       },
-       {
-        "mark": true
-       },
-       {
-        "tapText": "…$"
-       }
-      ]
-     }
-    },
-    {
-     "expect": {
       "absent": [
        "Snooze for how long?"
       ],
       "outcome": "closes"
      },
-     "id": "cpw:04-offer#8",
+     "id": "cpw:04-offer#7",
      "row": "CPW-16-NOTYET",
      "target": {
       "kind": "flow",
@@ -943,7 +913,7 @@
       "minutes": 10,
       "outcome": "sends"
      },
-     "id": "cpw:04-offer#9",
+     "id": "cpw:04-offer#8",
      "row": "CPW-16-10",
      "target": {
       "kind": "flow",
@@ -966,7 +936,7 @@
       "minutes": 30,
       "outcome": "sends"
      },
-     "id": "cpw:04-offer#10",
+     "id": "cpw:04-offer#9",
      "row": "CPW-16-30",
      "target": {
       "kind": "flow",
@@ -989,7 +959,7 @@
       "minutes": 60,
       "outcome": "sends"
      },
-     "id": "cpw:04-offer#11",
+     "id": "cpw:04-offer#10",
      "row": "CPW-16-60",
      "target": {
       "kind": "flow",
@@ -1016,7 +986,7 @@
       "outcome": "step",
       "sameStepAs": "CPW-04-ACCEPT"
      },
-     "id": "cpw:04-offer#12",
+     "id": "cpw:04-offer#11",
      "row": "CPW-X-STALE-KEYS",
      "target": {
       "kind": "flow",
@@ -4779,6 +4749,36 @@
        },
        {
         "tap": "Not yet"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "cpw:04-offer:hang#2",
+     "row": "CPW-13-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true
+       },
+       {
+        "tapText": "…$"
        }
       ]
      }
