@@ -29,6 +29,8 @@ actor StubRegistry: AccountRegistry {
     private(set) var touched: [AccountId: Date] = [:]
     /// Ids `create` hands out next (tests name their accounts); random once used up.
     private var nextIds: [AccountId]
+    /// `accounts.json` cannot be written: an unlink fails.
+    private(set) var unbindFails = false
 
     init(role: BrainRole, root: URL, clock: any BrainClock, ids: [AccountId] = []) {
         self.role = role
@@ -36,6 +38,8 @@ actor StubRegistry: AccountRegistry {
         self.clock = clock
         nextIds = ids
     }
+
+    func failUnbind(_ fails: Bool) { unbindFails = fails }
 
     func insert(_ record: AccountRecord) { records.append(record) }
 
@@ -63,6 +67,7 @@ actor StubRegistry: AccountRegistry {
     }
 
     func unbind(install: UUID) throws {
+        if unbindFails { throw CocoaError(.fileWriteOutOfSpace) }
         records = records.map { record in
             var next = record
             next.bindings = record.bindings.filter { $0.installId != install }
