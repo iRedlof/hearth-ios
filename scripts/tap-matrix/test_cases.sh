@@ -442,9 +442,10 @@ for sid, st in cases.NEAR.items():
         assert all(c["entity"].count(".") == 1 for c in e["calls"]), sid
         if "set_temperature" in e["service"]: assert sorted(c["step"] for c in e["calls"]) == [-1.0, 1.0], sid
 for n in ("near", "nearTap"): assert fn(n)
-t = fn("nearTap"); order = ["quietLog()", "sameFrame(", "blankTaps()", "caseStart()", "tap(CGPoint"]
+t = fn("nearTap"); order = ["quietLog()", "sameFrame(", "expectCaught(&expect)", "caseStart()", "tap(CGPoint"]
 assert [t.index(x) for x in order] == sorted(t.index(x) for x in order), "the key's place, the quiet log and the catcher's count are read before the tap"
-j = fn("judge"); assert 'expect["noReads"] as? Bool == true, log.reads > 0 { pass = false }' in j and "landed.1 != landed.0 + 1 { pass = false }" in j
+c = fn("expectCaught"); assert c.index("quietLog()") < c.index("blankTaps()") and 'expect["noReads"] = true; expect["blankTaps"] = taken' in c
+j = fn("judge"); assert 'pass = pass && Self.caught(reads: log.reads, noReads: expect["noReads"] as? Bool == true, was: landed?.0, now: landed?.1)\n        case "reads"' in j
 print("ok   QA-177: an edge tap needs its own key's command; a no-op beside a key reads nothing and lands on the catcher")
 import importlib.util
 stub = importlib.util.module_from_spec(importlib.util.spec_from_file_location("stub_server", sys.argv[1] + "/stub_server.py")); stub.__spec__.loader.exec_module(stub)
@@ -467,5 +468,15 @@ assert readable('{"widget": 0, "chargePoint": 3}', ",widget,chargePoint") and re
 assert not readable('{"widget": "not read: x"}', ",widget") and not readable('{"widget": null}', ",widget") and not readable("", ",widget") and not readable('{"widget": true}', "widget")
 p = fn("perform"); assert p.index("flowBlankTaps = blankTaps()") < p.index("NearPoints.nearest(in: hits[0].frame") and "taken != was + 1 { pass = false }" in fn("judge") and "flowBlankTaps = nil" in fn("runCase")
 print("ok   QA-177: the catcher's count is a number, 0 before the first, and never a guess")
+# Off a key on a Home Screen card, every tap needs the catcher's own proof: the edges, the blank points and the texts alike.
+d = fn("discover"); assert d.count("expectCaught(&expect)") == 3, "an edge, blank or text tap isn't proven to have landed"
+for part in (d[d.index('"edge"'):d.index('"blank"] as? Bool')], d[d.index('"blank"] as? Bool'):]):
+    assert part.index("expectCaught(&expect)") < part.index("caseStart()") < part.index("tap(p)") < part.index("expect: expect"), "the log is quiet and the count read before the tap, and judged after it"
+assert "expectCaught(&expect)" in fn("nearTap") and "Self.caught(" in fn("judge")
+assert 'catcher = "chargePoint"' in fn("runCard") and 'catcher = "widget"' in fn("runWidget"), "each card's own catcher is counted"
+left = cases.not_proven_landed(groups)
+assert {"LA-ALL-EDGE", "LA-ALL-BLANK", "DI-X-ALL-BLANK"} <= set(left) and not [r for r in left if r.startswith(("W-", "CPW-", "CPB-"))], left
+assert json.load(open(docs + "cases.json"))["notProvenLanded"] == left
+print("ok   QA-177: every tap off a key of a Home Screen card proves it landed; the Lock Screen's and the island's are listed as not proven")
 print("cases lint: all tests passed")
 PY

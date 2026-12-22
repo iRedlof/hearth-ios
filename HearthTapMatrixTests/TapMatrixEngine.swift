@@ -215,6 +215,7 @@ final class TapMatrix {
     private func runCard(_ group: [String: Any], gid: String, seed: [String: Any], place: () -> Void,
                          locate: @escaping () -> CGRect?) {
         scope = nil
+        catcher = "chargePoint"; defer { catcher = nil }
         var placementFault: String?
         guard seedStage(seed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
         home()
@@ -252,7 +253,6 @@ final class TapMatrix {
                      reseed: { self.seedStage(seed); self.home() })
         }
         if let rules = group["near"] as? [[String: Any]] {
-            nearsChargePoint = true; defer { nearsChargePoint = false }
             near(rules: rules, identity: [], gid: gid, frame: { self.cardCache ?? frame }, base: base,
                  reseed: { self.seedStage(seed); self.home() })
         }
@@ -729,6 +729,9 @@ final class TapMatrix {
                 }
                 expect["coveredPoint"] = true
             }
+            if !item.isButton, expect["outcome"] as? String ?? "noop" == "noop", let why = expectCaught(&expect) {
+                record(gid: gid, row: row, target: name, pass: false, detail: "HARNESS FAULT: \(why)"); continue
+            }
             let before = (expect["outcome"] as? String ?? "noop") == "noop" ? freshBodyHash(frame()) : bodyHash(frame()), seq = caseStart()
             if expect["outcome"] as? String ?? "noop" == "noop" { keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame()) }
             // Fresh as the "after" is: taken once the no-op's "before" re-hosted the card.
@@ -765,11 +768,14 @@ final class TapMatrix {
                            detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
                 }
                 operations = []   // a point expects no command
+                var expect = edge["expect"] as? [String: Any] ?? ["outcome": "noop"]
+                expect["nearest"] = Self.nearestKeys(to: p, buttons)
+                if let why = expectCaught(&expect) {
+                    record(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)", pass: false, detail: "HARNESS FAULT: \(why)"); continue
+                }
                 let before = freshBodyHash(frame()), seq = caseStart()   // edges and blank points are no-ops
                 keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame())   // edges and blank points are no-ops
                 tap(p)
-                var expect = edge["expect"] as? [String: Any] ?? ["outcome": "noop"]
-                expect["nearest"] = Self.nearestKeys(to: p, buttons)
                 judge(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)", expect: expect, seq: seq, before: before, frame: frame)
                 restore(gid: gid, frame: frame, base: base, reseed: reseed)
             }
@@ -782,11 +788,15 @@ final class TapMatrix {
                            detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
                 }
                 operations = []   // a point expects no command
+                let target = "blank \(i) (\(Int(p.x - f.minX)),\(Int(p.y - f.minY)))"
+                var expect = blank["expect"] as? [String: Any] ?? ["outcome": "noop"]
+                if let why = expectCaught(&expect) {
+                    record(gid: gid, row: blank["row"] as? String ?? "?", target: target, pass: false, detail: "HARNESS FAULT: \(why)"); continue
+                }
                 let before = freshBodyHash(frame()), seq = caseStart()   // edges and blank points are no-ops
                 keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame())   // edges and blank points are no-ops
                 tap(p)
-                judge(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i) (\(Int(p.x - f.minX)),\(Int(p.y - f.minY)))",
-                      expect: blank["expect"] as? [String: Any] ?? [:], seq: seq, before: before, frame: frame)
+                judge(gid: gid, row: blank["row"] as? String ?? "?", target: target, expect: expect, seq: seq, before: before, frame: frame)
                 restore(gid: gid, frame: frame, base: base, reseed: reseed)
             }
         }
@@ -808,8 +818,9 @@ final class TapMatrix {
     /// more): `Render` fails the method past its own budget.
     private static let nearLaunchReserve = 3
     private static let nearSettle: TimeInterval = 90
-    /// ChargePoint's card has a catcher, and a count, of its own.
-    private var nearsChargePoint = false
+    /// The count of the catcher under the card being tapped: "widget", or ChargePoint's own "chargePoint"; nil where there
+    /// is none to read (the Lock Screen, the island: cases.py NOT_PROVEN_LANDED).
+    private var catcher: String?
     /// The catcher's count just before a flow's tap beside a live key (`tapTextNear`); nil: no such tap in this
     /// case, or a build without a catcher.
     private var flowBlankTaps: Int?
@@ -924,21 +935,40 @@ final class TapMatrix {
 
     /// Waits until the stub's log is quiet (3 s without a request), so a read after the tap is the tap's own.
     private func quietLog() -> Bool {
-        var end = stubSeq()
-        for _ in 0..<15 {
-            Thread.sleep(forTimeInterval: 3)
-            let now = stubSeq()
-            if now >= 0, now == end { return true }
-            end = now
+        let until = Date().addingTimeInterval(45)
+        while Date() < until {
+            let end = stubSeq()
+            if end == 0 { return true }
+            guard end > 0, let last = stubLog(since: end - 1).entries.last?["t"] as? Double else { Thread.sleep(forTimeInterval: 1); continue }
+            let still = Date().timeIntervalSince1970 - last
+            if still >= 3 { return true }
+            Thread.sleep(forTimeInterval: min(max(3 - still, 0.2), 3))
         }
         return false
+    }
+
+    /// Before a tap that must reach no key of a Home Screen card (beside a key, a blank point, a text): its log is quiet
+    /// and its catcher's count is known, and `expect` then asks for no read and exactly one more taken. The fault, or nil.
+    private func expectCaught(_ expect: inout [String: Any]) -> String? {
+        guard catcher != nil else { return nil }
+        guard quietLog() else { return "NOT TAPPED: the card's own reads didn't end in 45 s" }
+        let taken = blankTaps()
+        if taken == -1 { return "NOT TAPPED: the catcher's count can't be read" }
+        expect["noReads"] = true; expect["blankTaps"] = taken
+        return nil
+    }
+
+    /// What a tap that must reach no key left behind (pure, self-tested): no read when none may follow, and the
+    /// catcher's count up by exactly one (`was` nil: this build's card has none).
+    static func caught(reads: Int, noReads: Bool, was: Int?, now: Int?) -> Bool {
+        !(noReads && reads > 0) && (was == nil || now == was.map { $0 + 1 })
     }
 
     /// How many taps the card's catcher has taken (`widget.blankTaps`, #290), read by the stub from the Simulator's
     /// App Group; nil: this build has no catcher. -1: it has, and the count can't be read.
     private func blankTaps() -> Int? {
+        guard let kind = catcher else { return nil }
         guard let answer = stubGet("/_stub/blank-taps") else { return -1 }
-        let kind = nearsChargePoint ? "chargePoint" : "widget"
         guard let count = answer[kind] as? Int else { return answer[kind] is NSNull ? nil : -1 }
         return count
     }
@@ -969,9 +999,7 @@ final class TapMatrix {
         operations = [t.expect["service"] as? String].compactMap { $0 }
         var expect = t.expect
         if noop {
-            let taken = blankTaps()
-            if taken == -1 { return fault("NOT TAPPED: the catcher's count can't be read") }
-            expect["blankTaps"] = taken
+            if let why = expectCaught(&expect) { return fault(why) }
         }
         let before = noop ? freshBodyHash(frame()) : bodyHash(frame())
         if noop { keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame()) }
@@ -1120,9 +1148,7 @@ final class TapMatrix {
             // (A working case's ring moves: its whole-card picture below, with only that left out, decides what changed.)
             pass = Self.noopPass(quiet: Self.isQuiet(front: front, log), changed: changed && workingText == nil, keysBefore: keysBefore, keysAfter: keysAfter,
                                  sigBefore: sigBefore, sigAfter: sigAfter)
-            if expect["noReads"] as? Bool == true, log.reads > 0 { pass = false }
             let landed = (expect["blankTaps"] as? Int).map { was in (was, blankTaps() ?? -1) }
-            if let landed, landed.1 != landed.0 + 1 { pass = false }
             stepDetail = landed.map { " taken by the catcher: \($0.0) → \($0.1)" } ?? ""
             if let nearest = expect["nearest"] as? [String] { stepDetail += " expected: no key acts, the nearest by its frame is \(nearest.joined(separator: " or "))" }
             stepDetail += (keysBefore == keysAfter ? "" : " keys before=\(Self.describeCounts(keysBefore ?? [:])) after=\(Self.describeCounts(keysAfter))")
@@ -1147,6 +1173,8 @@ final class TapMatrix {
                     stepDetail += " '\(word)' still drawn=\(still)"
                 }
             }
+            // Last, so no branch above answers over it.
+            pass = pass && Self.caught(reads: log.reads, noReads: expect["noReads"] as? Bool == true, was: landed?.0, now: landed?.1)
         case "reads":   // a real re-read; the plug re-check is the only send allowed beside it
             pass = front == "springboard" && (log.commandsBesidesRecheck.map { $0.0 } + log.services).isEmpty
                 && log.opens.isEmpty && log.reads > 0
@@ -1890,6 +1918,7 @@ final class TapMatrix {
                           detail: "\(widgetFault ?? "the widget isn't on the Home Screen") (texts drawn: \(shown))")
         }
         let locate = { self.findWidget(marker: marker, swipe: false) ?? found }
+        catcher = "widget"; defer { catcher = nil }
         // As runCard: after a tap brought an app forward the card is found again and the "on the Home
         // Screen" proof re-taken (rerun L: without it every later row of the group failed onHome).
         cardCache = found

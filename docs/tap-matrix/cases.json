@@ -32514,5 +32514,14 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
+ "notProvenLanded": {
+  "DI-X-ALL-BLANK": "the island keeps no count of the taps its catcher took",
+  "DI-X-ALL-TEXT": "the island keeps no count of the taps its catcher took",
+  "DI-X-EDGE": "the island keeps no count of the taps its catcher took",
+  "LA-ALL-BLANK": "the Lock Screen's card keeps no count of the taps its catcher took",
+  "LA-ALL-EDGE": "the Lock Screen's card keeps no count of the taps its catcher took",
+  "LA-ALL-TEXT": "the Lock Screen's card keeps no count of the taps its catcher took",
+  "LA-ALL-WORKING": "the Lock Screen's card keeps no count of the taps its catcher took"
+ },
  "tableSha256": "cb2a3f9b6294f2e185590a5fd420529578a374c00633b7ecb9e56e8175b03e78"
 }

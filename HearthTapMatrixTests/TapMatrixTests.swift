@@ -3813,6 +3813,14 @@ final class TapMatrixTests: XCTestCase {
     /// QA-177: the near-key rules tap a reading at its point closest to the key, and never nothing.
     func testSelfNear() {
         XCTAssertNil(NearPoints.selfTest())
+        // A tap that must reach no key: caught by the card's catcher exactly once, and nothing read (review of c7164d63).
+        XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: 5))
+        XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: 4, now: 5), "a tap that only caused a read passed")
+        XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: 4, now: 4), "a tap on Check again passed")
+        for now in [4, 6, -1] { XCTAssertFalse(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: now), "never landed, or landed twice, or unread: \(now)") }
+        XCTAssertFalse(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: nil), "a count that vanished passed")
+        XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: nil, now: nil), "a build with no catcher: a read still fails")
+        XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: nil, now: nil))
         // An edge tap's command is its own key's: the neighbour's never passes (review of ca9a52ce).
         let steps: [String: Any] = ["outcome": "sends", "service": "climate.set_temperature", "calls": [
             ["key": "^Lower heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": -1.0],

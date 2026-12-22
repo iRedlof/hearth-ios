@@ -857,6 +857,23 @@ APP = [
 
 # Rows not run as Simulator cases, each with why; the record counts them as not passed unless the
 # reason is an approved substitute (`substitute: True`) or N/A.
+# Rows whose taps off a key are judged by what they send, open and redraw, but whose landing is NOT proven: these
+# surfaces keep no count of the taps their catcher took, so a tap that never arrived looks the same (review of c7164d63).
+NO_COUNT = {"cp-lock": "the Lock Screen's card keeps no count of the taps its catcher took",
+            "cp-island": "the island keeps no count of the taps its catcher took",
+            "cp-compact": "the island keeps no count of the taps its catcher took"}
+
+
+def not_proven_landed(groups):
+    """{row: why} for every no-op row of a surface without a count; a Home Screen card's are proven (`expectCaught`)."""
+    out = {}
+    for g in groups:
+        why = next((w for s, w in NO_COUNT.items() if g["surface"] == s), None)
+        for rule in (g.get("discover") or {}).get("rules", []) if why else []:
+            if rule["expect"].get("outcome", "noop") == "noop" and rule.get("type") != "button": out[rule["row"]] = why
+    return dict(sorted(out.items()))
+
+
 NOT_AUTOMATED = {
     "DL-CPOPEN": ("decided by probe P7 and the Open app key rows (CPW-*-OPEN, LA-*-OPEN): a system open of chargepoint:// never reaches Hearth", True),
     "CPW-ALL-DOT": ("covered by CPW-ALL-REFRESH on 04-offer-check-failed (the dot overlays the ↻ button)", True),
@@ -1756,6 +1773,14 @@ final class TapMatrixTests: XCTestCase {{
     /// QA-177: the near-key rules tap a reading at its point closest to the key, and never nothing.
     func testSelfNear() {{
         XCTAssertNil(NearPoints.selfTest())
+        // A tap that must reach no key: caught by the card's catcher exactly once, and nothing read (review of c7164d63).
+        XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: 5))
+        XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: 4, now: 5), "a tap that only caused a read passed")
+        XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: 4, now: 4), "a tap on Check again passed")
+        for now in [4, 6, -1] {{ XCTAssertFalse(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: now), "never landed, or landed twice, or unread: \\(now)") }}
+        XCTAssertFalse(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: nil), "a count that vanished passed")
+        XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: nil, now: nil), "a build with no catcher: a read still fails")
+        XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: nil, now: nil))
         // An edge tap's command is its own key's: the neighbour's never passes (review of ca9a52ce).
         let steps: [String: Any] = ["outcome": "sends", "service": "climate.set_temperature", "calls": [
             ["key": "^Lower heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": -1.0],
@@ -1891,7 +1916,8 @@ def main():
         sizes.setdefault(g["method"], set()).add(g["seed"].get("contentSize"))
     problems += [f"method {m} mixes text sizes {sorted(map(str, v))}" for m, v in sizes.items() if len(v) > 1]
     doc = {"tableSha256": table.table_sha256(os.path.join(DOCS, "intent-table.md")),
-           "groups": groups, "notAutomated": remaining(rows, groups)}
+           "groups": groups, "notAutomated": remaining(rows, groups),
+           "notProvenLanded": not_proven_landed(groups)}
     body = json.dumps(doc, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
     path = os.path.join(DOCS, "cases.json")
     swift_path = os.path.join(HERE, "..", "..", "HearthTapMatrixTests", "TapMatrixTests.swift")
