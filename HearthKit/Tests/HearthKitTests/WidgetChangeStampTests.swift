@@ -304,6 +304,14 @@ struct WidgetChangeSourceTests {
         }
     }
 
+    /// Once its pending step is drawn, a thermostat command ends with a reload whichever way it ends.
+    @Test("A thermostat command replaced or expired while it was sent redraws too")
+    func replacedClimateCommandRedraws() throws {
+        let source = try #require(try CpWidgetReloadHintSourceTests.sources().first { $0.path == "Shared/ClimateActionRuntime.swift" })
+            .lines.joined(separator: "\n")
+        #expect(source.contains("current.climateOperation?.id == operation.id, current.climateOperation?.pending == true else {\n            await dependencies.notify()\n            return\n        }"))
+    }
+
     @Test("Only WidgetReloads reloads a Hearth widget: the change is stamped before the reload")
     func everyReloadStamps() throws {
         for (file, lines) in try CpWidgetReloadHintSourceTests.sources() where file != "Shared/WidgetReloads.swift" {

@@ -138,9 +138,13 @@ enum ClimateActionRuntime {
                 read: { try await dependencies.read(config, pendingAuthorized) },
                 send: { try await dependencies.send(config, $0, pendingAuthorized) })
         } catch { executionError = error }
-        // A replaced selection/owner cannot settle into today's journal or publish a callback.
+        // A replaced selection/owner cannot settle into today's journal or publish a callback; the widget
+        // still redraws what is stored now, in place of the step drawn before the send.
         guard isAuthorized(), let current = try? store.snapshot(), selection.matches(current),
-              current.climateOperation?.id == operation.id, current.climateOperation?.pending == true else { return }
+              current.climateOperation?.id == operation.id, current.climateOperation?.pending == true else {
+            await dependencies.notify()
+            return
+        }
         let message = executionError.map { $0 is CancellationError ? "Update interrupted · Refresh to check" : friendlyError($0) }
         let settled: HaStoreSnapshot?
         do {
