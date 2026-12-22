@@ -178,7 +178,9 @@ struct TileRunTests {
         #expect(tile.reading == "Not sent · Try again")
         #expect(tile.turnOn == asked)
         // The words and the direction come from one place, whatever the tile's own reading says.
-        #expect(tileRunLook(run, on: nil, now: now).turnOn == asked)
+        let look = tileRunLook(run, on: nil, now: now)
+        let opposite = PanelTile(id: plug, name: "Coffee", reading: "", icon: "", lit: false, live: true, turnOn: !asked)
+        #expect(opposite.with(look).turnOn == asked)
         try await tap(store, plug, turnOn: tile.turnOn, shown: tile.tapToken, calls: calls, at: now)
         #expect(calls.count == 1)
         #expect(store.runs()[plug]?.turnOn == asked)
