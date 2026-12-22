@@ -1363,7 +1363,11 @@ final class TapMatrix {
         let lock = seed["lock"] as? Bool == true
         // A control (2026-12-21): an unrelated system widget with a ticking second hand on the same page,
         // to tell a stalled display from our widget's entry.
-        if let control = seed["control"] as? String { TapMatrixPlacement.add(galleryTitle: control, app: control) }
+        if let control = seed["control"] as? String {
+            // Our own card as the control: two of them (the probe taps one; the fresh Simulator has none yet).
+            let ours = seed["controlApp"] as? String == "Hearth"
+            for _ in 0..<(ours ? 2 : 1) { TapMatrixPlacement.add(galleryTitle: control, app: seed["controlApp"] as? String ?? control) }
+        }
         guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "PROBE", target: key, pass: false, detail: "not seeded") }
         home()
         var at: CGPoint?

@@ -59,6 +59,19 @@
   },
   {
    "cases": [],
+   "id": "probe:accept-control-cp",
+   "method": "testProbeAcceptControlCp",
+   "seed": {
+    "caption": "Tap Accept now again to confirm",
+    "control": "ChargePoint",
+    "controlApp": "Hearth",
+    "key": "Accept now",
+    "stage": "04-offer"
+   },
+   "surface": "probe"
+  },
+  {
+   "cases": [],
    "id": "probe:accept-light",
    "method": "testProbeAcceptLight",
    "seed": {
