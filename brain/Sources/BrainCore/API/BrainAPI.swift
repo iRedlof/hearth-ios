@@ -48,8 +48,9 @@ public enum BrainAPIPolicy {
 ///     takes it (else 400). accept, snooze, rejoin, still and done must name the `target` the
 ///     owner was shown, `{phase, stationIds?, deviceId?, port?, startMs?}` (at most 50
 ///     whole-number ids; a key left out is not checked), else 400 (`APIInput.targetRequired`
-///     when it is missing): when ChargePoint shows something else, nothing is sent. `stop` names
-///     its own `{sessionId}`.
+///     when it is missing): when ChargePoint shows something else, nothing is sent. `leave` may
+///     name it (0.3.42, `capabilities.leaveTarget`; checked by `CommandTarget.allowsLeave`). `stop`
+///     names its own `{sessionId}`.
 ///   - `watchOnlyOn` / `watchOnlyOff` are applied at once, before the reply. Off needs the brain
 ///     booted (else 503 `{"error":"brain starting"}`) and signed in with saved credentials
 ///     (else 409 `{"error":"not-signed-in"}`); on before boot is remembered.

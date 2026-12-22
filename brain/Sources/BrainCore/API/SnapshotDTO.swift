@@ -264,8 +264,12 @@ struct CapabilitiesJSON: Encodable, Equatable {
     /// purpose; a field left out or null is kept). A brain before it refuses the key, so a phone
     /// sends it only when this says so.
     let clearTokens: Bool
+    /// Since 0.3.42 (QA-183): a `leave` may carry the snapshot's `target`, what the owner was shown. A
+    /// brain before it refuses one, so a phone sends it only when this says so.
+    let leaveTarget: Bool
 
-    static let current = CapabilitiesJSON(auto: true, stop: true, widgetPush: true, joinAuto: true, clearTokens: true)
+    static let current = CapabilitiesJSON(auto: true, stop: true, widgetPush: true, joinAuto: true, clearTokens: true,
+                                          leaveTarget: true)
 }
 
 /// The saved location: what the card calls it (the owner's label, else ChargePoint's name), its

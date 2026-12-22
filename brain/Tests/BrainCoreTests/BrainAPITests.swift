@@ -85,7 +85,7 @@ import Testing
         #expect(json["runDevice"] is NSNull)
         // What this brain supports, so a client enables Auto only when the brain has it.
         #expect(json["capabilities"] as? [String: Bool] == ["auto": true, "stop": true, "widgetPush": true, "joinAuto": true,
-                                                                  "clearTokens": true])
+                                                                  "clearTokens": true, "leaveTarget": true])
     }
 
     @Test func snapshotBeforeBootHasExplicitNulls() async throws {
