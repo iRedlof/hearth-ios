@@ -299,7 +299,8 @@ extension AccountRuntime {
             }
             // What the owner was shown must still be what ChargePoint shows (iPhone parity); for
             // Auto, the very offer it decided on.
-            if let target = command.target, !target.matches(observation.identity) {
+            if let target = command.target,
+               !(action == .leave ? target.allowsLeave(of: observation.identity) : target.matches(observation.identity)) {
                 return .failed(ActionNotes.offerChanged)
             }
             if let offer = command.offer, offer.sameTargetKey != observation.identity.sameTargetKey {
