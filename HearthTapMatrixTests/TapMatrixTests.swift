@@ -74,6 +74,37 @@ final class TapMatrixTests: XCTestCase {
                        "a proof already drawn before the action counted")
         XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: [], drawnNow: false), "a proof not drawn (or covered) counted")
         XCTAssertTrue(TapMatrix.proofIsNew("Discard changes?", before: [], drawnNow: true), "a new proof didn't count")
+        // 2026-12-21: a widget step and close are judged by the card's live elements, never by pixels.
+        let step = ["Tap Accept now again to confirm", "Not yet", "Accept now"], all = Set(step)
+        func stepPass(quiet: Bool = true, words: [String] = step, before: Set<String> = ["Accept now"], after: Set<String> = all) -> Bool {
+            TapMatrix.stepPass(quiet: quiet, all: words, baseKeys: base, before: before, after: after)
+        }
+        XCTAssertTrue(stepPass(), "a live-drawn step (its words new since the tap) failed")
+        XCTAssertFalse(stepPass(quiet: false), "a step that sent or opened something passed")
+        XCTAssertFalse(stepPass(after: ["Not yet", "Accept now"]), "a step with its caption not drawn passed")
+        XCTAssertFalse(stepPass(after: ["Tap Accept now again to confirm", "Accept now"]), "a step with no Not yet passed")
+        XCTAssertFalse(stepPass(after: []), "an unread (empty) card passed as a step")
+        XCTAssertFalse(stepPass(before: all), "a step already drawn before the tap passed (the tap didn't cause it)")
+        XCTAssertFalse(stepPass(before: ["Not yet"]), "a step whose Not yet was drawn before the tap passed")
+        XCTAssertFalse(stepPass(words: []), "a step that names no words passed")
+        XCTAssertFalse(stepPass(words: ["Accept now"], after: ["Accept now"]), "a step of base keys only (nothing new drawn) passed")
+        XCTAssertTrue(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 1], absentDrawn: []), "a live close failed")
+        XCTAssertFalse(TapMatrix.liveCloses(keyCounts: [:], absentDrawn: []), "a close with no base keys passed")
+        XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 0], absentDrawn: []), "a close with a key missing passed")
+        XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 2, "Snooze": 1], absentDrawn: []), "a close with a key drawn twice passed")
+        XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": -1, "Snooze": 1], absentDrawn: []), "an unscoped read passed as a close")
+        XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 1], absentDrawn: ["Not yet"]), "a close with Not yet left passed")
+        // After any tap the card is read live: a cached read by picture never crosses a tap.
+        XCTAssertTrue(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: true, sameFrame: true, age: 2), "a same-picture read before any tap wasn't reused")
+        XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 4, samePicture: true, sameFrame: true, age: 2), "a cached read crossed a tap")
+        XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: false, sameFrame: true, age: 2), "a changed picture reused the read")
+        XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: true, sameFrame: false, age: 2), "a moved card reused the read")
+        XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: true, sameFrame: true, age: 15), "a 15 s old read was reused")
+        // Rerun 3: an element with no hit point is never asked its hittability (that fails the method).
+        let screen = CGRect(x: 0, y: 0, width: 402, height: 874)
+        XCTAssertFalse(TapMatrix.hasHitPoint(.zero, screen: screen), "an empty frame had a hit point")
+        XCTAssertFalse(TapMatrix.hasHitPoint(CGRect(x: 500, y: 10, width: 40, height: 20), screen: screen), "an off-screen frame had a hit point")
+        XCTAssertTrue(TapMatrix.hasHitPoint(CGRect(x: 40, y: 100, width: 60, height: 20), screen: screen), "a drawn frame had no hit point")
     }
 
     /// Round-4 review: the plug re-check is a send (allowed only beside a read) and never the read itself.

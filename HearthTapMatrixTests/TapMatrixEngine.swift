@@ -245,6 +245,8 @@ final class TapMatrix {
         let row = c["row"] as? String ?? "?"
         let target = c["target"] as? [String: Any] ?? [:]
         let expect = c["expect"] as? [String: Any] ?? [:]
+        currentStepWords = expect["outcome"] as? String == "step" ? expect["all"] as? [String] : nil
+        stepBefore = nil
         ensureBase(frame: frame, base: base, reseed: reseed)
         // A case acts only on a settled card (the same picture twice, 0.8 s apart, up to 8 s) and never
         // on a read cached by an earlier case: a step drawn late, past the last judge's window, put its
@@ -257,6 +259,9 @@ final class TapMatrix {
         let before = base.isEmpty ? "" : bodyHash(f)
         // The card's own keys at its base, for a close's positive evidence (re-review I-4).
         caseBaseKeys = labels(in: f).filter(\.isButton).map(\.label)
+        if expect["outcome"] as? String == "step", let all = expect["all"] as? [String] {
+            stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: f)
+        }
         let seq = stubSeq()
         lastAmbiguity = nil
         if let overlay = systemOverlay() {
@@ -279,6 +284,8 @@ final class TapMatrix {
     }
 
     private func perform(_ target: [String: Any], frame: CGRect) -> Bool {
+        tapEpoch += 1   // any action (an element tap, a link, a stub change): no cached read after it
+        defer { tapEpoch += 1 }
         switch target["kind"] as? String {
         case "key":
             let label = target["label"] as? String ?? ""
@@ -308,6 +315,7 @@ final class TapMatrix {
                     Target(engine: self, frame: hit.frame).tap()
                 } else if step["mark"] as? Bool == true {
                     markSeq = stubSeq(); markHash = bodyHash(frame)
+                    if let all = currentStepWords { stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: frame) }
                     proofBefore = proofWords.filter(appHasText)   // absent before the action: not drawn ANYWHERE (round-4)
                 } else if let control = step["stub"] as? [String: Any] {
                     // The brain changes its answer mid-case (e.g. stops answering after a good read).
@@ -422,6 +430,8 @@ final class TapMatrix {
             return
         }
         let path = lastReadPath, ms = readTimes.last ?? 0
+        caseBaseKeys = items.filter(\.isButton).map(\.label)   // a discovered step or close is judged against these
+        currentStepWords = nil
         let covered = items.filter { !$0.hittable }.map(\.label)
         record(gid: gid, row: "DISCOVERY", target: "labels", pass: true,
                detail: "\(items.count) labels via \(path) in \(ms) ms; buttons \(items.filter(\.isButton).count) "
@@ -556,6 +566,8 @@ final class TapMatrix {
                        before: String, frame: () -> CGRect) {
         let outcome = expect["outcome"] as? String ?? "noop"
         titleMiss = nil
+        var stepDetail = ""
+        defer { stepBefore = nil }   // measured before each tap, used by this judge only
         let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? 12) : 4
         var front = "springboard"
         let deadline = Date().addingTimeInterval(window)
@@ -570,11 +582,31 @@ final class TapMatrix {
         // Settle: a second (duplicate) send or an open after the first match is still seen (review I6).
         if front == "springboard" { Thread.sleep(forTimeInterval: outcome == "sends" ? 2.5 : 1.2) }
         // A step can draw late (the intent, then WidgetKit's redraw): wait for its words, up to 10 s in
-        // all, so no case moves on while it is still coming (rerun 1).
-        if front == "springboard", outcome == "step", let all = expect["all"] as? [String], !all.isEmpty {
+        // all, so no case moves on while it is still coming (rerun 1). By live query of the card's own
+        // elements, never by its pixels (2026-12-21: the Home Screen's pixels held still for 20 s while
+        // the step was drawn).
+        var stepAfter = Set<String>()
+        let stepAll = expect["all"] as? [String] ?? []
+        if front == "springboard", outcome == "step", !stepAll.isEmpty {
             let until = Date().addingTimeInterval(6)
-            while Date() < until, !all.allSatisfy({ w in labels(in: frame()).contains { $0.label == w } }) {
+            stepAfter = liveDrawn(stepAll, baseKeys: caseBaseKeys, in: frame())
+            while Date() < until, stepAfter.count < stepAll.count {
                 Thread.sleep(forTimeInterval: 0.5)
+                stepAfter = liveDrawn(stepAll, baseKeys: caseBaseKeys, in: frame())
+            }
+        }
+        // A close redraws the stage's keys the same way: by live query, up to 6 s.
+        var closeCounts: [String: Int] = [:], closeLeft: [String] = []
+        let closeAbsent = ["Not yet", "Cancel"] + (expect["absent"] as? [String] ?? [])
+        if front == "springboard", outcome == "closes" {
+            func readClose() {
+                closeCounts = Dictionary(uniqueKeysWithValues: Set(caseBaseKeys).map { ($0, liveCount($0, button: true, in: frame())) })
+                closeLeft = closeAbsent.filter { liveCount($0, button: Self.stepButtonWords.contains($0), in: frame()) != 0 }
+            }
+            let until = Date().addingTimeInterval(6)
+            readClose()
+            while Date() < until, !Self.liveCloses(keyCounts: closeCounts, absentDrawn: closeLeft) {
+                Thread.sleep(forTimeInterval: 0.5); readClose()
             }
         }
         log = stubLog(since: seq)
@@ -596,19 +628,26 @@ final class TapMatrix {
             pass = front == "springboard" && (log.commandsBesidesRecheck.map { $0.0 } + log.services).isEmpty
                 && log.opens.isEmpty && log.reads > 0
         case "step":
-            // Every word the step draws (its caption and answers), not one of a generic list.
-            let all = expect["all"] as? [String] ?? []
-            // In the card's own scope (a "Not yet" on another widget is not this step's).
-            let scoped = labels(in: frame()).map(\.label)
-            let words = all.isEmpty ? (expect["changedOnly"] as? Bool == true)
-                : (scoped.isEmpty ? drawnAll(all) : all.allSatisfy { w in scoped.contains(w) })
-            pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && (changed || before.isEmpty) && words
+            // Every word the step draws (its caption and answers), not one of a generic list, in the
+            // card's own scope (a "Not yet" on another widget is not this step's), by live query; the
+            // step's own words absent before the tap (the tap caused it). Pixels never decide a step
+            // (2026-12-21): `changed` is kept in the detail only.
+            if stepAll.isEmpty, expect["changedOnly"] as? Bool == true {
+                // A picker that names no words (W-THERMO-PICK, out of the cp-surfaces scope): pixels only.
+                pass = Self.isQuiet(front: front, log) && changed
+            } else {
+                pass = Self.stepPass(quiet: Self.isQuiet(front: front, log), all: stepAll, baseKeys: caseBaseKeys,
+                                     before: stepBefore ?? Set(stepAll), after: stepAfter)
+            }
+            stepDetail = " step before=\(stepBefore.map { $0.sorted() } ?? ["(not read)"]) after=\(stepAfter.sorted())"
         case "closes":
-            // Positive evidence, as on the Lock Screen (re-review I-4): the card is found and drawn,
-            // each of its base keys is back exactly once, and the step's words are gone.
-            pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty
-                && Self.cardCloses(labels(in: frame()), baseKeys: caseBaseKeys,
-                                   absent: ["Not yet", "Cancel"] + (expect["absent"] as? [String] ?? []))
+            // Positive evidence, as on the Lock Screen (re-review I-4): each of its base keys is back
+            // exactly once and the step's words are gone, by live query; and the card's full read (live:
+            // never a cached picture after a tap) agrees.
+            pass = Self.isQuiet(front: front, log)
+                && Self.liveCloses(keyCounts: closeCounts, absentDrawn: closeLeft)
+                && Self.cardCloses(labels(in: frame()), baseKeys: caseBaseKeys, absent: closeAbsent)
+            stepDetail = " close keys=\(closeCounts.sorted { $0.key < $1.key }.map { "\($0.key)×\($0.value)" }) left=\(closeLeft)"
         case "early": pass = front == "springboard" && sent.isEmpty && drawn(["Tap again"], contains: true)
         case "refused":
             // The key is refused where it is: nothing sent, and the card says so in its own words.
@@ -682,7 +721,7 @@ final class TapMatrix {
         // (openAppKey proves its card is back above, after returning to the Home Screen.)
         if !onHome { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
-            + (titleMiss.map { " " + $0 } ?? "")
+            + stepDetail + (titleMiss.map { " " + $0 } ?? "")
             + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))")
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
         if !pass {
@@ -1313,24 +1352,47 @@ final class TapMatrix {
         tap(point)
         // Tap -> the step visible: OCR of the card (a screenshot and Vision, ~0.3 s a look; the
         // accessibility read takes ~5 s, too slow to time this), every look until 20 s.
-        var visibleAfter: Double?
+        // And by live accessibility query (the card's own "Not yet" key and caption; the widget only, the
+        // Lock Screen has no tree), alternating with OCR, so the two clocks can be compared; each
+        // screenshot's hash of the card shows whether the picture moved at all (2026-12-21: a countdown
+        // read the same for 20 s). Full screenshots at a few marks, for the video side by side.
+        var visibleAfter: Double?, axAfter: Double?
         var lines: [String] = []
-        var nextLog = 2.0
+        var nextLog = 2.0, look = 0
+        var hashes: [String] = []
+        var marks: [Double] = [1, 3, 6, 12, 19]
         while Date().timeIntervalSince(tappedAt) < 20 {
+            let shot = XCUIScreen.main.screenshot()
             let drawn = ScreenText.read(card)
             let t = Date().timeIntervalSince(tappedAt)
+            hashes.append(regionHash(card))
             if visibleAfter == nil, !caption.isEmpty, ScreenText.drawsAll([caption], in: drawn) {
                 visibleAfter = t
-                NSLog("TAPMATRIX-PROBE %@", String(format: "step visible %.2f s after the tap", t))
+                NSLog("TAPMATRIX-PROBE %@", String(format: "step visible (OCR) %.2f s after the tap", t))
+            }
+            if !lock, axAfter == nil, look % 2 == 0, !caption.isEmpty,
+               liveCount("Not yet", button: true, in: card) == 1, liveCount(caption, button: false, in: card) == 1 {
+                axAfter = Date().timeIntervalSince(tappedAt)
+                NSLog("TAPMATRIX-PROBE %@", String(format: "step in the accessibility tree %.2f s after the tap", axAfter ?? 0))
+            }
+            if let m = marks.first, t >= m {
+                marks.removeFirst()
+                let name = String(format: "tapmatrix__probe__%@__%04.1fs.png", Self.slug(key), t)
+                do { try shot.pngRepresentation.write(to: Render.outputDir.appendingPathComponent(name)) }
+                catch { NSLog("TAPMATRIX-PROBE %@", "screenshot \(name) not saved: \(error)") }
             }
             if t >= nextLog {
                 let log = stubLog(since: seq)
-                let line = String(format: "+%.1fs", t) + " commands=\(log.commands.map { $0.0 }) services=\(log.services) opens=\(log.opens) card: \(ScreenText.describe(drawn))"
+                let line = String(format: "+%.1fs", t) + " commands=\(log.commands.map { $0.0 }) services=\(log.services) opens=\(log.opens)"
+                    + " pictures=\(Set(hashes).count)/\(hashes.count) card: \(ScreenText.describe(drawn))"
                 NSLog("TAPMATRIX-PROBE %@", line); lines.append(line); nextLog += 2
             }
+            look += 1
             Thread.sleep(forTimeInterval: 0.1)
         }
-        lines.insert(visibleAfter.map { String(format: "step visible %.2f s after the one tap", $0) } ?? "step NOT visible within 20 s", at: 0)
+        lines.insert(axAfter.map { String(format: "step in the accessibility tree %.2f s after the one tap", $0) }
+                     ?? (lock ? "accessibility: no tree on the Lock Screen" : "step NOT in the accessibility tree within 20 s"), at: 0)
+        lines.insert(visibleAfter.map { String(format: "step visible (OCR) %.2f s after the one tap", $0) } ?? "step NOT visible (OCR) within 20 s", at: 0)
         record(gid: gid, row: "PROBE", target: key, pass: true, detail: lines.joined(separator: " || "))
         if lock { unlock() }
     }
@@ -1560,6 +1622,12 @@ final class TapMatrix {
     /// The card's keys when the case began (its base), for a close.
     private var caseBaseKeys: [String] = []
 
+    /// Which of the step's words the card drew (live) just before the judged tap (or the flow's mark);
+    /// nil when not read, and then no step passes.
+    private var stepBefore: Set<String>?
+    /// The current case's step words (its `all`), for a flow's mark.
+    private var currentStepWords: [String]?
+
     /// A flow's `mark` step: what is judged starts there (the steps before it set the state up).
     private var markSeq: Int?
     private var markHash: String?
@@ -1599,16 +1667,19 @@ final class TapMatrix {
         }
         if let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3 {
             // The same picture of the card (pixel hash of the whole card) within 15 s is the same read: a
-            // card read costs ~5 s (probe 4), and discovery reads before every tap.
+            // card read costs ~5 s (probe 4), and discovery reads before every tap. Only while nothing was
+            // tapped since (2026-12-21 probe: the Home Screen's pixels held still for 20 s while the step
+            // was drawn in the accessibility tree, so a post-tap read by picture returned the pre-tap card).
             let picture = regionHash(frame)
-            if let cache = readCache, cache.picture == picture, cache.frame == frame, Date().timeIntervalSince(cache.at) < 15 {
+            if let cache = readCache, Self.cacheUsable(cachedEpoch: cache.epoch, epoch: tapEpoch, samePicture: cache.picture == picture,
+                                                       sameFrame: cache.frame == frame, age: Date().timeIntervalSince(cache.at)) {
                 lastReadPath = "snapshot (same picture)"
                 return cache.items
             }
             var snapshotCount = 0
             if let trusted = snapshotLabels(scope, frame: frame, count: &snapshotCount) {
                 lastReadPath = "snapshot"
-                readCache = (picture, frame, Date(), trusted)
+                readCache = (picture, frame, Date(), tapEpoch, trusted)
                 return trusted
             }
             readCache = nil
@@ -1626,11 +1697,14 @@ final class TapMatrix {
                         lastReadFault = "an element vanished mid-read (\(isButton ? "button" : "text") \(i))"; continue
                     }
                     guard !snap.label.isEmpty else { continue }
-                    let f = el.frame   // screen points (the element's own snapshot is in widget coordinates)
+                    // Screen points (the element's own snapshot is in widget coordinates).
+                    guard let (f, hittable) = liveRead(el) else {
+                        lastReadFault = "an element vanished mid-read (\(isButton ? "button" : "text") \(i))"; continue
+                    }
                     guard frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: f.midX, y: f.midY)) else {
                         lastReadFault = "'\(snap.label)' read outside the card"; continue
                     }
-                    out.append(Item(label: snap.label, isButton: isButton, frame: f, hittable: el.isHittable))
+                    out.append(Item(label: snap.label, isButton: isButton, frame: f, hittable: hittable))
                 }
             }
             if snapshotCount > 0, out.count < snapshotCount, lastReadFault == nil {
@@ -1683,8 +1757,8 @@ final class TapMatrix {
             var live: [(frame: CGRect, hittable: Bool)] = []
             for i in 0..<min(q.count, 6) {
                 let el = q.element(boundBy: i)
-                guard (try? el.snapshot()) != nil else { continue }   // still there (throws, never fails the method)
-                live.append((el.frame, el.isHittable))
+                guard let read = liveRead(el) else { continue }   // still there, read without failing the method
+                live.append(read)
             }
             guard live.count == items.count else {
                 NSLog("TAPMATRIX snapshot not trusted: %@", "'\(label)': \(items.count) in the snapshot, \(live.count) live")
@@ -1702,8 +1776,89 @@ final class TapMatrix {
         return out.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
     }
 
-    /// The last trusted snapshot read, by the card's picture.
-    private var readCache: (picture: String, frame: CGRect, at: Date, items: [Item])?
+    /// The last trusted snapshot read, by the card's picture, and the tap epoch it was read in.
+    private var readCache: (picture: String, frame: CGRect, at: Date, epoch: Int, items: [Item])?
+
+    /// Bumped by every tap, Home press and lock (anything that can change what the card draws).
+    private(set) var tapEpoch = 0
+
+    /// A cached card read is reused only for the same picture and frame within 15 s, and never across
+    /// a tap (pure, self-tested): after a tap the card is always read live.
+    static func cacheUsable(cachedEpoch: Int, epoch: Int, samePicture: Bool, sameFrame: Bool, age: TimeInterval) -> Bool {
+        cachedEpoch == epoch && samePicture && sameFrame && age < 15
+    }
+
+    /// How many of the card's own live elements carry `label` (buttons, or texts), by a fresh
+    /// accessibility query of the card's scope: each confirmed by its own snapshot and centred on the
+    /// card. Never a cached read, never pixels. -1 when the card's scope isn't the card at `frame`.
+    func liveCount(_ label: String, button: Bool, in frame: CGRect) -> Int {
+        // No widget scope (the island): SpringBoard's own snapshot of the frame, outside any widget (never
+        // cached: only a widget's scope read is), so a Home Screen card under the island never counts.
+        if scope == nil { return labels(in: frame).filter { $0.label == label && $0.isButton == button }.count }
+        guard let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3 else { return -1 }
+        let q = (button ? scope.buttons : scope.staticTexts).matching(Self.livePredicate(label))
+        var n = 0
+        for i in 0..<min(q.count, 6) {
+            let el = q.element(boundBy: i)
+            guard let (f, _) = liveRead(el, hittability: false) else { continue }   // gone: not drawn
+            if frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: f.midX, y: f.midY)) { n += 1 }
+        }
+        return n
+    }
+
+    /// Which of `words` the card draws now, by live query: a step's "Not yet"/"Cancel" and its answer
+    /// keys (the stage's keys) as buttons drawn exactly once, any other word (its caption) as a text.
+    func liveDrawn(_ words: [String], baseKeys: [String], in frame: CGRect) -> Set<String> {
+        let items: [Item]? = scope == nil ? labels(in: frame) : nil   // the island: one snapshot for all words
+        return Set(words.filter { w in
+            let asButton = Self.stepButtonWords.contains(w) || baseKeys.contains(w)
+            if let items { return items.filter { $0.label == w && $0.isButton == asButton }.count == 1 }
+            return liveCount(w, button: asButton, in: frame) == 1
+        })
+    }
+
+    static let stepButtonWords: Set<String> = ["Not yet", "Cancel"]
+
+    /// A live element's screen frame and hittability, read so that an element that vanishes or has no
+    /// valid point never fails the method: XCUITest turns either into a test failure that ends the
+    /// method, and its diagnostics then outlast the watchdog (rerun 3: testCpWidget02 "Failed to determine
+    /// hittability of '6:13 PM'", testCpWidget03 "No matches found for 'Not yet'"). A failure inside is
+    /// expected (non-strict) and means "not there": nil, so the read that needed it is untrusted.
+    func liveRead(_ el: XCUIElement, hittability: Bool = true) -> (CGRect, Bool)? {
+        guard (try? el.snapshot()) != nil else { return nil }   // throws, never fails the method
+        final class Flag: @unchecked Sendable { var raised = false }
+        let failed = Flag()
+        let options = XCTExpectedFailure.Options()
+        options.isStrict = false
+        options.issueMatcher = { _ in failed.raised = true; return true }
+        let read: (CGRect, Bool)? = XCTExpectFailure("a live element may vanish or redraw mid-read", options: options) {
+            let f = el.frame
+            // No valid point (empty, or off the screen): not hittable, without asking (that fails).
+            guard hittability, Self.hasHitPoint(f, screen: springboard.frame) else { return (f, false) }
+            return (f, el.isHittable)
+        }
+        if failed.raised { NSLog("TAPMATRIX a live element vanished (or had no hit point) mid-read"); return nil }
+        return read
+    }
+
+    /// Whether a frame has a point XCUITest can hit: non-empty, its centre on the screen (pure, self-tested).
+    static func hasHitPoint(_ f: CGRect, screen: CGRect) -> Bool {
+        f.width > 0.5 && f.height > 0.5 && screen.contains(CGPoint(x: f.midX, y: f.midY))
+    }
+
+    /// A widget step (pure, self-tested), by the card's live elements, never by pixels: quiet, every
+    /// word drawn after the tap, and at least one of them new (a word the stage doesn't draw as a key),
+    /// each new word absent before the tap, so the step is the tap's doing.
+    static func stepPass(quiet: Bool, all: [String], baseKeys: [String], before: Set<String>, after: Set<String>) -> Bool {
+        let new = all.filter { !baseKeys.contains($0) }
+        return quiet && !all.isEmpty && all.allSatisfy(after.contains) && !new.isEmpty && new.allSatisfy { !before.contains($0) }
+    }
+
+    /// A widget close (pure, self-tested), by live counts: each base key back exactly once as a key,
+    /// and none of the step's words left.
+    static func liveCloses(keyCounts: [String: Int], absentDrawn: [String]) -> Bool {
+        !keyCounts.isEmpty && keyCounts.values.allSatisfy { $0 == 1 } && absentDrawn.isEmpty
+    }
 
     /// How the last card read was made ("snapshot", "fallback", "springboard-snapshot"), for the record.
     var lastReadPath = ""
@@ -1719,9 +1874,8 @@ final class TapMatrix {
         let query = springboard.descendants(matching: type).matching(NSPredicate(format: "label == %@", n.label))
         for i in 0..<min(query.count, 6) {
             let el = query.element(boundBy: i)
-            guard el.exists else { continue }
-            let f = el.frame
-            if abs(f.midX - n.frame.midX) < 2, abs(f.midY - n.frame.midY) < 2 { return el.isHittable }
+            guard let (f, hittable) = liveRead(el) else { continue }
+            if abs(f.midX - n.frame.midX) < 2, abs(f.midY - n.frame.midY) < 2 { return hittable }
         }
         return false
     }
@@ -1781,6 +1935,7 @@ final class TapMatrix {
         func tap() {
             if let element, element.exists {
                 NSLog("TAPMATRIX-TAP %@", "{\"at\":\(Date().timeIntervalSince1970),\"element\":\"\(element.label)\"}")
+                engine.tapEpoch += 1
                 element.tap()
             } else { engine.tap(CGPoint(x: frame.midX, y: frame.midY)) }
         }
@@ -1833,18 +1988,21 @@ final class TapMatrix {
     }
 
     func tap(_ p: CGPoint) {
+        tapEpoch += 1
         NSLog("TAPMATRIX-TAP %@", "{\"at\":\(Date().timeIntervalSince1970),\"x\":\(p.x),\"y\":\(p.y),\"case\":\"\(currentCase ?? "-")\"}")
         coordinate(p).tap()
     }
 
-    func home() { XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.5) }
+    func home() { tapEpoch += 1; XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.5) }
 
     private func lockAndWake() {
+        tapEpoch += 1
         XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")); Thread.sleep(forTimeInterval: 1.5)
         XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")); Thread.sleep(forTimeInterval: 1.5)
     }
 
     private func unlock() {
+        tapEpoch += 1
         XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.2)
         springboard.swipeUp(); Thread.sleep(forTimeInterval: 1.2)
     }
