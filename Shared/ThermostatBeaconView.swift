@@ -146,7 +146,6 @@ public struct ThermostatBeaconView: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            .disabled(stale)
         }
     }
 
@@ -249,6 +248,8 @@ public struct ThermostatBeaconView: View {
     private static let stepperSize = CGFloat(SetpointRowMetrics.symbolSize)
     /// Anything that can't be used while offline: clearly disabled, caption and value together.
     private static let disabledOpacity: Double = 0.45
+    /// A − / + that can't be used now.
+    private static let unusableKeyOpacity = 0.4
     /// The Mode / Fan caption is small print over the value.
     private static let captionScale: CGFloat = 0.82
     private static let captionGap: CGFloat = 1
@@ -261,27 +262,30 @@ public struct ThermostatBeaconView: View {
                 .foregroundStyle(surfaceInk.opacity(stale ? Self.disabledOpacity : 1)).lineLimit(1)
                 .minimumScaleFactor(PanelMetrics.promptMessageShrink)
             Spacer(minLength: CGFloat(SetpointRowMetrics.labelSpacer))
-            GrownKey(intent: ClimateSetpointIntent("\(side.rawValue)Down", entityID: snap.entityID,
-                scope: snap.requestScope, revision: snap.climateRevision, selectionRevision: selectionRevision, expectedMode: observedMode)) {
+            UsableKey(intent: ClimateSetpointIntent("\(side.rawValue)Down", entityID: snap.entityID,
+                scope: snap.requestScope, revision: snap.climateRevision, selectionRevision: selectionRevision, expectedMode: observedMode),
+                enabled: canAdjust(side, up: false), dimmed: Self.unusableKeyOpacity) {
                 Image(systemName: "minus.circle.fill").font(.system(size: Self.stepperSize)).foregroundStyle(surfaceInk.opacity(0.85))
-            }.environment(\.keyTouchGrowth, touch.minus).disabled(!canAdjust(side, up: false)).opacity(canAdjust(side, up: false) ? 1 : 0.4)
+            }.environment(\.keyTouchGrowth, touch.minus)
             .accessibilityLabel(climateStepAccessibilityLabel(side: side, up: false, value: value,
                                                               enabled: canAdjust(side, up: false)))
             Text(value).font(HearthFont.cardHeading.font(scale: textScale).weight(.semibold))
                 // Offline keeps the heat/cool hue, dimmed, so the rows stay recognisable.
                 .foregroundStyle(Color(argb: valueColor).opacity(stale ? Self.disabledOpacity : 1))
                 .lineLimit(1).frame(minWidth: CGFloat(SetpointRowMetrics.valueMinimumWidth))
-            GrownKey(intent: ClimateSetpointIntent("\(side.rawValue)Up", entityID: snap.entityID,
-                scope: snap.requestScope, revision: snap.climateRevision, selectionRevision: selectionRevision, expectedMode: observedMode)) {
+            UsableKey(intent: ClimateSetpointIntent("\(side.rawValue)Up", entityID: snap.entityID,
+                scope: snap.requestScope, revision: snap.climateRevision, selectionRevision: selectionRevision, expectedMode: observedMode),
+                enabled: canAdjust(side, up: true), dimmed: Self.unusableKeyOpacity) {
                 Image(systemName: "plus.circle.fill").font(.system(size: Self.stepperSize)).foregroundStyle(surfaceInk.opacity(0.85))
-            }.environment(\.keyTouchGrowth, touch.plus).disabled(!canAdjust(side, up: true)).opacity(canAdjust(side, up: true) ? 1 : 0.4)
+            }.environment(\.keyTouchGrowth, touch.plus)
             .accessibilityLabel(climateStepAccessibilityLabel(side: side, up: true, value: value,
                                                               enabled: canAdjust(side, up: true)))
         }
     }
 
     private func canAdjust(_ side: ClimateSide, up: Bool) -> Bool {
-        side == .heat ? (up ? snap.canAdjustHeatUp : snap.canAdjustHeatDown)
+        guard !stale else { return false }
+        return side == .heat ? (up ? snap.canAdjustHeatUp : snap.canAdjustHeatDown)
             : (up ? snap.canAdjustCoolUp : snap.canAdjustCoolDown)
     }
 
