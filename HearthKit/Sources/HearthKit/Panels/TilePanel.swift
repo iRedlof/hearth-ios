@@ -19,21 +19,44 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
     /// What tells it apart from another tile showing the same name ("Fixture 3"), drawn after the
     /// reading; nil while its name is the only one (`tileTieBreakers`).
     public let tieBreaker: String?
+    /// Shorter forms of `reading`, most complete first, for a tile too narrow for it.
+    public let shortReadings: [String]
+    /// What VoiceOver says in place of the name and reading; nil: those.
+    public let spoken: String?
+    /// What its tap carries, so one drawing sends at most once (`TileTapToken`).
+    public let tapToken: String
 
     public init(id: String, name: String, reading: String, icon: String, lit: Bool, live: Bool,
-                turnOn: Bool, accentARGB: UInt32? = nil, tieBreaker: String? = nil) {
+                turnOn: Bool, accentARGB: UInt32? = nil, tieBreaker: String? = nil,
+                shortReadings: [String] = [], spoken: String? = nil, tapToken: String = "") {
         self.id = id; self.name = name; self.reading = reading; self.icon = icon
         self.lit = lit; self.live = live; self.turnOn = turnOn; self.accentARGB = accentARGB
-        self.tieBreaker = tieBreaker
+        self.tieBreaker = tieBreaker; self.shortReadings = shortReadings; self.spoken = spoken
+        self.tapToken = tapToken
     }
 
     /// Its second line, most complete first; the tie-breaker is in every one (`tileReadingLines`).
-    public var readingLines: [String] { tileReadingLines(reading: reading, tieBreaker: tieBreaker) }
+    public var readingLines: [String] {
+        guard !shortReadings.isEmpty else { return tileReadingLines(reading: reading, tieBreaker: tieBreaker) }
+        let forms = [reading] + shortReadings
+        guard let tieBreaker, !tieBreaker.isEmpty else { return forms }
+        return forms.map { "\($0) · \(tieBreaker)" } + [tieBreaker]
+    }
 
     /// The same tile with `tieBreaker` in place of its own.
     func with(tieBreaker: String?) -> PanelTile {
         PanelTile(id: id, name: name, reading: reading, icon: icon, lit: lit, live: live, turnOn: turnOn,
-                  accentARGB: accentARGB, tieBreaker: tieBreaker)
+                  accentARGB: accentARGB, tieBreaker: tieBreaker, shortReadings: shortReadings, spoken: spoken,
+                  tapToken: tapToken)
+    }
+
+    /// A live tile with its last tap drawn on it; one that is not live keeps its own reading.
+    func with(_ look: TileRunLook) -> PanelTile {
+        let shows = live && !look.readings.isEmpty
+        return PanelTile(id: id, name: name, reading: shows ? look.readings[0] : reading, icon: icon, lit: lit, live: live,
+                         turnOn: turnOn, accentARGB: accentARGB, tieBreaker: tieBreaker,
+                         shortReadings: shows ? Array(look.readings.dropFirst()) : shortReadings,
+                         spoken: shows ? look.spoken : spoken, tapToken: look.token)
     }
 }
 
@@ -57,7 +80,8 @@ func panelNamedTiles(_ tiles: [PanelTile]) -> [PanelTile] {
     return tiles.indices.map { index in
         let tile = tiles[index]
         return PanelTile(id: tile.id, name: names[index], reading: tile.reading, icon: tile.icon, lit: tile.lit,
-                         live: tile.live, turnOn: tile.turnOn, accentARGB: tile.accentARGB, tieBreaker: ties[index])
+                         live: tile.live, turnOn: tile.turnOn, accentARGB: tile.accentARGB, tieBreaker: ties[index],
+                         shortReadings: tile.shortReadings, spoken: tile.spoken, tapToken: tile.tapToken)
     }
 }
 

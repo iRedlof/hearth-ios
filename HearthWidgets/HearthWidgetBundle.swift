@@ -199,14 +199,21 @@ struct QuickProvider: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (QuickEntry) -> Void) {
         if context.isPreview { completion(QuickEntry(date: .now, snap: .sample)); return }
         nonisolated(unsafe) let completion = completion
-        Task { completion(QuickEntry(date: .now, snap: await Self.fetch())) }
+        Task { completion(QuickEntry(date: .now, snap: await Self.fetch()
+            .drawing(TileRunRuntime.runs(kind: TileRunRuntime.quickKind), at: .now))) }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuickEntry>) -> Void) {
         nonisolated(unsafe) let completion = completion
         Task {
             let snap = await QuickProvider.fetch()
-            completion(Timeline(entries: [QuickEntry(date: .now, snap: snap)],
-                                policy: .after(Date().addingTimeInterval(60 * 60))))
+            // Read after the entities: a run that ended meanwhile is drawn ended.
+            let runs = TileRunRuntime.runs(kind: TileRunRuntime.quickKind)
+            let now = Date()
+            let entries = ([now] + tileRunRedrawDates(runs, after: now)).map {
+                QuickEntry(date: $0, snap: snap.drawing(runs, at: $0))
+            }
+            completion(Timeline(entries: entries, policy: .after(
+                tileRunNextRead(runs, now: now, normal: now.addingTimeInterval(60 * 60)))))
         }
     }
     private static func fetch() async -> QuickSnapshot {
@@ -240,14 +247,21 @@ struct FavouritesProvider: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (FavouritesEntry) -> Void) {
         if context.isPreview { completion(FavouritesEntry(date: .now, snap: .sample)); return }
         nonisolated(unsafe) let completion = completion
-        Task { completion(FavouritesEntry(date: .now, snap: await Self.fetch())) }
+        Task { completion(FavouritesEntry(date: .now, snap: await Self.fetch()
+            .drawing(TileRunRuntime.runs(kind: TileRunRuntime.favouritesKind), at: .now))) }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<FavouritesEntry>) -> Void) {
         nonisolated(unsafe) let completion = completion
         Task {
             let snap = await FavouritesProvider.fetch()
-            completion(Timeline(entries: [FavouritesEntry(date: .now, snap: snap)],
-                                policy: .after(Date().addingTimeInterval(15 * 60))))
+            // Read after the entities: a run that ended meanwhile is drawn ended.
+            let runs = TileRunRuntime.runs(kind: TileRunRuntime.favouritesKind)
+            let now = Date()
+            let entries = ([now] + tileRunRedrawDates(runs, after: now)).map {
+                FavouritesEntry(date: $0, snap: snap.drawing(runs, at: $0))
+            }
+            completion(Timeline(entries: entries, policy: .after(
+                tileRunNextRead(runs, now: now, normal: now.addingTimeInterval(15 * 60)))))
         }
     }
     private static func fetch() async -> FavSnapshot {

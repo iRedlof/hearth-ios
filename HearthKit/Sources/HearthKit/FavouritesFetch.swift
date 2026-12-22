@@ -6,6 +6,17 @@ public struct FavSnapshot: Sendable, Equatable {
     public init(items: [Fav], checkedAt: String, state: TileSnapshotState = .ready, error: String? = nil) {
         self.items = items; self.checkedAt = checkedAt; self.state = state; self.error = error
     }
+    /// Each tile's last tap, drawn as of `drawnAt` (`drawing(_:at:)`).
+    public private(set) var runs: [String: TileRun] = [:]
+    public private(set) var drawnAt = Date.distantPast
+
+    public func drawing(_ runs: [String: TileRun], at date: Date) -> FavSnapshot {
+        var next = self
+        next.runs = runs
+        next.drawnAt = date
+        return next
+    }
+
     public static let loading = FavSnapshot(items: [], checkedAt: "", state: .loading)
 
     public static let sample = FavSnapshot(items: [
