@@ -67,6 +67,15 @@ public func runLockStep(entityID: String, action: String, startedAt: Date, jamme
         if Task.isCancelled { throw CancellationError() }
         switch widgetSendFailure(error) {
         case .notSent: return .held(.notSent, baseline: start.lastChanged, uncertain: false)
+        case .refusedNotSent:
+            // A 401 can come after the lock already started (a permission missing inside its template).
+            let after = (try? await read()).flatMap { reading in alarmObservation(reading, entityID: entityID).map { (reading, $0) } }
+            guard let after, after.1.state == command.target || alarmMoving(after.1.state, from: start.state, to: command.target) else {
+                return .held(.refusedNotSent, baseline: after?.1.lastChanged, uncertain: false)
+            }
+            try await observe(after.0)
+            if after.1.state == command.target { return .confirmed }
+            // It moves: read on, as after any send.
         case .refused:
             // One re-read: a refusal that went through anyway is no failure.
             let after: HaStateReading?

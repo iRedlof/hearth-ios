@@ -84,9 +84,9 @@ struct HaSignedOutWidgetsTests {
     @Test("A command answered 401 with a good sign-in wasn't sent, on every step (QA-193)")
     func notSentCommand() async throws {
         let failure = HaError(HaClientText.notSent, code: 401)
-        #expect(widgetSendFailure(failure) == .notSent)
+        #expect(widgetSendFailure(failure) == .refusedNotSent)
         #expect(widgetSendFailure(HaError(HaClientText.unavailable, code: 401)) == .refused(HaClientText.unavailable))
-        await #expect(throws: WidgetNotSent.self) {
+        await #expect(throws: failure) {
             try await widgetSendClassifying({ throw failure }, unknown: { Issue.record("its delivery is known") })
         }
     }

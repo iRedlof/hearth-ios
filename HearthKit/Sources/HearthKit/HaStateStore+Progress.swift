@@ -263,7 +263,7 @@ extension HaStateStore {
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   !operation.pending, operation.stepAction == .lock, !alarmRetryActive(operation, now: now),
                   operation.sendUncertain != true,
-                  [.refused, .wrongEnd, .jammed].contains(operation.outcome) else { return (false, false) }
+                  operation.outcome?.isDefiniteFailure == true else { return (false, false) }
             operation.retrying = true
             operation.retryAliveAt = now
             state.alarmOperation = operation
@@ -315,6 +315,11 @@ extension HaStateStore {
                   operation.retrying == true else { return (false, false) }
             if locked { state.alarmOperation = nil } else {
                 operation.retrying = false
+                // The retry may have sent, so "wasn't sent" is no longer known to be true.
+                if operation.outcome == .refusedNotSent, let step = operation.stepAction {
+                    operation.outcome = .refused
+                    operation.error = widgetHeldLine(step, .refused).forms[0]
+                }
                 state.alarmOperation = operation
             }
             state.alarmRevision = UUID().uuidString
@@ -369,7 +374,7 @@ func garageCloseEnding(_ operation: inout DoorOperation, outcome: WidgetHeldOutc
     guard operation.stepAction == .garageClose, let outcome else { return }
     switch outcome {
     case .noAnswer: operation.followUpUntil = now.addingTimeInterval(garageCloseFollowUpFor)
-    case .wrongEnd, .refused: operation.closeAlertDue = true
+    case .wrongEnd, .refused, .refusedNotSent: operation.closeAlertDue = true
     case .jammed, .stillMoving, .notSent: break
     }
 }

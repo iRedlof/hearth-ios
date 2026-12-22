@@ -171,4 +171,63 @@ struct HaRenewOnRefusalTests {
         #expect(await Self.failure { _ = try await renewal.value } != nil)
         #expect(try await auth.accessToken(Self.config) == "b3")
     }
+
+    @Test("Callers sharing a renewal that fails all get its answer; the next call tries again")
+    func sharedFailure() async throws {
+        let home = Home(good: ["b3"]), renewals = Renewals(failing: [2: URLError(.timedOut)], slow: true)
+        let client = Self.client(home, renewals)
+        _ = try await client.bearerToken()
+        let words = await withTaskGroup(of: String?.self) { group in
+            for _ in 0..<8 { group.addTask { await Self.failure { _ = try await client.stateJson("light.a") }.map(friendlyError) } }
+            var all: [String?] = []
+            for await one in group { all.append(one) }
+            return all
+        }
+        #expect(words == Array(repeating: "Can't reach Home Assistant", count: 8))
+        #expect(await renewals.count == 2)
+        _ = try await client.stateJson("light.a")
+        #expect(await renewals.count == 3)
+    }
+
+    @Test("One caller cancelled mid-renewal: it ends as cancelled, the others get the bearer, and it is kept")
+    func cancelled() async throws {
+        let renewals = Renewals(slow: true)
+        let auth = HaAuth(renew: { _, _ in try await renewals.next() }, nowMilliseconds: { 0 })
+        let old = try await auth.accessToken(Self.config)
+        let leaving = Task { try await auth.renewed(Self.config, refused: old) }
+        let staying = Task { try await auth.renewed(Self.config, refused: old) }
+        while await renewals.count < 2 { await Task.yield() }
+        leaving.cancel()
+        #expect(await Self.failure { _ = try await leaving.value } is CancellationError)
+        #expect(try await staying.value == "b2")
+        #expect(try await auth.accessToken(Self.config) == "b2")
+        #expect(await renewals.count == 2)
+    }
+
+    @Test("A refused read overlapping an expiry renewal: both get a bearer and the newer one is kept", arguments: [true, false])
+    func overlapsExpiry(expiryFirst: Bool) async throws {
+        let count = Count(), clock = Clock()
+        // Every bearer lives 100 s of the test's clock; renewals after the first take a moment.
+        let auth = HaAuth(renew: { _, _ in
+            let mine = await count.next()
+            if mine > 1 { try await Task.sleep(nanoseconds: 100_000_000) }
+            return HaTokens(access: "b\(mine)", expiresAt: clock.ms + 100_000, refresh: nil)
+        }, nowMilliseconds: { clock.ms })
+        let old = try await auth.accessToken(Self.config)
+        clock.ms = 100_000   // it has expired, and a read that still carried it was refused
+        let refused: Task<String, any Error>, expired: Task<String, any Error>
+        if expiryFirst {
+            expired = Task { try await auth.accessToken(Self.config) }
+            while await count.value < 2 { await Task.yield() }
+            refused = Task { try await auth.renewed(Self.config, refused: old) }
+        } else {
+            refused = Task { try await auth.renewed(Self.config, refused: old) }
+            while await count.value < 2 { await Task.yield() }
+            expired = Task { try await auth.accessToken(Self.config) }
+        }
+        #expect(Set([try await refused.value, try await expired.value]) == ["b2", "b3"])
+        #expect(try await auth.accessToken(Self.config) == "b3")
+        #expect(await count.value == 3)
+    }
+    actor Count { private(set) var value = 0; func next() -> Int { value += 1; return value } }
 }

@@ -62,7 +62,14 @@ public func executeAlarmAction(entityID: String, action: String,
     guard isCurrent() else { return .obsolete }
     if state.state == target.target { return .confirmed }
     guard let command = alarmCommand(initial, entityID: entityID, action: action) else { return .rejected }
-    try await send(command)
+    do { try await send(command) } catch where widgetSendFailure(error) == .refusedNotSent {
+        // A 401 can come after the change already started (a permission missing inside its template): one read decides.
+        guard let reading = try? await read(), let after = alarmObservation(reading, entityID: entityID),
+              after.state == command.target || alarmMoving(after.state, from: state.state, to: command.target) else { throw WidgetNotSent() }
+        guard isCurrent() else { return .obsolete }
+        try await observe(reading)
+        if after.state == command.target { return .confirmed }
+    }
     for _ in 0..<max(0, confirmationAttempts) {
         try Task.checkCancellation()
         guard isCurrent() else { return .obsolete }
@@ -77,4 +84,15 @@ public func executeAlarmAction(entityID: String, action: String,
         if observed.state == command.target { return .confirmed }
     }
     return .unconfirmed
+}
+
+/// Whether `state` shows the panel or lock on its way to `target` since `start`.
+func alarmMoving(_ state: String, from start: String, to target: String) -> Bool {
+    guard state != start else { return false }
+    switch target {
+    case "locked": return state == "locking"
+    case "unlocked": return ["unlocking", "opening"].contains(state)
+    case "disarmed": return state == "disarming"
+    default: return target.hasPrefix("armed") && state == "arming"
+    }
 }

@@ -259,6 +259,15 @@ public enum WidgetHeldOutcome: String, Codable, Sendable, CaseIterable {
     /// sent", with Check again; after the re-read the card's normal keys come back. "No answer" is
     /// only for a command that was sent and not confirmed.
     case notSent
+    /// Home Assistant answered 401 while the sign-in is good, and a read shows nothing changed (QA-193). The
+    /// card says "wasn't sent"; for safety it is a refusal like any other: a Close's alert is owed, and Lock's
+    /// approved retry (F-59) runs.
+    case refusedNotSent
+
+    /// The words are "wasn't sent · Check again".
+    public var saysNotSent: Bool { self == .notSent || self == .refusedNotSent }
+    /// A definite failure, for the safety alerts.
+    public var isDefiniteFailure: Bool { [.refused, .wrongEnd, .jammed, .refusedNotSent].contains(self) }
 }
 
 /// What a held line's key does.
@@ -302,7 +311,7 @@ public func widgetHeldLine(_ action: WidgetProgressAction, _ outcome: WidgetHeld
     case .stillMoving:
         return WidgetHeldLine(forms: [action.stillMovingTitle + widgetSeparator + widgetCheckAgain,
                                       action.stillMovingTitle], key: .checkAgain)
-    case .notSent:
+    case .notSent, .refusedNotSent:
         // The row already names its door, so the narrowest rows may drop the action word.
         return WidgetHeldLine(forms: [action.notSentTitle + widgetSeparator + widgetCheckAgain, action.notSentTitle,
                                       widgetNotSent], key: .checkAgain)
@@ -341,11 +350,13 @@ public enum WidgetSendFailure: Equatable, Sendable {
     case deliveryUnknown
     /// Stopped by its dispatch deadline before the request went (`WidgetNotSent`): never sent.
     case notSent
+    /// Home Assistant answered 401 while the sign-in is good (QA-193): "wasn't sent" once a read agrees.
+    case refusedNotSent
 }
 
 public func widgetSendFailure(_ error: Error) -> WidgetSendFailure {
     if error is WidgetNotSent { return .notSent }
-    if let ha = error as? HaError, ha.message == HaClientText.notSent { return .notSent }   // QA-193
+    if let ha = error as? HaError, ha.message == HaClientText.notSent { return .refusedNotSent }
     if let ha = error as? HaError, (400..<500).contains(ha.code) { return .refused(ha.message) }
     return .deliveryUnknown
 }
@@ -483,8 +494,7 @@ public func widgetSendClassifying(_ send: () async throws -> Void, unknown: () a
     } catch {
         if Task.isCancelled { throw CancellationError() }
         switch widgetSendFailure(error) {
-        case .refused: throw error
-        case .notSent: throw WidgetNotSent()
+        case .refused, .notSent, .refusedNotSent: throw error
         case .deliveryUnknown: await unknown()
         }
     }
