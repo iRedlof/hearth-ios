@@ -30,6 +30,20 @@ private final class FullStorage: CpBrainModeStorage, @unchecked Sendable {
     func remove() throws { try memory.remove() }
 }
 
+/// Its lock can't be taken while `locked`: `update` throws before it asks anything.
+private final class LockedStorage: CpBrainModeStorage, @unchecked Sendable {
+    private let memory = MemoryStorage()
+    private let lock = NSLock()
+    private var isLocked = false
+    var locked: Bool { get { lock.withLock { isLocked } } set { lock.withLock { isLocked = newValue } } }
+    func read() throws -> Data? { try memory.read() }
+    func update(_ body: (Data?) throws -> Data?) throws {
+        if locked { throw CocoaError(.fileWriteNoPermission) }
+        try memory.update(body)
+    }
+    func remove() throws { try memory.remove() }
+}
+
 /// Home Assistant as a tile's step sees it: counts the calls that left.
 private final class FakeCalls: @unchecked Sendable {
     private let lock = NSLock()
@@ -461,6 +475,27 @@ struct TileRunTests {
         #expect(tile.reading == "No answer · Check again")
         #expect(try store.tap(id: plug, turnOn: true, shown: tile.tapToken, now: now).decision == .recheck)
         #expect(plugTile(store, on: false, now: now).reading == "Off")
+    }
+
+    @Test("Check again that can't be recorded stays Check again: it never becomes a key that sends", arguments: [true, false])
+    func unwrittenRecheck(_ failsBeforeDeciding: Bool) throws {
+        let locked = LockedStorage(), full = FullStorage(); full.full = false
+        let store = self.store(failsBeforeDeciding ? locked : full)
+        let run = try #require(try store.tap(id: plug, turnOn: true, shown: "", now: t).run)
+        try store.finish(run, .unconfirmed, now: t)
+        let now = t.addingTimeInterval(1), tile = plugTile(store, on: false, now: now)
+        #expect(tile.reading == "No answer · Check again")
+        locked.locked = true; full.full = true
+        #expect(throws: CocoaError.self) { try store.tap(id: plug, turnOn: true, shown: tile.tapToken, now: now) }
+        #expect(plugTile(store, on: false, now: now).reading == "No answer · Check again")
+    }
+
+    @Test("A script's tap whose lock can't be taken says it didn't run")
+    func unwrittenScriptTap() throws {
+        let storage = LockedStorage(), store = self.store(storage)
+        storage.locked = true
+        #expect(throws: CocoaError.self) { try store.tap(id: script, turnOn: true, shown: "", now: t) }
+        #expect(tileRunLook(store.runs()[script], on: nil, now: t).readings.first == "Didn't run · Try again")
     }
 
     @Test("VoiceOver keeps the tie-breaker while a script runs or is not confirmed")

@@ -273,7 +273,10 @@ public struct TileRunStore: Sendable {
                 }
             }
         } catch {
-            if decision != .recheck {
+            // "Check again" on a switch only reads: failing to record it is no failed send. The storage may
+            // have failed before deciding, so the drawing says which key was tapped.
+            let checks = TileTapToken(shown)?.phase == .unconfirmed && !id.hasPrefix("script.")
+            if !checks {
                 unwritten.keep(TileRun(id: id, opID: opID, turnOn: turnOn, startedAt: now, ending: .notSent, endedAt: now),
                                for: key(id))
             }
