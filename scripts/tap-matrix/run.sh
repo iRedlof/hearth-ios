@@ -140,7 +140,8 @@ if sys.argv[3]:   # a scope: the methods of its groups (by surface, or named)
     sc=json.load(open(sys.argv[4]))[sys.argv[3]]
     keep={g["method"] for g in d["groups"] if g["surface"] in sc.get("surfaces",[]) or g["id"] in sc.get("groups",[])}
     seen=[m for m in seen if m in keep]
-print("\n".join(m for m in seen if not only or m in only))' docs/tap-matrix/cases.json "$only" "$scope" docs/tap-matrix/scopes.json)"
+# --only keeps the order it was given (a debug run puts what matters first); a full run keeps the table's.
+print("\n".join([m for m in only if m in seen] if only else seen))' docs/tap-matrix/cases.json "$only" "$scope" docs/tap-matrix/scopes.json)"
 # The harness's own self-tests run first, every run: a resolver, Lock Screen judge or OCR fault fails it.
 methods="testSelfResolver testSelfLockJudge testSelfCardJudge testSelfStubLog testSelfScreenText $methods"
 printf '%s\n' $methods > "$work/expected-methods.txt"; rm -f "$work/methods.jsonl"

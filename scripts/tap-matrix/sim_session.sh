@@ -144,6 +144,11 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     printf '{"group":"%s","row":"*","target":"method","result":"failed","detail":"no results (see test-%s.log)"}\n' "$m" "$m" >> "$TAPMATRIX_RESULTS_FILE"
     cp "$work/test-$m.log" "$evidence/" 2>/dev/null
   fi
+  # Everything this method left goes to the evidence volume now, not at the end (2026-12-22: a power cut
+  # wiped /tmp and a run's logs with it). results.jsonl is there already, one method at a time.
+  mkdir -p "$evidence/logs" && cp "$work/test-$m.log" "$work/methods.jsonl" "$work/expected-methods.txt" "$evidence/logs/" 2>/dev/null \
+    || log "  $m: its log wasn't copied to the evidence"
+  sync
   log "  $m: $(grep -c '"result":"passed"' "$work/test-$m.log") passed, $(grep -c '"result":"failed"' "$work/test-$m.log") failed (xcodebuild $rc)"
   exit $rc
   ;;
