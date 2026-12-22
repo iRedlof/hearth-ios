@@ -292,6 +292,14 @@ LA_FAIL = {
               expect("sends", command="accept", count=2)),
              ("LA-15-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), MARK, TAP("Not yet")), expect("closes"))],
 }
+# QA-182: Keep charging sends at once with no step to tap through, so its send alone proved nothing the
+# owner sees. Its result is drawn too: "Keeping on…" while it runs, then its failure or no answer.
+LA_KEEP_ENDS = {
+    "fail": [("LA-21-KEEP", flow(TAP("Keep charging"), WAIT(9), {"expectDrawn": ["Didn't go through", "Not yet"]}),
+              expect("sends", command="still"))],
+    "hang": [("LA-21-KEEP", flow(TAP("Keep charging"), {"expectDrawn": ["Keeping on"]}, WAIT(30),
+                                 {"expectDrawn": ["No answer yet", "Not yet"]}), expect("sends", command="still"))],
+}
 # The Lock Screen card's key row per stage, in order (the one key rule, cpCardCommands): the engine
 # taps by position because the Lock Screen exposes no labels (probe P2).
 LA_STAGE_KEYS = {
@@ -788,6 +796,9 @@ def cases():
     for mode, items in LA_FAIL.items():
         add_group(f"la:04-offer:{mode}", f"testLiveActivityFail{mode.title()}", "cp-lock",
                   {"stage": "04-offer", "commandMode": mode, "keys": LA_STAGE_KEYS["04-offer"]}, items)
+    for mode, items in LA_KEEP_ENDS.items():
+        add_group(f"la:21-not-charging:{mode}", f"testLiveActivityKeep{mode.title()}", "cp-lock",
+                  {"stage": "21-not-charging", "commandMode": mode, "keys": LA_STAGE_KEYS["21-not-charging"]}, items)
     for i, (sid, items) in enumerate(ISLAND.items()):
         add_group(f"di:{sid}", f"testIsland{i:02d}", "cp-island", {"stage": sid}, items, ISLAND_RULES)
         add_group(f"dc:{sid}", f"testIsland{i:02d}", "cp-compact", {"stage": sid},

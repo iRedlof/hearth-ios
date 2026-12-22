@@ -8033,6 +8033,91 @@
    "cases": [
     {
      "expect": {
+      "command": "still",
+      "outcome": "sends"
+     },
+     "id": "la:21-not-charging:fail#0",
+     "row": "LA-21-KEEP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Keep charging"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Didn't go through",
+         "Not yet"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:21-not-charging:fail",
+   "method": "testLiveActivityKeepFail",
+   "seed": {
+    "commandMode": "fail",
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "still",
+      "outcome": "sends"
+     },
+     "id": "la:21-not-charging:hang#0",
+     "row": "LA-21-KEEP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Keep charging"
+       },
+       {
+        "expectDrawn": [
+         "Keeping on"
+        ]
+       },
+       {
+        "wait": 30
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:21-not-charging:hang",
+   "method": "testLiveActivityKeepHang",
+   "seed": {
+    "commandMode": "hang",
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "outcome": "noop"
      },
      "id": "di:02-in-line#0",
@@ -11882,5 +11967,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "7dd35d6d341e4960560a305b70e22ac8afb5baf2ac904f5964933a98999f46ce"
+ "tableSha256": "c083e5de68d40c9ea3baa727eeda01cbf4be09d65b9ac06c937dd6e489672692"
 }

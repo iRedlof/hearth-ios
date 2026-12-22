@@ -1907,6 +1907,8 @@ final class TapMatrixTests: XCTestCase {
     func testLiveActivityInert() throws { try run("testLiveActivityInert") }
     func testLiveActivityFailFail() throws { try run("testLiveActivityFailFail") }
     func testLiveActivityFailHang() throws { try run("testLiveActivityFailHang") }
+    func testLiveActivityKeepFail() throws { try run("testLiveActivityKeepFail") }
+    func testLiveActivityKeepHang() throws { try run("testLiveActivityKeepHang") }
     func testIsland00() throws { try run("testIsland00") }
     func testIsland01() throws { try run("testIsland01") }
     func testIsland02() throws { try run("testIsland02") }
