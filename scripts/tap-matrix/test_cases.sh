@@ -140,7 +140,7 @@ b = fun("verdictFault"); assert all(x in b for x in ("return setupFault ??", "??
 judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
 assert judges == ["judge", "judgeLock", "judgeApp"], judges
 passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
-assert passes == ['"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
+assert passes == ['"DISCOVERY"', '"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
 assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 4 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
 print("ok   evidence: the three judges, and only they, pass a tap, each by the one rule for what it may send")
 # Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
@@ -158,7 +158,7 @@ assert "widgetIdentity = group[" in fun("runWidget") and "Self.pick(" in fun("wi
 seeds = {g["id"]: g for g in groups}
 for g in groups:
     if g["surface"] != "widget": continue
-    assert g.get("identity") if g["id"].startswith("w:") else g.get("tellApart"), (g["id"], "nothing tells it from another widget")
+    assert g.get("identity") if g["id"].startswith("w:") or "near" in g else g.get("tellApart"), (g["id"], "nothing tells it from another widget")
 assert seeds["w:Batteries"]["identity"] == ["^Batteries$", "^Check again$"] and "^Sign in$" in seeds["w:Lights:ha-401"]["identity"] and "^Sign in$" in seeds["w:Home Alarm:ha-401"]["identity"]
 assert all(g["seed"]["marker"] != "Home Alarm" for g in groups if g["surface"] == "widget"), "no card draws 'Home Alarm'"
 for sid, keys in cases.LA_STAGE_KEYS.items():
@@ -313,5 +313,63 @@ menu = fun("editFromWidgetMenu")
 assert menu.count(".tap()") == 1 and 'springboard.buttons["Edit Home Screen"].tap()' in menu and menu.index("guard isWidgetMenu(") < menu.index("NSLog(") < menu.index(".tap()")
 for runner in ("runCard", "runWidget", "runPlaceholder"): assert "sentWhile" in fun(runner) and "notHearths" in fun(runner), runner
 print("ok   a widget placed on a full page: from the widget's menu only, proven Hearth's, nothing sent while placing")
+# QA-177: the near-key rows (intent table 6e).
+groups = cases.cases(); near = [g for g in groups if g["id"].startswith("near:")]; rules = [(g, r) for g in near for r in g.get("near", [])]
+nearRows = {r for r in table if r.startswith("W-NEAR-")}
+assert nearRows and {r["row"] for g, r in rules if not g.get("proofOnly")} | {c["row"] for g in near if not g.get("proofOnly") for c in g["cases"]} == nearRows, "a W-NEAR row has no tap in a full run"
+flags = {r["id"]: r["flag"] for r in json.load(open(docs + "intent-table.json"))["rows"]}
+assert not any("MISMATCH" in flags[r] for r in nearRows), "a W-NEAR row flagged MISMATCH would fail the record when it passes"
+print("ok   QA-177: every W-NEAR row is tapped in a full run")
+assert not [r for r in nearRows if any(fnmatch.fnmatchcase(r, p) for p in pats)] and not {g["id"] for g in near} & set(json.load(open(docs + "scopes.json"))["cp-surfaces"]["groups"])
+print("ok   QA-177: no W-NEAR row or group is in the cp-surfaces scope")
+runsh = open(sys.argv[1] + "/run.sh").read()
+pick = re.search(r"python3 -I -c '\n(import json,sys\nd=json.load.*?)' docs/tap-matrix/cases.json", runsh, re.S) or re.search(r"-c '((?:(?!').)*proofOnly(?:(?!').)*)' docs/tap-matrix/cases.json", runsh, re.S)
+def picked(only="", scope=""):
+    return subprocess.run([sys.executable, "-I", "-c", pick.group(1), docs + "cases.json", only, scope, docs + "scopes.json"], capture_output=True, text=True, check=True).stdout.split()
+proof = {g["method"] for g in near if g.get("proofOnly")}; standing = {g["method"] for g in near} - proof
+assert proof and standing <= set(picked()) and not proof & set(picked())
+assert not (proof | standing) & set(picked(scope="cp-surfaces"))
+one = sorted(proof)[0]; assert picked(only=one) == [one]
+print("ok   QA-177: run.sh leaves the proof's repeats out of a full run and all of them out of the scope; --only runs one")
+for g, r in rules:
+    o = r["expect"]
+    if r["mode"] == "edges": assert o["outcome"] == "sends" and o["service"], g["id"]
+    elif r["row"] == "W-NEAR-THERMO-S": assert o == {"outcome": "opensApp", "screen": "thermostat"}, g["id"]
+    else: assert o == {"outcome": "noop"}, (g["id"], o)
+print("ok   QA-177: a tap beside a key never expects a command; only a tap inside a key does")
+# Every widget and size has a card with its stamp and texts tapped, and every key of it that sends is swept.
+sizes = {(g["seed"]["gallery"], g["seed"]["family"]) for g in groups if g["surface"] == "widget" and not g["id"].startswith("near:")}
+tapped = {(g["seed"]["gallery"], g["seed"]["family"]) for g, r in rules if g["surface"] == "widget" and not g.get("proofOnly")}
+large = {(w, "large") for w in ("Lights", "Favourites", "Activity")}   # the rest of the matrix taps no large card
+assert sizes | large == tapped, (sizes | large) ^ tapped
+print("ok   QA-177: every widget and size, the three large ones too, is tapped beside its keys")
+for g in near:   # a method has 12 launches: 1 or 2 to seed, 2 per alarm command, 3 kept in reserve
+    sends = sum(len(r["sides"]) + r["centre"] for r in g.get("near", []) if r["mode"] == "edges")
+    if cases.NEAR.get(g["id"].split(":")[1], {}).get("safety"): assert 1 + 2 * max(sends - 1, 0) + 3 <= 12, (g["id"], sends)
+    if re.search("Sweep(Above|Below|Left|Right)$", g["id"]): assert len(g["near"]) == 1 and len(g["near"][0]["sides"]) == 1, g["id"]
+print("ok   QA-177: each method's commands fit its launches, also where every sweep point sends")
+n = fn("near"); assert "if taps.isEmpty {" in n and "pass: false" in n[n.index("if taps.isEmpty {"):], "a rule with nothing to tap passes unseen"
+t = fn("nearTap"); assert t.index("skipped(gid:") < t.index("tap(CGPoint") < t.index("judge(gid:") < t.index("restore(gid:")
+assert "notSent" not in eng
+print("ok   QA-177: a rule that finds nothing fails, and a tap is judged before the card is restored")
+# The proof's plan and its verdict (near_proof.py).
+import near_proof as np
+main, head = np.plan("main"), np.plan("head"); known = {g["method"] for g in groups}
+assert len(set(main)) == len(main) and len(set(head)) == len(head) and set(main) | set(head) <= known, set(main + head) - known
+count = lambda ms, stem: sum(bool(re.fullmatch(stem + r"(P[0-9])?", m)) for m in ms)
+assert [count(head, "testNearAlarm" + x) for x in ("", "Key0Edges", "Key0Sweep")] == [5, 5, 3]
+assert [count(head, "testNearLightsMedium" + x) for x in ("", "Key0Edges", "Key0Sweep")] == [3, 3, 1]
+assert "testNearAlarmKey0SweepAbove" in main and count(main, "testNearAlarmKey0Edges") == 1
+row = lambda group, r, target, result="failed", sent=(): {"group": group, "row": r, "target": target, "result": result, "facts": {"sent": list(sent)}}
+sent = np.sent_on_main([row("near:LightsMedium", "W-NEAR-STAMP", "x", sent=["light.turn_off"]), row("near:Alarm:Key1SweepAbove", "W-NEAR-SWEEP", "x", sent=["cover.open_cover"]),
+                        row("near:QuickMedium", "W-NEAR-TEXT", "x"), row("near:Alarm:Key2EdgesP1", "W-NEAR-EDGE", "x", sent=["y"])])
+assert sent == {("LightsMedium", None), ("Alarm", 1)}, sent
+assert np.plan("repeat", sent) == ["testNearAlarmKey1SweepP4", "testNearAlarmKey1SweepP5", "testNearLightsMediumP4", "testNearLightsMediumP5"]
+print("ok   QA-177: the proof runs each part as often as ruled, and five times wherever main sent a command")
+gid, m = "near:LightsMedium:P2", ["testNearLightsMediumP2"]
+good = [row(gid, "DISCOVERY", "near", "passed"), row(gid, "W-NEAR-STAMP", "t", "passed")]
+assert np.verdict(m, good)[0] == [] and np.verdict(m, good * 4 + [row(gid, "W-NEAR-STAMP", "t")])[0], "one wrong command among passes must fail"
+assert np.verdict(m, [])[0] and np.verdict(m, good[:1])[0] and np.verdict(m, good[1:])[0] and np.verdict(["testNope"], good)[0]
+print("ok   QA-177: one failed tap in any pass fails the proof; so does a group unread or untapped")
 print("cases lint: all tests passed")
 PY

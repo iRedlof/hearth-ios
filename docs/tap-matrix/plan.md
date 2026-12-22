@@ -438,3 +438,18 @@ lands, a release's job summary prints every substitute with its sign-off, so a r
 - I9: every EDGE point is tapped (no cap).
 - I10: refused, busy and inPlace need positive evidence (the words drawn, or the send); the lint
   refuses them without it.
+
+### 10.3 Near a key (QA-177, 2026-12-22)
+
+- A group's `near` rules (cases.py `NEAR`) tap by geometry (`NearPoints`, self-test testSelfNear):
+  `reading` (each reading within 20 pt of a key, or the closest one, at its point closest to the key),
+  `sweep` (set distances outside the key) and `edges` (2 pt inside its edges). A rule that finds nothing
+  to tap fails. The DISCOVERY line lists every element's frame, so a result gives each key's size.
+- The frames are the accessibility frames. A key whose touch area is grown reports the grown frame, so its
+  edge taps then prove the grown area, which holds the drawn key.
+- `proofOnly` groups run only when `--only` names them, never in a full run. `near_proof.py plan main|head|repeat`
+  prints the list; `near_proof.py verdict` judges the results: any failed tap in any pass fails, no majority.
+- Passes: safety keys' readings and edges 5, sweeps 3; everything else 3, 3 and 1; 5 wherever main sent a command.
+- The proof: `plan main` on main, `plan head` and `plan repeat --main <main's results>` on the fix. Main must
+  show Lights' time and the square's "68°" sending; if it doesn't, a pass on the fix proves nothing.
+- Not covered: Live Activities and the Lock Screen (their cards expose no text frames).

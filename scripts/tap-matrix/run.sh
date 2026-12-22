@@ -169,7 +169,8 @@ d=json.load(open(sys.argv[1])); seen=[]
 only=[m for m in sys.argv[2].split(",") if m]
 for g in d["groups"]:
     # Probes (surface "probe") are experiments, never part of a full or scoped run: --only names them.
-    if g["surface"] == "probe" and g["method"] not in only: continue
+    # Nor are the repeats of the near-key proof (proofOnly, QA-177).
+    if (g["surface"] == "probe" or g.get("proofOnly")) and g["method"] not in only: continue
     if g["method"] not in seen: seen.append(g["method"])
 if sys.argv[3]:   # a scope: the methods of its groups (by surface, or named)
     sc=json.load(open(sys.argv[4]))[sys.argv[3]]
@@ -178,7 +179,7 @@ if sys.argv[3]:   # a scope: the methods of its groups (by surface, or named)
 # --only keeps the order it was given (a debug run puts what matters first); a full run keeps the table order.
 print("\n".join([m for m in only if m in seen] if only else seen))' docs/tap-matrix/cases.json "$only" "$scope" docs/tap-matrix/scopes.json)"
 # The harness's own self-tests run first, every run: a resolver, Lock Screen judge or OCR fault fails it.
-methods="testSelfResolver testSelfEvidence testSelfLockJudge testSelfCardJudge testSelfStubLog testSelfScreenText $methods"
+methods="testSelfResolver testSelfEvidence testSelfLockJudge testSelfCardJudge testSelfStubLog testSelfScreenText testSelfNear $methods"
 printf '%s\n' $methods > "$work/expected-methods.txt"; rm -f "$work/methods.jsonl"
 trap 'bash scripts/tap-matrix/sim_session.sh teardown' EXIT
 trap 'bash scripts/tap-matrix/sim_session.sh teardown; trap - EXIT; exit 143' TERM INT   # a stopped run leaves no Simulator

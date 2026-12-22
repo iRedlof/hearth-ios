@@ -1972,6 +1972,114 @@
    "today": "—"
   },
   {
+   "context": "Alarm · locked and unlocked, with and without a garage",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-LOCK",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the front door's name and status, at the point closest to Unlock / Lock",
+   "today": "the key's enlarged touch area may take it; else iOS opens Hearth"
+  },
+  {
+   "context": "Alarm · garage closed, open and moving",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-GARAGE",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the garage's name and status, at the point closest to Open / Close / Stop",
+   "today": "the same"
+  },
+  {
+   "context": "Alarm · disarmed and armed",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-ARM",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the lowest door text, at the point closest to Arm home / Arm away / Disarm",
+   "today": "the same"
+  },
+  {
+   "context": "Thermostat small",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-BUSY",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the lit mode key (inert), at its edge closest to the next mode key",
+   "today": "the same; else widgetURL → readings"
+  },
+  {
+   "context": "Thermostat small",
+   "expected": "opens app at Thermostat readings (F-105 Q13) and sends no climate command",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-THERMO-S",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the room readings (\"68°\", \"Bedroom\", \"Hallway\"), at the point closest to − / +",
+   "today": "\"68°\" sent `climate.set_temperature` (run 2089f73f)"
+  },
+  {
+   "context": "Thermostat small and medium",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-THERMO-SET",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the setpoint's label and value, at the point closest to −, + and Mode / Fan / Resume",
+   "today": "the key's enlarged touch area may take it; else widgetURL → readings"
+  },
+  {
+   "context": "Favourites, Quick · one tile unavailable",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-TILE",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the \"Unavailable\" tile, at the point closest to each live tile",
+   "today": "the same; else iOS opens Hearth"
+  },
+  {
+   "context": "every widget and size with a \"Checked\" stamp",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-STAMP",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "\"Checked\" and its time, at the point closest to each key or tile within 20 pt",
+   "today": "on the medium Lights a tap on the time, 11.8 pt above \"Porch\", sent `light.turn_off` 3 of 3; 4, 8 and 12 pt above too, 16 and 20 pt opened Hearth (probe on b5de2d82, 2026-12-22)"
+  },
+  {
+   "context": "every widget and size",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-TEXT",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "every other text (title, rail, row, notice) at the point closest to each key or tile within 20 pt",
+   "today": "the same reach"
+  },
+  {
+   "context": "Alarm · \"Locking…\" or \"Working…\" beside a live garage key",
+   "expected": "no-op (busy): only the first command was ever sent",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-WORKING",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the inert label, at the point closest to the live key",
+   "today": "the live key's enlarged touch area may take it"
+  },
+  {
+   "context": "every widget and size · each key and tile that sends",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; measured by the harness)",
+   "id": "W-NEAR-SWEEP",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "points outside the key, on each side that is free card: 7 pt in every run; 2, 7, 11 and 15 pt in the proof (2 pt is the middle of the 4 pt between two safety keys)",
+   "today": "not measured"
+  },
+  {
+   "context": "every widget and size · each key and tile that sends",
+   "expected": "acts in place: the key's own command, once (F-109b: a key never works in less than it draws)",
+   "flag": "NEW (QA-177; measured by the harness)",
+   "id": "W-NEAR-EDGE",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "points 2 pt inside the key's edges",
+   "today": "not measured"
+  },
+  {
    "context": "`chargepoint://` (Open app)",
    "expected": "the ChargePoint app opens **directly**; a Hearth hop only if iOS forces it (F-105 Q1); App Store if it isn't installed",
    "flag": "probe P7 → MISMATCH if the hop is avoidable",
