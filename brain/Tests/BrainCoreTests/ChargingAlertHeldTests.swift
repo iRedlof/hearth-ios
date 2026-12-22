@@ -54,6 +54,21 @@ import Testing
         #expect(Self.count(h, Self.said) == 1, "and it was told")
     }
 
+    /// Another session begins while the last chance's save fails: the old one's alert is not told for it.
+    @Test func anAlertIsNeverToldForAnotherSession() async throws {
+        let race = RacingSave()
+        let (h, moveBy) = try await Self.beforeMoveBy { _ in race.flush() }
+        defer { h.cleanup() }
+        h.clock.set(moveBy - 60)
+        let runtime = h.runtime
+        race.arm { await runtime.beginOtherSession() }
+        await h.runtime.alertMoveByIfDue()
+        await race.finished()
+        #expect(await h.runtime.power.sessionId == AccountRuntime.otherSession)
+        #expect(Self.count(h, Self.said) == 0 && Self.count(h, Self.held) == 0)
+        #expect(await h.runtime.power.moveByTold == false, "the new session's own alert is still to come")
+    }
+
     @Test func aHeldNotDrawingAlertIsSaidOnceToo() async throws {
         typealias F = PowerNotDrawingFlapTests
         let failing = HeldFlag()
@@ -66,6 +81,16 @@ import Testing
         _ = await F.run(h, session, until: 56, taken: &taken)
         #expect(Self.count(h, "Charging alert held (not drawing): power.json could not be saved") == 1)
         #expect(await PowerNotDrawingAlertTests.alerts(h).isEmpty, "it has no deadline: it waits for a save")
+    }
+}
+
+private extension AccountRuntime {
+    static let otherSession: Int64 = 4242
+
+    func beginOtherSession() -> Bool {
+        power = PowerTrack()
+        power.sessionId = Self.otherSession
+        return true
     }
 }
 
