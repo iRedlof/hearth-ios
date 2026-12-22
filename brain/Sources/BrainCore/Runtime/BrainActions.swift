@@ -530,13 +530,12 @@ extension AccountRuntime {
             // The hold this may end is the brain's doing: its end is not reported (`HoldWatch`).
             auto.watchedHold?.quiet = true
         }
+        // QA-68 / F-87: a join's or leave's 2xx is judged by its body (`cpJoinLeaveReply`).
         var verdict = cpClassifyActionReply(call.action, status: code, body: reply?.data,
                                             delivery: tap.started ? .mayHaveReached : .neverLeft)
-        // QA-68 / F-87, F-87a: a join's or leave's 2xx is delivery unknown on DataDome's challenge or
-        // an explicit failure, settled by the re-read; otherwise confirmed. Its shape is logged.
+        // Its shape is logged, so the rule can be tightened once more real bodies are seen.
         if [.join, .leave].contains(call.action), let reply, (200..<300).contains(reply.response.statusCode) {
             await log.info("\(call.host.rawValue) host · \(call.name) reply shape: \(CpJoinLeaveReply.shape(reply.data))")
-            verdict = CpJoinLeaveReply.verdict(reply.data)
         }
         // A stop ChargePoint took names the acknowledgement to poll for (outside the gate); one
         // with no such id cannot be confirmed: uncertain at once (the iPhone's rule).

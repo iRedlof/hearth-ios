@@ -145,7 +145,23 @@ struct CpActionReplyTests {
                 == .uncertain(CP_ACTION_UNCERTAIN))
     }
 
-    @Test("Join, leave, still and done are confirmed by any 2xx, whatever the body")
+    /// QA-68 on the phone's own path: the brain's F-87 table (`BrainJoinLeaveReplyTests`).
+    @Test("A join or leave 2xx is unknown on an HTML page, a challenge or an explicit failure", arguments: [CpOwnedAction.join, .leave])
+    func joinLeaveFollowTheBody(_ action: CpOwnedAction) {
+        // "" is ChargePoint's real join and leave reply, seen live 2026-12-19.
+        for confirmed in ["", "{}", #"{"success":true}"#, #"{"queueId":"q1"}"#, "[]", #"{"error":null}"#, #"{"error":""}"#,
+                          #"{"success":true,"error":"x"}"#, #"{"items":[{"success":false}]}"#] {
+            #expect(cpClassifyActionReply(action, status: 200, body: body(confirmed)) == .confirmed, "\(confirmed)")
+        }
+        for unknown in [#"{"url":"https://geo.captcha-delivery.com/captcha/?initialCid=x","datadome":1}"#,
+                        #"<html><script src="https://ct.captcha-delivery.com/c.js"></script></html>"#,
+                        "<html><body>Service temporarily unavailable</body></html>", "not json", #"{"success":false}"#,
+                        #"{"error":"Already on a waitlist"}"#, #"{"error_message":"x"}"#, #"{"response":{"success":false}}"#] {
+            #expect(cpClassifyActionReply(action, status: 200, body: body(unknown)) == .uncertain(CP_ACTION_UNCERTAIN), "\(unknown)")
+        }
+    }
+
+    @Test("Join, leave, still and done are confirmed by an ordinary 2xx")
     func twoHundredConfirmsPlainActions() {
         for action in [CpOwnedAction.join, .leave, .still, .done] {
             #expect(cpClassifyActionReply(action, status: 200, body: body("{}")) == .confirmed)

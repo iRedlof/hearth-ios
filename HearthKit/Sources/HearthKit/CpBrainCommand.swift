@@ -114,6 +114,22 @@ public enum CpBrainCommandText {
     public static let tooMany = "Too many requests — try again in a moment"
     public static let offerChanged = "The offer changed — check the card and try again"
     public static let timeout = "Hearth Brain didn’t answer — check the ChargePoint app"
+    /// Stopped by its send deadline, so known not sent (F-64: the action's name, not the key's).
+    public static func notSent(_ request: CpBrainCommandRequest) -> String {
+        let action: String? = switch request.feedbackName {
+        case "join": "Join"
+        case "leave": "Leave"
+        case "accept": "Accept"
+        case "snooze": "Snooze"
+        case "rejoin": "Rejoin"
+        case "stop": "Stop"
+        case "still": "Keep charging"
+        case "done": "Done charging"
+        case "auto", "autoOff": "Auto"
+        default: nil
+        }
+        return action.map { "\($0) wasn't sent" } ?? "Not sent"
+    }
     /// A request the brain is still running when the phone stops waiting (`.stillRunning`).
     public static let stillWorking = "Still working…"
     /// A request the brain ended without saying why.
@@ -199,13 +215,16 @@ public struct CpBrainCommandCalls: Sendable {
     public init(_ client: HaClient, instance: HaBrainInstance, install: String?, via: HaBrainCommandVia? = nil) {
         self.init(send: { word, id, minutes, target in
             try await client.brainCommand(word, requestId: id, minutes: minutes, target: target, via: via,
-                                          instance: instance, install: install)
+                                          instance: instance, install: install,
+                                          isAuthorized: CpBrainDispatch.boundary())
         }, snapshotJson: { try await client.brainSnapshotJson(instance, install: install) }, sendStop: { id, stopTarget in
             try await client.brainCommand("stop", requestId: id, minutes: nil, stopTarget: stopTarget, via: via,
-                                          instance: instance, install: install)
+                                          instance: instance, install: install,
+                                          isAuthorized: CpBrainDispatch.boundary())
         }, sendConfirmed: { word, id in
             try await client.brainCommand(word, requestId: id, minutes: nil, confirmed: true, via: via,
-                                          instance: instance, install: install)
+                                          instance: instance, install: install,
+                                          isAuthorized: CpBrainDispatch.boundary())
         })
     }
 }
@@ -243,8 +262,11 @@ public enum CpBrainCommandRun {
     /// `sleep` pace the reads. `onSent` runs once the brain has answered the POST (accepted,
     /// refused, or no answer), before any wait on the request's row: a confirm step's intent
     /// returns there (`CpCommandHandoff`), so the widget can draw the command running.
+    /// `dispatch`: the send deadline from the tap (F-61). Past it nothing is sent and the result says
+    /// so; once the request may have left, no answer is unknown (its row is looked for), never a failure.
     public static func run(_ request: CpBrainCommandRequest, target: HaBrainTarget?,
                            requestId: String = CpBrainCommandRequest.newRequestId(), calls: CpBrainCommandCalls,
+                           dispatch: CpBrainDispatch = CpBrainDispatch(),
                            window: TimeInterval = resultWindow, clock: @escaping Clock = Date.init,
                            sleep: @escaping Sleep = realSleep, timer: @escaping Sleep = realSleep,
                            onSent: @escaping @Sendable () async -> Void = {})
@@ -263,8 +285,10 @@ public enum CpBrainCommandRun {
         let seen = SeenRunning()
         let first = await withTaskGroup(of: CpBrainCommandResult?.self) { group in
             group.addTask {
-                await send(request, target: target, requestId: requestId, calls: calls, window: window,
-                           clock: clock, sleep: sleep, seen: seen, onSent: onSent)
+                await CpBrainDispatch.$current.withValue(dispatch) {
+                    await send(request, target: target, requestId: requestId, calls: calls, window: window,
+                               clock: clock, sleep: sleep, seen: seen, onSent: onSent)
+                }
             }
             group.addTask {
                 await timer(window)
@@ -332,6 +356,7 @@ public enum CpBrainCommandRun {
             }
             return CpBrainCommandText.line(for: reply).map { .failed($0) }
         } catch {
+            if CpBrainDispatch.current?.neverLeft == true { return .failed(CpBrainCommandText.notSent(request)) }
             if let line = CpBrainCommandText.finalLine(error) { return .failed(line) }
             guard HaClient.brainProbe(for: error) == .noAnswer else { return .failed(CpBrainCommandText.line(for: error)) }
             return nil

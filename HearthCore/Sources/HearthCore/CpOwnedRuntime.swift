@@ -152,7 +152,7 @@ public struct CpOwnedRuntime: Sendable {
             return CpAutoResult(snapshot: try await act(origin: origin, claim: claim), activatedMode: nil)
         }
         let accepted = try await execute(owner)
-        if accepted { _ = try await refresh(runAuto: false) }
+        if try accepted || isUnsettled(owner) { _ = try await refresh(runAuto: false) }
         let current = try store.snapshot(now: now())
         let scope = current.context
         let activated = accepted && current.run.armed &&
@@ -186,9 +186,16 @@ public struct CpOwnedRuntime: Sendable {
             return try store.snapshot(now: now()).displaySnapshot(now: now())
         case .claimed(let operation):
             let success = try await execute(operation)
-            if success { return try await refresh(runAuto: false) }
+            if try success || isUnsettled(operation) { return try await refresh(runAuto: false) }
             return try store.snapshot(now: now()).displaySnapshot(now: now())
         }
+    }
+
+    /// Whether this operation may or may not have happened. ChargePoint is then read once more and
+    /// nothing is sent again: the read shows it landed, or leaves "No response" on the card.
+    private func isUnsettled(_ owner: CpOperationOwner) throws -> Bool {
+        guard let operation = try store.snapshot(now: now()).operation else { return false }
+        return operation.owner == owner && operation.stage == .uncertain
     }
 
     @discardableResult

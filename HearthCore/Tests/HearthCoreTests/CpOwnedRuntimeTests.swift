@@ -82,6 +82,53 @@ final class CpOwnedRuntimeTests: XCTestCase {
         XCTAssertNil(try store.snapshot(now: clock.now).operation)
     }
 
+    // MARK: QA-68: a join or leave whose 200 proves nothing is settled by one re-read, never re-sent
+
+    private static let blockPage = "<html><body>Access to this page has been denied</body></html>"
+
+    /// `after`: what ChargePoint's status says once the join arrived.
+    private func join(reply: String, after: String) async throws -> (CpSnapshot, CpStoreSnapshot, CpRuntimeTransport, Int) {
+        let (store, directory) = try configured()
+        let clock = CpFixtureClock()
+        let transport = CpRuntimeTransport()
+        // Each reading of the clock moves it, as real time does between a reply and the next read.
+        let runtime = CpOwnedRuntime(store: store, directory: directory, transport: transport,
+                                     now: { clock.advance(0.001); return clock.now })
+        _ = try await runtime.refresh(runAuto: false)
+        transport.mutationBody = reply
+        transport.onMutation = { [weak transport] in transport?.status = after }
+        let before = transport.statusReads
+        let shown = try await runtime.perform(origin: XCTUnwrap(store.snapshot(now: clock.now).renderedOrigin), action: .join)
+        return (shown, try store.snapshot(now: clock.now), transport, transport.statusReads - before)
+    }
+
+    func testABlockPageJoinThatLandedReadsInLine() async throws {
+        let (shown, stored, transport, reads) = try await join(reply: Self.blockPage, after: CpRuntimeTransport.waiting)
+        XCTAssertEqual(transport.mutations, 1)
+        XCTAssertEqual(reads, 2, "the preflight and one settling read")
+        XCTAssertNil(stored.operation)
+        XCTAssertNil(stored.ownershipFeedback)
+        XCTAssertNotEqual(shown.actionLabel, "Join")
+        XCTAssertEqual(stored.lastAction?.outcome, "No response", "Diagnostics keeps what the reply said")
+    }
+
+    func testABlockPageJoinThatDidNotLandSaysNoResponseNeverJoined() async throws {
+        let (shown, stored, transport, reads) = try await join(reply: Self.blockPage, after: CpRuntimeTransport.empty)
+        XCTAssertEqual(transport.mutations, 1, "never sent again")
+        XCTAssertEqual(reads, 2)
+        XCTAssertNil(stored.operation)
+        XCTAssertEqual(stored.ownershipFeedback, .noResponse)
+        XCTAssertEqual(shown.statusDescription, CpFeedback.noResponse.message)
+    }
+
+    func testChargePointsRealEmptyReplyConfirms() async throws {
+        let (_, stored, transport, _) = try await join(reply: "", after: CpRuntimeTransport.waiting)
+        XCTAssertEqual(transport.mutations, 1)
+        XCTAssertNil(stored.operation)
+        XCTAssertNil(stored.ownershipFeedback)
+        XCTAssertNotEqual(stored.lastAction?.outcome, "No response")
+    }
+
     func testIdleAutoRefreshDoesNotJoinWithoutExplicitUserJoin() async throws {
         let (store, directory) = try configured(armed: true)
         let transport = CpRuntimeTransport()
@@ -361,6 +408,10 @@ private final class CpRuntimeTransport: CpOwnedTransport, @unchecked Sendable {
     private var left: Int?
     private var ackStatus = 200
     private var replyStatus = 200
+    private var reads = 0
+    /// Set before the command, from the test's own task only.
+    nonisolated(unsafe) var onMutation: @Sendable () -> Void = {}
+    var statusReads: Int { lock.withLock { reads } }
     var status: String { get { lock.withLock { raw } } set { lock.withLock { raw = newValue } } }
     var failMutation: Bool { get { lock.withLock { failing } } set { lock.withLock { failing = newValue } } }
     var mutations: Int { lock.withLock { count } }
@@ -380,11 +431,12 @@ private final class CpRuntimeTransport: CpOwnedTransport, @unchecked Sendable {
         else if path.hasSuffix("/inlinestatus") { body = "{\"positionInline\":3}" }
         else {
             let object = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            if object?["user_status"] != nil { lock.withLock { reads += 1 } }
             body = object?["user_status"] != nil ? status : "{}"
         }
         return CpRuntimePrepared(url: request.url!, body: body, fail: mutates && failMutation,
             status: path.hasSuffix("/ack") ? acknowledgementStatus : mutates ? mutationStatus : 200) { [self] in
-            if mutates { lock.withLock { count += 1 } }
+            if mutates { lock.withLock { count += 1 }; onMutation() }
         }
     }
 }

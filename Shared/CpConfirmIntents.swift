@@ -197,6 +197,7 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
 /// closes and the command runs in the app's process.
 @MainActor func cpConfirmAnswer(_ surface: CpConfirmSurface, token: String, answer wire: String) async {
     let tapAt = Date()
+    let dispatch = CpBrainDispatch(clock: WidgetDispatchClock(tap: tapAt))
     // On the widget, WidgetKit draws it again once this returns, on every path (a tooSoon, a busy, a
     // cancel, a send): that draw is named for it, after any reload the run left before (F-96).
     defer { if surface == .widget { CpPhoneLog.noteReload(.intentReturn) } }
@@ -256,7 +257,7 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     guard let sending = CpPendingConfirmStore.load(surface)?.sending, sending.runId == runId else { return }
     if outcome.retries != nil {
         let row = await CpBrainCommands.requestRow(sending.requestId)
-        switch cpConfirmRetryStep(row.read ? row.outcome : nil) {
+        switch cpConfirmRetryStep(row.outcome, read: row.read) {
         case .wait:
             // Still running at the brain: loading again; its push, a read or the deadline settles it.
             return
@@ -268,13 +269,16 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
             break
         }
     }
-    await CpConfirmHandoff.send(chosen.step, origin: chosen.origin, via: via, requestIds: sending.requestIds,
-                                stillCurrent: { await MainActor.run { CpPendingConfirmStore.load(surface)?.sending?.runId == runId } },
-                                ended: { result in
-                                    await cpConfirmSettle(surface, token: token, runId: runId, wire: wire,
-                                                          end: cpConfirmSendEnd(result: result), step: chosen.step,
-                                                          tapAt: tapAt)
-                                })
+    // The send deadline runs from this tap, the row's read above included (F-61).
+    await CpBrainDispatch.$tapped.withValue(dispatch) {
+        await CpConfirmHandoff.send(chosen.step, origin: chosen.origin, via: via, requestIds: sending.requestIds,
+                                    stillCurrent: { await MainActor.run { CpPendingConfirmStore.load(surface)?.sending?.runId == runId } },
+                                    ended: { result in
+                                        await cpConfirmSettle(surface, token: token, runId: runId, wire: wire,
+                                                              end: cpConfirmSendEnd(result: result), step: chosen.step,
+                                                              tapAt: tapAt)
+                                    })
+    }
 }
 
 /// The step drawn again: loading (`wire`, the choice) or closed (nil).
