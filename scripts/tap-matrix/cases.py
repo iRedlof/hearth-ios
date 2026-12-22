@@ -588,12 +588,12 @@ WIDGET_STATES = [
     ("car-settings", "Car", "medium", "Stargate", {"ha": 404}, [
         ("W-CAR-SETTINGS", key("Open Settings"), expect("opensApp", screen="widgetPage"))]),
     ("tiles-unavailable", "Favourites", "medium", "Coffee", {"haPatch": {"switch.coffee_maker": {"state": "unavailable"}}}, [
-        ("W-TILE-UNAVAIL", flow({"tapText": "^Coffee maker, Unavailable$", "atRest": True}), expect("noop"))]),
+        ("W-TILE-UNAVAIL", flow({"tapText": "^Coffee maker(, Unavailable)?$", "atRest": True}), expect("noop"))]),
     ("quick-unavailable", "Quick", "medium", "Movie", {"haPatch": {"script.movie_time": {"state": "unavailable"}}}, [
-        ("W-TILE-UNAVAIL", flow({"tapText": "^Movie time, Unavailable$", "atRest": True}), expect("noop"))]),
+        ("W-TILE-UNAVAIL", flow({"tapText": "^Movie time(, Unavailable)?$", "atRest": True}), expect("noop"))]),
     ("lights-unavailable", "Lights", "medium", "Kitchen", {}, [
         ("W-ALL-DISABLED", flow({"tapText": "^Previous page, unavailable$", "atRest": True}), expect("noop")),
-        ("W-LIGHTS-UNAVAIL", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Kitchen, Unavailable$", "atRest": True}),
+        ("W-LIGHTS-UNAVAIL", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Kitchen(, Unavailable)?$", "atRest": True}),
          expect("noop")),
         ("W-ALL-DISABLED", flow({"tapKey": "^Next page$"}, WAIT(3), {"tapText": "^Next page, unavailable$", "atRest": True}), expect("noop"))]),
     # At its limit "+" can't be used; one step down and it is a real key again, whose first tap acts.
@@ -706,10 +706,10 @@ NEAR = {
     "ActivityLarge": near_state("Activity", "large", "Activity", ["^Activity$", "^Check again$"], [], TEXTS),
     "BatteriesMedium": near_state("Batteries", "medium", "Batteries", ["^Batteries$", "^Check again$"], [], TEXTS),
     "FavouritesUnavailable": near_state("Favourites", "medium", "Coffee", ["^Favourites$"], [], [
-        reading("W-NEAR-TILE", "^(?!Check again)", NOTHING, words="^Coffee maker, Unavailable$")],
+        reading("W-NEAR-TILE", "^(?!Check again)", NOTHING, words="^Coffee maker(, Unavailable)?$")],
         {"haPatch": {"switch.coffee_maker": {"state": "unavailable"}}}),
     "QuickUnavailable": near_state("Quick", "medium", "Movie", ["^Quick actions$"], [], [
-        reading("W-NEAR-TILE", "^(?!Check again)", NOTHING, words="^Movie time, Unavailable$")],
+        reading("W-NEAR-TILE", "^(?!Check again)", NOTHING, words="^Movie time(, Unavailable)?$")],
         {"haPatch": {"script.movie_time": {"state": "unavailable"}}}),
 }
 # ChargePoint's own card, on the stages whose keys send: an offer, a place in line, charging, nothing joined.

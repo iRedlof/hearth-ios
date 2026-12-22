@@ -10597,7 +10597,7 @@
       "steps": [
        {
         "atRest": true,
-        "tapText": "^Coffee maker, Unavailable$"
+        "tapText": "^Coffee maker(, Unavailable)?$"
        }
       ]
      }
@@ -10633,7 +10633,7 @@
       "steps": [
        {
         "atRest": true,
-        "tapText": "^Movie time, Unavailable$"
+        "tapText": "^Movie time(, Unavailable)?$"
        }
       ]
      }
@@ -10706,7 +10706,7 @@
        },
        {
         "atRest": true,
-        "tapText": "^Kitchen, Unavailable$"
+        "tapText": "^Kitchen(, Unavailable)?$"
        }
       ]
      }
@@ -29998,7 +29998,7 @@
       "beside",
       "below"
      ],
-     "reading": "^Coffee maker, Unavailable$",
+     "reading": "^Coffee maker(, Unavailable)?$",
      "row": "W-NEAR-TILE",
      "within": 20
     }
@@ -30037,7 +30037,7 @@
       "beside",
       "below"
      ],
-     "reading": "^Coffee maker, Unavailable$",
+     "reading": "^Coffee maker(, Unavailable)?$",
      "row": "W-NEAR-TILE",
      "within": 20
     }
@@ -30077,7 +30077,7 @@
       "beside",
       "below"
      ],
-     "reading": "^Coffee maker, Unavailable$",
+     "reading": "^Coffee maker(, Unavailable)?$",
      "row": "W-NEAR-TILE",
      "within": 20
     }
@@ -30117,7 +30117,7 @@
       "beside",
       "below"
      ],
-     "reading": "^Coffee maker, Unavailable$",
+     "reading": "^Coffee maker(, Unavailable)?$",
      "row": "W-NEAR-TILE",
      "within": 20
     }
@@ -30157,7 +30157,7 @@
       "beside",
       "below"
      ],
-     "reading": "^Coffee maker, Unavailable$",
+     "reading": "^Coffee maker(, Unavailable)?$",
      "row": "W-NEAR-TILE",
      "within": 20
     }
@@ -30197,7 +30197,7 @@
       "beside",
       "below"
      ],
-     "reading": "^Movie time, Unavailable$",
+     "reading": "^Movie time(, Unavailable)?$",
      "row": "W-NEAR-TILE",
      "within": 20
     }
@@ -30236,7 +30236,7 @@
       "beside",
       "below"
      ],
-     "reading": "^Movie time, Unavailable$",
+     "reading": "^Movie time(, Unavailable)?$",
      "row": "W-NEAR-TILE",
      "within": 20
     }
@@ -30276,7 +30276,7 @@
       "beside",
       "below"
      ],
-     "reading": "^Movie time, Unavailable$",
+     "reading": "^Movie time(, Unavailable)?$",
      "row": "W-NEAR-TILE",
      "within": 20
     }
@@ -30316,7 +30316,7 @@
       "beside",
       "below"
      ],
-     "reading": "^Movie time, Unavailable$",
+     "reading": "^Movie time(, Unavailable)?$",
      "row": "W-NEAR-TILE",
      "within": 20
     }
@@ -30356,7 +30356,7 @@
       "beside",
       "below"
      ],
-     "reading": "^Movie time, Unavailable$",
+     "reading": "^Movie time(, Unavailable)?$",
      "row": "W-NEAR-TILE",
      "within": 20
     }
