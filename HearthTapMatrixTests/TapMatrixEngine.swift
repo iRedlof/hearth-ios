@@ -1131,7 +1131,9 @@ final class TapMatrix {
         }
         guard let found = frame else {
             Render.shot("tapmatrix__\(gid)__missing", group: "tap-matrix", reached: gid, shows: "widget missing", source: "SpringBoard")
-            return record(gid: gid, row: "*", target: "locate \(marker)", pass: false, detail: "the widget isn't on the Home Screen")
+            let shown = nodes().filter { !$0.label.isEmpty && ($0.type == .staticText || $0.type == .icon) }.prefix(40).map(\.label)
+            return record(gid: gid, row: "*", target: "locate \(marker)", pass: false,
+                          detail: "the widget isn't on the Home Screen (texts drawn: \(shown))")
         }
         let locate = { self.findWidget(marker: marker, swipe: false) ?? found }
         let base = bodyHash(found)
@@ -1975,7 +1977,13 @@ final class TapMatrix {
         let search = springboard.searchFields.firstMatch
         if search.waitForExistence(timeout: 4) { search.tap(); search.typeText("Hearth"); Thread.sleep(forTimeInterval: 1.5) }
         let hearth = springboard.cells["Hearth"].firstMatch
-        guard hearth.waitForExistence(timeout: 3) else { return XCTFail("Hearth not in the widget gallery") }
+        // A placement that can't finish is a recorded fault of the group, never an XCTest failure: a
+        // failed test makes xcodebuild collect diagnostics for minutes, and the watchdog then stops it
+        // (rerun 1, testWidgetSignedOut00). The group records "the widget isn't on the Home Screen".
+        guard hearth.waitForExistence(timeout: 3) else {
+            NSLog("TAPMATRIX placement: Hearth not in the widget gallery (%@)", galleryTitle)
+            XCUIDevice.shared.press(.home); return
+        }
         hearth.tap(); Thread.sleep(forTimeInterval: 1.5)
         for _ in 0..<16 {
             var visible: [String] = []
