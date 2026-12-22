@@ -54,12 +54,17 @@ extension AccountRuntime {
         // Moved on before anything suspends, so two steps never both send it.
         outageRetryAt = now + AccountOutage.retryAfter[min(outageTries, AccountOutage.retryAfter.count - 1)]
         outageTries += 1
-        let device = await noticeDevice(), readings = await outageKeeper.readings(since: owed, now: now)
+        let device = await noticeDevice(), lines = await outageKeeper.lines(since: owed, now: now)
         // Asked last: nothing suspends between the answer and the send.
         guard outage == owed else { return }
         let alert: CpAlertContent
-        switch owed.telling(readings: readings, run: runRecord?.startedAt) {
+        switch owed.telling(since: lines, run: runRecord, now: now) {
         case .nothing: return await clearOutage(owed)
+        case .wait(let until):
+            // Not a send: the next one keeps its place in `retryAfter`.
+            outageTries -= 1
+            outageRetryAt = until
+            return
         case .cancel(let why): return await cancelOutage(owed, why, at: now)
         case .tell(let content): alert = content
         }
@@ -71,9 +76,11 @@ extension AccountRuntime {
     }
 
     /// The run's own alert that the place is gone, on its way: once Apple accepts it the outage's says
-    /// nothing new. Refused like the outage's own, that one stays owed (QA-203).
+    /// nothing new. Refused like the outage's own, that one stays owed (QA-203). It isn't sent while this one
+    /// waits for its answer.
     func placeLossTold(at now: Date) -> @Sendable (Bool) async -> Void {
         let owed = outage
+        outageRetryAt = max(outageRetryAt, now + AccountOutage.ownAlertAnswer)
         return { [weak self] accepted in
             guard accepted, let owed else { return }
             await self?.cancelOutage(owed, "another alert told the owner the place is gone", at: now)
