@@ -183,3 +183,62 @@ struct LightsPendingTests {
         func mark() { count += 1 }
     }
 }
+
+/// QA-98 (F-105 Q16, W-LIGHTS-TILE-PENDING): a tap on a tile already "Turning on…" the same way
+/// is ignored, never sent again.
+@Suite("A tap while a light is pending is ignored")
+struct LightTapRepeatTests {
+    private let t = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func aSecondTapTheSameWayWhilePendingIsARepeat() {
+        let pending = LightPending(turnOn: true, at: t.addingTimeInterval(-2))
+        #expect(lightTapIsRepeat(pending, turnOn: true, now: t))
+        #expect(lightTapIsRepeat(LightPending(turnOn: true, at: t), turnOn: true, now: t), "at once, too")
+    }
+
+    @Test func aNewTapIsNot() {
+        #expect(!lightTapIsRepeat(nil, turnOn: true, now: t), "nothing pending")
+        #expect(!lightTapIsRepeat(LightPending(turnOn: false, at: t.addingTimeInterval(-2)), turnOn: true, now: t),
+                "the other way")
+        #expect(!lightTapIsRepeat(LightPending(turnOn: true, at: t.addingTimeInterval(-lightPendingTTL)), turnOn: true,
+                                  now: t), "its pending tap ran out")
+        #expect(!lightTapIsRepeat(LightPending(turnOn: true, at: t.addingTimeInterval(5)), turnOn: true, now: t),
+                "dated after now: the clock moved back")
+    }
+
+    /// The tile's pending look and the repeat agree: a tile drawn pending ignores its tap.
+    @Test func aTileDrawnPendingIgnoresItsTap() {
+        let pending = ["light.desk": LightPending(turnOn: true, at: t.addingTimeInterval(-3))]
+        let drawn = applyLightPending([Light(id: "light.desk", name: "Desk", on: false, percent: nil, since: nil)],
+                                      pending: pending, now: t)
+        #expect(drawn.pendingIds == ["light.desk"])
+        #expect(lightTapIsRepeat(pending["light.desk"], turnOn: true, now: t))
+    }
+
+    private static let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent()
+
+    /// The widget's intent asks before any read or call, and claims the tap before its read.
+    @Test func theIntentChecksBeforeItSends() throws {
+        let text = try String(contentsOf: Self.root.appendingPathComponent("Shared/LightToggleIntent.swift"), encoding: .utf8)
+        let check = try #require(text.range(of: "lightTapIsRepeat(LightsPendingStore.load()[id]"))
+        let claim = try #require(text.range(of: "LightsPendingStore.set(id, pending)"))
+        let read = try #require(text.range(of: "await client.stateJson(id)"))
+        let call = try #require(text.range(of: "client.callService(domain: \"light\""))
+        #expect(check.lowerBound < claim.lowerBound && claim.lowerBound < read.lowerBound && read.lowerBound < call.lowerBound)
+    }
+
+    /// This tap's failure clears only its own mark: a newer tap the other way keeps its own (#296 review).
+    @Test func aFailedTapClearsOnlyItsOwnMark() throws {
+        let mine = LightPending(turnOn: true, at: t), newer = LightPending(turnOn: false, at: t.addingTimeInterval(1))
+        #expect(lightsPendingAfterDrop(current: ["light.desk": newer], ids: ["light.desk"],
+                                       evaluated: ["light.desk": mine]) == ["light.desk": newer])
+        #expect(lightsPendingAfterDrop(current: ["light.desk": mine], ids: ["light.desk"],
+                                       evaluated: ["light.desk": mine]).isEmpty)
+        let text = try String(contentsOf: Self.root.appendingPathComponent("Shared/LightToggleIntent.swift"), encoding: .utf8)
+        #expect(!text.contains("LightsPendingStore.set(id, nil)"))
+        // The failed read, the unavailable light, the failed call, and the confirmed change.
+        #expect(text.components(separatedBy: "LightsPendingStore.drop([id], evaluated: [id: pending])").count == 5)
+    }
+}
