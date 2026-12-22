@@ -387,7 +387,7 @@ final class TapMatrix {
         if let overlay = systemOverlay() {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
-        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; flowReadsFrom = nil
+        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil
         moving = (expect["moving"] as? [String: Any]).map(Moving.init)
         guard perform(target, frame: f) else {
@@ -523,6 +523,12 @@ final class TapMatrix {
                     guard let hit = hits.first else { return false }
                     guard hit.hittable else { lastAmbiguity = "COVERED: /\(pattern)/ is under a higher layer"; return false }
                     guard Target(engine: self, card: frame, label: hit.label, isButton: true, frame: hit.frame).tap() else { return false }
+                } else if let pattern = step["tapHeld"] as? String {
+                    // The same key twice, the second time while its first command runs (QA-223): Hearth gives a command
+                    // up after 10 s, and no read of the card fits in that, so the second tap goes to the first one's point.
+                    guard let fault = tapHeld(pattern, service: step["service"] as? String ?? "", in: frame) else { continue }
+                    lastAmbiguity = fault
+                    return false
                 } else if step["mark"] as? Bool == true {
                     markSeq = mark(since: caseSeq, step: step); markHash = keysBefore != nil ? freshBodyHash(frame) : bodyHash(frame)   // a no-op's: fresh
                     if let all = currentStepWords { stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: frame) }   // nil: unread
@@ -601,6 +607,49 @@ final class TapMatrix {
         default:
             return false
         }
+    }
+
+    /// Seconds a command is surely still running, counted from its send: Hearth waits 10 s for an answer (HaClient).
+    static let heldFor = 9.0
+    /// By then a second command that waited for the first one would have been sent too.
+    static let heldOver = 13.0
+
+    /// Whether the second tap fell inside the first command (pure, self-tested); nil when it did. Too late is no
+    /// verdict on the app: the key may rightly be a key again. A second command sent while the first one still ran is
+    /// always judged (and fails): `sends` counts them all.
+    static func heldFault(sent: Double?, tapped: Double, later: [Double], sends: Int) -> String? {
+        guard let sent else { return "NOT JUDGED: the first tap's command wasn't sent in 4 s" }
+        if sends > 1, tapped - sent < 10, !later.contains(where: { $0 > sent && $0 <= tapped }) { return nil }
+        if tapped - sent > heldFor { return String(format: "NOT JUDGED, too late: the second tap came %.1f s after the send, not within %.0f s", tapped - sent, heldFor) }
+        guard let over = later.first(where: { $0 > sent && $0 <= tapped }) else { return nil }
+        return String(format: "NOT JUDGED, too late: the command was over %.1f s after its send, before the second tap", over - sent)
+    }
+
+    /// Taps the key, sees its command in the home's log, and taps the same point again; nil when both are made in time.
+    /// The case's `expect` then asks for one command in all, and `flowBlankTaps` for exactly one more tap caught.
+    private func tapHeld(_ pattern: String, service: String, in frame: CGRect) -> String? {
+        let hits = labels(in: frame).filter { $0.isButton && $0.label.range(of: pattern, options: .regularExpression) != nil }
+        guard hits.count == 1, let hit = hits.first, hit.hittable else { return "NOT TAPPED: \(hits.count) keys match /\(pattern)/, or it is covered" }
+        let at = CGPoint(x: hit.frame.midX, y: hit.frame.midY)
+        tap(at)
+        func sends() -> [Double] {
+            stubLog(since: caseSeq).entries.filter { ($0["path"] as? String)?.hasSuffix("/api/services/" + service) == true }.compactMap { $0["t"] as? Double }
+        }
+        let until = Date().addingTimeInterval(4)
+        var sent = sends().first
+        while sent == nil, Date() < until { Thread.sleep(forTimeInterval: 0.2); sent = sends().first }
+        guard let sent else { return Self.heldFault(sent: nil, tapped: 0, later: [], sends: 0) }
+        // The card has 3 s from the send to draw its keys greyed.
+        Thread.sleep(forTimeInterval: max(0, sent + 3 - Date().timeIntervalSince1970))
+        flowBlankTaps = blankTaps()   // just before the second tap, so the one more is its own
+        guard let before = flowBlankTaps, before != -1 else { return "NOT TAPPED: the catcher's count can't be read" }
+        tap(at)
+        let tapped = Date().timeIntervalSince1970
+        heldTimes = (sent, tapped)
+        Thread.sleep(forTimeInterval: max(0, sent + Self.heldOver - Date().timeIntervalSince1970))
+        let log = stubLog(since: caseSeq)
+        guard log.readable else { return "NOT JUDGED: the home's log can't be read" }
+        return Self.heldFault(sent: sent, tapped: tapped, later: log.entries.compactMap { $0["t"] as? Double }, sends: sends().count)
     }
 
     // MARK: - Discovery: every drawn text and blank point, and every button no explicit case taps
@@ -839,6 +888,8 @@ final class TapMatrix {
     /// The catcher's count just before a flow's tap beside a live key (`tapTextNear`); nil: no such tap in this
     /// case, or a build without a catcher.
     private var flowBlankTaps: Int?
+    /// When the first command was sent and the second tap made (`tapHeld`), both on this Mac's clock.
+    private var heldTimes: (sent: Double, tapped: Double)?
     /// The log's place just before a flow's tap on a text of a card at rest: no read may follow it. Nil: the flow's own
     /// command still runs, or its step has just opened, so a read may be theirs (cases.py `reads_not_judged`).
     private var flowReadsFrom: Int?
@@ -1374,7 +1425,13 @@ final class TapMatrix {
                 } else { cardStays = currentMarker == nil }
             }
             pass = noSheet && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty && cardStays
-        case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
+        case "sends":
+            pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
+            if let held = heldTimes {   // the second tap: caught by the card, not taken by a key
+                let was = flowBlankTaps ?? -1, taken = blankTaps() ?? -1
+                pass = pass && was >= 0 && taken == was + 1
+                stepDetail = String(format: " first command sent at %.2f, second tap at %.2f (%.1f s later), taken by the catcher: %d → %d", held.sent, held.tapped, held.tapped - held.sent, was, taken)
+            }
         case "opensApp", "exception":
             let want = expect["screen"] as? String ?? ""
             // Hearth's own sheet, and no other app opened on the way (minor, re-review).

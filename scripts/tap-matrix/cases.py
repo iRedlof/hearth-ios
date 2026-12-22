@@ -599,10 +599,11 @@ WIDGET_STATES = [
         ("W-ALL-DISABLED", flow({"tapText": "^Raise heat setpoint, now 95°, unavailable$", "atRest": True}), expect("noop")),
         ("W-THERMO-STEP", flow({"tapKey": "^Lower heat setpoint, now 95°$"}, WAIT(1), STUB(haPatch={HALLWAY: {"attributes": {"temperature": 94}}}),
                                {"tapNth": ["Check again", 0]}, WAIT(5), SENT("climate.set_temperature"), {"tapKey": "^Raise heat setpoint, now 94°$"}), expect("sends", service="climate.set_temperature", temperature=95.0, count=1))]),
-    # A second tap while the first one's command runs: the home must hold that command, or it is over in 0.1 s.
+    # A second tap while the first one's command runs: the home must hold that command, or it is over in 0.1 s. One
+    # command in all (73, once), and the card's catcher took the second tap.
     ("thermo-working", "Thermostat", "medium", "Hallway", {"serviceMode": "hang"}, [
-        ("W-ALL-DISABLED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(1.5), SENT("climate.set_temperature"), {"tapText": "^Raise heat setpoint, .*, unavailable$"}),
-         expect("noop"))]),
+        ("W-ALL-DISABLED", flow({"tapHeld": "^Raise heat setpoint, now 72°$", "service": "climate/set_temperature"}),
+         expect("sends", service="climate.set_temperature", temperature=73.0, count=1))]),
 ]
 
 # --- near a key (section 6e, QA-177) ---------------------------------------------------------------
@@ -1757,6 +1758,12 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: ["Front door, 82%", "Batteries"]), "another widget with the marker passed as this one")
         XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: []), "an unread widget passed as this one")
         XCTAssertNil(TapMatrix.identityMissing(nil, labels: []), "a group with no identity was refused")
+        // A second tap while the first command runs: only in time is it judged.
+        XCTAssertNil(TapMatrix.heldFault(sent: 100, tapped: 103.4, later: [99, 100, 110.4], sends: 1), "a second tap in time wasn't judged")
+        XCTAssertNotNil(TapMatrix.heldFault(sent: nil, tapped: 103, later: [], sends: 0), "a second tap with no command running was judged")
+        XCTAssertNotNil(TapMatrix.heldFault(sent: 100, tapped: 109.5, later: [], sends: 1), "a second tap too late was judged")
+        XCTAssertNotNil(TapMatrix.heldFault(sent: 100, tapped: 105, later: [100, 104], sends: 1), "a second tap after the command was over was judged")
+        XCTAssertNil(TapMatrix.heldFault(sent: 100, tapped: 109.5, later: [100, 109.6], sends: 2), "two commands were excused as too late")
         // And not another card of the same widget: "one door" with a garage row is the two-door card.
         XCTAssertNotNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Garage"]), "a garage's name passed on the one-door card")
         XCTAssertNotNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Open Garage"]), "a garage's key passed on the one-door card")

@@ -10807,7 +10807,10 @@
    "cases": [
     {
      "expect": {
-      "outcome": "noop"
+      "count": 1,
+      "outcome": "sends",
+      "service": "climate.set_temperature",
+      "temperature": 73.0
      },
      "id": "ws:thermo-working#0",
      "row": "W-ALL-DISABLED",
@@ -10815,19 +10818,8 @@
       "kind": "flow",
       "steps": [
        {
-        "tapKey": "^Raise heat setpoint"
-       },
-       {
-        "wait": 1.5
-       },
-       {
-        "mark": true,
-        "sent": [
-         "climate.set_temperature"
-        ]
-       },
-       {
-        "tapText": "^Raise heat setpoint, .*, unavailable$"
+        "service": "climate/set_temperature",
+        "tapHeld": "^Raise heat setpoint, now 72°$"
        }
       ]
      }
@@ -33866,7 +33858,6 @@
   "CPB-STEP-LOADING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "CPB-STEP-TEXT": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "CPW-13-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
-  "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
  "tableSha256": "cb2a3f9b6294f2e185590a5fd420529578a374c00633b7ecb9e56e8175b03e78"

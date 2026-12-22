@@ -3728,6 +3728,12 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: ["Front door, 82%", "Batteries"]), "another widget with the marker passed as this one")
         XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: []), "an unread widget passed as this one")
         XCTAssertNil(TapMatrix.identityMissing(nil, labels: []), "a group with no identity was refused")
+        // A second tap while the first command runs: only in time is it judged.
+        XCTAssertNil(TapMatrix.heldFault(sent: 100, tapped: 103.4, later: [99, 100, 110.4], sends: 1), "a second tap in time wasn't judged")
+        XCTAssertNotNil(TapMatrix.heldFault(sent: nil, tapped: 103, later: [], sends: 0), "a second tap with no command running was judged")
+        XCTAssertNotNil(TapMatrix.heldFault(sent: 100, tapped: 109.5, later: [], sends: 1), "a second tap too late was judged")
+        XCTAssertNotNil(TapMatrix.heldFault(sent: 100, tapped: 105, later: [100, 104], sends: 1), "a second tap after the command was over was judged")
+        XCTAssertNil(TapMatrix.heldFault(sent: 100, tapped: 109.5, later: [100, 109.6], sends: 2), "two commands were excused as too late")
         // And not another card of the same widget: "one door" with a garage row is the two-door card.
         XCTAssertNotNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Garage"]), "a garage's name passed on the one-door card")
         XCTAssertNotNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Open Garage"]), "a garage's key passed on the one-door card")
