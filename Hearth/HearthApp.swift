@@ -144,7 +144,6 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var config: HaConfig?
     @ObservedObject private var climateGate = ClimateGate.shared
-    @ObservedObject private var garageGate = GarageGate.shared
     @ObservedObject private var cpSetup = CpSetupGate.shared
     @ObservedObject private var cpDetails = CpDetailsRequest.shared
     @ObservedObject private var haSetup = HaSetupGate.shared
@@ -189,13 +188,6 @@ struct ContentView: View {
         )) {
             Button("OK") { if !inertTabs { climateGate.error = nil } }
         } message: { Text(climateGate.error ?? "") }
-        .alert("Open the garage?", isPresented: Binding(
-            get: { !inertTabs && garageGate.confirming != nil },
-            set: { if !inertTabs && !$0 { garageGate.cancel() } }
-        ), presenting: garageGate.confirming) { id in
-            Button("Open", role: .destructive) { if !inertTabs { garageGate.confirm(id) } }
-            Button("Cancel", role: .cancel) { if !inertTabs { garageGate.cancel() } }
-        }
         .onChange(of: cpSetup.route, initial: true) {
             guard let route = cpSetup.route else { return }
             cpSetup.route = nil
