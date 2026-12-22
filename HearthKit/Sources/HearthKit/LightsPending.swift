@@ -33,6 +33,15 @@ public func applyLightPending(_ lights: [Light], pending: [String: LightPending]
     return (lights, Set(remaining.keys), remaining)
 }
 
+/// A tap on a light already "Turning on…"/"Turning off…" the same way (F-105 Q16, QA-98): ignored,
+/// never sent again. Repeated while its pending tap is still live (`0..<lightPendingTTL` old); a
+/// tap the other way, an expired one, or one dated after `now` (the clock moved back) is a new tap.
+public func lightTapIsRepeat(_ pending: LightPending?, turnOn: Bool, now: Date) -> Bool {
+    guard let pending, pending.turnOn == turnOn else { return false }
+    let age = now.timeIntervalSince(pending.at)
+    return age >= 0 && age < lightPendingTTL
+}
+
 /// When the widget should next reload: soon while any tap is pending, otherwise nil (the normal policy).
 public func lightsNextReload(remaining: [String: LightPending], now: Date) -> Date? {
     remaining.isEmpty ? nil : now.addingTimeInterval(lightsPendingReloadDelay)

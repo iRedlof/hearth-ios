@@ -96,9 +96,11 @@ struct CpLiveWakeWiringTests {
         #expect(app.contains("await CpLiveActivityController.syncFromStore()"))
         #expect(app.contains("await CpBrainPlugRefresh.foreground()"))
         let refresh = try source("Shared/CpBrainPlugRefresh.swift")
-        let foreground = try #require(refresh.components(separatedBy: "static func foreground()").last)
-        let redraw = try #require(foreground.components(separatedBy: "redraw: {").dropFirst().first)
-        #expect(redraw.prefix(120).contains("CpLiveActivityController.syncFromStore()"))
+        let from = try #require(refresh.range(of: "static func foreground() async {"))
+        let to = try #require(refresh.range(of: "static func alertTapped("))
+        #expect(refresh[from.upperBound..<to.lowerBound].contains("redraw: redrawAfterRead)"))
+        let redraw = try #require(refresh.components(separatedBy: "func redrawAfterRead() async {").dropFirst().first)
+        #expect(redraw.prefix(120).contains("await CpLiveActivityController.syncFromStore()"))
     }
 
     @Test("The wake never ends from the widget extension and dismisses at once (F-68)")

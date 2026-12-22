@@ -50,15 +50,15 @@ struct ThermostatReadingsRuntime: Sendable {
         if didOpen { revalidate(); return }
         didOpen = true
         guard case .ticket(let id) = request.destination else {
-            explanation = "These readings weren't saved. Open Hearth's Live tab and use Refresh."; return
+            explanation = ThermostatReadingsText.notSaved; return
         }
         do {
             guard let tickets = runtime.tickets else { throw HaError("Shared storage is unavailable") }
             switch try tickets.lookup(id, now: runtime.clock()) {
             case .available(let ticket):
                 session = ThermostatRouteSession(ticket: ticket, context: runtime.context(), now: runtime.clock())
-            case .expired: explanation = "These saved readings have expired. Open Live and use Refresh."
-            case .missing: explanation = "These saved readings are no longer available. Open Live and use Refresh."
+            case .expired: explanation = ThermostatReadingsText.expired
+            case .missing: explanation = ThermostatReadingsText.missing
             }
         } catch { explanation = "Couldn't read the saved readings. Reopen Hearth to try again." }
     }
