@@ -80,12 +80,21 @@ struct WidgetKeptTimelineTests {
         #expect(kept.admit(key, now: now.addingTimeInterval(-3600), stamp: "a", as: Int.self) { _ in } == .read)
     }
 
-    @Test("A blank tap's kept redraw reads again within 30 s at most (a reload WidgetKit folded in is never lost)")
-    func reloadAfterKeptDraw() {
+    @Test("A blank tap's kept redraw keeps the widget's own schedule: a tap on nothing asks for no read of its own")
+    func scheduleAfterKeptDraw() {
+        #expect(WidgetKeptTimelines.keptReload(scheduled: now.addingTimeInterval(900), now: now) == now.addingTimeInterval(900))
+        #expect(WidgetKeptTimelines.keptReload(scheduled: now.addingTimeInterval(10), now: now) == now.addingTimeInterval(10))
+        // Its own reload was due and WidgetKit folded it into the tap's: read soon, never lost and never at once.
+        for due in [0.0, -60] {
+            #expect(WidgetKeptTimelines.keptReload(scheduled: now.addingTimeInterval(due), now: now)
+                    == now.addingTimeInterval(CpWidgetBlankTap.readAgain))
+        }
+    }
+
+    @Test("Changed while it read: read again within 30 s at most")
+    func reloadAfterAChange() {
         #expect(WidgetKeptTimelines.reload(after: now.addingTimeInterval(900), now: now)
                 == now.addingTimeInterval(CpWidgetBlankTap.readAgain))
         #expect(WidgetKeptTimelines.reload(after: now.addingTimeInterval(10), now: now) == now.addingTimeInterval(10))
-        #expect(WidgetKeptTimelines.reload(after: now.addingTimeInterval(-60), now: now)
-                == now.addingTimeInterval(CpWidgetBlankTap.readAgain))
     }
 }

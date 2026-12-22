@@ -19,13 +19,13 @@ enum WidgetTimelineServe {
         let askedAt = Date()
         let change = WidgetChange.current(kind: kind)
         nonisolated(unsafe) let completion = completion
-        // A blank tap's reload: the kept timeline, and a read again within 30 s at most.
+        // A blank tap's reload (WidgetKit makes one after every intent): the kept timeline, on its own schedule.
         if WidgetBlankTapStore.stamps.spend(kind: kind, family: size, now: askedAt),
            let hit = kept.kept(key, unchangedAt: change, as: Entry.self) {
             WidgetReadCount.addKeptDraw(kind: kind, family: size)
             log.notice("timeline \(key, privacy: .public): after a blank tap, the kept timeline")
             completion(Timeline(entries: hit.entries,
-                                policy: .after(WidgetKeptTimelines.reload(after: hit.nextReload, now: askedAt))))
+                                policy: .after(WidgetKeptTimelines.keptReload(scheduled: hit.nextReload, now: askedAt))))
             return
         }
         switch kept.admit(key, now: askedAt, stamp: change, as: Entry.self, waiter: { joined in

@@ -312,6 +312,17 @@ struct WidgetChangeSourceTests {
         #expect(source.contains("current.climateOperation?.id == operation.id, current.climateOperation?.pending == true else {\n            await dependencies.notify()\n            return\n        }"))
     }
 
+    /// A push reloads with no stamp, so a blank tap that swallowed it must read again soon. ChargePoint's widget does
+    /// (`CpWidgetBlankTap.nextRead`); the others keep their schedule, which holds only while none of them takes pushes.
+    @Test("Only ChargePoint's widget takes WidgetKit pushes; a blank tap leaves the others' schedule alone")
+    func onlyChargePointTakesPushes() throws {
+        let sources = try CpWidgetReloadHintSourceTests.sources()
+        let pushed = sources.filter { $0.lines.contains { $0.contains(".pushHandler(") } }.map(\.path)
+        #expect(pushed == ["HearthWidgets/CpWidget.swift"])
+        let serve = try #require(sources.first { $0.path == "HearthWidgets/WidgetTimelineServe.swift" }).lines.joined(separator: "\n")
+        #expect(serve.contains("policy: .after(WidgetKeptTimelines.keptReload(scheduled: hit.nextReload, now: askedAt))"))
+    }
+
     @Test("Only WidgetReloads reloads a Hearth widget: the change is stamped before the reload")
     func everyReloadStamps() throws {
         for (file, lines) in try CpWidgetReloadHintSourceTests.sources() where file != "Shared/WidgetReloads.swift" {

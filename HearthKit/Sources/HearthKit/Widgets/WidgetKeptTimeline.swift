@@ -167,8 +167,15 @@ public final class WidgetKeptTimelines: @unchecked Sendable {
         (0..<coalesceWindow).contains(now.timeIntervalSince(stored.readAt)) && now < stored.nextReload
     }
 
-    /// A blank tap's kept redraw reads again within `CpWidgetBlankTap.readAgain` at most (a reload
-    /// WidgetKit folded into the tap's is read then, never lost), and never at once.
+    /// When a blank tap's kept redraw asks for the next reload: when the widget was going to anyway, so a tap on
+    /// nothing costs no read. Nothing is lost with it: whatever asks a Hearth widget to reload stamps a change first
+    /// (`WidgetReloads`), and a stamped widget is read, not redrawn. Only its own schedule can have been folded into
+    /// the tap's reload: once due, it is read within `CpWidgetBlankTap.readAgain`.
+    public static func keptReload(scheduled: Date, now: Date) -> Date {
+        scheduled > now ? scheduled : now.addingTimeInterval(CpWidgetBlankTap.readAgain)
+    }
+
+    /// A widget that changed while it read: read again within `CpWidgetBlankTap.readAgain` at most, never at once.
     public static func reload(after scheduled: Date, now: Date) -> Date {
         let soon = now.addingTimeInterval(CpWidgetBlankTap.readAgain)
         return scheduled > now ? min(scheduled, soon) : soon
