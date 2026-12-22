@@ -44,6 +44,12 @@ jobs:
           # releases/ios/ changed since.
           fetch-depth: 0
 
+      # A release is main's latest commit, never an older one or a branch.
+      - name: This commit is main's latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/tap-matrix/main_latest.sh "$GITHUB_SHA"
+
       # Owner HARD RULE (2026-12-20, QA-89): no TestFlight build without a passing tap-matrix record
       # for this exact commit (docs/tap-matrix/plan.md §5). First, so nothing is built without one.
       - name: Tap-matrix pass record for this commit
@@ -82,6 +88,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0   # the tap-matrix gate before upload walks history
+
+      # Again here: "Re-run failed jobs" starts this job alone, perhaps long after main moved on.
+      - name: This commit is main's latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/tap-matrix/main_latest.sh "$GITHUB_SHA"
 
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen

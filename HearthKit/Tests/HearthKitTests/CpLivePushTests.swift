@@ -348,10 +348,86 @@ import Testing
     }
 
     @Test func aBrainAlertTapOpensChargePoint() {
-        #expect(CpBrainPushAlerts.opensChargePoint(threadId: "cp", identifier: "cp.offer", pushed: true))
-        #expect(CpBrainPushAlerts.opensChargePoint(threadId: "", identifier: "cp.done", pushed: true))
-        #expect(!CpBrainPushAlerts.opensChargePoint(threadId: "", identifier: "leave-by", pushed: true))
-        // A local notification keeps today's tap (the app opens where it was).
-        #expect(!CpBrainPushAlerts.opensChargePoint(threadId: "", identifier: "cp.offer", pushed: false))
+        #expect(CpBrainPushAlerts.opensChargePoint(threadId: "cp", identifier: "cp.offer"))
+        #expect(CpBrainPushAlerts.opensChargePoint(threadId: "", identifier: "cp.done"))
+        #expect(!CpBrainPushAlerts.opensChargePoint(threadId: "", identifier: "leave-by"))
+    }
+
+    /// QA-106 (N-CP-LOCAL): the phone's own ChargePoint notifications (phone mode, `CpNotify`)
+    /// open the ChargePoint details too, as a pushed alert's tap does. Every one `CpNotify` posts
+    /// is in the `cp` thread, the commute sign-in nudge (no `cp.` id) included.
+    @Test func aPhoneMadeChargePointNotificationOpensChargePoint() {
+        for alert in [CpAlert.offer, .secondOffer, .accepted, .snoozed, .driveNow, .failed, .signedOut, .done,
+                      .doneCharging, .pluggedIn] {
+            let id = cpAlertContent(alert, who: "MG-29 P3", by: "9:41 AM").id
+            #expect(CpBrainPushAlerts.opensChargePoint(threadId: "", identifier: id), "\(id)")
+            #expect(CpBrainPushAlerts.opensChargePoint(threadId: CpBrainPushAlerts.thread, identifier: id), "\(id)")
+        }
+        #expect(CpBrainPushAlerts.opensChargePoint(threadId: CpBrainPushAlerts.thread, identifier: "commute-signin"))
+        // Safety and every-day alerts keep their own tap: they open Hearth (N-SAFETY).
+        for id in ["leave-by", "safety-garage", "safety-lock"] {
+            #expect(!CpBrainPushAlerts.opensChargePoint(threadId: "", identifier: id), "\(id)")
+        }
+    }
+
+    /// Only Hearth Brain's pushed alerts show with Hearth in the foreground; the phone's own
+    /// local ones keep today's (not shown while Hearth is open).
+    @Test func onlyAPushedAlertIsABrainAlert() {
+        #expect(CpBrainPushAlerts.isBrainAlert(threadId: "cp", identifier: "cp.offer", pushed: true))
+        #expect(CpBrainPushAlerts.isBrainAlert(threadId: "", identifier: "cp.done", pushed: true))
+        #expect(!CpBrainPushAlerts.isBrainAlert(threadId: "", identifier: "leave-by", pushed: true))
+        #expect(!CpBrainPushAlerts.isBrainAlert(threadId: "cp", identifier: "cp.offer", pushed: false))
+    }
+
+    private static let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent()
+
+    /// The wiring the routing rule needs: `CpNotify` posts in the `cp` thread, and the tap
+    /// handler presents the details sheet for any ChargePoint notification, pushed or not.
+    @Test func theTapIsWiredToTheDetailsSheet() throws {
+        let notify = try String(contentsOf: Self.root.appendingPathComponent("Shared/CpNotify.swift"), encoding: .utf8)
+        #expect(notify.contains("content.threadIdentifier = CpBrainPushAlerts.thread"))
+        let center = try String(contentsOf: Self.root.appendingPathComponent("Hearth/CpPushCenter.swift"), encoding: .utf8)
+        let didReceive = try #require(center.range(of: "didReceive response: UNNotificationResponse"))
+        // The handler's own body: up to the function's closing brace.
+        let body = center[didReceive.upperBound...]
+        let handler = String(body[..<(body.range(of: "\n    }\n")?.lowerBound ?? body.endIndex)])
+        #expect(handler.contains("CpBrainPushAlerts.opensChargePoint("))
+        #expect(!handler.contains("isBrainAlert"), "the tap must not require a pushed alert")
+        let app = try String(contentsOf: Self.root.appendingPathComponent("Hearth/HearthApp.swift"), encoding: .utf8)
+        let onTap = try #require(app.range(of: ".onChange(of: cpDetails.request"))
+        #expect(String(app[onTap.upperBound...].prefix(500)).contains("presentedSheet = .chargePointDetails(UUID())"))
+    }
+
+    /// A pushed alert opens the sheet at once, from the card as last saved; the brain's fresh answer
+    /// lands after (`CpBrainPlugRefresh.foreground` reads, then bumps `RefreshSignal`). The open sheet
+    /// observes that signal and reads the card again, so it never stays on "in line" (#292 review).
+    @Test func theOpenDetailsSheetReadsTheCardAgainOnARefresh() throws {
+        let app = try String(contentsOf: Self.root.appendingPathComponent("Hearth/HearthApp.swift"), encoding: .utf8)
+        let from = try #require(app.range(of: "case .chargePointDetails(_):"))
+        let to = try #require(app.range(of: "case .widgetPage(let kind, _):", range: from.upperBound..<app.endIndex))
+        let presented = String(app[from.upperBound..<to.lowerBound])
+        #expect(presented.contains("CpLiveDetailsSheet(inert: inertTabs)"))
+        #expect(!presented.contains("CpCardSource.current()"), "a card read here is read once, when the sheet opens")
+
+        let sheets = try String(contentsOf: Self.root.appendingPathComponent("Hearth/ChargePoint/CpWidgetSheets.swift"), encoding: .utf8)
+        let start = try #require(sheets.range(of: "struct CpLiveDetailsSheet: View {"))
+        let rest = sheets[start.upperBound...]
+        let live = String(rest[..<(rest.range(of: "\n}\n")?.lowerBound ?? rest.endIndex)])
+        #expect(live.contains("@ObservedObject private var refresh = RefreshSignal.shared"))
+        let body = try #require(live.range(of: "var body: some View {"))
+        #expect(live[body.upperBound...].contains("CpDetailsSheet(card: inert ? nil : CpCardSource.current(),"),
+                "the card is read in body, so each refresh reads it again")
+        #expect(live[body.upperBound...].contains("brainMode: !inert && CpBrainModeCache.runsChargePoint, onSettings: onSettings)"),
+                "who runs ChargePoint is read in body too, with the card (#291)")
+
+        let plugs = try String(contentsOf: Self.root.appendingPathComponent("Shared/CpBrainPlugRefresh.swift"), encoding: .utf8)
+        for (function, needed) in [("static func foreground() async {", "redraw: redrawAfterRead"),
+                                   ("static func redrawAfterRead() async {", "RefreshSignal.shared.bump()")] {
+            let from = try #require(plugs.range(of: function))
+            let end = plugs.range(of: "\n    }\n", range: from.upperBound..<plugs.endIndex)?.lowerBound ?? plugs.endIndex
+            #expect(plugs[from.upperBound..<end].contains(needed), "\(function)")
+        }
     }
 }

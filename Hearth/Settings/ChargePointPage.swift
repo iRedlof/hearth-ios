@@ -761,6 +761,8 @@ struct AcceptOffersSheet: View {
     static let phoneFootnote = "Hearth acts when your ChargePoint widget refreshes, and iPhone decides when that is. Waiting for the last 2 minutes can miss an offer. Right away starts your time to plug in sooner."
 
     @State private var mode: CpAcceptMode
+    /// The mode as the sheet opened with it: a change asks before a swipe drops it (A10).
+    private let openedMode: CpAcceptMode
     /// "Full speed only" (Hearth Brain 0.3.9); nil: no switch (the phone's own Auto, or an older brain).
     @State private var fullSpeedOnly: Bool?
     /// "Full speed only" as the sheet opened with it: Save sends it only when the owner changed it.
@@ -773,6 +775,7 @@ struct AcceptOffersSheet: View {
          onSave: @escaping (CpAcceptMode, _ fullSpeedOnly: Bool?, _ opened: Bool?) -> Void,
          onCancel: @escaping () -> Void) {
         _mode = State(initialValue: mode)
+        openedMode = mode
         _fullSpeedOnly = State(initialValue: fullSpeedOnly)
         _openedFullSpeedOnly = State(initialValue: fullSpeedOnly)
         self.footnote = footnote
@@ -804,7 +807,11 @@ struct AcceptOffersSheet: View {
             .hearthCloseButton("Cancel", action: onCancel)
             .hearthSaveButton { onSave(mode, fullSpeedOnly, openedFullSpeedOnly) }
         }
+        .hearthDiscardGuard(hasChanges: hasChanges, onDiscard: onCancel)
     }
+
+    /// A choice or the switch differs from how the sheet opened (A10).
+    var hasChanges: Bool { mode != openedMode || fullSpeedOnly != openedFullSpeedOnly }
 
     private func choice(_ option: CpAcceptMode) -> some View {
         Button {

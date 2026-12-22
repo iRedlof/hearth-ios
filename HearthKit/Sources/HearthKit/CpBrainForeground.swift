@@ -20,4 +20,18 @@ public enum CpBrainForeground {
         await redraw()
         return true
     }
+
+    /// A good brain answer this young, since the alert arrived, is what a tap on it would read again.
+    public static let justRead: TimeInterval = 10
+
+    /// Whether a tap on a ChargePoint alert reads the brain itself (#292 review). With Hearth already
+    /// open (`active`) nothing else does: no foreground follows the tap. Coming from the background
+    /// one does, and reads. `lastRead`: the last good answer; one from before the alert can't show
+    /// what the alert is about.
+    public static func alertTapReads(active: Bool, alertAt: Date, lastRead: Date?, now: Date) -> Bool {
+        guard active else { return false }
+        guard let lastRead, lastRead >= alertAt else { return true }
+        let age = now.timeIntervalSince(lastRead)
+        return age < 0 || age >= justRead
+    }
 }

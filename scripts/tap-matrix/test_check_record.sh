@@ -353,5 +353,21 @@ rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec none-unapprov
 x="$xn"; reset; printf '%s' "$SPEC" > docs/tap-matrix/scopes.json
 git add -A; git commit -qm "retired scope put back"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec none-back)" "a retired approval put back unchanged is refused" "was broken in"
+# The same through a merge that keeps the old file: git's default history hides the retirement.
+x="$xs2"; reset; echo aside >> app.swift; git add -A; git commit -qm "a branch from before the retirement"
+git merge -q --no-ff -s ours -m "merge main, keep the old scopes.json" "$xn"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec none-back-merge)" "a retired approval kept by a merge is refused" "was broken in"
+# F-110's own approval is refused by its id, even as a new, correctly bound scope.
+x="$xs2"; reset; rid=TF-QA89-109-110
+sed "s/TF-1/$rid/g" docs/tap-matrix/scopes.json > "$o/s.json"; cp "$o/s.json" docs/tap-matrix/scopes.json
+git add -A; git commit -qm "the given-up approval again"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "${AP/TF-1/$rid}"; expect_why 1 "$(commit_rec retired-id)" "F-110's approval is refused by its id" "is retired: a release needs the full matrix"
+# One use, by the whole history: a record added and deleted on a merged branch still counts.
+x="$xs2"; tree="$(git rev-parse "$x^{tree}")"; reset; main_side="$(git branch --show-current)"
+git checkout -q -b "side-$RANDOM"; side="$(git branch --show-current)"; rec "releases/ios/$x.json" "$SC" "$AP"
+git add -A; git commit -qm "used on a branch"; git rm -q "releases/ios/$x.json"; git commit -qm "dropped on the branch"
+git checkout -q "$main_side"; echo onward >> app.swift; git add -A; git commit -qm "main goes on"
+git merge -q --no-ff -m "merge the branch" "$side"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; mkdir -p releases/ios
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec used-on-branch)" "a use added and deleted on a merged branch still counts" "already used by"
 x="$xs2"
 echo "check_record: all gate tests passed"
