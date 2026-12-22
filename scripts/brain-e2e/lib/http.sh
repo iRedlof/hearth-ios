@@ -16,6 +16,21 @@
 # goes only to HEARTH_HA_URL.
 
 readonly CURL_TIMEOUT=60
+# While a place may be held no call may use up the time to leave it; production's read before the
+# urgent leave gets less still, since the leave goes whatever it says.
+readonly IN_LINE_CURL_TIMEOUT=5
+readonly URGENT_PRODUCTION_TIMEOUT=2
+
+# call_timeout <path>: this call's limit in seconds.
+call_timeout() {
+    if [ "$URGENT_LEAVE" = 1 ] && [[ "$1" == */production/* ]]; then
+        echo "$URGENT_PRODUCTION_TIMEOUT"
+    elif [ "$JOINED" = 1 ]; then
+        echo "$IN_LINE_CURL_TIMEOUT"
+    else
+        echo "$CURL_TIMEOUT"
+    fi
+}
 
 # http_setup: the work directory and the auth header file.
 http_setup() {
@@ -34,7 +49,7 @@ http_teardown() {
 # _ha_request <method> <path under the HA base> [json body] [extra header]
 _ha_request() {
     local method="$1" path="$2" body="${3:-}" header="${4:-}"
-    local args=(-sS --noproxy '*' --proto '=https,http' --max-redirs 0 -m "$CURL_TIMEOUT" -o "$HTTP_BODY"
+    local args=(-sS --noproxy '*' --proto '=https,http' --max-redirs 0 -m "$(call_timeout "$path")" -o "$HTTP_BODY"
         -w '%{http_code}' -X "$method" -H "@$AUTH_HEADER")
     if [ -n "$body" ]; then
         printf '%s' "$body" >"$WORK_DIR/request"
