@@ -169,6 +169,15 @@ try: cases.lock_keys("la:x", ["Accept now", "Leave"], [("R", k("Leave"), {})]); 
 except SystemExit: pass
 for w in cases.STAMPED: assert [key for key in seeds["w:" + w]["gated"] if key["row"] == "W-ALL-STAMP" and key["texts"] == ["Checked", "Checking"]], w
 assert len(cases.STAMPED) == 8
+# After its step expired, every key the stage draws is tapped and expects exactly what the live stage's does (LA-X-STALE).
+live = {c["target"]["label"]: c["expect"] for c in seeds["la:04-offer"]["cases"] if c["target"].get("kind") == "key"}
+stale = {}
+for c in seeds["la:04-offer:stale"]["cases"]:
+    steps = c["target"]["steps"]
+    assert c["row"] == "LA-X-STALE" and steps[:3] == [{"tap": "Accept now"}, {"expectDrawn": [cases.ACCEPT_STEP["all"][0], "Not yet"]}, {"wait": 40}], c
+    if len(steps) > 3: assert len(steps) == 4; stale[steps[3]["tap"]] = c["expect"]
+assert stale == {k_: live[k_] for k_ in cases.LA_STAGE_KEYS["04-offer"]} and len(stale) == 2, stale
+print("ok   LA-X-STALE: after its step expired, each key acts as on the live stage")
 print("ok   review of 7f18434f: each widget by its own identity; every Lock Screen key and every stamp is required")
 # The send rule, on the examples the harness's self-test judges too, and against the real cases.
 for e in symptoms.SEND_EXAMPLES:

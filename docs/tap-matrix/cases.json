@@ -8093,6 +8093,72 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "all": [
+       "Tap Accept now again to confirm",
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:04-offer:stale#1",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 40
+       },
+       {
+        "tap": "Accept now"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Snooze for how long?",
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:04-offer:stale#2",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 40
+       },
+       {
+        "tap": "Snooze"
+       }
+      ]
+     }
     }
    ],
    "id": "la:04-offer:stale",

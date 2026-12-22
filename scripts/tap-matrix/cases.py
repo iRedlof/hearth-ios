@@ -290,8 +290,12 @@ LA_KEYS = {
     "X-prompt-up": [("LA-X-PROMPTUP", key(OPEN), OPEN_CP)],
 }
 # The step's own expiry: an open step reverts to the keys by itself (CpLiveContent.stepUntil).
-LA_STALE = [("LA-X-STALE", flow(TAP("Accept now"), {"expectDrawn": [ACCEPT_STEP["all"][0], "Not yet"]}, WAIT(40)),
-              dict(expect("closes"), absent=[ACCEPT_STEP["all"][0]]))]
+LA_EXPIRED = [TAP("Accept now"), {"expectDrawn": [ACCEPT_STEP["all"][0], "Not yet"]}, WAIT(40)]
+LA_STALE = [("LA-X-STALE", flow(*LA_EXPIRED), dict(expect("closes"), absent=[ACCEPT_STEP["all"][0]])),
+            # ...and each key then acts as on the live stage (the table's words), not only drawn again: a dead key, one that
+            # opens Hearth and one that still answers the expired step (it would send `accept`) all fail.
+            ("LA-X-STALE", flow(*LA_EXPIRED, TAP("Accept now")), ACCEPT_STEP),
+            ("LA-X-STALE", flow(*LA_EXPIRED, TAP("Snooze")), SNOOZE_STEP)]
 # An activity whose origin was dropped (the seam's -cpCardStage stages carry none): its keys are inert.
 LA_INERT = [("LA-ALL-INERT", key(k), expect("noop")) for k in ("Accept now", "Snooze")]
 LA_FAIL = {
