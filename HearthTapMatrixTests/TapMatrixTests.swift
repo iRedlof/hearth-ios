@@ -3429,6 +3429,10 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertTrue(pass("closes", changed: false, draws: every, open: true), "a proven close failed")
         XCTAssertFalse(pass("early", draws: none), "Tap again not drawn, but early passed")
         XCTAssertFalse(pass("noop", changed: true, draws: every), "a no-op that changed the card passed")
+        // A command running on the Lock Screen: its word alone in the key row, and nothing sent or opened.
+        for word in ["Accepting…", "Accepting...", "Keeping on…"] { XCTAssertTrue(TapMatrix.lockBusy(quiet: true, row: [word]), word) }
+        XCTAssertFalse(TapMatrix.lockBusy(quiet: false, row: ["Accepting…"]), "a tap that sent or opened something passed")
+        for row in [[], ["Accept now"], ["Accepting…", "Snooze"], ["27:45"], ["Accepting… now"]] { XCTAssertFalse(TapMatrix.lockBusy(quiet: true, row: row), "\(row)") }
         // Re-review C-1: keys are whole lines, phrases whole words.
         XCTAssertFalse(ScreenText.isKey("1 snooze left", label: "Snooze"), "'1 snooze left' counted as the Snooze key")
         XCTAssertFalse(ScreenText.isKey("Tap Leave again to give up your place", label: "Leave"), "a caption counted as the Leave key")
@@ -4045,8 +4049,46 @@ final class TapMatrixTests: XCTestCase {
     func testLiveActivity12() throws { try run("testLiveActivity12") }
     func testLiveActivity13() throws { try run("testLiveActivity13") }
     func testLiveActivity14() throws { try run("testLiveActivity14") }
+    func testLiveActivity15() throws { try run("testLiveActivity15") }
+    func testLiveActivity16() throws { try run("testLiveActivity16") }
+    func testLiveActivity17() throws { try run("testLiveActivity17") }
+    func testLiveActivity18() throws { try run("testLiveActivity18") }
+    func testLiveActivity19() throws { try run("testLiveActivity19") }
+    func testLiveActivity20() throws { try run("testLiveActivity20") }
+    func testLiveActivity21() throws { try run("testLiveActivity21") }
+    func testLiveActivity22() throws { try run("testLiveActivity22") }
+    func testLiveActivity23() throws { try run("testLiveActivity23") }
+    func testLiveActivity24() throws { try run("testLiveActivity24") }
+    func testLiveActivity25() throws { try run("testLiveActivity25") }
+    func testLiveActivity26() throws { try run("testLiveActivity26") }
+    func testLiveActivity27() throws { try run("testLiveActivity27") }
+    func testLiveActivity28() throws { try run("testLiveActivity28") }
+    func testLiveActivity29() throws { try run("testLiveActivity29") }
+    func testLiveActivity30() throws { try run("testLiveActivity30") }
+    func testLiveActivity31() throws { try run("testLiveActivity31") }
     func testLiveActivityStale() throws { try run("testLiveActivityStale") }
     func testLiveActivityInert() throws { try run("testLiveActivityInert") }
+    func testLiveActivityStale00() throws { try run("testLiveActivityStale00") }
+    func testLiveActivityStale01() throws { try run("testLiveActivityStale01") }
+    func testLiveActivityStale02() throws { try run("testLiveActivityStale02") }
+    func testLiveActivityInert00() throws { try run("testLiveActivityInert00") }
+    func testLiveActivityInert01() throws { try run("testLiveActivityInert01") }
+    func testLiveActivitySlowAccept() throws { try run("testLiveActivitySlowAccept") }
+    func testLiveActivitySlowSnooze() throws { try run("testLiveActivitySlowSnooze") }
+    func testLiveActivityFailSnooze() throws { try run("testLiveActivityFailSnooze") }
+    func testLiveActivityLostSnooze() throws { try run("testLiveActivityLostSnooze") }
+    func testLiveActivitySlowLeave() throws { try run("testLiveActivitySlowLeave") }
+    func testLiveActivityFailLeave() throws { try run("testLiveActivityFailLeave") }
+    func testLiveActivityLostLeave() throws { try run("testLiveActivityLostLeave") }
+    func testLiveActivitySlowUnsnooze() throws { try run("testLiveActivitySlowUnsnooze") }
+    func testLiveActivityFailUnsnooze() throws { try run("testLiveActivityFailUnsnooze") }
+    func testLiveActivityLostUnsnooze() throws { try run("testLiveActivityLostUnsnooze") }
+    func testLiveActivitySlowStop() throws { try run("testLiveActivitySlowStop") }
+    func testLiveActivityFailStop() throws { try run("testLiveActivityFailStop") }
+    func testLiveActivityLostStop() throws { try run("testLiveActivityLostStop") }
+    func testLiveActivitySlowDone() throws { try run("testLiveActivitySlowDone") }
+    func testLiveActivityFailDone() throws { try run("testLiveActivityFailDone") }
+    func testLiveActivityLostDone() throws { try run("testLiveActivityLostDone") }
     func testLiveActivityFailFail() throws { try run("testLiveActivityFailFail") }
     func testLiveActivityFailHang() throws { try run("testLiveActivityFailHang") }
     func testIsland00() throws { try run("testIsland00") }
