@@ -130,7 +130,9 @@ public final class WidgetKeptTimelines: @unchecked Sendable {
         let drawn = entries.map { $0 as Any }
         lock.lock()
         let read = running.removeValue(forKey: key) ?? Running(stamp: nil)
-        let next = Self.holds(read.stamp, stamp) ? nextReload : Self.reload(after: nextReload, now: now)
+        // A stamp that can't be read tells of no change: the normal schedule, not a read every 30 s.
+        let changed = read.stamp != nil && stamp != nil && read.stamp != stamp
+        let next = changed ? Self.reload(after: nextReload, now: now) : nextReload
         timelines[key] = Stored(entries: drawn, nextReload: next, readAt: now, stamp: read.stamp)
         if !read.queued.isEmpty { running[key] = Running(stamp: stamp, joined: read.queued) }
         lock.unlock()

@@ -20,8 +20,17 @@ public struct WidgetChangeStamps {
     public func stamp(kind: String?) { write(Self.key(kind), fresh()) }
 
     /// The last change `kind` may draw. A read that began under this value still holds while it stands.
-    public func current(kind: String) -> String {
-        (read(Self.key(nil)) ?? "") + "|" + (read(Self.key(kind)) ?? "")
+    /// Never stamped (a new install, a wiped App Group): its first stamp is made here, so "no stamp yet"
+    /// is never one value two reads could share. Nil: it can't be written or read back.
+    public func current(kind: String) -> String? {
+        if let found = found(kind) { return found }
+        stamp(kind: kind)
+        return found(kind)
+    }
+
+    private func found(_ kind: String) -> String? {
+        let all = read(Self.key(nil)), own = read(Self.key(kind))
+        return all == nil && own == nil ? nil : (all ?? "") + "|" + (own ?? "")
     }
 
     private static func key(_ kind: String?) -> String { kind.map { "kind." + $0 } ?? "all" }

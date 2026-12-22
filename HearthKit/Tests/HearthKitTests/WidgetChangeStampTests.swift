@@ -139,7 +139,7 @@ struct WidgetChangeStampTests {
         struct Refused: Error {}
         let group = Group()
         let start = group.stamps.current(kind: "alarm")
-        nonisolated(unsafe) var during = ""
+        nonisolated(unsafe) var during: String?
         await #expect(throws: Refused.self) {
             try await WidgetChangeRun.perform(kind: "alarm", stamp: { group.stamps.stamp(kind: $0) }) {
                 during = group.stamps.current(kind: "alarm")
@@ -200,10 +200,25 @@ struct WidgetChangeStampTests {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(kept.admit("k", now: now, stamp: nil, as: Int.self) { _ in } == .read)
         #expect(kept.admit("k", now: now, stamp: nil, as: Int.self) { _ in } == .queued)
-        #expect(kept.finish([1], nextReload: now + 900, for: "k", at: now, stamp: nil).readsAgain)
+        // Nothing is known to have changed: the normal schedule, never a read every 30 s.
+        #expect(kept.finish([1], nextReload: now + 900, for: "k", at: now, stamp: nil) == .init(nextReload: now + 900, readsAgain: true))
         _ = kept.finish([1], nextReload: now + 900, for: "k", at: now, stamp: nil)
         #expect(kept.kept("k", unchangedAt: nil, as: Int.self) == nil)
         #expect(kept.admit("k", now: now, stamp: nil, as: Int.self) { _ in } == .read)
+    }
+
+    @Test("A widget never stamped gets its first stamp when it is read; one that can't be written or read back is nil")
+    func missingStamp() {
+        let group = Group()
+        let first = group.stamps.current(kind: "lights")
+        #expect(first != nil)
+        #expect(group.stamps.current(kind: "lights") == first, "the same until something changes")
+        #expect(group.stamps.current(kind: "alarm") != first)
+        // Wiped (the App Group reset): an old read never matches the next stamp.
+        group.values = [:]
+        #expect(group.stamps.current(kind: "lights") != first)
+        let broken = WidgetChangeStamps(read: { _ in nil }, write: { _, _ in })
+        #expect(broken.current(kind: "lights") == nil)
     }
 
     @Test("Changed while it read, with no reload after it (WidgetKit folded it): read again within 30 s")

@@ -5,6 +5,10 @@ import HearthKit
 /// The widgets' change stamps in the App Group (`WidgetChangeStamps`), shared by the app and the
 /// extension. An intent that changes something runs its work in `perform`; a reload asked for goes
 /// through `WidgetReloads`, which stamps too. A source test fails for an intent that does neither.
+///
+/// Known limit: the app and the extension are two processes, and UserDefaults carries a stamp from one to
+/// the other shortly after it is written, not at once. A read in that gap may still share the one before;
+/// the change's own reload, or the widget's next one, draws it.
 enum WidgetChange {
     private static let prefix = "widget.change."
     private static let log = Logger(subsystem: "com.rohit.hearth", category: "WidgetChange")
@@ -15,8 +19,8 @@ enum WidgetChange {
                            write: { defaults.set($1, forKey: prefix + $0) })
     }
 
-    /// The last change `kind` may draw; nil (no App Group) shares no read.
-    static func current(kind: String) -> String? { defaults.map { stamps($0).current(kind: kind) } }
+    /// The last change `kind` may draw; nil (no App Group, or no stamp kept in it) shares no read.
+    static func current(kind: String) -> String? { defaults.flatMap { stamps($0).current(kind: kind) } }
 
     /// Something `kind` draws has changed; nil: something every widget may draw.
     static func stamp(kind: String?) {
