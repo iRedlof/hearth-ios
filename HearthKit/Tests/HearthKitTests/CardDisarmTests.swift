@@ -13,7 +13,7 @@ struct CardDisarmTests {
 
     private final class Phone: @unchecked Sendable {
         let house: House, ha: HaConfig, store: HaStateStore, runs: GoodnightRunStore
-        private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("disarm-" + UUID().uuidString)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("disarm-" + UUID().uuidString)
         private let lock = NSLock()
         private var all: [String] = []
         private var _looks = 0
@@ -423,6 +423,45 @@ struct CardDisarmTests {
         #expect(await requests(phone) == ["/api/states/" + House.panel])
     }
 
+    /// Home Assistant refused the Arm: it can't arm the panel any more.
+    @Test func aRefusedArmChangesNothing() async throws {
+        let phone = Self.phone()
+        #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
+        try phone.store.endHearthArm("a", .refused)
+        #expect(await requests(phone) == ["/api/states/" + House.panel])
+    }
+
+    /// The same when the card was already waiting for it.
+    @Test func anArmRefusedWhileTheCardWaitsChangesNothing() async {
+        let phone = Self.phone()
+        phone.house.status = [Self.armPath: 400]
+        phone.house.onItsWay = { path in
+            guard path == Self.armPath else { return }
+            phone.tap()
+            await phone.waits(3)
+        }
+        _ = await phone.goodnight()
+        #expect(await phone.tapped() == .confirmed)
+        #expect(!phone.house.paths.contains(Self.disarmPath))
+        #expect(phone.state == "disarmed" && phone.notice == nil)
+    }
+
+    /// Read off, then on, then off within the 60 s: the Arm has been there, so it is over.
+    @Test func anArmShownAfterTheDisarmAndThenOffIsOver() async throws {
+        let states = Readings(["disarmed", "arming", "disarmed", "armed_night"])
+        let result = try await executeAlarmAction(entityID: House.panel, action: "disarm", isCurrent: { true }, read: {
+            HaStateReading(entityID: House.panel, json: #"{"entity_id":"\#(House.panel)","state":"\#(states.next())"}"#, checkedAt: House.tap)
+        }, send: { _ in }, wait: {}, lateArm: LateArm(mayLand: { true }))
+        #expect(result == .confirmed && states.left == 1)
+    }
+    private final class Readings: @unchecked Sendable {
+        private let lock = NSLock()
+        private var states: [String]
+        init(_ states: [String]) { self.states = states }
+        func next() -> String { lock.withLock { states.count > 1 ? states.removeFirst() : states[0] } }
+        var left: Int { lock.withLock { states.count } }
+    }
+
     /// Left by a run iOS ended: it holds nothing up after 10 s, and still counts until its 60 s are over.
     @Test(arguments: [10.0, 59]) func anArmOfAKilledRunStillCounts(age: TimeInterval) async throws {
         let phone = Self.phone()
@@ -452,7 +491,78 @@ struct CardDisarmTests {
         #expect(try #require(phone.house.commands.first).at <= 10.5)
     }
 
+    /// More than 60 s after the Arm, "disarmed" still says nothing from before the Disarm went.
+    @Test func aReadingFromBeforeTheDisarmProvesNothing() {
+        let t = House.tap
+        func reading(_ at: TimeInterval) -> HaStateReading {
+            HaStateReading(entityID: House.panel, json: #"{"entity_id":"\#(House.panel)","state":"disarmed"}"#, checkedAt: t.addingTimeInterval(at))
+        }
+        let check = GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: t), home: "home", untold: nil, now: t)
+            .disarming(.sent(t.addingTimeInterval(80)), now: t.addingTimeInterval(70))
+        #expect(check.settled(by: reading(75), home: "home", now: t.addingTimeInterval(90)) == .waiting)
+        #expect(check.settled(by: reading(81), home: "home", now: t.addingTimeInterval(90)) == .disarmed)
+    }
+
+    /// A panel with a short exit delay: the reading before the notification still comes after the 60 s.
+    @Test func theNotificationWaitsUntilAReadingCanTell() {
+        let t = House.tap
+        let arm = GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: t, exitDelay: 10)
+        let check = GoodnightArmCheck(arm, home: "home", untold: nil, now: t).disarming(.asked, now: t)
+        #expect(check.readAt > t.addingTimeInterval(60) && check.noticeAt == t.addingTimeInterval(90))
+    }
+
+    /// The run itself saw it on after the card had confirmed the Disarm: that is told. Seen on before, it's over.
+    @Test func onAgainAfterAConfirmedDisarmIsTold() throws {
+        let t = House.tap
+        for (seen, ends) in [(8.0, GoodnightRunStore.End.stillOn("armed_night")), (3, .dropped)] {
+            let runs = Self.phone().runs
+            let id = try #require(try runs.begin(now: t)).id
+            _ = try runs.disarmBegan(now: t.addingTimeInterval(2))
+            _ = try runs.disarmEnded(.off(t.addingTimeInterval(5)))
+            let arm = GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: t), home: "home", untold: nil, now: t)
+            #expect(try runs.end(id, check: nil, arm: arm, seenOn: .init(state: "armed_night", at: t.addingTimeInterval(seen)),
+                                 confirmed: false, now: t.addingTimeInterval(9)) == ends)
+        }
+    }
+
     // MARK: - The record
+
+    /// A record this version can't read, such as from before a field was added: the store still opens and the
+    /// alarm can be disarmed. Taps that can't be read stop Goodnight's own commands, not the person's.
+    @Test(arguments: ["hearthArm", "personCommands"]) func anUnreadableRecordLeavesTheAlarmWorking(record: String) async throws {
+        let phone = Self.phone()
+        phone.house.set(House.panel, "armed_away")
+        #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
+        let file = phone.folder.appendingPathComponent("ha-state.json")
+        var stored = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        if record == "hearthArm" {
+            var arm = try #require(stored[record] as? [String: Any])
+            #expect(arm.removeValue(forKey: "target") != nil)
+            stored[record] = arm
+        } else {
+            stored[record] = [House.panel: ["action": "disarm"]]
+        }
+        try JSONSerialization.data(withJSONObject: stored).write(to: file)
+
+        #expect(try phone.store.snapshot().config == phone.ha)
+        if record == "hearthArm" {
+            #expect(try phone.store.hearthArm(House.panel) == nil)
+        } else {
+            let runBegan = Date().addingTimeInterval(-60)      // when it was lost is the real time
+            for _ in 0..<2 {
+                #expect(throws: (any Error).self) { try phone.store.personCommand(House.panel, since: runBegan) }
+                #expect(throws: (any Error).self) {
+                    try phone.store.claimHearthArm("b", entityID: House.panel, target: "armed_night", since: runBegan, now: runBegan)
+                }
+                try phone.store.endHearthArm("a", .accepted)      // written once: still not taken for "no taps"
+            }
+            #expect(try phone.store.personCommand(House.panel, since: Date().addingTimeInterval(60)) == nil, "a later run isn't held up")
+        }
+        #expect(await phone.disarm() == .confirmed)
+        #expect(phone.state == "disarmed" && phone.house.services() == [Self.disarm])
+        #expect(try phone.store.personCommand(House.panel, since: House.tap)?.action == "disarm")
+    }
+
 
     @Test func theArmAndTheTapSeeEachOther() throws {
         let phone = Self.phone(), t = House.tap, panel = House.panel

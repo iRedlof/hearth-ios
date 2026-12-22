@@ -46,7 +46,6 @@ public struct GoodnightRunStore: Sendable {
             let check = stored.check.map { Self.countShown($0, &stored, now: now) }
             stored.run = Run(id: id, heardAt: now)
             stored.check = nil
-            stored.untold = nil
             return (id, check)
         }
     }
