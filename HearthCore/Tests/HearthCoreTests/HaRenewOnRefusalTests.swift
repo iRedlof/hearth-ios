@@ -59,7 +59,7 @@ struct HaRenewOnRefusalTests {
         HaAuth(renew: { _, _ in
             let tokens = try await renewals.next()
             // Cancelling the renewal itself ends it, as a real request would.
-            if tokens.access == "b2" { while await mayEnd.value == 0 { try Task.checkCancellation(); await Task.yield() } }
+            if tokens.access == "b2" { while await mayEnd.value == 0 { await Task.yield() }; try Task.checkCancellation() }
             return tokens
         }, nowMilliseconds: { asked?.add(); return 0 })
     }
