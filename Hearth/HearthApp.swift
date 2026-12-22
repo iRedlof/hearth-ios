@@ -663,7 +663,8 @@ struct ContentView: View {
         // ChargePoint page, where Hearth Brain's account is set up (QA-101 DL-HOME).
         if cpIsHearthHomeLink(url) {
             land(cpHearthHomeLanding(homeShown: config?.carReady == true,
-                                     ha: HaConfigStore.load().map(haConnectionStatus)))
+                                     ha: HaConfigStore.load().map(haConnectionStatus),
+                                     signInRefused: CpBrainModeCache.status()?.verdict.haSignInNeeded == true))
             return
         }
         if let destination = thermostatDestination(from: url) {
@@ -692,6 +693,10 @@ struct ContentView: View {
             guard !inertTabs else { return }
             retireThermostat()
             presentedSheet = .homeAssistantPage(UUID())
+        case .homeAssistantSignIn:
+            guard !inertTabs else { return }
+            retireThermostat()
+            presentedSheet = .reconnect(UUID(), returningTo: nil)
         case .chargePointPage:
             guard !inertTabs else { return }
             retireThermostat()

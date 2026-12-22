@@ -7,6 +7,8 @@ public enum CpLinkLanding: Equatable, Sendable {
     case open(URL)
     /// Settings › Home Assistant: its address and sign-in.
     case homeAssistantPage
+    /// The Home Assistant sign-in sheet itself (as a panel's "Sign in" key).
+    case homeAssistantSignIn
     /// Settings › ChargePoint, where Hearth Brain's account is set up.
     case chargePointPage
     /// Nothing to open: Hearth's own first screen is already Home Assistant's sign-in.
@@ -25,11 +27,14 @@ public func cpBrainPageLanding(baseUrl: String?, homeShown: Bool) -> CpLinkLandi
 }
 
 /// "Open Hearth" (`hearth://home`, DL-HOME). The Home Assistant sign-in card's key lands on Home
-/// Assistant's sign-in: Settings › Home Assistant, or Hearth's first screen when that is the
-/// sign-in. The not-linked card's, with Home Assistant connected, lands on the ChargePoint page,
-/// where Hearth Brain's account is set up. `homeShown`: Hearth's first screen is Home.
-public func cpHearthHomeLanding(homeShown: Bool, ha: HaConnectionStatus?) -> CpLinkLanding {
+/// Assistant's sign-in: the sign-in sheet when Home Assistant refused the saved login
+/// (`signInRefused`; its refresh token is still stored, so `ha` alone reads connected), Settings ›
+/// Home Assistant, or Hearth's first screen when that is the sign-in. The not-linked card's, with
+/// Home Assistant connected, lands on the ChargePoint page, where Hearth Brain's account is set up.
+/// `homeShown`: Hearth's first screen is Home.
+public func cpHearthHomeLanding(homeShown: Bool, ha: HaConnectionStatus?, signInRefused: Bool) -> CpLinkLanding {
     guard homeShown else { return .stay }
+    if signInRefused { return .homeAssistantSignIn }
     return ha == .connected ? .chargePointPage : .homeAssistantPage
 }
 

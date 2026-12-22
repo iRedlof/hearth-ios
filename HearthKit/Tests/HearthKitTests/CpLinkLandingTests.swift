@@ -17,14 +17,25 @@ struct CpLinkLandingTests {
 
     /// DL-HOME: the sign-in card's key, the sign-in; the not-linked card's, the ChargePoint page.
     @Test func openHearthLandsOnTheSignInOrTheChargePointPage() {
-        #expect(cpHearthHomeLanding(homeShown: true, ha: .connected) == .chargePointPage)
-        #expect(cpHearthHomeLanding(homeShown: true, ha: .needsSignIn) == .homeAssistantPage)
-        #expect(cpHearthHomeLanding(homeShown: true, ha: .notSetUp) == .homeAssistantPage)
-        #expect(cpHearthHomeLanding(homeShown: true, ha: nil) == .homeAssistantPage)
-        #expect(cpHearthHomeLanding(homeShown: false, ha: .connected) == .stay)
+        #expect(cpHearthHomeLanding(homeShown: true, ha: .connected, signInRefused: false) == .chargePointPage)
+        #expect(cpHearthHomeLanding(homeShown: true, ha: .needsSignIn, signInRefused: false) == .homeAssistantPage)
+        #expect(cpHearthHomeLanding(homeShown: true, ha: .notSetUp, signInRefused: false) == .homeAssistantPage)
+        #expect(cpHearthHomeLanding(homeShown: true, ha: nil, signInRefused: false) == .homeAssistantPage)
+        #expect(cpHearthHomeLanding(homeShown: false, ha: .connected, signInRefused: false) == .stay)
         #expect(cpIsHearthHomeLink(URL(string: "hearth://home")!))
         #expect(!cpIsHearthHomeLink(URL(string: "hearth://home/x")!))
         #expect(!cpIsHearthHomeLink(cpBrainPageLink))
+    }
+
+    /// Home Assistant refused the saved login: the refresh token is still stored, so the connection
+    /// reads "connected", and the sign-in card's key must still open the sign-in.
+    @Test func openHearthOpensTheSignInWhenHomeAssistantRefusedTheSavedLogin() {
+        let config = HaConfig(baseUrl: "https://home.example.com", token: "", entityId: "", refreshToken: "made-up-refresh")
+        #expect(haConnectionStatus(config) == .connected, "the stored token alone hides the refusal")
+        #expect(cpHearthHomeLanding(homeShown: true, ha: haConnectionStatus(config), signInRefused: true)
+                == .homeAssistantSignIn)
+        #expect(cpHearthHomeLanding(homeShown: false, ha: .connected, signInRefused: true) == .stay,
+                "the sign-in is already on screen")
     }
 
     /// Both cards whose key is "Open Hearth" link to `hearth://home`.
@@ -54,6 +65,9 @@ struct CpLinkLandingTests {
         #expect(app.contains("land(cpBrainPageLanding(baseUrl:"))
         #expect(app.contains("if cpIsHearthHomeLink(url) {"))
         #expect(app.contains("land(cpHearthHomeLanding(homeShown:"))
+        #expect(app.contains("signInRefused: CpBrainModeCache.status()?.verdict.haSignInNeeded == true"))
+        let signIn = try #require(app.range(of: "case .homeAssistantSignIn:"))
+        #expect(app[signIn.upperBound...].prefix(200).contains("presentedSheet = .reconnect(UUID(), returningTo: nil)"))
         #expect(app.contains("let result = await CpCardSource.send(step, origin: request.origin, via: .widget)"))
         #expect(app.contains("cpConfirmSheetFailureLine(result)"))
         #expect(!app.contains("Task { await CpCardSource.send(step, origin: request.origin, via: .widget) }"))
