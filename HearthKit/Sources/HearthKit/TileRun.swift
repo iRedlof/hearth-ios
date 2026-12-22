@@ -36,9 +36,10 @@ public struct TileRun: Codable, Equatable, Sendable {
     var isScript: Bool { id.hasPrefix("script.") }
 }
 
-/// A run nothing ended (iOS took the process) stops reading as running this long after its tap:
-/// past the 15 s dispatch cap plus the call's 10 s timeout, so a live call never outlasts it.
-public let tileRunBound: TimeInterval = 30
+/// A run nothing ended (iOS took the process) stops reading as running this long after its tap: the
+/// 15 s send deadline plus the call's 10 s timeout, so it reads "Running…" only while a call can be
+/// in flight.
+public let tileRunBound: TimeInterval = widgetDispatchHardCap + 10
 /// How soon after a tap a widget drawing it running reads again, in case the run's own reload never came.
 public let tileRunReadBackAfter: TimeInterval = 5
 /// How long a failed run stays on its tile, as a failed ChargePoint command does on its card.
@@ -133,13 +134,14 @@ public struct TileRunLook: Equatable, Sendable {
 }
 
 private enum TileRunCopy {
-    static let running = "Running…"
+    static let running = ["Running…", "Running"]
     static let turningOn = "Turning on…"
     static let turningOff = "Turning off…"
     static let didntRun = ["Didn't run · Try again", "Didn't run · Retry", "Didn't run"]
     static let notSent = ["Not sent · Try again", "Not sent · Retry", "Not sent"]
     static let notConfirmed = "Not confirmed"
     static let noAnswer = ["No answer · Check again", "No answer · Check", "No answer"]
+    static func isRunning(_ name: String) -> String { "\(name), running" }
     static func mayHaveRun(_ name: String) -> String { "\(name) may have run; not confirmed." }
 }
 
@@ -151,11 +153,15 @@ func tileRunLook(_ run: TileRun?, name: String, on: Bool?, now: Date) -> TileRun
     let token = TileTapToken(run: run, phase: phase).encoded
     let readings: [String] = switch phase {
     case .idle: []
-    case .running: [run.isScript ? TileRunCopy.running : run.turnOn ? TileRunCopy.turningOn : TileRunCopy.turningOff]
+    case .running: run.isScript ? TileRunCopy.running : [run.turnOn ? TileRunCopy.turningOn : TileRunCopy.turningOff]
     case .notSent: run.isScript ? TileRunCopy.didntRun : TileRunCopy.notSent
     case .unconfirmed: run.isScript ? [TileRunCopy.notConfirmed] : TileRunCopy.noAnswer
     }
-    let spoken = phase == .unconfirmed && run.isScript ? TileRunCopy.mayHaveRun(name) : nil
+    let spoken: String? = switch phase {
+    case .running where run.isScript: TileRunCopy.isRunning(name)
+    case .unconfirmed where run.isScript: TileRunCopy.mayHaveRun(name)
+    default: nil
+    }
     return TileRunLook(readings: readings, spoken: spoken, token: token)
 }
 

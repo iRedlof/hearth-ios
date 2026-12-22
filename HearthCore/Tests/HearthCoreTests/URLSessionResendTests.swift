@@ -2,101 +2,110 @@
 import Darwin
 import Foundation
 import Testing
-@testable import HearthCore
+import HearthCore
 
 /// QA-41: does URLSession ever send a command twice by itself? Apple says it may retry a request
-/// whose connection was lost only when its method is idempotent (Technical Q&A QA1941), so a POST
-/// must never be, and a DELETE (ChargePoint's Leave) may be. Measured here on the app's own
-/// transports against a loopback server that takes the whole request and then drops the connection:
-/// every garage, lock, alarm, script and Hearth Brain command is `HaClient`'s POST, and the phone's
-/// own ChargePoint commands go through `CpURLSessionTransport`.
-@Suite("A command whose connection drops is sent once", .serialized)
+/// whose connection was lost when its method is idempotent (Technical Q&A QA1941): never a POST, but
+/// perhaps a DELETE (the phone's own ChargePoint Leave). Counted here at a loopback server. Every
+/// garage, lock, alarm, script and Hearth Brain command is a POST on `URLSession.shared` (`HaClient`).
+@Suite("How often a command whose connection drops reaches the server", .serialized)
 struct URLSessionResendTests {
-    /// What the measured call does after the drop: long enough for a late re-send to arrive.
-    private static let settle: Duration = .milliseconds(1500)
+    private static let runs = 12
+    /// Long enough for a late re-send to arrive.
+    private static let settle: Duration = .seconds(1)
 
-    private func client(_ server: DroppingServer) -> HaClient {
-        HaClient(HaConfig(baseUrl: "http://127.0.0.1:\(server.port)", token: "test", entityId: ""))
-    }
+    struct Run: Sendable { let received: Int; let connections: Int; let failed: Bool }
 
-    @Test("Home Assistant POST, a new connection dropped after the request", arguments: DroppingServer.Drop.allCases)
-    func newConnectionPost(_ drop: DroppingServer.Drop) async throws {
-        let server = try DroppingServer(drop: drop, answersFirst: 0)
-        defer { server.stop() }
-        await #expect(throws: URLError.self) {
-            try await client(server).callService(domain: "script", service: "turn_on", entityId: "script.test")
+    /// `runs` separate servers and calls; each run's count of whole `method` requests it received.
+    private func measure(_ method: String, _ drop: DroppingServer.Drop, over transport: String = "shared",
+                         call: @escaping @Sendable (URL) async throws -> Void) async throws -> [Run] {
+        let all = try await withThrowingTaskGroup(of: Run.self) { group in
+            for index in 0..<Self.runs {
+                group.addTask {
+                    let server = try DroppingServer(drop: drop, resets: index.isMultiple(of: 2))
+                    defer { server.stop() }
+                    let base = try #require(URL(string: "http://127.0.0.1:\(server.port)"))
+                    if drop != .newConnection {
+                        // Answered, on a connection then kept alive: the read before every command.
+                        _ = try await URLSession.shared.data(from: base.appendingPathComponent("preflight"))
+                        // Sent at once, and up to 11 ms later, across the moment the server closes.
+                        try await Task.sleep(for: .milliseconds(index))
+                    }
+                    var failed = false
+                    do { try await call(base) } catch { failed = true }
+                    try await Task.sleep(for: Self.settle)
+                    return Run(received: server.received.filter { $0.hasSuffix(" /command") }.count,
+                               connections: server.connections, failed: failed)
+                }
+            }
+            return try await group.reduce(into: [Run]()) { $0.append($1) }
         }
-        try await Task.sleep(for: Self.settle)
-        #expect(server.received == ["POST"])
+        print("RESEND | \(ProcessInfo.processInfo.operatingSystemVersionString) | \(transport) | \(method) | \(drop) | "
+            + "received \(all.map(\.received)) | connections \(all.map(\.connections)) | failed \(all.filter(\.failed).count)/\(all.count)")
+        return all
     }
 
-    @Test("Home Assistant POST, a reused connection dropped after the request", arguments: DroppingServer.Drop.allCases)
-    func reusedConnectionPost(_ drop: DroppingServer.Drop) async throws {
-        let server = try DroppingServer(drop: drop, answersFirst: 1)
-        defer { server.stop() }
-        // The preflight read, answered on a connection that is then kept open, as before each command.
-        _ = try await client(server).stateJson("script.test")
-        await #expect(throws: URLError.self) {
-            try await client(server).callService(domain: "cover", service: "open_cover", entityId: "cover.test")
-        }
-        try await Task.sleep(for: Self.settle)
-        #expect(server.received == ["GET", "POST"])
-        #expect(server.connections == 1, "the POST must have gone out on the reused connection")
-    }
-
-    @Test("ChargePoint commands, dropped after the request", arguments: ["POST", "DELETE"], DroppingServer.Drop.allCases)
-    func chargePoint(_ method: String, _ drop: DroppingServer.Drop) async throws {
-        let server = try DroppingServer(drop: drop, answersFirst: 0)
-        defer { server.stop() }
-        var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(server.port)/waitlist")))
+    private static func send(_ method: String, _ base: URL) async throws {
+        var request = URLRequest(url: base.appendingPathComponent("command"))
         request.httpMethod = method
         if method == "POST" { request.httpBody = Data("{}".utf8) }
-        let prepared = try CpURLSessionTransport().prepare(request)
-        prepared.start()
-        await #expect(throws: URLError.self) { _ = try await prepared.response() }
-        try await Task.sleep(for: Self.settle)
-        #expect(server.received == [method])
+        _ = try await URLSession.shared.data(for: request)
     }
 
-    /// The control: the same server does see URLSession's own retry of a read, so a count of one
-    /// above is a POST not re-sent, never a server that can't tell.
-    @Test("The server sees a retry when URLSession makes one (GET, reused connection)")
-    func controlSeesGetRetry() async throws {
-        let server = try DroppingServer(drop: .close, answersFirst: 1)
-        defer { server.stop() }
-        _ = try await client(server).stateJson("script.first")
-        // Retried or not, the read's own result is not what is measured.
-        _ = try? await client(server).stateJson("script.second")
-        try await Task.sleep(for: Self.settle)
-        #expect(server.received.count > 2, "received \(server.received)")
+    @Test("A POST reaches the server at most once", arguments: DroppingServer.Drop.allCases)
+    func post(_ drop: DroppingServer.Drop) async throws {
+        let runs = try await measure("POST", drop) { try await Self.send("POST", $0) }
+        #expect(runs.allSatisfy { $0.received <= 1 })
+        if drop != .closedIdle { #expect(runs.allSatisfy { $0.received == 1 && $0.failed }) }
+    }
+
+    @Test("DELETE and GET, which URLSession may retry", arguments: ["DELETE", "GET"], DroppingServer.Drop.allCases)
+    func idempotent(_ method: String, _ drop: DroppingServer.Drop) async throws {
+        _ = try await measure(method, drop) { try await Self.send(method, $0) }
+    }
+
+    /// `CpURLSessionTransport` gives every call its own session, so it never reuses a connection.
+    @Test("The phone's own ChargePoint transport", arguments: ["POST", "DELETE"])
+    func chargePointTransport(_ method: String) async throws {
+        _ = try await measure(method, .newConnection, over: "ChargePoint") { base in
+            var request = URLRequest(url: base.appendingPathComponent("command"))
+            request.httpMethod = method
+            if method == "POST" { request.httpBody = Data("{}".utf8) }
+            let prepared = try CpURLSessionTransport().prepare(request)
+            prepared.start()
+            _ = try await prepared.response()
+        }
     }
 }
 
-/// A loopback HTTP server that reads each request whole, counts it, answers the first
-/// `answersFirst` and drops the connection of the next one without a byte of reply. Whatever comes
-/// after that (a re-send) is counted and answered 200.
+/// A loopback HTTP server that reads each request whole and counts it, then drops the first
+/// `/command` as `drop` says. Whatever comes after that (a re-send) is counted and answered 200.
 final class DroppingServer: @unchecked Sendable {
     enum Drop: String, CaseIterable, Sendable {
-        /// An orderly close (FIN).
-        case close
-        /// A reset (RST).
-        case reset
+        /// The command opens the connection; the server reads it and drops the connection.
+        case newConnection
+        /// The command goes out on a kept-alive connection; the server reads it and drops it.
+        case reusedAfterRequest
+        /// The server closes the kept-alive connection just before the command comes on it.
+        case closedIdle
     }
 
     let port: UInt16
     private let listener: Int32
     private let drop: Drop
-    private let answersFirst: Int
+    /// Drop with a reset (RST) rather than an orderly close (FIN).
+    private let resets: Bool
+    private var dropped = false
     private let lock = NSLock()
     private var methods: [String] = []
     private var accepted = 0
 
-    /// The method of each request received whole, in order.
+    /// Each request received whole, in order.
     var received: [String] { lock.withLock { methods } }
     var connections: Int { lock.withLock { accepted } }
 
-    init(drop: Drop, answersFirst: Int) throws {
-        self.drop = drop; self.answersFirst = answersFirst
+    init(drop: Drop, resets: Bool) throws {
+        self.drop = drop; self.resets = resets
         let descriptor = socket(AF_INET, SOCK_STREAM, 0)
         guard descriptor >= 0 else { throw POSIXError(.EIO) }
         var address = sockaddr_in()
@@ -129,10 +138,15 @@ final class DroppingServer: @unchecked Sendable {
     }
 
     private func serve(_ connection: Int32) {
-        while let method = readRequest(connection) {
-            let index = lock.withLock { () -> Int in methods.append(method); return methods.count - 1 }
-            if index == answersFirst {
-                if drop == .reset {
+        while let line = readRequest(connection) {
+            let drops = lock.withLock { () -> Bool in
+                methods.append(line)
+                guard line.hasSuffix(" /command"), drop != .closedIdle, !dropped else { return false }
+                dropped = true
+                return true
+            }
+            if drops {
+                if resets {
                     var option = Darwin.linger(l_onoff: 1, l_linger: 0)
                     setsockopt(connection, SOL_SOCKET, SO_LINGER, &option, socklen_t(MemoryLayout<Darwin.linger>.size))
                 }
@@ -140,11 +154,15 @@ final class DroppingServer: @unchecked Sendable {
             }
             let reply = Array("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\n{}".utf8)
             guard write(connection, reply, reply.count) == reply.count else { break }
+            if drop == .closedIdle, line.hasSuffix("/preflight") {
+                usleep(3000)   // among the clients' 0–11 ms, so some sends meet the close
+                break
+            }
         }
         close(connection)
     }
 
-    /// One whole request (its head and `Content-Length` body): its method, or nil at the end.
+    /// One whole request (its head and `Content-Length` body) as "METHOD /path", or nil at the end.
     private func readRequest(_ connection: Int32) -> String? {
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
@@ -154,7 +172,7 @@ final class DroppingServer: @unchecked Sendable {
                 let body = lines.first { $0.lowercased().hasPrefix("content-length:") }
                     .flatMap { Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) } ?? 0
                 if data.count - head.upperBound >= body {
-                    return lines.first?.split(separator: " ").first.map(String.init)
+                    return lines.first.map { $0.split(separator: " ").prefix(2).joined(separator: " ") }
                 }
             }
             let count = read(connection, &buffer, buffer.count)

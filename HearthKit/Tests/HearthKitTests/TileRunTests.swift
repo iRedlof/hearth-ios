@@ -74,7 +74,9 @@ struct TileRunTests {
         #expect(try store.tap(id: script, turnOn: true, shown: "", now: later).decision == .used)
         let running = try token(store, script, now: later)
         #expect(try store.tap(id: script, turnOn: true, shown: running, now: later).decision == .used)
-        #expect(tileRunLook(try store.runs()[script], name: "Movie", on: nil, now: later).readings == ["Running…"])
+        let look = tileRunLook(try store.runs()[script], name: "Movie", on: nil, now: later)
+        #expect(look.readings == ["Running…", "Running"])
+        #expect(look.spoken == "Movie, running")
     }
 
     @Test("Two taps at once: the App Group's lock lets one start")
