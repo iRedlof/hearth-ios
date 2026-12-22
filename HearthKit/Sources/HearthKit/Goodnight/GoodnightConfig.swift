@@ -36,6 +36,11 @@ public struct GoodnightConfig: Sendable, Codable, Equatable {
     /// Default configuration: disabled, 21:00→5:00, night mode, no keep-on lights.
     public static let `default` = GoodnightConfig()
 
+    /// A copy that keeps `lights` on instead.
+    func keepingOn(_ lights: [String]) -> GoodnightConfig {
+        GoodnightConfig(enabled: enabled, startHour: startHour, endHour: endHour, armMode: armMode, keepOnLights: lights)
+    }
+
     /// Returns the action-set entity IDs in Goodnight execution order: garages, lights (filtered by keepOn), lock, alarm.
     /// Used for Routines matching to determine if a learned routine matches Goodnight's key.
     ///

@@ -11,7 +11,7 @@ struct GoodnightPage: View {
     @State private var showHoursPicker = false
     @State private var showArmModePicker = false
     @State private var showKeepOnPicker = false
-    @State private var allLights: [String] = []
+    @State private var lights = GoodnightLights()
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -102,10 +102,11 @@ struct GoodnightPage: View {
         }
         .sheet(isPresented: $showKeepOnPicker) {
             KeepOnLightsSheet(
-                selectedLights: config.keepOnLights,
-                allLights: allLights,
-                onSave: { lights in
-                    config.keepOnLights = lights
+                // A group saved before QA-202 shows as its lamps, which Save then keeps.
+                selectedLights: lights.keptOn(config.keepOnLights).lights,
+                allLights: lights.ids,
+                onSave: { kept in
+                    config.keepOnLights = kept
                     GoodnightStore.save(config)
                     showKeepOnPicker = false
                 },
@@ -122,16 +123,14 @@ struct GoodnightPage: View {
 
     private func loadAvailableLights() async {
         guard let haConfig = HaConfigStore.load(), haConfig.hasAuth else {
-            allLights = []
+            lights = GoodnightLights()
             return
         }
         do {
             let client = HaClient(haConfig)
-            let statesJson = try await client.allStatesJson()
-            let entities = parseEntities(statesJson)
-            allLights = entities.filter { $0.id.hasPrefix("light.") }.map(\.id)
+            lights = GoodnightLights(statesJson: try await client.allStatesJson())
         } catch {
-            allLights = []
+            lights = GoodnightLights()
         }
     }
 

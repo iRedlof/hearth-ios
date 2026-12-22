@@ -92,6 +92,14 @@ func lightIsGroup(_ o: [String: Any]) -> Bool {
     ["group", "hue_group", "members"].contains { o[$0] as? Bool ?? false }
 }
 
+/// A light to show or switch on its own: a `LIGHTS_TEMPLATE` row that isn't a group (`lightIsGroup`) or
+/// an LED strip's segment. The one rule for the Lights widget, All lights and Goodnight (QA-202).
+func lightIsSingle(_ o: [String: Any]) -> Bool {
+    let id = (o["entity_id"] as? String) ?? ""
+    return !id.isEmpty && !lightIsGroup(o) && !hasSegment((o["name"] as? String) ?? "")
+        && !hasSegment(id.replacingOccurrences(of: "_", with: " "))
+}
+
 /// Parse `LIGHTS_TEMPLATE`'s reply: omit groups (`lightIsGroup`)/LED segments, retain unavailable
 /// lights. A reply from the older template (no `area`/`dimmable`) still parses: no area, not dimmable.
 public func lightsFromTemplate(_ json: String) -> [Light] {
@@ -101,8 +109,7 @@ public func lightsFromTemplate(_ json: String) -> [Light] {
         let state = (o["state"] as? String) ?? ""
         let id = (o["entity_id"] as? String) ?? ""
         let name = (o["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? id
-        guard ["on", "off", "unavailable", "unknown"].contains(state), !lightIsGroup(o), !id.isEmpty,
-              !hasSegment(name), !hasSegment(id.replacingOccurrences(of: "_", with: " ")) else { return nil }
+        guard ["on", "off", "unavailable", "unknown"].contains(state), lightIsSingle(o) else { return nil }
         let brightness = (o["brightness"] as? Double) ?? (o["brightness"] as? Int).map(Double.init)
         var rgb: UInt32?
         if let c = o["rgb"] as? [Int], c.count == 3, c.allSatisfy({ (0...255).contains($0) }) {
