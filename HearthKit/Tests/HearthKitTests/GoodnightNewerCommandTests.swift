@@ -124,6 +124,16 @@ struct GoodnightNewerCommandTests {
         }
     }
 
+    /// The same, and the lock can't be read any more: nothing says how it is.
+    @Test func anUnlockDuringALockThatCantBeReadIsNoAnswer() async {
+        let house = House()
+        house.onItsWay = { if $0 == "/api/services/lock/lock" { house.status = ["/api/states/\(House.door)": 502] } }
+        let result = await house.run(commanded: { asked, _ in
+            asked == House.door && house.services().contains("lock/lock") ? PersonCommand(action: "unlock", at: house.clock().now) : nil
+        })
+        #expect(result.summary == "Goodnight didn't finish. No answer from the lock.")
+    }
+
     /// A garage already closing when read, then opened by the person: Goodnight sent it nothing.
     @Test func aGarageItSentNothingIsStillLeft() async {
         let house = House([House.cover(House.garage, "closing")])
