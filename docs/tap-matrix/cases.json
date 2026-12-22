@@ -72,6 +72,18 @@
   },
   {
    "cases": [],
+   "id": "probe:accept-nudge",
+   "method": "testProbeAcceptNudge",
+   "seed": {
+    "caption": "Tap Accept now again to confirm",
+    "key": "Accept now",
+    "nudgeAt": 4.0,
+    "stage": "04-offer"
+   },
+   "surface": "probe"
+  },
+  {
+   "cases": [],
    "id": "probe:accept-light",
    "method": "testProbeAcceptLight",
    "seed": {

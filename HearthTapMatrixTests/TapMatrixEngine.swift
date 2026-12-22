@@ -1403,7 +1403,14 @@ final class TapMatrix {
         var nextLog = 2.0, look = 0
         var hashes: [String] = []
         var marks: [Double] = [1, 3, 6, 12, 19]
+        // A nudge (2026-12-21 experiment): one tap on blank wallpaper, away from every widget, at this time.
+        var nudge = seed["nudgeAt"] as? Double
         while Date().timeIntervalSince(tappedAt) < 20 {
+            if let n = nudge, Date().timeIntervalSince(tappedAt) >= n {
+                nudge = nil
+                NSLog("TAPMATRIX-PROBE %@", String(format: "nudge: a tap on blank wallpaper at +%.2f s", Date().timeIntervalSince(tappedAt)))
+                tap(CGPoint(x: springboard.frame.midX, y: springboard.frame.height * 0.66))
+            }
             let shot = XCUIScreen.main.screenshot()
             let drawn = ScreenText.read(card)
             let t = Date().timeIntervalSince(tappedAt)

@@ -682,6 +682,8 @@ def cases():
     add_group("probe:accept-control-cp", "testProbeAcceptControlCp", "probe", {"stage": "04-offer", "key": "Accept now",
                                                                               "control": "ChargePoint", "controlApp": "Hearth",
                                                                               "caption": "Tap Accept now again to confirm"}, [])
+    add_group("probe:accept-nudge", "testProbeAcceptNudge", "probe", {"stage": "04-offer", "key": "Accept now", "nudgeAt": 4.0,
+                                                                     "caption": "Tap Accept now again to confirm"}, [])
     add_group("probe:accept-light", "testProbeAcceptLight", "probe", {"stage": "04-offer", "key": "Accept now", "appearance": "light",
                                                                      "caption": "Tap Accept now again to confirm"}, [])
     # First, on the fresh Simulator before any widget is placed: Home's Get started card shows only then.
