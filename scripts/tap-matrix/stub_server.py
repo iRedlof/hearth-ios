@@ -84,17 +84,21 @@ def load_stage(stage_id):
         return False
     snapshot = json.load(open(path))
     with LOCK:
+        # The stage's times move to now ONCE, when it is served first (rerun 2 probes: shifting them on
+        # every read moved the offer's startMs each time, so every read was a "changed card" and the
+        # widget rightly dropped its open step). Like a real brain, an unchanged state reads the same;
+        # only `now` moves, so countdowns count down.
         STATE.update(stage=stage_id, snapshot=snapshot, exportNow=parse_iso(snapshot["now"]), probe=200, rows=[],
-                     commandMode="ok", ha=200)
+                     commandMode="ok", ha=200, delta=time.time() - (parse_iso(snapshot["now"]) or time.time()))
     return True
 
 
 def current_snapshot():
     with LOCK:
         snap, export_now, rows = STATE["snapshot"], STATE["exportNow"], [dict(r) for r in STATE["rows"]]
+        delta = STATE.get("delta", 0.0)
     if snap is None:
         return None
-    delta = time.time() - (export_now or time.time())
     body = shift(snap, delta, export_now or time.time())
     body["now"] = now_iso()
     body["requests"] = rows
