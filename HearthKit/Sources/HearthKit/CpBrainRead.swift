@@ -212,8 +212,10 @@ public enum CpBrainNotice {
         // Its key updates Hearth (TestFlight / App Store), never the ChargePoint app (QA-105).
         notice(CpBrainText.updateHearth, hero: "Update", action: .updateHearth, from: last, checkedAt: checkedAt)
     }
+    /// The brain is too old for this Hearth: its key opens the Hearth Brain page, where the brain
+    /// is updated, never the ChargePoint app (F-105 Q10, QA-105).
     public static func updateBrain(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.updateBrain, hero: "Update", action: .open, from: last, checkedAt: checkedAt)
+        notice(CpBrainText.updateBrain, hero: "Update", action: .brainPage, from: last, checkedAt: checkedAt)
     }
     public static func notReadYet(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
         notice(CpBrainText.notReadYet, hero: "Waiting", action: .open, from: last, checkedAt: checkedAt)

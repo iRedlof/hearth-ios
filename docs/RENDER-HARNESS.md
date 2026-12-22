@@ -52,7 +52,7 @@ All DEBUG only. The `-demo…` ones do nothing without `-demoHouse`.
 | `-demoPickerSearch <text>` | In a picker: the search already typed |
 | `-cardStyle`, `-cardStyle <kind>` | Card style for All cards, or for one widget |
 | `-demoCardStyle <value>` | The Card style the launch starts in, e.g. `colour:ocean` or `black,text=larger` (the `-parityCardStyle` syntax, see `CARD-STYLE-IOS.md`) |
-| `-addGallery`, `-goodnight`, `-routines`, `-leaveBy`, `-travelDays`, `-safetyAlerts`, `-morningCommute`, `-houseConfirm` | Those pages |
+| `-addGallery`, `-goodnight`, `-routines`, `-leaveBy`, `-travelDays`, `-safetyAlerts`, `-morningCommute` | Those pages |
 | `-demoThermostatDetail` | Thermostat controls |
 | `-renderColorScheme light\|dark` | Draws the app in that appearance |
 | `-renderSignedOut` | Without `-demoHouse`: the fresh sign-in screen (signs the stored accounts out; simulator only) |
@@ -77,7 +77,7 @@ rect, and `-parityList` shows the catalog's ids for the walker to read.
 | `test07WidgetPagesLight`, `test08WidgetPagesDark` | 9 each | Every widget page |
 | `test09WidgetSheets` | 5 | Rename and Remove sheets; the Garage door picker reached from the Alarm page, and its search field typed into |
 | `test10EveryDayA` | 6 | Goodnight key and its editors; Routines and its turn-off confirmation; Leave-by |
-| `test11EveryDayB` | 6 | Travel days; Safety alerts; House confirm |
+| `test11EveryDayB` | 4 | Travel days; Safety alerts |
 | `test12Detail` | 4 | Thermostat controls; Car readings |
 | `test13DesignGallery` | 2 | Design system gallery |
 | `test14LargeTextA`, `test15LargeTextB` | 8, 7 | The top of each main screen at the largest accessibility text size (light) |

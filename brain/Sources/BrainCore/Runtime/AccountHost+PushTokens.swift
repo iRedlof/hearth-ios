@@ -77,7 +77,7 @@ extension AccountHost {
 
     private func release(_ phone: PushDevice, from others: [AccountRuntime]) async {
         for other in others where await other.releasePhone(to: phone) {
-            await log.info("\(phone.label) registered with another account: \(other.id.rawValue) released it")
+            await log.info("\(phone.label) belongs to another account: \(other.id.rawValue) released it")
         }
     }
 }

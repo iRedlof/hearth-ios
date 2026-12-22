@@ -73,7 +73,7 @@ struct ThermostatControlsScreen: View {
 
     private func recovery(_ session: ThermostatRouteSession) -> String? {
         switch session.status {
-        case .expired: return "These saved readings have expired. Open Live and use Refresh."
+        case .expired: return ThermostatReadingsText.expired
         case .selectionChanged: return "The selected thermostat or sensors changed. These readings remain read-only."
         case .sharedStoreUnavailable: return "Shared storage is unavailable. These are the saved readings; controls are unavailable."
         case .unavailable: return "These saved readings are unavailable."

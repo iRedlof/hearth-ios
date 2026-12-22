@@ -28,17 +28,24 @@ All automated, Simulator and agent testing of the brain targets the **sandbox** 
 6. **Never hold a charger: in line at most 30 s, and out at once on an offer** (hard rule,
    2026-12-18, after a live test join held a real public charger for ~3.5 min).
    - A watchdog runs on every snapshot read while the join may hold a place. The snapshot is
-     read every 2 s while in line; these are brain GETs, not ChargePoint calls.
+     read every second while in line; these are brain GETs, not ChargePoint calls.
    - The moment an offer shows (`ACCEPT_PENDING` in the place, the run or the target), or
-     **25 s** after the join was sent, the script prints `LEAVING NOW`, fails the run, and its
-     exit trap sends the leave at once. That leaves room to send it before 30 s.
+     **22 s** after the join was sent, the script prints `LEAVING NOW`, fails the run, and its
+     exit trap sends the leave at once. A leave takes 4-5 s live, so it also ends before 30 s.
+   - Check 9's leave names the snapshot's target (0.3.42). It is only tried with 5 s left before
+     that time. When it is refused, or hasn't ended after 15 s or by the 22 s, a plain leave
+     follows at once and the check fails.
+   - A leave counts only once the snapshot shows no place. Otherwise the clean-up leaves again, at
+     most twice.
+   - While a place may be held, no call waits over 5 s.
    - Auto is turned off first, if it was on; that waits at most 10 s and makes no ChargePoint
      call. The trap doesn't wait for a running join: the leave waits behind the join in the
      brain's queue.
    - That leave, and the watch-only off it needs, goes **even during a DataDome hold**. A held
-     public charger outweighs one more ChargePoint call, and the brain's own gate still decides.
+     public charger outweighs one more ChargePoint call, and the brain's own gate still decides. It
+     also goes when production's snapshot can't be read. The sandbox's own role is always checked.
    - The script can only see an offer the brain has read. The brain re-reads a run's line every
-     60 s in the sandbox, so the 25 s limit is the real protection.
+     60 s in the sandbox, so the 22 s limit is the real protection.
 7. **Leave it as you found it.** Every exit leaves the test account out of line, with Auto off,
    watch-only on and its accept mode unchanged. A join that is still running when a step fails is
    given time to settle, and the place it took is then left. If that can't be done, or the line
@@ -122,7 +129,11 @@ The checks, in order (a failure skips the rest except 10 and 11):
 7. settings round trip (accept mode there and back, the location set again);
 8. join and Auto: watch-only off (confirmed), join, watch-only on, Auto on (in line), Auto off;
 9. leave and clean: watch-only off (confirmed), leave, watch-only on, and the run ends (else
-   ATTENTION);
+   ATTENTION).
+   - From brain 0.3.42 (`capabilities.leaveTarget`) the leave names the snapshot's own `target`
+     (QA-183).
+   - If that leave is refused, or doesn't end for any reason, a plain leave follows at once and the
+     check fails. The snapshot naming no target fails it too;
 10. no test email, HA token or probe install id in the sandbox add-on log;
 11. production untouched: no production sign-in during the run.
     - It fails when production's sign-ins today (logins + failed) rose, or its rolling
@@ -208,6 +219,7 @@ the script:
 - stops on DataDome holds;
 - enforces the hourly limit;
 - restores watch-only after a failure;
+- reports a leave whose target is wrong, out of date or not taken, after leaving with a plain one;
 - writes a valid record that `scripts/brain-promote.sh --check` accepts.
 
 The tests also run shellcheck. They need `python3` with `aiohttp`, `jq`, `curl` and `shellcheck`.

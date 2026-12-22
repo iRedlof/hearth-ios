@@ -209,6 +209,101 @@ import Testing
         #expect(await Self.widgets(h) == carried + 1, "the words went")
     }
 
+    // MARK: - Words held back, but drawn on a phone all the same
+
+    /// A charge whose words came and went, and came again inside the 30 min: held back.
+    private static func heldBack() async throws -> (h: RuntimeHarness, detail: S.Detail) {
+        let (h, detail) = try await charging(.numbers(1))
+        await h.runFor(900)
+        for mode in [error, .numbers(2), error] {
+            detail.set(mode)
+            await h.runFor(400)
+        }
+        #expect(try await S.unavailableShown(h))
+        #expect(await h.runtime.widgetMoment?.numbersUnavailable == false, "held back")
+        return (h, detail)
+    }
+
+    /// The widget's own read drew them, however often: one push as they go, and no second one.
+    @Test(arguments: [1, 5]) func heldWordsAPhoneReadAreTakenBackOnce(reads: Int) async throws {
+        let (h, detail) = try await Self.heldBack()
+        defer { h.cleanup() }
+        let before = await Self.widgets(h)
+        for _ in 0..<reads {
+            #expect(await h.runtime.snapshot(client: .iphone).phone?.chargingNumbersUnavailable == true)
+            await h.runFor(30)
+        }
+        #expect(await Self.widgets(h) == before, "the words' coming is still held back")
+        detail.set(.numbers(3))
+        await h.runFor(400)
+        #expect(await Self.widgets(h) == before + 1, "the words went")
+        _ = await h.runtime.snapshot(client: .iphone)
+        await h.runFor(900)
+        #expect(await Self.widgets(h) == before + 1, "once")
+    }
+
+    /// The owner taps refresh while they are held back: the phone reads the brain again and draws them.
+    @Test func heldWordsARefreshDrewAreTakenBackOnce() async throws {
+        let (h, detail) = try await Self.heldBack()
+        defer { h.cleanup() }
+        let before = await Self.widgets(h)
+        #expect(try await BrainLiveReadsTests.checkPlugs(h).source == "iphone")
+        await h.runFor(30)
+        #expect(await h.runtime.snapshot(client: .iphone).phone?.chargingNumbersUnavailable == true)
+        #expect(await Self.widgets(h) == before, "still held back")
+        detail.set(.numbers(3))
+        await h.runFor(400)
+        #expect(await Self.widgets(h) == before + 1, "the words went")
+        await h.runFor(900)
+        #expect(await Self.widgets(h) == before + 1, "once")
+    }
+
+    /// The push for a command's result makes the widget draw them (Auto off when it is off already: the
+    /// moment is the same), whether or not its read is seen: taken back once they go.
+    @Test func heldWordsAResultsPushCarriedAreTakenBackOnce() async throws {
+        let (h, detail) = try await Self.heldBack()
+        defer { h.cleanup() }
+        let before = await Self.widgets(h)
+        #expect(try await h.phoneCommand(.autoOff).outcome == "finished")
+        await h.runFor(60)
+        #expect(await h.runtime.widgetMoment?.numbersUnavailable == false, "not pushed for the words")
+        #expect(await Self.widgets(h) == before + 1, "the result's own push")
+        detail.set(.numbers(3))
+        await h.runFor(400)
+        #expect(await Self.widgets(h) == before + 2, "the words went")
+        await h.runFor(900)
+        #expect(await Self.widgets(h) == before + 2, "once")
+    }
+
+    /// No phone drew them (nobody read, or only the dashboard): nothing to take back.
+    @Test(arguments: [nil, SnapshotClient.dashboard]) func heldWordsNoPhoneDrewNeedNoPush(client: SnapshotClient?) async throws {
+        let (h, detail) = try await Self.heldBack()
+        defer { h.cleanup() }
+        let before = await Self.widgets(h)
+        _ = await h.runtime.snapshot(client: client)
+        detail.set(.numbers(3))
+        await h.runFor(900)
+        #expect(await Self.widgets(h) == before)
+    }
+
+    /// Replies that alternate while a phone reads after each one: never more than one push per spell of the
+    /// words, and never words left on the widget.
+    @Test func alternatingRepliesAPhoneReadsPushOncePerSpell() async throws {
+        let (h, detail) = try await Self.heldBack()
+        defer { h.cleanup() }
+        let start = await Self.widgets(h)
+        for spell in 1...8 {
+            _ = await h.runtime.snapshot(client: .iphone)
+            for mode in [S.Detail.Mode.numbers(Double(spell + 2)), Self.error] {
+                detail.set(mode)
+                await S.untilDetailReads(h, h.stub.count(.chargingDetail) + 1)
+                await h.runFor(10)
+                _ = await h.runtime.snapshot(client: .iphone)
+                #expect(await Self.widgets(h) == start + spell, "spell \(spell): one, as its words went")
+            }
+        }
+    }
+
     // MARK: - 2026-12-21, in its real order
 
     /// CHARGING 18:06:40; error replies; the stale sign-in refused by DataDome (403) at the fourth

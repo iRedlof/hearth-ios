@@ -299,14 +299,12 @@ final class HearthRenderTests: XCTestCase {
         }
     }
 
-    // MARK: 11 — Every day: Travel days, Safety alerts, House confirm (6 launches)
+    // MARK: 11 — Every day: Travel days, Safety alerts (4 launches)
     func test11EveryDayB() {
         let group = "08 Every day"
         for a in both {
             screen("08-traveldays", ["-travelDays"], a, group: group, shows: "Travel days (bottom sheet)")
             page("08-safetyalerts", ["-safetyAlerts"], a, group: group, shows: "Safety alerts page")
-            screen("08-houseconfirm", ["-houseConfirm"], a, group: group, shows: "House confirm sheet",
-                   source: "fixture (sample actions)")
         }
     }
 

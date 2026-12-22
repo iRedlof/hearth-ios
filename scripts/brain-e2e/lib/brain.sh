@@ -10,10 +10,17 @@ JOIN_REQUEST_ID=""
 # The in-line watchdog (in_line_watch): when the join and the leave were sent (epoch seconds).
 JOIN_SENT_AT=""
 LEAVE_SENT_AT=""
-# The clean-up's leave (and the watch-only off it needs) goes even during a hold: a held public
-# charger outweighs one more ChargePoint call, and the brain's own gate still decides.
+# The clean-up's leave (and the watch-only off it needs) goes even during a hold, and when production
+# can't be read: a held public charger outweighs one more ChargePoint call, and the brain's own gate
+# still decides.
 URGENT_LEAVE=0
+LEAVE_AGAIN=0
 readonly URGENT_WAIT_SECONDS=10
+# How long a leave that finished gets to show in the snapshot, and how often the clean-up leaves.
+readonly CONFIRM_LEFT_SECONDS=5
+readonly CLEAN_UP_LEAVES=2
+# With a place maybe held and nothing else to do about it, an unreadable role is asked for again.
+readonly ROLE_TRIES=3
 # An offer in the snapshot: the place, the run or the target's phase says ACCEPT_PENDING, or the
 # place carries an offer.
 # A target alone is no offer: the brain names one whenever the queue is actionable, plain WAITING
@@ -52,14 +59,23 @@ stop_for_hold() {
 # guard_sandbox: the sandbox's own admin/brain must say role "sandbox", with no ipHold. Run before
 # the first check and before every ChargePoint-touching command. Sets BRAIN_VERSION.
 guard_sandbox() {
+    local tries=1
+    [ "$URGENT_LEAVE" = 1 ] && tries="$ROLE_TRIES"
     sandbox_call GET "admin/brain"
+    while [ "$HTTP_STATUS" != 200 ] && [ "$tries" -gt 1 ]; do
+        tries=$((tries - 1))
+        sleep 1
+        sandbox_call GET "admin/brain"
+    done
     if [ "$HTTP_STATUS" != 200 ]; then
+        COMMAND_PROBLEM="the sandbox's role could not be read ($HTTP_STATUS)"
         [ "$CLEANING" = 1 ] && return 1
         refuse "$EXIT_NOT_SANDBOX" "GET …/$INSTANCE/admin/brain answered $HTTP_STATUS $(reply_error); cannot prove the target is the sandbox"
     fi
     local role
     role="$(json_field '.role // "<none>"')"
     if [ "$role" != "sandbox" ]; then
+        COMMAND_PROBLEM="the instance answered role \"$role\""
         [ "$CLEANING" = 1 ] && return 1
         refuse "$EXIT_NOT_SANDBOX" "the instance answered role \"$role\", not \"sandbox\"; nothing was done"
     fi
@@ -104,9 +120,9 @@ in_line_watch() {
     exit "$EXIT_CHECK_FAILED"
 }
 
-# poll_now: the pause between snapshot reads; shorter while a place may be held.
+# poll_now: the pause between snapshot reads; shorter while a place may be held, until it is seen gone.
 poll_now() {
-    if [ "$JOINED" = 1 ] && [ -z "$LEAVE_SENT_AT" ]; then
+    if [ "$JOINED" = 1 ]; then
         awk -v p="$POLL_SECONDS" -v q="$IN_LINE_POLL_SECONDS" 'BEGIN { print (p < q ? p : q) }'
     else
         printf '%s\n' "$POLL_SECONDS"
@@ -133,8 +149,11 @@ post_command() {
     if [[ "$CHARGEPOINT_COMMANDS" == *" $word "* ]]; then
         guard_sandbox || return 1
         if ! guard_production; then
-            COMMAND_PROBLEM="$word not sent: $PRODUCTION_PROBLEM"
-            return 1
+            if [ "$URGENT_LEAVE" != 1 ]; then
+                COMMAND_PROBLEM="$word not sent: $PRODUCTION_PROBLEM"
+                return 1
+            fi
+            warn "$PRODUCTION_PROBLEM: the leave goes all the same"
         fi
         if [ "$HELD" = 1 ] && [ "$URGENT_LEAVE" != 1 ]; then
             COMMAND_PROBLEM="$word not sent: DataDome hold"
@@ -181,12 +200,17 @@ wait_request() {
     return 0
 }
 
+# request_note <requestId>: ": <the row's note>", the brain's own words for how it ended; else nothing.
+request_note() {
+    jq -r --arg id "$1" '[.requests[]? | select(.id == $id) | .note][0] // empty | ": " + .' "$SNAPSHOT" 2>/dev/null || true
+}
+
 # run_command <command> [extra JSON]: post it and wait until it finished. 1 with COMMAND_PROBLEM.
 run_command() {
     post_command "$@" || return 1
     wait_request "$REQUEST_ID"
     if [ "$WAIT_OUTCOME" != finished ]; then
-        COMMAND_PROBLEM="$1 ended $WAIT_OUTCOME"
+        COMMAND_PROBLEM="$1 ended $WAIT_OUTCOME$(request_note "$REQUEST_ID")"
         return 1
     fi
     # 0.3.12+: the row ends before the re-read; what follows reads the state it left.
@@ -224,14 +248,30 @@ wait_settled() {
     return 1
 }
 
+# confirm_left <seconds>: 0 with JOINED cleared once the snapshot shows no place, and only then: a leave
+# can finish at ChargePoint and not take. 1 when the place is still there that long after the re-read.
+confirm_left() {
+    local wait_was="$WAIT_SECONDS" gone=1
+    wait_settled || true
+    [ "$WAIT_SECONDS" -gt "$1" ] && WAIT_SECONDS="$1"
+    wait_snapshot '.spot == null and .readingAfter == null' && gone=0
+    WAIT_SECONDS="$wait_was"
+    [ "$gone" = 0 ] || return 1
+    JOINED=0
+    JOIN_REQUEST_ID=""
+}
+
 # restore_line: after a join that may have taken a place: leave AT ONCE (the hard rule). Only a
 # join whose own request already ended failed or dropped is not left; one still running is not
 # waited for, since a leave sent now waits behind it in the brain's queue. The leave (and the
-# watch-only off it needs) goes even during a hold (URGENT_LEAVE), but never with Auto on.
-# Sets LINE_PROBLEM (empty when the line is clear) and JOINED.
+# watch-only off it needs) goes even during a hold and when production can't be read (URGENT_LEAVE),
+# but never with Auto on, and never to an instance that doesn't say it is the sandbox.
+# Sets LINE_PROBLEM (empty when the line is clear) and JOINED. LEAVE_AGAIN is 1 when one more try
+# can help: the leave was not sent, or it ended and the place is still there.
 restore_line() {
     local outcome=""
     LINE_PROBLEM=""
+    LEAVE_AGAIN=0
     if [ -z "$JOIN_REQUEST_ID" ]; then
         JOINED=0 # the join was never sent (a guard or a hold stopped it first)
         return 0
@@ -250,27 +290,37 @@ restore_line() {
         return 0
     fi
     URGENT_LEAVE=1
+    leave_plainly
+    URGENT_LEAVE=0
+    return 0
+}
+
+# leave_plainly: restore_line's own leave, with the watch-only off it needs.
+leave_plainly() {
     if [ "$(snap '.watchOnly')" != false ]; then
         WATCH_ONLY_OFF=1
         if ! post_command watchOnlyOff '{"confirmed":true}' || ! wait_snapshot '.watchOnly == false'; then
-            URGENT_LEAVE=0
+            LEAVE_AGAIN=1
             LINE_PROBLEM=" still-in-line(watch-only would not turn off)"
             return 0
         fi
     fi
     if ! post_command leave; then
-        URGENT_LEAVE=0
+        LEAVE_AGAIN=1
         LINE_PROBLEM=" still-in-line(the leave was not sent: $COMMAND_PROBLEM)"
         return 0
     fi
-    URGENT_LEAVE=0
     wait_request "$REQUEST_ID"
-    if [ "$WAIT_OUTCOME" = finished ] && wait_snapshot '.spot == null'; then
-        JOINED=0
-    else
-        LINE_PROBLEM=" leave-sent-but-not-confirmed($WAIT_OUTCOME)"
-    fi
-    return 0
+    case "$WAIT_OUTCOME" in
+        finished) confirm_left "$CONFIRM_LEFT_SECONDS" && return 0 ;;
+        failed) confirm_left 1 && return 0 ;; # "not in line" fails, too
+        *)
+            LINE_PROBLEM=" leave-sent-but-not-confirmed($WAIT_OUTCOME)"
+            return 0
+            ;;
+    esac
+    LEAVE_AGAIN=1
+    LINE_PROBLEM=" still-in-line(the leave ended $WAIT_OUTCOME)"
 }
 
 # restore_account: the exit trap's clean-up. Auto off, then the line left (unless held, or Auto
@@ -292,7 +342,11 @@ restore_account() {
         WAIT_SECONDS="$wait_was"
     fi
     if [ "$JOINED" = 1 ]; then
-        restore_line
+        local leaves
+        for ((leaves = 1; leaves <= CLEAN_UP_LEAVES; leaves++)); do
+            restore_line
+            [ "$JOINED" = 1 ] && [ "$LEAVE_AGAIN" = 1 ] || break
+        done
         problems="$problems$LINE_PROBLEM"
     fi
     if [ "$WATCH_ONLY_OFF" = 1 ]; then

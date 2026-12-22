@@ -166,9 +166,20 @@ not_in_line() { [ "$(fake_state | jq -r .inLine)" = "false" ]; }
 # No autoOn while watch-only is off, and no watchOnlyOff while Auto is on (the fake counts both).
 no_violations() { [ "$(fake_state | jq -r .violations)" = "0" ]; }
 run_ended() { [ "$(fake_state | jq -r .runActive)" = "false" ]; }
+# The leaves sent, in order: the target each one named, or null.
+leave_targets() { jq -sc '[.[] | select(.body.command == "leave") | .body.target]' "$REQUEST_LOG"; }
+# Seconds from the first leave posted to the second (999 when there is no second).
+leave_to_leave() {
+    jq -s '[.[] | select(.body.command == "leave") | .t] | if length > 1 then .[1] - .[0] else 999 end' "$REQUEST_LOG"
+}
 # Seconds from the first join posted to the first leave posted (999 when either is missing).
 join_to_leave() {
     jq -s '([.[] | select(.body.command == "join")][0].t) as $j | ([.[] | select(.body.command == "leave")][0].t) as $l
+        | if $j and $l then ($l - $j) else 999 end' "$REQUEST_LOG"
+}
+# Seconds from the first join posted to the last leave posted (999 when either is missing).
+join_to_last_leave() {
+    jq -s '([.[] | select(.body.command == "join")][0].t) as $j | ([.[] | select(.body.command == "leave")] | last | .t) as $l
         | if $j and $l then ($l - $j) else 999 end' "$REQUEST_LOG"
 }
 leave_within() { awk -v d="$(join_to_leave)" -v m="$1" 'BEGIN { exit !(d <= m) }'; }
@@ -322,7 +333,10 @@ expect "the commands ran in the approved order" \
         '["checkPlugs","watchOnlyOff","join","watchOnlyOn","autoOn","autoOff","watchOnlyOff","leave","watchOnlyOn"]' ]
 expect "Auto was on only while watch-only was on" no_violations
 expect "the run ended" run_ended
-expect "the leave was sent within 25 s of the join" leave_within 25
+expect "the leave was sent within 22 s of the join" leave_within 22
+expect "the leave named the snapshot's own target, whole (QA-183)" \
+    [ "$(leave_targets)" = '[{"phase":"WAITING","stationIds":[1,2],"deviceId":null,"port":null,"startMs":null}]' ]
+expect "it says the leave named its target" out_has "the leave named the place it was shown"
 expect "the isolation probe used a random install" \
     [ "$(count_requests '.path == "/api/hearth_brain/sandbox/phone/snapshot" and (.install | test("^[0-9a-f-]{36}$"))')" -eq 1 ]
 expect "production is only read at admin/brain" production_read_only
@@ -504,6 +518,102 @@ expect "it fails leave-and-clean" out_has "FAIL  leave-and-clean"
 expect "it raises ATTENTION for the run" out_has "ATTENTION"
 expect "a lingering run: watch-only is on" watch_only_on
 expect "a lingering run: no record" no_record
+
+echo "- a leave that names its target and is refused: a plain leave at once, and the step fails (QA-183)"
+for case in target-wrong target-now-offer target-400 target-500; do
+    start_fake "$case"
+    run_e2e --write-record
+    expect "$case: the run fails" rc_is 1
+    expect "$case: it fails leave-and-clean, naming the target" out_has "FAIL  leave-and-clean: the leave naming its target"
+    expect "$case: exactly two leaves, the second with no target" \
+        [ "$(leave_targets | jq -c '[length, .[0] != null, .[1] == null]')" = '[2,true,true]' ]
+    expect "$case: the plain leave follows within 2 s" awk -v d="$(leave_to_leave)" 'BEGIN { exit !(d <= 2) }'
+    expect "$case: one join only" [ "$(count_requests '.body.command == "join"')" -eq 1 ]
+    expect "$case: not in line afterwards" not_in_line
+    expect "$case: nothing left for ATTENTION" out_lacks "ATTENTION"
+    expect "$case: watch-only is back on" watch_only_on
+    expect "$case: no Auto/watch-only violation" no_violations
+    expect "$case: no record" no_record
+done
+start_fake target-wrong
+run_e2e
+expect "a wrong target: the brain's own words are reported" out_has "The offer changed — check again"
+start_fake target-wrong
+EXTRA_ENV="BRAIN_E2E_POLL_SECONDS=4" run_e2e
+expect "a refusal is seen at the in-line pace, not the slower one after a leave" \
+    awk -v d="$(leave_to_leave)" 'BEGIN { exit !(d <= 3.5) }'
+start_fake target-missing
+run_e2e --write-record
+expect "no target to name while in line fails the step" out_has "FAIL  leave-and-clean: the snapshot named no target"
+expect "no target: one plain leave" [ "$(leave_targets)" = '[null]' ]
+expect "no target: not in line afterwards" not_in_line
+expect "no target: watch-only is back on" watch_only_on
+expect "no target: no record" no_record
+start_fake no-leave-target
+run_e2e
+expect "a brain that takes no target is left as before (passes)" rc_is 0
+expect "... with one plain leave" [ "$(leave_targets)" = '[null]' ]
+expect "... and the run says so" out_has "this brain takes no target with a leave"
+
+echo "- nothing but the sandbox's own role may stop the plain leave (review of #324)"
+# refused-*: the target is refused first. line-*: the run stops before check 9.
+for case in line-502 line-502-once refused-502 refused-502-once refused-hangs refused-role-502; do
+    start_fake "$case"
+    run_e2e --write-record
+    expect "$case: the run fails" [ "$RC" -ne 0 ]
+    expect "$case: not in line afterwards" not_in_line
+    expect "$case: the last leave is plain" [ "$(leave_targets | jq -c 'length > 0 and .[-1] == null')" = true ]
+    expect "$case: the plain leave goes within 8 s of the join" \
+        awk -v d="$(join_to_last_leave)" 'BEGIN { exit !(d <= 8) }'
+    expect "$case: nothing left for ATTENTION" out_lacks "ATTENTION"
+    expect "$case: watch-only is back on" watch_only_on
+    expect "$case: Auto is off" auto_off
+    expect "$case: no Auto/watch-only violation" no_violations
+    expect "$case: production is only read" production_read_only
+    expect "$case: no record" no_record
+done
+start_fake refused-502
+run_e2e
+expect "it says production could not be read, and that the leave goes all the same" \
+    out_has "production's snapshot answered 502 brain error: the leave goes all the same"
+start_fake refused-role-production
+run_e2e
+expect "a role that is no longer sandbox stops the plain leave" \
+    [ "$(leave_targets | jq -c '[length, .[0] != null]')" = '[1,true]' ]
+expect "... and raises ATTENTION" out_has "ATTENTION"
+
+echo "- a leave that finished but did not take is sent again, and only a place seen gone counts"
+start_fake leave-ignored-once
+run_e2e --write-record
+expect "the run fails" rc_is 1
+expect "it says the place stayed" out_has "FAIL  leave-and-clean: the leave finished, but the place is still there"
+expect "a second, plain leave goes" [ "$(leave_targets | jq -c '[length, .[0] != null, .[1] == null]')" = '[2,true,true]' ]
+expect "not in line afterwards" not_in_line
+expect "nothing left for ATTENTION" out_lacks "ATTENTION"
+expect "watch-only is back on" watch_only_on
+expect "no record" no_record
+start_fake leave-ignored
+run_e2e
+expect "a place that never goes raises ATTENTION" out_has "still-in-line"
+expect "... after two more leaves, no more" [ "$(leave_targets | jq -c length)" = 3 ]
+expect "... with watch-only back on" watch_only_on
+
+echo "- a leave naming its target that doesn't end is not waited for (15 s, or 22 s after the join)"
+start_fake target-hangs
+EXTRA_ENV="BRAIN_E2E_WAIT_SECONDS=60 BRAIN_E2E_LEAVE_BY_SECONDS=60" run_e2e
+expect "the plain leave follows after 15 s" awk -v d="$(leave_to_leave)" 'BEGIN { exit !(d >= 14 && d <= 18) }'
+expect "the check fails, naming the target" out_has "FAIL  leave-and-clean: the leave naming its target"
+expect "not in line afterwards" not_in_line
+start_fake target-hangs
+EXTRA_ENV="BRAIN_E2E_WAIT_SECONDS=60 BRAIN_E2E_LEAVE_BY_SECONDS=11" run_e2e
+expect "the leave-by time comes first" awk -v d="$(join_to_last_leave)" 'BEGIN { exit !(d >= 9 && d <= 13.5) }'
+expect "the target was named first" [ "$(leave_targets | jq -c '[length, .[0] != null, .[1] == null]')" = '[2,true,true]' ]
+expect "not in line afterwards" not_in_line
+start_fake ok
+EXTRA_ENV="BRAIN_E2E_LEAVE_BY_SECONDS=5" run_e2e
+expect "too late for two leaves: the plain one goes at once" [ "$(leave_targets)" = '[null]' ]
+expect "... and the check fails, saying why" out_has "FAIL  leave-and-clean: too late after the join"
+expect "... not in line afterwards" not_in_line
 
 echo "- the clean-up's watch-only off runs every guard first, and a held place is still left"
 start_fake autoon-fails-then-prod-hold

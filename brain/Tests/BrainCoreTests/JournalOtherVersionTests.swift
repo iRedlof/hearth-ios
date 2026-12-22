@@ -54,7 +54,7 @@ import Testing
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let time = try Date("2026-12-22T12:56:09Z", strategy: .iso8601)
         let ms = Int64(time.timeIntervalSince1970 * 1000)
-        let notes = ["the phone registered with another account", "one token registered with another account"]
+        let notes = ["the phone belongs to another account", "one token belongs to another account"]
         let lines = notes.enumerated().map { index, note in
             Self.line("\(ms + Int64(index) * 1000)-0000000\(index)", "12:56:0\(9 - 1 + index)",
                       #""device":"4f2a","kind":"registration","note":"\#(note)","outcome":"released""#)
