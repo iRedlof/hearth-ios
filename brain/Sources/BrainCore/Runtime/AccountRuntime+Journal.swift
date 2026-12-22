@@ -32,7 +32,17 @@ struct JournalReading: Equatable, Sendable {
 
 extension AccountRuntime {
     /// A `state` line when the reading differs from the last one logged.
-    func journalReadingIfChanged(_ reading: JournalReading) async {
+    /// QA-56: in the middle of a charge, a reply that did not map (`mapped` false) says nothing of it,
+    /// and one still CHARGING with no session needs the next to agree before the charge has ended.
+    func journalReadingIfChanged(_ reading: JournalReading, mapped: Bool = true) async {
+        if journalReading?.charging == true, !reading.charging {
+            guard mapped else { return }
+            if reading.waitlist == "CHARGING" {
+                journalSessionMissing += 1
+                guard journalSessionMissing > 1 else { return }
+            }
+        }
+        if mapped { journalSessionMissing = 0 }
         guard reading != journalReading else { return }
         // An offer is due an alert only when the run has a phone to tell: a run from the dashboard
         // with no phone registered has none. Looked up first (the one suspension), then the change
