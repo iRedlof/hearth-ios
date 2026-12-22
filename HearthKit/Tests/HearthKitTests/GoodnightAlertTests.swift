@@ -263,6 +263,22 @@ struct GoodnightAlertTests {
         #expect(try phone.store.heard(id, now: house.clock().now), "and the newer run is still going")
     }
 
+    /// Replaced while it reads that the door locked: that name is the newer run's notice to change.
+    @Test func aReplacedRunDoesntRenameTheNewerRunsNotice() async throws {
+        let usual = House()
+        _ = await usual.run()
+        let read = try #require(usual.paths.lastIndex(of: "/api/states/\(House.door)"))
+        let (house, phone) = (House(), Phone())
+        house.before = {
+            guard $0 == read else { return }
+            house.pass(31)
+            _ = try? phone.store.begin(now: house.clock().now)
+        }
+        _ = await phone.goodnight(house)
+        #expect(house.services().last == "lock/lock")
+        #expect(phone.every == ["in 310: Goodnight may not have finished. Check the garage, Test Door and the alarm."])
+    }
+
     /// Paused right at its start and replaced there: it schedules nothing, or gives the notice back.
     @Test func aRunReplacedAtItsStartLeavesNoNotice() async throws {
         // Before its notice goes up: the clock's third look is right before it is scheduled.
