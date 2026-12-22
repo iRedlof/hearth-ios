@@ -5413,7 +5413,10 @@
         "tap": "Join"
        },
        {
-        "wait": 1.0
+        "stepOpen": [
+         "Join the waitlist?",
+         "Cancel"
+        ]
        },
        {
         "tapText": "^Join the waitlist\\?$"

@@ -3485,6 +3485,23 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(TapMatrix.noopPass(quiet: true, changed: false, keysBefore: ["Accept now": 1], keysAfter: ["Accept now": 1],
                                           sigBefore: ["t:" + TapMatrix.liveKey("27:45")], sigAfter: ["t:" + TapMatrix.liveKey("Time's up")]),
                        "a countdown that turned into words passed")
+        // A text of an open step (CPB-STEP-TEXT): the step before the tap is what must still be there after it.
+        let words = ["Join the waitlist?", "Cancel"], open = ["keys": 4, "texts": 9, "b:Cancel": 1, "t:Cancel": 0, "b:Join the waitlist?": 0, "t:Join the waitlist?": 1]
+        func fault(_ before: [String: Int]?, _ after: [String: Int]?, _ seenBefore: Bool = true, _ seenAfter: Bool = true, _ p: String? = nil, words w: [String]? = nil) -> String? {
+            TapMatrix.openStepFault(words: w ?? words, before: before, after: after, seenBefore: seenBefore, seenAfter: seenAfter, picture: p)
+        }
+        let closed = ["keys": 3, "texts": 8, "b:Cancel": 0, "t:Cancel": 0, "b:Join the waitlist?": 0, "t:Join the waitlist?": 0]
+        XCTAssertNil(fault(open, open), "an open, unchanged step failed")
+        XCTAssertNotNil(fault(open, closed), "a step that closed passed")
+        XCTAssertNotNil(fault(closed, closed), "a step that never opened passed")
+        XCTAssertNotNil(fault(open, open.merging(["texts": 10]) { $1 }), "a text that came passed")
+        XCTAssertNotNil(fault(open, open.merging(["keys": 3]) { $1 }), "a key that went passed")
+        XCTAssertNotNil(fault(open, open, false), "a picture of the closed card before the tap passed")
+        XCTAssertNotNil(fault(open, open, true, false), "a picture of the closed card after the tap passed")
+        XCTAssertNotNil(fault(open, open, true, true, "changed at 1,1"), "a changed picture passed")
+        XCTAssertNotNil(fault(nil, open), "a step not read before the tap passed")
+        XCTAssertNotNil(fault(open, nil), "a step not read after the tap passed")
+        XCTAssertNotNil(fault(open, open, words: []), "a step with no words passed")
         // Just before a tap: what was read is still there.
         func live(_ l: String, _ x: CGFloat, key: Bool = true, hittable: Bool = true) -> TapMatrix.Item {
             TapMatrix.Item(label: l, isButton: key, frame: CGRect(x: x, y: 0, width: 10, height: 10), hittable: hittable)

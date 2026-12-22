@@ -77,6 +77,11 @@ WAIT_DRAWN = lambda word: {"waitDrawn": word}   # the flow goes on only once the
 MARK = {"mark": True}   # what is judged starts here; the steps before it set the state up, and send nothing
 
 
+def STEP_OPEN(*words):
+    """What follows is judged on the open step: these words drawn before the text's tap and still there after it."""
+    return {"stepOpen": list(words)}
+
+
 def SENT(*names):
     """A mark whose set-up steps send these, each once at most; anything else sent before it fails the case."""
     return {"mark": True, "sent": list(names)}
@@ -227,7 +232,7 @@ BEACON = {
                ("CPB-JOINSTEP-AUTORUN", ANSWER("Join", "Auto-run"), expect("sends", command="joinAuto")),
                ("CPB-AUTOSTEP-CANCEL", ANSWER("Join and start Auto", "Cancel"), expect("closes")),
                ("CPB-AUTOSTEP-GO", ANSWER("Join and start Auto", "Join & start auto"), expect("sends", command="joinAuto")),
-               ("CPB-STEP-TEXT", flow(TAP("Join"), WAIT(1.0), {"tapText": "^Join the waitlist\\?$"}), expect("noop")),
+               ("CPB-STEP-TEXT", flow(TAP("Join"), STEP_OPEN("Join the waitlist?", "Cancel"), {"tapText": "^Join the waitlist\\?$"}), expect("noop")),
                ("CPB-IDLE-PILL", key("Auto off. Join and start Auto"),
                 dict(step("Start auto-run?", "Cancel", "Join & start auto"), sameStepAs="CPB-IDLE-JOINAUTO"))],
     "B-idle-auto": [("CPB-RUN-PILL", key("Auto on. Stop Auto"), step("Stop auto-run?", "Cancel", "Stop auto"))],
@@ -1243,6 +1248,23 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(TapMatrix.noopPass(quiet: true, changed: false, keysBefore: ["Accept now": 1], keysAfter: ["Accept now": 1],
                                           sigBefore: ["t:" + TapMatrix.liveKey("27:45")], sigAfter: ["t:" + TapMatrix.liveKey("Time's up")]),
                        "a countdown that turned into words passed")
+        // A text of an open step (CPB-STEP-TEXT): the step before the tap is what must still be there after it.
+        let words = ["Join the waitlist?", "Cancel"], open = ["keys": 4, "texts": 9, "b:Cancel": 1, "t:Cancel": 0, "b:Join the waitlist?": 0, "t:Join the waitlist?": 1]
+        func fault(_ before: [String: Int]?, _ after: [String: Int]?, _ seenBefore: Bool = true, _ seenAfter: Bool = true, _ p: String? = nil, words w: [String]? = nil) -> String? {{
+            TapMatrix.openStepFault(words: w ?? words, before: before, after: after, seenBefore: seenBefore, seenAfter: seenAfter, picture: p)
+        }}
+        let closed = ["keys": 3, "texts": 8, "b:Cancel": 0, "t:Cancel": 0, "b:Join the waitlist?": 0, "t:Join the waitlist?": 0]
+        XCTAssertNil(fault(open, open), "an open, unchanged step failed")
+        XCTAssertNotNil(fault(open, closed), "a step that closed passed")
+        XCTAssertNotNil(fault(closed, closed), "a step that never opened passed")
+        XCTAssertNotNil(fault(open, open.merging(["texts": 10]) {{ $1 }}), "a text that came passed")
+        XCTAssertNotNil(fault(open, open.merging(["keys": 3]) {{ $1 }}), "a key that went passed")
+        XCTAssertNotNil(fault(open, open, false), "a picture of the closed card before the tap passed")
+        XCTAssertNotNil(fault(open, open, true, false), "a picture of the closed card after the tap passed")
+        XCTAssertNotNil(fault(open, open, true, true, "changed at 1,1"), "a changed picture passed")
+        XCTAssertNotNil(fault(nil, open), "a step not read before the tap passed")
+        XCTAssertNotNil(fault(open, nil), "a step not read after the tap passed")
+        XCTAssertNotNil(fault(open, open, words: []), "a step with no words passed")
         // Just before a tap: what was read is still there.
         func live(_ l: String, _ x: CGFloat, key: Bool = true, hittable: Bool = true) -> TapMatrix.Item {{
             TapMatrix.Item(label: l, isButton: key, frame: CGRect(x: x, y: 0, width: 10, height: 10), hittable: hittable)

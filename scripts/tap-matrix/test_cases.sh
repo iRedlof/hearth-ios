@@ -141,7 +141,7 @@ judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
 assert judges == ["judge", "judgeLock", "judgeApp"], judges
 passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
 assert passes == ['"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
-assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 3 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
+assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 4 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
 print("ok   evidence: the three judges, and only they, pass a tap, each by the one rule for what it may send")
 # Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
 # method's first case, an alarm reset and the probes, which judge nothing.
@@ -303,6 +303,9 @@ app = eng[eng.index("private func perform("):]; app = app[:app.index("\n    }\n"
 assert 'if textTapped { judged["coveredPoint"] = true }' in fun("runCase") and "pictureBefore = cardPicture(frame)" in app
 judge = fun("judge"); covered = judge[judge.index('if expect["coveredPoint"] as? Bool == true {'):]
 assert "log.reads == 0 && differs == nil" in covered and 'case _ where expect["coveredPoint"] as? Bool == true && outcome != "noop":' in judge
+text = next(c for c in seeds["cpb:B-idle"]["cases"] if c["row"] == "CPB-STEP-TEXT")["target"]["steps"]
+assert [next(iter(x)) for x in text] == ["tap", "stepOpen", "tapText"] and text[1]["stepOpen"] == ["Join the waitlist?", "Cancel"], text
+assert "Self.isQuiet(front: front, log) && log.reads == 0 && fault == nil" in judge[judge.index("if let open = openStep {"):]
 assert "guard scope != nil else { return [] }" in fun("countdownFrames"), "the island leaves something out of its picture"
 print("ok   the engine asks only a key whether it takes a tap, reads it again before the tap, and judges a text as a covered point")
 print("cases lint: all tests passed")
