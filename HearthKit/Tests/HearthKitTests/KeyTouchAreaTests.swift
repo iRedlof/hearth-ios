@@ -168,6 +168,20 @@ struct KeyTouchAreaTests {
         #expect(gap * Double(size.growth) >= KeyTouchArea.safetyGap)
         let grid = try Self.source("Shared/Panels/BeaconTileGrid.swift")
         #expect(grid.components(separatedBy: "spacing: PanelMetrics.gridSpacing * panelSize.growth)").count == 3, "rows and columns")
+        // Lights spaces its own grid, and its pager, with the slot's gap: the same one.
+        let slot = try Self.source("Shared/Panels/LightsSlot.swift"), lights = try Self.source("Shared/Panels/LightsPagedPanelView.swift")
+        #expect(slot.contains("    var gap: CGFloat { PanelMetrics.gridSpacing * growth }\n"))
+        #expect(lights.contains("VStack(spacing: slot.gap) {") && lights.contains("HStack(spacing: slot.gap) {"), "rows and columns")
+        #expect(lights.contains("HStack(alignment: .top, spacing: slot.gap) {"), "a tile and the pager")
+        // From a tile to the header's ↻ above it, and to a fix key below it: the section gap.
+        #expect(PanelLayout.sectionGap >= KeyTouchArea.safetyGap && PanelLayout.sectionGap * Double(size.growth) >= KeyTouchArea.safetyGap)
+        #expect(metrics.contains("static let sectionGap = CGFloat(PanelLayout.sectionGap)"))
+        #expect(slot.contains("    var sectionGap: CGFloat { PanelMetrics.sectionGap * growth }\n"))
+        #expect(lights.contains("Spacer(minLength: 0).frame(height: slot.sectionGap)\n                if plan?.showsTiles != false {"), "Lights: ↻ to a tile")
+        let body = try Self.source("Shared/Panels/BeaconPanelBody.swift"), card = try Self.source("Shared/Panels/BeaconTilePanelView.swift")
+        #expect(body.contains("    var itemsGap = PanelMetrics.sectionGap\n") && body.contains("items()\n                    .padding(.top, itemsGap)"))
+        #expect(card.contains("BeaconPanelBody(") && !card.contains("itemsGap"), "Quick actions and Favourites: ↻ to a tile")
+        #expect(card.contains("grid(fit, width: width, measure: measure)\n                                Spacer(minLength: PanelMetrics.sectionGap)\n"), "a tile to a fix key")
         for path in ["Shared/Panels/BeaconTilePanelView.swift", "Shared/Panels/BeaconTileGrid.swift", "Shared/Panels/BeaconPanelTile.swift",
                      "Shared/Panels/LightsPagedPanelView.swift", "Shared/Panels/LightsTile.swift"] {
             let source = try Self.source(path)
