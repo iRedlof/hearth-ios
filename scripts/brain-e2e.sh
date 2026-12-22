@@ -139,6 +139,7 @@ main() {
     trap on_exit EXIT
     trap 'exit 130' INT TERM HUP
     refuse_if_held
+    refuse_if_busy
     count_run
     http_setup
     say "Hearth Brain E2E: sandbox only"

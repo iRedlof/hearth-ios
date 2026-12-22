@@ -81,6 +81,13 @@ when production shows any of these:
 
 If that snapshot can't be read, the run doesn't start (exit 1).
 
+**Only on a quiet Mac.** The script refuses (75), before any call and without counting the run, at a load of 10 or
+more, while a build lock in `/tmp/hearth-locks` is held, or while `RECORDED` is there. It looks once, at the start,
+so whoever runs a trial holds the build locks until it ends. A lock held for the trial doesn't refuse it: write
+`trial` as the first word of its `.who` file (`xcodebuild.who` for `xcodebuild.lock`, `portal.who` for
+`portal.lock`) within the hour before the run, and overwrite it when letting go.
+`scripts/brain-leave-now.sh` never looks: a place is left whatever else runs.
+
 **Runs are pinned to one host.** The hourly limit, the lock and the DataDome hold marker live on
 the machine that runs the script (`~/.local/state/hearth/brain-e2e`). A second machine knows
 nothing of them. Run the live E2E from one host only (the owner's Mac), never from winbox, CI or a
@@ -156,12 +163,11 @@ The checks, in order (a failure skips the rest except 10 and 11):
     - A run across production's midnight fails safe: run it again.
 
 Exit codes: 0 passed, 1 a check failed, 64 refused argument or instance, 65 not the sandbox, 69
-DataDome hold, 75 rate limit, hold or another run, 78 configuration.
+DataDome hold, 75 rate limit, hold, a busy Mac or another run, 78 configuration.
 
 **A killed run.** Nothing is left to leave the line when the script is killed (`kill -9`, a dead Mac).
-So watch a live run from the join to "pass  leave-and-clean", with a second terminal ready. Run it on a
-quiet Mac: on a busy one each call costs up to 0.3 s more, and the leave with a target may have no time.
-If the output stops for 10 s while in line, or the window dies, run:
+So watch a live run from the join to "pass  leave-and-clean", with a second terminal ready. If the
+output stops for 10 s while in line, or the window dies, run:
 
 ```bash
 scripts/brain-leave-now.sh   # HEARTH_HA_URL set as for the run

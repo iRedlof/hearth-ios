@@ -233,6 +233,9 @@ expect "a missing test email makes no request" no_requests
 
 echo "- a loopback server that is not the fake gets every real-mode guard"
 start_real ok
+EXTRA_ENV="BRAIN_E2E_STATE_DIR= BRAIN_E2E_RELEASES_DIR= BRAIN_E2E_REGISTRY_URL= BRAIN_E2E_LOCKS_DIR=/nowhere" run_e2e
+expect "the quiet-Mac check can't be pointed elsewhere (78)" rc_is 78
+expect "it names the override" out_has "BRAIN_E2E_LOCKS_DIR is only for the tests"
 run_e2e
 expect "the test overrides are refused (78)" rc_is 78
 expect "it names the override" out_has "BRAIN_E2E_STATE_DIR is only for the tests"
@@ -964,6 +967,77 @@ expect "two runs pass" rc_is 0
 run_e2e
 expect "the third run in an hour exits 75" rc_is 75
 expect "the third run makes no request" no_requests
+
+echo "- only on a quiet Mac: load under 10, no build lock held, no quiet time"
+LOCKS="$WORK/locks"
+mkdir "$LOCKS"
+: >"$LOCKS/xcodebuild.lock"
+: >"$LOCKS/xcodebuild.who"
+quiet_run() { EXTRA_ENV="BRAIN_E2E_LOCKS_DIR=$LOCKS BRAIN_E2E_LOAD=$1" run_e2e; } # quiet_run <load>
+refused_as_busy() { # refused_as_busy <name> <words>
+    expect "$1: exits 75" rc_is 75
+    expect "$1: says why" out_has "$2"
+    expect "$1: makes no request" no_requests
+    expect "$1: is not counted as a run" [ ! -e "$CASE_DIR/state/runs" ]
+}
+start_fake ok
+quiet_run 10
+refused_as_busy "a load of 10" "the load is 10"
+start_fake ok
+hold_locks() { # hold_locks <lock files>: until free_locks
+    : >"$WORK/holder"
+    python3 -I -c 'import fcntl, sys, time
+held = [open(p) for p in sys.argv[1:]]
+for f in held: fcntl.flock(f, fcntl.LOCK_EX)
+print("held", flush=True); time.sleep(600)' "$@" >"$WORK/holder" &
+    HOLDER=$!
+    until [ -s "$WORK/holder" ]; do sleep 0.1; done
+}
+free_locks() { kill "$HOLDER" && wait "$HOLDER" 2>/dev/null || true; }
+hold_locks "$LOCKS/xcodebuild.lock"
+quiet_run 1
+refused_as_busy "a held build lock" "xcodebuild.lock is held"
+start_fake ok
+echo "tap-matrix, not the trial (held 13:53:49)" >"$LOCKS/xcodebuild.who"
+quiet_run 1
+refused_as_busy "a lock somebody else holds" "xcodebuild.lock is held"
+start_fake ok
+echo "trial (held 15:00:00)" >"$LOCKS/xcodebuild.who"
+quiet_run 1
+expect "a lock held for the trial itself doesn't refuse it" rc_is 0
+start_fake ok
+touch -t 202601010000 "$LOCKS/xcodebuild.who"
+quiet_run 1
+refused_as_busy "a trial's name left behind on another's lock" "xcodebuild.lock is held"
+free_locks
+start_fake ok
+: >"$LOCKS/portal.lock"
+echo "trial (held 15:00:00)" >"$LOCKS/xcodebuild.who"
+hold_locks "$LOCKS/xcodebuild.lock" "$LOCKS/portal.lock"
+quiet_run 1
+free_locks
+refused_as_busy "the trial's own lock and another's" "not quiet: portal.lock is held"
+start_fake ok
+echo "trial (held 15:00:00)" >"$LOCKS/xcodebuild.who"
+hold_locks "$LOCKS/xcodebuild.lock"
+quiet_run 10
+free_locks
+refused_as_busy "the trial's own lock at a load of 10" "the load is 10"
+start_fake ok
+: >"$LOCKS/RECORDED"
+quiet_run 1
+rm "$LOCKS/RECORDED"
+refused_as_busy "quiet time" "quiet time is on"
+start_fake ok
+quiet_run nonsense
+refused_as_busy "a load that can't be read" "could not be read"
+start_fake ok
+quiet_run 9.9
+expect "a load under 10 with every lock free runs" rc_is 0
+real_check() { # what a real run asks for, whatever the test overrides say
+    BRAIN_E2E_LOAD=1 BRAIN_E2E_LOCKS_DIR=/nowhere bash -c '. "$1"; TEST_HARNESS=0; PYTHON=echo; refuse_if_busy' _ "$E2E_DIR/lib/guard.sh" 2>&1 || true
+}
+expect "a real run reads this Mac's own load and /tmp/hearth-locks" grep -q -- "-I - 10 /tmp/hearth-locks\. Run" <<<"$(real_check | sed 's/  */ /g; s/ \././')"
 
 echo "- shellcheck"
 # -x follows brain-e2e.sh into every lib/ and checks/ file, so they are checked together.

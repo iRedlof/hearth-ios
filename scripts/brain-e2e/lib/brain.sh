@@ -84,7 +84,7 @@ guard_sandbox() {
     sandbox_call GET "admin/brain"
     while [ "$HTTP_STATUS" != 200 ] && [ "$tries" -gt 1 ]; do
         tries=$((tries - 1))
-        sleep 1
+        sleep "$IN_LINE_POLL_SECONDS"
         sandbox_call GET "admin/brain"
     done
     if [ "$HTTP_STATUS" != 200 ]; then

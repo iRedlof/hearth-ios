@@ -99,6 +99,9 @@ readonly LEAVE_BY_SECONDS_REAL=17
 readonly IN_LINE_POLL_SECONDS=0.2
 # Slower than this per call just before the join, and the script does not join (check 8).
 readonly MAX_CALL_MS=1000
+# The Mac is quiet: no run at this load or over, nor while anything holds a build lock (refuse_if_busy).
+readonly MAX_LOAD=10
+readonly BUILD_LOCKS_DIR=/tmp/hearth-locks
 readonly FAKE_NONCE_SHAPE='^[0-9a-f]{32}$'
 
 # load_config: HA_BASE, HA_TOKEN, TEST_EMAIL, SEARCH_LAT/LON, STATE_DIR, RELEASES_DIR, REGISTRY_BASE,
@@ -126,7 +129,8 @@ load_config() {
     is_fake_ha && TEST_HARNESS=1
     if [ "$TEST_HARNESS" = 0 ]; then
         local name
-        for name in BRAIN_E2E_STATE_DIR BRAIN_E2E_RELEASES_DIR BRAIN_E2E_REGISTRY_URL BRAIN_E2E_LEAVE_BY_SECONDS; do
+        for name in BRAIN_E2E_STATE_DIR BRAIN_E2E_RELEASES_DIR BRAIN_E2E_REGISTRY_URL BRAIN_E2E_LEAVE_BY_SECONDS \
+            BRAIN_E2E_LOAD BRAIN_E2E_LOCKS_DIR; do
             [ -z "$(printenv "$name" || true)" ] || refuse "$EXIT_CONFIG" "$name is only for the tests' fake HA"
         done
     fi
@@ -218,6 +222,43 @@ refuse_if_held() {
         refuse "$EXIT_TEMPFAIL" "a DataDome hold was seen; no run until $(date -r "$until" 2>/dev/null || echo "$until") (docs/BRAIN-TESTING.md)"
     fi
     rm -f "$file"
+}
+
+# refuse_if_busy: a busy Mac makes every call slower, and in line there are only seconds. Refuses at a
+# load (1 min) of MAX_LOAD or more, while a build lock (flock) is held, and during quiet time (RECORDED).
+# A lock held for this very trial doesn't refuse it: its .who file (xcodebuild.who for xcodebuild.lock)
+# begins with the word "trial" and was written within the last hour, so one left behind doesn't count.
+# What can't be read refuses too. Runs before this run is counted and before any call. The tests' fake
+# HA runs on busy machines: there it checks only what BRAIN_E2E_LOAD and BRAIN_E2E_LOCKS_DIR name.
+refuse_if_busy() {
+    local locks="$BUILD_LOCKS_DIR" load="" busy
+    if [ "$TEST_HARNESS" = 1 ]; then
+        [ -n "${BRAIN_E2E_LOCKS_DIR:-}" ] || return 0
+        locks="$BRAIN_E2E_LOCKS_DIR"
+        load="${BRAIN_E2E_LOAD:-}"
+    fi
+    busy="$("$PYTHON" -I - "$MAX_LOAD" "$locks" "$load" <<'EOF'
+import fcntl, os, pathlib, sys, time
+limit, locks, load = float(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
+load = float(load) if load else os.getloadavg()[0]
+why = [f"the load is {load:.0f} (it must be under {limit:.0f})"] if load >= limit else []
+def ours(lock):
+    who = lock.with_suffix(".who")
+    return who.exists() and who.read_text().split()[:1] == ["trial"] and time.time() - who.stat().st_mtime < 3600
+if locks.exists():
+    if (locks / "RECORDED").exists():
+        why.append("quiet time is on (RECORDED)")
+    for lock in sorted(p for p in locks.iterdir() if p.name.endswith(".lock")):
+        with open(lock) as held:
+            try:
+                fcntl.flock(held, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if not ours(lock):
+                    why.append(f"{lock.name} is held")
+print("; ".join(why))
+EOF
+    )" || busy="its load and build locks could not be read"
+    [ -z "$busy" ] || refuse "$EXIT_TEMPFAIL" "this Mac is not quiet: $busy. Run it when nothing is building (docs/BRAIN-TESTING.md)"
 }
 
 # remember_hold <iso until or empty>: later runs refuse until max(until, now + MIN_HOLD_SECONDS).
