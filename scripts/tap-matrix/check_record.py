@@ -28,6 +28,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scope_pins  # noqa: E402  (the pins and the approval's binding: one function for both scripts)
 
 HARNESS_VERSION = "1"
+# Scope approvals that are over (F-110's, given up unused): refused by id, whatever scopes.json says.
+RETIRED_APPROVALS = {"TF-QA89-109-110"}
 
 
 def git(repo, *args, check=True):
@@ -74,6 +76,9 @@ def scope_refusals(repo, sha, x, rec, scopes, names):
         return [f"scope {name!r} is not in scopes.json"]
     if not approval.get("text") or not approval.get("id"):
         return [f"scope {name!r} has no owner approval"]
+    retired = RETIRED_APPROVALS & {approval["id"], (rec.get("scopeApproval") or {}).get("id")}
+    if retired:
+        return [f"the scope approval {sorted(retired)[0]} is retired: a release needs the full matrix"]
     # Review I5: pinned to the approved scope definition as it is at S (rows, paths, baseline).
     if rec.get("scopeSha256") != hashlib.sha256(json.dumps(spec, sort_keys=True, ensure_ascii=False).encode()).hexdigest():
         out.append("its scope definition isn't the one in scopes.json at this commit")
@@ -107,8 +112,9 @@ def scope_refusals(repo, sha, x, rec, scopes, names):
     if any(c != f"releases/ios/{x}.json" for c in changed):
         out.append("a scoped record covers only the commit it ran (it is not reused for a later commit)")
     # Once, by history (review I5): every record ever added under releases/ios/ in S's history, even
-    # one deleted since, that cites this approval and isn't this record is an earlier use.
-    log = git(repo, "log", "--no-renames", "--diff-filter=A", "--format=%H", "--name-only", sha, "--", "releases/ios", check=False)
+    # one deleted since, that cites this approval and isn't this record is an earlier use. --full-history
+    # and -m: also one added and deleted on a merged branch, or added by a merge itself.
+    log = git(repo, "log", "--full-history", "-m", "--no-renames", "--diff-filter=A", "--format=%H", "--name-only", sha, "--", "releases/ios", check=False)
     commit = None
     for line in log.stdout.splitlines():
         line = line.strip()
@@ -121,7 +127,7 @@ def scope_refusals(repo, sha, x, rec, scopes, names):
             cites = (json.loads(other.stdout).get("scopeApproval") or {}).get("id") if other.returncode == 0 else None
         except ValueError:
             cites = None
-        if cites == approval["id"]:
+        if cites == approval["id"] and not any(f"already used by {line} " in o for o in out):
             out.append(f"the scope approval {approval['id']} was already used by {line} (added in {commit[:12]})")
     return out
 

@@ -40,6 +40,8 @@ jobs:
           python3 -I scripts/tap-matrix/cases.py --check
       - name: The release gate's own tests (C1 build binding, I1 verdicts, I2 overrides)
         run: bash scripts/tap-matrix/test_check_record.sh
+      - name: A release runs only on main's latest commit
+        run: bash scripts/tap-matrix/test_main_latest.sh
       - name: The coverage guard's own tests (I3 confirm steps, F-103 URLs, stages)
         run: bash scripts/tap-matrix/test_guard.sh
       - name: Simulator-only (I4)

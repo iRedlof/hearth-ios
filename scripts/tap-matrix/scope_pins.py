@@ -52,9 +52,12 @@ def problems(repo, sha, scope):
 def redigest_problems(repo, sha, name, approval_id):
     """Round-4 review: once the approval carries a definitionDigest, every later change of that digest
     in history must come with a `reconfirmations` entry {old, new, by, date, reason} added IN THE SAME
-    commit, so each re-digest is a visible, attributable edit."""
-    log = subprocess.run(["git", "-C", repo, "log", "--reverse", "--format=%H", sha, "--", "docs/tap-matrix/scopes.json"],
+    commit, so each re-digest is a visible, attributable edit. --full-history: without it git skips the
+    side of a merge whose file was not kept, and with it a retirement. Such a merge isn't listed either,
+    so the file at `sha` itself is always the last state judged."""
+    log = subprocess.run(["git", "-C", repo, "log", "--full-history", "--topo-order", "--reverse", "--format=%H", sha, "--", "docs/tap-matrix/scopes.json"],
                          capture_output=True, text=True).stdout.split()
+    log = [c for c in log if c != sha] + [sha]
     out, prev_digest, prev_entries, broken = [], None, [], None
     for commit in log:
         raw = subprocess.run(["git", "-C", repo, "show", f"{commit}:docs/tap-matrix/scopes.json"], capture_output=True, text=True)
