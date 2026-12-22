@@ -116,6 +116,8 @@ public struct CommandTarget: Sendable, Equatable {
         case (_, .waiting): return sameStations(identity)
         case (.offered, .offered), (.held, .held), (.offered, .held):
             guard deviceId.accepts(identity.deviceID), port.accepts(identity.port) else { return false }
+            // With no charger named on either side only the stations tell two of them apart (QA-212).
+            if deviceId.given == nil, identity.deviceID == nil, !sameStations(identity) { return false }
             return phase != identity.phase || startMs.accepts(identity.startMs)
         case (.waiting, _), (.other, _), (.held, .offered): return false
         }

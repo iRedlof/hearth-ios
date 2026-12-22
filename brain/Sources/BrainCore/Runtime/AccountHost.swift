@@ -87,6 +87,8 @@ public actor AccountHost {
     private let uptime: BrainUptime
     /// Every push registration, one at a time across all accounts (`registerPush`).
     var pushRegistrations = FIFOGate()
+    /// Phones let go at the start whose own account could not save them yet (`keepStrays`).
+    var strays: [PushDevice] = []
 
     public init(role: BrainRole, registry: any AccountRegistry, gate: any CallGate, secrets: SecretRegistry,
                 log: BrainLog, clock: any BrainClock, keyDirectory: URL, phoneIds: PhoneIds,
@@ -152,6 +154,7 @@ public actor AccountHost {
         running = true
         for unit in units.values { launch(unit) }
         let beats = Task { [uptime] in await uptime.run() }
+        let retries = Task { await keepStrays() }
         while !Task.isCancelled {
             // Throws only on cancellation, which ends the wait.
             do { try await Task.sleep(nanoseconds: 3_600_000_000_000) } catch { break }
@@ -162,7 +165,9 @@ public actor AccountHost {
         stopping.values.forEach { $0.cancel() }
         for loop in stopping.values { await loop.value }
         beats.cancel()
+        retries.cancel()
         await beats.value
+        await retries.value
     }
 
     private func launch(_ unit: AccountUnit) {

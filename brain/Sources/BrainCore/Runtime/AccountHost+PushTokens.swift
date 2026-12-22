@@ -62,17 +62,61 @@ extension AccountHost {
     /// that one cannot take it, it is let go all the same: an account never alerts another's phone.
     private func move(_ phone: PushDevice, from runtime: AccountRuntime, to linked: AccountId) async {
         do {
-            let own = try await lease(.account(linked)).get()
-            defer { release(own.id) }
-            // As registered when it last did, so it is not taken for a phone long silent.
-            let moved = phone.timed(registeredAt: phone.registrationTime, lastRegisteredAt: phone.lastRegisteredAt,
-                                    lastCommandAt: phone.lastCommandAt)
-            try await register(moved, merge: PushRegistrationMerge(), on: own)
+            try await save(phone, on: linked)
         } catch {
+            strays.append(phone)
             await log.error("\(phone.label) could not move to \(linked.rawValue), its account (\(type(of: error))): "
-                + "no alerts until it registers again")
+                + "no alerts until it is saved there (tried again) or registers again")
         }
         await release(phone, from: [runtime])
+    }
+
+    private func save(_ phone: PushDevice, on linked: AccountId) async throws {
+        let own = try await lease(.account(linked)).get()
+        defer { release(own.id) }
+        // As registered when it last did, so it is not taken for a phone long silent.
+        let moved = phone.timed(registeredAt: phone.registrationTime, lastRegisteredAt: phone.lastRegisteredAt,
+                                lastCommandAt: phone.lastCommandAt)
+        try await register(moved, merge: PushRegistrationMerge(), on: own)
+    }
+
+    /// The phones whose move could not be saved (`strays`) are tried again until each is saved, has
+    /// registered by itself, or is linked to no account any more (QA-212). Part of `run`.
+    func keepStrays() async {
+        var tries = 0
+        while !strays.isEmpty {
+            // Throws only on cancellation: the brain stops.
+            do { try await clock.sleep(until: clock.now() + StrayRetry.delay(after: tries)) } catch { return }
+            tries += 1
+            await retryStrays()
+        }
+    }
+
+    /// One try for each. How many are left.
+    @discardableResult
+    func retryStrays() async -> Int {
+        if !pushRegistrations.claim() { await withCheckedContinuation { pushRegistrations.wait($0) } }
+        defer { pushRegistrations.leave() }
+        var left: [PushDevice] = []
+        for phone in strays {
+            guard let linked = await linkedAccount(phone), await !registeredAgain(phone) else { continue }
+            do {
+                try await save(phone, on: linked)
+                await log.info("\(phone.label) moved to \(linked.rawValue), its account")
+            } catch { left.append(phone) } // Said when it first failed; the next try is planned.
+        }
+        strays = left
+        return left.count
+    }
+
+    /// Whether an account holds this phone, or one of its tokens, by a registration made since.
+    private func registeredAgain(_ phone: PushDevice) async -> Bool {
+        let tokens = Set(phone.tokens)
+        for runtime in runtimes {
+            let held = await runtime.pushes.registeredDevices()
+            if held.contains(where: { $0.deviceId == phone.deviceId || !tokens.isDisjoint(with: $0.tokens) }) { return true }
+        }
+        return false
     }
 
     private func release(_ phone: PushDevice, from others: [AccountRuntime]) async {
@@ -80,4 +124,10 @@ extension AccountHost {
             await log.info("\(phone.label) belongs to another account: \(other.id.rawValue) released it")
         }
     }
+}
+
+/// When a stray phone's save is tried again (`AccountHost.keepStrays`): after 1, 5 and 15 min, then hourly.
+enum StrayRetry {
+    static func delay(after tries: Int) -> TimeInterval { tries < waits.count ? waits[tries] : 3600 }
+    private static let waits: [TimeInterval] = [60, 300, 900]
 }

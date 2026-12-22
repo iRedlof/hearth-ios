@@ -191,8 +191,10 @@ extension AccountRuntime {
     /// changes, and at most every `QueueReadPolicy.placeEvery` (0.3.23: run or not, since a queue
     /// with no run is read every 60 s too).
     /// Returns the reading's identity: nil when there was no good reply, or it did not map.
+    /// `checkOnly`: a refused command's check (QA-212). Shown only: no further read (the next reading makes
+    /// them), and not handed to Auto, which acts on its own readings.
     @discardableResult
-    func observe(_ outcome: CpReadOutcome) async -> CpObservedIdentity? {
+    func observe(_ outcome: CpReadOutcome, checkOnly: Bool = false) async -> CpObservedIdentity? {
         guard case .ok(_, let body) = outcome else {
             phone = phone.markedStale()
             return nil
@@ -203,7 +205,11 @@ extension AccountRuntime {
         var placeSkipped = false
         if case .inLine(_, let state, _, _, _) = cpWaitlistFrom(body, nil) {
             let paced = paceTime(at: now)
-            if placeInLineDue(state: state, at: paced) {
+            if checkOnly {
+                // A place kept from another state is not this one's.
+                if state != spot?.state { (auto.placeInLineReadAt, phone.inline) = (nil, nil) }
+                placeSkipped = true
+            } else if placeInLineDue(state: state, at: paced) {
                 inline = await readPlaceInLine()
                 auto.placeInLineReadAt = paced
             } else {
@@ -226,8 +232,8 @@ extension AccountRuntime {
         await journalReadingIfChanged(JournalReading(identity: observation?.identity, spot: next),
                                       mapped: observation != nil)
         journalUnreadable(observation == nil)
-        auto.pending = observation
-        await observePhone(statusJson: body, inline: inline, placeSkipped: placeSkipped)
+        if !checkOnly { auto.pending = observation }
+        await observePhone(statusJson: body, inline: inline, placeSkipped: placeSkipped, keptOnly: checkOnly)
         // F-98b: only a reading that mapped is a good one: it ends the lapse's warning (and its kept start).
         if observation != nil { await endSignInLapse() }
         return observation?.identity
