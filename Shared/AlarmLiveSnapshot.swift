@@ -31,6 +31,7 @@ enum AlarmLiveSnapshot {
             }
             // A Lock's deferred "Can't confirm", decided by this fresh reading if it answers.
             if let config = merged.config { LockConfirmSafety.settle(store: store, scope: merged.scope, name: lockName(config)) }
+            await GoodnightShared.settle(merged)
             return alarmStoredSnapshot(closeFollowUp(HaConfigStore.context() ?? merged, now: now), now: now)
         } catch { return cached(now: now, error: "Can't save readings · Refresh to retry") }
     }

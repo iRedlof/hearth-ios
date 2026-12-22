@@ -31,6 +31,7 @@ enum AlarmActionRuntime {
         guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
                 entityID: entityID, action: action), let config = started.config,
               let operation = started.alarmOperation else { return }
+        await GoodnightShared.superseded()
         await notify()
         let client = HaClient(config)
         let isCurrent: @Sendable () -> Bool = {

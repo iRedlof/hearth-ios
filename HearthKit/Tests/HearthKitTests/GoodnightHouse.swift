@@ -1,0 +1,148 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import HearthCore
+@testable import HearthKit
+
+/// A made-up Home Assistant with its own time, for running the production Goodnight. Commands change
+/// it; `pause` stops the run right before a request leaves, as iOS does.
+final class GoodnightHouse: @unchecked Sendable {
+    struct Command: Equatable {
+        let service: String
+        let ids: [String]
+        let at: TimeInterval
+        /// Since the last reading that covers it.
+        let readAge: TimeInterval
+    }
+
+    /// 22:00 UTC.
+    static let tap = Date(timeIntervalSince1970: 1_799_964_000)
+    static let garage = "cover.test_garage", door = "lock.test_door", panel = "alarm_control_panel.test"
+
+    private let lock = NSRecursiveLock()
+    private let instant = ContinuousClock().now
+    private var wall: TimeInterval = 0
+    private var continuous: TimeInterval = 0
+    private var states: [(id: String, state: String, more: String)]
+    private var closingUntil: [String: TimeInterval] = [:]
+    private var armed: (at: TimeInterval, as: String)?
+    private var lastRead: [String: TimeInterval] = [:]
+    private var _paths: [String] = []
+    private var asked = 0
+    private var _commands: [Command] = []
+    private var _record: ActionHistoryRecord?
+
+    /// How long each answer takes.
+    var latency: TimeInterval = 0.2
+    /// How long a garage takes to close.
+    var closing: TimeInterval = 12
+    /// How long the alarm says `arming` before it is armed, and what it then becomes (nil: as asked).
+    var exitDelay: TimeInterval = 0
+    var endsAs: String?
+    /// Runs right before request n leaves (before the last check); a stopped request counts too.
+    var before: (@Sendable (Int) -> Void)?
+    /// The status a path answers instead; the command isn't done.
+    var status: [String: Int] = [:]
+    /// Accepted, but nothing happens.
+    var ignored: Set<String> = []
+    /// The whole `/api/states` reply, in place of the house's.
+    var statesReply: String?
+
+    init(_ states: [(id: String, state: String, more: String)] = GoodnightHouse.usual) { self.states = states }
+
+    static func light(_ id: String, _ state: String = "on", _ more: String = "") -> (id: String, state: String, more: String) {
+        ("light.\(id)", state, more)
+    }
+    static func cover(_ id: String, _ state: String, name: String = "Test garage") -> (id: String, state: String, more: String) {
+        (id, state, #","device_class":"garage","supported_features":15,"friendly_name":"\#(name)""#)
+    }
+    static let secure = [(id: door, state: "unlocked", more: ""), (id: panel, state: "disarmed", more: #","supported_features":7"#)]
+    static let usual = [cover(garage, "open"), light("test_lamp"), light("test_spot")] + secure
+
+    var paths: [String] { lock.withLock { _paths } }
+    var commands: [Command] { lock.withLock { _commands } }
+    var record: ActionHistoryRecord? { lock.withLock { _record } }
+    /// The alarm as a later reading of Hearth's finds it.
+    var alarmReading: HaStateReading {
+        let json = lock.withLock { row(states.first { $0.id == Self.panel }!) }
+        return HaStateReading(entityID: Self.panel, json: json, checkedAt: clock().now)
+    }
+    var elapsed: TimeInterval { lock.withLock { continuous } }
+    func services() -> [String] { commands.map(\.service) }
+
+    func pass(_ seconds: TimeInterval) { pass(wall: seconds, continuous: seconds) }
+    func pass(wall: TimeInterval, continuous: TimeInterval) {
+        lock.withLock { self.wall += wall; self.continuous += continuous }
+    }
+
+    func clock() -> GoodnightClock {
+        GoodnightClock(now: { self.lock.withLock { (Self.tap.addingTimeInterval(self.wall), self.instant.advanced(by: .seconds(self.continuous))) } })
+    }
+
+    func haConfig(doors: [String] = [], garage: String? = GoodnightHouse.garage, lock: String = GoodnightHouse.door,
+                  panel: String = GoodnightHouse.panel) -> HaConfig {
+        HaConfig(baseUrl: "https://home.invalid", token: "inert", entityId: panel, lockId: lock,
+                 doorIdsJson: "[" + doors.map { #""\#($0)""# }.joined(separator: ",") + "]", garageId: garage ?? "")
+    }
+
+    func run(_ config: GoodnightConfig = GoodnightConfig(enabled: true), ha: HaConfig? = nil, clock: GoodnightClock? = nil,
+             latest: (@Sendable () -> GoodnightConfig)? = nil, ours: @escaping @Sendable () -> Bool = { true },
+             willArm: @Sendable () async -> Void = {}) async -> GoodnightResult {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let ha = ha ?? haConfig()
+        let client = HaClient(ha, tokenProvider: {
+            // Counted here, not by `paths`: a request stopped at the last check never gets there.
+            let hook = self.lock.withLock { () -> ((@Sendable (Int) -> Void)?, Int) in
+                defer { self.asked += 1 }
+                return (self.before, self.asked)
+            }
+            hook.0?(hook.1)
+            return "inert"
+        }, transport: { try self.answer($0) })
+        return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, willArm: willArm, client: client,
+                                          calendar: calendar, sleep: { self.pass($0) },
+                                          record: { record, _ in self.lock.withLock { self._record = record } })
+    }
+
+    private func answer(_ request: URLRequest) throws -> (Data, URLResponse) {
+        try lock.withLock {
+            let path = request.url!.path
+            _paths.append(path)
+            defer { pass(latency) }
+            var code = status[path] ?? 200
+            var reply = "[]"
+            if path.hasPrefix("/api/services/") {
+                let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+                let ids = body["entity_id"] as? [String] ?? [body["entity_id"] as! String]
+                let read = lastRead[ids[0]] ?? lastRead["all"]
+                _commands.append(Command(service: String(path.dropFirst(14)), ids: ids, at: continuous,
+                                         readAge: read.map { continuous - $0 } ?? .infinity))
+                if code < 400 || code >= 500 { ids.filter { !ignored.contains($0) }.forEach { apply(path, $0) } }
+            } else if path == "/api/states" {
+                reply = statesReply ?? "[" + states.map(row).joined(separator: ",") + "]"
+                lastRead["all"] = continuous + latency
+            } else {
+                let id = String(path.dropFirst("/api/states/".count))
+                if let state = states.first(where: { $0.id == id }) { reply = row(state) } else { code = 404 }
+                lastRead[id] = continuous + latency
+            }
+            return (Data(reply.utf8), HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    private func apply(_ path: String, _ id: String) {
+        let new = path.hasSuffix("turn_off") ? "off" : path.hasSuffix("lock/lock") ? "locked"
+            : path.hasSuffix("arm_night") ? "armed_night" : path.hasSuffix("arm_home") ? "armed_home" : "closing"
+        if new.hasPrefix("armed_") { armed = (continuous + exitDelay, endsAs ?? new) }
+        if new == "closing" { closingUntil[id] = continuous + closing }
+        states = states.map { $0.id == id ? ($0.id, new, $0.more) : $0 }
+    }
+
+    private func row(_ entity: (id: String, state: String, more: String)) -> String {
+        let shut = closingUntil[entity.id].map { continuous >= $0 } ?? false
+        let alarm = entity.id == Self.panel ? armed.map { continuous >= $0.at ? $0.as : "arming" } : nil
+        return #"{"entity_id":"\#(entity.id)","state":"\#(alarm ?? (shut ? "closed" : entity.state))","attributes":{"x":0\#(entity.more)}}"#
+    }
+}

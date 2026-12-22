@@ -1,0 +1,216 @@
+import Foundation
+import Testing
+@testable import HearthCore
+@testable import HearthKit
+
+/// QA-206, F-61b: iOS can pause Goodnight anywhere. Nothing it still had to do may go out late.
+@Suite("Goodnight never sends a late step (QA-206)")
+struct GoodnightLateStepsTests {
+    typealias House = GoodnightHouse
+
+    @Test func aSlowNormalRunFinishes() async {
+        let house = House([House.cover(House.garage, "open")] + (1...60).map { House.light("test_\($0)") } + House.secure)
+        house.latency = 1.5
+        house.closing = 18
+        let result = await house.run()
+        #expect(result.completed)
+        #expect(result.summary == "Goodnight completed successfully.")
+        #expect(house.services() == ["cover/close_cover", "light/turn_off", "lock/lock", "alarm_control_panel/alarm_arm_night"])
+        #expect(house.commands[1].ids.count == 60)
+        #expect(house.elapsed < 40)
+        #expect(house.record?.entityIDs == [House.garage] + (1...60).map { "light.test_\($0)" } + [House.door, House.panel])
+        #expect(house.record?.timestamp == House.tap)
+    }
+
+    /// Paused right before each request in turn, and resumed after the run's limit.
+    @Test func pausedAnywhereAndResumedMinutesLaterSendsNothingMore() async {
+        let normal = House()
+        _ = await normal.run()
+        let last = normal.paths.lastIndex { $0.hasPrefix("/api/services/") }!
+        #expect(normal.commands.count == 4)
+        for at in 0..<normal.paths.count {
+            let house = House()
+            house.before = { if $0 == at { house.pass(301) } }
+            let result = await house.run()
+            #expect(house.commands.allSatisfy { $0.at < 300 }, "paused before request \(at)")
+            #expect(house.commands.count == normal.paths[..<at].filter { $0.hasPrefix("/api/services/") }.count)
+            if at <= last {
+                #expect(!result.completed && house.record == nil)
+                #expect(result.summary.hasPrefix("Goodnight didn't finish. "))
+            }
+        }
+    }
+
+    /// A shorter pause stops the step it fell in; the steps after it still read first and go.
+    @Test(arguments: [16.0, 100]) func aShortPauseStopsOnlyItsOwnStep(pause: TimeInterval) async {
+        let normal = House()
+        _ = await normal.run()
+        for (command, words) in [("/api/services/cover/close_cover", "Garage wasn't closed."),
+                                 ("/api/services/light/turn_off", "Lights weren't turned off."),
+                                 ("/api/services/lock/lock", "Door wasn't locked."),
+                                 ("/api/services/alarm_control_panel/alarm_arm_night", "Alarm wasn't armed.")] {
+            let send = normal.paths.firstIndex(of: command)!
+            for at in [send - 1, send] {     // before its read, and between its read and its send
+                let house = House()
+                house.before = { if $0 == at { house.pass(pause) } }
+                let result = await house.run()
+                #expect(house.commands.count == 3, "\(command) \(at)")
+                #expect(!house.paths.contains(command))
+                #expect(result.summary == "Goodnight didn't finish. \(words)")
+            }
+        }
+    }
+
+    /// 6 s between the read and the send is over the 5 s limit, well inside the step's 15 s.
+    @Test func aCommandLeavesWithinFiveSecondsOfItsRead() async {
+        let house = House()
+        house.before = { if $0 == 2 { house.pass(6) } }
+        let result = await house.run()
+        #expect(result.summary == "Goodnight didn't finish. Garage wasn't closed.")
+        #expect(house.commands.allSatisfy { $0.readAge <= 5 })
+    }
+
+    /// Either clock is enough to stop it: the wall clock can be set back while the time passes, or jump.
+    @Test(arguments: [(-3600.0, 400.0), (400, 1), (-3600, 1)])
+    func eitherClockStopsTheRun(wall: TimeInterval, continuous: TimeInterval) async {
+        for at in 0..<9 {
+            let house = House()
+            house.before = { if $0 == at { house.pass(wall: wall, continuous: continuous) } }
+            _ = await house.run()
+            #expect(house.commands.count == house.paths.prefix(at).filter { $0.hasPrefix("/api/services/") }.count)
+        }
+    }
+
+    @Test func aRunStartsWithinTwoMinutesOrNotAtAll() async {
+        let late = House()
+        late.before = { if $0 == 0 { late.pass(121) } }
+        let result = await late.run()
+        #expect(late.commands.isEmpty && late.paths.count == 1, "it reads nothing more either")
+        #expect(result.summary == "Goodnight didn't finish. Garage wasn't closed. Lights weren't turned off. Door wasn't locked. Alarm wasn't armed.")
+        let slow = House()
+        slow.closing = 3
+        slow.before = { if $0 == 0 { slow.pass(115) } }
+        #expect(await slow.run().completed)
+    }
+
+    /// Tapped in its last minute, started after its end.
+    @Test func aRunStartsOnlyInsideItsHours() async {
+        let house = House()
+        house.pass(3_590)     // 22:59:50, and the hours end at 23:00
+        house.before = { if $0 == 0 { house.pass(30) } }
+        let result = await house.run(GoodnightConfig(enabled: true, startHour: 21, endHour: 23), clock: house.clock())
+        #expect(house.commands.isEmpty && !result.completed)
+    }
+
+    // MARK: - The garage is read right before
+
+    @Test(arguments: [("closed", "Goodnight completed successfully."),
+                      ("opening", "Goodnight didn't finish. Garage wasn't closed."),
+                      ("closing", "Goodnight didn't finish. No answer from the garage."),
+                      ("unknown", "Goodnight didn't finish. Couldn't read the garage, so it wasn't closed."),
+                      ("unavailable", "Goodnight didn't finish. Couldn't read the garage, so it wasn't closed.")])
+    func onlyAnOpenGarageIsClosed(state: String, summary: String) async {
+        let house = House([House.cover(House.garage, state)] + House.secure)
+        #expect(await house.run().summary == summary)
+        #expect(house.services() == ["lock/lock", "alarm_control_panel/alarm_arm_night"])
+    }
+
+    @Test func anUnreadableGarageIsNeverClosed() async {
+        let house = House()
+        house.status = ["/api/states/\(House.garage)": 502]
+        #expect(await house.run().summary == "Goodnight didn't finish. Couldn't read the garage, so it wasn't closed.")
+        #expect(!house.services().contains("cover/close_cover"))
+    }
+
+    @Test func severalGaragesAreNamed() async {
+        let house = House([House.cover("cover.test_left", "open", name: "Test left"), House.cover("cover.test_right", "opening", name: "Test right"),
+                           House.cover("cover.test_gate", "unknown", name: "Test gate"), House.cover("cover.test_slow", "open", name: "Test slow")] + House.secure)
+        house.ignored = ["cover.test_slow"]
+        let ha = house.haConfig(doors: ["cover.test_left", "cover.test_right", "cover.test_gate", "cover.test_slow"], garage: nil)
+        #expect(await house.run(ha: ha).summary
+            == "Goodnight didn't finish. Test right wasn't closed. Couldn't read Test gate, so it wasn't closed. No answer from Test slow.")
+    }
+
+    // MARK: - Sent, but not confirmed
+
+    @Test func whatHomeAssistantNeverConfirmedIsNoAnswer() async {
+        let house = House()
+        house.ignored = [House.garage, House.door, House.panel]
+        let result = await house.run()
+        #expect(house.commands.count == 4)
+        #expect(result.summary == "Goodnight didn't finish. No answer from the garage. No answer from the lock. Couldn't confirm the alarm armed.")
+        #expect(house.record == nil)
+    }
+
+    /// A 5xx may have arrived: what the house then shows decides. A 4xx is a refusal.
+    @Test func anUnknownDeliveryIsReadAgainAndARefusalIsNot() async {
+        let commands = ["cover/close_cover", "light/turn_off", "lock/lock", "alarm_control_panel/alarm_arm_night"]
+        let unknown = House()
+        unknown.status = Dictionary(uniqueKeysWithValues: commands.map { ("/api/services/\($0)", 502) })
+        #expect(await unknown.run().completed)
+        #expect(unknown.services() == commands, "each once: never sent again")
+        let refused = House()
+        refused.status = Dictionary(uniqueKeysWithValues: commands.map { ("/api/services/\($0)", 400) })
+        #expect(await refused.run().summary
+            == "Goodnight didn't finish. Garage wasn't closed. Lights weren't turned off. Door wasn't locked. Alarm wasn't armed.")
+        #expect(refused.services() == commands)
+    }
+
+    /// Nothing is sent to an alarm that isn't off, and the answer says how it was found. Only one that
+    /// is already armed lets the run say it completed; none is recorded as a full Goodnight.
+    @Test(arguments: [("armed_home", "Goodnight completed successfully. The alarm was already armed Home, so it wasn't changed to Night."),
+                      ("armed_away", "Goodnight completed successfully. The alarm was already armed Away, so it wasn't changed to Night."),
+                      ("armed_custom_bypass", "Goodnight completed successfully. The alarm was already armed, so it wasn't changed to Night."),
+                      ("arming", "Goodnight didn't finish. The alarm was already arming."),
+                      ("pending", "Goodnight didn't finish. The alarm was already arming."),
+                      ("triggered", "Goodnight didn't finish. The alarm is going off, so Goodnight didn't change it."),
+                      ("disarming", "Goodnight didn't finish. Alarm wasn't armed."),
+                      ("unavailable", "Goodnight didn't finish. Alarm wasn't armed.")])
+    func anAlarmThatIsNotOffIsLeftAlone(state: String, summary: String) async {
+        let house = House([(id: House.panel, state: state, more: #","supported_features":7"#)])
+        let result = await house.run(ha: house.haConfig(garage: nil, lock: ""))
+        #expect(house.commands.isEmpty)
+        #expect(result.summary == summary)
+        #expect(!result.armed && house.record == nil)
+    }
+
+    @Test func anAlreadyArmedAlarmNeverHidesAnotherFailure() async {
+        let house = House([(id: House.door, state: "jammed", more: ""), (id: House.panel, state: "armed_away", more: "")])
+        house.ignored = [House.door]
+        #expect(await house.run(GoodnightConfig(enabled: true, armMode: .home), ha: house.haConfig(garage: nil)).summary
+            == "Goodnight didn't finish. No answer from the lock. The alarm was already armed Away, so it wasn't changed to Home.")
+    }
+
+    // MARK: - Lights
+
+    @Test func lightsAreConfirmedToo() async {
+        let some = House(); some.ignored = ["light.test_spot"]
+        #expect(await some.run().summary == "Goodnight didn't finish. Some lights weren't turned off.")
+        #expect(some.record == nil)
+        let none = House(); none.ignored = ["light.test_spot", "light.test_lamp"]
+        #expect(await none.run().summary == "Goodnight didn't finish. Lights weren't turned off.")
+        let unseen = House()
+        unseen.before = { _ in if unseen.services().contains("light/turn_off") { unseen.status["/api/states"] = 502 } }
+        #expect(await unseen.run(ha: unseen.haConfig(garage: nil)).summary == "Goodnight didn't finish. No answer from the lights.")
+    }
+
+    /// "Keep on" saved while the run is going counts, up to the moment the request leaves.
+    @Test func keepOnIsReadRightBeforeTheSend() async {
+        let house = House()
+        let old = GoodnightConfig(enabled: true)
+        let new = old.keepingOn(["light.test_lamp"], single: true)
+        #expect(await house.run(old, latest: { new }).completed)
+        #expect(house.commands[1].ids == ["light.test_spot"])
+        #expect(house.record?.entityIDs == [House.garage, "light.test_spot", House.door, House.panel])
+
+        let late = House()
+        let result = await late.run(old, latest: { late.elapsed > 50 ? new : old })
+        #expect(result.completed)
+        let changed = House()
+        let send = late.paths.firstIndex(of: "/api/services/light/turn_off")!
+        changed.before = { if $0 == send { changed.ignored = ["saved"] } }
+        #expect(await changed.run(old, latest: { changed.ignored.isEmpty ? old : new }).summary
+            == "Goodnight didn't finish. Lights weren't turned off.")
+        #expect(!changed.services().contains("light/turn_off"))
+    }
+}

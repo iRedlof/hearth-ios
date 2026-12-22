@@ -51,41 +51,16 @@ struct GoodnightGarageTests {
 
     @Test("The runtime closes the selected garage and each cover once")
     func runtimeClosesSelectedGarage() async {
-        let closed = ClosedCovers()
-        let result = await GoodnightRuntime.run(
-            config: GoodnightConfig.default,
-            haConfig: haConfig(doors: #"["cover.side_gate","cover.garage"]"#, garage: "cover.garage"),
-            now: Date(),
-            injectedFetchState: { _ in ([], true) },
-            injectedCloseCover: { await closed.record($0) },
-            injectedTurnOffLights: { _ in },
-            injectedRecord: { _ in },
-            client: GoodnightTestHouse().client(haConfig()),
-            wait: {}
-        )
-        #expect(await closed.ids == ["cover.side_gate", "cover.garage"])
+        let house = GoodnightHouse([GoodnightHouse.cover("cover.side_gate", "open"), GoodnightHouse.cover("cover.garage", "open")])
+        let result = await house.run(ha: house.haConfig(doors: ["cover.side_gate", "cover.garage"], garage: "cover.garage", lock: "", panel: ""))
+        #expect(house.commands.map(\.ids) == [["cover.side_gate"], ["cover.garage"]])
         #expect(result.garagesClosed)
     }
 
     @Test("The runtime closes a garage chosen only in the Garage setting")
     func runtimeClosesGarageOutsideDoors() async {
-        let closed = ClosedCovers()
-        _ = await GoodnightRuntime.run(
-            config: GoodnightConfig.default,
-            haConfig: haConfig(garage: "cover.garage"),
-            now: Date(),
-            injectedFetchState: { _ in ([], true) },
-            injectedCloseCover: { await closed.record($0) },
-            injectedTurnOffLights: { _ in },
-            injectedRecord: { _ in },
-            client: GoodnightTestHouse().client(haConfig()),
-            wait: {}
-        )
-        #expect(await closed.ids == ["cover.garage"])
+        let house = GoodnightHouse([GoodnightHouse.cover("cover.garage", "open")])
+        _ = await house.run(ha: house.haConfig(garage: "cover.garage", lock: "", panel: ""))
+        #expect(house.commands.map(\.ids) == [["cover.garage"]])
     }
-}
-
-private actor ClosedCovers {
-    private(set) var ids: [String] = []
-    func record(_ id: String) { ids.append(id) }
 }

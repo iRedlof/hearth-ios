@@ -1,0 +1,32 @@
+import Foundation
+import HearthKit
+
+/// Goodnight's one notification and its shared record, for the app and the widgets.
+enum GoodnightShared {
+    static let alert = GoodnightAlert(
+        show: { await HouseNotify.replace(id: GoodnightAlert.id, title: GoodnightAlert.title, body: $0, after: $1) },
+        remove: { HouseNotify.remove(id: GoodnightAlert.id) })
+
+    static var store: GoodnightRunStore? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: HaConfigStore.appGroup)
+            .map { GoodnightRunStore(directory: $0.appendingPathComponent("Library/Application Support/Goodnight")) }
+    }
+
+    /// Any reading of the alarm settles a Goodnight still waiting to hear that it armed.
+    static func settle(_ context: HaStoreSnapshot) async {
+        guard let store, let config = context.config else { return }
+        await alert.settle(by: context.readings[config.entityId], home: config.baseUrl, store: store)
+    }
+
+    /// The card's own Arm or Disarm began: one Arm never has two notices.
+    static func superseded() async {
+        guard let store else { return }
+        await alert.superseded(store: store)
+    }
+
+    /// When the Alarm widget should read again to settle it. nil: nothing waits, or its time has passed.
+    static func readAt(now: Date = .now) -> Date? {
+        guard let at = (try? store?.check())?.readAt, at > now else { return nil }
+        return at
+    }
+}

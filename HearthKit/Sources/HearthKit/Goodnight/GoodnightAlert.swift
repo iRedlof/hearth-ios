@@ -1,0 +1,99 @@
+import Foundation
+#if canImport(os)
+import os
+#endif
+
+/// The one notification of a Goodnight run whose result nobody saw (F-61b). It is scheduled with the
+/// system before anything is sent, so it comes even if iOS ends the run. One id throughout: a run
+/// never has two, and an alarm still arming at its end takes it over (`GoodnightArmCheck`). With notifications off the run is the same; only its own answer says how it went.
+public struct GoodnightAlert: Sendable {
+    /// "safety-": it shows with Hearth in the foreground too (`houseSafetyAlertPresentsInForeground`).
+    public static let id = "safety-goodnight"
+    public static let title = "Goodnight"
+    public static let mayNotHaveFinished = "Goodnight may not have finished. Check the doors and the alarm."
+    public static let alreadyRunning = "Goodnight is already running."
+    /// Just after nothing more can be sent.
+    public static let delay: TimeInterval = GoodnightClock.runLimit + 10
+    /// A run that ends later than this has lost its answer: iOS gives an action about 30 s, so it was
+    /// paused, and the person has put the phone down.
+    public static let seenWithin: TimeInterval = 60
+
+    /// Shows `body` after so many seconds (nil: now), in place of the one before.
+    let show: @Sendable (_ body: String, _ after: TimeInterval?) async -> Void
+    /// Takes it away, shown or not.
+    let remove: @Sendable () async -> Void
+
+    public init(show: @escaping @Sendable (_ body: String, _ after: TimeInterval?) async -> Void,
+                remove: @escaping @Sendable () async -> Void) {
+        self.show = show; self.remove = remove
+    }
+
+    /// Runs `body` as the only Goodnight going, under the notification, and returns what the action
+    /// answers. `body` gets a check to ask right before each send: false once another run took over.
+    ///
+    /// Without a shared folder the run still goes: a Goodnight that doesn't run is worse than two.
+    public func covering(_ clock: GoodnightClock, home: String, store: GoodnightRunStore?,
+                         _ body: (_ ours: @escaping @Sendable () -> Bool) async -> GoodnightResult) async -> String {
+        var id: UUID?
+        var kept: GoodnightArmCheck?
+        if let store {
+            do {
+                guard let begun = try store.begin(now: clock.now) else { return Self.alreadyRunning }
+                (id, kept) = begun
+            } catch { Self.log(error) }
+        }
+        let ours: @Sendable () -> Bool = { [id] in
+            guard let store, let id else { return true }
+            do { return try store.heard(id, now: clock.now) } catch { Self.log(error); return true }
+        }
+        await show(Self.mayNotHaveFinished, Self.delay)
+        let result = await body(ours)
+        guard ours() else { return result.summary }     // the notification is the newer run's now
+        let seen = clock.within(Self.seenWithin) && !Task.isCancelled
+        let untold = seen ? nil : result.untold
+        var check = result.alarm == .arming ? result.arm.map { GoodnightArmCheck($0, home: home, untold: untold, now: clock.now) } : nil
+        // Still arming from the Goodnight before this one: its check goes on.
+        if result.alarm == .alreadyArming, var before = kept, before.home == home, !before.shown {
+            before.untold = untold
+            check = before
+        }
+        if let check {
+            // Scheduled before it is stored: a reading that settles it always finds it to remove.
+            await show(check.notice(), check.noticeAt.timeIntervalSince(clock.now))
+        } else if seen { await remove() } else { await show(result.summary, nil) }
+        if let store, let id {
+            do {
+                let kept = try store.end(id, check: check, confirmed: result.arm != nil && result.armed)
+                if !kept, let check { await withdraw(check) }
+            } catch { Self.log(error) }
+        }
+        return result.summary
+    }
+
+    /// Any reading of the alarm Hearth makes settles the check: armed as asked, its notice goes, shown
+    /// or not; off, the notice says so instead.
+    public func settle(by reading: HaStateReading?, home: String, store: GoodnightRunStore, now: Date = .now) async {
+        do {
+            guard let (check, settled) = try store.settle(by: reading, home: home, now: now) else { return }
+            if settled == .notArmed { await show(check.notice(GoodnightResult.notArmed), nil) }
+            else { await withdraw(check) }
+        } catch { Self.log(error) }
+    }
+
+    /// An Arm or Disarm from the card began: it has its own answer, so Goodnight stops watching its Arm.
+    public func superseded(store: GoodnightRunStore, now: Date = .now) async {
+        do { if let check = try store.supersede(now: now) { await withdraw(check) } } catch { Self.log(error) }
+    }
+
+    /// Takes the alarm's notice away; what nobody was told stays told.
+    private func withdraw(_ check: GoodnightArmCheck) async {
+        if let untold = check.untold { await show(untold, nil) } else { await remove() }
+    }
+
+    private static func log(_ error: Error) {
+        #if canImport(os)
+        Logger(subsystem: "com.rohit.hearth", category: "Goodnight")
+            .error("goodnight store failed: \(error.localizedDescription, privacy: .public)")
+        #endif
+    }
+}

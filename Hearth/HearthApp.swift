@@ -147,6 +147,7 @@ struct ContentView: View {
     @ObservedObject private var garageGate = GarageGate.shared
     @ObservedObject private var cpSetup = CpSetupGate.shared
     @ObservedObject private var cpDetails = CpDetailsRequest.shared
+    @ObservedObject private var alarmPage = AlarmPageRequest.shared
     @ObservedObject private var haSetup = HaSetupGate.shared
     @ObservedObject private var carReadings = CarReadingsGate.shared
     @State private var presentedSheet: HearthSheet?
@@ -201,6 +202,15 @@ struct ContentView: View {
             cpSetup.route = nil
             retireThermostat()
             presentedSheet = .chargePointPage(route, UUID())
+        }
+        .onChange(of: alarmPage.request, initial: true) {
+            // A tap on Goodnight's notification (QA-206).
+            guard alarmPage.request != nil else { return }
+            alarmPage.request = nil
+            guard !inertTabs else { return }
+            retireThermostat()
+            widgetPageFocusesUses = false
+            presentedSheet = .widgetPage(.alarm, UUID())
         }
         .onChange(of: cpDetails.request, initial: true) {
             // A tap on a ChargePoint notification, Hearth Brain's or the phone's own: the

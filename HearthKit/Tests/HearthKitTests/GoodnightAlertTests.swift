@@ -1,0 +1,346 @@
+import Foundation
+import Testing
+@testable import HearthCore
+@testable import HearthKit
+
+/// QA-206: Goodnight's one notification, the alarm still in its exit delay when the run ends, and two
+/// runs at once.
+@Suite("Goodnight's notification and its alarm check (QA-206)")
+struct GoodnightAlertTests {
+    typealias House = GoodnightHouse
+    private static let night = "alarm_control_panel/alarm_arm_night"
+    private static let scheduled = "in 310: Goodnight may not have finished. Check the doors and the alarm."
+
+    /// One phone: the shared folder, the notification, and what it was told.
+    private final class Phone: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [String] = []
+        let store: GoodnightRunStore
+        private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("goodnight-" + UUID().uuidString)
+        init() { store = GoodnightRunStore(directory: folder) }
+        deinit { try? FileManager.default.removeItem(at: folder) }
+
+        var log: [String] { lock.withLock { all } }
+        private func add(_ line: String) { lock.withLock { all.append(line) } }
+        var alert: GoodnightAlert {
+            GoodnightAlert(show: { body, after in self.add("\(after.map { "in \(Int($0.rounded()))" } ?? "now"): \(body)") },
+                           remove: { self.add("removed") })
+        }
+        func goodnight(_ house: House, ha: HaConfig? = nil) async -> String {
+            let clock = house.clock()
+            return await alert.covering(clock, home: "home", store: store) { ours in
+                await house.run(ha: ha ?? house.haConfig(), clock: clock, ours: ours)
+            }
+        }
+        func read(_ house: House, home: String = "home") async {
+            await alert.settle(by: house.alarmReading, home: home, store: store, now: house.clock().now)
+        }
+        func counted() throws -> [GoodnightRunStore.Ending: Int] { try store.endings().filter { $0.value > 0 } }
+    }
+
+    /// Only the alarm, arming for `exitDelay` seconds; the panel reports it or not.
+    private static func arming(_ exitDelay: TimeInterval, reported: Bool = true) -> House {
+        let house = House([(id: House.panel, state: "disarmed",
+                            more: #","supported_features":7"# + (reported ? #","delay":\#(Int(exitDelay))"# : ""))])
+        house.exitDelay = exitDelay
+        return house
+    }
+    private static func alarmOnly(_ house: House) -> HaConfig { house.haConfig(garage: nil, lock: "") }
+
+    // MARK: - The run's end
+
+    @Test func theAlertIsScheduledBeforeAnythingIsSentAndGoesWithASeenResult() async throws {
+        let (house, phone) = (House(), Phone())
+        house.before = { if $0 == 0 { #expect(phone.log == [Self.scheduled]) } }
+        #expect(await phone.goodnight(house) == "Goodnight completed successfully.")
+        #expect(phone.log == [Self.scheduled, "removed"])
+        #expect(try phone.counted() == [.confirmedInRun: 1])
+        #expect(GoodnightAlert.delay > GoodnightClock.runLimit)
+        #expect(houseSafetyAlertPresentsInForeground(GoodnightAlert.id))
+    }
+
+    /// Its answer came too late to be seen: the notification says it instead, good or bad.
+    @Test func aLateEndReplacesTheAlertWithTheResult() async {
+        for (pause, at, summary) in [(400.0, 2, "Goodnight didn't finish. Garage wasn't closed. Lights weren't turned off. Door wasn't locked. Alarm wasn't armed."),
+                                     (90, 0, "Goodnight completed successfully.")] {
+            let (house, phone) = (House(), Phone())
+            house.closing = 3
+            house.before = { if $0 == at { house.pass(pause) } }
+            _ = await phone.goodnight(house)
+            #expect(phone.log == [Self.scheduled, "now: \(summary)"])
+        }
+    }
+
+    // MARK: - The exit delay
+
+    /// Armed inside the run: done, with no notice. 20 s is well past the three looks it once had.
+    @Test func aShortExitDelayEndsInTheRun() async throws {
+        let (house, phone) = (Self.arming(20), Phone())
+        #expect(await phone.goodnight(house, ha: Self.alarmOnly(house)) == "Goodnight completed successfully.")
+        #expect(house.services() == [Self.night])
+        #expect(phone.log == [Self.scheduled, "removed"])
+        #expect(try phone.store.check() == nil)
+        #expect(try phone.counted() == [.confirmedInRun: 1])
+        #expect(house.record != nil)
+    }
+
+    /// Still arming at the end: neither armed nor failed, and one notice takes over from the first, 30 s
+    /// after the reported exit delay or 120 s after the Arm.
+    @Test(arguments: [(true, 90), (false, 120)]) func stillArmingIsWatched(reported: Bool, after: TimeInterval) async throws {
+        let (house, phone) = (Self.arming(60, reported: reported), Phone())
+        #expect(await phone.goodnight(house, ha: Self.alarmOnly(house)) == "Alarm is arming.")
+        #expect(house.services() == [Self.night], "sent once")
+        #expect(house.elapsed >= 25 && house.elapsed < 30)
+        #expect(house.record == nil)
+        let check = try #require(try phone.store.check())
+        #expect(check.noticeAt == check.sentAt.addingTimeInterval(after))
+        let left = Int(check.noticeAt.timeIntervalSince(house.clock().now).rounded())
+        #expect(phone.log == [Self.scheduled, "in \(left): Couldn't confirm the alarm armed · Check again"])
+        #expect(check.readAt < check.noticeAt)
+    }
+
+    @Test func anotherFailureIsStillSaidWithTheArming() async {
+        let (house, phone) = (House([House.cover(House.garage, "opening")] + House.secure), Phone())
+        house.exitDelay = 60
+        #expect(await phone.goodnight(house) == "Goodnight didn't finish. Garage wasn't closed. Alarm is arming.")
+        #expect(phone.log.last?.hasSuffix(": Couldn't confirm the alarm armed · Check again") == true, "the answer told the rest")
+    }
+
+    // MARK: - A later reading
+
+    @Test func aReadingThatFindsItArmedTakesTheNoticeAway() async throws {
+        for (wait, ending) in [(40.0, [GoodnightRunStore.Ending.removedByRead: 1]), (3_600, [.shown: 1, .shownThenArmed: 1])] {
+            let (house, phone) = (Self.arming(60), Phone())
+            _ = await phone.goodnight(house, ha: Self.alarmOnly(house))
+            await phone.read(house)
+            #expect(phone.log.count == 2, "still arming: nothing changes")
+            house.pass(wait)
+            await phone.read(house, home: "another home")
+            #expect(phone.log.count == 2)
+            await phone.read(house)
+            await phone.read(house)
+            #expect(phone.log.dropFirst(2) == ["removed"], "once")
+            #expect(try phone.counted() == ending)
+        }
+    }
+
+    /// "Wasn't armed" only from a reading that shows it: `disarmed`, soon after. In the morning it may
+    /// have been disarmed by hand.
+    @Test func onlyAReadingThatShowsItSaysItWasntArmed() async throws {
+        let (house, phone) = (Self.arming(60), Phone())
+        house.endsAs = "disarmed"
+        _ = await phone.goodnight(house, ha: Self.alarmOnly(house))
+        house.pass(40)
+        await phone.read(house)
+        #expect(phone.log.last == "now: Alarm wasn't armed.")
+        #expect(try phone.counted() == [.notArmedByRead: 1])
+
+        for (ends, wait) in [("disarmed", 9 * 3600.0), ("armed_home", 40), ("unavailable", 40), ("triggered", 40)] {
+            let (house, phone) = (Self.arming(60), Phone())
+            house.endsAs = ends
+            _ = await phone.goodnight(house, ha: Self.alarmOnly(house))
+            house.pass(wait)
+            await phone.read(house)
+            #expect(phone.log.count == 2, "\(ends): the notice stands as it is")
+        }
+    }
+
+    /// A reading from before the Arm says nothing about it.
+    @Test func anOlderReadingSettlesNothing() async throws {
+        let (house, phone) = (Self.arming(60), Phone())
+        let old = HaStateReading(entityID: House.panel, json: #"{"entity_id":"\#(House.panel)","state":"disarmed"}"#, checkedAt: House.tap)
+        house.pass(1)
+        _ = await phone.goodnight(house, ha: Self.alarmOnly(house))
+        await phone.alert.settle(by: old, home: "home", store: phone.store, now: house.clock().now)
+        await phone.alert.settle(by: nil, home: "home", store: phone.store, now: house.clock().now)
+        #expect(phone.log.count == 2)
+    }
+
+    /// Nobody saw the answer: what else failed is in the notice, and stays told once the alarm is armed.
+    @Test func anUnseenFailureIsNotLostWithTheNotice() async {
+        let (house, phone) = (House([House.cover(House.garage, "opening")] + House.secure), Phone())
+        house.exitDelay = 60
+        house.before = { if $0 == 0 { house.pass(70) } }
+        _ = await phone.goodnight(house)
+        #expect(phone.log.last?.hasSuffix(": Goodnight didn't finish. Garage wasn't closed. Couldn't confirm the alarm armed · Check again") == true)
+        house.pass(60)
+        await phone.read(house)
+        #expect(phone.log.last == "now: Goodnight didn't finish. Garage wasn't closed.")
+    }
+
+    // MARK: - Lost replies and other modes
+
+    /// The Arm's reply is lost: the alarm is read again, and never armed again.
+    @Test func aLostReplyIsReadAgainAndNeverSentAgain() async {
+        let ends: [(TimeInterval, String?, String)] = [
+            (0, nil, "Goodnight completed successfully."), (60, nil, "Alarm is arming."),
+            (0, "disarmed", "Goodnight didn't finish. Couldn't confirm the alarm armed.")]
+        for (exit, state, summary) in ends {
+            let (house, phone) = (Self.arming(exit), Phone())
+            house.endsAs = state
+            house.status = ["/api/services/\(Self.night)": 502]
+            #expect(await phone.goodnight(house, ha: Self.alarmOnly(house)) == summary)
+            #expect(house.services() == [Self.night])
+        }
+    }
+
+    @Test(arguments: [0.0, 10]) func anotherModeIsNotCalledArmed(exit: TimeInterval) async {
+        let (house, phone) = (Self.arming(exit), Phone())
+        house.endsAs = "armed_home"
+        #expect(await phone.goodnight(house, ha: Self.alarmOnly(house)) == "Goodnight didn't finish. Couldn't confirm the alarm armed.")
+        #expect(house.services() == [Self.night])
+        #expect(house.record == nil)
+    }
+
+    // MARK: - Two at once
+
+    /// The second starts at each point of the first: it sends nothing and leaves the notice alone.
+    @Test func onlyOneGoodnightRuns() async {
+        for at in 0..<9 {
+            let (house, phone) = (House(), Phone())
+            let (second, answer) = (House(), Answer())
+            let first = house.clock()
+            house.before = {
+                guard $0 == at else { return }
+                second.pass(house.elapsed)
+                // On the first run's own thread: a store that made the second wait would hang here.
+                let done = DispatchSemaphore(value: 0)
+                Thread.detachNewThread { Task { answer.set(await phone.goodnight(second)); done.signal() } }
+                done.wait()
+            }
+            let summary = await phone.alert.covering(first, home: "home", store: phone.store) { await house.run(clock: first, ours: $0) }
+            #expect(answer.value == "Goodnight is already running.")
+            #expect(second.paths.isEmpty && house.commands.count == 4)
+            #expect(summary == "Goodnight completed successfully.")
+            #expect(phone.log == [Self.scheduled, "removed"])
+        }
+    }
+    private final class Answer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: String?
+        var value: String? { lock.withLock { stored } }
+        func set(_ new: String) { lock.withLock { stored = new } }
+    }
+
+    /// A run iOS ended doesn't block the next one for long, and one that was only paused sends nothing
+    /// once another has taken over, nor touches its notice.
+    @Test func aSilentRunIsTakenOver() async throws {
+        let (house, phone) = (House(), Phone())
+        let taken = Answer()
+        let send = 6     // right before the lock is read
+        house.before = {
+            guard $0 == send else { return }
+            #expect((try? phone.store.begin(now: house.clock().now)) == nil)
+            house.pass(31)
+            taken.set((try? phone.store.begin(now: house.clock().now))?.id.uuidString ?? "")
+        }
+        _ = await phone.goodnight(house)
+        #expect(house.services() == ["cover/close_cover", "light/turn_off"])
+        #expect(phone.log == [Self.scheduled], "the notice is the newer run's")
+        let id = try #require(taken.value.flatMap(UUID.init(uuidString:)))
+        #expect(try phone.store.heard(id, now: house.clock().now), "and the newer run is still going")
+    }
+
+    /// A second Goodnight while the first one's alarm is arming keeps watching it.
+    @Test func theNextGoodnightKeepsWatchingTheArming() async throws {
+        let (house, phone) = (Self.arming(80), Phone())
+        _ = await phone.goodnight(house, ha: Self.alarmOnly(house))
+        let check = try phone.store.check()
+        #expect(await phone.goodnight(house, ha: Self.alarmOnly(house)) == "Goodnight didn't finish. The alarm was already arming.")
+        #expect(house.services() == [Self.night], "still one Arm")
+        #expect(check != nil)
+        #expect(try phone.store.check() == check)
+        house.pass(80)
+        await phone.read(house)
+        #expect(phone.log.last == "removed")
+    }
+
+    /// An Arm or Disarm from the card ends the watch, waiting or while Goodnight still runs: a panel
+    /// disarmed by hand is never called "wasn't armed".
+    @Test func theCardsOwnArmOrDisarmEndsTheWatch() async throws {
+        let (house, phone) = (Self.arming(60), Phone())
+        _ = await phone.goodnight(house, ha: Self.alarmOnly(house))
+        await phone.alert.superseded(store: phone.store, now: house.clock().now)
+        #expect(phone.log.last == "removed")
+        #expect(try phone.store.check() == nil)
+
+        let (during, other) = (Self.arming(60), Phone())
+        let clock = during.clock()
+        _ = await other.alert.covering(clock, home: "home", store: other.store) { ours in
+            let result = await during.run(ha: Self.alarmOnly(during), clock: clock, ours: ours)
+            await other.alert.superseded(store: other.store, now: during.clock().now)
+            return result
+        }
+        #expect(other.log.last == "removed")
+        #expect(try other.store.check() == nil)
+    }
+
+    /// Another Arm's retry is stopped once, before the first command, and only by a run that will arm.
+    @Test func onlyAnAcceptedRunWithAnAlarmStepStopsOtherArms() async {
+        for (panel, late, times) in [(House.panel, 0.0, 1), ("", 0, 0), (House.panel, 121, 0)] {
+            let (house, calls) = (House(), Calls())
+            let clock = house.clock()
+            house.pass(late)
+            _ = await house.run(ha: house.haConfig(panel: panel), clock: clock, willArm: { calls.add(house.commands.count) })
+            #expect(calls.values == Array(repeating: 0, count: times))
+        }
+    }
+    private final class Calls: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [Int] = []
+        var values: [Int] { lock.withLock { all } }
+        func add(_ value: Int) { lock.withLock { all.append(value) } }
+    }
+
+    @Test func theExitDelayIsReadInTheAgreedOrder() {
+        func delay(_ attributes: String) -> TimeInterval? { goodnightExitDelay(#"{"state":"arming","attributes":{\#(attributes)}}"#) }
+        #expect(delay(#""delay":30,"exit_delay":60"#) == 60)
+        #expect(delay(#""delay":30,"exit_delay":0"#) == 30)
+        #expect(delay(#""delay":null"#) == nil)
+        #expect(delay(#""delay":100000"#) == nil)
+    }
+
+    @Test func withoutASharedFolderItStillRuns() async {
+        for store in [nil, GoodnightRunStore(directory: URL(fileURLWithPath: "/dev/null/none"))] {
+            let (house, phone) = (House(), Phone())
+            let clock = house.clock()
+            _ = await phone.alert.covering(clock, home: "home", store: store) { await house.run(clock: clock, ours: $0) }
+            #expect(house.commands.count == 4)
+        }
+    }
+
+    // MARK: - The app's side
+
+    @Test func theIntentUsesTheClockTheAlertAndTheSavedKeepOn() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let intent = try String(contentsOf: root.appendingPathComponent("Shared/RunGoodnightIntent.swift"), encoding: .utf8)
+        let perform = try #require(intent.components(separatedBy: "func perform() async throws -> some IntentResult {").last)
+        #expect(try #require(perform.range(of: "let clock = GoodnightClock()")).lowerBound
+            < (try #require(perform.range(of: "GoodnightStore.load()"))).lowerBound)
+        #expect(perform.contains("await GoodnightShared.alert.covering(clock, home: haConfig.baseUrl, store: GoodnightShared.store) { ours in"))
+        #expect(perform.contains("clock: clock, latest: { GoodnightStore.load() }, ours: ours)"))
+        #expect(perform.contains(#".result(dialog: "\(answer)")"#))
+        let notify = try String(contentsOf: root.appendingPathComponent("Shared/HouseNotify.swift"), encoding: .utf8)
+        let replace = try #require(notify.components(separatedBy: "static func replace(").last)
+        #expect(replace.prefix(1200).contains("try await UNUserNotificationCenter.current().add("), "waits until the system has it")
+    }
+
+    /// Each alarm reading of the app and the widgets settles the check, and a tap opens the Alarm page.
+    @Test func readsAndTapsAreWired() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        func source(_ path: String) throws -> String { try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
+        let fetch = try #require(source("Shared/AlarmLiveSnapshot.swift").components(separatedBy: "static func fetch(").last)
+        #expect(try #require(fetch.range(of: "store.merge(")).lowerBound < (try #require(fetch.range(of: "await GoodnightShared.settle(merged)"))).lowerBound)
+        #expect(try source("HearthWidgets/HearthWidgetBundle.swift").contains("GoodnightShared.readAt()].compactMap { $0 }.min()!"))
+        let remove = try #require(source("Shared/HouseNotify.swift").components(separatedBy: "static func remove(id: String) {").last)
+        #expect(remove.prefix(200).contains("cancel(ids: [id])") && remove.prefix(200).contains("removeDeliveredNotifications(withIdentifiers: [id])"))
+        let card = try #require(source("Shared/AlarmActionRuntime.swift").components(separatedBy: "store.beginAlarmOperation(").last)
+        #expect(card.prefix(400).contains("await GoodnightShared.superseded()"))
+        let tap = try #require(source("Hearth/CpPushCenter.swift").components(separatedBy: "didReceive response: UNNotificationResponse").last)
+        #expect(tap.prefix(500).contains("request.identifier == GoodnightAlert.id {\n            await MainActor.run { AlarmPageRequest.shared.request = UUID() }"))
+        let app = try #require(source("Hearth/HearthApp.swift").components(separatedBy: ".onChange(of: alarmPage.request, initial: true) {").last)
+        #expect(app.prefix(450).contains("presentedSheet = .widgetPage(.alarm, UUID())"))
+    }
+}

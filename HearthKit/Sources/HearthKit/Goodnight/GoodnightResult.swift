@@ -1,0 +1,118 @@
+import Foundation
+
+/// How one Goodnight step ended.
+public enum GoodnightOutcome: Sendable, Equatable {
+    /// Home Assistant confirmed it, or it wasn't needed.
+    case done
+    /// Never sent, or Home Assistant refused it.
+    case notDone
+    /// Some lights are off, some still on.
+    case partly
+    /// The garage couldn't be read, so nothing was sent.
+    case unread
+    /// Sent, but not confirmed.
+    case noAnswer
+    /// The alarm took this run's Arm and was still in its exit delay at the end.
+    case arming
+    /// The alarm was already armed another way: nothing was sent, and the sentence says so.
+    case leftArmed(String)
+    /// The alarm was arming or going off: nothing was sent, and the sentence says so.
+    case leftBusy(String)
+}
+
+extension GoodnightOutcome {
+    static let alreadyArming = GoodnightOutcome.leftBusy("The alarm was already arming.")
+}
+
+/// A Goodnight run, step by step.
+public struct GoodnightResult: Sendable, Equatable {
+    public struct Garage: Sendable, Equatable {
+        public let name: String
+        public let outcome: GoodnightOutcome
+        public init(name: String, outcome: GoodnightOutcome) { self.name = name; self.outcome = outcome }
+    }
+
+    public let garages: [Garage]
+    public let lights: GoodnightOutcome
+    public let lock: GoodnightOutcome
+    public let alarm: GoodnightOutcome
+    /// The Arm this run sent, if it did.
+    public let arm: GoodnightArm?
+
+    public init(garages: [Garage], lights: GoodnightOutcome, lock: GoodnightOutcome, alarm: GoodnightOutcome,
+                arm: GoodnightArm? = nil) {
+        self.garages = garages; self.lights = lights; self.lock = lock; self.alarm = alarm; self.arm = arm
+    }
+
+    public var garagesClosed: Bool { garages.allSatisfy { $0.outcome == .done } }
+    public var lightsOff: Bool { lights == .done }
+    public var locked: Bool { lock == .done }
+    public var armed: Bool { alarm == .done }
+    /// Every step was confirmed or wasn't needed.
+    public var completed: Bool { garagesClosed && lightsOff && locked && armed }
+    /// Completed, or all but an alarm that was already armed another way, which `summary` tells.
+    public var finished: Bool {
+        if case .leftArmed = alarm { return othersDone }
+        return completed
+    }
+    private var othersDone: Bool { garagesClosed && lightsOff && locked }
+
+    /// What the action answers, and what its late notification says.
+    public var summary: String {
+        // Only the exit delay is left: neither finished nor failed.
+        if alarm == .arming, othersDone { return Self.arming }
+        return ([finished ? "Goodnight completed successfully." : Self.didntFinish] + otherNotes + alarmNotes).joined(separator: " ")
+    }
+
+    /// What it didn't do but for the alarm. nil: nothing.
+    var untold: String? { othersDone ? nil : ([Self.didntFinish] + otherNotes).joined(separator: " ") }
+
+    private static let didntFinish = "Goodnight didn't finish."
+    static let arming = "Alarm is arming."
+    static let notArmed = "Alarm wasn't armed."
+
+    /// One sentence per step not done, but for the alarm.
+    private var otherNotes: [String] {
+        let several = garages.count > 1
+        var lines = garages.compactMap { garage -> String? in
+            switch garage.outcome {
+            case .done: nil
+            case .unread: "Couldn't read \(several ? garage.name : "the garage"), so it wasn't closed."
+            case .noAnswer: "No answer from \(several ? garage.name : "the garage")."
+            case .notDone, .partly, .arming, .leftArmed, .leftBusy: "\(several ? garage.name : "Garage") wasn't closed."
+            }
+        }
+        switch lights {
+        case .done: break
+        case .partly: lines.append("Some lights weren't turned off.")
+        case .noAnswer: lines.append("No answer from the lights.")
+        case .notDone, .unread, .arming, .leftArmed, .leftBusy: lines.append("Lights weren't turned off.")
+        }
+        if lock != .done { lines.append(lock == .noAnswer ? "No answer from the lock." : "Door wasn't locked.") }
+        return lines
+    }
+
+    private var alarmNotes: [String] {
+        switch alarm {
+        case .done: []
+        case .arming: [Self.arming]
+        case .leftArmed(let line), .leftBusy(let line): [line]
+        case .noAnswer: ["Couldn't confirm the alarm armed."]
+        case .notDone, .partly, .unread: [Self.notArmed]
+        }
+    }
+
+    /// Nothing is sent to an alarm that isn't disarmed. nil: `state` isn't one of those.
+    static func alarmLeft(_ state: String?, wanted: GoodnightArmMode) -> GoodnightOutcome? {
+        let modes = ["armed_home": " Home", "armed_away": " Away", "armed_night": " Night", "armed_vacation": " Vacation",
+                     "armed_custom_bypass": ""]
+        if let state, let mode = modes[state] {
+            return .leftArmed("The alarm was already armed\(mode), so it wasn't changed to \(wanted == .night ? "Night" : "Home").")
+        }
+        switch state {
+        case "arming", "pending": return .alreadyArming
+        case "triggered": return .leftBusy("The alarm is going off, so Goodnight didn't change it.")
+        default: return nil
+        }
+    }
+}

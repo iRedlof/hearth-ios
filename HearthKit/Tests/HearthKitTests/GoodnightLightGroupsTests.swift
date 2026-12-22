@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 import Testing
 @testable import HearthCore
 @testable import HearthKit
@@ -24,15 +21,10 @@ struct GoodnightLightGroupsTests {
      {"entity_id":"switch.test_plug","state":"on","attributes":{"friendly_name":"Test plug"}}]
     """#
 
-    /// The entities each `light.turn_off` named, in order.
-    private final class Sent: @unchecked Sendable {
-        private let lock = NSLock()
-        private var ids: [String] = []
-        private var record: ActionHistoryRecord?
-        func add(_ id: String) { lock.withLock { ids.append(id) } }
-        func keep(_ r: ActionHistoryRecord) { lock.withLock { record = r } }
-        var all: [String] { lock.withLock { ids } }
-        var recorded: [String]? { lock.withLock { record?.entityIDs } }
+    /// The lights the one `light.turn_off` named, in order, and what the run recorded.
+    private struct Sent {
+        let all: [String]
+        let recorded: [String]?
     }
 
     /// Settings saved before QA-202, or (`single`) by this version's sheet.
@@ -47,27 +39,19 @@ struct GoodnightLightGroupsTests {
         }.joined(separator: ",") + "]"
     }
 
-    /// Runs the production Goodnight against a scripted Home Assistant; no lock, alarm or garage.
+    /// Runs the production Goodnight against a scripted Home Assistant; no lock, alarm or garage. Every
+    /// light sent goes off but those `failing`.
     private func goodnight(keepOn: [String], single: Bool = false, statesReply: String = Self.states,
                            statesCode: Int = 200, failing: Set<String> = []) async -> (sent: Sent, result: GoodnightResult) {
-        let sent = Sent()
-        let config = HaConfig(baseUrl: "https://home.invalid", token: "inert", entityId: "")
-        let client = HaClient(config, tokenProvider: { "inert" }, transport: { request in
-            let url = try #require(request.url)
-            if url.path == "/api/services/light/turn_off" {
-                let body = try #require(request.httpBody)
-                let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
-                let id = try #require(json["entity_id"] as? String)
-                sent.add(id)
-                if failing.contains(id) { throw HaError("Test failure") }
-            }
-            let isStates = url.path == "/api/states"
-            return (Data((isStates ? statesReply : "[]").utf8), HTTPURLResponse(url: url, statusCode: isStates ? statesCode : 200, httpVersion: nil, headerFields: nil)!)
-        })
-        let result = await GoodnightRuntime.run(config: Self.saved(keepOn, single: single),
-                                                haConfig: config, now: Date(timeIntervalSince1970: 1_800_000_000),
-                                                injectedRecord: { sent.keep($0) }, client: client)
-        return (sent, result)
+        let house = GoodnightHouse([])
+        house.statesReply = statesReply
+        house.status = ["/api/states": statesCode]
+        house.before = { _ in
+            guard let ids = house.commands.first?.ids else { return }
+            house.statesReply = "[" + ids.map { #"{"entity_id":"\#($0)","state":"\#(failing.contains($0) ? "on" : "off")"}"# }.joined(separator: ",") + "]"
+        }
+        let result = await house.run(Self.saved(keepOn, single: single), ha: house.haConfig(garage: nil, lock: "", panel: ""))
+        return (Sent(all: house.commands.flatMap(\.ids), recorded: house.record?.entityIDs), result)
     }
 
     @Test func onlySingleLightsAreSwitchedAndRecorded() async {
@@ -88,7 +72,7 @@ struct GoodnightLightGroupsTests {
     func unreadLightsAreReportedAsFailed(reply: String, code: Int) async {
         let (sent, result) = await goodnight(keepOn: [], statesReply: reply, statesCode: code)
         #expect(sent.all.isEmpty)
-        #expect(result == GoodnightResult(garagesClosed: true, lightsOff: false, locked: true, armed: true))
+        #expect(result == GoodnightResult(garages: [], lights: .notDone, lock: .done, alarm: .done))
         #expect(sent.recorded == nil)
     }
 
@@ -312,11 +296,11 @@ struct GoodnightLightGroupsTests {
         #expect(try !unknown(#","entity_id":["light.a","switch.test_plug"]"#), "not a light: never switched")
     }
 
-    /// One light's call fails: the others are still sent, and lights are reported as failed.
-    @Test func oneFailedCallAmongSeveralIsReported() async {
+    /// One light stays on: the others still go off, and lights are reported as failed.
+    @Test func oneLightThatStaysOnIsReported() async {
         let (sent, result) = await goodnight(keepOn: [], failing: ["light.test_spot"])
         #expect(sent.all == ["light.test_lamp", "light.test_spot", "light.test_strip"])
-        #expect(!result.lightsOff)
+        #expect(result.lights == .partly)
         #expect(sent.recorded == nil)
     }
 
@@ -341,20 +325,6 @@ struct GoodnightLightGroupsTests {
         #expect(learned(try stored(["light.test_room", "lock.test_door"], old: true)).isEmpty)
         #expect(learned(try stored(["light.test_lamp", "lock.test_door"], old: false)) == [["light.test_lamp", "lock.test_door"]])
         #expect(learned(try stored(["lock.test_door"], old: true)) == [["lock.test_door"]])
-    }
-
-    /// The send drops kept lights once more, whatever the list says.
-    @Test func theSendNeverNamesAKeptLight() async throws {
-        let sent = Sent()
-        let client = HaClient(HaConfig(baseUrl: "https://home.invalid", token: "inert", entityId: ""),
-                              tokenProvider: { "inert" }, transport: { request in
-            let body = try #require(request.httpBody)
-            let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
-            sent.add(try #require(json["entity_id"] as? String))
-            return (Data("[]".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-        })
-        try await turnOffLights(ids: ["light.test_lamp", "light.test_spot"], keepOn: ["light.test_lamp"], client: client)
-        #expect(sent.all == ["light.test_spot"])
     }
 
     /// The settings page's list and its ticks come from the same reading.
