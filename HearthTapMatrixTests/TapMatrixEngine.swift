@@ -2217,15 +2217,17 @@ final class TapMatrix {
         }
         settleTree(scope)
         let q = (button ? scope.buttons : scope.staticTexts).matching(predicate)
-        var hits: [(CGRect, Bool)] = []
+        var hits: [(CGRect, Bool)] = [], names: [String] = []
         for i in 0..<min(q.count, 6) {
-            guard let read = liveRead(q.element(boundBy: i)) else { continue }
+            let el = q.element(boundBy: i)
+            guard let snap = try? el.snapshot(), let read = liveRead(el) else { continue }
+            names.append("'\(snap.label)' at \(Int(read.0.midX)),\(Int(read.0.midY))")
             let inCard = frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: read.0.midX, y: read.0.midY))
             // One element exposed twice at the same place is one element (as labels(in:) dedupes).
             let twin = hits.contains { abs($0.0.midX - read.0.midX) < 1 && abs($0.0.midY - read.0.midY) < 1 }
             if inCard, !twin { hits.append(read) }
         }
-        if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hits.count) \(button ? "keys" : "texts") \(name) in one card"; return nil }
+        if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hits.count) \(button ? "keys" : "texts") \(name) in one card: \(names)"; return nil }
         guard let (f, hittable) = hits.first else { return nil }
         guard hittable else { lastAmbiguity = "COVERED: \(name) is under a higher layer"; return nil }
         return Target(engine: self, frame: f)
