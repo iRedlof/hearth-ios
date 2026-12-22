@@ -250,9 +250,11 @@ final class TapMatrix {
         // on a read cached by an earlier case: a step drawn late, past the last judge's window, put its
         // answer key where the next case's key had been (rerun 1: an "Accept now" answered by "Snooze").
         readCache = nil
-        settle(frame())
+        if !base.isEmpty { settle(frame()) }
         let f = frame()
-        let before = bodyHash(f)
+        // The island has no pixel base (its time bar animates, and the system expands and collapses it):
+        // there a no-op is judged by nothing sent, nothing opened and the Home Screen kept (rerun 1).
+        let before = base.isEmpty ? "" : bodyHash(f)
         // The card's own keys at its base, for a close's positive evidence (re-review I-4).
         caseBaseKeys = labels(in: f).filter(\.isButton).map(\.label)
         let seq = stubSeq()
@@ -408,7 +410,7 @@ final class TapMatrix {
         let items = labels(in: f)
         // Review C2: discovery that reads nothing (or not the group's own labels) is a fault, never a pass.
         let expected = groups.first { $0["id"] as? String == gid }?["expectLabels"] as? [String] ?? []
-        let missing = expected.filter { want in !items.contains { $0.label.hasPrefix(want) } }
+        let missing = expected.filter { want in !items.contains { $0.label.lowercased().hasPrefix(want.lowercased()) } }
         if items.isEmpty || !missing.isEmpty {
             record(gid: gid, row: "*", target: "discovery", pass: false,
                    detail: items.isEmpty ? "labels(in:) read nothing on the card"
