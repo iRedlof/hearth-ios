@@ -82,8 +82,8 @@ public enum ArmSafetyText {
     public static let cantConfirm = ArmSafetyAlert(title: "Couldn't confirm the alarm armed", body: "Tap to check")
     /// Longer than the retry can take: 11 reads 2 s apart and one send, each up to its 10 s timeout.
     public static let cantConfirmAfter: TimeInterval = 150
-    /// One id per request, for both the early and the final alert: the later replaces the earlier.
-    public static func alertID(_ operationID: String) -> String { "safety-arm-" + operationID }
+    /// One id for every alert about the alarm not arming: a newer one replaces the older.
+    public static let alertID = "safety-arm"
 
     /// nil: nothing to say.
     public static func alert(_ ending: ArmRetryEnding, action: String) -> ArmSafetyAlert? {
@@ -108,17 +108,9 @@ public enum ArmSafetyText {
 /// Whether the retry may still send for `operationID`: the same account and panel, and no newer command.
 public func armRetryMaySend(_ context: HaStoreSnapshot?, scope: String, config: HaConfig, operationID: String,
                             now: Date = .now) -> Bool {
-    guard armRetryIsOurs(context, scope: scope, config: config, operationID: operationID),
-          let operation = context?.alarmOperation, operation.id == operationID else { return false }
+    guard let context, context.scope == scope, haSameConnection(context.config, config),
+          context.config?.entityId == config.entityId,
+          let operation = context.alarmOperation, operation.id == operationID else { return false }
     let age = now.timeIntervalSince(operation.startedAt)
     return age >= -widgetDispatchSkewTolerance && age <= 90
-}
-
-/// Whether its ending is still news: the same account and panel, and no newer command for that panel. A
-/// Lock tapped meanwhile takes over the shared record, and must not silence a failed Arm.
-public func armRetryIsOurs(_ context: HaStoreSnapshot?, scope: String, config: HaConfig, operationID: String) -> Bool {
-    guard let context, context.scope == scope, haSameConnection(context.config, config),
-          context.config?.entityId == config.entityId else { return false }
-    guard let operation = context.alarmOperation, operation.entityID == config.entityId else { return true }
-    return operation.id == operationID
 }

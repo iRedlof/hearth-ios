@@ -76,6 +76,12 @@ enum HouseNotify {
         }
     }
 
+    /// Takes a notification away, still to come or already showing.
+    static func remove(id: String) {
+        cancel(ids: [id])
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id])
+    }
+
     /// Cancel notifications with the given ids
     ///
     /// - Parameter ids: Notification identifiers to cancel

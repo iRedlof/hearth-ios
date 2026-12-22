@@ -11,6 +11,7 @@ struct HaCommandState {
     var alarmOperation: AlarmOperation?
     var alarmRevision: String
     var collectionReads: [String: String]
+    var armCheck: ArmSafetyCheck?
 
     /// Keeps a validated reply as the entity's reading, unless a newer one is already kept.
     mutating func keep(_ reading: HaStateReading) {
@@ -311,17 +312,6 @@ extension HaStateStore {
             state.alarmRevision = UUID().uuidString
             return (true, true)
         })
-    }
-
-    /// Safety alerts' retry found the Arm armed after all: the card's "Couldn't confirm" goes.
-    public func clearArmFailure(expectedScope: String, operationID: String) throws {
-        _ = try transactCommands { state -> (changed: Bool, value: Bool) in
-            guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID,
-                  !operation.pending, AlarmAction(rawValue: operation.action)?.isArm == true else { return (false, false) }
-            state.alarmOperation = nil
-            state.alarmRevision = UUID().uuidString
-            return (true, true)
-        }
     }
 
     /// The retry ended: locked (the held line goes) or not (the held line stays, taps allowed again).

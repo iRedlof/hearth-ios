@@ -125,54 +125,35 @@ struct ArmSafetyRetryTests {
         let ended = try store.snapshot()
         #expect(ended.alarmOperation?.pending == false)
         #expect(armRetryMaySend(ended, scope: "home", config: Self.config, operationID: id))
-        #expect(armRetryIsOurs(ended, scope: "home", config: Self.config, operationID: id))
         #expect(!armRetryMaySend(ended, scope: "home", config: Self.config, operationID: id, now: .now.addingTimeInterval(91)))
         #expect(!armRetryMaySend(ended, scope: "other", config: Self.config, operationID: id))
-        #expect(!armRetryIsOurs(ended, scope: "other", config: Self.config, operationID: id))
         var signedInAgain = Self.config
         signedInAgain.token = "another"
         #expect(!armRetryMaySend(ended, scope: "home", config: signedInAgain, operationID: id))
-
-        // A Lock tapped meanwhile stops the send, not the alert.
-        _ = try store.beginAlarmOperation(expectedScope: "home", expectedRevision: ended.alarmRevision, entityID: "lock.front", action: "lock")
-        let locking = try store.snapshot()
-        #expect(locking.alarmOperation?.action == "lock")
-        #expect(!armRetryMaySend(locking, scope: "home", config: Self.config, operationID: id))
-        #expect(armRetryIsOurs(locking, scope: "home", config: Self.config, operationID: id))
-    }
-
-    @Test("A newer command for the alarm takes over: no send, no alert")
-    func newerCommand() throws {
-        let store = Self.store()
-        func begin(_ action: String) throws -> String {
-            let begun = try store.beginAlarmOperation(expectedScope: "home", expectedRevision: try store.snapshot().alarmRevision,
-                                                      entityID: Self.config.entityId, action: action)
-            return try #require(begun?.alarmOperation).id
-        }
-        let first = try begin("armHome")
-        _ = try store.finishAlarmOperation(expectedScope: "home", operationID: first, error: "x")
-        let second = try begin("armAway"), now = try store.snapshot()
-        #expect(!armRetryMaySend(now, scope: "home", config: Self.config, operationID: first))
-        #expect(!armRetryIsOurs(now, scope: "home", config: Self.config, operationID: first))
-        // The first one's retry can't clear the second.
-        _ = try store.finishAlarmOperation(expectedScope: "home", operationID: second, error: "y")
-        try store.clearArmFailure(expectedScope: "home", operationID: first)
-        #expect(try store.snapshot().alarmOperation?.error == "y")
-        try store.clearArmFailure(expectedScope: "home", operationID: second)
-        #expect(try store.snapshot().alarmOperation == nil)
     }
 
     /// The runtime is compiled only with the app, so its wiring is checked in the source.
-    @Test("The app's Arm: the early alert is scheduled first, and the retry never asks whether the step is pending")
+    @Test("The app's Arm: its alert is scheduled before the step ends, and only the store decides who tells the ending")
     func wiring() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        let source = try String(contentsOf: root.appendingPathComponent("Shared/AlarmActionRuntime.swift"), encoding: .utf8)
-        let retry = try #require(source.components(separatedBy: "private static func safetyRetry(").last)
-        let scheduled = try #require(retry.range(of: "HouseNotify.schedule(")), ran = try #require(retry.range(of: "await runArmSafetyRetry("))
-        #expect(scheduled.lowerBound < ran.lowerBound)
+        func source(_ path: String) throws -> String { try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
+        let runtime = try source("Shared/AlarmActionRuntime.swift")
+        // A new Arm or Disarm takes the old alert away at once; a Lock has returned before that.
+        let begun = try #require(runtime.range(of: "store.beginAlarmOperation(")), gone = try #require(runtime.range(of: "ArmSafety.removeNotice()"))
+        let lock = try #require(runtime.range(of: "LockStepRuntime.perform(")), reads = try #require(runtime.range(of: "executeAlarmAction("))
+        #expect(lock.lowerBound < begun.lowerBound && begun.lowerBound < gone.lowerBound && gone.lowerBound < reads.lowerBound)
+        #expect(runtime.contains("""
+                                           enabled: HouseFeaturesStore.safetyEnabled),
+                   ArmSafety.begin(operation, scope: scope, store: store) {
+"""))
+        let retry = try #require(runtime.components(separatedBy: "private static func safetyRetry(").last)
         #expect(!retry.contains("isCurrent"))
-        #expect(source.components(separatedBy: "HouseNotify.postImmediate(").count == 2)
-        #expect(source.contains("if armMoved(alarmObservation(reading, entityID: entityID)?.state) { moved.set() }"))
+        #expect(retry.contains("ArmSafety.settle(store: store, scope: scope, action: operation.action, reading: reading)"))
+        #expect(retry.contains("ArmSafety.sends(operation, scope: scope, store: store)\n                try await client.callService("))
+        #expect(!runtime.contains("HouseNotify"))   // only ArmSafety posts, after the store said yes
+        #expect(runtime.contains("if armMoved(alarmObservation(reading, entityID: entityID)?.state) { moved.set() }"))
+        let live = try source("Shared/AlarmLiveSnapshot.swift")
+        #expect(live.contains("ArmSafety.settle(store: store, context: merged)"))
     }
 }
