@@ -1045,6 +1045,15 @@
    "today": "`liveAsk(.snooze)`"
   },
   {
+   "context": "Offer or hold, Auto's snooze failed (F-99a)",
+   "expected": "opens in-card step \"Snooze for how long?\" (same command, arguments and step as LA-04-SNOOZE)",
+   "flag": "GAP",
+   "id": "LA-X-SNOOZENOW",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Snooze now (first key)",
+   "today": "`liveAsk(.snooze)`"
+  },
+  {
    "context": "07, 08 (see Q5)",
    "expected": "opens in-card step Leave",
    "flag": "OK (08: see LA-08-SECOND)",

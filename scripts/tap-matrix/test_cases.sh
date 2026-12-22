@@ -204,7 +204,7 @@ for gid, g in seeds.items():
         assert unseen(steps) == ([2] if early else []), (gid, c["row"], steps)
         if early: assert steps[1] == {"wait": 0.3} and (c["expect"]["outcome"] == "early" if len(steps) == 3 else steps[3] == {"wait": 1.6} and "Tap again" in steps[4]["expectDrawn"]), c
         again += len([s for s in steps if "tap" in s]) > len({s["tap"] for s in steps if "tap" in s})
-assert again == 11, again
+assert again == 41, again
 tap, wait, seen_ = {"tap": "Leave"}, {"wait": 1.6}, {"expectDrawn": ["Tap Leave again", "Not yet"]}
 assert unseen([tap, wait, tap]) == [2] and unseen([tap, seen_, tap, wait, tap]) == [4] and unseen([tap, wait, seen_, tap]) == []
 # An engine skips a step it doesn't know, in silence: every step type must be one that its surface's own engine reads.
@@ -214,7 +214,7 @@ def reads(name):
     body = engine[engine.index(f"    private func {name}("):]; body = body[:body.index("\n    }\n")]
     return set(re.findall(r'step\["(\w+)"\]', body))
 lock, other = reads("runLiveActivity"), reads("perform")
-assert lock == {"tap", "wait", "mark", "expectDrawn"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
+assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
 for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
@@ -230,7 +230,7 @@ drawn_open = re.search(r'cpOpenAppKeyLabel = "([^"]+)"', source("HearthCore/Sour
 body = source("HearthKit/Sources/HearthKit/CpCard/CpCardModel.swift")
 body = body[body.index("func cpCardKeyTitle"):]; titles = set(re.findall(r'"([A-Z][^"]*)"', body[:body.index("default: nil")])) | {drawn_open}
 for sid, keys in cases.LA_STAGE_KEYS.items(): assert set(keys) <= titles, (sid, set(keys) - titles)
-assert sum(drawn_open in keys for keys in cases.LA_STAGE_KEYS.values()) == 6
+assert sum(drawn_open in keys for keys in cases.LA_STAGE_KEYS.values()) == 9
 for gid, g in seeds.items():
     if gid.startswith("la:"): assert cases.OPEN not in json.dumps(g), gid
 # No answer: at the app's own time, never before; and what was sent by then is one command.

@@ -196,6 +196,7 @@ There is no ↻ on the Live Activity.
 | LA-02A-NOTYET / -LEAVE | 02-in-line-leave-asks (+6levels) | Not yet / Leave | closes the step / sends `leave` | `CpLiveConfirmCancelIntent` / `CpConfirmAnswerIntent(.liveActivity)` | OK |
 | LA-04-ACCEPT | 04, 05, 06, 08, 09 | Accept now / Accept | opens in-card step "Tap Accept now again to confirm" | `liveAsk(.accept)` | OK |
 | LA-04-SNOOZE | 04, 05, 06, 09 | Snooze | opens in-card step "Snooze for how long?" | `liveAsk(.snooze)` | OK |
+| LA-X-SNOOZENOW | Offer or hold, Auto's snooze failed (F-99a) | Snooze now (first key) | opens in-card step "Snooze for how long?" (same command, arguments and step as LA-04-SNOOZE) | `liveAsk(.snooze)` | GAP |
 | LA-07-LEAVE | 07, 08 (see Q5) | Leave | opens in-card step Leave | `liveAsk(.leave)` | OK (08: see LA-08-SECOND) |
 | LA-08-SECOND | 08-offer-snoozes-unknown | second key | **Snooze**: opens in-card step Snooze (F-105 Q5) | Leave | MISMATCH (QA-104) |
 | LA-10-SNOOZE | 10-offer-excluded | Snooze | opens in-card step Snooze | same | OK |

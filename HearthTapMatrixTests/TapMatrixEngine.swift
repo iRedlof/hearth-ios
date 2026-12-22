@@ -1415,6 +1415,13 @@ final class TapMatrix {
                     tap(CGPoint(x: at.midX, y: at.midY)); taps.append(label)
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
+                } else if step["tapWorking"] as? Bool == true {
+                    // The working word in the key row ("Accepting…"): the one line there that ends in "…".
+                    let words = ScreenText.read(keyRow(card)).filter { Self.isWorkingWord($0.text) }
+                    guard words.count == 1 else {
+                        failure = "\(words.count) working words in the key row after \(taps) (OCR read: \(ScreenText.describe(ScreenText.read(card))))"; break
+                    }
+                    tap(CGPoint(x: words[0].frame.midX, y: words[0].frame.midY)); taps.append(words[0].text)
                 } else if step["mark"] as? Bool == true {
                     // What is judged starts here (the steps before it set the state up, as on the widget).
                     seq = mark(since: seq, step: step); before = regionHash(keyRow(card))
@@ -1459,7 +1466,8 @@ final class TapMatrix {
             // F-109b: 3 pt above the key row, toward the caption and body.
             ("LA-ALL-EDGE", "above-keys", CGPoint(x: keyPoint(0, of: max(1, stageKeys.count), in: card).x, y: card.maxY - 4 - 34 - 3)),
         ]
-        for (row, name, p) in points {
+        let wanted = seed["points"] as? [String]   // a stage may name the ones it taps (cases.py says why); nil: all
+        for (row, name, p) in points where wanted?.contains(name) ?? true {
             if regionHash(keyRow(card)) != baseRow { reseed() }
             let before = regionHash(keyRow(card)), seq = caseStart()
             tap(p)
@@ -1563,6 +1571,9 @@ final class TapMatrix {
                                  all: expect["all"] as? [String] ?? [], absent: ["Not yet"] + (expect["absent"] as? [String] ?? []),
                                  stageKeys: stageKeys, provenOpen: provenOpen)
         case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
+        case "busy":   // the working word alone in the key row, still, and nothing sent or opened (its ring moves: no pixels)
+            let row = front == "springboard" ? ScreenText.read(keyRow(card)).map(\.text) : []
+            pass = Self.lockBusy(quiet: quiet, row: row)
         case "openAppKey":   // F-110a, as on the widget: no Hearth sheet, nothing sent or opened by Hearth
             // and the card still in place on the Lock Screen afterwards (its site drawn where it was).
             if front != "springboard" || lockCell() == nil { home(); lockAndWake() }
@@ -1589,6 +1600,12 @@ final class TapMatrix {
                         shows: detail, source: "SpringBoard")
         }
     }
+
+    /// A command's own word while it runs ("Accepting…"; OCR can read the "…" as dots).
+    static func isWorkingWord(_ text: String) -> Bool { text.range(of: "^\\p{L}[\\p{L}' ]*(…|\\.{2,3})$", options: .regularExpression) != nil }
+
+    /// The key row while a command runs (pure, self-tested): its working word and nothing else.
+    static func lockBusy(quiet: Bool, row: [String]) -> Bool { quiet && row.count == 1 && isWorkingWord(row[0]) }
 
     /// The Lock Screen's in-place verdicts, by words (review C1). Pure, so its self-test
     /// (`TapMatrixTests.testLockScreenJudgeRules`) proves each failure mode without a Simulator.

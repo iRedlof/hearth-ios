@@ -434,6 +434,41 @@ LA_KEYS = {
     "X-canstop-false": [("LA-X-CANSTOPFALSE", key(LA_OPEN), OPEN_CP)],
     "X-prompt-up": [("LA-X-PROMPTUP", key(LA_OPEN), OPEN_CP)],
 }
+# The stages the rows above name without a case, and those no row names (coordinator, 2026-12-22, ruling b: judged by the row
+# with the same key, command and outcome). Each key, one text and one blank; the other texts and blanks and the edge are NOT
+# tapped (ruling e: the edge once per layout, and one key or two are the layouts, on la:02-in-line and la:04-offer).
+LA_MORE = {
+    "01-joined-no-place": [("LA-01-LEAVE", "Leave", LEAVE_STEP)],
+    "02-in-line-long-levels": [("LA-01-LEAVE", "Leave", LEAVE_STEP)],
+    "02-in-line-6levels-leave-asks": [("LA-01-LEAVE", "Leave", LEAVE_STEP)],   # the exported stage is its base: six levels, no step
+    "03-in-line-auto-off": [("LA-01-LEAVE", "Leave", LEAVE_STEP)],
+    "04-offer-check-failed": [("LA-04-ACCEPT", "Accept now", ACCEPT_STEP), ("LA-04-SNOOZE", "Snooze", SNOOZE_STEP)],   # no row names it: 04-offer's keys
+    "05-offer-auto-off": [("LA-04-ACCEPT", "Accept", ACCEPT_STEP_OFF), ("LA-04-SNOOZE", "Snooze", SNOOZE_STEP)],
+    "06-offer-shared-busy": [("LA-04-ACCEPT", "Accept now", ACCEPT_STEP), ("LA-04-SNOOZE", "Snooze", SNOOZE_STEP)],
+    "09-offer-no-level": [("LA-04-ACCEPT", "Accept now", ACCEPT_STEP), ("LA-04-SNOOZE", "Snooze", SNOOZE_STEP)],
+    "22-unplugged": [("LA-21-KEEP", "Keep charging", expect("sends", command="still")), ("LA-21-DONE", "I'm done", DONE_STEP)],
+    "24-charging-slowed": [("LA-23-STOP", "Stop", STOP_STEP)],
+    "25-charging-no-numbers": [("LA-23-STOP", "Stop", STOP_STEP)],
+    "26-charging-numbers-unavailable": [("LA-23-STOP", "Stop", STOP_STEP)],
+    "28-overdue": [("LA-27-OPEN", LA_OPEN, OPEN_CP)],
+    "X-hold-up": [("LA-18-OPEN", LA_OPEN, OPEN_CP), ("LA-18-LEAVE", "Leave", LEAVE_STEP)],     # no row names it: time ran out, as 18
+    "X-snooze-up": [("LA-18-OPEN", LA_OPEN, OPEN_CP), ("LA-18-LEAVE", "Leave", LEAVE_STEP)],   # no row names it: time ran out, as 18
+    "X-pending": [("LA-01-LEAVE", "Leave", LEAVE_STEP)],   # no row names it: in line, as 01
+    # Auto's snooze failed: Snooze comes first and says "now" (CpCardModel: the same `snooze`, so the same liveAsk and step).
+    "X-snooze-now": [("LA-X-SNOOZENOW", "Snooze now", SNOOZE_STEP), ("LA-04-ACCEPT", "Accept now", ACCEPT_STEP)],
+}
+LA_MORE_POINTS = ["body", "top-right"]
+# The answers of the steps the rows describe ("opens in-card step …, then sends …"), once per step.
+LA_KEYS["05-offer-auto-off"] = [("LA-11-ACCEPT", LA_ANSWER("Accept", ACCEPT_STEP_OFF), expect("sends", command="accept")),
+                                ("LA-11-NOTYET", ANSWER("Accept", "Not yet"), expect("closes"))]
+LA_KEYS["19-snoozed"] += [("LA-19-REJOIN", LA_ANSWER("Rejoin", REJOIN_STEP), expect("sends", command="unsnooze")),
+                          ("LA-19-REJOIN", ANSWER("Rejoin", "Not yet"), expect("closes"))]
+LA_KEYS["21-not-charging"] += [("LA-21-DONE", LA_ANSWER("I'm done", DONE_STEP), expect("sends", command="done")),
+                               ("LA-21-DONE", ANSWER("I'm done", "Not yet"), expect("closes"))]
+LA_KEYS["23-charging"] += [("LA-23-STOP", LA_ANSWER("Stop", STOP_STEP), expect("sends", command="stop")),
+                           ("LA-23-STOP", ANSWER("Stop", "Not yet"), expect("closes"))]
+for sid_, items_ in LA_MORE.items():
+    LA_KEYS[sid_] = [(row, key(label), e) for row, label, e in items_] + LA_KEYS.get(sid_, [])
 # The step's own expiry: an open step reverts to the keys by itself (CpLiveContent.stepUntil).
 LA_EXPIRED = [TAP("Accept now"), WAIT(1.6), SEEN(ACCEPT_STEP["all"][0], "Not yet"), WAIT(40)]
 LA_STALE = [("LA-X-STALE", flow(*LA_EXPIRED), dict(expect("closes"), absent=[ACCEPT_STEP["all"][0]])),
@@ -441,8 +476,27 @@ LA_STALE = [("LA-X-STALE", flow(*LA_EXPIRED), dict(expect("closes"), absent=[ACC
             # opens Hearth and one that still answers the expired step (it would send `accept`) all fail.
             ("LA-X-STALE", flow(*LA_EXPIRED, TAP("Accept now")), ACCEPT_STEP),
             ("LA-X-STALE", flow(*LA_EXPIRED, TAP("Snooze")), SNOOZE_STEP)]
+# The same on every other key a card with an expired step can draw (a stage none of whose keys asks can have no step: X-lapsed,
+# 27-complete). (stage, the key whose step runs out, that step, the key then tapped, its row's expectation)
+LA_EXPIRED_MORE = [("07-offer-no-snoozes", "Leave", LEAVE_STEP, "Leave", LEAVE_STEP),
+                   ("05-offer-auto-off", "Accept", ACCEPT_STEP_OFF, "Accept", ACCEPT_STEP_OFF),
+                   ("19-snoozed", "Rejoin", REJOIN_STEP, "Rejoin", REJOIN_STEP),
+                   ("20-on-hold", "Snooze", SNOOZE_STEP, LA_OPEN, OPEN_CP),
+                   ("21-not-charging", "I'm done", DONE_STEP, "Keep charging", expect("sends", command="still")),
+                   ("21-not-charging", "I'm done", DONE_STEP, "I'm done", DONE_STEP),
+                   ("23-charging", "Stop", STOP_STEP, "Stop", STOP_STEP),
+                   ("X-offer-no-deadline", "Leave", LEAVE_STEP, "Check again", expect("reads"))]
+
+
+def la_expired(first, step_, then, e):
+    return ("LA-X-STALE", flow(TAP(first), WAIT(1.6), SEEN(step_["all"][0], "Not yet"), WAIT(40), SENT(), TAP(then)), e)
+
+
 # An activity whose origin was dropped (the seam's -cpCardStage stages carry none): its keys are inert.
 LA_INERT = [("LA-ALL-INERT", key(k), expect("noop")) for k in ("Accept now", "Snooze")]
+# Every key that is inert without an origin (Open app, Check again and Sign in need none, so they still act: not this row's).
+LA_INERT_MORE = {"05-offer-auto-off": ["Accept"], "07-offer-no-snoozes": ["Leave"], "19-snoozed": ["Rejoin"],
+                 "21-not-charging": ["Keep charging", "I'm done"], "23-charging": ["Stop"]}
 # The failed step keeps the asking step's keys ("Not yet", "Accept now"): only its caption tells it from them (cpCardFailedCaption).
 LA_FAILED = SEEN("try again", "Not yet")
 LA_UNANSWERED = [WAIT(30), SEEN("Accepting"), WAIT(NO_ANSWER_AFTER + 3 - 30), SEEN("No answer yet", "Not yet")]
@@ -454,6 +508,26 @@ LA_FAIL = {
               expect("sends", command="accept")),
              ("LA-15-NOTYET", flow(*LA_OPENED("Accept now", ACCEPT_STEP), TAP("Accept now"), *LA_UNANSWERED, SENT("accept"), TAP("Not yet")), expect("closes"))],
 }
+# The other commands, as CPW_COMMANDS: (stage, key, its step, its answer, command, minutes, retry key, rows).
+LA_COMMANDS = [
+    ("04-offer", "Snooze", SNOOZE_STEP, "10 min", "snooze", 10, "Try again", "LA-16-10", "LA-16-NOTYET"),
+    ("07-offer-no-snoozes", "Leave", LEAVE_STEP, "Leave", "leave", None, "Leave", "LA-17-LEAVE", "LA-17-NOTYET"),
+    ("19-snoozed", "Rejoin", REJOIN_STEP, "Rejoin", "unsnooze", None, "Rejoin", "LA-19-REJOIN", "LA-19-REJOIN"),
+    ("23-charging", "Stop", STOP_STEP, "Stop", "stop", None, "Stop", "LA-23-STOP", "LA-23-STOP"),
+    ("21-not-charging", "I'm done", DONE_STEP, "I'm done", "done", None, "I'm done", "LA-21-DONE", "LA-21-DONE"),
+]
+
+
+def la_command_flows(mode, key_, step_, answer, command, minutes, retry, retry_row, close_row):
+    sent = [*LA_OPENED(key_, step_), TAP(answer)]
+    if mode == "slow":   # LA-ALL-WORKING: the word by its "…" alone (the table names only "Accepting…"), still drawn, nothing sent
+        return [("LA-ALL-WORKING", flow(*sent, WAIT(3), SENT(command), {"tapWorking": True}), expect("busy", all=["…"]))]
+    again = expect("sends", command=command, **({"minutes": minutes} if minutes else {}))
+    settled = [WAIT(9), SEEN("Couldn't", "Not yet"), SENT(command)] if mode == "fail" else \
+        [WAIT(NO_ANSWER_AFTER + 3), SEEN("No answer yet", "Not yet"), SENT(command)]
+    return [(retry_row, flow(*sent, *settled, TAP(retry)), again), (close_row, flow(*sent, *settled, TAP("Not yet")), expect("closes"))]
+
+
 # The Lock Screen card's key row per stage, in order (the one key rule, cpCardCommands): the engine
 # taps by position because the Lock Screen exposes no labels (probe P2).
 LA_STAGE_KEYS = {
@@ -463,6 +537,7 @@ LA_STAGE_KEYS = {
     "21-not-charging": ["Keep charging", "I'm done"], "23-charging": ["Stop"], "27-complete": [LA_OPEN],
     "X-offer-no-deadline": ["Check again", "Leave"], "X-lapsed": ["Sign in", LA_OPEN], "X-canstop-false": [LA_OPEN],
     "X-prompt-up": [LA_OPEN],
+    **{sid: [label for _, label, _ in items] for sid, items in LA_MORE.items()},
 }
 ISLAND_RULES = [
     {"type": "text", "row": "DI-X-ALL-TEXT", "expect": expect("noop")},
@@ -976,13 +1051,30 @@ def cases():
         add_group(f"cpb:probe-{code}", f"testCpBeaconProbe{code}", "cp-widget", {"stage": "B-idle", "probe": code},
                   items, BEACON_RULES)
     for i, (sid, items) in enumerate(LA_KEYS.items()):
-        add_group(f"la:{sid}", f"testLiveActivity{i:02d}", "cp-lock", {"stage": sid, "keys": LA_STAGE_KEYS[sid]}, items,
+        add_group(f"la:{sid}", f"testLiveActivity{i:02d}", "cp-lock",
+                  {"stage": sid, "keys": LA_STAGE_KEYS[sid], **({"points": LA_MORE_POINTS} if sid in LA_MORE else {})}, items,
                   LA_RULES, extra={"gated": lock_keys(f"la:{sid}", LA_STAGE_KEYS[sid], items)})   # the Lock Screen engine taps these rows at fixed card points (no labels there)
     add_group("la:04-offer:stale", "testLiveActivityStale", "cp-lock",
               {"stage": "04-offer", "keys": LA_STAGE_KEYS["04-offer"]}, LA_STALE)
     add_group("la:04-offer:inert", "testLiveActivityInert", "cp-lock",
               {"stage": "04-offer", "keys": LA_STAGE_KEYS["04-offer"], "liveSeam": True}, LA_INERT,
               extra={"gated": lock_keys("la:04-offer:inert", LA_STAGE_KEYS["04-offer"], LA_INERT)})
+    expired = {}
+    for sid, *case in LA_EXPIRED_MORE:
+        expired.setdefault(sid, []).append(la_expired(*case))
+    for i, (sid, items) in enumerate(expired.items()):
+        add_group(f"la:{sid}:stale", f"testLiveActivityStale{i // 3:02d}", "cp-lock", {"stage": sid, "keys": LA_STAGE_KEYS[sid], "points": []}, items)
+    for sid, labels in LA_INERT_MORE.items():
+        add_group(f"la:{sid}:inert", f"testLiveActivityInert{list(LA_INERT_MORE).index(sid) // 3:02d}", "cp-lock",
+                  {"stage": sid, "keys": LA_STAGE_KEYS[sid], "liveSeam": True, "points": []}, [("LA-ALL-INERT", key(k), expect("noop")) for k in labels])
+    add_group("la:04-offer:slow:accept", "testLiveActivitySlowAccept", "cp-lock",
+              {"stage": "04-offer", "commandMode": "slow", "keys": LA_STAGE_KEYS["04-offer"], "points": []},
+              la_command_flows("slow", "Accept now", ACCEPT_STEP, "Accept now", "accept", None, None, None, None))
+    for sid, key_, step_, answer, command, minutes, retry, retry_row, close_row in LA_COMMANDS:
+        for mode in ("slow", "fail", "lost"):
+            add_group(f"la:{sid}:{mode}:{command}", f"testLiveActivity{mode.title()}{command.title()}", "cp-lock",
+                      {"stage": sid, "commandMode": mode, "keys": LA_STAGE_KEYS[sid], "points": []},
+                      la_command_flows(mode, key_, step_, answer, command, minutes, retry, retry_row, close_row))
     for mode, items in LA_FAIL.items():
         add_group(f"la:04-offer:{mode}", FAIL_METHOD("testLiveActivityFail", mode), "cp-lock",
                   {"stage": "04-offer", "commandMode": mode, "keys": LA_STAGE_KEYS["04-offer"]}, items)
@@ -1322,6 +1414,10 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertTrue(pass("closes", changed: false, draws: every, open: true), "a proven close failed")
         XCTAssertFalse(pass("early", draws: none), "Tap again not drawn, but early passed")
         XCTAssertFalse(pass("noop", changed: true, draws: every), "a no-op that changed the card passed")
+        // A command running on the Lock Screen: its word alone in the key row, and nothing sent or opened.
+        for word in ["Accepting…", "Accepting...", "Keeping on…"] {{ XCTAssertTrue(TapMatrix.lockBusy(quiet: true, row: [word]), word) }}
+        XCTAssertFalse(TapMatrix.lockBusy(quiet: false, row: ["Accepting…"]), "a tap that sent or opened something passed")
+        for row in [[], ["Accept now"], ["Accepting…", "Snooze"], ["27:45"], ["Accepting… now"]] {{ XCTAssertFalse(TapMatrix.lockBusy(quiet: true, row: row), "\\(row)") }}
         // Re-review C-1: keys are whole lines, phrases whole words.
         XCTAssertFalse(ScreenText.isKey("1 snooze left", label: "Snooze"), "'1 snooze left' counted as the Snooze key")
         XCTAssertFalse(ScreenText.isKey("Tap Leave again to give up your place", label: "Leave"), "a caption counted as the Leave key")
