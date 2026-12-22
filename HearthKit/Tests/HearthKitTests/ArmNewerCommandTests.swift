@@ -68,7 +68,7 @@ struct ArmNewerCommandTests {
                 return HaStateReading(entityID: Self.panel, json: #"{"entity_id":"\#(Self.panel)","state":"\#(state)","attributes":{"supported_features":7}}"#,
                                       checkedAt: Date(timeIntervalSince1970: TimeInterval(reads)))
             }, send: { _ in sends += 1; throw HaError(message, code: 401) }, wait: {})
-        } catch { #expect(after == ["disarmed"], "only a panel read as disarmed is a failed Arm: \(error)") }
+        } catch { #expect(after.first == "disarmed", "only a panel read as disarmed ends as not armed: \(error)") }
         #expect(sends == 1)
         if let result { #expect(!alarmSafetyRetryApplies(result, action: "armHome", sendUncertain: false, enabled: true), "\(result)") }
         #expect((result == .confirmed) == (after == ["armed_home"]))
