@@ -13362,6 +13362,308 @@
   },
   {
    "cases": [],
+   "id": "near:Alarm:Gate",
+   "identity": [
+    "^Arm home$"
+   ],
+   "method": "testNearAlarmGate",
+   "near": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+     "row": "W-NEAR-STAMP",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Unlock Front Door$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-LOCK",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Open Garage$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-GARAGE",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Arm (home|away)$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-ARM",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+     "row": "W-NEAR-STAMP",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Unlock Front Door$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-LOCK",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Open Garage$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-GARAGE",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Arm (home|away)$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-ARM",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+     "row": "W-NEAR-STAMP",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Unlock Front Door$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-LOCK",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Open Garage$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-GARAGE",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Arm (home|away)$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-ARM",
+     "within": 20
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Unlock Front Door$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Open Garage$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Arm home$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Arm away$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:Alarm:OnMain",
+   "identity": [
+    "^Arm home$"
+   ],
+   "method": "testNearAlarmOnMain",
+   "near": [
+    {
+     "distances": [
+      4
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Unlock Front Door$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
    "id": "near:AlarmArmed",
    "identity": [
     "^Disarm$"
@@ -15778,6 +16080,220 @@
   },
   {
    "cases": [],
+   "id": "near:AlarmArmed:Gate",
+   "identity": [
+    "^Disarm$"
+   ],
+   "method": "testNearAlarmArmedGate",
+   "near": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Lock Front Door$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-LOCK",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Close Garage$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-GARAGE",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Disarm$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-ARM",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Lock Front Door$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-LOCK",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Close Garage$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-GARAGE",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Disarm$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-ARM",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Lock Front Door$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-LOCK",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Close Garage$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-GARAGE",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Disarm$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-ARM",
+     "within": 20
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Lock Front Door$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Close Garage$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Disarm$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_away"
+     },
+     "cover.garage_door": {
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
    "id": "near:AlarmMoving",
    "identity": [
     "^Stop Garage$"
@@ -16546,6 +17062,90 @@
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "cover.garage_door": {
+      "state": "opening"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:AlarmMoving:Gate",
+   "identity": [
+    "^Stop Garage$"
+   ],
+   "method": "testNearAlarmMovingGate",
+   "near": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Stop Garage$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-GARAGE",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Stop Garage$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-GARAGE",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Stop Garage$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-GARAGE",
+     "within": 20
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Stop Garage$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
       "right"
      ]
     }
@@ -17366,6 +17966,164 @@
      "row": "W-NEAR-SWEEP",
      "sides": [
       "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "args": [
+     "-tapMatrixNoGarage"
+    ],
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:AlarmOneDoor:Gate",
+   "identity": [
+    "^Unlock Front Door$"
+   ],
+   "method": "testNearAlarmOneDoorGate",
+   "near": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Unlock Front Door$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-LOCK",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Arm (home|away)$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-ARM",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Unlock Front Door$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-LOCK",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Arm (home|away)$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-ARM",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Unlock Front Door$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-LOCK",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Arm (home|away)$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-ARM",
+     "within": 20
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Unlock Front Door$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "args": [
+     "-tapMatrixNoGarage"
+    ],
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:AlarmOneDoor:OnMain",
+   "identity": [
+    "^Unlock Front Door$"
+   ],
+   "method": "testNearAlarmOneDoorOnMain",
+   "near": [
+    {
+     "distances": [
+      4
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Unlock Front Door$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above"
      ]
     }
    ],
@@ -18207,6 +18965,93 @@
      "mode": "sweep",
      "row": "W-NEAR-SWEEP",
      "sides": [
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "args": [
+     "-tapMatrixNoGarage"
+    ],
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:AlarmOneDoorUnlocked:Gate",
+   "identity": [
+    "^Lock Front Door$"
+   ],
+   "method": "testNearAlarmOneDoorUnlockedGate",
+   "near": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Lock Front Door$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-LOCK",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Lock Front Door$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-LOCK",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Lock Front Door$",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-LOCK",
+     "within": 20
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Lock Front Door$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
       "right"
      ]
     }
@@ -19300,6 +20145,192 @@
      "keys": "^Raise heat to",
      "mode": "edges",
      "row": "W-NEAR-EDGE",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "small",
+    "gallery": "Thermostat",
+    "marker": "Hallway"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:ThermoSmall:Gate",
+   "identity": [
+    "^Raise heat to, now "
+   ],
+   "method": "testNearThermoSmallGate",
+   "near": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "thermostat"
+     },
+     "keys": "^(Lower|Raise) heat to",
+     "links": true,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": "Hallway|Bedroom|°",
+     "row": "W-NEAR-THERMO-S",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^(Lower|Raise) heat to",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-THERMO-SET",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Set ",
+     "links": true,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": "^(Heat|Cool|Auto|Off), on$",
+     "row": "W-NEAR-BUSY",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "thermostat"
+     },
+     "keys": "^(Lower|Raise) heat to",
+     "links": true,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": "Hallway|Bedroom|°",
+     "row": "W-NEAR-THERMO-S",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^(Lower|Raise) heat to",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-THERMO-SET",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Set ",
+     "links": true,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": "^(Heat|Cool|Auto|Off), on$",
+     "row": "W-NEAR-BUSY",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "thermostat"
+     },
+     "keys": "^(Lower|Raise) heat to",
+     "links": true,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": "Hallway|Bedroom|°",
+     "row": "W-NEAR-THERMO-S",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^(Lower|Raise) heat to",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-THERMO-SET",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Set ",
+     "links": true,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": "^(Heat|Cool|Auto|Off), on$",
+     "row": "W-NEAR-BUSY",
+     "within": 20
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Lower heat to",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Raise heat to",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
      "sides": [
       "above",
       "below",
@@ -20492,6 +21523,274 @@
   },
   {
    "cases": [],
+   "id": "near:ThermoMedium:Gate",
+   "identity": [
+    "^Raise heat setpoint, now "
+   ],
+   "method": "testNearThermoMediumGate",
+   "near": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+     "row": "W-NEAR-STAMP",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(?!Checked$|Checking$|[0-9]{1,2}:[0-9]{2}\\s[AP]M$)",
+     "row": "W-NEAR-TEXT",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^(Lower|Raise) heat setpoint",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-THERMO-SET",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^(Mode|Fan|Resume)",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-THERMO-SET",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+     "row": "W-NEAR-STAMP",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(?!Checked$|Checking$|[0-9]{1,2}:[0-9]{2}\\s[AP]M$)",
+     "row": "W-NEAR-TEXT",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^(Lower|Raise) heat setpoint",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-THERMO-SET",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^(Mode|Fan|Resume)",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-THERMO-SET",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+     "row": "W-NEAR-STAMP",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(?!Checked$|Checking$|[0-9]{1,2}:[0-9]{2}\\s[AP]M$)",
+     "row": "W-NEAR-TEXT",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^(Lower|Raise) heat setpoint",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "beside"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-THERMO-SET",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^(Mode|Fan|Resume)",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above"
+     ],
+     "reading": ".",
+     "row": "W-NEAR-THERMO-SET",
+     "within": 20
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Lower heat setpoint",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Raise heat setpoint",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "marker": "Hallway"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:ThermoMedium:OnMain",
+   "identity": [
+    "^Raise heat setpoint, now "
+   ],
+   "method": "testNearThermoMediumOnMain",
+   "near": [
+    {
+     "distances": [
+      4
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Raise heat setpoint",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "marker": "Hallway"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
    "id": "near:LightsMedium",
    "identity": [
     "^Lights( ›)?$",
@@ -21131,6 +22430,140 @@
      "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
      "mode": "edges",
      "row": "W-NEAR-EDGE",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "marker": "Kitchen"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:LightsMedium:Gate",
+   "identity": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ],
+   "method": "testNearLightsMediumGate",
+   "near": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+     "row": "W-NEAR-STAMP",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(?!Checked$|Checking$|[0-9]{1,2}:[0-9]{2}\\s[AP]M$)",
+     "row": "W-NEAR-TEXT",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+     "row": "W-NEAR-STAMP",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(?!Checked$|Checking$|[0-9]{1,2}:[0-9]{2}\\s[AP]M$)",
+     "row": "W-NEAR-TEXT",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+     "row": "W-NEAR-STAMP",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(?!Checked$|Checking$|[0-9]{1,2}:[0-9]{2}\\s[AP]M$)",
+     "row": "W-NEAR-TEXT",
+     "within": 20
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
      "sides": [
       "above",
       "below",
@@ -21793,6 +23226,172 @@
       "below",
       "left",
       "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "large",
+    "gallery": "Lights",
+    "marker": "Kitchen"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:LightsLarge:Gate",
+   "identity": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ],
+   "method": "testNearLightsLargeGate",
+   "near": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+     "row": "W-NEAR-STAMP",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(?!Checked$|Checking$|[0-9]{1,2}:[0-9]{2}\\s[AP]M$)",
+     "row": "W-NEAR-TEXT",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+     "row": "W-NEAR-STAMP",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(?!Checked$|Checking$|[0-9]{1,2}:[0-9]{2}\\s[AP]M$)",
+     "row": "W-NEAR-TEXT",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)$",
+     "row": "W-NEAR-STAMP",
+     "within": 20
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": ".",
+     "links": false,
+     "mode": "reading",
+     "places": [
+      "above",
+      "beside",
+      "below"
+     ],
+     "reading": "^(?!Checked$|Checking$|[0-9]{1,2}:[0-9]{2}\\s[AP]M$)",
+     "row": "W-NEAR-TEXT",
+     "within": 20
+    },
+    {
+     "distances": [
+      2,
+      7,
+      11,
+      15
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ]
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "large",
+    "gallery": "Lights",
+    "marker": "Kitchen"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:LightsLarge:OnMain",
+   "identity": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ],
+   "method": "testNearLightsLargeOnMain",
+   "near": [
+    {
+     "distances": [
+      4
+     ],
+     "expect": {
+      "outcome": "noop"
+     },
+     "keys": "^Kitchen, ",
+     "mode": "sweep",
+     "row": "W-NEAR-SWEEP",
+     "sides": [
+      "above"
      ]
     }
    ],

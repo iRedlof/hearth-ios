@@ -355,6 +355,15 @@ print("ok   QA-177: a rule that finds nothing fails, and a tap is judged before 
 # The proof's plan and its verdict (near_proof.py).
 import near_proof as np
 main, head = np.plan("main"), np.plan("head"); known = {g["method"] for g in groups}
+gate, once = np.plan("gate"), np.plan("gate-main"); byMethod = {g["method"]: g for g in near}
+assert set(gate + once) <= known and len(set(gate)) == len(gate) == 21 and len(once) == 4, (len(gate), len(once), set(gate + once) - known)
+for sid, st in cases.NEAR.items():   # every card with a safety or thermostat key, and Lights: each key swept and edge-tapped
+    if not (st["safety"] or sid.startswith(("Thermo", "Lights"))): assert f"testNear{sid}Gate" not in gate; continue
+    g = byMethod[f"testNear{sid}Gate"]["near"]
+    assert {r["keys"] for r in g if r["mode"] == "sweep" and r["distances"] == [2, 7, 11, 15] and len(r["sides"]) == 4} == {k for k, _ in st["keys"]}, sid
+    assert all(sum(r == x for r in g) == 3 * st["rules"].count(x) for x in st["rules"]), sid
+    assert {r["keys"] for m in gate if m.startswith(f"testNear{sid}Edges") for r in byMethod[m]["near"]} == {k for k, _ in st["keys"]}, sid
+print("ok   QA-177: before the merge every lock, garage, alarm, thermostat and Lights key is swept and tapped inside its edges")
 assert len(set(main)) == len(main) and len(set(head)) == len(head) and set(main) | set(head) <= known, set(main + head) - known
 count = lambda ms, stem: sum(bool(re.fullmatch(stem + r"(P[0-9])?", m)) for m in ms)
 assert [count(head, "testNearAlarm" + x) for x in ("", "Key0Edges", "Key0Sweep")] == [5, 5, 3]

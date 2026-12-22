@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """QA-177's proof (docs/tap-matrix/plan.md 10.3): which near-key methods to run, and the verdict on their results.
 
+  near_proof.py plan gate                          before the merge, on the fix: every card with a lock, garage, alarm
+                                                   or thermostat key and Lights: readings 3 times, sweeps and edges once
+  near_proof.py plan gate-main                     before the merge, on main: one point a card, to show the test can fail
+  near_proof.py verdict gate RESULTS.jsonl...
   near_proof.py plan main                          on main: readings as often as on the fix; edges and sweeps once
   near_proof.py plan head                          on the fix: safety keys (Unlock, Lock, Open, Close, Stop, Arm,
                                                    Disarm) readings and edges 5 times, sweeps 3; the rest 3, 3 and 1
@@ -31,6 +35,12 @@ def working(count, first=1):
 
 def plan(which, sent=frozenset()):
     """`sent`: (state, None) for a reading, (state, key index) for a sweep, that sent a command on main."""
+    if which == "gate-main":
+        return [f"testNear{sid}OnMain" for sid in cases.NEAR_ON_MAIN]
+    if which == "gate":   # Lights first: the card the bug was measured on
+        order = sorted(cases.NEAR_GATE, key=lambda s: not s.startswith("Lights"))
+        return [f"testNear{sid}Gate" for sid in order] + ["testNearWorking"] + [
+            f"testNear{sid}Edges{i // 2}" for sid in order for i in range(0, len(cases.NEAR[sid]["keys"]), 2)]
     out = []
     for sid, st in cases.NEAR.items():
         times = TIMES[st["safety"]]
@@ -120,7 +130,7 @@ def verdict(methods, rows):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["plan", "verdict"]); ap.add_argument("which", choices=["main", "head", "repeat"])
+    ap.add_argument("what", choices=["plan", "verdict"]); ap.add_argument("which", choices=["gate", "gate-main", "main", "head", "repeat"])
     ap.add_argument("results", nargs="*"); ap.add_argument("--main")
     a = ap.parse_args()
     sent = sent_on_main(results(a.main)) if a.main else set()
