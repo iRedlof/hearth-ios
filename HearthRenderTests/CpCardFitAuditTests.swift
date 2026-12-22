@@ -15,7 +15,7 @@ final class CpCardFitAuditTests: XCTestCase {
     /// the offer with its last check failed (QA-73 PR 5).
     static let extraStages = 4 + outcomeStages
     /// The phone's own command outcomes (QA-41, QA-68).
-    static let outcomeStages = 5
+    static let outcomeStages = 8
     /// Three Lock Screen widths (359, 374, 408 pt) × four Dynamic Type sizes.
     static let cardLayoutsPerStage = 3 * 4
     /// Three widths × three card text sizes × the dark and light card styles × four Dynamic Type sizes.

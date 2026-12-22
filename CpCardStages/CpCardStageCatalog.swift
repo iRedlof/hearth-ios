@@ -119,6 +119,9 @@ enum CpCardStageCatalog {
         ("no-response", "03-in-line-auto-off", CpFeedback.noResponse.message, CpFeedback.noResponse.short),
         ("done-not-sent", "21-not-charging", cpNotSentLine("done"), CpFeedback.notSent.short),
         ("details-changed", "05-offer-auto-off", CpFeedback.detailsChanged.message, CpFeedback.detailsChanged.short),
+        ("offer-changed", "05-offer-auto-off", CpFeedback.offerChanged.message, CpFeedback.offerChanged.short),
+        ("session-changed", "21-not-charging", CpFeedback.sessionChanged.message, CpFeedback.sessionChanged.short),
+        ("unavailable", "03-in-line-auto-off", CpFeedback.unavailable.message, CpFeedback.unavailable.short),
     ]
 
     private static func outcomeStages(_ inputs: [CpCardStageInput], now: Date) -> [CpCardStage] {
