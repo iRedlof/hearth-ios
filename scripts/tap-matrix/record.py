@@ -17,6 +17,7 @@ import argparse, collections, datetime, fnmatch, hashlib, json, os, re, subproce
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import symptoms  # noqa: E402
+import tile_times  # noqa: E402
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 HARNESS_VERSION = "1"
 
@@ -269,6 +270,7 @@ def main():
     passed = (mode.get("clean") is True and not blocking_known and counts["unexpectedPass"] == 0
               and build_ok and not unknown and counts["failed"] == 0 and not stray and counts["notRun"] == 0 and not harness and not unmapped
               and coverage.get("unmapped", 1) == 0 and not coverage.get("problems"))
+    times = tile_times.tile_times(everything)
     record = {
         "sha": args.sha, "result": "passed" if passed else "failed", "runner": "scripts/tap-matrix/run.sh",
         "harness": HARNESS_VERSION, "startedAt": args.started,
@@ -291,6 +293,7 @@ def main():
         "approvals": [dict(r["approval"], id=r["id"], reason=r.get("why")) for r in rows if r.get("approval")],
         "rows": rows, "evidence": args.evidence,
         "sentOrOpened": sent_or_opened([r for r in everything if in_scope(r.get("row"))], in_scope),
+        "tileTimes": times,
         "resets": [{"group": r.get("group"), "detail": r.get("detail"), "facts": r.get("facts")} for r in resets],
     }
     if scope is not None:
@@ -314,6 +317,7 @@ def main():
         print(f"record: the build isn't bound to {args.sha[:12]} (built from {build.get('builtFrom')}): the record fails")
     print(f"record {args.out}: {record['result']} · rows {dict(counts)} · cases {record['cases']} · "
           f"unmapped drawn {len(unmapped)} · harness faults {len(harness)}")
+    print("".join(x + "\n" for x in tile_times.lines(times)), end="")
     return 0
 
 

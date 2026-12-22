@@ -833,18 +833,54 @@ final class TapMatrix {
         return state == "Off" ? label[..<comma.upperBound] + "On" : state == "On" || state.hasPrefix("On · ") ? label[..<comma.upperBound] + "Off" : nil
     }
 
-    /// Why the tapped tile doesn't show its new state (the stub's house has it from the moment it answers): up to 15 s for
-    /// the widget's own reload. By live query, not by pixels.
-    private func tileMiss(_ target: String, in f: CGRect) -> String? {
+    /// When a switched tile was first drawn in its new state, in seconds after its command: `seconds` is the look that
+    /// showed it, `notYet` the last look before it that didn't, so the true time lies between the two.
+    struct TileTurn: Equatable { var seconds: Double?, notYet: Double?, wentBack = false }
+    static let tileLimit = 15.0, tileSteady = 2.5
+
+    /// Looks until the new state has stayed for `tileSteady`, or the limit passes without it (pure, self-tested). A
+    /// state that goes back starts over: what counts is the one that stays.
+    static func watchTile(now: () -> Double, drawn: () -> Bool, pause: () -> Void) -> TileTurn {
+        var turn = TileTurn()
+        while true {
+            let asked = now(), isDrawn = drawn(), seen = now()
+            if isDrawn {
+                if turn.seconds == nil { turn.seconds = seen }
+                if seen - (turn.seconds ?? seen) >= tileSteady { break }
+            } else {
+                if turn.seconds != nil { turn.wentBack = true }
+                turn.seconds = nil; turn.notYet = asked
+                if seen >= tileLimit { break }
+            }
+            pause()
+        }
+        if let late = turn.seconds, late > tileLimit { turn.seconds = nil }
+        return turn
+    }
+
+    /// The tapped tile followed from its command (the stub's own time for it; its house has the new state from then on)
+    /// to the drawn new state. By live query, not by pixels. A string: why it couldn't be followed.
+    private func followTile(_ target: String, in f: CGRect, sentAt: Double?) -> (turn: TileTurn?, miss: String?) {
         let was = target.hasPrefix("button ") ? String(target.dropFirst("button ".count)) : target
-        guard let want = Self.turned(was), let scope = scopeFor(f) else { return "TILE: '\(was)' has no on or off state to follow" }
-        let until = Date().addingTimeInterval(15)
-        repeat {
-            if scope.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", want)).count == 1,
-               scope.buttons.matching(NSPredicate(format: "label == %@", was)).count == 0 { return nil }
-            Thread.sleep(forTimeInterval: 0.7)
-        } while Date() < until
-        return "TILE: 15 s after its command was accepted it doesn't say '\(want)'"
+        guard let want = Self.turned(was), let scope = scopeFor(f) else { return (nil, "TILE: '\(was)' has no on or off state to follow") }
+        guard let sentAt else { return (nil, "TILE: the stub has no time for its command") }
+        let turn = Self.watchTile(now: { Date().timeIntervalSince1970 - sentAt }, drawn: {
+            scope.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", want)).count == 1
+                && scope.buttons.matching(NSPredicate(format: "label == %@", was)).count == 0
+        }, pause: { Thread.sleep(forTimeInterval: 0.2) })
+        return (turn, turn.seconds == nil ? "TILE: \(Int(Self.tileLimit)) s after its command it doesn't say '\(want)'" : nil)
+    }
+
+    /// What tile_times.py lists; null: not drawn within the limit.
+    static func tileFacts(_ turn: TileTurn?) -> [String: Any] {
+        guard let turn else { return [:] }
+        return ["tile": ["seconds": turn.seconds as Any? ?? NSNull(), "notYet": turn.notYet as Any? ?? NSNull(), "wentBack": turn.wentBack] as [String: Any]]
+    }
+
+    static func tileNote(_ turn: TileTurn) -> String {
+        guard let s = turn.seconds else { return "" }
+        return String(format: " new state drawn %.1f s after the command", s) + (turn.notYet.map { String(format: " (not yet at %.1f s)", $0) } ?? "")
+            + (turn.wentBack ? ", after going back once" : "")
     }
 
     /// What reached the stub between the tap's own reading and its verdict (pure, self-tested). The verdict and the facts
@@ -880,7 +916,12 @@ final class TapMatrix {
             Thread.sleep(forTimeInterval: 0.3)
         }
         // Settle: a second (duplicate) send or an open after the first match is still seen (review I6).
-        if front == "springboard", !stepFirst { Thread.sleep(forTimeInterval: outcome == "sends" ? 2.5 : 1.2) }
+        // A tile that must turn is followed from here instead, at least as long: its time is part of the result.
+        var tile: (turn: TileTurn?, miss: String?)?
+        if outcome == "sends", expect["turns"] as? Bool == true, front == "springboard", log.matches(expect) {
+            tile = followTile(target, in: frame(), sentAt: log.serviceTimes.last)
+        }
+        if front == "springboard", !stepFirst, tile?.turn == nil { Thread.sleep(forTimeInterval: outcome == "sends" ? 2.5 : 1.2) }
         // A step can draw late (the intent, then WidgetKit's redraw): wait for its words, up to 10 s in
         // all, so no case moves on while it is still coming (rerun 1). By live query of the card's own
         // elements, never by its pixels (2026-12-21: the Home Screen's pixels held still for 20 s while
@@ -1069,7 +1110,10 @@ final class TapMatrix {
             pass = noSheet && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty && cardStays
         case "sends":
             pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
-            if pass, expect["turns"] as? Bool == true, let miss = tileMiss(target, in: frame()) { pass = false; titleMiss = miss }
+            if expect["turns"] as? Bool == true {
+                if let turn = tile?.turn { stepDetail += Self.tileNote(turn) }
+                if pass, tile?.turn?.seconds == nil { pass = false; titleMiss = tile?.miss ?? "TILE: its new state was never looked for" }
+            }
         case "opensApp", "exception":
             let want = expect["screen"] as? String ?? ""
             // Hearth's own sheet, and no other app opened on the way (minor, re-review).
@@ -1113,7 +1157,7 @@ final class TapMatrix {
             + (rehostFault.map { " RE-HOST FAULT: \($0)" } ?? "") + (titleMiss.map { " " + $0 } ?? "")
             + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))") + (sealed.map { " " + $0 } ?? "")
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome,
-               facts: facts(tapped: true, front: front, screen: screen, log: last, fault: fault))
+               facts: facts(tapped: true, front: front, screen: screen, log: last, fault: fault).merging(Self.tileFacts(tile?.turn)) { own, _ in own })
         if !pass {
             Render.shot("tapmatrix__\(gid)__\(row)__\(Self.slug(target))", group: "tap-matrix", reached: "\(gid) \(target)",
                         shows: detail, source: "SpringBoard")
@@ -1881,6 +1925,7 @@ final class TapMatrix {
 
     private func runApp(_ group: [String: Any], gid: String) {
         lastAppSeed = ""; stubDirty = false
+        var lastSeq: Int?   // where the case before began in the stub's log
         for c in group["cases"] as? [[String: Any]] ?? [] {
             currentCase = c["id"] as? String   // review C2: every case answers exactly once
             let row = c["row"] as? String ?? "?"
@@ -1893,6 +1938,7 @@ final class TapMatrix {
             let seedKey = "\(seed["stage"] ?? "")|\(seed["link"] ?? "")"
             // The same stage after a case that changed the stub mid-case (a probe code, a mode): served again
             // without a launch, so no case inherits another's stub state (review of bf707634).
+            if let lastSeq, Self.leavesState(stubLog(since: lastSeq)) { stubDirty = true }   // it switched something: the house is put back
             let seeded = seedKey != lastAppSeed ? seedStage(seed, foreground: 0.5) : (stubDirty ? postStage(seed) : true)
             lastAppSeed = seedKey; stubDirty = false
             guard seeded else {
@@ -1911,7 +1957,7 @@ final class TapMatrix {
                 Thread.sleep(forTimeInterval: 2)
                 answerHearthPermissions(wait: 0.5)
             }
-            let seq = caseStart()
+            let seq = caseStart(); lastSeq = seq
             markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; lastAmbiguity = nil   // never an earlier case's reason
             let ex = c["expect"] as? [String: Any] ?? [:]
             proofWords = (ex["all"] as? [String] ?? []) + (ex["resultAny"] as? [String] ?? [])
@@ -1931,6 +1977,10 @@ final class TapMatrix {
             hearth.terminate()
         }
     }
+
+    /// A case after which the stub's house or brain isn't the stage's own any more: a service call switches a light, a
+    /// command adds its row (the plug re-check changes nothing). A log that can't be read counts as one (pure, self-tested).
+    static func leavesState(_ log: StubLog) -> Bool { !log.readable || !log.services.isEmpty || !log.commandsBesidesRecheck.isEmpty }
 
     /// An effect inside the app: judged after its window (Hearth is in front throughout).
     private func judgeApp(gid: String, row: String, target: String, expect: [String: Any], seq: Int) {
@@ -3470,6 +3520,10 @@ final class TapMatrix {
                 guard e["method"] as? String == "POST", let p = e["path"] as? String, p.hasPrefix("/api/services/") else { return nil }
                 return p.dropFirst("/api/services/".count).replacingOccurrences(of: "/", with: ".")
             }
+        }
+        /// When each service call reached the stub (its own clock, which is this Mac's).
+        var serviceTimes: [Double] {
+            entries.filter { $0["method"] as? String == "POST" && ($0["path"] as? String)?.hasPrefix("/api/services/") == true }.compactMap { $0["t"] as? Double }
         }
         var opens: [String] {
             entries.compactMap { e in

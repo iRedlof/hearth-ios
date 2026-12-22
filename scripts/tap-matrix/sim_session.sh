@@ -22,12 +22,20 @@ assert_simulator() {
   python3 -I "$here/sim_only.py" "$1" --name "tapmatrix-$TAPMATRIX_RUN" || { log "REFUSED: $1 is not a Simulator this run created"; exit 3; }
 }
 
+# This run's Simulators by their exact name, "tapmatrix-<run>": never a pattern, other runs have their own.
+made_here() {
+  xcrun simctl list devices -j 2>/dev/null | python3 -I -c '
+import json, sys
+print("\n".join(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d.get("name") == sys.argv[1]))' "tapmatrix-$TAPMATRIX_RUN" 2>/dev/null
+}
+
 case "${1:-}" in
 setup)
   runtime_id="$(xcrun simctl list runtimes -j | python3 -I -c '
 import json,sys; rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"]]
 print(sorted(rs,key=lambda r:r["version"])[-1]["identifier"])')"
   echo "$runtime_id" > "$work/runtime"
+  : > "$work/creating"   # from here one may exist though its id was never saved (a stop in between): teardown looks
   udid="$(xcrun simctl create "tapmatrix-$TAPMATRIX_RUN" "$TAPMATRIX_DEVICE" "$runtime_id")" || { log "simctl create failed"; exit 1; }
   echo "$udid" > "$work/udid"
   assert_simulator "$udid"
@@ -156,21 +164,29 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   [ ! -f "$work/runner-$m.jsonl" ] || cp "$work/runner-$m.jsonl" "$evidence/logs/"
   sync
   log "  ${summary:-$m: its results could not be read}"
+  python3 -I "$here/tile_times.py" "$TAPMATRIX_RESULTS_FILE" "$m" | sed '/^$/d; s/^/  /'   # said now: a stopped run has no record
   [ "$rc" = 0 ] && [ -n "$lost" ] && rc=1
   exit $rc
   ;;
 teardown)
   [ -f "$work/stub.pid" ] && kill "$(cat "$work/stub.pid")" 2>/dev/null
   # simctl can hang here too (an Xcode swapped mid-run): then the Simulator is named, not waited for.
-  if [ -n "$udid" ] && ! python3 -I "$here/toolchain.py" simctl --within 60; then
-    log "simctl doesn't answer: Simulator $udid (tapmatrix-$TAPMATRIX_RUN) is LEFT; delete it by hand"
-  elif [ -n "$udid" ]; then
-    runner="$(xcrun simctl get_app_container "$udid" com.rohit.hearth.tapmatrixtests.xctrunner data 2>/dev/null)"
-    [ -n "$runner" ] && [ -d "$runner/Documents/renders" ] && cp -R "$runner/Documents/renders" "$evidence/shots"
-    xcrun simctl shutdown "$udid" >/dev/null 2>&1
-    xcrun simctl delete "$udid" >/dev/null 2>&1
+  if [ -z "$udid" ] && [ ! -e "$work/creating" ]; then :   # none was ever asked for
+  elif ! python3 -I "$here/toolchain.py" simctl --within 60; then
+    log "simctl doesn't answer: Simulator ${udid:-(id not saved)} (tapmatrix-$TAPMATRIX_RUN) is LEFT; delete it by hand"
+  else
+    if [ -z "$udid" ]; then   # the service may still be making it after simctl was ended
+      for _ in 1 2 3 4; do udid="$(made_here | head -1)"; [ -z "$udid" ] || break; sleep 1.5; done
+      [ -z "$udid" ] || log "Simulator $udid had no saved id; found by this run's name"
+    fi
+    [ -z "$udid" ] || runner="$(xcrun simctl get_app_container "$udid" com.rohit.hearth.tapmatrixtests.xctrunner data 2>/dev/null)"
+    [ -n "${runner:-}" ] && [ -d "$runner/Documents/renders" ] && cp -R "$runner/Documents/renders" "$evidence/shots"
+    for each in $udid $(made_here | grep -vx "${udid:-none}"); do
+      xcrun simctl shutdown "$each" >/dev/null 2>&1
+      xcrun simctl delete "$each" >/dev/null 2>&1 || log "Simulator $each (tapmatrix-$TAPMATRIX_RUN) wasn't deleted: it is LEFT"
+    done
   fi
-  rm -rf "$certs" "$work/udid" "$work/stub.pid" "$work/stub.url"
+  rm -rf "$certs" "$work/creating" "$work/udid" "$work/stub.pid" "$work/stub.url"
   ;;
 *) echo "usage: sim_session.sh setup|stub|method <name>|teardown"; exit 2 ;;
 esac

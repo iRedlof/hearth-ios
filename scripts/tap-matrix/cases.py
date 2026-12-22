@@ -1346,6 +1346,19 @@ final class TapMatrixTests: XCTestCase {{
         // A tile that was switched must say so; one that keeps its old state fails.
         XCTAssertEqual(TapMatrix.turned("Coffee maker, Off"), "Coffee maker, On"); XCTAssertEqual(TapMatrix.turned("Kitchen, On · 80%"), "Kitchen, Off")
         XCTAssertNil(TapMatrix.turned("Movie time, Never run"), "a label with no on or off state")
+        // A tile's time: each look takes 0.1 s, each pause 0.2 s; drawn from `on` until `off`.
+        func watch(_ drawn: @escaping (Double) -> Bool) -> TapMatrix.TileTurn {{
+            var t = 0.0
+            return TapMatrix.watchTile(now: {{ t }}, drawn: {{ let d = drawn(t); t += 0.1; return d }}, pause: {{ t += 0.2 }})
+        }}
+        let slow = watch {{ $0 >= 6 }}
+        XCTAssertEqual(slow.seconds ?? 0, 6.1, accuracy: 0.3); XCTAssertEqual(slow.notYet ?? 0, 5.8, accuracy: 0.3); XCTAssertFalse(slow.wentBack)
+        XCTAssertEqual(watch {{ _ in true }}.seconds ?? 9, 0.1, accuracy: 0.01, "drawn at once: the first look's time, not the end of the wait")
+        XCTAssertNil(watch {{ _ in false }}.seconds, "never drawn"); XCTAssertNil(watch {{ $0 >= 14.9 }}.seconds, "first seen after the limit")
+        let back = watch {{ ($0 >= 1 && $0 < 2) || $0 >= 7 }}
+        XCTAssertEqual(back.seconds ?? 0, 7.1, accuracy: 0.3, "the state that stays counts, not the one that went back"); XCTAssertTrue(back.wentBack)
+        XCTAssertNil(watch {{ $0 >= 1 && $0 < 2 }}.seconds, "drawn for a moment only")
+        XCTAssertEqual(TapMatrix.tileNote(.init(seconds: 6.12, notYet: 5.8)), " new state drawn 6.1 s after the command (not yet at 5.8 s)")
         // The strip a card's taps are compared with after an app was in front: the first one, or one that holds still.
         func strips(_ drawn: [(until: TimeInterval, strip: String)]) -> String {{
             var clock: TimeInterval = 0
@@ -1557,6 +1570,11 @@ final class TapMatrixTests: XCTestCase {{
         let both = TapMatrix.StubLog(entries: [recheck, snapshot])
         XCTAssertEqual(both.reads, 1, "the snapshot re-read wasn't counted")
         XCTAssertFalse(TapMatrix.StubLog(entries: [recheck, join]).commandsBesidesRecheck.isEmpty, "a join beside the re-check passed as a read")
+        // The stub is put back for the next app case after anything that changed its house or brain.
+        XCTAssertTrue(TapMatrix.leavesState(TapMatrix.StubLog(entries: [snapshot, ["method": "POST", "path": "/api/services/light/turn_off", "t": 5.0]])), "a switched light was left for the next case")
+        XCTAssertTrue(TapMatrix.leavesState(TapMatrix.StubLog(entries: [join]))); XCTAssertTrue(TapMatrix.leavesState(TapMatrix.StubLog(entries: [], readable: false)))
+        XCTAssertFalse(TapMatrix.leavesState(TapMatrix.StubLog(entries: [snapshot, recheck])), "a read counted as a change")
+        XCTAssertEqual(TapMatrix.StubLog(entries: [snapshot, ["method": "POST", "path": "/api/services/light/turn_off", "t": 5.0]]).serviceTimes, [5.0])
         XCTAssertFalse(TapMatrix.StubLog(entries: [recheck]).matches(["command": "join"]), "a re-check matched a join")
         XCTAssertFalse(TapMatrix.StubLog(entries: [recheck, join]).matches(["command": "join"]), "a join with a re-check beside it matched exactly")
         // Round-4 check: the judges' quiet and in-app verdicts see brain commands too.

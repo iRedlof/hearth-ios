@@ -64,7 +64,7 @@ assert symptoms.APPROVAL is None and not symptoms.RULES and not symptoms.SOURCES
 print("ok   no scope is approved: no row may fail")
 pats, made = ["CPW-*", "LA-*", "W-ALL-STAMP", "EX-*"], tempfile.mkdtemp(); mdocs, mtool = made + "/docs/tap-matrix/", made + "/scripts/tap-matrix/"
 os.makedirs(mdocs); os.makedirs(mtool); table += sorted(symptoms_example.RULES)
-for f in ("scope_rows", "record", "symptoms", "symptoms_example"): shutil.copy(f"{sys.argv[1]}/{f}.py", mtool)
+for f in ("scope_rows", "record", "symptoms", "symptoms_example", "tile_times"): shutil.copy(f"{sys.argv[1]}/{f}.py", mtool)
 open(mtool + "symptoms.py", "a").write("\nimport sys, symptoms_example\nsymptoms_example.install(sys.modules[__name__])\n")
 json.dump({"rows": [{"id": r} for r in table]}, open(mdocs + "intent-table.json", "w"))
 json.dump({"s": {"rows": pats, "approval": {"id": symptoms_example.APPROVAL, "text": "made up"}}}, open(mdocs + "scopes.json", "w"))
@@ -134,6 +134,9 @@ assert "Self.placed(add:" in r and "page: $0" in r, "only the gallery's first si
 assert add.index("guard found else") < add.index("'Add Widget'\")"), "a widget is added from a page that isn't the one asked for"
 assert add.index("let tapped = add.exists") < add.index("add.tap()") and "return tapped" in add and "return add.exists" not in add, "whether it was added is read after the gallery closed"
 print("ok   rerun L: a widget's other sizes are tried until the one the group needs is on the Home Screen")
+b = eng[eng.index("private func runApp("):]; b = b[:b.index("\n    }\n")]
+assert b.index("lastSeq = seq") < b.index("guard perform(target") and b.index("Self.leavesState(stubLog(since: lastSeq))") < b.index("let seeded ="), "a case's service call is left for the next one"
+print("ok   an app case after one that switched something gets the stage's own house again")
 # Review of d140f8d2: where the evidence rules (tested in testSelfEvidence) are used.
 def fun(name): b = eng[eng.index(f"func {name}("):]; return b[:b.index("\n    }\n")]
 for f in ("judge", "judgeLock", "judgeApp"):   # every verdict that can pass a tap: one rule, after the last read of the log

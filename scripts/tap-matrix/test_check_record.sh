@@ -5,7 +5,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 t="$(mktemp -d)"; o="$(mktemp -d)"; trap 'rm -rf "$t" "$o"' EXIT
 # The gate as it is, with this test's own symptom rule in place of the real rows' (symptoms.py itself is tested in test_cases.sh).
-gate="$o/gate/scripts/tap-matrix"; mkdir -p "$gate"; cp "$here"/{check_record,record,scope_pins,symptoms}.py "$gate/"
+gate="$o/gate/scripts/tap-matrix"; mkdir -p "$gate"; cp "$here"/{check_record,record,scope_pins,symptoms,tile_times}.py "$gate/"
 cat >> "$gate/symptoms.py" <<'P'
 APPROVAL = "TF-1"
 RULES = {"R-1": [dict(HOME, groups=["g"], target="key A")]}
@@ -203,7 +203,7 @@ approve 's["pinned"] = {"mixed.swift": scope_pins.pin(".", "HEAD", "mixed.swift"
 git add -A; git commit -qm pin; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xp="$x"
 rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-pin-ok)" "pinned: a changed mixed file with exactly its approved content is accepted"
 # Mutant: without `f not in pinned` the path check refuses the pinned file, so this test must catch it.
-sed 's/if f and f not in pinned and not any/if f and not any/' "$gate/check_record.py" > "$o/mut.py"; cp "$gate"/{record,scope_pins,symptoms}.py "$o/"
+sed 's/if f and f not in pinned and not any/if f and not any/' "$gate/check_record.py" > "$o/mut.py"; cp "$gate"/{record,scope_pins,symptoms,tile_times}.py "$o/"
 grep -q 'if f and not any' "$o/mut.py" || { echo "FAIL the mutant wasn't made"; exit 1; }
 x="$xp"; reset; rec "releases/ios/$x.json" "$SC" "$AP"; ym="$(commit_rec sc-pin-mut)"
 if python3 -I "$o/mut.py" "$ym" --repo "$t" > /dev/null 2>&1; then echo "FAIL mutant (pinned files not exempt from the path check) not caught"; exit 1
@@ -281,7 +281,7 @@ expect_why 1 "$BRK_SHA" "a deleted approval, then a new digest, is refused" "was
 brk "undigested" 'import json; d = json.load(open("docs/tap-matrix/scopes.json")); del d["s"]["approval"]["definitionDigest"]; json.dump(d, open("docs/tap-matrix/scopes.json", "w"))'
 expect_why 1 "$BRK_SHA" "an undigested approval, then a new digest, is refused" "was broken in"
 # Mutant: a break treated as a reset must be caught by the case above.
-mkdir -p "$o/mutb"; cp "$gate"/{check_record,record,symptoms}.py "$o/mutb/"
+mkdir -p "$o/mutb"; cp "$gate"/{check_record,record,symptoms,tile_times}.py "$o/mutb/"
 python3 -I - "$here/scope_pins.py" "$o/mutb/scope_pins.py" <<'PY'
 import sys; s = open(sys.argv[1]).read(); old = "            if prev_digest:\n                broken = broken or commit\n            continue"
 assert old in s; open(sys.argv[2], "w").write(s.replace(old, "            prev_digest, prev_entries, broken = None, [], None\n            continue"))
@@ -307,7 +307,7 @@ done
 x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" "$SC" "$AP"; REUSE="$(commit_rec sc-reuse-entry)"
 expect_why 1 "$REUSE" "a re-digest that reuses an earlier reconfirmation (none added in its commit) is refused" "with no reconfirmation added"
-mkdir -p "$o/mutr"; cp "$gate"/{check_record,record,symptoms}.py "$o/mutr/"
+mkdir -p "$o/mutr"; cp "$gate"/{check_record,record,symptoms,tile_times}.py "$o/mutr/"
 sed 's/ and e not in prev_entries for e in entries)/ for e in entries)/' "$here/scope_pins.py" > "$o/mutr/scope_pins.py"
 [ "$(grep -c 'e not in prev_entries' "$o/mutr/scope_pins.py")" = 0 ] || { echo "FAIL the mutant wasn't made"; exit 1; }
 if python3 -I "$o/mutr/check_record.py" "$REUSE" --repo "$t" > /dev/null 2>&1; then echo "ok   mutant caught: dropping 'e not in prev_entries' (it would pass the record)"

@@ -4,7 +4,7 @@
 #   scripts/tap-matrix/run.sh [--only testMethod[,testMethod…]] [--no-record] [--keep] [--minutes N]
 #
 # To stop it: TERM (or INT) to this script. It ends the running step and starts no other, deletes its
-# Simulator and lets go of the locks. --minutes N does the same by itself (never with a record).
+# Simulator, and only then lets go of the locks. --minutes N does the same by itself (never with a record).
 # Runs on a clean worktree at the commit to record. Mac rules (shared machine):
 # - one heavy job at a time: the build holds /tmp/hearth-locks/xcodebuild.lock;
 # - each Simulator step (setup, each test method) holds the build lock THEN the sim lock, the Mac's
@@ -33,9 +33,10 @@ waited() {   # waited <command…>: runs it to its end, or until a stop
   local rc=0; wait "$child" || rc=$?
   child=""; return $rc
 }
-descendants() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do descendants "$c"; echo "$c"; done; }   # deepest first
-stop_tree() {   # stop_tree <pid>: it and everything under it, asked first; what is left after 20 s is killed
-  local all p i left; all="$(descendants "$1") $1"
+descendants() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; descendants "$c"; done; }   # each before its own
+stop_tree() { stop_pids "$1" $(descendants "$1"); }   # it and everything under it
+stop_pids() {   # stop_pids <pid…>, each before what it started, so none starts a next command: asked first; what is left after 20 s is killed
+  local all="$*" p i left
   for p in $all; do kill -TERM "$p" 2>/dev/null || true; done
   for i in $(seq 1 40); do
     left=""; for p in $all; do ! kill -0 "$p" 2>/dev/null || left="$left $p"; done
@@ -43,6 +44,18 @@ stop_tree() {   # stop_tree <pid>: it and everything under it, asked first; what
     sleep 0.5
   done
   for p in $left; do kill -KILL "$p" 2>/dev/null || true; done
+}
+is_lockf() { case "$(ps -o comm= -p "$1" 2>/dev/null)" in lockf|*/lockf|flock|*/flock) return 0 ;; esac; return 1; }
+# Everything the running child does, but not the lockf processes nor the shell each holds its lock for: ending
+# those lets the locks go while the step still runs (review of 49298319: 5 s, up to 20 s with a deaf xcodebuild).
+end_step() {   # end_step <pid>
+  local p steps="" held=""
+  for p in "$1" $(descendants "$1"); do
+    if is_lockf "$p"; then continue; fi
+    if is_lockf "$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')"; then held=1; continue; fi
+    steps="$steps $p"
+  done
+  if [ -n "$held" ]; then stop_pids $steps; else stop_tree "$1"; fi   # no step under a lock: it only waits for one
 }
 if [ -z "${TAPMATRIX_FRESH:-}" ]; then
   origin="$(git rev-parse --show-toplevel)"; cd "$origin"; sha="$(git rev-parse HEAD)"
@@ -119,17 +132,26 @@ finish() {
   [ -z "$timer" ] || stop_tree "$timer"; timer=""
   [ "$session" = 0 ] || bash scripts/tap-matrix/sim_session.sh teardown; session=0
 }
-# A stop: the running step with everything under it, then the clean-up. No later step starts.
+# A stop: the running step with everything under it, then the Simulator, then the locks. No later step starts.
+# While $stopping exists, the shell under lockf keeps the locks and starts nothing.
+stopping="$work/stopping"
 stopped() {
   trap '' TERM INT; trap - EXIT
   log "stopped${minutes:+ (limit: $minutes minutes)}: ending the running step"
-  [ -z "$child" ] || stop_tree "$child"
+  : > "$stopping"
+  [ -z "$child" ] || end_step "$child"
   # What the step already wrote is kept (it isn't a result: a method cut short has none).
   mkdir -p "$evidence/logs"; cp "$work"/runner-*.jsonl "$work"/test-*.log "$evidence/logs/" 2>/dev/null || true
-  local who; for who in xcodebuild sim-03; do   # a killed step can't write that it let go
+  finish || log "stopped: the clean-up failed"
+  rm -f "$stopping"
+  local i who
+  if [ -n "$child" ]; then
+    for i in $(seq 1 20); do kill -0 "$child" 2>/dev/null || break; sleep 0.5; done   # the lock's shell ends, then lockf
+    ! kill -0 "$child" 2>/dev/null || stop_tree "$child"
+  fi
+  for who in xcodebuild sim-03; do   # a killed shell can't write that it let go
     if grep -q "^tap-matrix.*$short" "/tmp/hearth-locks/$who.who" 2>/dev/null; then echo "free (tap-matrix $short stopped $(date +%H:%M:%S))" > "/tmp/hearth-locks/$who.who"; fi
   done
-  finish
   log "stopped: nothing of this run is left running"
   exit 143
 }
@@ -175,11 +197,14 @@ heavy() {   # heavy <who> <command…>
   local who="$1"; shift
   while :; do
     waited lockf -k /tmp/hearth-locks/xcodebuild.lock lockf -k -t 0 /tmp/hearth-locks/sim-03.lock bash -c '
+      stopping="$1"; run="$2"; shift 2
+      [ ! -e "$stopping" ] || exit 143
       echo "$0 (held $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
       "$@"; rc=$?
+      while [ -e "$stopping" ] && kill -0 "$run" 2>/dev/null; do sleep 0.2; done   # a stop: until the Simulator is deleted
       echo "free ($0 released $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
       [ $rc -eq 75 ] && rc=1   # never mistaken for "the sim lock was busy"
-      exit $rc' "$who" "$@"
+      exit $rc' "$who" "$stopping" $$ "$@"
     local rc=$?
     [ $rc -eq 75 ] || return $rc   # 75: lockf -t 0 found sim-03 busy
     waited sleep 30
@@ -189,11 +214,12 @@ if [ "$build" = 1 ]; then
 xcodegen generate --quiet
 log "build (waiting for the build lock)"
 waited lockf -k /tmp/hearth-locks/xcodebuild.lock bash -c "
+  [ ! -e '$stopping' ] || exit 143
   echo \"tap-matrix build $short (held \$(date +%H:%M:%S))\" > /tmp/hearth-locks/xcodebuild.who
   taskpolicy -b xcodebuild build-for-testing -project Hearth.xcodeproj -scheme HearthTapMatrix \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath '$dd' \
     -skipMacroValidation -skipPackagePluginValidation > '$work/build.log' 2>&1
-  rc=\$?; echo \"free (tap-matrix $short released \$(date +%H:%M:%S))\" > /tmp/hearth-locks/xcodebuild.who; exit \$rc" || true   # the log says whether it built
+  rc=\$?; while [ -e '$stopping' ] && kill -0 $$ 2>/dev/null; do sleep 0.2; done; echo \"free (tap-matrix $short released \$(date +%H:%M:%S))\" > /tmp/hearth-locks/xcodebuild.who; exit \$rc" || true   # the log says whether it built
 same_toolchain "after the build"   # first: a swap mid-build looks like a build failure
 grep -q "TEST BUILD SUCCEEDED" "$work/build.log" || { grep -E "error:" "$work/build.log" | head -20; log "build failed"; exit 1; }
 # C1: the products say which commit (and tree) they were built from; a record needs them to match.
