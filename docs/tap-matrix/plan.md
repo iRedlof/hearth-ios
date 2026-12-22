@@ -234,6 +234,14 @@ widget is still placed, read and checked for unmapped controls. A run without `-
 bug with its own cases). After a case that sent a panel, door or garage command, the harness clears it with the
 app's DEBUG-only `-tapMatrixStubOff` and seeds again. The record lists each reset and what it cleared (`resets`).
 
+**No result is lost** (rerun L: a missing-widget failure was cut in the log, dropped, and its method counted
+as passed). The harness writes each result whole to its own file, numbered; the log carries only a short line
+for each and an end line with the count. `method_results.py` stores the file and fails the method when the two
+differ, a line doesn't parse, the end line is missing (a crash or a watchdog stop) or there is no result at all
+(only a `testSelf*` may have none); `record.py` counts them again. Any recorded failure, a missing widget
+included, fails its XCTest method; the only exceptions are the rows `known-failing.json` allows in the scope,
+which are still recorded as failed.
+
 Other rules:
 - Never edit `/Volumes/xHome/Github/hearth-ios`. Worktrees only.
 - No live ChargePoint line is ever joined, so the 30 s live-leave rule can't be broken.

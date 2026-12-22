@@ -18,9 +18,21 @@ h="$(printf 'a%.0s' $(seq 1 64))"
 echo '{"anchors":1,"unmapped":0,"stagesCovered":1,"problems":[]}' > "$t/cov.json"
 printf '{"builtFrom":"%s","tree":"%s","app":"%s","widgets":"%s","testBundle":"%s"}\n' "$sha" "$tree" "$h" "$h" "$h" > "$t/build.json"
 echo '{"clean":true}' > "$t/clean.json"; echo '{"clean":false,"only":"testCpWidget00"}' > "$t/dirty.json"
+# The verdict tests below write only what they test: each result's number and method, and the method's count, are added here.
+rec() {
+  python3 -I - "$t/r.jsonl" "$t/methods.jsonl" <<'P'
+import json, sys
+lines = [json.loads(x) for x in open(sys.argv[1]) if x.strip()]
+for i, r in enumerate(lines): r.update(n=i + 1, method="m1")
+open(sys.argv[1], "w").write("".join(json.dumps(r) + "\n" for r in lines))
+ms = [dict(json.loads(x), stored=len(lines), faults=0) for x in open(sys.argv[2]) if x.strip()]
+open(sys.argv[2], "w").write("".join(json.dumps(m) + "\n" for m in ms))
+P
+  python3 -I scripts/tap-matrix/record.py "$@"
+}
 res() { printf '{"group":"g","case":"g#0","row":"R-OK","target":"a","result":"passed"}\n{"group":"g","case":"g#1","row":"R-BUG","target":"b","result":"%s"}\n' "$1" > "$t/r.jsonl"; }
 echo m1 > "$t/meant.txt"; echo '{"method":"m1","rc":0,"watchdog":false}' > "$t/methods.jsonl"
-run() { rm -f "$t/out.json"; python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" \
+run() { rm -f "$t/out.json"; rec --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" \
           --out "$t/out.json" --build "$t/build.json" --mode "${1:-$t/clean.json}" --methods "$t/methods.jsonl" \
           --expected-methods "$t/meant.txt" >/dev/null; python3 -I -c '
 import json,sys; r=json.load(open(sys.argv[1])); v={x["id"]:x["result"] for x in r["rows"]}; print(r["result"], v["R-BUG"])' "$t/out.json"; }
@@ -77,7 +89,7 @@ cat > docs/tap-matrix/scopes.json <<'J'
 J
 printf '{"group":"g","row":"R-OK","target":"a","result":"passed"}\n{"group":"g","row":"R-BUG","target":"b","result":"failed"}\n' > "$t/r.jsonl"
 echo '{"clean":true,"scope":"s"}' > "$t/scoped.json"; rm -f "$t/out.json"
-python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" --out "$t/out.json" \
+rec --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" --out "$t/out.json" \
   --build "$t/build.json" --mode "$t/scoped.json" --scope s --methods "$t/methods.jsonl" --expected-methods "$t/meant.txt" >/dev/null
 python3 -I -c '
 import json,sys; r=json.load(open(sys.argv[1])); v={x["id"]:x["result"] for x in r["rows"]}
@@ -85,7 +97,7 @@ assert r["result"]=="passed" and v=={"R-OK":"passed","R-BUG":"outOfScope"} and r
 assert r["outOfScope"]["why"]=="unchanged since TF 101, not gated"' "$t/out.json" \
   && echo "ok   scoped: out-of-scope rows are outOfScope (their failures not gated); the approval is in the record" || { echo "FAIL scoped record"; exit 1; }
 # Ruling B (2026-12-22): a scoped run doesn't tap out-of-scope rows: listed with counts, never passed.
-scoped() { rm -f "$t/out.json"; python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" --out "$t/out.json" \
+scoped() { rm -f "$t/out.json"; rec --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" --out "$t/out.json" \
   --build "$t/build.json" --mode "$1" ${2:+--scope "$2"} --methods "$t/methods.jsonl" --expected-methods "$t/meant.txt" >/dev/null; }
 says() { python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); v={x["id"]:x for x in r["rows"]}; assert eval(sys.argv[2]), r' "$t/out.json" "$1" && echo "ok   $2" || { echo "FAIL $2"; exit 1; }; }
 echo '{"groups":[{"id":"g","surface":"x","method":"m1","cases":[{"id":"g#0","row":"R-OK"},{"id":"g#1","row":"R-BUG"}]}],"notAutomated":{}}' > docs/tap-matrix/cases.json
@@ -106,7 +118,100 @@ printf '%s\n%s\n' "$ok" "$(skip g#1 R-BUG)" > "$t/r.jsonl"; scoped "$t/clean.jso
 says 'r["result"]=="failed" and len(r["harnessFaults"])>=1' "a full run with any row skipped fails the record"
 echo '{"notAutomated":{}}' > docs/tap-matrix/cases.json
 echo '{"s": {"rows": ["R-OK"], "outOfScope": "x"}}' > docs/tap-matrix/scopes.json
-python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" --out "$t/out2.json" \
+rec --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" --out "$t/out2.json" \
   --build "$t/build.json" --mode "$t/scoped.json" --scope s --methods "$t/methods.jsonl" --expected-methods "$t/meant.txt" >/dev/null && { echo "FAIL scoped with no approval wrote a record"; exit 1; } \
   || echo "ok   scoped: a scope with no owner approval writes no record"
+# No result is ever lost (rerun L, 2026-12-22): a method's results come from the harness's own file, checked
+# line by line against the log. sim_session.sh itself runs here, with a stub Simulator and a stub xcodebuild
+# that plays the harness: $PLAY/log is its output, $PLAY/file its result file, $PLAY/rc its exit.
+s="$t/session"; bin="$s/bin"; play="$s/play"; mkdir -p "$bin" "$play" "$s/ev" "$s/w"; export PLAY="$play"
+printf '#!/bin/bash\ncase "$*" in *"list devices"*) echo "{\\"devices\\":{\\"iOS\\":[{\\"udid\\":\\"U-1\\",\\"name\\":\\"tapmatrix-r1\\",\\"state\\":\\"Booted\\",\\"isAvailable\\":true}]}}" ;; esac\nexit 0\n' > "$bin/xcrun"
+printf '#!/bin/bash\ncat "$PLAY/log"\n[ -f "$PLAY/file" ] && cp "$PLAY/file" "$TEST_RUNNER_TAPMATRIX_RESULTS"\nexit "$(cat "$PLAY/rc")"\n' > "$bin/xcodebuild"
+printf '#!/bin/bash\n[ "$1" = -b ] && shift\nexec "$@"\n' > "$bin/taskpolicy"; printf '#!/bin/bash\n/bin/sleep 0.1\n' > "$bin/sleep"; printf '#!/bin/bash\n' > "$bin/sync"   # the session's 5 s poll and disk sync
+chmod +x "$bin"/*
+echo U-1 > "$s/w/udid"; echo http://127.0.0.1:1 > "$s/w/stub.url"
+cat > docs/tap-matrix/cases.json <<'J'
+{"groups":[{"id":"w","surface":"widget","method":"testW","seed":{},"discover":{"rules":[{"row":"R-OK"}]},"cases":[]}],"notAutomated":{}}
+J
+cat > docs/tap-matrix/scopes.json <<'J'
+{"s": {"rows": ["R-OK"], "surfaces": [], "outOfScope": "x", "approval": {"id": "TF-1", "text": "ok", "by": "owner", "date": "2026-12-20"}}}
+J
+cat > "$s/play.py" <<'P'
+# The harness's two outputs for a list of results, then damaged as the test says.
+import json, os, sys
+play, damage = sys.argv[1], sys.argv[2]
+D = {"group": "w", "row": "DISCOVERY", "target": "labels", "result": "passed", "detail": "17 labels"}
+OK = {"group": "w", "row": "R-OK", "target": "key A", "result": "passed", "detail": "x" * 3000}
+BAD = {"group": "w", "row": "R-OK", "target": "key B", "result": "failed", "detail": "y" * 3000}
+MISSING = {"group": "w", "row": "*", "target": "locate Hallway", "result": "failed", "detail": "the widget isn't on the Home Screen (texts drawn: " + "z" * 1500}
+rows = {"missing": [MISSING], "missing-rc0": [MISSING], "none": []}.get(damage, [D, OK, BAD] if damage.startswith("bad") else [D, OK])
+rows = [dict(r, n=i + 1) for i, r in enumerate(rows)]
+file = [json.dumps(r) for r in rows]
+log = ["Test Case started"] + ["2026 Runner[1:2] TAPMATRIX-RESULT " + json.dumps({k: r[k] for k in ("n", "group", "row", "result")}) for r in rows]
+failed = sum(r["result"] == "failed" for r in rows)
+end = ["2026 Runner[1:2] TAPMATRIX-END " + json.dumps({"method": "testW", "count": len(rows), "unexpected": failed})]
+rc = 65 if failed and not damage.endswith("rc0") else 0
+if damage == "old-cut":        # as L was: the whole result in one log line, cut; nothing else says so
+    r = dict(MISSING); log, end, file, rc = ["x TAPMATRIX-RESULT " + json.dumps(r)[:1000]], [], [json.dumps(r)], 0
+if damage == "log-cut": log[-1] = log[-1][:-9]
+if damage == "file-cut": file[-1] = file[-1][:1000]
+if damage == "file-short": file.pop()
+if damage == "log-short": log.pop()
+if damage == "bad-lost-both-rc0": file.pop(); log.pop()                 # the end count still says 3
+if damage == "crash": file[-1] = file[-1][:700]; end = []; rc = 65      # died while writing a long line
+if damage == "watchdog": file[-1] = file[-1][:700]; log[-1] = log[-1][:60]; end = []; rc = 143
+if damage == "crash-rc0": file[-1] = file[-1][:700]; log[-1] = log[-1][:60]; end = []
+if damage == "no-file": file = None
+if damage == "swapped": log[-1] = log[-1].replace("passed", "failed")
+open(play + "/log", "w").write("\n".join(log + end) + "\n"); open(play + "/rc", "w").write(str(rc))
+if os.path.exists(play + "/file"): os.remove(play + "/file")
+if file is not None: open(play + "/file", "w").write("\n".join(file) + ("\n" if file and not damage.startswith(("crash", "watchdog")) else ""))
+P
+session() {   # session <method>: what sim_session.sh's method step does with $PLAY; $code is its exit
+  : > "$s/r.jsonl"; : > "$s/w/methods.jsonl"; echo "$1" > "$s/w/expected-methods.txt"; code=0
+  out="$(env PATH="$bin:$PATH" TAPMATRIX_WORK="$s/w" TAPMATRIX_EVIDENCE="$s/ev" TAPMATRIX_RESULTS_FILE="$s/r.jsonl" TAPMATRIX_XCTESTRUN=x TAPMATRIX_RUN=r1 \
+    TAPMATRIX_SHORT=x TAPMATRIX_DEVICE=x TAPMATRIX_ONLY= TAPMATRIX_APP=x bash "$SESSION" method "$1" 2>&1)" || code=$?
+}
+SESSION="${SESSION:-$here/sim_session.sh}"
+judged() {   # judged <damage> <want exit 0|1> <want record> <words in the session's log> <label>
+  python3 -I "$s/play.py" "$play" "$1"; session testW; [ "$code" = 0 ] || code=1
+  rm -f "$t/out.json"; python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$s/r.jsonl" --coverage "$t/cov.json" --out "$t/out.json" \
+    --build "$t/build.json" --mode "$t/scoped.json" --scope s --methods "$s/w/methods.jsonl" --expected-methods "$s/w/expected-methods.txt" >/dev/null
+  got="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["result"])' "$t/out.json")"
+  if [ "$code" = "$2" ] && [ "$got" = "$3" ] && grep -q -- "$4" <<<"$out"; then echo "ok   $5"
+  else echo "FAIL $5: exit $code, record $got, log: $out"; exit 1; fi
+}
+judged fine 0 passed "testW: 2 passed, 0 failed" "results: (control) 3,000-character results are stored whole, and the record passes"
+grep -q 'xxxxxxxxxx' "$s/r.jsonl" && [ -f "$s/ev/logs/runner-testW.jsonl" ] && echo "ok   results: the whole detail is stored, and the harness's own file kept with the evidence" || { echo "FAIL detail"; exit 1; }
+judged old-cut 1 failed "LOST" "results: rerun L's own case (a failed result cut in the log, exit 0) fails the method and the record"
+judged missing 1 failed "0 passed, 1 failed" "results: a missing widget is a stored failure"
+judged missing-rc0 1 failed "but xcodebuild exited 0" "results: a recorded failure with exit 0 fails the method"
+judged none 1 failed "no result at all" "results: a method with no result fails, and the log says so"
+judged log-cut 1 failed "don't parse" "results: a log line that doesn't parse fails the method"
+judged file-cut 1 failed "don't parse" "results: a stored line that doesn't parse fails the method"
+judged file-short 1 failed "3 results logged, 2 stored\|2 results logged, 1 stored" "results: a result logged and not stored fails the method"
+judged log-short 1 failed "1 results logged, 2 stored" "results: a result stored and not logged fails the method"
+judged bad-lost-both-rc0 1 failed "the end line says 3 results" "results: a failed result missing from both is caught by the end count"
+judged crash 1 failed "didn't finish" "results: a crash in the middle of a long line fails the method"
+judged crash-rc0 1 failed "didn't finish" "results: the same with exit 0 fails the method"
+judged watchdog 1 failed "didn't finish" "results: a stop in the middle of a long line fails the method"
+judged no-file 1 failed "2 results logged, 0 stored" "results: no result file fails the method"
+judged swapped 1 failed "same results" "results: a verdict that differs between log and file fails the method"
+python3 -I "$s/play.py" "$play" none; echo "Test passed" > "$play/log"; session testSelfX
+[ "$code" = 0 ] && grep -q "testSelfX: 0 passed, 0 failed" <<<"$out" && echo "ok   results: a self-test needs no results" || { echo "FAIL self-test: $code $out"; exit 1; }
+# record.py on its own, without the session's check: each loss is still refused.
+alone() {   # alone <label>: r.jsonl and methods.jsonl as they are now
+  rm -f "$t/out.json"; echo testW > "$s/w/expected-methods.txt"
+  python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$s/r.jsonl" --coverage "$t/cov.json" --out "$t/out.json" \
+    --build "$t/build.json" --mode "$t/scoped.json" --scope s --methods "$s/w/methods.jsonl" --expected-methods "$s/w/expected-methods.txt" >/dev/null
+  says "r['result']=='failed' and any('$2' in h['detail'] for h in r['harnessFaults'])" "record alone: $1"
+}
+m='{"method":"testW","rc":0,"watchdog":false,"stored":%s,"faults":0}\n'
+d='{"method":"testW","n":1,"group":"w","row":"DISCOVERY","target":"labels","result":"passed"}'
+o='{"method":"testW","n":2,"group":"w","row":"R-OK","target":"a","result":"passed"}'
+printf "$m" 0 > "$s/w/methods.jsonl"; : > "$s/r.jsonl"; alone "a discovering group with no result and exit 0 (rerun L's testWidget01) is refused" "discovery never read this card"
+printf "$m" 3 > "$s/w/methods.jsonl"; printf '%s\n%s\n' "$d" "$o" > "$s/r.jsonl"; alone "a lost line after discovery passed is refused" "3 results stored, 2 here"
+printf '%s\n%s\n%s\n' "$d" "$o" '{"method":"testW","n":3,"group":"w","row":"R-OK","resu' > "$s/r.jsonl"; alone "a cut line is refused, not skipped" "a line that doesn"
+printf '{"method":"testW","rc":0,"watchdog":false}\n' > "$s/w/methods.jsonl"; printf '%s\n%s\n' "$d" "$o" > "$s/r.jsonl"; alone "a method whose results were never counted is refused" "None results stored"
+printf '{"method":"testW","rc":0,"watchdog":false,"stored":2,"faults":1}\n' > "$s/w/methods.jsonl"; printf '%s\n%s\n' "$d" "$o" > "$s/r.jsonl"; alone "a method the session found a fault in is refused" "2 here, 1 faults"
 echo "record: all writer tests passed"

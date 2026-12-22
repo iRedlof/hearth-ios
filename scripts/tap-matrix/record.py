@@ -20,17 +20,20 @@ HARNESS_VERSION = "1"
 
 
 def load_results(path):
+    """Every line, or a failed "*" result in place of one that doesn't parse: a line is never skipped."""
     out = []
     for line in open(path, encoding="utf-8"):
         line = line.strip()
         if "TAPMATRIX-RESULT " in line:
             line = line.split("TAPMATRIX-RESULT ", 1)[1]
-        if not line.startswith("{"):
+        if not line:
             continue
         try:
-            out.append(json.loads(line))
+            value = json.loads(line)
         except ValueError:
-            continue
+            value = None
+        out.append(value if isinstance(value, dict) else
+                   {"group": "*", "row": "*", "target": "results", "result": "failed", "detail": f"a line that doesn't parse: {line[:80]}"})
     return out
 
 
@@ -67,6 +70,14 @@ def completeness(args, cases, results, in_scope):
         elif s.get("rc") != 0 or s.get("watchdog"):
             faults.append({"group": m, "target": "method",
                            "detail": f"xcodebuild exit {s.get('rc')}" + (", stopped by the watchdog" if s.get("watchdog") else "")})
+        if s is not None:
+            # Rerun L: each method's results are counted again here, from the lines themselves.
+            held = [r.get("n") for r in results if r.get("method") == m]
+            if s.get("faults") != 0 or s.get("stored") != len(held) or held != list(range(1, len(held) + 1)):
+                faults.append({"group": m, "target": "results", "detail": f"{s.get('stored')} results stored, {len(held)} here, {s.get('faults')} faults"})
+            elif not held and not m.startswith("testSelf"):
+                faults.append({"group": m, "target": "results", "detail": "no result at all"})
+    results = [r for r in results if r.get("result") != "outOfScope" and r.get("row") != "RESET"]   # not cases
     groups = [g for g in cases.get("groups", []) if g.get("method") in meant]
     expected = {c["id"]: (g["id"], c["row"]) for g in groups for c in g.get("cases", []) if in_scope(c["row"])}
     seen = collections.Counter(r.get("case") for r in results if r.get("case"))
@@ -109,7 +120,7 @@ def main():
     cases = json.load(open(os.path.join(docs, "cases.json"), encoding="utf-8"))
     known = json.load(open(os.path.join(docs, "known-failing.json"), encoding="utf-8")).get("rows", {})
     coverage = json.load(open(args.coverage, encoding="utf-8"))
-    results = load_results(args.results)
+    results = everything = load_results(args.results)
     md = os.path.join(docs, "intent-table.md")
     by_row = collections.defaultdict(list)
     harness, unmapped = [], []
@@ -133,7 +144,7 @@ def main():
             unmapped.append(r)
         else:
             by_row[r["row"]].append(r)
-    harness += completeness(args, cases, results, in_scope)
+    harness += completeness(args, cases, everything, in_scope)
     rows, counts = [], collections.Counter()
     not_auto = cases.get("notAutomated", {})
     for t in table:

@@ -80,5 +80,19 @@ print("ok   scope: one decision, by row id; a skipped row is written as not tapp
 for f in ("runCase", "discover"):
     b = fn(f); assert b.index("judge(gid:") < b.index("restore(gid:"), f
 print("ok   rerun L: a tap is judged before the Home Screen's proof is re-taken")
+# Rerun L (2026-12-22): no result is lost, and every failure fails its method but those the scope's record allows.
+known = json.load(open(docs + "known-failing.json"))["rows"]
+assert set(d["knownFailing"]) == {r for r in d["inScope"] if known.get(r, {}).get("approval") == "TF-QA89-109-110"} and "W-ALL-STAMP" in d["knownFailing"]
+print("ok   results: the failures a method may have are exactly the ones the record allows in this scope")
+w = fn("write"); run = eng[eng.index("func run(method: String)"):]
+assert "defer { finish(method: method) }" in run[:run.index("\n    }\n")], "a method can end with no verdict on its results"
+assert "failures.append(" in w and "return }" not in w and w.count("XCTFail(") == 2, "a result can be dropped in silence"
+assert '"detail"' not in w[w.index("let brief"):w.index("NSLog(")], "the log line carries the long detail again"
+assert "TAPMATRIX-END" in fn("finish") and "Self.methodFault(written: written, failures: failures)" in fn("finish")
+print("ok   results: each is numbered, written whole to the file, logged short, and counted at the method's end")
+r = fn("runWidget"); add = eng[eng.index("static func add(galleryTitle"):]; add = add[:add.index("\n    }\n")]
+assert "for page in 0..<3 where frame == nil" in r and "page: page" in r, "only the gallery's first size is ever placed"
+assert add.index("guard found else") < add.index("'Add Widget'\")"), "a widget is added from a page that isn't the one asked for"
+print("ok   rerun L: a widget's other sizes are tried until the one the group needs is on the Home Screen")
 print("cases lint: all tests passed")
 PY

@@ -96,15 +96,18 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
         > /dev/null 2>&1; sleep 0.5; done ) & frames=$!
     sleep 2
   fi
+  # (No diagnostics on a failure: a failed test made xcodebuild collect them for minutes, until the watchdog.)
+  rm -f "$work/runner-$m.jsonl"
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
   TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" TEST_RUNNER_TAPMATRIX_SCOPE_ROWS="${TAPMATRIX_SCOPE_ROWS:-}" \
   taskpolicy -b xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
     -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$evidence/$m.xcresult" \
+    -collect-test-diagnostics never \
     > "$work/test-$m.log" 2>&1 &
   xb=$!
   # Watchdog (it holds both locks while it runs): xcodebuild has been seen to linger after its tests
   # finished (2026-12-20, ~8 min). 5 min after the suite's end line, or 60 min in all, it is stopped.
-  started=$(date +%s); ended=""; watchdog=false
+  started=$(date +%s); ended=""; watchdog=false; lost=""
   while kill -0 "$xb" 2>/dev/null; do
     now=$(date +%s)
     if [ -z "$ended" ] && grep -q "Test Suite 'Selected tests' \(passed\|failed\)" "$work/test-$m.log" 2>/dev/null; then ended=$now; fi
@@ -137,19 +140,18 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
       --predicate 'eventMessage CONTAINS[c] "archival failed" OR eventMessage CONTAINS "EXC_RESOURCE" OR eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "memory limit"' \
       > "$evidence/$m-archival.txt" 2>&1
   fi
-  # Review C2: the method's exit, for the record (a non-zero exit or the watchdog fails the run).
-  printf '{"method":"%s","rc":%d,"watchdog":%s}\n' "$m" "$rc" "$watchdog" >> "$work/methods.jsonl"
-  grep -o 'TAPMATRIX-RESULT {.*}' "$work/test-$m.log" | sed 's/^TAPMATRIX-RESULT //' >> "$TAPMATRIX_RESULTS_FILE"
-  if [[ "$m" != testSelf* ]] && ! grep -q 'TAPMATRIX-RESULT' "$work/test-$m.log"; then   # self-tests answer by exit code
-    printf '{"group":"%s","row":"*","target":"method","result":"failed","detail":"no results (see test-%s.log)"}\n' "$m" "$m" >> "$TAPMATRIX_RESULTS_FILE"
-    cp "$work/test-$m.log" "$evidence/" 2>/dev/null
-  fi
+  # Review C2: the method's exit and its results, for the record. The results come from the harness's own
+  # file, checked against the log line by line: none can be lost, cut or missing (rerun L, 2026-12-22).
+  summary="$(python3 -I "$here/method_results.py" --method "$m" --log "$work/test-$m.log" --runner "$work/runner-$m.jsonl" \
+    --results "$TAPMATRIX_RESULTS_FILE" --methods "$work/methods.jsonl" --rc "$rc" --watchdog "$watchdog")" || lost=1
   # Everything this method left goes to the evidence volume now, not at the end (2026-12-22: a power cut
   # wiped /tmp and a run's logs with it). results.jsonl is there already, one method at a time.
   mkdir -p "$evidence/logs" && cp "$work/test-$m.log" "$work/methods.jsonl" "$work/expected-methods.txt" "$evidence/logs/" 2>/dev/null \
     || log "  $m: its log wasn't copied to the evidence"
+  [ ! -f "$work/runner-$m.jsonl" ] || cp "$work/runner-$m.jsonl" "$evidence/logs/"
   sync
-  log "  $m: $(grep -c '"result":"passed"' "$work/test-$m.log") passed, $(grep -c '"result":"failed"' "$work/test-$m.log") failed (xcodebuild $rc)"
+  log "  ${summary:-$m: its results could not be read}"
+  [ "$rc" = 0 ] && [ -n "$lost" ] && rc=1
   exit $rc
   ;;
 teardown)

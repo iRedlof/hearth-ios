@@ -20,6 +20,15 @@ final class TapMatrixTests: XCTestCase {
     /// The locator rule (review): a locator that matches more than one element is an error.
     func testSelfResolver() {
         XCTAssertNil(TapMatrix.resolverSelfTest())
+        // Rerun L: every recorded failure fails its method, a missing widget ("*") included; so does no result.
+        XCTAssertNotNil(TapMatrix.methodFault(written: 0, failures: []), "a method with no result passed")
+        XCTAssertNotNil(TapMatrix.methodFault(written: 1, failures: ["w * locate"]), "a method with a failure passed")
+        XCTAssertNil(TapMatrix.methodFault(written: 2, failures: []), "a method with only passes failed")
+        for row in ["*", "UNMAPPED-BUTTON", "AMBIGUOUS", "CPW-04-ACCEPT"] {
+            XCTAssertTrue(TapMatrix.failsMethod(row: row, result: "failed", knownFailing: ["W-ALL-STAMP"]), "a failed \(row) didn't fail its method")
+        }
+        XCTAssertFalse(TapMatrix.failsMethod(row: "W-ALL-STAMP", result: "failed", knownFailing: ["W-ALL-STAMP"]), "an allowed failure failed its method")
+        XCTAssertTrue(TapMatrix.failsMethod(row: "W-ALL-STAMP", result: "failed", knownFailing: []), "a full run allowed a failure")
     }
 
     /// Review C1: on the Lock Screen a step needs its words and a close needs a proven-open step;

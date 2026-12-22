@@ -50,11 +50,16 @@ final class TapMatrix {
             throw NSError(domain: "TapMatrix", code: 2, userInfo: [NSLocalizedDescriptionKey: "scope-rows.json isn't a scope's rows"])
         }
         inScope = Set(inside); outOfScope = Set(outside)
+        knownFailing = Set(lists["knownFailing"] as? [String] ?? [])
     }
 
     // MARK: - A scoped run's rows
 
     private var inScope = Set<String>(), outOfScope = Set<String>()
+    /// Rows whose failure this scope's record allows (scope_rows.py): recorded as failed all the same.
+    private var knownFailing = Set<String>()
+    /// Every result written so far, and the failed ones that fail the method.
+    private var written = 0, failures: [String] = []
 
     /// Not tapped only when the scope's own list says the row is out and nothing says it is in: a row in
     /// neither list (unknown, or a full run's empty lists) is tapped.
@@ -74,6 +79,7 @@ final class TapMatrix {
     // MARK: - Running a test method's groups
 
     func run(method: String) {
+        defer { finish(method: method) }
         Self.placedThisMethod = false
         if let fault = Self.resolverSelfTest() {
             record(gid: method, row: "*", target: "resolver self-test", pass: false, detail: fault); return
@@ -82,6 +88,26 @@ final class TapMatrix {
         XCTAssertFalse(mine.isEmpty, "cases.json has no group for \(method)")
         answerHearthPermissions(wait: 1)
         for group in mine { runGroup(group) }
+    }
+
+    /// The method's end line (method_results.py: without it the method didn't finish), then its verdict:
+    /// no result, or any recorded failure the scope doesn't allow, "*" included, fails the XCTest method.
+    private func finish(method: String) {
+        let end: [String: Any] = ["method": method, "count": written, "unexpected": failures.count]
+        if let data = try? JSONSerialization.data(withJSONObject: end, options: [.sortedKeys]), let line = String(data: data, encoding: .utf8) {
+            NSLog("TAPMATRIX-END %@", line)
+        }
+        if let why = Self.methodFault(written: written, failures: failures) { XCTFail("\(method): \(why)") }
+    }
+
+    static func methodFault(written: Int, failures: [String]) -> String? {
+        if written == 0 { return "no result at all" }
+        return failures.isEmpty ? nil : "\(failures.count) recorded failures: \(failures.prefix(10).joined(separator: "; "))"
+    }
+
+    /// Whether a result fails its method: every failed one does, except a row this scope's record allows to fail.
+    static func failsMethod(row: String, result: String, knownFailing: Set<String>) -> Bool {
+        result == "failed" && !knownFailing.contains(row)
     }
 
     /// Hearth's own permission asks (notifications, Live Activities) sit over SpringBoard after a
@@ -1421,8 +1447,10 @@ final class TapMatrix {
         guard seedStage(widgetSeed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stub not seeded") }
         home()
         var frame = findWidget(marker: marker)
-        if frame == nil {
-            TapMatrixPlacement.add(galleryTitle: gallery)
+        // A widget with several sizes has a gallery page for each, all with its title (rerun L: Thermostat's
+        // small came first, so the medium was never placed). The next page is tried until this size is found.
+        for page in 0..<3 where frame == nil {
+            guard TapMatrixPlacement.add(galleryTitle: gallery, page: page) else { break }
             home()
             frame = findWidget(marker: marker)
         }
@@ -2718,18 +2746,24 @@ final class TapMatrix {
         var entry: [String: Any] = ["group": gid, "row": row, "target": target, "result": result,
                                     "outcome": outcome, "detail": detail, "at": Date().timeIntervalSince1970]
         if let id = currentCase, row != "*", row != "RESET" { entry["case"] = id; currentCase = nil }
-        guard let data = try? JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys]),
-              let line = String(data: data, encoding: .utf8) else { return }
-        NSLog("TAPMATRIX-RESULT %@", line)
-        guard let url = config.results else { return }
-        if let handle = try? FileHandle(forWritingTo: url) {
-            defer { try? handle.close() }
-            handle.seekToEndOfFile()
-            handle.write(Data((line + "\n").utf8))
-        } else {
-            do { try Data((line + "\n").utf8).write(to: url) }
-            catch { NSLog("TAPMATRIX results file not writable (%@); the log lines are the record", error.localizedDescription) }
+        written += 1
+        entry["n"] = written
+        if Self.failsMethod(row: row, result: result, knownFailing: knownFailing) { failures.append("\(gid) \(row) \(target)") }
+        // The log line is short (NSLog cuts a line at ~1,000 characters, rerun L) and only a witness: the
+        // whole result goes to the file, and method_results.py compares the two.
+        let brief: [String: Any] = ["n": written, "group": gid, "row": row, "result": result]
+        if let data = try? JSONSerialization.data(withJSONObject: brief, options: [.sortedKeys]), let line = String(data: data, encoding: .utf8) {
+            NSLog("TAPMATRIX-RESULT %@", line)
         }
+        guard let url = config.results else { return XCTFail("TAPMATRIX_RESULTS isn't set: result \(written) isn't stored") }
+        do {
+            let data = try JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys]) + Data("\n".utf8)
+            if !FileManager.default.fileExists(atPath: url.path) { try Data().write(to: url) }
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: data)
+        } catch { XCTFail("result \(written) (\(gid) \(row)) isn't stored: \(error.localizedDescription)") }
     }
 
     private func describe(_ target: [String: Any]) -> String {
@@ -2750,7 +2784,10 @@ final class TapMatrix {
 
 /// Widget placement from Hearth's page of the gallery (as `HomeWidgetPlacement`, for any title).
 @MainActor enum TapMatrixPlacement {
-    static func add(galleryTitle: String, app: String = "Hearth") {
+    /// `page`: which of the gallery's pages showing the title (one per size). False when there is no such page:
+    /// nothing is added then, never another widget.
+    @discardableResult
+    static func add(galleryTitle: String, app: String = "Hearth", page: Int = 0) -> Bool {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         TapMatrix.answerHearthPermissions(springboard, wait: 2)   // Hearth's own asks only (review I7)
         XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.5)
@@ -2770,8 +2807,9 @@ final class TapMatrix {
         // (rerun 1, testWidgetSignedOut00). The group records "the widget isn't on the Home Screen".
         guard hearth.waitForExistence(timeout: 3) else {
             NSLog("TAPMATRIX placement: %@ not in the widget gallery (%@)", app, galleryTitle)
-            XCUIDevice.shared.press(.home); return
+            XCUIDevice.shared.press(.home); return false
         }
+        var left = page, found = false
         hearth.tap(); Thread.sleep(forTimeInterval: 1.5)
         for _ in 0..<16 {
             var visible: [String] = []
@@ -2779,8 +2817,15 @@ final class TapMatrix {
                 func walk(_ n: XCUIElementSnapshot) { if n.elementType == .staticText { visible.append(n.label) }; n.children.forEach(walk) }
                 walk(root)
             }
-            if visible.contains(where: { $0.localizedCaseInsensitiveContains(galleryTitle) }) { break }
+            if visible.contains(where: { $0.localizedCaseInsensitiveContains(galleryTitle) }) {
+                if left == 0 { found = true; break }
+                left -= 1
+            }
             springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.7)
+        }
+        guard found else {
+            NSLog("TAPMATRIX placement: no gallery page %d for %@", page, galleryTitle)
+            XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1); XCUIDevice.shared.press(.home); return false
         }
         let add = springboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Add Widget'")).firstMatch
         XCTAssertTrue(add.exists, "No Add Widget button in the gallery for \(galleryTitle)")
@@ -2791,5 +2836,6 @@ final class TapMatrix {
         Thread.sleep(forTimeInterval: 1.5)
         Render.shot("tapmatrix__placed__\(TapMatrix.slug(galleryTitle))", group: "tap-matrix", reached: "placed \(galleryTitle)",
                     shows: "the Home Screen after adding the widget", source: "SpringBoard")
+        return add.exists
     }
 }
