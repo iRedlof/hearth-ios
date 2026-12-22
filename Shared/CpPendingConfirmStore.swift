@@ -62,10 +62,27 @@ enum CpPendingConfirmStore {
         return end
     }
 
+    /// A Live Activity key sent without asking: its record, running (`CpPendingConfirmBook.sendAtOnce`).
+    static func sendAtOnce(_ command: String, on content: CpLiveContent, token: String, runId: String,
+                           requestIds: [String], now: Date) -> CpLiveSentAtOnce {
+        let sent = book.sendAtOnce(command, on: content, token: token, runId: runId, requestIds: requestIds, now: now)
+        logger.notice("liveActivity \(command, privacy: .public) sent at once: \(String(describing: sent), privacy: .public)")
+        return sent
+    }
+
+    /// The step's run aimed at the target's origin as it is now (`CpPendingConfirm.retargeted`).
+    static func retarget(_ surface: CpConfirmSurface, token: String, to origin: String) {
+        guard let record = load(surface), record.token == token else { return }
+        do { try save(record.retargeted(to: origin)) } catch {
+            logger.error("\(surface.rawValue, privacy: .public) confirm not retargeted: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     private static func logWord(_ end: CpConfirmSendEnd) -> String {
         switch end {
         case .done: "done"
         case .failed: "failed"
+        case .noAnswer: "no answer"
         case .unsettled: "unsettled (still running at the brain)"
         }
     }
@@ -83,8 +100,10 @@ enum CpPendingConfirmStore {
     @MainActor
     static func open(_ request: CpConfirmRequest, on surface: CpConfirmSurface, now: Date = .now) -> CpPendingConfirm? {
         let context = CpCardSource.confirmContext(CpCardSource.current(now: now))
-        let record = cpOpenPendingConfirm(request, surface: surface, context: context,
+        var record = cpOpenPendingConfirm(request, surface: surface, context: context,
                                           token: UUID().uuidString, now: now)
+        // The offer it was tapped on, so its result never covers a newer one (QA-182).
+        if surface == .liveActivity { record.deadline = CpLiveActivityController.shownContent?.deadline }
         do {
             try save(record)
             logger.notice("\(surface.rawValue, privacy: .public) confirm opened: \(request.kind.rawValue, privacy: .public)")

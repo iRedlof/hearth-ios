@@ -21,7 +21,8 @@ struct CpLiveWakeWiringTests {
     @Test("Every LiveActivityIntent run, each the app's process, ends an ended run after its work")
     func everyLiveActivityIntentWakes() throws {
         let files = ["Shared/CpJoinIntent.swift", "Shared/CpControlIntent.swift", "Shared/CpCommandIntent.swift",
-                     "Shared/CpConfirmIntents.swift", "Shared/CpCheckNowIntent.swift", "Shared/CpWidgetRefreshIntent.swift"]
+                     "Shared/CpConfirmIntents.swift", "Shared/CpCheckNowIntent.swift", "Shared/CpWidgetRefreshIntent.swift",
+                     "Shared/CpLiveSendAtOnce.swift"]
         var intents = 0
         for file in files {
             let text = try source(file)
@@ -39,7 +40,7 @@ struct CpLiveWakeWiringTests {
             .filter { $0.hasSuffix(".swift") }
             .map { try source("Shared/" + $0) }
             .reduce(0) { $0 + count(": LiveActivityIntent", in: $1) }
-        #expect(intents == 8)
+        #expect(intents == 9)
         #expect(all == intents)
     }
 

@@ -18,10 +18,16 @@ public extension CpCardModel {
             let unanswered = cpLiveStepChoice(c, prefix: cpLiveNoAnswerKindPrefix) != nil
             let retry = failed.buttons.first { $0.isChoice }
             let step: CpConfirmStep? = { if case .choose(let s)? = retry?.answer { return s }; return nil }()
-            card.caption = CpCardCaption(text: unanswered ? cpCardNoAnswerCaption : step.map(cpCardFailedCaption) ?? failed.title,
-                                         warn: true)
+            // How a command ended is never dropped: its short form where the line doesn't fit.
+            card.caption = CpCardCaption(text: unanswered ? cpCardNoAnswerCaption : step.map { cpCardFailedCaption($0, notSent: cpLiveStepNotSent(c)) } ?? failed.title,
+                                         warn: true, short: failed.title)
             card.keys = cpCardStepKeys(failed.buttons, autoOn: c.autoOn) { button in
                 button.isChoice ? .liveAnswer(token: failed.token, answer: button.answer) : .liveCancel(token: failed.token)
+            }
+            // Without the brain nothing can say whether the first one landed: check, never send again.
+            if unanswered, CpRenderedOrigin.decode(c.origin) != nil {
+                card.keys = card.keys.filter { $0.action == .liveCancel(token: failed.token) }
+                    + cpCardKeys([cpCheckAgainCommand], autoOn: c.autoOn, snoozeNow: false) { _ in .phoneCheck }
             }
             card.body.note = nil
         } else if let step = c.pendingStep, let buttons = cpLiveStepButtons(c),
@@ -109,7 +115,7 @@ public extension CpCardModel {
             keys = []
             caption = nil
         case .failed(let why)?:
-            caption = CpCardCaption(text: step.sentStep.map(cpCardFailedCaption) ?? why, warn: true)
+            caption = CpCardCaption(text: step.sentStep.map { cpCardFailedCaption($0) } ?? why, warn: true)
             keys = cpCardStepKeys(buttons, autoOn: autoOn, action: action)
         case .noAnswer?:
             caption = CpCardCaption(text: cpCardNoAnswerCaption, warn: true)

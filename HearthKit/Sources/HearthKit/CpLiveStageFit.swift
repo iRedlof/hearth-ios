@@ -65,7 +65,7 @@ public func cpLiveIslandHasKeys(_ content: CpLiveContent, now: Date = Date()) ->
 /// The line over the island's keys: an early tap's "Tap again" (QA-61).
 public func cpLiveIslandCaption(_ content: CpLiveContent) -> String? { cpLiveStepCaption(content) }
 
-/// A failed or unanswered step's words beside its keys ("Couldn't accept", "No answer").
+/// A failed or unanswered step's words beside its keys ("Couldn't accept", "No response").
 public func cpLiveIslandFailure(_ content: CpLiveContent) -> String? { cpLiveFailedButtons(content)?.title }
 
 /// The expanded island's detail line: two lines only with no keys (a charging card's "Charging

@@ -1,11 +1,14 @@
 import Foundation
 import WidgetKit
+import os
 import HearthKit
 
 /// The one command path for the card, the widget, the Live Activity and Shortcuts keys. In brain
 /// mode each command goes to Hearth Brain (`CpCommandRoute`, `CpBrainCommands`) and nothing reaches
 /// ChargePoint; outside it, today's path is unchanged.
 @MainActor enum CpWidgetOperation {
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpWidgetOperation")
+
     /// `snoozeMinutes`: Snooze's picked length (`CP_SNOOZE_CHOICE_MINUTES`); nil is Auto's hour.
     /// `via`: the surface the key was on, for the brain's request row ("Received from iPhone (Widget)").
     /// `requestIds`: the ids a confirm step made for it (nil: new ones). `onSent`: once Hearth Brain
@@ -30,7 +33,7 @@ import HearthKit
                                          await box.put(.failed(line))
                                          await onSent()
                                      },
-                                     phone: { await performOnPhone(name, origin: encoded, snoozeMinutes: snoozeMinutes,
+                                     phone: { _ = await performOnPhone(name, origin: encoded, snoozeMinutes: snoozeMinutes,
                                                                    deadline: deadline) })
         return await recorded(name, via: via, tapAt: tapAt, requestIds: requestIds, result: box.value)
     }
@@ -80,20 +83,30 @@ import HearthKit
         return result
     }
 
-    private static func performOnPhone(_ name: String, origin encoded: String, snoozeMinutes: Int?,
-                                       deadline: CpSendDeadline) async {
+    /// How it ended, for the Live Activity's step (`cpLivePhoneEnd`).
+    @discardableResult
+    static func performOnPhone(_ name: String, origin encoded: String, snoozeMinutes: Int?,
+                               deadline: CpSendDeadline) async -> CpConfirmSendEnd {
         guard let origin = CpSessionStore.actionOrigin(encoded),
               let action = CpOwnedAction(rawValue: name == "rejoin" ? "unsnooze" : name), action != .legacy else {
             // No silent drop even here: leave a Diagnostics line and one log line before returning.
             try? CpSessionStore.repository().store.recordActionDrop(action: name, reason: "Couldn't read the button")
             reload(.intent)
-            return
+            return .failed("Couldn't read the button")
         }
-        _ = try? await CpSessionStore.runtime().perform(origin: origin, action: action,
-                                                         snoozeSeconds: snoozeMinutes.map { $0 * 60 }, deadline: deadline)
+        var end = CpConfirmSendEnd.noAnswer
+        do {
+            _ = try await CpSessionStore.runtime().perform(origin: origin, action: action,
+                                                           snoozeSeconds: snoozeMinutes.map { $0 * 60 }, deadline: deadline)
+            end = cpLivePhoneEnd(try CpSessionStore.context())
+        } catch {
+            // Its store could not be written or read: not known, never done.
+            logger.error("phone command \(name, privacy: .public) not settled: \(error.localizedDescription, privacy: .private)")
+        }
         await CpLiveActivityController.syncFromStore()
         // The phone's own command has ended: the draw it asks for is its own wait's.
         reload(.ownWait)
+        return end
     }
 
     private static func setAutoOnPhone(_ desired: String, origin encoded: String, deadline: CpSendDeadline) async {

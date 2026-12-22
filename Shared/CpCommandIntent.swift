@@ -25,6 +25,7 @@ struct CpCommandIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         // QA-49: after this run's own work, the app's process ends an activity whose run is over.
         defer { CpLiveWake.start(.intent) }
+        if surface == CpConfirmSurface.liveActivity.rawValue, await cpLiveSendAtOnce(command, origin: origin) { return .result() }
         let via: HaBrainCommandVia = surface == CpConfirmSurface.liveActivity.rawValue ? .liveActivity : .widget
         await CpWidgetOperation.perform(command, origin: origin, via: via)
         return .result()

@@ -152,7 +152,7 @@ struct CpWidgetKeyRouteTests {
 
 @Suite("ChargePoint confirm links")
 struct CpConfirmLinkTests {
-    @Test(arguments: CpConfirmKind.allCases)
+    @Test(arguments: CpConfirmKind.allCases.filter { $0 != .still })
     func everyKindRoundTrips(kind: CpConfirmKind) throws {
         let origin = #"cp-fixture-v1:{"a":"b&c=d e+f/?#"}"#
         let request = try #require(CpConfirmRequest(kind: kind, origin: origin,

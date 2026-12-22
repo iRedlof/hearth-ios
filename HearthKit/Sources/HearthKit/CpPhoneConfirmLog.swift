@@ -72,6 +72,7 @@ public extension CpPhoneDiagnosticWords {
         let outcome = switch end {
         case .done: "done"
         case .failed: "failed"
+        case .noAnswer: "noAnswer"
         case .unsettled: "unsettled"
         }
         return CpPhoneDiagnostic(t: now, kind: .intent, name: confirmEnd, surface: surface.rawValue,

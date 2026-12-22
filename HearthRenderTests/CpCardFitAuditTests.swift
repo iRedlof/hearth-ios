@@ -13,9 +13,13 @@ final class CpCardFitAuditTests: XCTestCase {
     static let levelStages = 15
     /// Audit-only stages: long level names and counts, the in-line Leave ask (with 6 levels too), and
     /// the offer with its last check failed (QA-73 PR 5).
-    static let extraStages = 4 + outcomeStages
+    static let extraStages = 4 + outcomeStages + keepStages
     /// The phone's own command outcomes (QA-41, QA-68).
     static let outcomeStages = 8
+    /// Keep charging's three ends on the Live Activity (QA-182).
+    static let keepStages = 3
+    /// The Live Activity's failed and unanswered stages: Accept's two (14, 15) and Keep charging's.
+    static let cardOutcomeStages = 2 + keepStages
     /// Three Lock Screen widths (359, 374, 408 pt) × four Dynamic Type sizes.
     static let cardLayoutsPerStage = 3 * 4
     /// Three widths × three card text sizes × the dark and light card styles × four Dynamic Type sizes.
@@ -39,6 +43,8 @@ final class CpCardFitAuditTests: XCTestCase {
                        all * Self.cardLayoutsPerStage + widgetCards * Self.widgetLayoutsPerStage, report)
         XCTAssertEqual(Self.value(report, "outcomeLines"), Self.outcomeStages * Self.widgetLayoutsPerStage, report)
         XCTAssertEqual(Self.value(report, "outcomeLost"), 0, report)
+        XCTAssertEqual(Self.value(report, "cardOutcomes"), Self.cardOutcomeStages * Self.cardLayoutsPerStage, report)
+        XCTAssertEqual(Self.value(report, "cardOutcomesLost"), 0, report)
         let kinds = Self.kinds(report)
         // Every key each layout's row measured, drawn once.
         XCTAssertEqual(kinds["key"], Self.value(report, "keysExpected"), report)

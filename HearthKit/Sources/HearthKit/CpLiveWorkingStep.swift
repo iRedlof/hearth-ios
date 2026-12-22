@@ -23,9 +23,17 @@ public func cpLiveWorkingStep(answer: String, token: String) -> CpLiveStep {
     CpLiveStep(kind: cpLiveWorkingKindPrefix + answer, token: token)
 }
 
-/// The step that says the choice `answer` (its wire) didn't work.
-public func cpLiveFailedStep(answer: String, token: String) -> CpLiveStep {
-    CpLiveStep(kind: cpLiveFailedKindPrefix + answer, token: token)
+/// After `cpLiveFailedKindPrefix`: the command never left the phone.
+private let cpLiveNotSentKindMark = "notsent:"
+
+/// The step that says the choice `answer` (its wire) didn't work; `notSent`: it never left the phone.
+public func cpLiveFailedStep(answer: String, token: String, notSent: Bool = false) -> CpLiveStep {
+    CpLiveStep(kind: cpLiveFailedKindPrefix + (notSent ? cpLiveNotSentKindMark : "") + answer, token: token)
+}
+
+/// Whether `content`'s failed step says its command never left the phone.
+func cpLiveStepNotSent(_ content: CpLiveContent) -> Bool {
+    content.pendingStep?.kind.hasPrefix(cpLiveFailedKindPrefix + cpLiveNotSentKindMark) == true
 }
 
 /// The card's running word for a Live Activity key (`cpApplyingOperation`'s): "Accepting…",
@@ -43,8 +51,10 @@ public func cpLiveWorkingWord(_ command: String) -> String {
 
 /// The choice a step of `prefix` names; nil for any other step.
 func cpLiveStepChoice(_ content: CpLiveContent, prefix: String) -> CpConfirmStep? {
-    guard let kind = content.pendingStep?.kind, kind.hasPrefix(prefix),
-          case .choose(let step)? = CpConfirmAnswer(wire: String(kind.dropFirst(prefix.count))) else { return nil }
+    guard let kind = content.pendingStep?.kind, kind.hasPrefix(prefix) else { return nil }
+    let marked = kind.dropFirst(prefix.count)
+    let wire = marked.hasPrefix(cpLiveNotSentKindMark) ? marked.dropFirst(cpLiveNotSentKindMark.count) : marked
+    guard case .choose(let step)? = CpConfirmAnswer(wire: String(wire)) else { return nil }
     return step
 }
 
@@ -71,7 +81,7 @@ public func cpLiveWorkingContent(shown: CpLiveContent, stored: CpLiveContent?, a
     return keyed.showing(cpLiveWorkingStep(answer: answer, token: token), until: until)
 }
 
-/// A failed or no-answer step's words and keys: its title ("Couldn't accept", "No answer"), then Try
+/// A failed or no-answer step's words and keys: its title ("Couldn't accept", "No response"), then Try
 /// again (the same choice) and Cancel. Nil for any other step.
 public func cpLiveFailedButtons(_ content: CpLiveContent)
     -> (token: String, title: String, buttons: [CpPendingConfirmButton])? {
@@ -80,7 +90,9 @@ public func cpLiveFailedButtons(_ content: CpLiveContent)
     let step: CpConfirmStep
     if let failed = cpLiveStepChoice(content, prefix: cpLiveFailedKindPrefix) {
         step = failed
-        title = cpConfirmFailedTitle(failed)
+        // Keep charging's own words are the card's caption; its short ones fit beside the keys.
+        title = failed != .perform("still") ? cpConfirmFailedTitle(failed)
+            : cpLiveStepNotSent(content) ? CpFeedback.notSent.short : cpLiveKeepRefusedTitle
     } else if let unanswered = cpLiveStepChoice(content, prefix: cpLiveNoAnswerKindPrefix) {
         step = unanswered
         title = cpLiveNoAnswerTitle
@@ -92,8 +104,11 @@ public func cpLiveFailedButtons(_ content: CpLiveContent)
              CpPendingConfirmButton(title: "Cancel", answer: .cancel, destructive: false, quiet: false)])
 }
 
-/// No answer's short word in the activity's key row.
-public let cpLiveNoAnswerTitle = "No answer"
+/// A refused Keep charging's short words.
+let cpLiveKeepRefusedTitle = "Didn't go through"
+
+/// No answer's short words in the activity's key row.
+public let cpLiveNoAnswerTitle = CpFeedback.noResponse.short
 
 /// The content that shows the choice `answer` failed until `until`, over the working step it ran
 /// under (the same token and target): nil when the activity no longer shows that step.

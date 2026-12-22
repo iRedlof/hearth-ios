@@ -8,7 +8,9 @@ import HearthKit
 /// the Live Activity, the Home Screen widget and (in the #243 worktree) the Lock Screen widgets.
 /// Every name is made up. Shared by both scratch targets, so it uses only API both commits have.
 struct CpCardStageInput {
-    enum LiveStep { case none, ask(String), tapAgain, working, failed, noAnswer }
+    enum LiveStep { case none, ask(String), tapAgain, working, failed, noAnswer
+        /// Keep charging's end (QA-182), sent without asking: the Live Activity's only, so the widget draws the stage.
+        case keepNotSent, keepRefused, keepNoAnswer }
     enum Feedback { case none, running, failed, timeout }
 
     let id: String
