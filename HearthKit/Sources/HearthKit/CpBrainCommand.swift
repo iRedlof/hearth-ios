@@ -290,6 +290,8 @@ public enum CpBrainCommandRun {
             group.cancelAll()
             return first
         }
+        // Only this send is known not to have left: the first one with this id is still unknown.
+        if dispatch.resend, first == .failed(CpBrainCommandText.notSent(request)) { return .failed(CpBrainCommandText.timeout) }
         if let first { return first }
         // The bound passed with a call in flight: running if the brain ever said so.
         return await seen.value ? .stillRunning : .failed(CpBrainCommandText.timeout)

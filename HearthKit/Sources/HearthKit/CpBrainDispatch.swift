@@ -13,7 +13,12 @@ public final class CpBrainDispatch: @unchecked Sendable {
     private var allowed = false
     private var refused = false
 
-    public init(clock: WidgetDispatchClock = WidgetDispatchClock()) { self.clock = clock }
+    /// Try again after no answer: the same request once more, so an earlier send may have gone through.
+    let resend: Bool
+
+    public init(clock: WidgetDispatchClock = WidgetDispatchClock(), resend: Bool = false) {
+        self.clock = clock; self.resend = resend
+    }
 
     /// Asked right before each request is handed to the network.
     func mayLeave() -> Bool {

@@ -94,6 +94,30 @@ struct CpLeaveTargetFlagTests {
         }
     }
 
+    @Test("Try again with the same id never says it wasn't sent: the first one may have gone through")
+    func resendIsUnknown() async throws {
+        func again(_ brain: Brain, names: Bool, ago: TimeInterval = 0) async -> CpBrainCommandResult {
+            await CpBrainCommandRun.run(.action("leave")!, target: L.waiting, requestId: L.requestId, calls: brain.asCalls,
+                dispatch: CpBrainDispatch(clock: WidgetDispatchClock(tap: Date(timeIntervalSinceNow: -ago)), resend: true),
+                leaveNamesTarget: names, sleep: { _ in })
+        }
+        let unknown = CpBrainCommandResult.failed(CpBrainCommandText.timeout)
+        #expect(await again(try Brain(L.waiting, withTarget: .refused("bad target")), names: true) == unknown)
+        #expect(await again(try Brain(L.waiting, withTarget: .refused("x")), names: false, ago: 16) == unknown)
+        let unread = try L.Brain(L.waiting, failing: URLError(.timedOut))
+        #expect(await CpBrainCommandRun.run(.action("leave")!, target: L.waiting, requestId: L.requestId, calls: unread.asCalls,
+                                            dispatch: CpBrainDispatch(resend: true), sleep: { _ in }) == unknown)
+        #expect(cpConfirmSendEnd(result: unknown) == .unsettled, "the step reads as no answer, not as a failure")
+    }
+
+    @Test("An id the brain knows as another command keeps its own line, and the flag")
+    func reusedId() async throws {
+        let kept = Kept(CpLeaveTargetFlag(scope: "a", takes: true))
+        let brain = try Brain(L.waiting, withTarget: .refused(CP_REQUEST_ID_REUSED))
+        #expect(await Self.tap(L.waiting, brain, kept) == .failed(CpBrainCommandText.requestIdReused))
+        #expect(kept.flag?.names(L.waiting, scope: "a") == true)
+    }
+
     @Test("Another refusal keeps the flag and its own line")
     func otherRefusals() async throws {
         let kept = Kept(CpLeaveTargetFlag(scope: "a", takes: true))
