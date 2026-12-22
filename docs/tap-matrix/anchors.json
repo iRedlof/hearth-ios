@@ -522,6 +522,11 @@
   "Shared/Panels/LightsTile.swift::PendingContent.body::invalidatable-label::invalidatableContent": [
    "W-LIGHTS-TILE-PENDING"
   ],
+  "Shared/Panels/UsableKey.swift::UsableKey.body::button-intent::intent": [
+   "W-THERMO-STEP",
+   "W-LIGHTS-PAGE",
+   "W-ALL-DISABLED"
+  ],
   "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.choiceRow::button-intent::ClimateInlineChoiceIntent": [
    "W-THERMO-CHOICE"
   ],
