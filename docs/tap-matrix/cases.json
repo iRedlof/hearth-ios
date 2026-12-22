@@ -499,6 +499,183 @@
       ],
       "outcome": "step"
      },
+     "id": "cpw:02-in-line-6levels-leave-asks#0",
+     "row": "CPW-02-LEAVE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
+      "outcome": "closes"
+     },
+     "id": "cpw:02-in-line-6levels-leave-asks#1",
+     "row": "CPW-02A-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "leave",
+      "outcome": "sends"
+     },
+     "id": "cpw:02-in-line-6levels-leave-asks#2",
+     "row": "CPW-02A-LEAVE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPW-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Last check failed$",
+      "row": "CPW-ALL-DOT"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "CPW-ALL-SITE"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "CPW-ALL-STAMP"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Step \\d of 5|Not started)",
+      "row": "CPW-ALL-TRACKER"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "CPW-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Accept now|Accept|Snooze|Snooze now|Leave|Rejoin|Keep charging|Charge|I'm done|Stop|Open app|Check again|Sign in)$",
+      "row": "CPW-ALL-OFFKEY",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Tap |No answer yet|Couldn't|Snooze for how long)",
+      "row": "CPW-ALL-CAPTION",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-RAIL",
+      "type": "text",
+      "zone": "rail"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BODY",
+      "type": "text",
+      "zone": "body"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Leave"
+   ],
+   "gated": [
+    {
+     "label": "Check again",
+     "row": "CPW-ALL-REFRESH",
+     "ruling": "table CPW-ALL-REFRESH: ↻ in the header of every run stage",
+     "target": "^button Check again( |$)"
+    }
+   ],
+   "id": "cpw:02-in-line-6levels-leave-asks",
+   "method": "testCpWidget01",
+   "seed": {
+    "stage": "02-in-line-6levels-leave-asks"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
      "id": "cpw:02-in-line-long-levels#0",
      "row": "CPW-02-LEAVE",
      "target": {
@@ -744,7 +921,7 @@
     }
    ],
    "id": "cpw:03-in-line-auto-off",
-   "method": "testCpWidget01",
+   "method": "testCpWidget02",
    "seed": {
     "stage": "03-in-line-auto-off"
    },
@@ -1311,7 +1488,7 @@
     }
    ],
    "id": "cpw:04-offer-check-failed",
-   "method": "testCpWidget02",
+   "method": "testCpWidget03",
    "seed": {
     "stage": "04-offer-check-failed"
    },
@@ -1351,6 +1528,52 @@
      "target": {
       "kind": "key",
       "label": "Snooze"
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Accept again to confirm"
+      ],
+      "outcome": "closes"
+     },
+     "id": "cpw:05-offer-auto-off#2",
+     "row": "CPW-11-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "accept",
+      "outcome": "sends"
+     },
+     "id": "cpw:05-offer-auto-off#3",
+     "row": "CPW-11-ACCEPT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Accept"
+       }
+      ]
      }
     }
    ],
@@ -1611,7 +1834,7 @@
     }
    ],
    "id": "cpw:06-offer-shared-busy",
-   "method": "testCpWidget03",
+   "method": "testCpWidget04",
    "seed": {
     "stage": "06-offer-shared-busy"
    },
@@ -1955,7 +2178,7 @@
     }
    ],
    "id": "cpw:08-offer-snoozes-unknown",
-   "method": "testCpWidget04",
+   "method": "testCpWidget05",
    "seed": {
     "stage": "08-offer-snoozes-unknown"
    },
@@ -2238,7 +2461,7 @@
     }
    ],
    "id": "cpw:10-offer-excluded",
-   "method": "testCpWidget05",
+   "method": "testCpWidget06",
    "seed": {
     "stage": "10-offer-excluded"
    },
@@ -2442,6 +2665,30 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Rejoin again to go back in line"
+      ],
+      "outcome": "closes"
+     },
+     "id": "cpw:19-snoozed#3",
+     "row": "CPW-X-REJOIN-STEP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -2551,7 +2798,7 @@
     }
    ],
    "id": "cpw:19-snoozed",
-   "method": "testCpWidget06",
+   "method": "testCpWidget07",
    "seed": {
     "stage": "19-snoozed"
    },
@@ -2730,6 +2977,49 @@
       "kind": "key",
       "label": "I'm done"
      }
+    },
+    {
+     "expect": {
+      "command": "done",
+      "outcome": "sends"
+     },
+     "id": "cpw:21-not-charging#2",
+     "row": "CPW-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "I'm done"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpw:21-not-charging#3",
+     "row": "CPW-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -2839,7 +3129,7 @@
     }
    ],
    "id": "cpw:21-not-charging",
-   "method": "testCpWidget07",
+   "method": "testCpWidget08",
    "seed": {
     "stage": "21-not-charging"
    },
@@ -3027,6 +3317,30 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Stop again to end charging"
+      ],
+      "outcome": "closes"
+     },
+     "id": "cpw:23-charging#2",
+     "row": "CPW-X-STOP-STEP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -3135,7 +3449,7 @@
     }
    ],
    "id": "cpw:23-charging",
-   "method": "testCpWidget08",
+   "method": "testCpWidget09",
    "seed": {
     "stage": "23-charging"
    },
@@ -3397,7 +3711,7 @@
     }
    ],
    "id": "cpw:25-charging-no-numbers",
-   "method": "testCpWidget09",
+   "method": "testCpWidget10",
    "seed": {
     "stage": "25-charging-no-numbers"
    },
@@ -3654,7 +3968,7 @@
     }
    ],
    "id": "cpw:27-complete",
-   "method": "testCpWidget10",
+   "method": "testCpWidget11",
    "seed": {
     "stage": "27-complete"
    },
@@ -3906,7 +4220,7 @@
     }
    ],
    "id": "cpw:X-canstop-false",
-   "method": "testCpWidget11",
+   "method": "testCpWidget12",
    "seed": {
     "stage": "X-canstop-false"
    },
@@ -4188,7 +4502,7 @@
     }
    ],
    "id": "cpw:X-lapsed",
-   "method": "testCpWidget12",
+   "method": "testCpWidget13",
    "seed": {
     "stage": "X-lapsed"
    },
@@ -4463,7 +4777,7 @@
     }
    ],
    "id": "cpw:X-pending",
-   "method": "testCpWidget13",
+   "method": "testCpWidget14",
    "seed": {
     "stage": "X-pending"
    },
@@ -4614,6 +4928,69 @@
       "kind": "key",
       "label": "Snooze now"
      }
+    },
+    {
+     "expect": {
+      "all": [
+       "Tap Accept now again to confirm",
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpw:X-snooze-now#1",
+     "row": "CPW-04-ACCEPT",
+     "target": {
+      "kind": "key",
+      "label": "Accept now"
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
+      "outcome": "closes"
+     },
+     "id": "cpw:X-snooze-now#2",
+     "row": "CPW-16-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 10,
+      "outcome": "sends"
+     },
+     "id": "cpw:X-snooze-now#3",
+     "row": "CPW-16-10",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -4711,6 +5088,7 @@
     ]
    },
    "expectLabels": [
+    "Accept now",
     "Snooze now"
    ],
    "gated": [
@@ -4722,7 +5100,7 @@
     }
    ],
    "id": "cpw:X-snooze-now",
-   "method": "testCpWidget14",
+   "method": "testCpWidget15",
    "seed": {
     "stage": "X-snooze-now"
    },
@@ -5179,7 +5557,1686 @@
      "expect": {
       "outcome": "noop"
      },
-     "id": "cpb:B-idle:hang#0",
+     "id": "cpw:04-offer:slow:snooze#0",
+     "row": "CPW-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tapText": "…$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:04-offer:slow:snooze",
+   "method": "testCpWidgetSlowSnooze",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "04-offer"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 10,
+      "outcome": "sends"
+     },
+     "id": "cpw:04-offer:fail:snooze#0",
+     "row": "CPW-16-10",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "try again$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
+      "outcome": "closes"
+     },
+     "id": "cpw:04-offer:fail:snooze#1",
+     "row": "CPW-16-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "try again$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:04-offer:fail:snooze",
+   "method": "testCpWidgetFailSnooze",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "04-offer"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 10,
+      "outcome": "sends"
+     },
+     "id": "cpw:04-offer:lost:snooze#0",
+     "row": "CPW-16-10",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "waitText": "…$"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
+      "outcome": "closes"
+     },
+     "id": "cpw:04-offer:lost:snooze#1",
+     "row": "CPW-16-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "waitText": "…$"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:04-offer:lost:snooze",
+   "method": "testCpWidgetLostSnooze",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "04-offer"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "cpw:07-offer-no-snoozes:slow:leave#0",
+     "row": "CPW-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tapText": "…$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:07-offer-no-snoozes:slow:leave",
+   "method": "testCpWidgetSlowLeave",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "leave",
+      "outcome": "sends"
+     },
+     "id": "cpw:07-offer-no-snoozes:fail:leave#0",
+     "row": "CPW-17-LEAVE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "try again$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
+      "outcome": "closes"
+     },
+     "id": "cpw:07-offer-no-snoozes:fail:leave#1",
+     "row": "CPW-17-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "try again$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:07-offer-no-snoozes:fail:leave",
+   "method": "testCpWidgetFailLeave",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "leave",
+      "outcome": "sends"
+     },
+     "id": "cpw:07-offer-no-snoozes:lost:leave#0",
+     "row": "CPW-17-LEAVE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "waitText": "…$"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
+      "outcome": "closes"
+     },
+     "id": "cpw:07-offer-no-snoozes:lost:leave#1",
+     "row": "CPW-17-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "waitText": "…$"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:07-offer-no-snoozes:lost:leave",
+   "method": "testCpWidgetLostLeave",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "cpw:19-snoozed:slow:unsnooze#0",
+     "row": "CPW-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "unsnooze"
+        ]
+       },
+       {
+        "tapText": "…$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:19-snoozed:slow:unsnooze",
+   "method": "testCpWidgetSlowUnsnooze",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "19-snoozed"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "unsnooze",
+      "outcome": "sends"
+     },
+     "id": "cpw:19-snoozed:fail:unsnooze#0",
+     "row": "CPW-X-REJOIN-STEP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "try again$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "unsnooze"
+        ]
+       },
+       {
+        "tap": "Rejoin"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Rejoin again to go back in line"
+      ],
+      "outcome": "closes"
+     },
+     "id": "cpw:19-snoozed:fail:unsnooze#1",
+     "row": "CPW-X-REJOIN-STEP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "try again$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "unsnooze"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:19-snoozed:fail:unsnooze",
+   "method": "testCpWidgetFailUnsnooze",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "19-snoozed"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "unsnooze",
+      "outcome": "sends"
+     },
+     "id": "cpw:19-snoozed:lost:unsnooze#0",
+     "row": "CPW-X-REJOIN-STEP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "waitText": "…$"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "unsnooze"
+        ]
+       },
+       {
+        "tap": "Rejoin"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Rejoin again to go back in line"
+      ],
+      "outcome": "closes"
+     },
+     "id": "cpw:19-snoozed:lost:unsnooze#1",
+     "row": "CPW-X-REJOIN-STEP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "waitText": "…$"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "unsnooze"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:19-snoozed:lost:unsnooze",
+   "method": "testCpWidgetLostUnsnooze",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "19-snoozed"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "cpw:23-charging:slow:stop#0",
+     "row": "CPW-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tapText": "…$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:23-charging:slow:stop",
+   "method": "testCpWidgetSlowStop",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "23-charging"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "stop",
+      "outcome": "sends"
+     },
+     "id": "cpw:23-charging:fail:stop#0",
+     "row": "CPW-23-STOPANS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "try again$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tap": "Stop"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Stop again to end charging"
+      ],
+      "outcome": "closes"
+     },
+     "id": "cpw:23-charging:fail:stop#1",
+     "row": "CPW-X-STOP-STEP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "try again$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:23-charging:fail:stop",
+   "method": "testCpWidgetFailStop",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "23-charging"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "stop",
+      "outcome": "sends"
+     },
+     "id": "cpw:23-charging:lost:stop#0",
+     "row": "CPW-23-STOPANS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "waitText": "…$"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tap": "Stop"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Stop again to end charging"
+      ],
+      "outcome": "closes"
+     },
+     "id": "cpw:23-charging:lost:stop#1",
+     "row": "CPW-X-STOP-STEP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "waitText": "…$"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:23-charging:lost:stop",
+   "method": "testCpWidgetLostStop",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "23-charging"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "cpw:21-not-charging:slow:done#0",
+     "row": "CPW-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tapText": "…$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:21-not-charging:slow:done",
+   "method": "testCpWidgetSlowDone",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "done",
+      "outcome": "sends"
+     },
+     "id": "cpw:21-not-charging:fail:done#0",
+     "row": "CPW-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "try again$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tap": "I'm done"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpw:21-not-charging:fail:done#1",
+     "row": "CPW-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "try again$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:21-not-charging:fail:done",
+   "method": "testCpWidgetFailDone",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "done",
+      "outcome": "sends"
+     },
+     "id": "cpw:21-not-charging:lost:done#0",
+     "row": "CPW-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "waitText": "…$"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tap": "I'm done"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpw:21-not-charging:lost:done#1",
+     "row": "CPW-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "waitText": "…$"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:21-not-charging:lost:done",
+   "method": "testCpWidgetLostDone",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Snooze for how long?",
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpw:04-offer:stale#0",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Snooze"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:04-offer:stale",
+   "method": "testCpWidgetStale00",
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Accept again to confirm",
+       "Not yet",
+       "Accept"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpw:05-offer-auto-off:stale#0",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Accept"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:05-offer-auto-off:stale",
+   "method": "testCpWidgetStale00",
+   "seed": {
+    "stage": "05-offer-auto-off"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpw:07-offer-no-snoozes:stale#0",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:07-offer-no-snoozes:stale",
+   "method": "testCpWidgetStale00",
+   "seed": {
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Rejoin again to go back in line",
+       "Not yet",
+       "Rejoin"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpw:19-snoozed:stale#0",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Rejoin"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:19-snoozed:stale",
+   "method": "testCpWidgetStale01",
+   "seed": {
+    "stage": "19-snoozed"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "cpw:20-on-hold:stale#0",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Open the ChargePoint app"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:20-on-hold:stale",
+   "method": "testCpWidgetStale01",
+   "seed": {
+    "stage": "20-on-hold"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "still",
+      "outcome": "sends"
+     },
+     "id": "cpw:21-not-charging:stale#0",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Keep charging"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "I'm done"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpw:21-not-charging:stale#1",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "I'm done"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:21-not-charging:stale",
+   "method": "testCpWidgetStale01",
+   "seed": {
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Stop again to end charging",
+       "Not yet",
+       "Stop"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpw:23-charging:stale#0",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Stop"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:23-charging:stale",
+   "method": "testCpWidgetStale02",
+   "seed": {
+    "stage": "23-charging"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "cpw:X-offer-no-deadline:stale#0",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tapNth": [
+         "Check again",
+         1
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:X-offer-no-deadline:stale",
+   "method": "testCpWidgetStale02",
+   "seed": {
+    "stage": "X-offer-no-deadline"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "hearth://brain-page"
+     },
+     "id": "cpw:X-lapsed:stale#0",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Sign in"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:X-lapsed:stale",
+   "method": "testCpWidgetStale02",
+   "seed": {
+    "stage": "X-lapsed"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Snooze for how long?",
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpw:X-snooze-now:stale#0",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Snooze now"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:X-snooze-now:stale",
+   "method": "testCpWidgetStale03",
+   "seed": {
+    "stage": "X-snooze-now"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Cancel, unavailable",
+       "Auto-run, unavailable"
+      ],
+      "keysSame": true,
+      "outcome": "busy"
+     },
+     "id": "cpb:B-idle:slow:join#0",
      "row": "CPB-STEP-LOADING",
      "target": {
       "kind": "flow",
@@ -5194,7 +7251,7 @@
         "tap": "Join"
        },
        {
-        "wait": 1.5
+        "wait": 3
        },
        {
         "mark": true,
@@ -5203,16 +7260,92 @@
         ]
        },
        {
-        "tapText": "…$"
+        "tapKey": "…$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Cancel, unavailable",
+       "Auto-run, unavailable"
+      ],
+      "keysSame": true,
+      "outcome": "busy"
+     },
+     "id": "cpb:B-idle:slow:join#1",
+     "row": "CPB-STEP-LOADING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "join"
+        ]
+       },
+       {
+        "tap": "Cancel, unavailable"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Cancel, unavailable",
+       "Auto-run, unavailable"
+      ],
+      "keysSame": true,
+      "outcome": "busy"
+     },
+     "id": "cpb:B-idle:slow:join#2",
+     "row": "CPB-STEP-LOADING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "join"
+        ]
+       },
+       {
+        "tap": "Auto-run, unavailable"
        }
       ]
      }
     }
    ],
-   "id": "cpb:B-idle:hang",
-   "method": "testCpBeaconFailHang",
+   "id": "cpb:B-idle:slow:join",
+   "method": "testCpBeaconSlowJoin",
    "seed": {
-    "commandMode": "hang",
+    "commandMode": "slow",
     "stage": "B-idle"
    },
    "surface": "cp-widget"
@@ -5222,10 +7355,9 @@
     {
      "expect": {
       "command": "join",
-      "count": 2,
       "outcome": "sends"
      },
-     "id": "cpb:B-idle:fail#0",
+     "id": "cpb:B-idle:fail:join#0",
      "row": "CPB-STEP-FAILED",
      "target": {
       "kind": "flow",
@@ -5243,17 +7375,1171 @@
         "wait": 9
        },
        {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "join"
+        ]
+       },
+       {
         "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-idle:fail:join#1",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "join"
+        ]
+       },
+       {
+        "tap": "Cancel"
        }
       ]
      }
     }
    ],
-   "id": "cpb:B-idle:fail",
-   "method": "testCpBeaconFailFail",
+   "id": "cpb:B-idle:fail:join",
+   "method": "testCpBeaconFailJoin",
    "seed": {
     "commandMode": "fail",
     "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "join",
+      "outcome": "sends"
+     },
+     "id": "cpb:B-idle:lost:join#0",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "join"
+        ]
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-idle:lost:join#1",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "join"
+        ]
+       },
+       {
+        "tap": "Cancel"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle:lost:join",
+   "method": "testCpBeaconLostJoin",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Cancel, unavailable"
+      ],
+      "keysSame": true,
+      "outcome": "busy"
+     },
+     "id": "cpb:B-idle:slow:joinAuto#0",
+     "row": "CPB-STEP-LOADING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join and start Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join & start auto"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "joinAuto"
+        ]
+       },
+       {
+        "tapKey": "…$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Cancel, unavailable"
+      ],
+      "keysSame": true,
+      "outcome": "busy"
+     },
+     "id": "cpb:B-idle:slow:joinAuto#1",
+     "row": "CPB-STEP-LOADING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join and start Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join & start auto"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "joinAuto"
+        ]
+       },
+       {
+        "tap": "Cancel, unavailable"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle:slow:joinAuto",
+   "method": "testCpBeaconSlowJoinAuto",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "joinAuto",
+      "outcome": "sends"
+     },
+     "id": "cpb:B-idle:fail:joinAuto#0",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join and start Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join & start auto"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "joinAuto"
+        ]
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-idle:fail:joinAuto#1",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join and start Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join & start auto"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "joinAuto"
+        ]
+       },
+       {
+        "tap": "Cancel"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle:fail:joinAuto",
+   "method": "testCpBeaconFailJoinAuto",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "joinAuto",
+      "outcome": "sends"
+     },
+     "id": "cpb:B-idle:lost:joinAuto#0",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join and start Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join & start auto"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "joinAuto"
+        ]
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-idle:lost:joinAuto#1",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join and start Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join & start auto"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "joinAuto"
+        ]
+       },
+       {
+        "tap": "Cancel"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle:lost:joinAuto",
+   "method": "testCpBeaconLostJoinAuto",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Cancel, unavailable"
+      ],
+      "keysSame": true,
+      "outcome": "busy"
+     },
+     "id": "cpb:B-idle-auto:slow:autoOff#0",
+     "row": "CPB-STEP-LOADING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto on. Stop Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop auto"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOff"
+        ]
+       },
+       {
+        "tapKey": "…$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Cancel, unavailable"
+      ],
+      "keysSame": true,
+      "outcome": "busy"
+     },
+     "id": "cpb:B-idle-auto:slow:autoOff#1",
+     "row": "CPB-STEP-LOADING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto on. Stop Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop auto"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOff"
+        ]
+       },
+       {
+        "tap": "Cancel, unavailable"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle-auto:slow:autoOff",
+   "method": "testCpBeaconSlowAutoOff",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "B-idle-auto"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "autoOff",
+      "outcome": "sends"
+     },
+     "id": "cpb:B-idle-auto:fail:autoOff#0",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto on. Stop Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop auto"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOff"
+        ]
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-idle-auto:fail:autoOff#1",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto on. Stop Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop auto"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOff"
+        ]
+       },
+       {
+        "tap": "Cancel"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle-auto:fail:autoOff",
+   "method": "testCpBeaconFailAutoOff",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "B-idle-auto"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "autoOff",
+      "outcome": "sends"
+     },
+     "id": "cpb:B-idle-auto:lost:autoOff#0",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto on. Stop Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop auto"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOff"
+        ]
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-idle-auto:lost:autoOff#1",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto on. Stop Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop auto"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOff"
+        ]
+       },
+       {
+        "tap": "Cancel"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle-auto:lost:autoOff",
+   "method": "testCpBeaconLostAutoOff",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "B-idle-auto"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Cancel, unavailable"
+      ],
+      "keysSame": true,
+      "outcome": "busy"
+     },
+     "id": "cpb:B-idle-paused:slow:autoOn#0",
+     "row": "CPB-STEP-LOADING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto off. Resume Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Resume auto"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOn"
+        ]
+       },
+       {
+        "tapKey": "…$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Cancel, unavailable"
+      ],
+      "keysSame": true,
+      "outcome": "busy"
+     },
+     "id": "cpb:B-idle-paused:slow:autoOn#1",
+     "row": "CPB-STEP-LOADING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto off. Resume Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Resume auto"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOn"
+        ]
+       },
+       {
+        "tap": "Cancel, unavailable"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle-paused:slow:autoOn",
+   "method": "testCpBeaconSlowAutoOn",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "B-idle-paused"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "autoOn",
+      "outcome": "sends"
+     },
+     "id": "cpb:B-idle-paused:fail:autoOn#0",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto off. Resume Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Resume auto"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOn"
+        ]
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-idle-paused:fail:autoOn#1",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto off. Resume Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Resume auto"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOn"
+        ]
+       },
+       {
+        "tap": "Cancel"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle-paused:fail:autoOn",
+   "method": "testCpBeaconFailAutoOn",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "B-idle-paused"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "autoOn",
+      "outcome": "sends"
+     },
+     "id": "cpb:B-idle-paused:lost:autoOn#0",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto off. Resume Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Resume auto"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOn"
+        ]
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-idle-paused:lost:autoOn#1",
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto off. Resume Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Resume auto"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "autoOn"
+        ]
+       },
+       {
+        "tap": "Cancel"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle-paused:lost:autoOn",
+   "method": "testCpBeaconLostAutoOn",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "B-idle-paused"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Join the waitlist?",
+       "Cancel",
+       "Auto-run",
+       "Join"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpb:B-idle:stale#0",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Join"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Start auto-run?",
+       "Cancel",
+       "Join & start auto"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpb:B-idle:stale#1",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Join and start Auto"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Start auto-run?",
+       "Cancel",
+       "Join & start auto"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpb:B-idle:stale#2",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Auto off. Join and start Auto"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle:stale",
+   "method": "testCpBeaconStale",
+   "seed": {
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "cpb:B-idle-auto:stale#0",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Open the ChargePoint app"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Stop auto-run?",
+       "Cancel",
+       "Stop auto"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpb:B-idle-auto:stale#1",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Auto on. Stop Auto"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle-auto:stale",
+   "method": "testCpBeaconStale",
+   "seed": {
+    "stage": "B-idle-auto"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Resume auto-run?",
+       "Cancel",
+       "Resume auto"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpb:B-idle-paused:stale#0",
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Auto off. Resume Auto"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle-paused:stale",
+   "method": "testCpBeaconStale",
+   "seed": {
+    "stage": "B-idle-paused"
    },
    "surface": "cp-widget"
   },
@@ -5426,6 +8712,108 @@
     },
     {
      "expect": {
+      "outcome": "noop"
+     },
+     "id": "cpb:B-idle#8",
+     "row": "CPB-STEP-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "stepOpen": [
+         "Join the waitlist?",
+         "Cancel"
+        ]
+       },
+       {
+        "tapText": "^ChargePoint · "
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "cpb:B-idle#9",
+     "row": "CPB-STEP-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "stepOpen": [
+         "Join the waitlist?",
+         "Cancel"
+        ]
+       },
+       {
+        "tapText": "^Join the line"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "cpb:B-idle#10",
+     "row": "CPB-STEP-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "stepOpen": [
+         "Join the waitlist?",
+         "Cancel"
+        ]
+       },
+       {
+        "tapPoint": [
+         0.5,
+         0.013
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "cpb:B-idle#11",
+     "row": "CPB-STEP-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "stepOpen": [
+         "Join the waitlist?",
+         "Cancel"
+        ]
+       },
+       {
+        "tapPoint": [
+         0.5,
+         0.68
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
       "all": [
        "Start auto-run?",
        "Cancel",
@@ -5434,11 +8822,54 @@
       "outcome": "step",
       "sameStepAs": "CPB-IDLE-JOINAUTO"
      },
-     "id": "cpb:B-idle#8",
+     "id": "cpb:B-idle#12",
      "row": "CPB-IDLE-PILL",
      "target": {
       "kind": "key",
       "label": "Auto off. Join and start Auto"
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-idle#13",
+     "row": "CPB-AUTOSTEP-CANCEL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto off. Join and start Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Cancel"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "joinAuto",
+      "outcome": "sends"
+     },
+     "id": "cpb:B-idle#14",
+     "row": "CPB-AUTOSTEP-GO",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto off. Join and start Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join & start auto"
+       }
+      ]
      }
     }
    ],
@@ -5512,6 +8943,80 @@
       "kind": "key",
       "label": "Auto on. Stop Auto"
      }
+    },
+    {
+     "expect": {
+      "all": [
+       "Join the waitlist?",
+       "Cancel",
+       "Auto-run",
+       "Join"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpb:B-idle-auto#1",
+     "row": "CPB-IDLE-JOIN",
+     "target": {
+      "kind": "key",
+      "label": "Join"
+     }
+    },
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "cpb:B-idle-auto#2",
+     "row": "CPB-IDLE-OPEN",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-idle-auto#3",
+     "row": "CPB-AUTOSTEP-CANCEL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto on. Stop Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Cancel"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "autoOff",
+      "outcome": "sends",
+      "then": [
+       "Auto off. Join and start Auto"
+      ]
+     },
+     "id": "cpb:B-idle-auto#4",
+     "row": "CPB-AUTOSTEP-GO",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto on. Stop Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Stop auto"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -5548,7 +9053,9 @@
     ]
    },
    "expectLabels": [
-    "Auto on. Stop Auto"
+    "Auto on. Stop Auto",
+    "Join",
+    "Open the ChargePoint app"
    ],
    "gated": [
     {
@@ -5561,72 +9068,10 @@
    "id": "cpb:B-idle-auto",
    "method": "testCpBeacon01",
    "seed": {
+    "after": {
+     "autoOff": "B-idle"
+    },
     "stage": "B-idle-auto"
-   },
-   "surface": "cp-widget"
-  },
-  {
-   "cases": [
-    {
-     "expect": {
-      "outcome": "openAppKey"
-     },
-     "id": "cpb:B-idle-open#0",
-     "row": "CPB-IDLE-OPEN",
-     "target": {
-      "kind": "key",
-      "label": "Open the ChargePoint app"
-     }
-    }
-   ],
-   "discover": {
-    "rules": [
-     {
-      "expect": {
-       "outcome": "reads"
-      },
-      "match": "^Check again$",
-      "row": "CPB-ALL-REFRESH",
-      "type": "button"
-     },
-     {
-      "expect": {
-       "outcome": "noop"
-      },
-      "row": "CPB-ALL-TEXT",
-      "type": "text"
-     },
-     {
-      "blank": true,
-      "expect": {
-       "outcome": "noop"
-      },
-      "row": "CPB-ALL-BLANK"
-     },
-     {
-      "edge": true,
-      "expect": {
-       "outcome": "noop"
-      },
-      "row": "CPB-ALL-EDGE"
-     }
-    ]
-   },
-   "expectLabels": [
-    "Open the ChargePoint app"
-   ],
-   "gated": [
-    {
-     "label": "Check again",
-     "row": "CPB-ALL-REFRESH",
-     "ruling": "table CPB-ALL-REFRESH: ALL Beacon states",
-     "target": "^button Check again( |$)"
-    }
-   ],
-   "id": "cpb:B-idle-open",
-   "method": "testCpBeacon02",
-   "seed": {
-    "stage": "B-idle-open"
    },
    "surface": "cp-widget"
   },
@@ -5649,6 +9094,39 @@
       "kind": "key",
       "label": "Join"
      }
+    },
+    {
+     "expect": {
+      "all": [
+       "Start auto-run?",
+       "Cancel",
+       "Join & start auto"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpb:B-soon#1",
+     "row": "CPB-IDLE-JOINAUTO",
+     "target": {
+      "kind": "key",
+      "label": "Join and start Auto"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Start auto-run?",
+       "Cancel",
+       "Join & start auto"
+      ],
+      "outcome": "step",
+      "sameStepAs": "CPB-IDLE-JOINAUTO"
+     },
+     "id": "cpb:B-soon#2",
+     "row": "CPB-IDLE-PILL",
+     "target": {
+      "kind": "key",
+      "label": "Auto off. Join and start Auto"
+     }
     }
    ],
    "discover": {
@@ -5685,7 +9163,9 @@
     ]
    },
    "expectLabels": [
-    "Join"
+    "Auto off. Join and start Auto",
+    "Join",
+    "Join and start Auto"
    ],
    "gated": [
     {
@@ -5696,7 +9176,7 @@
     }
    ],
    "id": "cpb:B-soon",
-   "method": "testCpBeacon03",
+   "method": "testCpBeacon02",
    "seed": {
     "stage": "B-soon"
    },
@@ -5719,6 +9199,80 @@
       "kind": "key",
       "label": "Auto off. Resume Auto"
      }
+    },
+    {
+     "expect": {
+      "all": [
+       "Join the waitlist?",
+       "Cancel",
+       "Auto-run",
+       "Join"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpb:B-idle-paused#1",
+     "row": "CPB-IDLE-JOIN",
+     "target": {
+      "kind": "key",
+      "label": "Join"
+     }
+    },
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "cpb:B-idle-paused#2",
+     "row": "CPB-IDLE-OPEN",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-idle-paused#3",
+     "row": "CPB-AUTOSTEP-CANCEL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto off. Resume Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Cancel"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "autoOn",
+      "outcome": "sends",
+      "then": [
+       "Auto on. Stop Auto"
+      ]
+     },
+     "id": "cpb:B-idle-paused#4",
+     "row": "CPB-AUTOSTEP-GO",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto off. Resume Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Resume auto"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -5755,7 +9309,9 @@
     ]
    },
    "expectLabels": [
-    "Auto off. Resume Auto"
+    "Auto off. Resume Auto",
+    "Join",
+    "Open the ChargePoint app"
    ],
    "gated": [
     {
@@ -5766,8 +9322,11 @@
     }
    ],
    "id": "cpb:B-idle-paused",
-   "method": "testCpBeacon04",
+   "method": "testCpBeacon03",
    "seed": {
+    "after": {
+     "autoOn": "B-idle-auto"
+    },
     "stage": "B-idle-paused"
    },
    "surface": "cp-widget"
@@ -5785,6 +9344,81 @@
       "kind": "key",
       "label": "Excluded chargers"
      }
+    },
+    {
+     "expect": {
+      "all": [
+       "Start auto-run?",
+       "Cancel",
+       "Join & start auto"
+      ],
+      "outcome": "step"
+     },
+     "id": "cpb:B-zero#1",
+     "row": "CPB-IDLE-JOINAUTO",
+     "target": {
+      "kind": "key",
+      "label": "Join and start Auto"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Start auto-run?",
+       "Cancel",
+       "Join & start auto"
+      ],
+      "outcome": "step",
+      "sameStepAs": "CPB-IDLE-JOINAUTO"
+     },
+     "id": "cpb:B-zero#2",
+     "row": "CPB-IDLE-PILL",
+     "target": {
+      "kind": "key",
+      "label": "Auto off. Join and start Auto"
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-zero#3",
+     "row": "CPB-AUTOSTEP-CANCEL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join and start Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Cancel"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "cpb:B-zero#4",
+     "row": "CPB-AUTOSTEP-CANCEL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Auto off. Join and start Auto"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Cancel"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -5821,7 +9455,9 @@
     ]
    },
    "expectLabels": [
-    "Excluded chargers"
+    "Auto off. Join and start Auto",
+    "Excluded chargers",
+    "Join and start Auto"
    ],
    "gated": [
     {
@@ -5832,7 +9468,7 @@
     }
    ],
    "id": "cpb:B-zero",
-   "method": "testCpBeacon05",
+   "method": "testCpBeacon04",
    "seed": {
     "stage": "B-zero"
    },
@@ -5898,7 +9534,7 @@
     }
    ],
    "id": "cpb:X-update-hearth",
-   "method": "testCpBeacon06",
+   "method": "testCpBeacon05",
    "seed": {
     "stage": "X-update-hearth"
    },
@@ -5964,7 +9600,7 @@
     }
    ],
    "id": "cpb:X-update-brain",
-   "method": "testCpBeacon07",
+   "method": "testCpBeacon06",
    "seed": {
     "stage": "X-update-brain"
    },
@@ -6029,7 +9665,7 @@
     }
    ],
    "id": "cpb:X-waiting",
-   "method": "testCpBeacon08",
+   "method": "testCpBeacon07",
    "seed": {
     "stage": "X-waiting"
    },
@@ -6108,7 +9744,7 @@
     }
    ],
    "id": "cpb:B-signed-out",
-   "method": "testCpBeacon09",
+   "method": "testCpBeacon08",
    "seed": {
     "stage": "B-signed-out"
    },
@@ -6174,7 +9810,7 @@
     }
    ],
    "id": "cpb:B-setup",
-   "method": "testCpBeacon10",
+   "method": "testCpBeacon09",
    "seed": {
     "stage": "B-setup"
    },
@@ -12466,15 +16102,6 @@
    },
    "substitute": true,
    "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
-  },
-  "CPW-X-STOP-STEP": {
-   "approval": {
-    "by": "glimpse-82",
-    "date": "2026-12-20",
-    "ruling": "approved"
-   },
-   "substitute": true,
-   "why": "covered by CPW-23-STOPANS (the same Stop step)"
   },
   "DL-CPOPEN": {
    "approval": {

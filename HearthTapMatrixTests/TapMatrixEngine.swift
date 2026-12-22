@@ -230,6 +230,9 @@ final class TapMatrix {
             return record(gid: gid, row: "*", target: "locate", pass: false, detail: "the card isn't on the Home Screen")
         }
         let base = bodyHash(frame)
+        // A slow command (stub: 50 s) goes through by itself: the base is waited for, never re-seeded away from under it.
+        settleWait = seed["commandMode"] as? String == "slow" ? 70 : 12
+        defer { settleWait = 12 }
         markerPrefix = true
         currentMarker = widgetFrame(containing: Self.site) != nil ? Self.site : "ChargePoint"
         homeBase = homeHash()
@@ -380,7 +383,7 @@ final class TapMatrix {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
         markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil
-        textTapped = false; pictureBefore = nil; openStep = nil
+        textTapped = false; pictureBefore = nil; openStep = nil; busyKeys = nil
         guard perform(target, frame: f) else {
             // A key that isn't drawn: what IS drawn, on a card proven at its base with nothing sent (QA-104's symptom).
             // The answer keys: every button but the header's one ↻.
@@ -447,6 +450,15 @@ final class TapMatrix {
                         if !drawn { Thread.sleep(forTimeInterval: 0.3) }
                     } while !drawn && Date() < until
                     guard drawn else { lastAmbiguity = "'\(word)' wasn't drawn in 12 s"; return false }
+                } else if let pattern = step["waitText"] as? String {
+                    // As waitDrawn, for a text whose words name the command ("Couldn't leave · try again"): exactly one.
+                    let until = Date().addingTimeInterval(12)
+                    var hits: [String] = []
+                    repeat {
+                        hits = liveTextLabels(in: frame).filter { $0.range(of: pattern, options: .regularExpression) != nil }
+                        if hits.count != 1 { Thread.sleep(forTimeInterval: 0.3) }
+                    } while hits.count != 1 && Date() < until
+                    guard hits.count == 1 else { lastAmbiguity = "\(hits.count) texts match /\(pattern)/ after 12 s: \(hits)"; return false }
                 } else if let words = step["stepOpen"] as? [String] {
                     // What follows is judged on the open step, not on the card before it: every word of it drawn, then
                     // the card shown afresh (a quick page away and back: a full re-host would outlast the step).
@@ -478,12 +490,15 @@ final class TapMatrix {
                     guard let label = found.first, let el = liveText(label, in: frame) else { return false }
                     textTapped = true; pictureBefore = cardPicture(frame)
                     guard el.tap() else { return false }
-                    if var open = openStep {   // read again at once: the step closes by itself 10 s after it opened
-                        Thread.sleep(forTimeInterval: 0.5)
-                        open.after = openCounts(open.words, in: frame); open.picture = cardPicture(frame)
-                        open.seconds = Date().timeIntervalSince(open.opened)
-                        openStep = open
-                    }
+                    readOpenStep(frame)
+                } else if let at = step["tapPoint"] as? [Double], at.count == 2 {
+                    // A point of the open step that holds no text and no key (its orange bar, its blank): judged as a text is.
+                    guard openStep != nil else { lastAmbiguity = "a point is tapped only on an open step"; return false }
+                    let p = CGPoint(x: frame.minX + frame.width * at[0], y: frame.minY + frame.height * at[1])
+                    if let hit = liveElement(at: p, in: frame) { lastAmbiguity = "the point is on \(hit), not beside everything"; return false }
+                    textTapped = true; pictureBefore = cardPicture(frame)
+                    tap(p)
+                    readOpenStep(frame)
                 } else if let pattern = step["tapKey"] as? String {
                     // A key whose label carries a live value ("Raise heat setpoint, now 72°"): by pattern, one match only.
                     let hits = labels(in: frame).filter { $0.isButton && $0.label.range(of: pattern, options: .regularExpression) != nil }
@@ -495,6 +510,7 @@ final class TapMatrix {
                     markSeq = mark(since: caseSeq, step: step); markHash = keysBefore != nil ? freshBodyHash(frame) : bodyHash(frame)   // a no-op's: fresh
                     if let all = currentStepWords { stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: frame) }   // nil: unread
                     if keysBefore != nil { keysBefore = liveKeys(in: frame); sigBefore = cardSignature(frame) }   // a no-op judged from here
+                    busyKeys = scopeFor(frame).map { $0.buttons.count }
                     proofBefore = proofWords.filter(appHasText)   // absent before the action: not drawn ANYWHERE (round-4)
                 } else if let control = step["stub"] as? [String: Any] {
                     // The brain changes its answer mid-case (e.g. stops answering after a good read).
@@ -1004,6 +1020,11 @@ final class TapMatrix {
             let scoped = labels(in: frame()).map(\.label)
             pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && !want.isEmpty
                 && want.allSatisfy { w in scoped.contains { $0.hasPrefix(w) } }
+            if expect["keysSame"] as? Bool == true {   // every key the working step drew is still there (its line may count seconds)
+                let keysNow = scopeFor(frame()).map { $0.buttons.count }
+                pass = Self.busyStill(pass, keysBefore: busyKeys, keysNow: keysNow)
+                stepDetail = " keys before=\(busyKeys.map(String.init) ?? "(unread)") after=\(keysNow.map(String.init) ?? "(unread)") card: \(scoped)"
+            }
         case "drawn":
             let want = expect["all"] as? [String] ?? []
             let scoped = labels(in: frame()).map(\.label)
@@ -1029,7 +1050,22 @@ final class TapMatrix {
                 } else { cardStays = currentMarker == nil }
             }
             pass = noSheet && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty && cardStays
-        case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
+        case "sends":
+            pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
+            if let then = expect["then"] as? [String] {
+                // What the card says once the command went through: these keys, and the step gone. Up to 20 s (the redraw is
+                // WidgetKit's), then the log again: still that one command.
+                let until = Date().addingTimeInterval(20)
+                var counts: [String: Int] = [:]
+                repeat {
+                    counts = Dictionary(uniqueKeysWithValues: (then + Self.stepButtonWords.sorted()).map { ($0, liveCount($0, button: true, in: frame())) })
+                    if Self.afterSend(counts, then: then) { break }
+                    Thread.sleep(forTimeInterval: 0.5)
+                } while Date() < until
+                log = stubLog(since: seq); front = frontmost()
+                pass = pass && front == "springboard" && log.opens.isEmpty && log.matches(expect) && Self.afterSend(counts, then: then)
+                stepDetail = " then drawn=\(Self.describeCounts(counts))"
+            }
         case "opensApp", "exception":
             let want = expect["screen"] as? String ?? ""
             // Hearth's own sheet, and no other app opened on the way (minor, re-review).
@@ -1130,7 +1166,7 @@ final class TapMatrix {
                     ? liveTarget(word, in: frame()) : nil
             if let key, key.tap() { Thread.sleep(forTimeInterval: 2.5) }
         }
-        let deadline = Date().addingTimeInterval(12)
+        let deadline = Date().addingTimeInterval(settleWait)
         while Date() < deadline {
             if atBase() { return true }
             Thread.sleep(forTimeInterval: 1)
@@ -1146,6 +1182,9 @@ final class TapMatrix {
         NSLog("TAPMATRIX %@", baseFault ?? "")
         return false
     }
+
+    /// How long ensureBase waits for the card to come back by itself before it seeds the stage again.
+    private var settleWait: TimeInterval = 12
 
     /// Why the last ensureBase couldn't show the base (recorded as the case's fault).
     private var baseFault: String?
@@ -2071,7 +2110,7 @@ final class TapMatrix {
         var body: [String: Any] = ["id": stage]
         if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
         body["ha"] = seed["ha"] as? Int ?? 200
-        for k in ["haPatch", "serviceMode", "link"] { if let v = seed[k] { body[k] = v } }
+        for k in ["haPatch", "serviceMode", "link", "after"] { if let v = seed[k] { body[k] = v } }
         return stubPost("/_stub/stage", body) && stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
     }
 
@@ -2568,6 +2607,18 @@ final class TapMatrix {
 
     static let stepButtonWords: Set<String> = ["Not yet", "Cancel"]
 
+    /// The card after a command went through (pure, self-tested): each key of `then` exactly once, and no step's cancel.
+    static func afterSend(_ counts: [String: Int], then: [String]) -> Bool {
+        !then.isEmpty && then.allSatisfy { counts[$0] == 1 } && stepButtonWords.allSatisfy { counts[$0] == 0 }
+    }
+
+    /// A working step that took a tap and did nothing (pure, self-tested): as `quiet` says, and as many keys as before.
+    /// (What was read isn't asked: the phone reads the brain by itself while a command runs. The detail says how many.)
+    static func busyStill(_ quiet: Bool, keysBefore: Int?, keysNow: Int?) -> Bool {
+        guard quiet, let keysBefore, let keysNow, keysBefore > 0 else { return false }
+        return keysBefore == keysNow
+    }
+
     /// What the card's tree holds now ("[b] " for keys), for a failure's detail: one snapshot, no element read.
     func labelDump(_ frame: CGRect) -> [String] {
         if scope == nil { return labels(in: frame).map { ($0.isButton ? "[b] " : "") + $0.label } }
@@ -2910,6 +2961,30 @@ final class TapMatrix {
     private var openStep: OpenStep?
 
     /// Each word's count on the card, as a key and as a text, and how many keys and texts it holds; nil: not found.
+    /// The keys the card drew at the mark, for a busy case (expect "keysSame"); nil: not read.
+    private var busyKeys: Int?
+
+    /// The open step after its tap, read again at once: it closes by itself 10 s after it opened.
+    private func readOpenStep(_ frame: CGRect) {
+        guard var open = openStep else { return }
+        Thread.sleep(forTimeInterval: 0.5)
+        open.after = openCounts(open.words, in: frame); open.picture = cardPicture(frame)
+        open.seconds = Date().timeIntervalSince(open.opened)
+        openStep = open
+    }
+
+    /// The live key or text at `p`, by one read of the card; "an unread card" when it can't be read; nil: none there.
+    private func liveElement(at p: CGPoint, in frame: CGRect) -> String? {
+        guard let scope = scopeFor(frame), let snap = try? scope.snapshot() else { return "an unread card" }
+        var hit: String?
+        func walk(_ n: XCUIElementSnapshot) {
+            if n.elementType == .button || n.elementType == .staticText, !n.label.isEmpty, n.frame.contains(p) { hit = n.label }
+            n.children.forEach(walk)
+        }
+        walk(snap)
+        return hit
+    }
+
     private func openCounts(_ words: [String], in frame: CGRect) -> [String: Int]? {
         guard let scope = scopeFor(frame) else { return nil }
         var out = ["keys": scope.buttons.count, "texts": scope.staticTexts.count]
