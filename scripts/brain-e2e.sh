@@ -88,6 +88,15 @@ on_exit() {
     exit "$rc"
 }
 
+# leave_before_more: a step failed with a place maybe held: leave now, before checks 10 and 11, not
+# at the exit. What can't be put back is tried once more there. A hold it met stops the run.
+leave_before_more() {
+    [ "$JOINED" = 1 ] || return 0
+    restore_account || true
+    CLEANING=0
+    [ "$HELD" = 0 ] || exit "$EXIT_DATADOME"
+}
+
 run_checks() { # run_checks <results file>
     local results="$1" entry name fn skipping=0 failed=0
     : >"$results"
@@ -100,8 +109,9 @@ run_checks() { # run_checks <results file>
             continue
         fi
         CHECK_PROBLEM=""
-        # Between steps: production must still show no hold (a hold exits 69 here).
-        if ! guard_production; then
+        # Between steps: production must still show no hold (a hold exits 69 here). Not between the
+        # join and the leave: a place is left whatever production says; the next check reads it.
+        if [ "$JOINED" != 1 ] && ! guard_production; then
             say "  FAIL  $name: $PRODUCTION_PROBLEM"
             printf '%s failed\n' "$name" >>"$results"
             skipping=1
@@ -116,6 +126,7 @@ run_checks() { # run_checks <results file>
             printf '%s failed\n' "$name" >>"$results"
             skipping=1
             failed=1
+            leave_before_more
         fi
     done
     return "$failed"

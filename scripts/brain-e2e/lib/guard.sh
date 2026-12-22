@@ -90,12 +90,15 @@ readonly HTTPS_URL='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'
 # Below these, polling and waiting are only for the tests' fake HA.
 readonly MIN_POLL_SECONDS=1
 readonly MIN_WAIT_SECONDS=60
-# The hard rule (2026-12-18): the leave is sent within 30 s of the join, and at once on an offer.
-# The plain leave goes at LEAVE_BY_SECONDS at the latest (the watchdog; check 9's leave that names a
-# target): live it takes 4-5 s, so it also ends inside the 30 s.
-readonly LEAVE_BY_SECONDS_REAL=22
+# The hard rule (2026-12-18): out of line within 30 s of the join, and at once on an offer.
+# The plain leave is SENT at LEAVE_BY_SECONDS at the latest; whatever comes before it (the watchdog,
+# check 9's wait for a leave that names a target) stops earlier by what is left to do (leave_lead_ms).
+# The slowest live leave took 5.9 s.
+readonly LEAVE_BY_SECONDS_REAL=17
 # How often the snapshot is read while in line (GETs of the brain only, no ChargePoint call).
-readonly IN_LINE_POLL_SECONDS=1
+readonly IN_LINE_POLL_SECONDS=0.2
+# Slower than this per call just before the join, and the script does not join (check 8).
+readonly MAX_CALL_MS=1000
 readonly FAKE_NONCE_SHAPE='^[0-9a-f]{32}$'
 
 # load_config: HA_BASE, HA_TOKEN, TEST_EMAIL, SEARCH_LAT/LON, STATE_DIR, RELEASES_DIR, REGISTRY_BASE,
@@ -179,6 +182,15 @@ is_fake_ha() {
 }
 
 now_epoch() { date +%s; }
+
+# now_ms: epoch milliseconds; a `date` without %N counts whole seconds.
+now_ms() {
+    local t n
+    t="$(date +%s.%N)"
+    n="${t#*.}"
+    [[ "$n" =~ ^[0-9]{3} ]] || n=000
+    printf '%s%s\n' "${t%%.*}" "${n:0:3}"
+}
 
 # lock_state: the state directory (0700) and one run at a time.
 lock_state() {
