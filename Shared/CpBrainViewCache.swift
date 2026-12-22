@@ -34,6 +34,10 @@ enum CpBrainViewCache {
     /// never stands in for a fresh one.
     private static let lastRead = OSAllocatedUnfairLock<Date?>(initialState: nil)
 
+    /// When that read began.
+    private static let lastBegan = OSAllocatedUnfairLock<Date?>(initialState: nil)
+    static var lastReadBegan: Date? { lastBegan.withLock { $0 } }
+
     /// Seconds since this process last had a good brain answer; nil when it has had none.
     static func lastReadAge(now: Date = Date()) -> TimeInterval? {
         lastRead.withLock { $0 }.map { now.timeIntervalSince($0) }
@@ -52,8 +56,12 @@ enum CpBrainViewCache {
             CpBrainCommands.settle(with: data)
             return data
         })
+        let began = Date()
         let result = await session.read(scope: context.scope, calls: settling)
-        if let result, result.failure == nil { lastRead.withLock { $0 = Date() } }
+        if let result, result.failure == nil {
+            lastRead.withLock { $0 = Date() }
+            lastBegan.withLock { $0 = began }
+        }
         logger.info("brain read \(result.map { $0.failure ?? "ok" } ?? "left brain mode", privacy: .public)")
         return result
     }
