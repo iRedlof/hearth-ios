@@ -16,9 +16,6 @@ enum StaleNumbersPolicy {
     /// At most one stale-triggered sign-in per account in this long, whatever the session ids do
     /// (F-67; kept in stale-sign-in.json).
     static let signInEvery: TimeInterval = 12 * 3600
-    /// A refusal ending within this long is a short wait (a new session, a sign-in under way, the
-    /// gate's spacing): the surfaces keep their usual line meanwhile.
-    static let shortWait: TimeInterval = 300
     /// What every surface shows instead of a blank once the numbers cannot be had.
     static let unavailableLine = "Charging numbers unavailable from ChargePoint"
     /// The waitlist states of a session that is ending (the Live Activity's `done`): not charging.
@@ -69,6 +66,24 @@ enum StaleNumbersPolicy {
     static func reasonKey(_ why: String) -> String {
         guard let cut = why.range(of: " until ") else { return why }
         return String(why[..<cut.lowerBound])
+    }
+
+    /// Whether a reply says something went wrong: an `error` or `error_message` with something in it (a
+    /// key that is null, empty, 0 or false says nothing). QA-181: the words come with the first of these.
+    static func saysError(_ body: String) -> Bool {
+        // `try?`: a body that is not JSON says no error of ChargePoint's.
+        guard let root = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] else { return false }
+        let places = [root, root["charging_status"] as? [String: Any]].compactMap { $0 }
+        return places.contains { place in
+            [place["error"], place["error_message"]].contains { value in
+                switch value {
+                case nil, is NSNull: false
+                case let text as String: !text.isEmpty
+                case let number as NSNumber: number.doubleValue != 0
+                default: true
+                }
+            }
+        }
     }
 
     private static func hasError(_ object: [String: Any]) -> Bool {
@@ -136,8 +151,6 @@ struct StaleNumbersWatch: Sendable, Equatable {
     private(set) var firstEmptyAt: Date?
     /// A stale spell was reached since the numbers were last seen.
     private(set) var spell = false
-    /// The surfaces say `StaleNumbersPolicy.unavailableLine`.
-    var unavailable = false
     /// The reasons told in this spell, by `StaleNumbersPolicy.reasonKey` (why it cannot sign in
     /// now, another session's reply): each is journaled once, however often it recurs or
     /// alternates. Cleared when the numbers come back or a new session is watched.
@@ -167,19 +180,41 @@ struct StaleNumbersWatch: Sendable, Equatable {
         }
     }
 
-    /// The count starts again (a failed reply, a new session signed in); what the surfaces say is
-    /// kept until the numbers come back.
+    /// The count starts again (a failed reply, a new session signed in).
     mutating func restartCount() {
         emptyInARow = 0
         firstEmptyAt = nil
     }
 
-    /// Not charging (no run, in line, held, finishing, or no session): nothing is counted or shown.
+    /// Not charging (no run, in line, held, finishing, or no session): nothing is counted.
     mutating func reset() { self = StaleNumbersWatch() }
 
-    /// Whether the surfaces should say the numbers are unavailable for this session.
-    func unavailable(for sessionId: Int64) -> Bool { unavailable && self.sessionId == sessionId }
-
     private init(sessionId: Int64?) { self.sessionId = sessionId }
+    init() {}
+}
+
+/// Whether the surfaces say `StaleNumbersPolicy.unavailableLine` (QA-181): from the first reply that
+/// says an error, or the second in a row with no numbers (one alone is how a healthy charge can start:
+/// "Reading pending"), until the numbers come. A read that failed changes nothing. Apart from the
+/// sign-in's watch: true with or without a run, whatever is decided about signing in.
+struct ChargingNumbersWords: Sendable, Equatable {
+    private var sessionId: Int64?
+    private var blankBefore = false
+    private var said = false
+
+    mutating func after(_ reply: StaleNumbersPolicy.Reply, saysError: Bool, sessionId: Int64) {
+        if self.sessionId != sessionId { self = ChargingNumbersWords(sessionId: sessionId) }
+        switch reply {
+        case .dataDome: return
+        case .numbers: self = ChargingNumbersWords(sessionId: sessionId)
+        case .empty:
+            said = said || saysError || blankBefore
+            blankBefore = true
+        }
+    }
+
+    func unavailable(for sessionId: Int64) -> Bool { said && self.sessionId == sessionId }
+
+    private init(sessionId: Int64) { self.sessionId = sessionId }
     init() {}
 }

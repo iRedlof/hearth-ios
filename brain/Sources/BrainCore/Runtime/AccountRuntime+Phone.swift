@@ -67,7 +67,10 @@ extension AccountRuntime {
             await trackPower(id, body: charging.json, identity: initial.identity,
                              readAt: phone.charging.attemptedAt ?? now)
             // QA-45: only a reply read now counts (never the one kept between reads).
-            if charging.fresh { await watchChargingNumbers(charging.json, sessionId: id, identity: initial.identity) }
+            if charging.fresh {
+                wordChargingNumbers(charging.json, sessionId: id, identity: initial.identity)
+                await watchChargingNumbers(charging.json, sessionId: id, identity: initial.identity)
+            }
         }
         let location = settings.location
         if runRecord != nil, let location, BrainPhone.runReadsPlugs(initial) {
