@@ -451,6 +451,8 @@ lands, a release's job summary prints every substitute with its sign-off, so a r
   NOT TAPPED, a failure). A no-op tap then sends nothing, reads nothing (beside ↻ that is what to catch) and, on a
   build whose card has a catcher, adds exactly one to the catcher's count. An edge tap needs its own key's
   command: service, entity and, for − / +, the temperature one step down or up.
+- Every point off a key expects one answer: no key acts, not even the nearest (no tile's area reaches past its drawing,
+  so the 6 pt between two tiles is the catcher's). Its result names the nearest key by the measured frames, both at a tie.
 - `proofOnly` groups run only when `--only` names them, never in a full run. `near_proof.py plan main|head|repeat`
   prints the list; `near_proof.py verdict` judges the results: any failed tap in any pass fails, no majority; so does a method
   that didn't finish, or a planned tap missing from any pass.

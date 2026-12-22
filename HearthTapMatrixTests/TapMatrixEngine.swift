@@ -762,8 +762,9 @@ final class TapMatrix {
                 let before = freshBodyHash(frame()), seq = caseStart()   // edges and blank points are no-ops
                 keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame())   // edges and blank points are no-ops
                 tap(p)
-                judge(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)",
-                      expect: edge["expect"] as? [String: Any] ?? ["outcome": "noop"], seq: seq, before: before, frame: frame)
+                var expect = edge["expect"] as? [String: Any] ?? ["outcome": "noop"]
+                expect["nearest"] = Self.nearestKeys(to: p, buttons)
+                judge(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)", expect: expect, seq: seq, before: before, frame: frame)
                 restore(gid: gid, frame: frame, base: base, reseed: reseed)
             }
         }
@@ -826,6 +827,11 @@ final class TapMatrix {
         return out
     }
 
+    /// The labels of the keys nearest to `p` as measured, for a point's result: it expects none of them to act.
+    private static func nearestKeys(to p: CGPoint, _ buttons: [Item]) -> [String] {
+        NearPoints.nearestKeys(to: p, in: buttons.map(\.frame)).map { buttons[$0].label }
+    }
+
     /// The taps one near-key rule makes on the card `items` (offsets from the card's corner). `mode`:
     /// reading (each reading, at its point closest to each key), sweep (set distances outside each key)
     /// or edges (just inside each key's edges).
@@ -837,7 +843,9 @@ final class TapMatrix {
         let keys = buttons.filter { matches(rule["keys"] as? String ?? "$^", $0.label) }
         let sides = (rule["sides"] as? [String])?.compactMap(NearPoints.Side.init(rawValue:)) ?? NearPoints.Side.allCases
         var taps: [NearTap] = [], skipped: [String] = []
-        func add(_ target: String, _ p: CGPoint, _ key: Item, _ expect: [String: Any]) {
+        func add(_ target: String, _ p: CGPoint, _ key: Item, _ wanted: [String: Any]) {
+            var expect = wanted
+            expect["nearest"] = nearestKeys(to: p, buttons)
             taps.append(NearTap(row: row, target: target, offset: CGVector(dx: p.x - f.minX, dy: p.y - f.minY), expect: expect,
                                 key: key, keyAt: key.frame.offsetBy(dx: -f.minX, dy: -f.minY)))
         }
@@ -1109,6 +1117,7 @@ final class TapMatrix {
             let landed = (expect["blankTaps"] as? Int).map { was in (was, blankTaps() ?? -1) }
             if let landed, landed.1 != landed.0 + 1 { pass = false }
             stepDetail = landed.map { " taken by the catcher: \($0.0) → \($0.1)" } ?? ""
+            if let nearest = expect["nearest"] as? [String] { stepDetail += " expected: no key acts, the nearest by its frame is \(nearest.joined(separator: " or "))" }
             stepDetail += (keysBefore == keysAfter ? "" : " keys before=\(Self.describeCounts(keysBefore ?? [:])) after=\(Self.describeCounts(keysAfter))")
                 + (sigBefore != nil && sigBefore == sigAfter ? "" : " card before=\(sigBefore ?? ["(unread)"]) after=\(sigAfter ?? ["(unread)"])")
             if let open = openStep {

@@ -23,6 +23,14 @@ enum NearPoints {
         return (dx * dx + dy * dy).squareRoot()
     }
 
+    /// The keys whose edge is nearest to `at`, a tie naming each: the only ones a tap in the space between
+    /// two ordinary tiles could ever be for (coordinator, 2026-12-22). Indices into `keys`.
+    static func nearestKeys(to at: CGPoint, in keys: [CGRect], tie: CGFloat = 0.5) -> [Int] {
+        let gaps = keys.map { gap(CGRect(origin: at, size: .zero), $0) }
+        guard let least = gaps.min() else { return [] }
+        return gaps.indices.filter { gaps[$0] <= least + tie }
+    }
+
     /// Where a reading is from a key: "above", "below", or "beside" (its middle is at the key's height).
     static func place(of reading: CGRect, from key: CGRect) -> String {
         if reading.midY < key.minY { return "above" }
@@ -92,6 +100,12 @@ enum NearPoints {
         let swept = sweep(key: plus, sides: [.above, .below, .right], distances: [3, 7], card: card, others: [next])
         guard swept.map(\.name) == ["3 pt above", "7 pt above", "3 pt right"] else {
             return "the sweep left the card or landed on the next key: \(swept.map(\.name))"
+        }
+        // Favourites' grid: 6 pt between tiles. 3 pt out is a tie, 2 pt out is its own tile's side.
+        let tiles = [CGRect(x: 0, y: 0, width: 94, height: 60), CGRect(x: 100, y: 0, width: 94, height: 60), CGRect(x: 0, y: 66, width: 94, height: 60)]
+        guard nearestKeys(to: CGPoint(x: 97, y: 30), in: tiles) == [0, 1], nearestKeys(to: CGPoint(x: 96, y: 30), in: tiles) == [0],
+              nearestKeys(to: CGPoint(x: 47, y: 64), in: tiles) == [2], nearestKeys(to: .zero, in: []).isEmpty else {
+            return "a point between two tiles doesn't name the nearest, or both at a tie"
         }
         let edge = edges(key: plus, sides: [.left], centre: true)
         guard edge == [Point(name: "centre", at: CGPoint(x: 136, y: 87)), Point(name: "left edge", at: CGPoint(x: 116, y: 87))] else {
