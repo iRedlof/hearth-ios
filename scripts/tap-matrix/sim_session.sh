@@ -81,12 +81,16 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   # A background job of a script ignores SIGINT, so the recorder never finalised its file (no .mp4 on
   # 2026-12-21): perl restores SIGINT's default before exec'ing it. The host's own framebuffer is also
   # grabbed once a second (simctl io screenshot), to compare with what the runner's screenshots saw.
-  video=""; frames=""
+  video=""; frames=""; stream=""
   if [[ "$m" == testProbe* ]]; then
     # simctl io can't write to the external evidence volume ("you don't have permission", OSStatus
     # -12204, 2026-12-21): it writes under the run's /tmp work dir, copied to the evidence after.
     perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' xcrun simctl io "$udid" recordVideo --codec=h264 --force "$work/$m.mp4" \
       > "$work/video-$m.log" 2>&1 & video=$!
+    # The chrono subsystem and the widget renderer, streamed live through the probe (coordinator, 2026-12-21).
+    xcrun simctl spawn "$udid" log stream --style compact --level debug \
+      --predicate 'subsystem BEGINSWITH "com.apple.chrono" OR (process == "runningboardd" AND eventMessage CONTAINS "WidgetRenderer")' \
+      > "$work/$m-stream.txt" 2>&1 & stream=$!
     mkdir -p "$work/$m-frames"
     ( while :; do xcrun simctl io "$udid" screenshot "$work/$m-frames/$(python3 -I -c 'import time; print("%.2f" % time.time())').png" \
         > /dev/null 2>&1; sleep 0.5; done ) & frames=$!
@@ -114,6 +118,7 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   done
   wait "$xb" 2>/dev/null; rc=$?
   if [ -n "$frames" ]; then kill "$frames" 2>/dev/null; fi
+  if [ -n "${stream:-}" ]; then kill "$stream" 2>/dev/null; cp "$work/$m-stream.txt" "$evidence/" 2>/dev/null; fi
   if [ -n "$video" ]; then
     kill -INT "$video" 2>/dev/null
     for _ in $(seq 1 20); do kill -0 "$video" 2>/dev/null || break; sleep 0.5; done   # the file is finalised on exit
@@ -127,6 +132,10 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
       --predicate 'process == "chronod" OR (process == "SpringBoard" AND (category CONTAINS[c] "widget" OR eventMessage CONTAINS[c] "timeline" OR eventMessage CONTAINS[c] "reload"))' \
       > "$evidence/$m-widgetkit.txt" 2>&1
+    # Archival failures and memory kills (the widget's 30 MB limit), anywhere in the last 6 min.
+    xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
+      --predicate 'eventMessage CONTAINS[c] "archival failed" OR eventMessage CONTAINS "EXC_RESOURCE" OR eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "memory limit"' \
+      > "$evidence/$m-archival.txt" 2>&1
   fi
   # Review C2: the method's exit, for the record (a non-zero exit or the watchdog fails the run).
   printf '{"method":"%s","rc":%d,"watchdog":%s}\n' "$m" "$rc" "$watchdog" >> "$work/methods.jsonl"

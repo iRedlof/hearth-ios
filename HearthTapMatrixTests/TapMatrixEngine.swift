@@ -1361,6 +1361,9 @@ final class TapMatrix {
     private func runProbe(_ group: [String: Any], gid: String, seed: [String: Any]) {
         let key = seed["key"] as? String ?? ""
         let lock = seed["lock"] as? Bool == true
+        // A control (2026-12-21): an unrelated system widget with a ticking second hand on the same page,
+        // to tell a stalled display from our widget's entry.
+        if let control = seed["control"] as? String { TapMatrixPlacement.add(galleryTitle: control, app: control) }
         guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "PROBE", target: key, pass: false, detail: "not seeded") }
         home()
         var at: CGPoint?
@@ -2251,7 +2254,7 @@ final class TapMatrix {
 
 /// Widget placement from Hearth's page of the gallery (as `HomeWidgetPlacement`, for any title).
 @MainActor enum TapMatrixPlacement {
-    static func add(galleryTitle: String) {
+    static func add(galleryTitle: String, app: String = "Hearth") {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         TapMatrix.answerHearthPermissions(springboard, wait: 2)   // Hearth's own asks only (review I7)
         XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.5)
@@ -2264,13 +2267,13 @@ final class TapMatrix {
         }
         Thread.sleep(forTimeInterval: 1.5)
         let search = springboard.searchFields.firstMatch
-        if search.waitForExistence(timeout: 4) { search.tap(); search.typeText("Hearth"); Thread.sleep(forTimeInterval: 1.5) }
-        let hearth = springboard.cells["Hearth"].firstMatch
+        if search.waitForExistence(timeout: 4) { search.tap(); search.typeText(app); Thread.sleep(forTimeInterval: 1.5) }
+        let hearth = springboard.cells[app].firstMatch
         // A placement that can't finish is a recorded fault of the group, never an XCTest failure: a
         // failed test makes xcodebuild collect diagnostics for minutes, and the watchdog then stops it
         // (rerun 1, testWidgetSignedOut00). The group records "the widget isn't on the Home Screen".
         guard hearth.waitForExistence(timeout: 3) else {
-            NSLog("TAPMATRIX placement: Hearth not in the widget gallery (%@)", galleryTitle)
+            NSLog("TAPMATRIX placement: %@ not in the widget gallery (%@)", app, galleryTitle)
             XCUIDevice.shared.press(.home); return
         }
         hearth.tap(); Thread.sleep(forTimeInterval: 1.5)

@@ -47,6 +47,18 @@
   },
   {
    "cases": [],
+   "id": "probe:accept-control",
+   "method": "testProbeAcceptControl",
+   "seed": {
+    "caption": "Tap Accept now again to confirm",
+    "control": "Clock",
+    "key": "Accept now",
+    "stage": "04-offer"
+   },
+   "surface": "probe"
+  },
+  {
+   "cases": [],
    "id": "probe:accept-light",
    "method": "testProbeAcceptLight",
    "seed": {
