@@ -465,6 +465,12 @@ final class TapMatrix {
         // text (findWidget's CONTAINS: "Hallway" in the thermostat's room line).
         let marker = groups.first { $0["id"] as? String == gid }.flatMap { ($0["seed"] as? [String: Any])?["marker"] as? String }
         let missing = expected.filter { want in !items.contains { Self.expectedDrawn(want, label: $0.label, isMarker: want == marker) } }
+        let identity = groups.first { $0["id"] as? String == gid }?["identity"] as? String
+        if !items.isEmpty, let wrong = Self.identityMissing(identity, labels: items.map(\.label)) {
+            record(gid: gid, row: "*", target: "discovery", pass: false,
+                   detail: "\(wrong); it draws \(items.map { ($0.isButton ? "[b] " : "") + $0.label })")
+            return
+        }
         if items.isEmpty || !missing.isEmpty {
             record(gid: gid, row: "*", target: "discovery", pass: false,
                    detail: items.isEmpty ? "labels(in:) read nothing on the card"
@@ -1234,11 +1240,14 @@ final class TapMatrix {
         case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
         case "openAppKey":   // F-110a, as on the widget: no Hearth sheet, nothing sent or opened by Hearth
             // and the card still in place on the Lock Screen afterwards (its site drawn where it was).
-            if front != "springboard" { home(); lockAndWake() }
-            let cardStays = !ScreenText.find(Self.site, in: ScreenText.read(card)).isEmpty
+            if front != "springboard" || lockCell() == nil { home(); lockAndWake() }
+            // The Lock Screen must be showing (its own activity cell in the tree) before its words count: a
+            // Home Screen card draws the same site.
+            let locked = lockCell() != nil
+            let cardStays = locked && !ScreenText.find(Self.site, in: ScreenText.read(card)).isEmpty
             pass = (front != "hearth" || screen == nil || screen == "home") && log.commands.isEmpty && log.services.isEmpty
                 && log.opens.isEmpty && cardStays
-            if !cardStays { NSLog("TAPMATRIX the Live Activity isn't in place after the Open-app key") }
+            if !cardStays { NSLog("TAPMATRIX the Live Activity isn't in place after the Open-app key (Lock Screen showing: %@)", "\(locked)") }
         case "opensUrl": pass = log.opens.contains { $0.hasPrefix(expect["url"] as? String ?? "") }
         case "opensApp", "exception": pass = front == "hearth" && screen == expect["screen"] as? String
         default: pass = false
@@ -1919,6 +1928,13 @@ final class TapMatrix {
         }
         walk(snap)
         return out.sorted()
+    }
+
+    /// Why the widget read isn't the group's own (pure, self-tested); nil when it is, or none is named.
+    static func identityMissing(_ pattern: String?, labels: [String]) -> String? {
+        guard let pattern else { return nil }
+        return labels.contains { $0.range(of: pattern, options: .regularExpression) != nil }
+            ? nil : "not the group's widget: no label matches its own /\(pattern)/"
     }
 
     /// Discovery's expected label (pure, self-tested): a key by its exact label, case aside; the group's

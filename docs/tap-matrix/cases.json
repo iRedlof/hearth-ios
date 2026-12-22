@@ -849,7 +849,7 @@
         "waitDrawn": "Tap again"
        },
        {
-        "wait": 0.6
+        "wait": 1.5
        },
        {
         "tap": "Accept now"
@@ -8163,6 +8163,7 @@
     "Front door"
    ],
    "id": "w:Home Alarm",
+   "identity": "^Arm home$",
    "method": "testWidget00",
    "seed": {
     "family": "medium",
@@ -8293,6 +8294,7 @@
     "Hallway"
    ],
    "id": "w:Thermostat",
+   "identity": "^Raise heat setpoint, now ",
    "method": "testWidget01",
    "seed": {
     "family": "medium",
@@ -8330,7 +8332,15 @@
        "outcome": "sends",
        "service": "climate.set_hvac_mode"
       },
-      "match": "(?i)^(heat|cool|off)$",
+      "match": "(?i)^set (heat|cool|auto|off)$",
+      "row": "W-THERMO-MODEKEY",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "(?i)^(heat|cool|auto|off), on$",
       "row": "W-THERMO-MODEKEY",
       "type": "button"
      },
@@ -8369,6 +8379,7 @@
     "Hallway"
    ],
    "id": "w:Thermostat#small",
+   "identity": "^Raise heat to, now ",
    "method": "testWidget02",
    "seed": {
     "family": "small",
@@ -8472,6 +8483,7 @@
     "Kitchen"
    ],
    "id": "w:Lights",
+   "identity": "^Lights( ›)?$",
    "method": "testWidget03",
    "seed": {
     "family": "medium",
@@ -8541,6 +8553,7 @@
     "Coffee"
    ],
    "id": "w:Favourites",
+   "identity": "^Favourites$",
    "method": "testWidget04",
    "seed": {
     "family": "medium",
@@ -8610,6 +8623,7 @@
     "Movie"
    ],
    "id": "w:Quick",
+   "identity": "^Quick actions$",
    "method": "testWidget05",
    "seed": {
     "family": "medium",
@@ -8705,13 +8719,16 @@
      }
     ]
    },
-   "expectLabels": [],
+   "expectLabels": [
+    "Stargate"
+   ],
    "id": "w:Car",
+   "identity": "^Open Tesla$",
    "method": "testWidget06",
    "seed": {
     "family": "medium",
     "gallery": "Car",
-    "marker": null
+    "marker": "Stargate"
    },
    "surface": "widget"
   },
@@ -8749,13 +8766,16 @@
      }
     ]
    },
-   "expectLabels": [],
+   "expectLabels": [
+    "Activity"
+   ],
    "id": "w:Activity",
+   "identity": "^Activity$",
    "method": "testWidget07",
    "seed": {
     "family": "medium",
     "gallery": "Activity",
-    "marker": null
+    "marker": "Activity"
    },
    "surface": "widget"
   },
@@ -8793,13 +8813,16 @@
      }
     ]
    },
-   "expectLabels": [],
+   "expectLabels": [
+    "Batteries"
+   ],
    "id": "w:Batteries",
+   "identity": "^Batteries$",
    "method": "testWidget08",
    "seed": {
     "family": "medium",
     "gallery": "Batteries",
-    "marker": null
+    "marker": "Batteries"
    },
    "surface": "widget"
   },

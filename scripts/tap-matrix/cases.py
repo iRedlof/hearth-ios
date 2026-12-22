@@ -153,7 +153,7 @@ CP_FLOWS = {
         ("CPW-11-ACCEPT", ANSWER("Accept now", "Accept now"), expect("sends", command="accept")),
         ("CPW-11-NOTYET", ANSWER("Accept now", "Not yet"), expect("closes")),
         ("CPW-11-EARLY", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze")), expect("early", all=["Tap again", "Not yet", "Accept now"])),
-        ("CPW-12-ACCEPT", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze"), WAIT_DRAWN("Tap again"), WAIT(0.6), TAP("Accept now")),
+        ("CPW-12-ACCEPT", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze"), WAIT_DRAWN("Tap again"), WAIT(1.5), TAP("Accept now")),
          expect("sends", command="accept")),
         ("CPW-12-NOTYET", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze"), WAIT_DRAWN("Tap again"), TAP("Not yet")), expect("closes")),
         ("CPW-16-NOTYET", ANSWER("Snooze", "Not yet"), expect("closes")),
@@ -320,8 +320,10 @@ ISLAND = {  # expanded: the stages whose island differs (keys or none)
 
 # --- the other widgets (section 6), on the stub's demo house --------------------------------------
 # gallery title -> (surface, placement page index for its size, marker text, rules for discovered buttons)
+# identity: a label only THIS widget draws, required by discovery beside the marker (quick check of
+# 34e133dd: "Front door" is also in the Batteries and Activity widgets, so the marker alone proves nothing).
 WIDGETS = {
-    "Home Alarm": {"family": "medium", "marker": "Front door", "rules": [
+    "Home Alarm": {"family": "medium", "marker": "Front door", "identity": "^Arm home$", "rules": [
         {"match": "^Arm home$", "row": "W-ALARM-ARM", "expect": expect("sends", service="alarm_control_panel.alarm_arm_home")},
         {"match": "^Arm away$", "row": "W-ALARM-ARM", "expect": expect("sends", service="alarm_control_panel.alarm_arm_away")},
         {"match": "^Disarm$", "row": "W-ALARM-DISARM", "expect": expect("sends", service="alarm_control_panel.alarm_disarm")},
@@ -334,7 +336,7 @@ WIDGETS = {
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
-    "Thermostat": {"family": "medium", "marker": "Hallway", "rules": [
+    "Thermostat": {"family": "medium", "marker": "Hallway", "identity": "^Raise heat setpoint, now ", "rules": [
         {"match": "(?i)(lower|down|−|-)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
         {"match": "(?i)(raise|up|\\+)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
         {"match": "(?i)^(mode|fan)", "type": "button", "row": "W-THERMO-PICK", "expect": expect("step", changedOnly=True)},
@@ -344,15 +346,17 @@ WIDGETS = {
         {"type": "text", "row": "W-THERMO-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-THERMO-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
-    "Thermostat#small": {"family": "small", "gallery": "Thermostat", "marker": "Hallway", "rules": [
+    "Thermostat#small": {"family": "small", "gallery": "Thermostat", "marker": "Hallway", "identity": "^Raise heat to, now ", "rules": [
         {"match": "(?i)(lower|down|−|-)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
         {"match": "(?i)(raise|up|\\+)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
-        {"match": "(?i)^(heat|cool|off)$", "type": "button", "row": "W-THERMO-MODEKEY", "expect": expect("sends", service="climate.set_hvac_mode")},
+        {"match": "(?i)^set (heat|cool|auto|off)$", "type": "button", "row": "W-THERMO-MODEKEY", "expect": expect("sends", service="climate.set_hvac_mode")},
+        # The mode in effect is lit and inert (CompactModeKey.actionable: enabled and not lit).
+        {"match": "(?i)^(heat|cool|auto|off), on$", "type": "button", "row": "W-THERMO-MODEKEY", "expect": expect("noop")},
         {"match": "^(Checked|Checking)", "type": "text", "row": "W-ALL-STAMP", "expect": expect("noop")},
         {"type": "text", "row": "W-THERMO-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-THERMO-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
-    "Lights": {"family": "medium", "marker": "Kitchen", "rules": [
+    "Lights": {"family": "medium", "marker": "Kitchen", "identity": "^Lights( ›)?$", "rules": [
         {"match": "^Lights", "row": "W-LIGHTS-TITLE", "expect": expect("opensApp", screen="allLights")},
         {"match": "(?i)(previous|next|page|▲|▼)", "type": "button", "row": "W-LIGHTS-PAGE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
@@ -361,7 +365,7 @@ WIDGETS = {
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
-    "Favourites": {"family": "medium", "marker": "Coffee", "rules": [
+    "Favourites": {"family": "medium", "marker": "Coffee", "identity": "^Favourites$", "rules": [
         {"match": "more$", "row": "W-ALL-MORE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "button", "row": "W-FAV-TILE", "expect": expect("sends", service=".turn_")},
@@ -369,7 +373,7 @@ WIDGETS = {
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
-    "Quick": {"family": "medium", "marker": "Movie", "rules": [
+    "Quick": {"family": "medium", "marker": "Movie", "identity": "^Quick actions$", "rules": [
         {"match": "more$", "row": "W-ALL-MORE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "button", "row": "W-QUICK-TILE", "expect": expect("sends", service="script.turn_on")},
@@ -377,19 +381,19 @@ WIDGETS = {
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
-    "Car": {"family": "medium", "marker": None, "rules": [
+    "Car": {"family": "medium", "marker": "Stargate", "identity": "^Open Tesla$", "rules": [
         {"match": "Tesla", "row": "W-CAR-TESLA", "expect": expect("opensUrl", url="tesla://")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"match": "^(Checked|Checking)", "type": "text", "row": "W-ALL-STAMP", "expect": expect("noop")},
         {"type": "text", "row": "W-CAR-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-CAR-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
-    "Activity": {"family": "medium", "marker": None, "rules": [
+    "Activity": {"family": "medium", "marker": "Activity", "identity": "^Activity$", "rules": [
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "text", "row": "W-ACTIVITY-ROWS", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
-    "Batteries": {"family": "medium", "marker": None, "rules": [
+    "Batteries": {"family": "medium", "marker": "Batteries", "identity": "^Batteries$", "rules": [
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "text", "row": "W-BATTERY-ROWS", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
@@ -750,7 +754,8 @@ def cases():
                    ("DI-C-LONGPRESS", {"kind": "longpress"}, expect("noop"))])
     for i, (title, spec) in enumerate(WIDGETS.items()):
         add_group(f"w:{title}", f"testWidget{i:02d}", "widget", {"gallery": spec.get("gallery", title.split("#")[0]),
-                  "family": spec["family"], "marker": spec["marker"]}, WIDGET_CASES.get(title, []), spec["rules"])
+                  "family": spec["family"], "marker": spec["marker"]}, WIDGET_CASES.get(title, []), spec["rules"],
+                  extra={"identity": spec["identity"]})
     add_group("w:Home Alarm:ha-401:setup-intent", "testWidgetSetupIntent", "widget",
               {"gallery": "Home Alarm", "family": "medium", "marker": "Home Alarm", "ha": 401}, SETUP_INTENT)
     for i, (sid, gallery, family, marker, extra, items) in enumerate(WIDGET_STATES):
@@ -1026,6 +1031,11 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(TapMatrix.expectedDrawn("Join", label: "Join and start Auto", isMarker: false), "a key's prefix stood for another key")
         XCTAssertTrue(TapMatrix.expectedDrawn("Hallway", label: "Hallway · 72°", isMarker: true), "the marker inside its text wasn't found")
         XCTAssertFalse(TapMatrix.expectedDrawn("Hallway", label: "Kitchen", isMarker: true), "another text counted as the marker")
+        // The widget itself, by a label only it draws (its marker can be another widget's row).
+        XCTAssertNil(TapMatrix.identityMissing("^Arm home$", labels: ["Front Door", "Arm home"]), "the widget's own key wasn't found")
+        XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: ["Front door, 82%", "Batteries"]), "another widget with the marker passed as this one")
+        XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: []), "an unread widget passed as this one")
+        XCTAssertNil(TapMatrix.identityMissing(nil, labels: []), "a group with no identity was refused")
         // After any tap the card is read live: a cached read by picture never crosses a tap.
         XCTAssertTrue(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: true, sameFrame: true, age: 2), "a same-picture read before any tap wasn't reused")
         XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 4, samePicture: true, sameFrame: true, age: 2), "a cached read crossed a tap")
