@@ -1,8 +1,8 @@
-name: URLSession re-send measurement (QA-41, throwaway)
+name: Re-send over TLS and HTTP2 (QA-41, throwaway)
 
 on:
   push:
-    branches: ["measure/**"]
+    branches: ["measure/resend-tls"]
 
 permissions:
   contents: read
@@ -14,17 +14,27 @@ jobs:
   resend:
     name: Re-sends on macOS and an iOS Simulator
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
         with:
           persist-credentials: false
 
+      - name: Server and throwaway certificate
+        run: |
+          cd ci/resend-tls
+          bash cert.sh "$RUNNER_TEMP/cert"
+          echo "let caBase64 = \"$(cat "$RUNNER_TEMP/cert/ca.b64")\"" > Tests/ResendTLSTests/CA.swift
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install h2==4.3.0
+          nohup "$RUNNER_TEMP/venv/bin/python" server.py "$RUNNER_TEMP/cert/cert.pem" "$RUNNER_TEMP/cert/key.pem" > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 30); do grep -q ready "$RUNNER_TEMP/server.log" && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/server.log"; exit 1
+
       - name: macOS
         run: |
           set -o pipefail
           sw_vers
-          swift test --package-path ci/resend 2>&1 | tee "$RUNNER_TEMP/mac.log"
+          swift test --package-path ci/resend-tls 2>&1 | tee "$RUNNER_TEMP/mac.log"
 
       - name: Simulator
         id: sim
@@ -46,11 +56,14 @@ jobs:
 
       - name: iOS Simulator
         if: always() && steps.sim.outputs.udid != ''
-        working-directory: ci/resend
+        working-directory: ci/resend-tls
         run: |
           set -o pipefail
-          xcodebuild -list
-          xcodebuild test -scheme Resend -destination "id=${{ steps.sim.outputs.udid }}" 2>&1 | tee "$RUNNER_TEMP/ios.log"
+          udid="${{ steps.sim.outputs.udid }}"
+          xcrun simctl bootstatus "$udid" -b
+          # App Transport Security wants a trusted root; only this runner's Simulator gets it.
+          xcrun simctl keychain "$udid" add-root-cert "$RUNNER_TEMP/cert/ca.pem"
+          xcodebuild test -scheme ResendTLS -destination "id=$udid" 2>&1 | tee "$RUNNER_TEMP/ios.log"
 
       - name: Numbers
         if: always()
