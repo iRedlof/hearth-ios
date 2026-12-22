@@ -100,6 +100,7 @@ import Testing
     @Test func theNewerOfTheHeartbeatAndTheJournalIsWhenItLastRan() throws {
         func off(_ beat: BrainLastUp?, _ lines: [Date]) -> BrainOff? { BrainOff(heartbeat: beat, lastLines: lines, at: t0) }
         #expect(off(nil, []) == nil, "a first start, or a damaged file and no journal")
+        #expect(off(nil, [t0 - 3600]) == nil, "a restored backup, or 0.3.41 before: no heartbeat, nothing to measure from")
         #expect(off(BrainLastUp(at: t0 + 60, clean: false), []) == nil, "the clock went back")
         let crash = try #require(off(BrainLastUp(at: t0 - 3600, clean: false), [t0 - 3570, t0 - 9000]))
         #expect(crash.since == t0 - 3570 && crash.down.stop == "unclean", "a line just after the last beat")

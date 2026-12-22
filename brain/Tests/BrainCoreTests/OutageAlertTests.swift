@@ -295,6 +295,20 @@ import Testing
         #expect(await D.downtimes(back).map(\.note) == ["Back after 40 s off (unknown stop)"])
     }
 
+    /// A backup keeps the journals and leaves the heartbeat out: the time since it was made is no outage.
+    @Test func aRestoredBackupIsNoOutage() async throws {
+        let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
+        defer { h.cleanup() }
+        try FileManager.default.removeItem(at: h.root.appendingPathComponent(BrainUptime.fileName))
+        h.clock.advance(2 * 86_400)
+        let back = try await h.restarted()
+        let task = try await D.running(back)
+        await D.stop(back, task, clean: true)
+        #expect(Self.told(back).isEmpty)
+        #expect(await D.downtimes(back).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: Self.outageFile(back, Self.a)))
+    }
+
     /// The outage could not be saved: it is told all the same.
     @Test func anOutageThatCouldNotBeSavedIsStillTold() async throws {
         let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
