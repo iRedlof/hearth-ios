@@ -267,7 +267,8 @@ struct HomeView: View {
                 title: "Home Assistant needs sign-in",
                 detail: detail
             ) {
-                onRoute(.homeAssistant)
+                // "Sign in" signs in (QA-96, F-104: the label matches its effect).
+                onRoute(.signIn)
             }
         }
         // CP banner would go here if needed

@@ -343,6 +343,26 @@ struct CpConfirmSendingTests {
         #expect(decoded == record && decoded.sending == nil)
     }
 
+    /// QA-209: "Stop auto" said "Enabling Auto…", and "Couldn't start Auto" when it failed, so Auto could
+    /// be taken for off while it was still on. Every mode, on every surface that draws these words.
+    @Test(arguments: [(CpDesiredAutoAction.join, "Joining…", "Couldn't join", "Joined · Auto on"),
+                      (.resume, "Enabling Auto…", "Couldn't start Auto", "Auto on"),
+                      (.pause, "Stopping Auto…", "Couldn't stop Auto", "Auto off")])
+    func everyAutoChangeSaysWhatItDoes(mode: CpDesiredAutoAction, working: String, failed: String, done: String) throws {
+        let step = CpConfirmStep.setAuto(mode)
+        #expect(cpConfirmWorkingLabel(step) == working)
+        #expect(cpConfirmFailedTitle(step) == failed)
+        #expect(cpConfirmDoneTitle(step) == done)
+        #expect(cpCardFailedCaption(step) == "\(failed) · try again", "the card's line over Try again")
+        // The step as the Live Activity and the island read it.
+        let answer = CpConfirmAnswer.choose(step).wire
+        var live = CpLiveContent(phase: .inLine, word: "In line", site: "Work", autoOn: true)
+        live.pendingStep = cpLiveWorkingStep(answer: answer, token: "t")
+        #expect(cpLiveWorkingLabel(live) == working)
+        live.pendingStep = cpLiveFailedStep(answer: answer, token: "t")
+        #expect(cpLiveIslandFailure(live) == failed)
+    }
+
     @Test func theWorkingAndFailedWordsForEveryChoice() {
         let words: [(CpConfirmStep, String, String)] = [
             (.perform("join"), "Joining…", "Couldn't join"), (.setAuto(.join), "Joining…", "Couldn't join"),

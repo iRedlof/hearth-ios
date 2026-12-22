@@ -28,6 +28,12 @@ expect_fail "I3: a new button in the in-widget confirm step fails" "UNMAPPED Sha
 fresh; inject Shared/CpCard/CpCardView.swift "    @ViewBuilder private func routed(_ route: CpKeyRoute, origin: String) -> some View {" \
   "        Button(intent: InjectedStepAnswerIntent()) { label() }"
 expect_fail "I3: a new step / key route on the card fails" "UNMAPPED Shared/CpCard/CpCardView.swift"
+fresh; inject Shared/AlarmGarageRowView.swift "    @ViewBuilder private var control: some View {" \
+  "        GrownKey(intent: InjectedDoorIntent()) { label(\"New\") }"
+expect_fail "QA-177: a new GrownKey fails as a new Button does" "UNMAPPED Shared/AlarmGarageRowView.swift"
+fresh; inject Shared/Panels/LightsPager.swift "struct LightsPagerKey: View {" \
+  "    var injected: some View { UsableKey(intent: InjectedPageIntent(), enabled: true, dimmed: 1) { Text(\"x\") } }"
+expect_fail "QA-223: a new UsableKey fails as a new Button does" "UNMAPPED Shared/Panels/LightsPager.swift"
 fresh; inject HearthWidgets/CpLiveActivityWidget.swift "struct CpLiveActivityWidget: Widget {" \
   "    var injected: some View { Text(\"x\").widgetURL(injectedLink) }"
 expect_fail "F-103: a new Live Activity widgetURL fails" "UNMAPPED HearthWidgets/CpLiveActivityWidget.swift"
