@@ -739,8 +739,9 @@ final class TapMatrix {
             var tapAgain = false, captionDrawn = false, lastRead: [String] = []
             let until = Date().addingTimeInterval(12)
             repeat {
-                if let scope = scopeFor(frame()) {
-                    tapAgain = scope.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Tap again'")).count > 0
+                if scopeFor(frame()) != nil {
+                    // Exact counts (CONTAINS / MATCHES counts can block for seconds while a step redraws).
+                    tapAgain = liveCount("Tap again", button: true, in: frame()) > 0 || liveCount("Tap again", button: false, in: frame()) > 0
                     captionDrawn = caption.allSatisfy { w in liveCount(w, button: false, in: frame()) >= 1 }
                 } else if scope == nil {   // the island: SpringBoard's snapshot of its frame
                     let items = labels(in: frame())
