@@ -262,7 +262,7 @@ final class TapMatrix {
         caseBaseItems = labels(in: f)
         caseBaseKeys = caseBaseItems.filter(\.isButton).map(\.label)
         if expect["outcome"] as? String == "step", let all = expect["all"] as? [String] {
-            stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: f)
+            stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: f)   // nil (unread): no step passes
         }
         if expect["outcome"] as? String ?? "noop" == "noop" { keysBefore = liveKeys(in: f) }
         closeBaseSeen = expect["outcome"] as? String == "closes" && scope != nil ? Self.seenLines(rehostedText(f)) : nil
@@ -340,7 +340,7 @@ final class TapMatrix {
                     Target(engine: self, frame: hit.frame).tap()
                 } else if step["mark"] as? Bool == true {
                     markSeq = stubSeq(); markHash = bodyHash(frame)
-                    if let all = currentStepWords { stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: frame) }
+                    if let all = currentStepWords { stepBefore = liveDrawn(all, baseKeys: caseBaseKeys, in: frame) }   // nil: unread
                     if keysBefore != nil { keysBefore = liveKeys(in: frame) }   // a no-op judged from here
                     proofBefore = proofWords.filter(appHasText)   // absent before the action: not drawn ANYWHERE (round-4)
                 } else if let control = step["stub"] as? [String: Any] {
@@ -630,22 +630,24 @@ final class TapMatrix {
         var stepAfter = Set<String>()
         let stepAll = expect["all"] as? [String] ?? []
         if front == "springboard", outcome == "step", !stepAll.isEmpty {
-            let until = Date().addingTimeInterval(6)
-            stepAfter = liveDrawn(stepAll, baseKeys: caseBaseKeys, in: frame())
+            // Up to 12 s: a read of a widget swapping in its step can itself take ~6 s and fail (rerun D).
+            let until = Date().addingTimeInterval(12)
+            stepAfter = liveDrawn(stepAll, baseKeys: caseBaseKeys, in: frame()) ?? []
             while Date() < until, stepAfter.count < stepAll.count {
                 Thread.sleep(forTimeInterval: 0.5)
-                stepAfter = liveDrawn(stepAll, baseKeys: caseBaseKeys, in: frame())
+                stepAfter = liveDrawn(stepAll, baseKeys: caseBaseKeys, in: frame()) ?? []
             }
         }
         // A close redraws the stage's keys the same way: by live query, up to 6 s.
         var closeCounts: [String: Int] = [:], closeLeft: [String] = []
         let closeAbsent = ["Not yet", "Cancel"] + (expect["absent"] as? [String] ?? [])
         if front == "springboard", outcome == "closes" {
-            func readClose() {
-                closeCounts = Dictionary(uniqueKeysWithValues: Set(caseBaseKeys).map { ($0, liveCount($0, button: true, in: frame())) })
-                closeLeft = closeAbsent.filter { liveCount($0, button: Self.stepButtonWords.contains($0), in: frame()) != 0 }
+            func readClose() {   // one live read for every key and word
+                let items = cardItems(frame())
+                closeCounts = Dictionary(uniqueKeysWithValues: Set(caseBaseKeys).map { k in (k, items.map { Self.count(k, button: true, in: $0) } ?? -1) })
+                closeLeft = closeAbsent.filter { w in items.map { Self.count(w, button: Self.stepButtonWords.contains(w), in: $0) } ?? 1 != 0 }
             }
-            let until = Date().addingTimeInterval(6)
+            let until = Date().addingTimeInterval(12)
             readClose()
             while Date() < until, !Self.liveCloses(keyCounts: closeCounts, absentDrawn: closeLeft) {
                 Thread.sleep(forTimeInterval: 0.5); readClose()
@@ -717,10 +719,21 @@ final class TapMatrix {
         case "early":
             // Nothing sent or opened, "Tap again" drawn, and the step's own caption still on the card (a
             // blind second tap that hit the base's key instead opens another step: another caption).
+            // The tree shows the redraw ~2 s late, and a read mid-redraw can fail: up to 12 s, one read a look.
             let caption = (expect["all"] as? [String] ?? []).filter { $0 != "Tap again" }
-            let captionDrawn = caption.allSatisfy { w in liveCount(w, button: false, in: frame()) >= 1 }
-            pass = Self.isQuiet(front: front, log) && drawn(["Tap again"], contains: true) && captionDrawn
-            stepDetail = " caption \(caption) drawn=\(captionDrawn)"
+            var tapAgain = false, captionDrawn = false, lastRead: [String] = []
+            let until = Date().addingTimeInterval(12)
+            repeat {
+                if let items = cardItems(frame()) {
+                    lastRead = items.map(\.label)
+                    tapAgain = items.contains { $0.label.contains("Tap again") }
+                    captionDrawn = caption.allSatisfy { w in Self.count(w, button: false, in: items) >= 1 }
+                }
+                if tapAgain && captionDrawn { break }
+                Thread.sleep(forTimeInterval: 0.5)
+            } while Date() < until
+            pass = Self.isQuiet(front: front, log) && tapAgain && captionDrawn
+            stepDetail = " Tap again drawn=\(tapAgain) caption \(caption) drawn=\(captionDrawn)" + (pass ? "" : " card: \(lastRead.prefix(24))")
         case "refused":
             // The key is refused where it is: nothing sent, and the card says so in its own words.
             let words = expect["contains"] as? [String] ?? []
@@ -1802,7 +1815,10 @@ final class TapMatrix {
 
     /// The card's keys at its base and a step's own keys, each counted by live query.
     func liveKeys(in frame: CGRect) -> [String: Int] {
-        Dictionary(uniqueKeysWithValues: Set(caseBaseKeys).union(Self.stepButtonWords).map { ($0, liveCount($0, button: true, in: frame)) })
+        let items = cardItems(frame)   // one read for every key; unread: -1 each (no no-op passes)
+        return Dictionary(uniqueKeysWithValues: Set(caseBaseKeys).union(Self.stepButtonWords).map { k in
+            (k, items.map { Self.count(k, button: true, in: $0) } ?? -1)
+        })
     }
 
     /// A no-op left the card's keys as they were (pure, self-tested): read before and after, both real
@@ -1983,37 +1999,42 @@ final class TapMatrix {
     /// accessibility query of the card's scope: each confirmed by its own snapshot and centred on the
     /// card. Never a cached read, never pixels. -1 when the card's scope isn't the card at `frame`.
     func liveCount(_ label: String, button: Bool, in frame: CGRect) -> Int {
-        // No widget scope (the island): SpringBoard's own snapshot of the frame, outside any widget (never
-        // cached: only a widget's scope read is), so a Home Screen card under the island never counts.
-        if scope == nil { return labels(in: frame).filter { $0.label == label && $0.isButton == button }.count }
-        guard let scope = scopeFor(frame) else { return -1 }
-        // One snapshot of the card's scope (it throws, never fails the method: per-element reads end
-        // the method when an element vanishes mid-redraw, XCTExpectFailure or not, rerun A): its SET of
-        // elements is one consistent picture; only its frames can't be trusted, and none is needed here.
-        guard let snap = try? scope.snapshot() else { return -1 }
-        let predicate = Self.livePredicate(label)
-        var n = 0
-        func walk(_ s: XCUIElementSnapshot) {
-            if s.elementType == (button ? .button : .staticText), predicate.evaluate(with: ["label": s.label]) { n += 1 }
-            s.children.forEach(walk)
-        }
-        walk(snap)
-        return n
+        guard let items = cardItems(frame) else { return -1 }
+        return Self.count(label, button: button, in: items)
     }
 
-    /// Which of `words` the card draws now, by live query: a step's "Not yet"/"Cancel" and its answer
-    /// keys (the stage's keys) as buttons drawn exactly once, any other word (its caption) as a text.
-    func liveDrawn(_ words: [String], baseKeys: [String], in frame: CGRect) -> Set<String> {
-        let items: [Item]? = scope == nil ? labels(in: frame) : nil   // the island: one snapshot for all words
+    /// The card's buttons and texts now, from ONE read: a widget's scope snapshot (it throws, never fails
+    /// the method: per-element reads end the method when an element vanishes mid-redraw, XCTExpectFailure
+    /// or not, rerun A; its SET of elements is one consistent picture, only its frames can't be trusted and
+    /// none is needed here); without a scope (the island), SpringBoard's own snapshot of the frame, outside
+    /// any widget. nil when the read failed (a snapshot of a redrawing widget can take ~6 s and throw).
+    func cardItems(_ frame: CGRect) -> [(isButton: Bool, label: String)]? {
+        if scope == nil { return labels(in: frame).map { ($0.isButton, $0.label) } }
+        guard let scope = scopeFor(frame), let snap = try? scope.snapshot() else { return nil }
+        var out: [(isButton: Bool, label: String)] = []
+        func walk(_ n: XCUIElementSnapshot) {
+            if !n.label.isEmpty, n.elementType == .button || n.elementType == .staticText { out.append((n.elementType == .button, n.label)) }
+            n.children.forEach(walk)
+        }
+        walk(snap)
+        return out
+    }
+
+    /// How many of `items` carry `label` (digits by shape), of that kind (pure).
+    static func count(_ label: String, button: Bool, in items: [(isButton: Bool, label: String)]) -> Int {
+        let predicate = livePredicate(label)
+        return items.filter { $0.isButton == button && predicate.evaluate(with: ["label": $0.label]) }.count
+    }
+
+    /// Which of `words` the card draws now, from one live read: a step's "Not yet"/"Cancel" and the stage's
+    /// own keys must be keys; any other word is a key of the step ("10 min") or its caption, so it counts
+    /// drawn once as a key, or (no key of it) once as a text. nil when the read failed.
+    func liveDrawn(_ words: [String], baseKeys: [String], in frame: CGRect) -> Set<String>? {
+        guard let items = cardItems(frame) else { return nil }
         return Set(words.filter { w in
-            // A step key ("Not yet", the stage's own key) must be a key; any other word is a key of the step
-            // ("10 min") or its caption, so it counts drawn once as a key, or (no key of it) once as a text.
             let mustBeKey = Self.stepButtonWords.contains(w) || baseKeys.contains(w)
-            let count: (Bool) -> Int = { button in
-                if let items { return items.filter { $0.label == w && $0.isButton == button }.count }
-                return self.liveCount(w, button: button, in: frame)
-            }
-            return Self.drawnOnce(mustBeKey: mustBeKey, keys: count(true), texts: { count(false) })
+            return Self.drawnOnce(mustBeKey: mustBeKey, keys: Self.count(w, button: true, in: items),
+                                  texts: { Self.count(w, button: false, in: items) })
         })
     }
 
