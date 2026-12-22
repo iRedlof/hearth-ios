@@ -48,7 +48,8 @@ schema:
 # ChargePoint see a new device; settings.json (watch-only, location, accept mode, alerts) and
 # run.json (the brain's run) hold no secret (BrainSettingsTests checks); and accounts.json and
 # gate.json hold no secret either. uptime.json (the heartbeat) is left out too: restored, it would
-# read as an outage since the backup was made. The globs match from the right, at any depth.
+# read as an outage since the backup was made. So is outage.json (one not told yet): restored, it
+# would be told again. The globs match from the right, at any depth.
 backup_exclude:
   - "credentials.json"
   - "credentials.json.tmp-*"
@@ -66,3 +67,4 @@ backup_exclude:
   - "accounts/*/brain.sqlite*"
   - "master.key*"
   - "uptime.json*"
+  - "accounts/*/outage.json*"

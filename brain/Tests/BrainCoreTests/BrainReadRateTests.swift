@@ -110,6 +110,25 @@ import Testing
         #expect(calls == ["userStatus": 240, "chargingDetail": 48, "inlineStatus": 24, "profile": 4], "\(calls)")
     }
 
+    static func chargingWithNoRun() async throws -> RuntimeHarness {
+        let h = try await RuntimeHarness.make()
+        R.RisingDetail().install(on: h.stub)
+        answer(h, R.chargingInLine)
+        await h.runFor(31)
+        return h
+    }
+
+    /// Charging with no run. The map read, the numbers and the place all keep a 300 s pace; timed from
+    /// ChargePoint's replies the last two were late by turns (29 calls an hour before QA-54). On time
+    /// they are 12 an hour each: the approved pace, 38 calls an hour with the profile's 2 (the
+    /// coordinator's ruling on #311, 2026-12-22).
+    @Test func twoHoursOfChargingWithNoRunMakeExactlyTheseCalls() async throws {
+        let h = try await Self.chargingWithNoRun()
+        defer { h.cleanup() }
+        let calls = await Self.twoHours(h)
+        #expect(calls == ["userStatus": 24, "chargingDetail": 24, "inlineStatus": 24, "profile": 4], "\(calls)")
+    }
+
     /// The plug counts (the public map) keep their pace timed from the reply: 22, not 24 (QA-54 left
     /// that rate as it was).
     @Test func twoHoursInLineMakeExactlyTheseCalls() async throws {

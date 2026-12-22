@@ -141,6 +141,8 @@ struct RuntimePaths: Sendable {
     /// When this account last signed in because its charging numbers went stale (QA-45,
     /// `StaleSignInMark`): at most one such sign-in per `StaleNumbersPolicy.signInEvery`.
     let staleSignIn: URL
+    /// An outage of the brain this account's owner is still to be told of (`AccountOutage`, QA-127).
+    let outage: URL
 
     init(directory: URL) {
         session = directory.appendingPathComponent("session.json")
@@ -158,6 +160,7 @@ struct RuntimePaths: Sendable {
         measuredChargers = directory.appendingPathComponent("measured-chargers.json")
         power = directory.appendingPathComponent("power.json")
         staleSignIn = directory.appendingPathComponent("stale-sign-in.json")
+        outage = directory.appendingPathComponent(AccountOutage.fileName)
     }
 }
 

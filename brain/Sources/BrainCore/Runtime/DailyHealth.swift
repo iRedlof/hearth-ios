@@ -14,6 +14,9 @@ public enum DailyHealthBudget {
     public static let plugInDetectMs = 75_000
     /// The charging numbers are read at least this often while charging.
     public static let chargingDetailGapMs = 330_000
+    /// A gap ChargePoint's end of the session explains may last this long in all: one allowed gap and
+    /// one more read (#312's review). Longer is the day's grade, whatever explains its parts.
+    static let chargingDetailSignInGapMs = chargingDetailGapMs + Int(LiveReadPolicy.chargingDetailEvery * 1000)
     /// join, joinAuto, leave, accept and snooze end within this, 9 times in 10.
     public static let commandP90Ms = 10_000
     /// More password sign-ins than this in a day is unexpected.
@@ -406,18 +409,20 @@ enum DailyHealth {
         let refusals = lines.filter { $0.kind == .cpCall && $0.http == 401 }.map(\.t)
         let signIns = lines.filter { $0.kind == .signIn && $0.outcome == "ok" }.map(\.t)
         func within(_ from: Date, _ to: Date) -> Bool { !overDetailBudget(Int(to.timeIntervalSince(from) * 1000)) }
+        let longest = DailyHealthBudget.chargingDetailSignInGapMs / 1000
         var own: [Int] = []
         var signIn: [Int] = []
         for (last, next) in zip(details, details.dropFirst()) {
             let ms = Int((next.timeIntervalSince(last) * 1000).rounded())
             guard ms <= DailyHealthBudget.chargingDetailSpanMs else { continue }
-            // Refused, signed in again, then read: each step within the budget of the one before.
+            // Refused, signed in again, then read: each step within the budget of the one before, and
+            // the whole wait within its own.
             let explained = refusals.first { $0 >= last && $0 < next }.map { refused in
                 within(last, refused) && signIns.contains {
                     $0 >= refused && $0 <= next && within(refused, $0) && within($0, next)
                 }
             } ?? false
-            if explained { signIn.append(ms) } else { own.append(ms) }
+            if explained, ms / 1000 <= longest { signIn.append(ms) } else { own.append(ms) }
         }
         m.chargingDetailGapMs = DailyHealthStat(own)
         m.chargingDetailSignInGapMs = DailyHealthStat(signIn)

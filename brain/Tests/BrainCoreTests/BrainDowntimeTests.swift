@@ -5,8 +5,8 @@ import Testing
 
 /// QA-127: the production brain was off for 9 h 34 min after an outage at home, and nothing recorded
 /// the gap or told anyone. A start now says how long the brain was off, the daily self-check counts
-/// it, calls that failed with no internet at home are told apart from ChargePoint's, and the owner
-/// of a run that was going hears of it once.
+/// it, and calls that failed with no internet at home are told apart from ChargePoint's. What the owner
+/// is told of it: `OutageAlertTests`.
 @Suite struct BrainDowntimeTests {
     typealias T = DailyHealthTests
     static let account = PhoneRoutesTests.accountA
@@ -97,73 +97,79 @@ import Testing
         #expect(Self.lastUp(h)?.clean == true)
     }
 
-    @Test func aDamagedOrFutureHeartbeatIsNoOutage() {
-        #expect(BrainDowntime(since: nil, at: t0) == nil)
-        #expect(BrainDowntime(since: BrainLastUp(at: t0 + 60, clean: false), at: t0) == nil, "the clock went back")
+    @Test func theNewerOfTheHeartbeatAndTheJournalIsWhenItLastRan() throws {
+        func off(_ beat: BrainLastUp?, _ lines: [Date]) -> BrainOff? { BrainOff(heartbeat: beat, lastLines: lines, at: t0) }
+        #expect(off(nil, []) == nil, "a first start, or a damaged file and no journal")
+        #expect(off(nil, [t0 - 3600]) == nil, "a restored backup, or 0.3.41 before: no heartbeat, nothing to measure from")
+        #expect(off(BrainLastUp(at: t0 + 60, clean: false), []) == nil, "the clock went back")
+        let crash = try #require(off(BrainLastUp(at: t0 - 3600, clean: false), [t0 - 3570, t0 - 9000]))
+        #expect(crash.since == t0 - 3570 && crash.down.stop == "unclean", "a line just after the last beat")
+        let clean = try #require(off(BrainLastUp(at: t0 - 60, clean: true), [t0 - 90, t0 + 500]))
+        #expect(clean.since == t0 - 60 && clean.down.stop == "clean", "a line from the future says nothing")
+        // Heartbeats that could not be written, or an older brain in between: the journal went on.
+        let unwritten = try #require(off(BrainLastUp(at: t0 - 86_400, clean: true), [t0 - 30]))
+        #expect(unwritten.down == BrainDowntime(ms: 30_000, stop: "unknown") && !unwritten.down.isOutage)
         #expect(BrainDowntime.words(59_999) == "59 s")
         #expect(BrainDowntime.words(3_600_000) == "1 h")
         #expect(BrainDowntime.words(133_000) == "2 min")
     }
 
-    // MARK: - The owner of a run hears of it
+    // MARK: - The morning of 2026-12-22 (off 09:09:50Z-12:56:09Z and 13:35:02Z-13:37:14Z)
 
-    /// A run with a phone, cut off, and started again `off` later. Returns the pushes since.
-    static func pushesAfter(off: TimeInterval, run: Bool = true, alerts: Bool = true,
-                            phase: String = "WAITING") async throws -> [SentPush] {
-        let h = try await host()
+    static func morning(_ time: String) throws -> Date {
+        try Date("2026-12-22T\(time)Z", strategy: .iso8601)
+    }
+
+    @Test func theMorningOf22DecemberIsAP2() async throws {
+        let h = try await Self.host()
         defer { h.cleanup() }
-        let task = try await running(h)
-        let runtime = try #require(h.accounts[account]).runtime
-        try await h.host.saveKey(try PushFixtures.key())
-        try await runtime.pushes.register(phone)
-        if run {
-            var track = RunTrack()
-            track.phase = phase
-            try await runtime.saveRun(RunRecord(run: CpRun(armed: true), startedAt: h.clock.now(), source: "iphone",
-                                                device: "iPhone", deviceId: PushFixtures.deviceA, track: track))
-        }
-        await stop(h, task, clean: false)
-        if !alerts {
-            var none = await runtime.settings
-            none.alerts.offer = false
-            none.alerts.accepted = false
-            none.alerts.snoozed = false
-            none.alerts.second = false
-            none.alerts.move = false
-            try JSONEncoder().encode(none).write(to: try #require(h.accounts[account]).dir
-                .appendingPathComponent("settings.json"))
-        }
-        // The harness's centers read the key from the account's folder; production's from the root.
-        try FileManager.default.copyItem(at: h.root.appendingPathComponent("apns-key.json"),
-                                         to: try #require(h.accounts[account]).dir.appendingPathComponent("apns-key.json"))
-        h.clock.advance(off)
+        h.clock.set(try Self.morning("09:09:50"))
+        await Self.stop(h, try await Self.running(h), clean: false)
+        h.clock.set(try Self.morning("12:56:09"))
         let back = try await h.restarted()
-        let again = try await running(back)
-        #expect(await eventually { await downtimes(back).count == 1 })
-        let pushes = try #require(back.accounts[account])
-        await pushes.runtime.pushes.drain()
-        await stop(back, again, clean: true)
-        return pushes.apns.sent
+        let task = try await Self.running(back)
+        h.clock.set(try Self.morning("13:35:02"))
+        await Self.stop(back, task, clean: true)
+        h.clock.set(try Self.morning("13:37:14"))
+        let again = try await back.restarted()
+        let last = try await Self.running(again)
+        #expect(await eventually { await Self.journalled(again).count == 2 })
+        await Self.stop(again, last, clean: true)
+        #expect(await Self.journalled(again).map(\.note)
+            == ["Back after 3 h 46 min off (unclean stop)", "Back after 2 min off (clean stop)"])
+        let runtime = try #require(again.accounts[Self.account]).runtime
+        let report = try #require(await runtime.dailyHealth(of: h.clock.now()))
+        #expect(report.metrics.brainDownMin == 228)
+        #expect(report.findings.first { $0.check == "brainDown" }?.text
+            == "the brain was off for 3 h 48 min (budget 15 min)")
+        #expect(report.status == "p2")
     }
 
-    static func offline(_ sent: [SentPush]) -> [String] {
-        sent.compactMap { ($0.aps["alert"] as? [String: Any])?["body"] as? String }.filter { $0.contains("offline") }
+    /// The day's `downtime` lines, whatever the day.
+    static func journalled(_ h: HostHarness) async -> [JournalEntry] {
+        guard let runtime = h.accounts[account]?.runtime else { return [] }
+        await runtime.journal.flush()
+        return await runtime.journal.entries(onDayOf: h.clock.now()).filter { $0.kind == .downtime }
     }
 
-    @Test func aRunCutOffByAnOutageTellsTheOwnerOnce() async throws {
-        #expect(Self.offline(try await Self.pushesAfter(off: 9 * 3600))
-            == ["Hearth was offline 9 h; your place in line may be gone"])
-    }
-
-    @Test func aCarThatWasPluggedInIsNotToldOfItsPlaceInLine() async throws {
-        #expect(Self.offline(try await Self.pushesAfter(off: 3 * 3600, phase: "CHARGING"))
-            == ["Hearth was offline 3 h; check your car's charging"])
-    }
-
-    @Test func aRestartOrAnOutageWithNoRunTellsNoOne() async throws {
-        #expect(Self.offline(try await Self.pushesAfter(off: 120)).isEmpty, "an update is no outage")
-        #expect(Self.offline(try await Self.pushesAfter(off: 9 * 3600, run: false)).isEmpty, "no run")
-        #expect(Self.offline(try await Self.pushesAfter(off: 9 * 3600, alerts: false)).isEmpty, "every alert is off")
+    /// The same morning as 0.3.41 wrote it (calls, then nothing, then calls): the gap alone is not
+    /// graded, which is why that report said ok. With the lines a start now writes, it is a P2.
+    @Test func thatMorningsJournalIsGradedByItsDowntimeLines() throws {
+        func call(_ time: String) throws -> JournalEntry {
+            JournalEntry(t: try Self.morning(time), kind: .cpCall).with { $0.host = "map"; $0.outcome = "ok" }
+        }
+        func off(_ time: String, _ seconds: Int, _ stop: String) throws -> JournalEntry {
+            JournalEntry(t: try Self.morning(time), kind: .downtime).with { $0.ms = seconds * 1000; $0.outcome = stop }
+        }
+        let calls = try ["09:05:00", "09:09:30", "12:56:20", "13:34:50", "13:37:20"].map(call)
+        let day = DateInterval(start: try Self.morning("08:00:00"), duration: 86_400)
+        func graded(_ lines: [JournalEntry]) -> DailyHealthReport {
+            DailyHealth.report(day: "2026-12-22", lines: lines.sorted { $0.t < $1.t }, after: [], partial: false,
+                               at: day.end, bounds: day)
+        }
+        #expect(graded(calls).status == "ok")
+        let now = graded(calls + [try off("12:56:09", 13_579, "unclean"), try off("13:37:14", 132, "clean")])
+        #expect(now.status == "p2" && now.metrics.brainDownMin == 228)
     }
 
     // MARK: - The daily self-check counts it

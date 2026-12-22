@@ -302,6 +302,12 @@ extension AccountRuntime {
         await tell(.alert(content, timeSensitive: true), device.deviceId)
     }
 
+    /// The phone an account's own notice goes to: the run's, else the one the owner uses.
+    func noticeDevice() async -> PushDevice? {
+        guard let record = runRecord else { return await pushes.offPhoneDevice() }
+        return await runPushDevice(record)
+    }
+
     /// A Join from a phone the run is not tied to: the run is that phone's now. Another phone the
     /// run was pushing to has its activity ended at once, and is told why; the phone the run was
     /// already pushing to (a dashboard run) is only tied to it by id.
