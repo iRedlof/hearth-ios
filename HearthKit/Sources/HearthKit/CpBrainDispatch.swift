@@ -22,6 +22,9 @@ public final class CpBrainDispatch: @unchecked Sendable {
         return inTime
     }
 
+    /// Whether it could still leave, asked before a read that comes first (Leave's, QA-183).
+    var inTime: Bool { clock.inTime(id: "brain") }
+
     /// The deadline stopped it before any request left: known not sent.
     var neverLeft: Bool { lock.withLock { refused && !allowed } }
 

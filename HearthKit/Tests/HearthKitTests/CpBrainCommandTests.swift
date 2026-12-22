@@ -92,7 +92,7 @@ import Testing
     }
 
     @Test func droppedShowsItsNote() async {
-        let calls = FakeBrain(polls: [running(), running(), outcome("dropped", note: "Brain restarted")])
+        let calls = FakeBrain(polls: [shown(), running(), running(), outcome("dropped", note: "Brain restarted")])
         #expect(await run(.action("leave")!, calls: calls) == .failed("Brain restarted"))
     }
 
@@ -229,7 +229,7 @@ import Testing
 
     @Test(arguments: ["join", "leave"])
     func joinAndLeaveNameNoTarget(name: String) async throws {
-        let calls = FakeBrain(polls: [outcome("finished")])
+        let calls = FakeBrain(polls: (name == "leave" ? [shown()] : []) + [outcome("finished")])
         _ = await run(.action(name)!, target: Self.offerTarget, calls: calls)
         #expect(try #require(await calls.sent.first).target == nil, "the brain takes a target only for offers")
     }
@@ -716,6 +716,11 @@ import Testing
     }
 
     private func running() -> FakeBrain.Poll { outcome("running") }
+
+    /// What Leave reads before it goes (QA-183): the offer its card showed.
+    private func shown() -> FakeBrain.Poll {
+        .body(String(decoding: (try? Self.snapshot(F.offered, target: Self.offerTarget)) ?? Data(), as: UTF8.self))
+    }
 
     private func outcome(_ word: String, note: String? = nil, id: String = Self.requestId) -> FakeBrain.Poll {
         .body(String(decoding: Self.rows(word, note: note, id: id), as: UTF8.self))

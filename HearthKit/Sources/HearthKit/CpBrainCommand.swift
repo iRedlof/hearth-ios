@@ -318,6 +318,15 @@ public enum CpBrainCommandRun {
     private static func send(_ request: CpBrainCommandRequest, target: HaBrainTarget?, requestId: String,
                              calls: CpBrainCommandCalls, window: TimeInterval, clock: Clock, sleep: Sleep,
                              seen: SeenRunning, onSent: @Sendable () async -> Void) async -> CpBrainCommandResult {
+        // QA-183: Leave goes only for what its card showed. Past the deadline there is nothing to read for.
+        if request.word == "leave" {
+            let line = CpBrainDispatch.current?.inTime == false ? CpBrainCommandText.notSent(request)
+                : await CpLeaveCheck.refusal(request, shown: target, calls: calls)
+            if let line {
+                await onSent()
+                return .failed(line)
+            }
+        }
         let start = clock()
         // However the POST ended, the brain has had its chance at the request: the hand-off.
         let answered = await post(request, target: target, requestId: requestId, calls: calls)
