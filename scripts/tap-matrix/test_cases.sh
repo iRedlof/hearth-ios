@@ -370,7 +370,8 @@ one = sorted(proof)[0]; assert picked(only=one) == [one]
 print("ok   QA-177: run.sh leaves the proof's repeats out of a full run and all of them out of any scope; --only runs one")
 for g, r in rules:
     o = r["expect"]
-    if r["mode"] == "edges": assert o["outcome"] == "sends" and o["service"], g["id"]
+    if r.get("unusable"): assert r["mode"] == "edges" and r["row"] == "W-ALL-DISABLED" and r["centre"] and len(r["sides"]) == 4 and o == {"outcome": "noop", "noReads": True}, g["id"]
+    elif r["mode"] == "edges": assert o["outcome"] == "sends" and o["service"], g["id"]
     elif r["row"] == "W-NEAR-THERMO-S": assert o == {"outcome": "opensApp", "screen": "thermostat"}, g["id"]
     else: assert o == dict({"outcome": "noop", "noReads": True}, **({"quietFor": 35} if g["id"].endswith(":Idle") else {})), (g["id"], o)
 print("ok   QA-177: a tap beside a key never expects a command; only a tap inside a key does")
@@ -493,7 +494,9 @@ assert 'catcher = "chargePoint"' in fn("runCard") and 'catcher = "widget"' in fn
 left, reads = cases.not_proven_landed(groups), cases.reads_not_judged(groups)
 assert {"LA-ALL-EDGE", "LA-ALL-BLANK", "LA-ALL-INERT", "DI-X-ALL-BLANK", "DI-X-INLINE", "DI-X-CHARGING", "DI-X-WORKING"} <= set(left), left
 assert {r for r in left if r.startswith(("W-", "CPW-", "CPB-"))} == {r for r, s, how in cases.off_key_rows(groups) if how == "key" and s in ("widget", "cp-widget")}, left
-assert set(reads) == {"CPB-STEP-TEXT", "CPB-STEP-LOADING", "CPW-13-WORKING", "W-ALL-WORKING"}, reads
+# W-ALL-DISABLED: one of its cases, a second tap on "+" while the first one's step runs; its others are judged at rest.
+assert set(reads) == {"CPB-STEP-TEXT", "CPB-STEP-LOADING", "CPW-13-WORKING", "W-ALL-WORKING", "W-ALL-DISABLED"}, reads
+assert sum(c["row"] == "W-ALL-DISABLED" and any(x.get("atRest") for x in c["target"].get("steps", [])) for g in groups for c in g["cases"]) == 4
 rest = {r for r, s, how in cases.off_key_rows(groups) if how == "atRest"}
 assert rest == {"W-LIGHTS-UNAVAIL", "W-THERMO-FAILED", "W-THERMO-LITKEY", "W-TILE-UNAVAIL"}, rest
 doc = json.load(open(docs + "cases.json")); assert doc["notProvenLanded"] == left and doc["readsNotJudged"] == reads

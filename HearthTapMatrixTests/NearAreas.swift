@@ -31,7 +31,7 @@ enum NearAreas {
                          height: rows.buttonHeight, x: r.minX, width: r.width)
         }
         guard has("^(Lower|Raise) (heat|cool) setpoint, ", key.text) else { return nil }
-        let kinds = ["heat", "cool"].filter { k in labels.contains { $0.isButton && has("^(Lower|Raise) \(k) setpoint, ", $0.text) } }
+        let kinds = ["heat", "cool"].filter { k in labels.contains { has("^(Lower|Raise) \(k) setpoint, ", $0.text) } }
         // The value between − and + is no key, so it is reported where it is drawn: the keys stand `spacing` from its box.
         guard let index = kinds.firstIndex(where: { key.text.contains(" \($0) setpoint") }),
               let value = labels.filter({ !$0.isButton && has("^[0-9.]+°$", $0.text) && abs($0.frame.midX - r.midX) < 60 && abs($0.frame.midY - r.midY) < 20 })

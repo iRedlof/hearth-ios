@@ -10361,7 +10361,35 @@
         ]
        },
        {
+        "atRest": true,
+        "tapText": "^Raise heat setpoint, .*, unavailable$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:thermo-choices#2",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
         "tapKey": "^Raise heat setpoint"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "climate.set_temperature"
+        ]
+       },
+       {
+        "tapText": "^Raise heat setpoint, .*, unavailable$"
        }
       ]
      }
@@ -10637,8 +10665,13 @@
      "id": "ws:lights-unavailable#0",
      "row": "W-ALL-DISABLED",
      "target": {
-      "kind": "key",
-      "label": "Previous page"
+      "kind": "flow",
+      "steps": [
+       {
+        "atRest": true,
+        "tapText": "^Previous page, unavailable$"
+       }
+      ]
      }
     },
     {
@@ -10646,6 +10679,28 @@
       "outcome": "noop"
      },
      "id": "ws:lights-unavailable#1",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapKey": "^Next page$"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "atRest": true,
+        "tapText": "^Next page, unavailable$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:lights-unavailable#2",
      "row": "W-LIGHTS-UNAVAIL",
      "target": {
       "kind": "flow",
@@ -10690,6 +10745,89 @@
    "tellApart": [
     "^Lights( ›)?$",
     "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:thermo-limit#0",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "atRest": true,
+        "tapText": "^Raise heat setpoint, now 95°, unavailable$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "climate.set_temperature",
+      "temperature": 95.0
+     },
+     "id": "ws:thermo-limit#1",
+     "row": "W-THERMO-STEP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapKey": "^Lower heat setpoint, now 95°$"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "stub": {
+         "haPatch": {
+          "climate.hallway": {
+           "attributes": {
+            "temperature": 94
+           }
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "wait": 12
+       },
+       {
+        "mark": true,
+        "sent": [
+         "climate.set_temperature"
+        ]
+       },
+       {
+        "tapKey": "^Raise heat setpoint, now 94°$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:thermo-limit",
+   "method": "testWidgetState08",
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "haPatch": {
+     "climate.hallway": {
+      "attributes": {
+       "temperature": 95
+      }
+     }
+    },
+    "marker": "Hallway"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Raise heat setpoint, now "
    ]
   },
   {
@@ -30231,6 +30369,88 @@
    "surface": "widget"
   },
   {
+   "cases": [],
+   "id": "near:ThermoLimit:Raise",
+   "identity": [
+    "^Raise heat setpoint, now 95°, unavailable$"
+   ],
+   "method": "testNearThermoLimitRaise",
+   "near": [
+    {
+     "centre": true,
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Raise heat setpoint, .*, unavailable$",
+     "mode": "edges",
+     "row": "W-ALL-DISABLED",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ],
+     "unusable": true
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "haPatch": {
+     "climate.hallway": {
+      "attributes": {
+       "temperature": 95
+      }
+     }
+    },
+    "marker": "Hallway"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:ThermoLimit:Lower",
+   "identity": [
+    "^Lower heat setpoint, now 45°, unavailable$"
+   ],
+   "method": "testNearThermoLimitLower",
+   "near": [
+    {
+     "centre": true,
+     "expect": {
+      "noReads": true,
+      "outcome": "noop"
+     },
+     "keys": "^Lower heat setpoint, .*, unavailable$",
+     "mode": "edges",
+     "row": "W-ALL-DISABLED",
+     "sides": [
+      "above",
+      "below",
+      "left",
+      "right"
+     ],
+     "unusable": true
+    }
+   ],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "haPatch": {
+     "climate.hallway": {
+      "attributes": {
+       "temperature": 45
+      }
+     }
+    },
+    "marker": "Hallway"
+   },
+   "surface": "widget"
+  },
+  {
    "cases": [
     {
      "expect": {
@@ -33391,7 +33611,6 @@
   "LA-ALL-INERT": "the Lock Screen's card keeps no count of the taps its catcher took",
   "LA-ALL-TEXT": "the Lock Screen's card keeps no count of the taps its catcher took",
   "LA-ALL-WORKING": "the Lock Screen's card keeps no count of the taps its catcher took",
-  "W-ALL-DISABLED": "a key drawn inert may take the tap itself, so the card's catcher need not count it",
   "W-LIGHTS-PAGE": "a key drawn inert may take the tap itself, so the card's catcher need not count it",
   "W-THERMO-MODEKEY": "a key drawn inert may take the tap itself, so the card's catcher need not count it"
  },
@@ -33399,6 +33618,7 @@
   "CPB-STEP-LOADING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "CPB-STEP-TEXT": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "CPW-13-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
+  "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
  "tableSha256": "cb2a3f9b6294f2e185590a5fd420529578a374c00633b7ecb9e56e8175b03e78"

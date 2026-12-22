@@ -545,6 +545,7 @@ SIGNED_OUT_CASES = {"Home Alarm": [("W-ALL-SETUP", key("Sign in", nth=n), expect
 # stub, failing or hanging services, a config seam, another text size. Timers: Alarm reads 10x2 s
 # (AlarmActionRuntime/AlarmCommand), the lock holds 30 s, the garage 60 s (WidgetProgress.swift:114-115).
 STUB = lambda **control: {"stub": dict({"id": "B-idle"}, **control)}
+HALLWAY = "climate.hallway"
 LOCK, GARAGE, ALARM = "lock.front_door", "cover.garage_door", "alarm_control_panel.home_alarm"
 unlocked = {LOCK: {"state": "unlocked"}}
 WIDGET_STATES = [
@@ -569,7 +570,10 @@ WIDGET_STATES = [
         ("W-GARAGE-CHECK", flow(TAP("Open Garage"), WAIT(63), SENT("cover.open_cover"), TAP("Check again Garage")), expect("reads"))]),
     ("thermo-choices", "Thermostat", "medium", "Hallway", {}, [
         ("W-THERMO-CHOICE", flow(TAP("Mode, Heat"), WAIT(2.5), MARK, TAP("Set mode to Cool")), expect("sends", service="climate.set_hvac_mode")),
-        ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapKey": "^Raise heat setpoint"}),
+        # A second tap while the first one's command runs.
+        ("W-ALL-DISABLED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(1.5), SENT("climate.set_temperature"), {"tapText": "^Raise heat setpoint, .*, unavailable$"}),
+         expect("noop")),
+        ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Raise heat setpoint, .*, unavailable$", "atRest": True}),
          expect("noop"))]),
     ("thermo-failed", "Thermostat", "medium", "Hallway", {"serviceMode": "fail"}, [
         ("W-THERMO-FAILED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(5), SENT("climate.set_temperature"), {"tapText": "^Home Assistant replied 500$", "atRest": True}),
@@ -588,9 +592,15 @@ WIDGET_STATES = [
     ("quick-unavailable", "Quick", "medium", "Movie", {"haPatch": {"script.movie_time": {"state": "unavailable"}}}, [
         ("W-TILE-UNAVAIL", flow({"tapText": "^Movie time, Unavailable$", "atRest": True}), expect("noop"))]),
     ("lights-unavailable", "Lights", "medium", "Kitchen", {}, [
-        ("W-ALL-DISABLED", key("Previous page"), expect("noop")),
+        ("W-ALL-DISABLED", flow({"tapText": "^Previous page, unavailable$", "atRest": True}), expect("noop")),
+        ("W-ALL-DISABLED", flow({"tapKey": "^Next page$"}, WAIT(3), {"tapText": "^Next page, unavailable$", "atRest": True}), expect("noop")),
         ("W-LIGHTS-UNAVAIL", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Kitchen, Unavailable$", "atRest": True}),
          expect("noop"))]),
+    # At its limit "+" can't be used; one step down and it is a real key again, whose first tap acts.
+    ("thermo-limit", "Thermostat", "medium", "Hallway", {"haPatch": {HALLWAY: {"attributes": {"temperature": 95}}}}, [
+        ("W-ALL-DISABLED", flow({"tapText": "^Raise heat setpoint, now 95°, unavailable$", "atRest": True}), expect("noop")),
+        ("W-THERMO-STEP", flow({"tapKey": "^Lower heat setpoint, now 95°$"}, WAIT(1), STUB(haPatch={HALLWAY: {"attributes": {"temperature": 94}}}), WAIT(12),
+                               SENT("climate.set_temperature"), {"tapKey": "^Raise heat setpoint, now 94°$"}), expect("sends", service="climate.set_temperature", temperature=95.0, count=1))]),
 ]
 
 # --- near a key (section 6e, QA-177) ---------------------------------------------------------------
@@ -610,7 +620,6 @@ def sends(service, *calls, **kw):
     return expect("sends", service=service, calls=list(calls), **kw)
 
 
-HALLWAY = "climate.hallway"
 STEP_SENDS = sends("climate.set_temperature", call("^Lower heat", "climate.set_temperature", HALLWAY, step=-1.0),
                    call("^Raise heat", "climate.set_temperature", HALLWAY, step=1.0), wait=3)
 TOGGLED = lambda name, entity: [call(f"^{name}, On", entity.split(".")[0] + ".turn_off", entity), call(f"^{name}, Off", entity.split(".")[0] + ".turn_on", entity)]
@@ -735,6 +744,11 @@ GROWN = {"Alarm": [("Door", [0], [RELOAD_KEY, "^Unlock Front Door$"]), ("Garage"
          "AlarmOneDoor": [("Door", [0], [RELOAD_KEY, "^Unlock Front Door$"])], "ThermoMedium": [("Steps", [0, 1], [RELOAD_KEY, "^(Lower|Raise) heat setpoint"])],
          "AlarmArmed": [("Door", [0], ["^Lock Front Door$"]), ("Garage", [1], ["^Close Garage$"]), ("Disarm", [2], ["^Disarm$"])],
          "AlarmMoving": [("Garage", [0], ["^Stop Garage$"])], "AlarmOneDoorUnlocked": [("Door", [0], ["^Lock Front Door$"])]}
+
+
+def unusable(keys):
+    """QA-223: a key at its limit: in all of its planned area nothing acts and nothing opens."""
+    return dict(edges(keys, NOTHING), row="W-ALL-DISABLED", centre=True, unusable=True)
 
 
 def grown(keys, e):
@@ -1105,6 +1119,9 @@ def cases():
     for method, gid, sid, rules, proof in near_groups():
         add_group(gid, method, "widget", NEAR[sid]["seed"], [],
                   extra=dict({"identity": NEAR[sid]["identity"], "near": rules}, **({"proofOnly": True} if proof else {})))
+    for word, limit in (("Raise", 95), ("Lower", 45)):
+        add_group(f"near:ThermoLimit:{word}", f"testNearThermoLimit{word}", "widget", dict(NEAR["ThermoMedium"]["seed"], haPatch={HALLWAY: {"attributes": {"temperature": limit}}}), [],
+                  extra={"identity": [f"^{word} heat setpoint, now {limit}°, unavailable$"], "near": [unusable(f"^{word} heat setpoint, .*, unavailable$")], "proofOnly": True})
     for n in range(1, NEAR_PASSES + 1):
         name, more = "" if n == 1 else f"P{n}", {} if n == 1 else {"proofOnly": True}
         add_group(f"near:Working:{name}" if name else "near:Working", f"testNearWorking{name}", "widget",

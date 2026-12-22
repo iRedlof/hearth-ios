@@ -896,9 +896,11 @@ final class TapMatrix {
         func matches(_ pattern: String, _ label: String) -> Bool { label.range(of: pattern, options: .regularExpression) != nil }
         let row = rule["row"] as? String ?? "?", expect = rule["expect"] as? [String: Any] ?? [:]
         let buttons = items.filter(\.isButton)
-        let keys = buttons.filter { matches(rule["keys"] as? String ?? "$^", $0.label) }
+        // `unusable`: a key that can't be used now (QA-223) is no button, only its label: all of its planned area is nobody's.
+        let unusable = rule["unusable"] as? Bool == true
+        let keys = (unusable ? items.filter { !$0.isButton } : buttons).filter { matches(rule["keys"] as? String ?? "$^", $0.label) }
         let sides = (rule["sides"] as? [String])?.compactMap(NearPoints.Side.init(rawValue:)) ?? NearPoints.Side.allCases
-        guard let areas = touchAreas(buttons, items: items, card: f) else { return ([], []) }   // the rule fails
+        guard let areas = touchAreas(buttons, items: items, card: f), let keyAreas = touchAreas(keys, items: items, card: f) else { return ([], []) }   // the rule fails
         var taps: [NearTap] = [], skipped: [String] = []
         func add(_ target: String, _ p: CGPoint, _ key: Item, _ wanted: [String: Any]) {
             var expect = wanted
@@ -906,7 +908,7 @@ final class TapMatrix {
             taps.append(NearTap(row: row, target: target, offset: CGVector(dx: p.x - f.minX, dy: p.y - f.minY), expect: expect,
                                 key: key, keyAt: key.frame.offsetBy(dx: -f.minX, dy: -f.minY)))
         }
-        for (key, area) in zip(buttons, areas) where keys.contains(key) {
+        for (key, area) in zip(keys, keyAreas) {
             switch rule["mode"] as? String {
             case "reading":
                 let wanted = rule["reading"] as? String ?? ".", places = rule["places"] as? [String] ?? ["above", "beside", "below"]
@@ -935,7 +937,7 @@ final class TapMatrix {
                 for p in NearPoints.sweep(key: area, sides: sides, distances: distances, card: f,
                                           others: zip(buttons, areas).filter { $0.0 != key }.map(\.1)) { add("\(key.label), \(p.name)", p.at, key, expect) }
             case "edges":
-                guard let own = ownCall(expect, label: key.label) else { return ([], skipped) }   // the rule fails: whose command is it?
+                guard let own = unusable ? expect : ownCall(expect, label: key.label) else { return ([], skipped) }   // the rule fails: whose command is it?
                 for p in NearPoints.edges(key: area, sides: sides, centre: rule["centre"] as? Bool ?? false,
                                           inset: area == key.frame ? NearPoints.edgeInset : NearPoints.inset) {
                     add("\(key.label), \(p.name)", p.at, key, own)
@@ -1063,7 +1065,7 @@ final class TapMatrix {
         // A tile whose command ran can say "Turning off…" for more than 20 s: it gets up to 90 to settle.
         func inPlace(_ now: CGRect) -> Bool {
             labels(in: now).contains { i in
-                i.isButton && i.label == t.key.label && Self.sameFrame(i.frame.offsetBy(dx: -now.minX, dy: -now.minY), t.keyAt) }
+                i.isButton == t.key.isButton && i.label == t.key.label && Self.sameFrame(i.frame.offsetBy(dx: -now.minX, dy: -now.minY), t.keyAt) }
         }
         let until = Date().addingTimeInterval(Self.nearSettle)
         var now = frame()
