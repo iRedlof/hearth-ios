@@ -7,8 +7,9 @@ import Foundation
 ///    ChargePoint's `CpWidgetTapCatcher`) that takes it.
 /// 2. A key may take taps around its drawing (Apple: 44 pt), only in space that is empty: never over a
 ///    reading, never over another key, and never less than it draws.
-/// 3. Between two keys that act on different safety devices `safetyGap` belongs to neither. The same is left
-///    under the header on every card, so a tap just under its ↻ never reaches a key that sends.
+/// 3. Between two keys that act on different safety devices `safetyGap` belongs to neither. No key
+///    grows into the same space under the header, so a tap just under its ↻ reaches none. (A key drawn closer
+///    keeps its drawing: on the smallest medium Thermostats the upper − / + starts 0.7 to 2 pt below the header.)
 ///
 /// The areas are planned here in points, and drawn by `GrownKey` with no visible change.
 public struct KeyTouchGrowth: Equatable, Sendable {

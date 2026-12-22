@@ -44,12 +44,19 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
         .padding(.horizontal, Metrics.rowHorizontalPadding)
         .frame(maxWidth: .infinity)
         .frame(height: layout.rowHeight)
-        .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+        .background {
+            // Clipped to its own shape as well, so its corners are drawn exactly as when the whole row was clipped.
+            Color.clear.background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+                .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+        }
         .overlay {
             // Flush on the row's bottom edge, under the status's descenders, clipped to the row's corners in a
             // layer of the row's size that takes no taps (a clip on the row would cut the key's touch area).
             if let travel {
-                Color.clear.overlay(alignment: .bottom) { WidgetTravelBar(range: travel, tint: ink) }
+                Color.clear.overlay(alignment: .bottom) {
+                    WidgetTravelBar(range: travel, tint: ink)
+                        .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+                }
                     .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
                     .allowsHitTesting(false)
             }
