@@ -9,7 +9,7 @@ extension APIInput {
     static let targetRule = "target must name a waitlist phase, and stationIds (at most "
         + "\(CommandTarget.maxStations) whole numbers), deviceId (a whole number or null) or both; "
         + "port and startMs are whole numbers or null"
-    static let targetOnlyOffers = "target is only for accept, snooze, rejoin, still and done"
+    static let targetOnlyOffers = "target is only for accept, snooze, rejoin, still, done and leave"
     /// An offer command with no target (since 0.2.6; every client sends one).
     static let targetRequired = "Refresh and try again — this command must name the offer you saw"
     static let stopTargetRule = "stop needs target {sessionId}: the charging session it stops"
@@ -35,15 +35,15 @@ extension APIInput {
         return (minutes, nil)
     }
 
-    /// Required for `BrainCommandKind.targeted` (absent or null is `targetRequired`), and only for
-    /// them. Inside it, `stationIds` left out or null is not checked (the snapshot writes null when
+    /// Required for `BrainCommandKind.targeted` (absent or null is `targetRequired`), taken for a leave
+    /// (QA-183), and refused for any other. Inside it, `stationIds` left out or null is not checked (the snapshot writes null when
     /// there are too many to name). `deviceId`, `port` and `startMs` left out are not checked; null
     /// means the offer names none, and ChargePoint must still name none (the iPhone's
     /// `sameTargetKey`).
     static func commandTarget(_ raw: Any?, kind: BrainCommandKind) -> Field<CommandTarget> {
         let targeted = BrainCommandKind.targeted.contains(kind)
         guard let raw, !(raw is NSNull) else { return (nil, targeted ? targetRequired : nil) }
-        guard targeted else { return (nil, targetOnlyOffers) }
+        guard targeted || kind == .leave else { return (nil, targetOnlyOffers) }
         guard let object = raw as? [String: Any], Set(object.keys).isSubset(of: targetKeys),
               let phase = object["phase"] as? String, phase.wholeMatch(of: phaseShape) != nil else {
             return (nil, targetRule)

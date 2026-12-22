@@ -38,6 +38,7 @@
       "auto" : true,
       "clearTokens" : true,
       "joinAuto" : true,
+      "leaveTarget" : true,
       "stop" : true,
       "widgetPush" : true
     },
