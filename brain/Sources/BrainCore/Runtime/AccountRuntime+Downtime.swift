@@ -14,8 +14,9 @@ extension AccountRuntime {
         OutageKeeper(file: paths.outage, run: paths.run, journal: journal, directorySync: config.directorySync)
     }
 
-    /// At boot, with settings.json and run.json loaded. The first account here has every account's
-    /// outage saved before the new heartbeat (`BrainUptime.begin`).
+    /// First of all at boot: a journal line written before it would be taken for the last sign of the
+    /// brain if this start is cut off too. The first account here has every account's outage saved
+    /// before the new heartbeat (`BrainUptime.begin`). Told once settings.json and run.json are loaded.
     func noteDowntime(at now: Date) async {
         guard let uptime else { return }
         let off = await uptime.begin(at: now)
@@ -27,7 +28,6 @@ extension AccountRuntime {
         }
         if let outage { await journalDowntime(outage.down, at: outage.until) }
         if let off, !off.down.isOutage { await journalDowntime(off.down, at: off.until) }
-        await tellOutageIfOwed(at: now)
     }
 
     /// One `downtime` line per time off: after a crash the journal may have it already.
@@ -45,18 +45,40 @@ extension AccountRuntime {
     }
 
     /// The owner's alert for an outage, until Apple accepts it; every step asks again. Cleared at once
-    /// when nothing was at stake or every alert is off.
+    /// when nothing was at stake or every alert is off, and cancelled when the news is old. The words
+    /// are decided at each send.
     func tellOutageIfOwed(at now: Date) async {
-        guard let owed = outage, now >= outageRetryAt else { return }
-        guard let alert = owed.alert, settings.alerts.anyOn, !owed.lapsed(at: now) else { return await clearOutage(owed) }
+        guard let owed = outage, now >= outageRetryAt || owed.lapsed(at: now) else { return }
+        guard settings.alerts.anyOn, owed.stake != .nothing else { return await clearOutage(owed) }
+        guard !owed.lapsed(at: now) else { return await cancelOutage(owed, "no phone could be told in time", at: now) }
         // Moved on before anything suspends, so two steps never both send it.
         outageRetryAt = now + AccountOutage.retryAfter[min(outageTries, AccountOutage.retryAfter.count - 1)]
         outageTries += 1
-        guard let device = await noticeDevice() else { return }
+        let device = await noticeDevice(), read = await outageKeeper.read(since: owed, now: now)
+        // Asked last: nothing suspends between the answer and the send.
+        guard outage == owed else { return }
+        let alert: CpAlertContent
+        switch owed.telling(read: read, run: runRecord?.startedAt) {
+        case .nothing: return await clearOutage(owed)
+        case .cancel(let why): return await cancelOutage(owed, why, at: now)
+        case .tell(let content): alert = content
+        }
+        guard let device else { return }
         await pushes.enqueue(.alert(alert, timeSensitive: true), for: device.deviceId) { [weak self] accepted in
             guard accepted else { return }
             await self?.clearOutage(owed)
         }
+    }
+
+    private func cancelOutage(_ owed: AccountOutage, _ why: String, at now: Date) async {
+        guard outage == owed else { return }
+        let note = "\"Hearth is back\" alert cancelled: \(why)"
+        journal.log(JournalEntry(t: now, kind: .downtime).with {
+            $0.outcome = AccountOutage.cancelled
+            $0.note = note
+        })
+        await log.info(note)
+        await clearOutage(owed)
     }
 
     private func clearOutage(_ told: AccountOutage) async {

@@ -52,6 +52,8 @@ actor BrainUptime {
     private var lastLines: [Date] = []
     private var beginning: Task<BrainOff?, Never>?
     private var failureLogged = false
+    /// Test seam: awaited just before the time off is measured.
+    private var measuring: (@Sendable () async -> Void)?
 
     init(directory: URL, clock: any BrainClock, log: BrainLog,
          directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync) {
@@ -79,7 +81,10 @@ actor BrainUptime {
         return await task.value
     }
 
+    func beforeMeasuring(_ hook: @escaping @Sendable () async -> Void) { measuring = hook }
+
     private func measure(at now: Date) async -> BrainOff? {
+        await measuring?()
         let off = BrainOff(heartbeat: previous, lastLines: lastLines, at: now)
         if let off, off.down.isOutage {
             for account in accounts {

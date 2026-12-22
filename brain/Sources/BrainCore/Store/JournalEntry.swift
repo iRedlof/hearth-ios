@@ -57,7 +57,8 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         /// ended (`deadline`: when it ended).
         case stationInfo
         /// The brain is back after it was off (QA-127, 0.3.42; `outcome`: clean, unclean or unknown, how it
-        /// stopped; `ms`: how long it was off, up to `t`; `note`: that in words).
+        /// stopped; `ms`: how long it was off, up to `t`; `note`: that in words), or its alert was not sent after all
+        /// (`outcome`: alertCancelled; `note`: why).
         case downtime
     }
 

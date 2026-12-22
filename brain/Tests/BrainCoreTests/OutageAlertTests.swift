@@ -76,6 +76,8 @@ import Testing
         let back = try await h.restarted()
         for account in back.accounts.all {
             account.sync.isSynced = !waiting.contains(account.runtime.id)
+            // No reading of this start's own but the ones a test gives it.
+            account.stub.setDefault(.userStatus, .offline(.timedOut))
             if failing { for _ in 0..<20 { account.apns.reply(.status(400, reason: "BadTopic")) } }
         }
         let task = Task { await back.host.run() }
@@ -246,8 +248,9 @@ import Testing
         }
         #expect(Self.told(back).count == tried + 3)
         #expect(await account.runtime.outage != nil, "refused each time: still owed")
-        await account.runtime.tellOutageIfOwed(at: h.clock.now() + 86_400)
-        #expect(await account.runtime.outage == nil, "a day later it is given up")
+        await account.runtime.tellOutageIfOwed(at: h.clock.now() + 2 * 3600)
+        #expect(await account.runtime.outage == nil, "two hours later it is given up")
+        #expect(await Self.cancelled(back) == ["no phone could be told in time"])
         #expect(Self.told(back).count == tried + 3)
     }
 
@@ -266,16 +269,136 @@ import Testing
         #expect(await account.runtime.outage == nil)
     }
 
-    /// Two outages, the first not told yet: one alert for both; the same one measured again is not
-    /// counted twice.
-    @Test func untoldTimeAddsUp() {
-        let first = AccountOutage(since: t0, until: t0 + 3600, stop: "unclean", stake: .inLine)
-        let second = AccountOutage(since: t0 + 3700, until: t0 + 10_900, stop: "clean", stake: .run).following(first)
-        #expect(second.untoldMs == 3 * 3_600_000 && second.stake == .inLine)
-        let again = AccountOutage(since: t0 + 3700, until: t0 + 14_500, stop: "clean", stake: .run).following(second)
-        #expect(again.untoldMs == 4 * 3_600_000 && again.stake == .inLine)
-        let nextDay = AccountOutage(since: t0 + 100_000, until: t0 + 103_600, stop: "clean", stake: .charging)
-        #expect(nextDay.following(first) == nextDay, "a day old: given up")
+    // MARK: - The words at each send (#310's second review)
+
+    static func cancelled(_ h: HostHarness, _ id: AccountId = a) async -> [String] {
+        await D.downtimes(h).filter { $0.outcome == AccountOutage.cancelled }
+            .compactMap { $0.note?.replacingOccurrences(of: "\"Hearth is back\" alert cancelled: ", with: "") }
+    }
+
+    /// Back after 3 h with the first send refused; then `meanwhile`; then the retry an hour on.
+    static func retried(_ before: Before, reading: JournalEntry?, run: @Sendable (RunRecord?) -> RunRecord? = { $0 })
+        async throws -> (told: [String], cancelled: [String], owed: Bool) {
+        let h = try await stopped([a: before])
+        defer { h.cleanup() }
+        h.clock.advance(3 * 3600)
+        let (back, task) = try await started(h, failing: true)
+        await D.stop(back, task, clean: true)
+        let account = try #require(back.accounts[a])
+        let first = told(back).count
+        #expect(first == 1)
+        if let reading { account.runtime.journal.log(reading.with { $0.t = h.clock.now() + 60 }) }
+        let old = await account.runtime.runRecord
+        let new = run(old)
+        if new != old { if let new { try await account.runtime.saveRun(new) } else { try await account.runtime.endRun() } }
+        await account.runtime.tellOutageIfOwed(at: h.clock.now() + 3600)
+        await account.runtime.pushes.drain()
+        return (Array(told(back).dropFirst(first)), await cancelled(back), await account.runtime.outage != nil)
+    }
+
+    static func reading(_ state: String, charging: Bool = false) -> JournalEntry {
+        JournalEntry(t: t0, kind: .state).with {
+            $0.to = state
+            $0.charging = charging
+        }
+    }
+
+    @Test func withNoReadingSinceTheClaimStands() async throws {
+        let now = try await Self.retried(Before(run: "WAITING"), reading: nil)
+        #expect(now.told == [Self.line] && now.cancelled.isEmpty)
+    }
+
+    /// Still in line, held or charging: nothing was lost, so only how long it was.
+    @Test(arguments: ["WAITING", "PASS", "ACCEPT_PENDING", "PENDING_PLUG_IN", "CHARGING", "DIB_PLUG_OUT"])
+    func aReadingSinceEndsTheClaim(state: String) async throws {
+        for before in [Before(run: "WAITING"), Before(run: "CHARGING"), Before(state: "PENDING_PLUG_IN")] {
+            let now = try await Self.retried(before, reading: Self.reading(state, charging: state == "CHARGING"))
+            #expect(now.told == [Self.plain] && now.cancelled.isEmpty, "\(before)")
+        }
+    }
+
+    @Test(arguments: [("WAITING", "NOT_QUEUED", "no longer in line"), ("CHARGING", "NOT_QUEUED", "the charge has ended"),
+                      ("CHARGING", "OVER_STAYED", "the charge has ended"),
+                      ("CHARGING", "PENDING_PLUG_OUT", "the charge has ended")])
+    func oldNewsIsCancelledAndJournaled(before: String, now: String, why: String) async throws {
+        for was in [Before(run: before), Before(state: before, charging: before == "CHARGING")] {
+            let after = try await Self.retried(was, reading: Self.reading(now))
+            #expect(after.told.isEmpty && after.cancelled == [why] && !after.owed, "\(was)")
+        }
+    }
+
+    @Test func aSessionWithNoEntryIsStillCharging() async throws {
+        let now = try await Self.retried(Before(run: "CHARGING"), reading: Self.reading("NOT_QUEUED", charging: true))
+        #expect(now.told == [Self.plain])
+    }
+
+    @Test func aNewRunOrNoneCancelsIt() async throws {
+        let held = Self.reading("PENDING_PLUG_IN")
+        let new = try await Self.retried(Before(run: "WAITING"), reading: held) { old in
+            old.map { RunRecord(run: $0.run, startedAt: $0.startedAt + 4 * 3600, source: $0.source, device: $0.device,
+                                deviceId: $0.deviceId, track: $0.track) }
+        }
+        #expect(new.told.isEmpty && new.cancelled == ["a new run has started"] && !new.owed)
+        let ended = try await Self.retried(Before(run: "WAITING"), reading: nil) { _ in nil }
+        #expect(ended.told.isEmpty && ended.cancelled == ["the run has ended"])
+    }
+
+    /// The brain's own reading, and a restart after it: the claim does not come back.
+    @Test func aRestartKeepsWhatWasReadSince() async throws {
+        let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
+        defer { h.cleanup() }
+        h.clock.advance(3 * 3600)
+        let (first, one) = try await Self.started(h, failing: true)
+        await D.stop(first, one, clean: false)
+        first.accounts[Self.a]?.runtime.journal.log(Self.reading("WAITING").with { $0.t = h.clock.now() + 5 })
+        await first.accounts[Self.a]?.runtime.journal.flush()
+        h.clock.advance(20)
+        let (second, two) = try await Self.started(first)
+        await D.stop(second, two, clean: true)
+        #expect(Self.told(second) == [Self.plain])
+    }
+
+    /// The first outage not told yet: the second is told by its own saved state and its own length.
+    @Test(arguments: [("NOT_QUEUED", [String]()), ("WAITING", ["Hearth was offline 1 h; your place in line may be gone"])])
+    func aSecondOutageIsToldOnItsOwn(state: String, words: [String]) async throws {
+        let h = try await Self.stopped([Self.a: Before(state: "CHARGING", charging: true)])
+        defer { h.cleanup() }
+        h.clock.advance(3 * 3600)
+        let (first, one) = try await Self.started(h, failing: true)
+        await D.stop(first, one, clean: false)
+        #expect(FileManager.default.fileExists(atPath: Self.outageFile(first, Self.a)))
+        first.accounts[Self.a]?.runtime.journal.log(Self.reading(state).with { $0.t = h.clock.now() })
+        await first.accounts[Self.a]?.runtime.journal.flush()
+        h.clock.advance(3600)
+        let (second, two) = try await Self.started(first)
+        await D.stop(second, two, clean: true)
+        #expect(Self.told(second) == words)
+        #expect(!FileManager.default.fileExists(atPath: Self.outageFile(second, Self.a)))
+    }
+
+    /// This start is cut off before the outage is saved: no line of its own may shorten the outage for the next.
+    @Test func aStartCutOffBeforeItsFirstHeartbeatHidesNothing() async throws {
+        let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
+        defer { h.cleanup() }
+        let account = try #require(h.accounts[Self.a])
+        h.clock.advance(3 * 3600)
+        let journal = account.runtime.journal
+        let seen = LinesAtMeasure()
+        let back = try await h.restarted()
+        let runtime = try #require(back.accounts[Self.a]).runtime
+        await runtime.uptime?.beforeMeasuring {
+            await runtime.journal.flush()
+            await seen.set(await journal.entries(onDayOf: h.clock.now()).filter { $0.t >= h.clock.now() }.map(\.kind))
+        }
+        await runtime.tick()
+        await runtime.pushes.drain()
+        #expect(await seen.kinds == [], "nothing journaled before the outage is saved")
+        #expect(Self.told(back) == [Self.line])
+    }
+
+    actor LinesAtMeasure {
+        private(set) var kinds: [JournalEntry.Kind]?
+        func set(_ kinds: [JournalEntry.Kind]) { self.kinds = kinds }
     }
 
     // MARK: - Heartbeats that were not written

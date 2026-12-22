@@ -6,9 +6,11 @@ import HearthCore
 /// removed once the owner's alert was accepted by Apple or none is needed.
 struct AccountOutage: Codable, Sendable, Equatable {
     static let fileName = "outage.json"
+    /// A `downtime` line's outcome when the alert was not sent after all.
+    static let cancelled = "alertCancelled"
     static let currentVersion = 1
-    /// An alert not accepted within this long is given up: a day later it says nothing useful.
-    static let lifetime: TimeInterval = 86_400
+    /// An alert not accepted within this long is given up: old outage news helps nobody.
+    static let lifetime: TimeInterval = 2 * 3600
     /// The wait after each send not accepted (the last one repeats).
     static let retryAfter: [TimeInterval] = [300, 900, 3600]
 
@@ -25,46 +27,58 @@ struct AccountOutage: Codable, Sendable, Equatable {
     let until: Date
     let stop: String
     let stake: Stake
-    /// All the time off the owner has not been told of (an earlier outage may still be untold).
-    let untoldMs: Int
+    /// When the run going then had started; nil: no run.
+    let runStartedAt: Date?
 
     var down: BrainDowntime { BrainDowntime(ms: BrainDowntime.ms(from: since, to: until), stop: stop) }
 
-    /// The owner's alert, in the approved words (coordinator, 2026-12-22); nil: nothing to tell.
-    var alert: CpAlertContent? {
-        let offline = "Hearth was offline \(BrainDowntime.words(untoldMs))"
+    /// What to do about the owner's alert now, asked at every send (#310's second review): what was at
+    /// stake may be gone only while no reading since says otherwise. `read`: ChargePoint's newest state
+    /// since the outage, nil without one. `run`: when the run going now started.
+    func telling(read: JournalEntry?, run: Date?) -> Telling {
+        if stake == .nothing { return .nothing }
+        if run != runStartedAt { return .cancel(run == nil ? "the run has ended" : "a new run has started") }
+        guard let read else { return .tell(alert(claim: true)) }
+        // A live session whose waitlist entry is gone is charging all the same.
+        if read.charging == true, read.to == "NOT_QUEUED" { return .tell(alert(claim: false)) }
+        switch read.to {
+        case "NOT_QUEUED": return .cancel(stake == .charging ? "the charge has ended" : "no longer in line")
+        case "PENDING_PLUG_OUT", "OVER_STAYED": return .cancel("the charge has ended")
+        default: return .tell(alert(claim: false))
+        }
+    }
+
+    enum Telling: Equatable {
+        case tell(CpAlertContent)
+        /// Something was at stake, and the news is old: why.
+        case cancel(String)
+        case nothing
+    }
+
+    /// The approved words (coordinator, 2026-12-22); without `claim`, only how long it was.
+    private func alert(claim: Bool) -> CpAlertContent {
+        let offline = "Hearth was offline \(BrainDowntime.words(down.ms))"
         let body: String
-        switch stake {
+        switch claim ? stake : .run {
         case .inLine: body = offline + "; your place in line may be gone"
         case .held: body = offline + "; your charger may no longer be held"
         case .charging: body = offline + "; check your car's charging"
-        case .run: body = offline
-        case .nothing: return nil
+        case .run, .nothing: body = offline
         }
         return CpAlertContent(title: "Hearth is back", body: body, id: "hearth.offline")
     }
 
     func lapsed(at now: Date) -> Bool { now.timeIntervalSince(until) >= Self.lifetime }
 
-    /// This outage after `earlier`, still untold: one alert for both. The same outage measured again
-    /// (a crash before the new heartbeat) takes its place, never counted twice.
-    func following(_ earlier: AccountOutage?) -> AccountOutage {
-        guard let earlier, !earlier.lapsed(at: until) else { return self }
-        let before = earlier.untoldMs - (earlier.since == since ? earlier.down.ms : 0)
-        let vague = stake == .nothing || stake == .run
-        return AccountOutage(since: since, until: until, stop: stop,
-                             stake: vague && earlier.stake != .nothing ? earlier.stake : stake, untoldMs: untoldMs + before)
-    }
-
-    init(since: Date, until: Date, stop: String, stake: Stake, untoldMs: Int? = nil) {
+    init(since: Date, until: Date, stop: String, stake: Stake, runStartedAt: Date? = nil) {
         self.since = since
         self.until = until
         self.stop = stop
         self.stake = stake
-        self.untoldMs = untoldMs ?? BrainDowntime.ms(from: since, to: until)
+        self.runStartedAt = runStartedAt
     }
 
-    private enum CodingKeys: String, CodingKey { case version, since, until, stop, stake, untoldMs }
+    private enum CodingKeys: String, CodingKey { case version, since, until, stop, stake, runStartedAt }
 
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -73,7 +87,7 @@ struct AccountOutage: Codable, Sendable, Equatable {
         until = try c.decode(Date.self, forKey: .until)
         stop = try c.decode(String.self, forKey: .stop)
         stake = try c.decode(Stake.self, forKey: .stake)
-        untoldMs = try c.decode(Int.self, forKey: .untoldMs)
+        runStartedAt = try c.decodeIfPresent(Date.self, forKey: .runStartedAt)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -83,7 +97,7 @@ struct AccountOutage: Codable, Sendable, Equatable {
         try c.encode(until, forKey: .until)
         try c.encode(stop, forKey: .stop)
         try c.encode(stake, forKey: .stake)
-        try c.encode(untoldMs, forKey: .untoldMs)
+        try c.encodeIfPresent(runStartedAt, forKey: .runStartedAt)
     }
 }
 
@@ -114,7 +128,17 @@ struct OutageKeeper: Sendable {
     }
 
     func outage(since: Date, until: Date, stop: String) async -> AccountOutage {
-        AccountOutage(since: since, until: until, stop: stop, stake: await stake(at: since)).following(load())
+        // The run's own state, else (no run) the last `state` line before the brain went off.
+        if let record = RuntimeFiles.loadKept(RunRecord.self, from: run, what: "a run file").value {
+            return AccountOutage(since: since, until: until, stop: stop,
+                                 stake: .init(phase: record.track.phase, hasRun: true), runStartedAt: record.startedAt)
+        }
+        var stake = AccountOutage.Stake.nothing
+        if let last = await lastState(before: since) {
+            // A live session whose waitlist entry is gone is charging all the same.
+            stake = last.charging == true && last.to == "NOT_QUEUED" ? .charging : .init(phase: last.to, hasRun: false)
+        }
+        return AccountOutage(since: since, until: until, stop: stop, stake: stake)
     }
 
     func save(_ outage: AccountOutage) throws {
@@ -138,15 +162,12 @@ struct OutageKeeper: Sendable {
         }
     }
 
-    /// The run's own state, else (no run) the last `state` line before the brain went off.
-    private func stake(at time: Date) async -> AccountOutage.Stake {
-        if let record = RuntimeFiles.loadKept(RunRecord.self, from: run, what: "a run file").value {
-            return .init(phase: record.track.phase, hasRun: true)
-        }
-        guard let last = await lastState(before: time) else { return .nothing }
-        // A live session whose waitlist entry is gone is charging all the same.
-        if last.charging == true, last.to == "NOT_QUEUED" { return .charging }
-        return .init(phase: last.to, hasRun: false)
+    /// The newest `state` line since the outage: every start logs its first reading.
+    func read(since outage: AccountOutage, now: Date) async -> JournalEntry? {
+        await journal.flush()
+        // Never more than `lifetime` apart: one day's lines, or two.
+        let lines = await journal.entries(onDayOf: outage.until) + journal.entries(onDayOf: now)
+        return lines.last { $0.kind == .state && $0.t >= outage.until }
     }
 
     private func lastState(before time: Date) async -> JournalEntry? {
