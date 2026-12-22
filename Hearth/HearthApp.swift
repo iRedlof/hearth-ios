@@ -429,7 +429,7 @@ struct ContentView: View {
                 .id(sheet.id)
             case .chargePointDetails(_):
                 NavigationStack {
-                    CpDetailsSheet(card: inertTabs ? nil : CpCardSource.current()) {
+                    CpLiveDetailsSheet(inert: inertTabs) {
                         guard presentedSheet?.id == sheet.id else { return }
                         presentedSheet = .chargePointPage(nil, UUID())
                     }

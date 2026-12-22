@@ -399,4 +399,30 @@ import Testing
         let onTap = try #require(app.range(of: ".onChange(of: cpDetails.request"))
         #expect(String(app[onTap.upperBound...].prefix(500)).contains("presentedSheet = .chargePointDetails(UUID())"))
     }
+
+    /// A pushed alert opens the sheet at once, from the card as last saved; the brain's fresh answer
+    /// lands after (`CpBrainPlugRefresh.foreground` reads, then bumps `RefreshSignal`). The open sheet
+    /// observes that signal and reads the card again, so it never stays on "in line" (#292 review).
+    @Test func theOpenDetailsSheetReadsTheCardAgainOnARefresh() throws {
+        let app = try String(contentsOf: Self.root.appendingPathComponent("Hearth/HearthApp.swift"), encoding: .utf8)
+        let from = try #require(app.range(of: "case .chargePointDetails(_):"))
+        let to = try #require(app.range(of: "case .widgetPage(let kind, _):", range: from.upperBound..<app.endIndex))
+        let presented = String(app[from.upperBound..<to.lowerBound])
+        #expect(presented.contains("CpLiveDetailsSheet(inert: inertTabs)"))
+        #expect(!presented.contains("CpCardSource.current()"), "a card read here is read once, when the sheet opens")
+
+        let sheets = try String(contentsOf: Self.root.appendingPathComponent("Hearth/ChargePoint/CpWidgetSheets.swift"), encoding: .utf8)
+        let start = try #require(sheets.range(of: "struct CpLiveDetailsSheet: View {"))
+        let rest = sheets[start.upperBound...]
+        let live = String(rest[..<(rest.range(of: "\n}\n")?.lowerBound ?? rest.endIndex)])
+        #expect(live.contains("@ObservedObject private var refresh = RefreshSignal.shared"))
+        let body = try #require(live.range(of: "var body: some View {"))
+        #expect(live[body.upperBound...].contains("CpDetailsSheet(card: inert ? nil : CpCardSource.current(), onSettings: onSettings)"),
+                "the card is read in body, so each refresh reads it again")
+
+        let plugs = try String(contentsOf: Self.root.appendingPathComponent("Shared/CpBrainPlugRefresh.swift"), encoding: .utf8)
+        let foreground = try #require(plugs.range(of: "static func foreground() async {"))
+        let end = plugs.range(of: "\n    }\n", range: foreground.upperBound..<plugs.endIndex)?.lowerBound ?? plugs.endIndex
+        #expect(plugs[foreground.upperBound..<end].contains("RefreshSignal.shared.bump()"))
+    }
 }

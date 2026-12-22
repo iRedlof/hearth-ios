@@ -69,6 +69,19 @@ struct CpConfirmSheet: View {
     }
 }
 
+/// The details sheet while it is open: the card is read again on every `RefreshSignal`, so the brain's
+/// answer that lands after a pushed alert opened the sheet replaces the saved card (#292 review).
+struct CpLiveDetailsSheet: View {
+    /// Hearth's inert tabs (previews and tests) read no card.
+    let inert: Bool
+    let onSettings: () -> Void
+    @ObservedObject private var refresh = RefreshSignal.shared
+
+    var body: some View {
+        CpDetailsSheet(card: inert ? nil : CpCardSource.current(), onSettings: onSettings)
+    }
+}
+
 /// The ChargePoint details sheet the card's own tap opens (Android "ChargePoint details"): what
 /// the card is drawn from, its summary, and the way to ChargePoint's settings.
 struct CpDetailsSheet: View {
