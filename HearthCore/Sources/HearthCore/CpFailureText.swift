@@ -210,6 +210,7 @@ public func cpActionOutcomeText(_ outcome: CpOperationOutcome, action: CpOwnedAc
     case .refused: return "ChargePoint refused it"
     case .uncertain: return "No response"
     case .cancelledBeforeAdmission: return "Details changed before sending"
+    case .notSent: return "Not sent in time"
     }
 }
 

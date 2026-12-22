@@ -116,19 +116,7 @@ public enum CpBrainCommandText {
     public static let timeout = "Hearth Brain didn’t answer — check the ChargePoint app"
     /// Stopped by its send deadline, so known not sent (F-64: the action's name, not the key's).
     public static func notSent(_ request: CpBrainCommandRequest) -> String {
-        let action: String? = switch request.feedbackName {
-        case "join": "Join"
-        case "leave": "Leave"
-        case "accept": "Accept"
-        case "snooze": "Snooze"
-        case "rejoin": "Rejoin"
-        case "stop": "Stop"
-        case "still": "Keep charging"
-        case "done": "Done charging"
-        case "auto", "autoOff": "Auto"
-        default: nil
-        }
-        return action.map { "\($0) wasn't sent" } ?? "Not sent"
+        cpNotSentLine(request.feedbackName)
     }
     /// A request the brain is still running when the phone stops waiting (`.stillRunning`).
     public static let stillWorking = "Still working…"

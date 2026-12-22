@@ -78,6 +78,7 @@ public struct CpStateStore: Sendable {
                     observationID: journal.observationID)
                 value.operation = journal.operation
                 value.ownershipFeedback = journal.feedback
+                value.feedbackAction = journal.feedbackAction
                 value.providerActionable = journal.observation == nil ? nil : journal.actionable
             }
             value.lastAction = lastAction
@@ -440,6 +441,7 @@ public struct CpStateStore: Sendable {
             // does not invalidate the button, while a different offer still refuses a stale tap.
             // (Android has no such freshness check for a manual tap at all; this is stricter.)
             let identityChanged = old?.sameTargetKey != observation.identity.sameTargetKey
+            var joinedWithoutAuto = false
             if old?.stationIDs != observation.identity.stationIDs || old?.queued != observation.identity.queued {
                 journal.queueRevision = UUID().uuidString
             }
@@ -449,6 +451,11 @@ public struct CpStateStore: Sendable {
             if let operation = journal.operation, operation.stage == .uncertain,
                let fence = operation.reconciliationAfter, owner.startedAt > fence,
                observation.identity.queueKnown || observation.identity.sessionID != nil {
+                // Join + Auto whose join was unanswered but landed: Auto is the owner's to start now,
+                // and the card says so.
+                joinedWithoutAuto = operation.action == .join && operation.owner.cause == .explicitAuto
+                    && observation.identity.queued && observation.identity.sessionID == nil
+                    && !cpRunFromWire(stored.runWire).armed
                 journal.operation = nil
             }
             // Shared with Hearth Brain (`cpReadingActionable`).
@@ -473,6 +480,7 @@ public struct CpStateStore: Sendable {
                         journal.feedbackReads = reads
                     }
                 }
+                if joinedWithoutAuto { journal.feedback = .joinedWithoutAuto; journal.feedbackReads = nil }
             }
             stored.journal = journal
             stored.reading = CpStoredReading(provider: observation.provider, observedAt: observedAt)
@@ -555,13 +563,14 @@ public struct CpStateStore: Sendable {
     }
 
     public func authorizeAndStart(credential: CpRequestCredential, purpose: CpRequestPurpose,
-                                  now: Date = .now,
+                                  now: Date = .now, mayStart: () -> Bool = { true },
                                   synchronousStart: (CpDispatchAdmission) -> Void) throws -> CpDispatchAdmission? {
         try requireFinite(now)
         return try locked {
             var stored = try read()
             if expireOperation(&stored, now: now) { try write(stored) }
             guard self.credential(stored, authority: credential.authority, purpose: purpose, now: now) == credential else { return nil }
+            guard mayStart() else { throw CpSendTooLate() }
             let admission = CpDispatchAdmission(id: UUID().uuidString, authority: credential.authority,
                 credentialRevision: credential.revision, purpose: purpose, startedAt: now)
             if case .mutation = purpose {
@@ -702,6 +711,9 @@ public struct CpStateStore: Sendable {
             case .refused:
                 stored.journal!.operation = nil; stored.journal!.feedback = .unavailable
                 parkAutomaticFailure(&stored, operation: operation)
+            case .notSent:
+                guard operation.stage != .admitted else { return nil }
+                stored.journal!.operation = nil; noteNotSent(&stored, operation: operation)
             case .cancelledBeforeAdmission:
                 guard operation.stage != .admitted else { return nil }
                 stored.journal!.operation = nil; stored.journal!.feedback = .detailsChanged
@@ -966,10 +978,19 @@ public struct CpStateStore: Sendable {
             stored.journal!.operation!.reconciliationAfter = now
             stored.journal!.feedback = .noResponse
         } else {
-            stored.journal!.operation = nil; stored.journal!.feedback = .detailsChanged
+            stored.journal!.operation = nil
+            // Never admitted, so never sent (the process stopped before it could be).
+            if operation.owner.cause == .autoStep { stored.journal!.feedback = .detailsChanged }
+            else { noteNotSent(&stored, operation: operation) }
         }
         parkAutomaticFailure(&stored, operation: operation)
         return true
+    }
+
+    private func noteNotSent(_ stored: inout Stored, operation: CpOwnedOperation) {
+        stored.journal!.feedback = .notSent
+        stored.journal!.feedbackAction = operation.action
+        stored.journal!.feedbackReads = nil
     }
 
     private func parkAutomaticFailure(_ stored: inout Stored, operation: CpOwnedOperation) {

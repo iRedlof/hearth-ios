@@ -26,5 +26,8 @@ public final class CpBrainDispatch: @unchecked Sendable {
     var neverLeft: Bool { lock.withLock { refused && !allowed } }
 
     /// The running command's check, for `HaClient`'s dispatch boundary.
-    static func boundary() -> (@Sendable () -> Bool)? { current.map { dispatch in { dispatch.mayLeave() } } }
+    static func boundary() -> (@Sendable () -> Bool)? {
+        guard let dispatch = current else { return nil }
+        return { dispatch.mayLeave() }
+    }
 }

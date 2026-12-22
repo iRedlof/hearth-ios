@@ -11,6 +11,10 @@ public enum CpOperationCause: String, Codable, Sendable { case manual, explicitA
 public enum CpOperationStage: String, Codable, Sendable { case claimed, preflighted, admitted, uncertain }
 public enum CpFeedback: String, Codable, Sendable, Error {
     case detailsChanged, offerChanged, sessionChanged, noResponse, unavailable
+    /// Its send deadline passed first: nothing left the phone. The card names the action (`cpNotSentLine`).
+    case notSent
+    /// Join + Auto's join was unanswered, and the next read found it in line: Auto wasn't started.
+    case joinedWithoutAuto
     public var message: String {
         switch self {
         case .detailsChanged: "Details changed · Refresh to continue"
@@ -18,6 +22,8 @@ public enum CpFeedback: String, Codable, Sendable, Error {
         case .sessionChanged: "Session changed · Refresh to check"
         case .noResponse: "No response · Refresh to check"
         case .unavailable: "Couldn't check · Refresh to retry"
+        case .notSent: cpNotSentLine(nil)
+        case .joinedWithoutAuto: "Joined · Auto didn't start"
         }
     }
     public var caption: String {
@@ -27,6 +33,8 @@ public enum CpFeedback: String, Codable, Sendable, Error {
         case .sessionChanged: "Session\nchanged"
         case .noResponse: "No\nresponse"
         case .unavailable: "Check\nfailed"
+        case .notSent: "Not\nsent"
+        case .joinedWithoutAuto: "Auto didn't\nstart"
         }
     }
 }
@@ -79,7 +87,7 @@ public enum CpClaimResult: Sendable, Equatable {
     case claimed(CpOperationOwner), modeChanged(CpStoreSnapshot), rejected(CpFeedback)
 }
 public enum CpOperationOutcome: Sendable {
-    case success, refused(String), cancelledBeforeAdmission, uncertain
+    case success, refused(String), cancelledBeforeAdmission, notSent, uncertain
 }
 
 public struct CpAutoResult: Sendable {
@@ -176,6 +184,8 @@ struct CpActionJournal: Codable {
     /// How many idle reads the current `feedback` has already been shown for. Optional so records
     /// written before this field existed still decode.
     var feedbackReads: Int?
+    /// The action a `.notSent` feedback names. Optional, as above.
+    var feedbackAction: CpOwnedAction?
     var autoFailureTarget: CpObservedIdentity?
 }
 

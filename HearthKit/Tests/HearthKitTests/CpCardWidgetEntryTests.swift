@@ -32,6 +32,18 @@ struct CpCardWidgetEntryTests {
         #expect(fromStage?.keys.map(\.title) == ["Snooze now", "Accept now"])
     }
 
+    @Test("A phone command's outcome is on the run card, with Auto off (QA-41, QA-68)",
+          arguments: ["Joined · Auto didn't start", "Leave wasn't sent", "No response · Refresh to check"])
+    func phoneOutcomeIsDrawn(line: String) throws {
+        let s = CpCardSurfaceParityTests.state("WAITING")
+        var snap = Self.snap(s)
+        snap.statusLine = line
+        let card = try #require(CpCardModel.widget(snap, stage: Self.stage(s), now: Self.now))
+        #expect(card.caption == CpCardCaption(text: line, warn: true))
+        #expect(card.keys.map(\.title) == ["Leave"])
+        #expect(card.spoken.contains(line))
+    }
+
     @Test("No state in the entry (idle, signed out, unread): no card, the Beacon card draws it")
     func noStateNoCard() {
         let s = CpCardSurfaceParityTests.state("ACCEPT_PENDING")

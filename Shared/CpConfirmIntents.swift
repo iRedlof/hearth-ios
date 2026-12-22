@@ -198,6 +198,7 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
 @MainActor func cpConfirmAnswer(_ surface: CpConfirmSurface, token: String, answer wire: String) async {
     let tapAt = Date()
     let dispatch = CpBrainDispatch(clock: WidgetDispatchClock(tap: tapAt))
+    let phoneDeadline = CpSendDeadline(tap: tapAt)
     // On the widget, WidgetKit draws it again once this returns, on every path (a tooSoon, a busy, a
     // cancel, a send): that draw is named for it, after any reload the run left before (F-96).
     defer { if surface == .widget { CpPhoneLog.noteReload(.intentReturn) } }
@@ -250,7 +251,9 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     guard brainMode else {
         // The phone's own ChargePoint: the step closed; the card shows its run, as before.
         await cpConfirmRedraw(surface, token: token, wire: nil)
-        await CpCardSource.send(chosen.step, origin: chosen.origin, via: via)
+        await CpSendDeadline.$tapped.withValue(phoneDeadline) {
+            _ = await CpCardSource.send(chosen.step, origin: chosen.origin, via: via)
+        }
         return
     }
     await cpConfirmRedraw(surface, token: token, wire: wire)
