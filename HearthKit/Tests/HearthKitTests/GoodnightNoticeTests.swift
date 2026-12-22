@@ -36,14 +36,23 @@ struct GoodnightNoticeTests {
 
     // MARK: - If iOS ends the run
 
-    /// Each name goes once its step is seen done. The time it is due stays the same.
+    /// The garage gets its own name once it is read, and each name goes once its step is seen done. The time it is due stays the same.
     @Test func eachNameGoesAsItsStepSucceeds() async {
         let shown = await Self.goodnight(House())
         #expect(shown.all == [GoodnightNotice(title: Self.may, body: "Check the garage, Test Door and the alarm."),
-                              GoodnightNotice(title: Self.may, body: "Check the garage and the alarm."),
-                              GoodnightNotice(title: Self.may, body: "Check the garage."), nil, nil])
+                              GoodnightNotice(title: Self.may, body: "Check Test garage, Test Door and the alarm."),
+                              GoodnightNotice(title: Self.may, body: "Check Test garage and the alarm."),
+                              GoodnightNotice(title: Self.may, body: "Check Test garage."), nil, nil])
         let due = shown.times.compactMap { $0 }
-        #expect(due[0] == GoodnightAlert.delay && due[2] < due[1] && due[1] < due[0], "still \(GoodnightAlert.delay) s after the action")
+        #expect(due[0] == GoodnightAlert.delay && due == due.sorted(by: >), "still \(GoodnightAlert.delay) s after the action")
+    }
+
+    /// "the garage" only for one Home Assistant has no name for, or before it is read.
+    @Test func aGarageWithoutANameIsTheGarage() async {
+        let house = House([(id: House.garage, state: "open", more: #","device_class":"garage","supported_features":15"#)])
+        house.status = ["/api/services/cover/close_cover": 400]
+        let shown = await Self.goodnight(house, ha: house.haConfig(lock: "", panel: ""), seen: false)
+        #expect(shown.all == [GoodnightNotice(title: Self.may, body: "Check the garage."), GoodnightNotice(title: Self.finish, body: "Garage didn't close.")])
     }
 
     @Test(arguments: [(["the garage"], "Check the garage."), (["the garage", "Test Door"], "Check the garage and Test Door."),
@@ -75,12 +84,12 @@ struct GoodnightNoticeTests {
 
     @Test func aFailureNamesItselfAndLightsAloneNeverDo() async {
         let garage = House(); garage.status = ["/api/services/cover/close_cover": 400]
-        #expect(await Self.goodnight(garage, seen: false).all.last == GoodnightNotice(title: Self.finish, body: "Garage didn't close."))
+        #expect(await Self.goodnight(garage, seen: false).all.last == GoodnightNotice(title: Self.finish, body: "Test garage didn't close."))
         let lights = House(); lights.ignored = ["light.test_lamp", "light.test_spot"]
         #expect(await Self.goodnight(lights, seen: false).all.last == .some(nil))
         let both = House(); both.ignored = ["light.test_spot"]; both.status = garage.status
         #expect(await Self.goodnight(both, seen: false).all.last
-            == GoodnightNotice(title: Self.finish, body: "Garage didn't close. Some lights weren't turned off."))
+            == GoodnightNotice(title: Self.finish, body: "Test garage didn't close. Some lights weren't turned off."))
     }
 
     /// The alarm alone: its own title, unless it is armed or nobody knows.

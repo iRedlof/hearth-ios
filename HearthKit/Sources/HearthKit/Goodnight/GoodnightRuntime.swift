@@ -86,7 +86,7 @@ public struct GoodnightRuntime: Sendable {
         for id in plan.covers {
             let step = await closeGarage(id, start)
             if let step { garages.append(step) }
-            steps.covers[id] = step.map { ($0.name, $0.outcome) }
+            steps.covers[id] = step.map { ($0.name, $0.hasOwnName, $0.outcome) }
             await tell()
         }
         var lights = await turnOffLights()
@@ -97,14 +97,14 @@ public struct GoodnightRuntime: Sendable {
         steps.alarm = alarm.outcome
         await tell()
         await confirm(&garages, &lights, &alarm) { garages, alarm in
-            for garage in garages { steps.covers[garage.id] = (garage.name, garage.outcome) }
+            for garage in garages { steps.covers[garage.id] = (garage.name, garage.hasOwnName, garage.outcome) }
             steps.alarm = alarm.outcome
             await tell()
         }
         if let mode = plan.armMode { await readAfterDisarm(&alarm, mode, start) }
         steps.alarm = alarm.outcome
         await tell()
-        return (GoodnightResult(garages: garages.map { .init(name: $0.name, outcome: $0.outcome) },
+        return (GoodnightResult(garages: garages.map { .init(name: $0.name, outcome: $0.outcome, hasOwnName: $0.hasOwnName) },
                                 lights: lights.outcome, lock: lock.outcome, alarm: alarm.outcome, arm: alarm.theirs ? nil : alarm.sent,
                                 keptWentOff: lights.wentOff.map(\.name), untoldLights: lights.untold, rememberedLights: lights.remembered,
                                 lockName: lockName), garages.map(\.id) + lights.ids)
@@ -114,21 +114,21 @@ public struct GoodnightRuntime: Sendable {
     private struct Steps {
         let order: [String]
         /// A cover that proves not to be a garage goes.
-        var covers: [String: (name: String, outcome: GoodnightOutcome)]
+        var covers: [String: (name: String, hasOwnName: Bool, outcome: GoodnightOutcome)]
         var lock: GoodnightOutcome
         var alarm: GoodnightOutcome
         let lockName: String
 
         init(_ plan: GoodnightPlan, lockName: String) {
             order = plan.covers
-            covers = Dictionary(uniqueKeysWithValues: plan.covers.map { ($0, (doorFallbackName($0), .notDone)) })
+            covers = Dictionary(uniqueKeysWithValues: plan.covers.map { ($0, (doorFallbackName($0), false, .notDone)) })
             lock = plan.lockId == nil ? .done : .notDone
             alarm = plan.armMode == nil ? .done : .notDone
             self.lockName = lockName
         }
 
         var open: [String] {
-            order.compactMap { covers[$0] }.filter { $0.outcome != .done }.map { GoodnightNotice.garage($0.name, several: covers.count > 1) }
+            order.compactMap { covers[$0] }.filter { $0.outcome != .done }.map { covers.count > 1 || $0.hasOwnName ? $0.name : "the garage" }
                 + (lock == .done ? [] : [lockName]) + (alarm == .done ? [] : [GoodnightNotice.alarm])
         }
     }
@@ -202,6 +202,7 @@ public struct GoodnightRuntime: Sendable {
     private struct GarageStep {
         let id: String
         let name: String
+        var hasOwnName = false
         /// `noAnswer` until a later reading finds it closed.
         var outcome: GoodnightOutcome
         /// This run's Close may have arrived, so nobody can say it was left alone.
@@ -219,9 +220,10 @@ public struct GoodnightRuntime: Sendable {
         let read = doorFromState(json)
         guard let door = read, door.id == id, !["unknown", "unavailable"].contains(door.state)
         else { return GarageStep(id: id, name: read?.name ?? doorFallbackName(id), outcome: .unread) }
+        let hasOwnName = Self.hasOwnName(json)
         let readAt = clock.now
         step.preflight(ended: readAt)
-        func ended(_ outcome: GoodnightOutcome) -> GarageStep { GarageStep(id: id, name: door.name, outcome: outcome) }
+        func ended(_ outcome: GoodnightOutcome) -> GarageStep { GarageStep(id: id, name: door.name, hasOwnName: hasOwnName, outcome: outcome) }
         if let left = left(id) { return ended(.left(left)) }
         if door.state == "closed" { return ended(.done) }
         if ["open", "opening"].contains(door.state), start.secured.contains(id) { return ended(.left(.openedSince)) }
@@ -233,6 +235,11 @@ public struct GoodnightRuntime: Sendable {
         }
         if !sent.ours, let left = left(id) { return ended(.left(left)) }
         return GarageStep(id: id, name: door.name, outcome: sent.mayHaveArrived ? .noAnswer : .notDone, sent: sent.ours)
+    }
+
+    private static func hasOwnName(_ json: String) -> Bool {
+        let row = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+        return ((row?["attributes"] as? [String: Any])?["friendly_name"] as? String)?.isEmpty == false
     }
 
     /// The garage picked in Hearth is one even if Home Assistant doesn't call it a garage or gate: it

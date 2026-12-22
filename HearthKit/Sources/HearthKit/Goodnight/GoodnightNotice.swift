@@ -18,7 +18,6 @@ public struct GoodnightNotice: Sendable, Equatable {
     }
 
     static let alarm = "the alarm"
-    static func garage(_ name: String, several: Bool) -> String { several ? name : "the garage" }
 }
 
 extension GoodnightResult {

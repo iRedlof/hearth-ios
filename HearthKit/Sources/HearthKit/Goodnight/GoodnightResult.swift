@@ -64,7 +64,11 @@ public struct GoodnightResult: Sendable, Equatable {
     public struct Garage: Sendable, Equatable {
         public let name: String
         public let outcome: GoodnightOutcome
-        public init(name: String, outcome: GoodnightOutcome) { self.name = name; self.outcome = outcome }
+        /// Home Assistant has a name for it; else `name` is made from its id.
+        public let hasOwnName: Bool
+        public init(name: String, outcome: GoodnightOutcome, hasOwnName: Bool = false) {
+            self.name = name; self.outcome = outcome; self.hasOwnName = hasOwnName
+        }
     }
 
     public let garages: [Garage]
@@ -107,7 +111,7 @@ public struct GoodnightResult: Sendable, Equatable {
 
     /// What the action answers, and what its late notification says.
     public var summary: String {
-        ([headline].compactMap { $0 } + otherNotes(closed: "wasn't closed") + alarmNotes).joined(separator: " ")
+        ([headline].compactMap { $0 } + otherNotes() + alarmNotes).joined(separator: " ")
     }
     /// nil: neither finished nor failed, as only an exit delay is left, or some lights can't be told.
     private var headline: String? {
@@ -118,7 +122,7 @@ public struct GoodnightResult: Sendable, Equatable {
 
     /// For the notification: what a door didn't do, with the lights beside it. nil: every door is as asked.
     var untold: String? {
-        garagesClosed && locked ? nil : otherNotes(closed: "didn't close").joined(separator: " ")
+        garagesClosed && locked ? nil : otherNotes(inNotice: true).joined(separator: " ")
     }
 
     private static let didntFinish = "Goodnight didn't finish."
@@ -130,15 +134,18 @@ public struct GoodnightResult: Sendable, Equatable {
     static let isNotArmed = "The alarm isn't armed."
 
     /// One sentence for each thing to say, but for the alarm.
-    private func otherNotes(closed: String) -> [String] {
+    /// `inNotice`: a garage goes by its own name there even when it is the only one.
+    private func otherNotes(inNotice: Bool = false) -> [String] {
         let several = garages.count > 1
+        let closed = inNotice ? "didn't close" : "wasn't closed"
         var lines = garages.compactMap { garage -> String? in
-            switch garage.outcome {
+            let byName = several || (inNotice && garage.hasOwnName)
+            return switch garage.outcome {
             case .done: nil
-            case .unread: "Couldn't read \(several ? garage.name : "the garage"), so it wasn't closed."
-            case .noAnswer: "No answer from \(several ? garage.name : "the garage")."
-            case .left(let left): left.sentence(several ? garage.name : "the garage")
-            case .notDone, .partly, .arming, .armedOther, .leftArmed, .leftBusy: "\(several ? garage.name : "Garage") \(closed)."
+            case .unread: "Couldn't read \(byName ? garage.name : "the garage"), so it wasn't closed."
+            case .noAnswer: "No answer from \(byName ? garage.name : "the garage")."
+            case .left(let left): left.sentence(byName ? garage.name : "the garage")
+            case .notDone, .partly, .arming, .armedOther, .leftArmed, .leftBusy: "\(byName ? garage.name : "Garage") \(closed)."
             }
         }
         switch lights {

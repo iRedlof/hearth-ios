@@ -74,7 +74,7 @@ struct GoodnightAlertTests {
 
     /// Its answer came too late to be seen: the notification says what failed, and nothing when all is as asked.
     @Test func aLateEndReplacesTheAlertWithTheResult() async {
-        for (pause, at, last) in [(400.0, 2, "now: Goodnight didn't finish. Garage didn't close. Lights weren't turned off. Door wasn't locked. Alarm wasn't armed."),
+        for (pause, at, last) in [(400.0, 2, "now: Goodnight didn't finish. Test garage didn't close. Lights weren't turned off. Door wasn't locked. Alarm wasn't armed."),
                                   (31, 0, "removed")] {
             let (house, phone) = (House(), Phone())
             house.closing = 3
@@ -184,10 +184,10 @@ struct GoodnightAlertTests {
         house.exitDelay = 60
         house.before = { if $0 == 0 { house.pass(70) } }
         _ = await phone.goodnight(house)
-        #expect(phone.log.last?.hasSuffix(": Goodnight didn't finish. Garage didn't close. Couldn't confirm the alarm armed · Check again") == true)
+        #expect(phone.log.last?.hasSuffix(": Goodnight didn't finish. Test garage didn't close. Couldn't confirm the alarm armed · Check again") == true)
         house.pass(60)
         await phone.read(house)
-        #expect(phone.log.last == "now: Goodnight didn't finish. Garage didn't close.")
+        #expect(phone.log.last == "now: Goodnight didn't finish. Test garage didn't close.")
     }
 
     // MARK: - Lost replies and other modes
@@ -276,7 +276,7 @@ struct GoodnightAlertTests {
         }
         _ = await phone.goodnight(house)
         #expect(house.services().last == "lock/lock")
-        #expect(phone.every == ["in 310: Goodnight may not have finished. Check the garage, Test Door and the alarm."])
+        #expect(phone.every.count == 2 && phone.every.last?.hasSuffix(": Goodnight may not have finished. Check Test garage, Test Door and the alarm.") == true)
     }
 
     /// Paused right at its start and replaced there: it schedules nothing, or gives the notice back.
