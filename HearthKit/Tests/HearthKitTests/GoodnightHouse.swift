@@ -48,6 +48,8 @@ final class GoodnightHouse: @unchecked Sendable {
     var before: (@Sendable (Int) -> Void)?
     /// The status a path answers instead; the command isn't done.
     var status: [String: Int] = [:]
+    /// Signed in, not with a pasted token.
+    var signedIn = false
     /// Accepted, but nothing happens.
     var ignored: Set<String> = []
     /// What a light becomes when it is switched off, if not `off`.
@@ -109,7 +111,7 @@ final class GoodnightHouse: @unchecked Sendable {
 
     func haConfig(doors: [String] = [], garage: String? = GoodnightHouse.garage, lock: String = GoodnightHouse.door,
                   panel: String = GoodnightHouse.panel) -> HaConfig {
-        HaConfig(baseUrl: "https://home.invalid", token: "inert", entityId: panel, lockId: lock,
+        HaConfig(baseUrl: "https://home.invalid", token: signedIn ? "" : "inert", entityId: panel, refreshToken: signedIn ? "inert" : "", lockId: lock,
                  doorIdsJson: "[" + doors.map { #""\#($0)""# }.joined(separator: ",") + "]", garageId: garage ?? "")
     }
 
