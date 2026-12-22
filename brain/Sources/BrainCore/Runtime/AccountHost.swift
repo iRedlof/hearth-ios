@@ -83,6 +83,8 @@ public actor AccountHost {
     /// Every credential save, one at a time across all accounts, so the duplicate-email check
     /// and the save it allows can never interleave with another account's save.
     private var credentialSaves = FIFOGate()
+    /// Every push registration, one at a time across all accounts (`registerPush`).
+    var pushRegistrations = FIFOGate()
 
     public init(role: BrainRole, registry: any AccountRegistry, gate: any CallGate, secrets: SecretRegistry,
                 log: BrainLog, clock: any BrainClock, keyDirectory: URL, phoneIds: PhoneIds,
@@ -106,6 +108,7 @@ public actor AccountHost {
         for record in try await registry.load() where units[record.id] == nil {
             _ = try await adopt(record)
         }
+        await settleSharedTokens()
         await log.info("\(units.count) account(s) loaded (\(role.rawValue), at most \(role.maxAccounts))")
     }
 
@@ -486,6 +489,12 @@ public actor AccountHost {
         }
         try await unit.runtime.saveCredentials(credentials)
     }
+
+    /// Every account's runtime but `id`'s.
+    func runtimes(but id: AccountId) -> [AccountRuntime] { units.values.filter { $0.id != id }.map(\.runtime) }
+
+    /// Every account's runtime.
+    var runtimes: [AccountRuntime] { units.values.map(\.runtime) }
 
     // MARK: - The APNs key (one per brain)
 

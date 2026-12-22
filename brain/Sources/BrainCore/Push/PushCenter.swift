@@ -53,6 +53,8 @@ public actor PushCenter {
     var sends: [String: [Date]] = [:]
     /// Tokens APNs asked to slow down (429), until when.
     var heldUntil: [String: Date] = [:]
+    /// Tokens another account holds now (`release`): a push waiting to retry is not sent to one.
+    var released: Set<String> = []
     /// When each phone was last sent a widget push (`PushPolicy.widgetGap`).
     var lastWidgetAt: [String: Date] = [:]
     private var delayedWake: Task<Void, Never>?
@@ -116,6 +118,8 @@ public actor PushCenter {
     /// latest named one, or it has not registered since the brain started.
     func activityLoss(of deviceId: String) -> ActivityLoss? { activityLosses[deviceId.lowercased()] }
 
+    func dropActivityLoss(of deviceId: String) { activityLosses[deviceId] = nil }
+
     /// Where a run started off the phone is told (`PushBook.offPhoneTarget`).
     func offPhoneDevice() async -> PushDevice? {
         await current()
@@ -176,6 +180,7 @@ public actor PushCenter {
         try writeBook(next)
         let id = device.deviceId.lowercased()
         activityLosses[id] = ActivityLoss.after(activityLosses[id], registering: device, at: clock.now())
+        released.subtract(device.tokens)
         await adopt(next)
         // Again, now the book is written: a forget that ran at the suspension above may have
         // unregistered a token this registration sent and wrote back (adding is harmless).
@@ -396,11 +401,13 @@ public actor PushCenter {
         return encoder
     }
 
-    /// Makes `next` the book; tokens it no longer holds stop being secrets (they are dead).
-    func adopt(_ next: PushBook) async {
+    /// Makes `next` the book; tokens it no longer holds stop being secrets (they are dead), but
+    /// for `elsewhere`: another account's phone holds those.
+    func adopt(_ next: PushBook, elsewhere: [String] = []) async {
         let gone = book.allTokens.filter { !next.allTokens.contains($0) }
         book = next
-        if !gone.isEmpty { await secrets.remove(credentials: gone) }
+        let dead = gone.filter { !elsewhere.contains($0) }
+        if !dead.isEmpty { await secrets.remove(credentials: dead) }
         for token in gone {
             sends[token] = nil
             heldUntil[token] = nil
