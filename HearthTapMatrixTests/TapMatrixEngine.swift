@@ -135,6 +135,7 @@ final class TapMatrix {
         let base = bodyHash(frame)
         currentMarker = widgetFrame(containing: Self.site) != nil ? Self.site : "ChargePoint"
         homeBase = homeHash()
+        signatureKeys = labels(in: frame).filter(\.isButton).map(\.label)
         baseSignature = liveSignature(frame)
         defer { currentMarker = nil; homeBase = ""; baseSignature = nil }
         let explicit = group["cases"] as? [[String: Any]] ?? []
@@ -642,10 +643,9 @@ final class TapMatrix {
         var closeCounts: [String: Int] = [:], closeLeft: [String] = []
         let closeAbsent = ["Not yet", "Cancel"] + (expect["absent"] as? [String] ?? [])
         if front == "springboard", outcome == "closes" {
-            func readClose() {   // one live read for every key and word
-                let items = cardItems(frame())
-                closeCounts = Dictionary(uniqueKeysWithValues: Set(caseBaseKeys).map { k in (k, items.map { Self.count(k, button: true, in: $0) } ?? -1) })
-                closeLeft = closeAbsent.filter { w in items.map { Self.count(w, button: Self.stepButtonWords.contains(w), in: $0) } ?? 1 != 0 }
+            func readClose() {   // by query counts (no snapshot, no element read)
+                closeCounts = Dictionary(uniqueKeysWithValues: Set(caseBaseKeys).map { ($0, liveCount($0, button: true, in: frame())) })
+                closeLeft = closeAbsent.filter { liveCount($0, button: Self.stepButtonWords.contains($0), in: frame()) != 0 }
             }
             let until = Date().addingTimeInterval(12)
             readClose()
@@ -724,10 +724,14 @@ final class TapMatrix {
             var tapAgain = false, captionDrawn = false, lastRead: [String] = []
             let until = Date().addingTimeInterval(12)
             repeat {
-                if let items = cardItems(frame()) {
+                if let scope = scopeFor(frame()) {
+                    tapAgain = scope.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Tap again'")).count > 0
+                    captionDrawn = caption.allSatisfy { w in liveCount(w, button: false, in: frame()) >= 1 }
+                } else if scope == nil {   // the island: SpringBoard's snapshot of its frame
+                    let items = labels(in: frame())
                     lastRead = items.map(\.label)
                     tapAgain = items.contains { $0.label.contains("Tap again") }
-                    captionDrawn = caption.allSatisfy { w in Self.count(w, button: false, in: items) >= 1 }
+                    captionDrawn = caption.allSatisfy { w in items.contains { !$0.isButton && $0.label == w } }
                 }
                 if tapAgain && captionDrawn { break }
                 Thread.sleep(forTimeInterval: 0.5)
@@ -909,18 +913,15 @@ final class TapMatrix {
 
     /// The card's live elements at its base, by digit shape (sorted), for ensureBase; nil without a scope.
     private var baseSignature: [String]?
+    /// The base's keys the signature counts (set with it).
+    private var signatureKeys: [String] = []
     func liveSignature(_ frame: CGRect) -> [String]? {
-        guard let scope = scopeFor(frame),
-              let snap = try? scope.snapshot() else { return nil }
-        var out: [String] = []
-        func walk(_ n: XCUIElementSnapshot) {
-            if !n.label.isEmpty, n.elementType == .button || n.elementType == .staticText {
-                out.append((n.elementType == .button ? "b:" : "t:") + Self.liveKey(n.label))
-            }
-            n.children.forEach(walk)
-        }
-        walk(snap)
-        return out.sorted()
+        // By query counts (no snapshot: one of a card with a step up took >12 s, rerun E): each base key's
+        // and each step key's count, and how many keys and texts the card has.
+        guard let scope = scopeFor(frame) else { return nil }
+        let keys = Set(signatureKeys).union(Self.stepButtonWords).sorted()
+        return keys.map { "b:\($0)=\(scope.buttons.matching(Self.livePredicate($0)).count)" }
+            + ["buttons=\(scope.buttons.count)", "texts=\(scope.staticTexts.count)"]
     }
 
     private var widgetFamily = "medium"
@@ -1295,6 +1296,7 @@ final class TapMatrix {
         let base = bodyHash(found)
         currentMarker = marker
         homeBase = homeHash()
+        signatureKeys = labels(in: found).filter(\.isButton).map(\.label)
         baseSignature = liveSignature(found)
         defer { currentMarker = nil; homeBase = ""; baseSignature = nil }
         for c in group["cases"] as? [[String: Any]] ?? [] {
@@ -1815,10 +1817,7 @@ final class TapMatrix {
 
     /// The card's keys at its base and a step's own keys, each counted by live query.
     func liveKeys(in frame: CGRect) -> [String: Int] {
-        let items = cardItems(frame)   // one read for every key; unread: -1 each (no no-op passes)
-        return Dictionary(uniqueKeysWithValues: Set(caseBaseKeys).union(Self.stepButtonWords).map { k in
-            (k, items.map { Self.count(k, button: true, in: $0) } ?? -1)
-        })
+        Dictionary(uniqueKeysWithValues: Set(caseBaseKeys).union(Self.stepButtonWords).map { ($0, liveCount($0, button: true, in: frame)) })
     }
 
     /// A no-op left the card's keys as they were (pure, self-tested): read before and after, both real
@@ -1999,42 +1998,22 @@ final class TapMatrix {
     /// accessibility query of the card's scope: each confirmed by its own snapshot and centred on the
     /// card. Never a cached read, never pixels. -1 when the card's scope isn't the card at `frame`.
     func liveCount(_ label: String, button: Bool, in frame: CGRect) -> Int {
-        guard let items = cardItems(frame) else { return -1 }
-        return Self.count(label, button: button, in: items)
+        if scope == nil { return labels(in: frame).filter { $0.label == label && $0.isButton == button }.count }
+        // A query's count (~0.3 s): no element attribute is read, so nothing can vanish mid-read, and no
+        // snapshot of the whole card (one took >12 s while the Snooze step was up, rerun E).
+        guard let scope = scopeFor(frame) else { return -1 }
+        return (button ? scope.buttons : scope.staticTexts).matching(Self.livePredicate(label)).count
     }
 
-    /// The card's buttons and texts now, from ONE read: a widget's scope snapshot (it throws, never fails
-    /// the method: per-element reads end the method when an element vanishes mid-redraw, XCTExpectFailure
-    /// or not, rerun A; its SET of elements is one consistent picture, only its frames can't be trusted and
-    /// none is needed here); without a scope (the island), SpringBoard's own snapshot of the frame, outside
-    /// any widget. nil when the read failed (a snapshot of a redrawing widget can take ~6 s and throw).
-    func cardItems(_ frame: CGRect) -> [(isButton: Bool, label: String)]? {
-        if scope == nil { return labels(in: frame).map { ($0.isButton, $0.label) } }
-        guard let scope = scopeFor(frame), let snap = try? scope.snapshot() else { return nil }
-        var out: [(isButton: Bool, label: String)] = []
-        func walk(_ n: XCUIElementSnapshot) {
-            if !n.label.isEmpty, n.elementType == .button || n.elementType == .staticText { out.append((n.elementType == .button, n.label)) }
-            n.children.forEach(walk)
-        }
-        walk(snap)
-        return out
-    }
-
-    /// How many of `items` carry `label` (digits by shape), of that kind (pure).
-    static func count(_ label: String, button: Bool, in items: [(isButton: Bool, label: String)]) -> Int {
-        let predicate = livePredicate(label)
-        return items.filter { $0.isButton == button && predicate.evaluate(with: ["label": $0.label]) }.count
-    }
-
-    /// Which of `words` the card draws now, from one live read: a step's "Not yet"/"Cancel" and the stage's
+    /// Which of `words` the card draws now, by query counts: a step's "Not yet"/"Cancel" and the stage's
     /// own keys must be keys; any other word is a key of the step ("10 min") or its caption, so it counts
-    /// drawn once as a key, or (no key of it) once as a text. nil when the read failed.
+    /// drawn once as a key, or (no key of it) once as a text. nil when the card's scope isn't found.
     func liveDrawn(_ words: [String], baseKeys: [String], in frame: CGRect) -> Set<String>? {
-        guard let items = cardItems(frame) else { return nil }
+        if scope != nil, scopeFor(frame) == nil { return nil }
         return Set(words.filter { w in
             let mustBeKey = Self.stepButtonWords.contains(w) || baseKeys.contains(w)
-            return Self.drawnOnce(mustBeKey: mustBeKey, keys: Self.count(w, button: true, in: items),
-                                  texts: { Self.count(w, button: false, in: items) })
+            return Self.drawnOnce(mustBeKey: mustBeKey, keys: liveCount(w, button: true, in: frame),
+                                  texts: { self.liveCount(w, button: false, in: frame) })
         })
     }
 
@@ -2077,13 +2056,8 @@ final class TapMatrix {
     private var settledEpoch = -1
     func settleTree(_ scope: XCUIElement) {
         guard settledEpoch != tapEpoch else { return }
-        func labels() -> [String]? {
-            guard let snap = try? scope.snapshot() else { return nil }
-            var out: [String] = []
-            // By shape: a ticking countdown is the same element from one second to the next.
-            func walk(_ n: XCUIElementSnapshot) { if !n.label.isEmpty { out.append("\(n.elementType.rawValue):\(Self.liveKey(n.label))") }; n.children.forEach(walk) }
-            walk(snap); return out
-        }
+        // By counts (a query's count reads no element, and never waits on a snapshot of the whole card).
+        func labels() -> [Int]? { [scope.buttons.count, scope.staticTexts.count] }
         let until = Date().addingTimeInterval(3)
         var last = labels()
         while Date() < until {
