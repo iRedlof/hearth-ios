@@ -248,8 +248,8 @@ public struct ThermostatBeaconView: View {
     private static let stepperSize = CGFloat(SetpointRowMetrics.symbolSize)
     /// Anything that can't be used while offline: clearly disabled, caption and value together.
     private static let disabledOpacity: Double = 0.45
-    /// A − / + that can't be used now.
-    private static let unusableKeyOpacity = 0.4
+    /// A − / + that can't be used now: the whole shade, as `UsableKey` has no disabled Button to halve it.
+    private static let unusableKeyOpacity = 0.2
     /// The Mode / Fan caption is small print over the value.
     private static let captionScale: CGFloat = 0.82
     private static let captionGap: CGFloat = 1

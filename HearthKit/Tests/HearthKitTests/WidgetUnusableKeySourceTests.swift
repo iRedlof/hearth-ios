@@ -64,4 +64,14 @@ struct WidgetUnusableKeySourceTests {
         #expect(pager.contains("UsableKey("))
         #expect(pager.contains(#".accessibilityLabel(enabled ? label : "\(label), unavailable")"#))
     }
+
+    /// A disabled plain Button drew its label at half strength on top of the view's own opacity. `UsableKey` has no
+    /// Button, so its number is the whole shade: 0.4 and 0.35 would draw these keys twice as bright as they were.
+    @Test("An unusable key keeps the shade the disabled Button had")
+    func shade() throws {
+        let thermostat = try WidgetNoOpenSourceTests.source("Shared/ThermostatBeaconView.swift")
+        #expect(thermostat.contains("static let unusableKeyOpacity = 0.2\n"))
+        #expect(thermostat.components(separatedBy: "dimmed: Self.unusableKeyOpacity").count == 3)
+        #expect(try WidgetNoOpenSourceTests.source("Shared/Panels/LightsSlot.swift").contains("static let pagerEndOpacity: Double = 0.175\n"))
+    }
 }
