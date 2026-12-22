@@ -420,6 +420,8 @@ public struct GoodnightRuntime: Sendable {
             return ended(.accepted)
         } catch {
             guard left.value == true else { return ended(theirs.value == true ? .theirs : .notSent) }
+            // Home Assistant can answer 401 after it began (QA-193): only a reading says.
+            if (error as? HaError)?.code == 401 { return ended(.unknown) }
             if case .refused = widgetSendFailure(error) { return ended(.refused) }
             return ended(.unknown)
         }
