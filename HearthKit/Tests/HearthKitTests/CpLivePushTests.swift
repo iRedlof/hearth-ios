@@ -417,8 +417,10 @@ import Testing
         let live = String(rest[..<(rest.range(of: "\n}\n")?.lowerBound ?? rest.endIndex)])
         #expect(live.contains("@ObservedObject private var refresh = RefreshSignal.shared"))
         let body = try #require(live.range(of: "var body: some View {"))
-        #expect(live[body.upperBound...].contains("CpDetailsSheet(card: inert ? nil : CpCardSource.current(), onSettings: onSettings)"),
+        #expect(live[body.upperBound...].contains("CpDetailsSheet(card: inert ? nil : CpCardSource.current(),"),
                 "the card is read in body, so each refresh reads it again")
+        #expect(live[body.upperBound...].contains("brainMode: !inert && CpBrainModeCache.runsChargePoint, onSettings: onSettings)"),
+                "who runs ChargePoint is read in body too, with the card (#291)")
 
         let plugs = try String(contentsOf: Self.root.appendingPathComponent("Shared/CpBrainPlugRefresh.swift"), encoding: .utf8)
         for (function, needed) in [("static func foreground() async {", "redraw: redrawAfterRead"),
