@@ -32,8 +32,8 @@ struct BrainLastUp: Codable, Sendable, Equatable {
 
 /// The brain's own heartbeat (QA-127: it was off for 9 h 34 min and nothing said so): the time is
 /// written once a minute while it runs, and once more, marked clean, when it stops as asked. The
-/// next start reads it, and the last line of every account's journal: the newer one is when the brain
-/// last ran, so heartbeats that could not be written (or an older brain in between, which writes none)
+/// next start reads it, and the last ChargePoint call in every account's journal: the newer one is when
+/// the brain last ran, so heartbeats that could not be written (or an older brain in between, which writes none)
 /// are no outage. Every account's outage is saved before the first new beat.
 actor BrainUptime {
     static let fileName = "uptime.json"
@@ -47,7 +47,7 @@ actor BrainUptime {
     private let directorySync: OwnerOnlyFile.DirectorySync
     /// No stop is written for a process that never beat (its clock was never known to be right).
     private var beaten = false
-    /// The accounts there were before this start, and the last line of each one's journal then.
+    /// The accounts there were before this start, and the last call in each one's journal then.
     private var accounts: [OutageKeeper] = []
     private var lastLines: [Date] = []
     private var beginning: Task<BrainOff?, Never>?
@@ -69,7 +69,24 @@ actor BrainUptime {
     /// An account from before this start, before anything runs.
     func watch(_ account: OutageKeeper) async {
         accounts.append(account)
-        if let last = await account.journal.newest(before: nil, limit: 1).first { lastLines.append(last.t) }
+        if let last = await lastCall(account.journal) { lastLines.append(last) }
+    }
+
+    /// The last ChargePoint call after the last beat. Only a call counts as a sign of life: none leaves
+    /// before `begin`, while a start that was cut off before it may have written other lines (a phone's
+    /// request, its own boot), which must not shorten the outage (#310's second review).
+    private func lastCall(_ journal: EventJournal) async -> Date? {
+        guard let previous else { return nil }
+        var before: String?
+        while true {
+            let page = await journal.newest(before: before, limit: JournalPolicy.viewLimit.upperBound)
+            for line in page {
+                if line.t <= previous.at { return nil }
+                if line.kind == .cpCall { return line.t }
+            }
+            guard let last = page.last, last.id != before else { return nil }
+            before = last.id
+        }
     }
 
     /// The first account to boot, with the clock right: measures the time off, saves an outage for
@@ -138,7 +155,7 @@ struct BrainOff: Sendable, Equatable {
     let until: Date
     let down: BrainDowntime
 
-    /// From the newer of the heartbeat and the journals' last lines (`lastLines`), none of them later
+    /// From the newer of the heartbeat and the journals' last calls (`lastLines`), none of them later
     /// than `now` (the clock went back). Nil without a heartbeat: a line only ever shortens the time
     /// off, since a restored backup has the journals and no heartbeat.
     init?(heartbeat: BrainLastUp?, lastLines: [Date], at now: Date) {

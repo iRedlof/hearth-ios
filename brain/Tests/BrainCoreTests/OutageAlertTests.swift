@@ -376,6 +376,23 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: Self.outageFile(second, Self.a)))
     }
 
+    /// A start that was cut off before its first heartbeat left lines of its own: the outage is still
+    /// measured from the last sign of the brain before that start.
+    @Test(arguments: [JournalEntry.Kind.request, .registration, .sessionEnded, .error])
+    func aCutOffStartsLinesDoNotShortenTheOutage(kind: JournalEntry.Kind) async throws {
+        let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
+        defer { h.cleanup() }
+        let journal = try #require(h.accounts[Self.a]).runtime.journal
+        h.clock.advance(3 * 3600)
+        for index in 0..<150 { journal.log(JournalEntry(t: h.clock.now() + Double(index) / 100, kind: kind)) }
+        await journal.flush()
+        h.clock.advance(20)
+        let (back, task) = try await Self.started(h)
+        await D.stop(back, task, clean: true)
+        #expect(Self.told(back) == [Self.line])
+        #expect(await D.downtimes(back).map(\.note) == ["Back after 3 h off (unclean stop)"])
+    }
+
     /// This start is cut off before the outage is saved: no line of its own may shorten the outage for the next.
     @Test func aStartCutOffBeforeItsFirstHeartbeatHidesNothing() async throws {
         let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
@@ -405,11 +422,15 @@ import Testing
 
     /// uptime.json could not be written for three hours while the brain ran (its journal went on), then
     /// a quick restart: no outage.
-    @Test func heartbeatsThatFailedAreNoOutage() async throws {
+    /// `after`: lines written after its last call, more of them than one page of the journal.
+    @Test(arguments: [0, 150]) func heartbeatsThatFailedAreNoOutage(after: Int) async throws {
         let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
         defer { h.cleanup() }
         let account = try #require(h.accounts[Self.a])
         account.runtime.journal.log(JournalEntry(t: h.clock.now() + 3 * 3600 - 40, kind: .cpCall))
+        for index in 0..<after {
+            account.runtime.journal.log(JournalEntry(t: h.clock.now() + 3 * 3600 - 39 + Double(index) / 100, kind: .request))
+        }
         await account.runtime.journal.flush()
         h.clock.advance(3 * 3600)
         let (back, task) = try await Self.started(h)
