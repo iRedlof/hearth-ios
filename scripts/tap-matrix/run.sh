@@ -139,6 +139,15 @@ app="$(find "$dd/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name Hearth.
 xctestrun="$(find "$dd/Build/Products" -maxdepth 1 -name 'HearthTapMatrix_*.xctestrun' | head -1)"
 xcode="$toolchain"
 
+# A scoped run taps only the scope's rows (scope_rows.py; the others are listed as not tapped). Always
+# set here, so nothing from outside can make a full run skip a row.
+TAPMATRIX_SCOPE_ROWS=""
+if [ -n "$scope" ]; then
+  TAPMATRIX_SCOPE_ROWS="$work/scope-rows.json"
+  python3 -I scripts/tap-matrix/scope_rows.py "$scope" "$TAPMATRIX_SCOPE_ROWS" || { log "the scope's rows can't be read"; exit 2; }
+fi
+export TAPMATRIX_SCOPE_ROWS
+
 # 3. The Simulator session (its own lock), torn down whatever happens.
 export TAPMATRIX_WORK="$work" TAPMATRIX_APP="$app" TAPMATRIX_XCTESTRUN="$xctestrun" TAPMATRIX_RESULTS_FILE="$results" \
        TAPMATRIX_EVIDENCE="$evidence" TAPMATRIX_ONLY="$only" TAPMATRIX_DEVICE="$device_type" TAPMATRIX_SHORT="$short" TAPMATRIX_RUN="$run_id"

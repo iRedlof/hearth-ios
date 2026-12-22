@@ -84,6 +84,27 @@ import json,sys; r=json.load(open(sys.argv[1])); v={x["id"]:x["result"] for x in
 assert r["result"]=="passed" and v=={"R-OK":"passed","R-BUG":"outOfScope"} and r["scope"]=="s" and r["scopeApproval"]["id"]=="TF-1", r
 assert r["outOfScope"]["why"]=="unchanged since TF 101, not gated"' "$t/out.json" \
   && echo "ok   scoped: out-of-scope rows are outOfScope (their failures not gated); the approval is in the record" || { echo "FAIL scoped record"; exit 1; }
+# Ruling B (2026-12-22): a scoped run doesn't tap out-of-scope rows: listed with counts, never passed.
+scoped() { rm -f "$t/out.json"; python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" --out "$t/out.json" \
+  --build "$t/build.json" --mode "$1" ${2:+--scope "$2"} --methods "$t/methods.jsonl" --expected-methods "$t/meant.txt" >/dev/null; }
+says() { python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); v={x["id"]:x for x in r["rows"]}; assert eval(sys.argv[2]), r' "$t/out.json" "$1" && echo "ok   $2" || { echo "FAIL $2"; exit 1; }; }
+echo '{"groups":[{"id":"g","surface":"x","method":"m1","cases":[{"id":"g#0","row":"R-OK"},{"id":"g#1","row":"R-BUG"}]}],"notAutomated":{}}' > docs/tap-matrix/cases.json
+ok='{"group":"g","case":"g#0","row":"R-OK","target":"a","result":"passed"}'
+skip() { printf '{"group":"g","case":"%s","row":"%s","target":"b","result":"outOfScope","detail":"outOfScope, not tapped"}' "$1" "$2"; }
+printf '%s\n%s\n{"group":"g","row":"RESET","target":"alarm state","result":"reset","detail":"cleared x"}\n' "$ok" "$(skip g#1 R-BUG)" > "$t/r.jsonl"; scoped "$t/scoped.json" s
+says 'r["result"]=="passed" and v["R-BUG"]["result"]=="outOfScope" and v["R-BUG"]["notTapped"]==1 and r["outOfScopeNotTapped"]["count"]==1 and r["outOfScopeNotTapped"]["controls"][0]["result"]=="outOfScope, not tapped" and r["cases"]["total"]==1 and r["cases"]["passed"]==1' "scoped: a row not tapped is listed and counted, and is no pass"
+says 'r["resets"]==[{"group":"g","detail":"cleared x"}]' "each alarm reset is in the record with what it cleared, and is no case"
+printf '%s\n%s\n' "$(skip g#0 R-OK)" "$(skip g#1 R-BUG)" > "$t/r.jsonl"; scoped "$t/scoped.json" s
+says 'r["result"]=="failed" and v["R-OK"]["result"]=="notRun" and any("skipped as out of scope, but it" in h["detail"] for h in r["harnessFaults"])' "scoped: an in-scope row can't be skipped"
+printf '%s\n%s\n' "$ok" "$(skip g#1 R-NEW)" > "$t/r.jsonl"; scoped "$t/scoped.json" s
+says 'r["result"]=="failed" and any(h["target"]=="b" for h in r["harnessFaults"])' "scoped: a skipped row the table doesn't have fails the record"
+printf '%s\n' "$(skip g#1 R-BUG)" > "$t/r.jsonl"; scoped "$t/scoped.json" s
+says 'r["result"]=="failed" and v["R-OK"]["result"]=="notRun"' "scoped: an in-scope row with no result fails the record"
+printf '%s\n%s\n{"group":"g","row":"UNMAPPED-BUTTON","target":"New key","result":"failed"}\n' "$ok" "$(skip g#1 R-BUG)" > "$t/r.jsonl"; scoped "$t/scoped.json" s
+says 'r["result"]=="failed" and r["drawnWithoutRow"][0]["target"]=="New key"' "scoped: a control with no row still fails the record"
+printf '%s\n%s\n' "$ok" "$(skip g#1 R-BUG)" > "$t/r.jsonl"; scoped "$t/clean.json"
+says 'r["result"]=="failed" and len(r["harnessFaults"])>=1' "a full run with any row skipped fails the record"
+echo '{"notAutomated":{}}' > docs/tap-matrix/cases.json
 echo '{"s": {"rows": ["R-OK"], "outOfScope": "x"}}' > docs/tap-matrix/scopes.json
 python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" --out "$t/out2.json" \
   --build "$t/build.json" --mode "$t/scoped.json" --scope s --methods "$t/methods.jsonl" --expected-methods "$t/meant.txt" >/dev/null && { echo "FAIL scoped with no approval wrote a record"; exit 1; } \

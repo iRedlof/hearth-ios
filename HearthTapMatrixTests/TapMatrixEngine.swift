@@ -13,12 +13,15 @@ final class TapMatrix {
         let stub: URL
         let cases: URL
         let results: URL?
+        /// A scoped run's rows (scope_rows.py); nil: a full run, which taps everything.
+        let scopeRows: URL?
 
         static func load() -> Config? {
             let env = ProcessInfo.processInfo.environment
             guard let stub = env["TAPMATRIX_STUB"].flatMap(URL.init(string:)),
                   let cases = env["TAPMATRIX_CASES"].map(URL.init(fileURLWithPath:)) else { return nil }
-            return Config(stub: stub, cases: cases, results: env["TAPMATRIX_RESULTS"].map(URL.init(fileURLWithPath:)))
+            return Config(stub: stub, cases: cases, results: env["TAPMATRIX_RESULTS"].map(URL.init(fileURLWithPath:)),
+                          scopeRows: env["TAPMATRIX_SCOPE_ROWS"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) })
         }
     }
 
@@ -40,6 +43,30 @@ final class TapMatrix {
             throw NSError(domain: "TapMatrix", code: 1, userInfo: [NSLocalizedDescriptionKey: "cases.json is not an object"])
         }
         self.doc = doc
+        guard let url = config.scopeRows else { return }
+        // A scope that can't be read fails the method: it never means "skip" or "tap everything" by accident.
+        guard let lists = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any],
+              let inside = lists["inScope"] as? [String], !inside.isEmpty, let outside = lists["outOfScope"] as? [String] else {
+            throw NSError(domain: "TapMatrix", code: 2, userInfo: [NSLocalizedDescriptionKey: "scope-rows.json isn't a scope's rows"])
+        }
+        inScope = Set(inside); outOfScope = Set(outside)
+    }
+
+    // MARK: - A scoped run's rows
+
+    private var inScope = Set<String>(), outOfScope = Set<String>()
+
+    /// Not tapped only when the scope's own list says the row is out and nothing says it is in: a row in
+    /// neither list (unknown, or a full run's empty lists) is tapped.
+    static func skips(_ row: String, inScope: Set<String>, outOfScope: Set<String>) -> Bool {
+        outOfScope.contains(row) && !inScope.contains(row)
+    }
+
+    /// A control whose row (already decided) is out of the run's scope: listed as not tapped, never as passed.
+    private func skipped(gid: String, row: String, target: String) -> Bool {
+        guard Self.skips(row, inScope: inScope, outOfScope: outOfScope) else { return false }
+        write(gid: gid, row: row, target: target, result: "outOfScope", detail: "outOfScope, not tapped")
+        return true
     }
 
     var groups: [[String: Any]] { doc["groups"] as? [[String: Any]] ?? [] }
@@ -248,6 +275,7 @@ final class TapMatrix {
         let row = c["row"] as? String ?? "?"
         let target = c["target"] as? [String: Any] ?? [:]
         let expect = c["expect"] as? [String: Any] ?? [:]
+        if skipped(gid: gid, row: row, target: describe(target)) { return }
         currentStepWords = expect["outcome"] as? String == "step" ? expect["all"] as? [String] : nil
         stepBefore = nil; keysBefore = nil; rehostFault = nil
         guard ensureBase(frame: frame, base: base, reseed: reseed) else {
@@ -286,7 +314,7 @@ final class TapMatrix {
             judge(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq, before: markHash ?? before,
                   frame: frame)
         }
-        restore(frame: frame, base: base, reseed: reseed)
+        restore(gid: gid, frame: frame, base: base, reseed: reseed)
         let steps = target["steps"] as? [[String: Any]] ?? []
         if steps.contains(where: { $0["stub"] != nil }) { reseed() }
     }
@@ -521,6 +549,7 @@ final class TapMatrix {
                 continue
             }
             let row = rule["row"] as? String ?? "?"
+            if skipped(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + name) { continue }
             guard ensureBase(frame: frame, base: base, reseed: reseed) else {
                 record(gid: gid, row: row, target: name, pass: false, detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
             }
@@ -566,7 +595,7 @@ final class TapMatrix {
             tap(CGPoint(x: f.midX, y: f.midY))
             judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + name + (coveredPoint ? " (covered point)" : ""),
                   expect: expect, seq: seq, before: before, frame: frame)
-            restore(frame: frame, base: base, reseed: reseed)
+            restore(gid: gid, frame: frame, base: base, reseed: reseed)
         }
         // F-109b: an enlarged touch area may never overlap a neighbour: 3 pt outside every control,
         // on each side that stays inside the card and off every other control, nothing may happen.
@@ -584,6 +613,7 @@ final class TapMatrix {
             }
             // Every point, no cap (review I9): a card with 5 keys has up to 20.
             for (name, p) in points {
+                if skipped(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)") { continue }
                 guard ensureBase(frame: frame, base: base, reseed: reseed) else {
                     record(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)", pass: false,
                            detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
@@ -593,11 +623,12 @@ final class TapMatrix {
                 tap(p)
                 judge(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)",
                       expect: edge["expect"] as? [String: Any] ?? ["outcome": "noop"], seq: seq, before: before, frame: frame)
-                restore(frame: frame, base: base, reseed: reseed)
+                restore(gid: gid, frame: frame, base: base, reseed: reseed)
             }
         }
         if let blank = rules.first(where: { $0["blank"] as? Bool == true }) {
             for (i, p) in blankPoints(in: f, items: items).enumerated() {
+                if skipped(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i)") { continue }
                 guard ensureBase(frame: frame, base: base, reseed: reseed) else {
                     record(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i)", pass: false,
                            detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
@@ -607,7 +638,7 @@ final class TapMatrix {
                 tap(p)
                 judge(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i) (\(Int(p.x - f.minX)),\(Int(p.y - f.minY)))",
                       expect: blank["expect"] as? [String: Any] ?? [:], seq: seq, before: before, frame: frame)
-                restore(frame: frame, base: base, reseed: reseed)
+                restore(gid: gid, frame: frame, base: base, reseed: reseed)
             }
         }
     }
@@ -1026,7 +1057,7 @@ final class TapMatrix {
     /// from an app in front, whose own pixels would then count as the Home Screen.
     static func mayRebaseline(front: String, cardFound: Bool) -> Bool { front == "springboard" && cardFound }
 
-    private func restore(frame: () -> CGRect, base: String, reseed: () -> Void) {
+    private func restore(gid: String, frame: () -> CGRect, base: String, reseed: () -> Void) {
         if frontmost() != "springboard" {
             home()
             if let relocate = cardRelocate, let f = relocate() {
@@ -1038,6 +1069,30 @@ final class TapMatrix {
                 rebaselineHome()
             }
         }
+        if let since = resetSeq { resetAlarm(since: since, gid: gid, frame: frame, reseed: reseed) }
+    }
+
+    /// The stub log's place since when the alarm card's commands are counted; nil: not the alarm card.
+    private var resetSeq: Int?
+
+    /// Services that leave an operation on the alarm card (its panel, its door, its garage).
+    static func leavesOperation(_ services: [String]) -> [String] {
+        services.filter { s in ["alarm_control_panel.", "lock.", "cover."].contains { s.hasPrefix($0) } }
+    }
+
+    /// The alarm card keeps a command that wasn't confirmed ("Didn't arm", "Try again") until its next one
+    /// (QA-174, a product bug, judged by its own cases), so a case that sent one would hand it to the next.
+    /// The app's own DEBUG-only `-tapMatrixStubOff` forgets the connection and that command with it; then the
+    /// group's seed again. Each reset is written down with what it cleared. Two launches, inside the limit.
+    private func resetAlarm(since: Int, gid: String, frame: () -> CGRect, reseed: () -> Void) {
+        let sent = Self.leavesOperation(stubLog(since: since).services)
+        guard !sent.isEmpty else { return }
+        let keys = labels(in: frame()).filter(\.isButton).map(\.label)
+        Render.launch(["-tapMatrixStubOff"], appearance: .dark, demoHouse: false).terminate()
+        reseed()
+        resetSeq = stubSeq()
+        write(gid: gid, row: "RESET", target: "alarm state", result: "reset",
+              detail: "cleared the operation of \(sent.joined(separator: ", ")); the card's keys then: \(keys.joined(separator: ", "))")
     }
 
     // MARK: - The Live Activity, the island, the compact island
@@ -1382,7 +1437,8 @@ final class TapMatrix {
         // Screen" proof re-taken (rerun L: without it every later row of the group failed onHome).
         cardCache = found
         cardRelocate = { self.findWidget(marker: marker) }
-        defer { cardRelocate = nil }
+        defer { cardRelocate = nil; resetSeq = nil }
+        resetSeq = gallery == "Home Alarm" ? stubSeq() : nil
         let base = bodyHash(found)
         markerPrefix = false   // the other widgets are found by their marker inside a text (findWidget)
         currentMarker = marker
@@ -1390,14 +1446,17 @@ final class TapMatrix {
         signatureKeys = labels(in: found).filter(\.isButton).map(\.label)
         baseSignature = liveSignature(found)
         defer { currentMarker = nil; homeBase = ""; baseSignature = nil }
+        // A re-seed launches the app: as after any app in front, the Home Screen's proof is re-taken.
+        let reseed = {
+            self.seedStage(widgetSeed); self.home()
+            if self.findWidget(marker: marker) != nil { self.rebaselineHome() }
+        }
         for c in group["cases"] as? [[String: Any]] ?? [] {
             currentCase = c["id"] as? String   // review C2: every case answers exactly once
-            runCase(c, gid: gid, frame: locate, base: base,
-                    reseed: { self.seedStage(widgetSeed); self.home(); _ = self.findWidget(marker: marker) })
+            runCase(c, gid: gid, frame: locate, base: base, reseed: reseed)
         }
         if let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
-            discover(rules: rules, gid: gid, frame: locate, base: base, skip: Set(explicitKeys(group)),
-                     reseed: { self.seedStage(widgetSeed); self.home(); _ = self.findWidget(marker: marker) })
+            discover(rules: rules, gid: gid, frame: locate, base: base, skip: Set(explicitKeys(group)), reseed: reseed)
         }
     }
 
@@ -1444,6 +1503,7 @@ final class TapMatrix {
             currentCase = c["id"] as? String   // review C2: every case answers exactly once
             let row = c["row"] as? String ?? "?"
             let target = c["target"] as? [String: Any] ?? [:]
+            if skipped(gid: gid, row: row, target: describe(target)) { continue }
             var seed: [String: Any] = ["stage": target["stage"] as? String ?? "B-idle"]
             if let link = target["link"] { seed["link"] = link }
             // Seed only when this case's stage or link differs from the last one: each seed is a launch,
@@ -2651,9 +2711,13 @@ final class TapMatrix {
     private var currentCase: String?
 
     private func record(gid: String, row: String, target: String, pass: Bool, detail: String, outcome: String = "") {
-        var entry: [String: Any] = ["group": gid, "row": row, "target": target, "result": pass ? "passed" : "failed",
+        write(gid: gid, row: row, target: target, result: pass ? "passed" : "failed", detail: detail, outcome: outcome)
+    }
+
+    private func write(gid: String, row: String, target: String, result: String, detail: String, outcome: String = "") {
+        var entry: [String: Any] = ["group": gid, "row": row, "target": target, "result": result,
                                     "outcome": outcome, "detail": detail, "at": Date().timeIntervalSince1970]
-        if let id = currentCase, row != "*" { entry["case"] = id; currentCase = nil }
+        if let id = currentCase, row != "*", row != "RESET" { entry["case"] = id; currentCase = nil }
         guard let data = try? JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys]),
               let line = String(data: data, encoding: .utf8) else { return }
         NSLog("TAPMATRIX-RESULT %@", line)

@@ -116,6 +116,7 @@ AP='r["scopeApproval"]={"id":"TF-1","text":"scoped gate approved by owner","by":
 reset() { git checkout -q "$x" 2>/dev/null; git checkout -q -B "case-$RANDOM"; mkdir -p releases/ios; }
 reset; rec "releases/ios/$x.json" "$SC"; expect 1 "$(commit_rec sc-noapproval)" "scoped: a record without the owner approval is refused"
 reset; rec "releases/ios/$x.json" "$SC" "$AP" 'r["rows"][0]["result"]="outOfScope"'; expect 1 "$(commit_rec sc-inscope)" "scoped: an in-scope row can't be outOfScope"
+reset; rec "releases/ios/$x.json" "$SC" "$AP" 'del r["rows"][0]'; expect_why 1 "$(commit_rec sc-missing)" "scoped: an in-scope row missing from the record is refused" "table rows have no verdict"
 reset; rec "releases/ios/$x.json" "$SC" "$AP" 'r["mode"]["scope"]=""'; expect 1 "$(commit_rec sc-mode)" "scoped: a run whose mode doesn't name the scope is refused"
 reset; rec "releases/ios/$x.json" "$SC" "$AP"; : > "$o/summary.md"; ys="$(commit_rec sc-ok)"
 expect 0 "$ys" "scoped: with the owner approval, on the commit it ran, it is accepted"

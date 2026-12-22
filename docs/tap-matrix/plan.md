@@ -223,6 +223,17 @@ build, and again after it, before every test method and at the end. A change voi
 `VOID.txt` with both versions, no record, the results set aside, the DerivedData deleted. A void run is
 neither a pass nor a test failure. Before the build, `simctl` must answer within 60 s.
 
+**A scoped run taps only its scope's rows (2026-12-22).** `scope_rows.py` puts every table row in one of two
+lists, by the scope's own patterns. A control is skipped by its row id, after it has been read and given its
+row, and only when that row is in the out-of-scope list. A control with no row, an unknown row and a row in
+both or neither list are never skipped. Each skipped control is written as "outOfScope, not tapped" and
+counted in the record (`outOfScopeNotTapped`), never as passed; a skipped in-scope row fails the record. The
+widget is still placed, read and checked for unmapped controls. A run without `--scope` taps everything.
+
+**The alarm card starts each case clean.** It keeps an unconfirmed command until the next one (QA-174, a product
+bug with its own cases). After a case that sent a panel, door or garage command, the harness clears it with the
+app's DEBUG-only `-tapMatrixStubOff` and seeds again. The record lists each reset and what it cleared (`resets`).
+
 Other rules:
 - Never edit `/Volumes/xHome/Github/hearth-ios`. Worktrees only.
 - No live ChargePoint line is ever joined, so the 30 s live-leave rule can't be broken.

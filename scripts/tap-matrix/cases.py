@@ -957,6 +957,22 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertTrue(TapMatrix.mayRebaseline(front: "springboard", cardFound: true), "the Home Screen's proof couldn't be re-taken")
         XCTAssertFalse(TapMatrix.mayRebaseline(front: "hearth", cardFound: true), "an app in front became the Home Screen's proof")
         XCTAssertFalse(TapMatrix.mayRebaseline(front: "springboard", cardFound: false), "a page without the card became the proof")
+        // A tap that really left an app in front still fails, whatever the proof is re-taken to afterwards.
+        for app in ["hearth", "safari", "appstore", "other"] {{
+            XCTAssertFalse(TapMatrix.isQuiet(front: app, TapMatrix.StubLog(entries: [])), "\\(app) in front counted as a quiet tap")
+        }}
+        XCTAssertTrue(TapMatrix.isQuiet(front: "springboard", TapMatrix.StubLog(entries: [])), "a quiet Home Screen tap failed")
+        // A scoped run skips a row only when its scope lists it as out, and never one it lists as in.
+        XCTAssertTrue(TapMatrix.skips("R-OUT", inScope: ["R-IN"], outOfScope: ["R-OUT"]), "an out-of-scope row was tapped")
+        XCTAssertFalse(TapMatrix.skips("R-IN", inScope: ["R-IN"], outOfScope: ["R-OUT"]), "an in-scope row was skipped")
+        XCTAssertFalse(TapMatrix.skips("R-NEW", inScope: ["R-IN"], outOfScope: ["R-OUT"]), "an unknown row was skipped")
+        XCTAssertFalse(TapMatrix.skips("R-BOTH", inScope: ["R-BOTH"], outOfScope: ["R-BOTH"]), "an undecided row was skipped")
+        for row in ["R-IN", "R-OUT", "R-NEW", "UNMAPPED-BUTTON"] {{
+            XCTAssertFalse(TapMatrix.skips(row, inScope: [], outOfScope: []), "a full run skipped \\(row)")
+        }}
+        // The alarm reset runs after a panel, door or garage command only (its own launches are few).
+        XCTAssertEqual(TapMatrix.leavesOperation(["alarm_control_panel.alarm_arm_away", "light.turn_on", "lock.unlock", "cover.open_cover"]),
+                       ["alarm_control_panel.alarm_arm_away", "lock.unlock", "cover.open_cover"], "the alarm card's commands")
         // 2026-12-21: a widget step and close are judged by the card's live elements, never by pixels.
         let step = ["Tap Accept now again to confirm", "Not yet", "Accept now"], all = Set(step)
         func stepPass(quiet: Bool = true, words: [String] = step, before: Set<String> = ["Accept now"], after: Set<String> = all) -> Bool {{

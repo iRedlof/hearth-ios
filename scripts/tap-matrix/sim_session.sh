@@ -97,7 +97,7 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     sleep 2
   fi
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
-  TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" \
+  TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" TEST_RUNNER_TAPMATRIX_SCOPE_ROWS="${TAPMATRIX_SCOPE_ROWS:-}" \
   taskpolicy -b xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
     -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$evidence/$m.xcresult" \
     > "$work/test-$m.log" 2>&1 &

@@ -113,6 +113,16 @@ def main():
     md = os.path.join(docs, "intent-table.md")
     by_row = collections.defaultdict(list)
     harness, unmapped = [], []
+    # A scoped run doesn't tap its out-of-scope rows: each is listed, counted, and never a pass. The same
+    # line for a row that IS in scope (or in a full run) is a fault: a gated row can't be skipped.
+    not_tapped = [r for r in results if r.get("result") == "outOfScope"]
+    resets = [r for r in results if r.get("row") == "RESET"]
+    table_ids = {t["id"] for t in table}
+    for r in not_tapped:
+        if in_scope(r.get("row")) or r.get("row") not in table_ids:
+            harness.append(dict(r, detail=f"row {r.get('row')} was skipped as out of scope, but it isn't"))
+    not_tapped = [r for r in not_tapped if not in_scope(r.get("row")) and r.get("row") in table_ids]
+    results = [r for r in results if r.get("result") != "outOfScope" and r.get("row") != "RESET"]
     for r in results:
         if r.get("row") not in ("*", None) and not str(r.get("row", "")).startswith(("UNMAPPED", "AMBIGUOUS")) \
                 and not in_scope(r["row"]):
@@ -138,6 +148,9 @@ def main():
         signed_sub = bool((not_auto.get(rid) or {}).get("substitute") and approval.get("by"))
         if not in_scope(rid):
             entry = {"id": rid, "result": "outOfScope", "why": scope["outOfScope"]}
+            skipped = sum(1 for r in not_tapped if r["row"] == rid)
+            if skipped:
+                entry["notTapped"] = skipped
         elif got and signed_sub and all(g.get("result") == "passed" for g in got):
             # An approved substitute backed by a live case (APP-HOME-UPDATE): the substitute, with its sign-off.
             entry = {"id": rid, "result": "substitute", "why": not_auto[rid].get("why"), "cases": len(got), "approval": approval}
@@ -208,12 +221,17 @@ def main():
         # Every substitute with who signed it off, when, and the ruling's words.
         "approvals": [dict(r["approval"], id=r["id"], reason=r.get("why")) for r in rows if r.get("approval")],
         "rows": rows, "evidence": args.evidence,
+        "resets": [{"group": r.get("group"), "detail": r.get("detail")} for r in resets],
     }
     if scope is not None:
         record["scope"] = args.scope
         record["scopeApproval"] = scope["approval"]
         # Review I5: the record is pinned to the exact scope definition it ran (rows, paths, baseline).
         record["scopeSha256"] = scope_sha(scope)
+        record["outOfScopeNotTapped"] = {
+            "count": len(not_tapped),
+            "controls": [{"group": r.get("group"), "row": r["row"], "target": r.get("target"), "result": "outOfScope, not tapped"}
+                         for r in not_tapped]}
         groups = cases.get("groups", [])
         gated = {g["surface"] for g in groups if g["surface"] in scope.get("surfaces", [])}
         record["outOfScope"] = {"surfaces": sorted({g["surface"] for g in groups} - gated),

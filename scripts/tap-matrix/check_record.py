@@ -51,7 +51,8 @@ def summary(sha, x, rec, overrides):
         o = rec.get("outOfScope") or {}
         scoped = [f"SCOPED gate {rec['scope']!r}: {(rec.get('scopeApproval') or {}).get('text')}.",
                   f"Not gated: {', '.join(o.get('surfaces', []))} ({o.get('rows')} rows): {o.get('why')}. "
-                  "The next release needs the full matrix."]
+                  "The next release needs the full matrix.",
+                  f"Out-of-scope controls on the gated cards, not tapped: {(rec.get('outOfScopeNotTapped') or {}).get('count', 0)}."]
     lines = scoped + [f"tap-matrix gate: {sha[:12]} is covered by releases/ios/{x}.json "
              f"({rec.get('cases', {}).get('total')} cases, build {str((rec.get('build') or {}).get('app'))[:12]}, "
              f"{rec.get('endedAt')}).",

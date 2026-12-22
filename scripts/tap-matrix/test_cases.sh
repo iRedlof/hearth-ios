@@ -53,5 +53,32 @@ for f in ("runCard", "runWidget"):
 b = eng[eng.index("private func rebaselineHome("):]; b = b[:b.index("\n    }\n")]
 assert "guard Self.mayRebaseline(front: frontmost()" in b, "the Home Screen's proof is re-taken without checking what is in front"
 print("ok   rerun L: both card runners re-take the Home Screen proof, only from the Home Screen")
+# A scoped run (coordinator ruling B, 2026-12-22): rows are split by the scope's own patterns, exactly as
+# the record splits them; the harness decides after the control has its row, in every place that taps.
+import fnmatch, json, os, subprocess, tempfile, scope_rows
+docs = sys.argv[1] + "/../../docs/tap-matrix/"
+table = [r["id"] for r in json.load(open(docs + "intent-table.json"))["rows"]]
+pats = json.load(open(docs + "scopes.json"))["cp-surfaces"]["rows"]
+out = tempfile.mktemp()
+def split(name): return subprocess.run([sys.executable, "-I", sys.argv[1] + "/scope_rows.py", name, out], capture_output=True).returncode
+assert split("cp-surfaces") == 0
+d = json.load(open(out)); os.remove(out)
+assert sorted(d["inScope"] + d["outOfScope"]) == sorted(table) and not set(d["inScope"]) & set(d["outOfScope"])
+assert set(d["inScope"]) == {r for r in table if any(fnmatch.fnmatchcase(r, p) for p in pats)}
+assert {"CPW-04-ACCEPT", "W-ALL-REFRESH", "W-ALL-STAMP", "APP-GALLERY"} & set(table) <= set(d["inScope"]) and "W-ALL-BLANK" in d["outOfScope"]
+print("ok   scope: every table row is in exactly one list, by the record's own matcher")
+assert split("no-such-scope") == 1 and not os.path.exists(out)
+print("ok   scope: an unknown scope is an error, never a list")
+def fn(name): b = eng[eng.index(f"private func {name}("):]; return b[:b.index("\n    }\n")]
+disc = fn("discover")
+assert disc.count("if skipped(gid: gid") == 3 and disc.index("if skipped(gid: gid") > disc.index('"UNMAPPED-BUTTON" : "UNMAPPED-TEXT"') > disc.index("guard let rule = rules.first")
+assert disc.index("identityMissing") < disc.index("if skipped(gid: gid") and disc.index('row: "AMBIGUOUS"') < disc.index("if skipped(gid: gid")
+print("ok   scope: an unmapped, twice-drawn or wrong-widget control is reported before anything can be skipped")
+for f in ("runCase", "runApp"): assert fn(f).count("if skipped(gid: gid, row: row, target: describe(target))") == 1, f
+assert eng.count("Self.skips(") == 1 and 'result: "outOfScope", detail: "outOfScope, not tapped"' in fn("skipped")
+print("ok   scope: one decision, by row id; a skipped row is written as not tapped, never as passed")
+for f in ("runCase", "discover"):
+    b = fn(f); assert b.index("judge(gid:") < b.index("restore(gid:"), f
+print("ok   rerun L: a tap is judged before the Home Screen's proof is re-taken")
 print("cases lint: all tests passed")
 PY

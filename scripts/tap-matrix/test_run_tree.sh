@@ -108,8 +108,10 @@ full_setup() {   # full_setup <run.sh>: the throwaway repo again, now with every
   setup "$1"; plists OLD 1; rm -rf "$t/calls" "$t/build.who" "$t/dd" "$locks"/* "$t/evidence"; : > "$t/calls"; mkdir -p docs/tap-matrix
   cp scripts/tap-matrix/cases.py scripts/tap-matrix/coverage.py; cp scripts/tap-matrix/cases.py scripts/tap-matrix/build_identity.py
   printf 'import os\nopen(os.environ["T"] + "/calls", "a").write("RECORD\\n")\n' > scripts/tap-matrix/record.py
-  printf 'echo "$*" >> "$T/calls"\n[ "${SWAP_AT:-}" = "$*" ] && swap "$SWAP"\n[ "${FAIL_AT:-}" != "$*" ]\n' > scripts/tap-matrix/sim_session.sh
-  echo '{"groups":[{"id":"g","surface":"s","method":"testLast"}]}' > docs/tap-matrix/cases.json; echo '{}' > docs/tap-matrix/scopes.json
+  cp "$here/scope_rows.py" scripts/tap-matrix/
+  printf 'echo "$*" >> "$T/calls"; echo "ROWS=$TAPMATRIX_SCOPE_ROWS" >> "$T/calls"\n[ "${SWAP_AT:-}" = "$*" ] && swap "$SWAP"\n[ "${FAIL_AT:-}" != "$*" ]\n' > scripts/tap-matrix/sim_session.sh
+  echo '{"groups":[{"id":"g","surface":"s","method":"testLast"}]}' > docs/tap-matrix/cases.json; echo '{"rows":[{"id":"R-IN"},{"id":"R-OUT"}]}' > docs/tap-matrix/intent-table.json
+  echo '{"s":{"rows":["R-IN"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}},"none":{"rows":["X-*"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}}}' > docs/tap-matrix/scopes.json
   # Only paths and the time limit differ from the real files: never the Mac's own locks or DerivedData.
   python3 -I - "$t" "$here/toolchain.py" <<'PY'
 import sys; t, tool = sys.argv[1:]
@@ -123,7 +125,7 @@ put(tool, "scripts/tap-matrix/toolchain.py", ("/Library/Developer/PrivateFramewo
 PY
   git add -A; git commit -qm full
 }
-full() { env T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh --no-record --keep; }
+full() { env T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh --no-record --keep ${SCOPE:+--scope "$SCOPE"}; }
 expect() {   # expect <label> <command…>: a check on what the last run left
   local label="$1"; shift
   if "$@"; then [ -n "${VERBOSE:-}" ] && echo "ok   $label"; else [ -n "${VERBOSE:-}" ] && echo "FAIL $label"; fails=$((fails + 1)); fi
@@ -139,6 +141,15 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
   expect "... it recorded" called RECORD
   expect "the lock notes hold a time, not a literal \$(date)" bash -c "grep -Eq 'released [0-9:]{8}' '$t/build.who' && ! grep -q 'date +' '$t/build.who' '$locks'/*.who"
   total=$fails; fails=0; caught && return 1
+  caught && return 1
+  full_setup "$1"
+  check "a full run started with a scope list in its environment finishes" 0 "done (session" - -- full TAPMATRIX_SCOPE_ROWS=/tmp/x.json
+  expect "... and taps everything: no list reaches the tests" bash -c "grep -qx 'ROWS=' '$t/calls' && ! grep -q 'ROWS=.' '$t/calls'"
+  full_setup "$1"; SCOPE=s; check "a scoped run finishes" 0 "1 rows gated, 1 out of scope" - -- full
+  expect "... with its own list" bash -c "grep -q 'ROWS=/tmp/tapmatrix-run-.*/scope-rows.json' '$t/calls'"
+  full_setup "$1"; SCOPE=none; check "a scope that gates no row stops the run" 2 "names no row" - -- full; SCOPE=""
+  expect "... before any Simulator" not called setup
+  total=$((total + fails)); fails=0
   local at what
   for at in "build xcode" "build sim" "build gone" "method testSelfResolver xcode" "method testLast xcode" "method testLast sim"; do
     what="${at##* }"; full_setup "$1"; fails=0
@@ -183,6 +194,7 @@ mutant "a failed setup not checked" 'same_toolchain "at the Simulator setup"; ' 
 mutant "a void run keeps its DerivedData" '  rm -rf "$dd"
   exit 4' '  exit 4'
 mutant "a void run exits like a failure" 'exit 4' 'exit 1'
+mutant "a scope list from outside reaches a full run" 'TAPMATRIX_SCOPE_ROWS=""' ':'
 mutant "simctl not checked" 'toolchain.py simctl --within 60 ||' 'toolchain.py versions --within 60 ||'
 mutant "the lock note's literal date" 'echo \"free (tap-matrix $short released \$(date +%H:%M:%S))\"' "echo 'free (tap-matrix \$short released \\\$(date +%H:%M:%S))'"
 # Teardown (the real sim_session.sh) with a simctl that hangs: it names the Simulator and returns.
