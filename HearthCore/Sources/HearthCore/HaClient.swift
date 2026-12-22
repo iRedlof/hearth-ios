@@ -194,6 +194,8 @@ public struct HaClient: Sendable {
     private func request(_ method: String, _ path: String, _ body: Data?,
                          isAuthorized: (@Sendable () -> Bool)? = nil, serviceGate: (any HaServiceGate)? = nil) async throws -> String {
         let (data, code) = try await send(method, path, body, isAuthorized: isAuthorized, serviceGate: serviceGate)
+        // Not an HTTP reply: something answered, so the request may have arrived.
+        if code == 0 { throw URLError(.badServerResponse) }
         if code == 404 { throw HaError("Not found: check the entity", code: code) }
         guard (200..<300).contains(code) else {
             throw haUnavailable(code) ?? HaError("Home Assistant replied \(code)", code: code)
