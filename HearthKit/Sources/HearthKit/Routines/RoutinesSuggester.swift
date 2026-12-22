@@ -35,7 +35,8 @@ public enum RoutinesSuggester {
 
         // Filter to last 7 days
         let sevenDaysAgo = calendar.date(byAdding: .day, value: -lookbackDays, to: now) ?? now
-        let recentHistory = prunedHistory.filter { $0.timestamp >= sevenDaysAgo }
+        // A record that may name light groups teaches nothing (QA-202); pruning removes it in time.
+        let recentHistory = prunedHistory.filter { $0.timestamp >= sevenDaysAgo && !$0.mayNameGroups }
 
         // Group by normalized action-set (sorted entity IDs) + sourceKey
         // This ensures records with different sourceKey (e.g., alarm.armNight vs alarm.disarm) form SEPARATE routines
