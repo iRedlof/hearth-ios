@@ -2,9 +2,11 @@ import SwiftUI
 import HearthKit
 
 /// The body's header, the same on every card: the title on the left, the shared "Checked" stamp
-/// and reload button on the right. Both are always there. A long title shrinks a little, then
-/// ends in "…" on its one line; it never wraps and never pushes the stamp out (owner, Dec 2026:
-/// a long site name was hiding the "Checked" time).
+/// and reload button on the right. Given its width (`within(width:)`) it is measured as drawn and
+/// gives way whole, lowest priority first (F-108d): the title steps down a little, then the stamp
+/// drops (↻ always stays), then the title wraps its whole words onto two lines; it is never pushed
+/// out of view and never ends in "…". Without a width a long title shrinks a little, then ends in
+/// "…" beside the stamp (owner, Dec 2026: a long site name was hiding the "Checked" time).
 ///
 /// `subtitle` is a line of the card's own under the title, beside the stamp (ChargePoint's
 /// account). It takes the width the title has and never decides whether the stamp is shown.
@@ -32,8 +34,13 @@ struct BeaconPanelHeader<Subtitle: View>: View {
     /// F-105 Q13 (QA-94): the card's details page. The title then reads "Title ›", as Lights' does,
     /// and is the card's one way into Hearth (no whole-card tap). Nil: the title is only text.
     var titleLink: URL? = nil
+    /// The width the header is drawn in: measured as drawn (F-108d). Nil: `ViewThatFits` steps.
+    var width: CGFloat? = nil
     let subtitle: Subtitle
     @Environment(\.cardTextScale) private var textScale
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.cardStyle) private var cardStyle
+    @Environment(\.panelSize) private var panelSize
 
     init(title: String, kind: String, checked: String?, ink: Color, interactionsEnabled: Bool = true,
          thermostatSelection: ThermostatSelectionOrigin? = nil, @ViewBuilder subtitle: () -> Subtitle) {
@@ -45,6 +52,9 @@ struct BeaconPanelHeader<Subtitle: View>: View {
     var body: some View {
         if let fittedTitle {
             row(title: measuredTitle(fittedTitle), showsStamp: checked != nil)
+        } else if let width {
+            let fit = headerFit(width: width)
+            row(title: plannedTitle(fit), showsStamp: fit.showsStamp)
         } else {
             ViewThatFits(in: .horizontal) {
                 ForEach(PanelMetrics.titleShrinkSteps, id: \.self) { step in
@@ -53,6 +63,32 @@ struct BeaconPanelHeader<Subtitle: View>: View {
                 row(title: flexibleTitle, showsStamp: checked != nil)
             }
         }
+    }
+
+    // MARK: F-108d: measured as drawn
+
+    /// What the header draws in `width` (`BeaconHeaderMeasure`).
+    private func headerFit(width: CGFloat) -> PanelHeaderFit {
+        measured.fit(width: width)
+    }
+
+    private var measured: BeaconHeaderMeasure {
+        BeaconHeaderMeasure(title: title, checked: checked, inFlight: inFlight, showsFreshness: showsFreshness,
+                            linked: titleLink != nil, textScale: textScale, dynamicType: dynamicType,
+                            smallPrint: cardStyle.smallPrint, growth: panelSize.growth)
+    }
+
+    /// The planned title: its lines as broken, at its step; never "…". VoiceOver reads the title.
+    private func plannedTitle(_ fit: PanelHeaderFit) -> some View {
+        let steps = PanelMetrics.titleShrinkSteps
+        let step = steps[min(fit.titleStep, steps.count - 1)]
+        let measure = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
+        return titleText(fit.titleLines.joined(separator: "\n"), step, lines: PanelHeaderLimits.titleLines)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(title)
+            .drawnFit(need: (fit.titleLines.map {
+                measure.systemWidth($0, size: PanelMetrics.titleSize * textScale * step, weight: .bold)
+            }.max() ?? 1) - 1, drawn: fit.titleLines)
     }
 
     /// The fitted title: its lines as broken, at its step. VoiceOver reads the whole title.
@@ -118,6 +154,12 @@ struct BeaconPanelHeader<Subtitle: View>: View {
         }
     }
 
+    /// The same header measured in `width` (F-108d).
+    func within(width: CGFloat?) -> Self {
+        var copy = self; copy.width = width
+        return copy
+    }
+
     /// The same header with its details page (`titleLink`).
     func linked(to url: URL?) -> Self {
         var copy = self; copy.titleLink = url
@@ -176,4 +218,53 @@ enum BeaconTitleChevron {
     static let gap: CGFloat = 4
     static let scale: CGFloat = 0.7
     static let opacity: Double = 0.7
+}
+
+/// F-108d: a header measured as drawn, for the header itself and for the body that plans the
+/// height under it: the stamp's and ↻'s room as `BeaconFreshness` draws them, the title in its
+/// fixed system type at each step, a link's "›" beside it.
+struct BeaconHeaderMeasure {
+    let title: String
+    let checked: String?
+    let inFlight: Bool
+    let showsFreshness: Bool
+    let linked: Bool
+    let textScale: CGFloat
+    let dynamicType: DynamicTypeSize
+    let smallPrint: Bool
+    let growth: CGFloat
+
+    private var measure: PanelTextMeasurer { PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType) }
+    private var reload: CGFloat? { showsFreshness ? PanelMetrics.reloadButtonSize * growth : nil }
+    private var stampWords: [String] {
+        [inFlight ? "Checking" : "Checked", panelCheckedTime(checked ?? "")].compactMap { $0 }
+    }
+
+    func fit(width: CGFloat) -> PanelHeaderFit {
+        let measure = measure
+        let stamp: CGFloat? = reload.flatMap { reload in
+            guard stampWords.count == 2, cardShowsCheckedStamp(smallPrint: smallPrint) else { return nil }
+            let words = stampWords.map { measure.naturalWidth($0, token: .caption, weight: .regular) }.max() ?? 0
+            return words + PanelMetrics.stampSpacing + reload
+        }
+        let chevron = linked ? BeaconTitleChevron.gap
+            + measure.symbolSize("chevron.right", size: PanelMetrics.titleSize * textScale * BeaconTitleChevron.scale,
+                                 weight: .heavy).width : 0
+        let steps = PanelMetrics.titleShrinkSteps
+        return panelHeaderFit(title: title, width: width, titleSteps: steps.count, stampRoom: stamp, reloadRoom: reload,
+                              gap: PanelMetrics.headerSpacing, titleTrailing: chevron) { text, step in
+            measure.systemWidth(text, size: PanelMetrics.titleSize * textScale * steps[step], weight: .bold)
+        }
+    }
+
+    /// The header's height as drawn in `width`: its title's lines or its freshness, the taller.
+    func height(width: CGFloat) -> CGFloat {
+        let fit = fit(width: width)
+        let steps = PanelMetrics.titleShrinkSteps
+        let size = PanelMetrics.titleSize * textScale * steps[min(fit.titleStep, steps.count - 1)]
+        let title = CGFloat(fit.titleLines.count) * measure.systemLineHeight(size: size, weight: .bold)
+        let caption = measure.lineHeight(token: .caption, weight: .regular)
+        let freshness = fit.showsStamp ? 2 * caption + PanelMetrics.stampLineOverlap : (reload ?? 0)
+        return max(title, freshness)
+    }
 }

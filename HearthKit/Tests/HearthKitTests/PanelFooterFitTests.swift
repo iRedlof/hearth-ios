@@ -11,8 +11,9 @@ struct PanelFooterFitTests {
     func shortNotice() {
         #expect(panelShortNotice("Not found: check the entity") == "Not found")
         #expect(panelShortNotice("Signed out: sign in again") == "Signed out")
-        #expect(panelShortNotice("Can't reach Home Assistant · last checked 8:00 AM") == "Can't reach Home Assistant")
-        #expect(panelShortNotice("Home Assistant unavailable") == "Home Assistant unavailable")
+        // QA-154: the unreachable and unavailable notices take their one-word forms.
+        #expect(panelShortNotice("Can't reach Home Assistant · last checked 8:00 AM") == "Offline")
+        #expect(panelShortNotice("Home Assistant unavailable") == "Unavailable")
     }
 
     /// Grid heights per fit (rows, roomy) and the footer's per notice step, in points, as a view

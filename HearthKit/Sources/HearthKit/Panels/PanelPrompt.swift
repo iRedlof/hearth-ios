@@ -17,6 +17,21 @@ public enum PanelAction: Sendable, Equatable {
         }
     }
 
+    /// F-108d: the label a key takes, short of room, before it would ever shrink or be cut
+    /// ("Settings"). The same words when there is no shorter form.
+    public var shortLabel: String {
+        switch self {
+        case .openSettings: "Settings"
+        case .connect, .signIn, .choose: label
+        }
+    }
+
+    /// The key's labels, longest first: its own, then its short form when it has one.
+    public var labelForms: [String] { shortLabel == label ? [label] : [label, shortLabel] }
+
+    /// The short form only when it differs from the label; nil when the key has none.
+    public var distinctShortLabel: String? { labelForms.count > 1 ? shortLabel : nil }
+
     /// Whether Hearth should open on signing in again rather than on Settings.
     public var reconnect: Bool { self == .signIn }
 

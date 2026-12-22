@@ -19,7 +19,8 @@ struct WidgetFixKeySourceTests {
         let source = try Self.source("Shared/Panels/BeaconFixKey.swift")
         let key = try Self.block(source, from: "struct BeaconFixKey")
         #expect(key.contains("Button(intent: HaSetupIntent(reconnect: action.reconnect, kind: kind)) { label(action.label) }"))
-        #expect(source.contains("BeaconPanelKey(title: $0, icon: BeaconFixKeyLook.icon, style: style)"))
+        // F-108d: its short label ("Settings") before it would shrink or be cut.
+        #expect(source.contains("BeaconPanelKey(title: $0, shortTitle: action.distinctShortLabel, icon: BeaconFixKeyLook.icon, style: style)"))
         #expect(source.contains("static let icon = \"arrow.right\""))
         #expect(key.contains(".accessibilityLabel(action.spokenLabel(card: widgetCardName(kindID: kind)))"))
         // An inert sample draws the same key, not a control.
@@ -54,11 +55,27 @@ struct WidgetFixKeySourceTests {
     func partialReadFooterKey() throws {
         let tiles = try Self.block(try Self.source("Shared/Panels/BeaconTilePanelView.swift"), from: "struct BeaconTilePanelView")
         // F-106b: the notice sits directly above its fix key in the footer, measured with the grid.
-        #expect(tiles.contains("notice: panel.fix == nil ? panel.notice : nil"))
-        #expect(tiles.contains("footer(fix, step: plan.notice)"))
-        #expect(tiles.contains("lines: Self.noticeSteps[step].short ? 1 : 2)\n            }\n            BeaconFixKey(action: fix, kind: kind)"))
+        // QA-154: the panel plans its notice with the grid, with or without a key.
+        #expect(tiles.contains("BeaconPanelBody(title: title, kind: kind, checked: panel.checked, notice: nil, prompt: panel.prompt)"))
+        #expect(tiles.contains("let plan = noticePlan(height: geometry.size.height, width: width, measure: measure, key: false)"))
+        #expect(tiles.contains("footer(fix, step: plan.notice, width: width, measure: measure)"))
+        // F-108d: the key measured in the footer's width, its short label before any "…".
+        #expect(tiles.contains("fit: PanelNoticeFit(step: step, lines: lines))\n            }\n            // F-108d: its label, then its short label, measured; never \"…\".\n            BeaconFixKey(action: fix, kind: kind, width: width, measure: measure)"))
         // Measured, never tried (F-100/F-111b).
         #expect(!tiles.contains("ViewThatFits("))
+    }
+
+    @Test("Headers and rails are measured as drawn and give way whole (F-108b/c/d)")
+    func givesWayMeasured() throws {
+        let rail = try Self.block(try Self.source("Shared/Panels/BeaconStatusRail.swift"), from: "struct BeaconStatusRail")
+        #expect(rail.contains("panelRailPlan("))
+        #expect(!rail.contains("ViewThatFits("))
+        #expect(try Self.source("Shared/Panels/BeaconPanelBody.swift").contains(".within(width: headerWidth)"))
+        // QA-154: every notice is measured as drawn (the body's, the tile panels', Lights').
+        #expect(try Self.source("Shared/Panels/BeaconPanelBody.swift").contains("let fit = noticeFit(notice, width: headerWidth, height: height)"))
+        #expect(try Self.source("Shared/Panels/LightsPagedPanelView.swift").contains("if let fit = BeaconPanelNotice.fit(notice, width: width, measure: measure, fits: fits) { return (fit, true) }"))
+        let header = try Self.source("Shared/Panels/BeaconPanelHeader.swift")
+        #expect(header.contains("} else if let width {\n            let fit = headerFit(width: width)"))
     }
 
     /// QA-94 review: a blank tap's reload draws the kept timeline and reads nothing.

@@ -33,9 +33,9 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
         BeaconTwoPanel {
             BeaconStatusRail(panel.rail, compactGlyph: true)
         } surface: {
-            // A partial read's notice sits in the footer, directly above its fix key (Android M5).
-            BeaconPanelBody(title: title, kind: kind, checked: panel.checked,
-                            notice: panel.fix == nil ? panel.notice : nil, prompt: panel.prompt) {
+            // A partial read's notice sits in the footer, directly above its fix key (Android M5);
+            // without a key, at the top of the body. Either way it is planned with the grid here.
+            BeaconPanelBody(title: title, kind: kind, checked: panel.checked, notice: nil, prompt: panel.prompt) {
                 // Measured, never tried in `ViewThatFits` (F-100/F-111b): the grid's and the
                 // footer's heights come from the fonts as drawn, and the first layout that fits the
                 // body's height is drawn (`panelTileFit`, `panelTileFooterFit`).
@@ -51,7 +51,18 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
                             } else {
                                 Spacer(minLength: 0)
                             }
-                            footer(fix, step: plan.notice)
+                            footer(fix, step: plan.notice, width: width, measure: measure)
+                        }
+                    } else if let notice = panel.notice {
+                        // QA-154: the full notice only while the grid still fits, then its short
+                        // form, then the rows give way; never "…".
+                        let plan = noticePlan(height: geometry.size.height, width: width, measure: measure, key: false)
+                        VStack(alignment: .leading, spacing: PanelMetrics.sectionGap) {
+                            if let step = plan.notice, let lines = noticeLines(step, width: width, measure: measure) {
+                                BeaconPanelNotice(message: notice, ink: Color(argb: look.heat),
+                                                  fit: PanelNoticeFit(step: step, lines: lines))
+                            }
+                            if let fit = plan.tiles { grid(fit, width: width, measure: measure) }
                         }
                     } else {
                         grid(panelTileFit(available: geometry.size.height, fits: panelSize.tileChoices) {
@@ -63,43 +74,54 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
         }
     }
 
-    // MARK: F-106b: a partial read's footer
+    // MARK: F-106b / QA-154: a partial read's notice, planned with the grid
 
-    private static var noticeSteps: [(short: Bool, scale: CGFloat)] { BeaconFooterNotice.steps }
-
-    private func noticeText(_ step: Int) -> String? {
-        panel.notice.map { Self.noticeSteps[step].short ? panelShortNotice($0) : $0 }
+    /// The notice's lines at `step` (`PanelNoticeStep.all`), broken between whole words as drawn
+    /// beside its glyph; nil when the step can't draw it on its lines (the full form past two, the
+    /// short form past one).
+    private func noticeLines(_ step: Int, width: CGFloat, measure: PanelTextMeasurer) -> [String]? {
+        guard let notice = panel.notice else { return nil }
+        let form = PanelNoticeStep.all[step]
+        let text = panelNoticeText(notice, form.form)
+        let room = max(width - BeaconPanelNotice.leading(measure: measure, scale: form.scale), 1)
+        return panelWholeWordLines(text, width: room, lines: form.lines) {
+            measure.width($0, token: .caption, weight: .regular, scale: form.scale)
+        }
     }
 
     /// The notice above its fix key, in the footer slot; the key alone when nothing else fits.
-    private func footer(_ fix: PanelAction, step: Int?) -> some View {
+    private func footer(_ fix: PanelAction, step: Int?, width: CGFloat, measure: PanelTextMeasurer) -> some View {
         VStack(alignment: .leading, spacing: PanelMetrics.noticeGap) {
-            if let step, let notice = noticeText(step) {
-                BeaconPanelNotice(message: notice, ink: Color(argb: look.heat), scale: Self.noticeSteps[step].scale,
-                                  lines: Self.noticeSteps[step].short ? 1 : 2)
+            if let step, let notice = panel.notice, let lines = noticeLines(step, width: width, measure: measure) {
+                BeaconPanelNotice(message: notice, ink: Color(argb: look.heat), fit: PanelNoticeFit(step: step, lines: lines))
             }
-            BeaconFixKey(action: fix, kind: kind)
+            // F-108d: its label, then its short label, measured; never "…".
+            BeaconFixKey(action: fix, kind: kind, width: width, measure: measure)
         }
     }
 
     private func footerPlan(height: CGFloat, width: CGFloat, measure: PanelTextMeasurer) -> PanelTileFooterFit {
-        panelTileFooterFit(available: height, fits: panelSize.tileChoices, gap: PanelMetrics.sectionGap,
-                           noticeSteps: panel.notice == nil ? 0 : Self.noticeSteps.count,
-                           gridHeight: { gridHeight($0, width: width, measure: measure) },
-                           footerHeight: { footerHeight(step: $0, width: width, measure: measure) })
+        noticePlan(height: height, width: width, measure: measure, key: true)
     }
 
-    /// The footer as drawn: the notice's wrapped lines at its step and the key; nil when the step
-    /// can't be drawn on its lines (the full notice past two, the short form past one).
-    private func footerHeight(step: Int?, width: CGFloat, measure: PanelTextMeasurer) -> CGFloat? {
-        let key = PanelMetrics.keyHeight
-        guard let step, let notice = noticeText(step) else { return key }
-        let form = Self.noticeSteps[step]
-        let textWidth = max(width - BeaconPanelNotice.leading(measure: measure, scale: form.scale), 1)
-        let lines = (measure.width(notice, token: .caption, weight: .regular, scale: form.scale) / textWidth).rounded(.up)
-        guard lines <= (form.short ? 1 : 2) else { return nil }
-        return max(lines, 1) * measure.lineHeight(token: .caption, weight: .regular, scale: form.scale)
-            + PanelMetrics.noticeGap + key
+    /// The grid and the notice's step that fit the body: the notice shortens with the fullest grid,
+    /// then the rows drop (`panelTileFooterFit`). With a key the footer holds the notice and the
+    /// key; without one, the notice alone.
+    private func noticePlan(height: CGFloat, width: CGFloat, measure: PanelTextMeasurer, key: Bool) -> PanelTileFooterFit {
+        panelTileFooterFit(available: height, fits: panelSize.tileChoices, gap: PanelMetrics.sectionGap,
+                           noticeSteps: panel.notice == nil ? 0 : PanelNoticeStep.all.count,
+                           gridHeight: { gridHeight($0, width: width, measure: measure) },
+                           footerHeight: { footerHeight(step: $0, width: width, measure: measure, key: key) })
+    }
+
+    /// The footer as drawn: the notice's lines at its step, and the key below it when there is
+    /// one; nil when the step can't be drawn on its lines.
+    private func footerHeight(step: Int?, width: CGFloat, measure: PanelTextMeasurer, key: Bool) -> CGFloat? {
+        let keyRoom = key ? PanelMetrics.keyHeight : 0
+        guard let step else { return keyRoom }
+        guard let lines = noticeLines(step, width: width, measure: measure) else { return nil }
+        let notice = BeaconPanelNotice.height(PanelNoticeFit(step: step, lines: lines), measure: measure)
+        return notice + (key ? PanelMetrics.noticeGap + keyRoom : 0)
     }
 
     // MARK: The grid, measured as drawn
@@ -183,9 +205,3 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
     }
 }
 
-/// A partial read's footer notice steps, as it gives way (F-106b): the full notice (two lines at
-/// most), then its short form ("Not found") on one line at smaller type. (A generic view holds no
-/// static stored property.)
-enum BeaconFooterNotice {
-    static let steps: [(short: Bool, scale: CGFloat)] = [(false, 1), (true, 1), (true, 0.85), (true, 0.7)]
-}
