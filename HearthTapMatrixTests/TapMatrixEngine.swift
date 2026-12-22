@@ -423,7 +423,7 @@ final class TapMatrix {
         case "longpress":
             coordinate(CGPoint(x: frame.midX, y: frame.midY)).press(forDuration: 1.2); return true
         case "flow":
-            var flowTaps: [String] = []
+            var flowTaps: [String] = [], tappedAt = Date()
             for step in target["steps"] as? [[String: Any]] ?? [] {
                 if let label = step["tap"] as? String {
                     // A key tapped again (the step's answer): only once the step is drawn, so the stage's own key
@@ -434,8 +434,14 @@ final class TapMatrix {
                     // By live query, not a whole-card read (~5 s): a flow's timing is the case's (CPW-11-EARLY's
                     // second tap must land inside the step's first second; rerun 3 sent it ~5 s late).
                     guard let el = waitLiveButton(label, in: frame, timeout: 8) else { return false }
+                    // `within`: what the tap is about lasts only so long after the one before (a pending light, 10 s). Later
+                    // it would be another tap: not made, and said as what it is.
+                    if let limit = step["within"] as? Double, Date().timeIntervalSince(tappedAt) > limit {
+                        lastAmbiguity = String(format: "TIMING: '%@' was ready %.1f s after the tap before it, its limit is %.0f s: not tapped", label, Date().timeIntervalSince(tappedAt), limit)
+                        return false
+                    }
                     guard el.tap() else { return false }
-                    flowTaps.append(label)
+                    flowTaps.append(label); tappedAt = Date()
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
                 } else if let word = step["waitDrawn"] as? String {
@@ -552,6 +558,14 @@ final class TapMatrix {
                 } else if step["pull"] as? Bool == true {
                     let start = hearth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
                     start.press(forDuration: 0.05, thenDragTo: hearth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
+                } else if let key = step["sheetDown"] as? String {
+                    // A sheet swiped down by its title bar, found by its own `key` there (Cancel), as a finger would.
+                    let bar = hearth.buttons.matching(NSPredicate(format: "label == %@", key))
+                    guard bar.firstMatch.waitForExistence(timeout: 6), bar.count == 1, let at = liveRead(bar.firstMatch), at.1 else {
+                        lastAmbiguity = "no sheet with one '\(key)' in front to swipe down"; return false
+                    }
+                    let screen = springboard.frame
+                    coordinate(CGPoint(x: screen.midX, y: at.0.midY)).press(forDuration: 0.05, thenDragTo: coordinate(CGPoint(x: screen.midX, y: screen.maxY - 40)))
                 } else if let payload = step["push"] as? [String: Any] {
                     // A notification, delivered by the stub (simctl push on the host), then its banner tapped.
                     guard stubPost("/_stub/push", payload) else { return false }
@@ -1763,7 +1777,7 @@ final class TapMatrix {
         let marker = seed["marker"] as? String ?? gallery
         var widgetSeed: [String: Any] = ["stage": "B-idle"]
         if let ha = seed["ha"] as? Int { widgetSeed["ha"] = ha }
-        for k in ["haPatch", "serviceMode", "args"] { if let v = seed[k] { widgetSeed[k] = v } }
+        for k in ["haPatch", "serviceMode", "confirmAfter", "args"] { if let v = seed[k] { widgetSeed[k] = v } }
         guard seedStage(widgetSeed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stub not seeded") }
         home()
         widgetAt = nil; widgetFault = nil
@@ -1990,7 +2004,7 @@ final class TapMatrix {
         // A proof is drawn in the topmost layer AFTER the action, and was not there before it (re-review I-4).
         let before = Set(proofBefore ?? [])
         func shows(_ text: String) -> Bool { Self.proofIsNew(text, before: before, drawnNow: appShowsHittable(text)) }
-        var pass = false
+        var pass = false, stillMiss = ""
         repeat {
             log = stubLog(since: seq)
             switch outcome {
@@ -2011,11 +2025,15 @@ final class TapMatrix {
             Thread.sleep(forTimeInterval: 2.5)
             log = stubLog(since: seq)
             pass = log.opens.isEmpty && log.matches(expect)
+            if expect["noAlert"] as? Bool == true, hearth.alerts.count > 0 { pass = false; stillMiss = " an alert is up: \(hearth.alerts.firstMatch.label)" }
         }
         // Effects that must NOT happen are judged at the end of the window.
         switch outcome {
         case "appNoSend": log = stubLog(since: seq); pass = frontmost() == "hearth" && Self.appNoSendPass(log)
         case "appAbsent": pass = frontmost() == "hearth" && !(expect["all"] as? [String] ?? []).contains(where: appHasText)   // anywhere, even below the fold
+            // `still`: what must be there instead (a closed sheet's page, an open one's field), by label or by value.
+            let gone = (expect["still"] as? [String] ?? []).filter { !appHasText($0) && !appHasValue($0) }
+            if !gone.isEmpty { pass = false; stillMiss = " not drawn: \(gone)" }
         default: break
         }
         if outcome == "appSends" || outcome == "appReads" || outcome == "appShows" { pass = pass && frontmost() == "hearth" }
@@ -2024,7 +2042,7 @@ final class TapMatrix {
         let sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect, front: "hearth", judged: log, last: last, seq: seq)
         if sealed != nil { pass = false }
         let detail = "front=\(frontmost()) services=\(log.services) commands=\(log.commands.map { $0.0 }) reads=\(log.reads) opens=\(log.opens)"
-            + (before.isEmpty ? "" : " drawn before the action: \(before.sorted())")
+            + (before.isEmpty ? "" : " drawn before the action: \(before.sorted())") + stillMiss
             + (sealed.map { " " + $0 } ?? "")
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome,
                facts: facts(tapped: true, front: frontmost(), screen: nil, log: last, fault: Self.harnessFault(sealed)))
@@ -2202,7 +2220,7 @@ final class TapMatrix {
         var body: [String: Any] = ["id": stage]
         if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
         body["ha"] = seed["ha"] as? Int ?? 200
-        for k in ["haPatch", "serviceMode", "link"] { if let v = seed[k] { body[k] = v } }
+        for k in ["haPatch", "serviceMode", "confirmAfter", "link"] { if let v = seed[k] { body[k] = v } }
         return stubPost("/_stub/stage", body) && stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
     }
 
@@ -2370,6 +2388,12 @@ final class TapMatrix {
         guard hearth.state == .runningForeground else { return false }
         let q = hearth.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text))
         return Self.hasText((0..<min(q.count, 6)).map { q.element(boundBy: $0).exists })
+    }
+
+    /// The same by what an element holds (a text field's words are its value, not its label).
+    func appHasValue(_ text: String) -> Bool {
+        guard hearth.state == .runningForeground else { return false }
+        return hearth.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@", text)).firstMatch.exists
     }
 
     /// Text is there if any match exists, covered or below the fold alike (round-4: never hittability).
@@ -3547,7 +3571,7 @@ final class TapMatrix {
 
         /// Exactly the expected sends and nothing else (review I6): `count` of the named command (with
         /// its minutes) or service, no other command and no service call beside it. (Opens are checked
-        /// by each judge.) An empty `service` means any one service call (APP-HOUSECONFIRM).
+        /// by each judge.) An empty `service` matches nothing.
         func matches(_ expect: [String: Any]) -> Bool {
             guard readable else { return false }
             let want = expect["count"] as? Int ?? 1
@@ -3556,7 +3580,7 @@ final class TapMatrix {
                 return hits.count == want && commands.count == want && services.isEmpty
             }
             if let service = expect["service"] as? String {
-                let hits = services.filter { service.isEmpty || $0.hasPrefix(service) || $0.contains(service) }.count
+                let hits = services.filter { !service.isEmpty && $0.contains(service) }.count
                 return hits == want && services.count == want && commands.isEmpty
             }
             return false

@@ -59,7 +59,7 @@ import fnmatch, json, os, subprocess, tempfile, scope_rows
 docs = sys.argv[1] + "/../../docs/tap-matrix/"
 table = [r["id"] for r in json.load(open(docs + "intent-table.json"))["rows"]]
 # No scope is approved now, so on a made-up one ("s"), with the made-up symptom rules on made-up rows of its table.
-import shutil, symptoms, symptoms_example
+import shutil, symptoms, symptoms_example, time
 assert symptoms.APPROVAL is None and not symptoms.RULES and not symptoms.SOURCES and not symptoms.LIMITS and not json.load(open(docs + "known-failing.json"))["rows"]
 print("ok   no scope is approved: no row may fail")
 pats, made = ["CPW-*", "LA-*", "W-ALL-STAMP", "EX-*"], tempfile.mkdtemp(); mdocs, mtool = made + "/docs/tap-matrix/", made + "/scripts/tap-matrix/"
@@ -137,6 +137,31 @@ print("ok   rerun L: a widget's other sizes are tried until the one the group ne
 b = eng[eng.index("private func runApp("):]; b = b[:b.index("\n    }\n")]
 assert b.index("lastSeq = seq") < b.index("guard perform(target") and b.index("Self.leavesState(stubLog(since: lastSeq))") < b.index("let seeded ="), "a case's service call is left for the next one"
 print("ok   an app case after one that switched something gets the stage's own house again")
+# What the merged fixes promise, read from the app's own source (coordinator rulings, 2026-12-22).
+root = sys.argv[1] + "/../../"
+swift = {os.path.relpath(os.path.join(d, f), root): open(os.path.join(d, f), encoding="utf-8").read()
+         for top in ("Hearth", "Shared", "HearthWidgets", "HearthKit/Sources") for d, _, fs in os.walk(root + top) for f in fs if f.endswith(".swift")}
+assert len(swift) > 50, "the app's sources weren't found"
+# APP-HOUSECONFIRM went with its screen (QA-100, #303): nothing can open it, and no sheet exists without a case.
+back = [f for f, t in swift.items() if re.search("houseConfirm", t, re.I)]
+assert not back, ("a house confirm is back without its row", back)
+enum = swift["Hearth/HearthApp.swift"]; enum = enum[enum.index("private enum HearthSheet"):]; enum = enum[:enum.index("var screenID")]
+drawn, tested = set(re.findall(r"^    case (\w+)", enum, re.M)), {c[2]["screen"] for c in cases.APP_SHEETS}
+assert drawn == tested and len(drawn) > 15, ("sheets with no case, or cases with no sheet", drawn ^ tested)
+print("ok   nothing in the app opens a house confirm, and APP-SHEETS has every sheet the app can present")
+# N-CP-LOCAL's push carries the thread the app's own ChargePoint alerts carry: every place that makes an alert is known.
+makers = {f: t.count("UNMutableNotificationContent()") for f, t in swift.items() if "UNMutableNotificationContent()" in t}
+assert makers == {"Shared/CpNotify.swift": 1, "Shared/HouseNotify.swift": 3}, ("a new place makes alerts: does its tap open what it's about?", makers)
+assert "content.threadIdentifier = CpBrainPushAlerts.thread" in swift["Shared/CpNotify.swift"], "a phone-made ChargePoint alert has no thread: its tap opens nothing"
+thread = re.search(r'static let thread = "(\w+)"', "".join(t for t in swift.values() if "enum CpBrainPushAlerts" in t)).group(1)
+pushes = {r: t["steps"][0]["push"]["aps"].get("thread-id") for r, t, _ in cases.APP_EXTRA if r.startswith("N-")}
+assert pushes == {"N-CP-BRAIN": thread, "N-CP-LOCAL": thread, "N-SAFETY": None}, pushes
+print("ok   every ChargePoint alert the phone makes has the thread its tap needs, and the test pushes carry it")
+# W-LIGHTS-TILE-PENDING: the second tap is inside the pending time, and the house confirms only after it.
+ttl = float(re.search(r"lightPendingTTL: TimeInterval = (\d+)", swift["HearthKit/Sources/HearthKit/LightsPending.swift"]).group(1))
+light = next(w for w in cases.WIDGET_STATES if w[0] == "lights-pending")
+assert light[5][0][1]["steps"][-1]["within"] < ttl < light[4]["confirmAfter"], "the second tap isn't on a pending light"
+print("ok   the pending light: tapped again within its pending time, confirmed after it")
 # Review of d140f8d2: where the evidence rules (tested in testSelfEvidence) are used.
 def fun(name): b = eng[eng.index(f"func {name}("):]; return b[:b.index("\n    }\n")]
 for f in ("judge", "judgeLock", "judgeApp"):   # every verdict that can pass a tap: one rule, after the last read of the log
@@ -222,6 +247,7 @@ for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
+            if "within" in s: assert g["surface"] != "cp-lock" and set(s) == {"tap", "within"} and i, ("within limits a tap after another", gid, c["row"]); s = {"tap": s["tap"]}
             assert set(s) - {"sent"} <= (lock if g["surface"] == "cp-lock" else other) and len(set(s) - {"sent"}) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {" in open("HearthTapMatrixTests/TapMatrixEngine.swift").read()
@@ -286,10 +312,18 @@ with tempfile.TemporaryDirectory() as d:
     assert card() == {"light.a": "off", "light.b": "off"}, card()
     call("/api/services/switch/toggle", {"entity_id": "switch.c"}); assert state("switch.c") == "off"
     call("/_stub/stage", {"id": "s"}); assert (state("light.a"), card()["light.a"]) == ("on", "on"), "the next stage puts the house back"
+    # Confirmed later (the pending light): accepted at once, read as it was until then, and never into a later stage.
+    call("/_stub/stage", {"id": "s", "confirmAfter": 0.5}); call("/api/services/light/turn_off", {"entity_id": "light.a"})
+    assert (state("light.a"), card()["light.a"]) == ("on", "on"), "confirmed at once"
+    time.sleep(0.9); assert (state("light.a"), card()["light.a"]) == ("off", "off"), "never confirmed"
+    call("/_stub/stage", {"id": "s", "confirmAfter": 0.5}); call("/api/services/light/turn_off", {"entity_id": "light.a"}); call("/_stub/stage", {"id": "s"})
+    time.sleep(0.9); assert state("light.a") == "on", "an earlier stage's tap changed this one"
+    call("/api/services/light/turn_off", {"entity_id": "light.a"}); assert state("light.a") == "off", "the delay outlived its stage"
     server.shutdown(); server.server_close()
 twins = seeds["w:Home Alarm:ha-401"]["cases"]
 assert [(c["row"], c["target"]["label"], c["target"]["nth"], c["expect"]["screen"]) for c in twins] == [("W-ALL-SETUP", "Sign in", n, "reconnect") for n in (0, 1)]
 print("ok   the stub switches what it's told to switch, and only that, until the next stage")
+print("ok   a delayed confirmation comes after its time, and never into a later stage")
 print("ok   the stub's lost command: accepted, no row, and a retry under a new id is a send no case declares")
 print("ok   review of 7f18434f: each widget by its own identity; every Lock Screen key and every stamp is required")
 # The send rule, on the examples the harness's self-test judges too, and against the real cases.

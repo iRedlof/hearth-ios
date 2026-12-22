@@ -517,8 +517,6 @@ WIDGET_CASES = {
                    # The thermostat screen needs the widget's own ticket (ThermostatNavigation), so it starts here.
                    ("APP-THERMO", flow(TAP("Readings ›"), WAIT(3), MARK, {"appTap": "Raise"}),
                     expect("appSends", service="climate.set_temperature"))],
-    "Lights": [("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen"), WAIT(0.4), TAP("Kitchen")),
-                expect("sends", service="light.", count=1, exact=True))],
 }
 # Home Assistant signed out (the stub answers 401): the setup keys, and rails that promise a tap.
 SETUP_RULES = [
@@ -591,6 +589,11 @@ WIDGET_STATES = [
         ("W-ALL-DISABLED", key("Previous page"), expect("noop")),
         ("W-LIGHTS-UNAVAIL", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Kitchen, Unavailable$"}),
          expect("noop"))]),
+    # #296: a second tap while the tile says "Turning off…" sends nothing. The house confirms after the pending time
+    # (lightPendingTTL, 10 s) is over, and the second tap must come before that, or it is a new tap.
+    ("lights-pending", "Lights", "medium", "Kitchen", {"confirmAfter": 20}, [
+        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tap": "Kitchen, Turning off…", "within": 9.0}),
+         expect("sends", service="light.turn_off", count=1))]),
 ]
 
 # --- deep links (section 7): the system opens the URL; the landing is asserted ---------------------
@@ -598,7 +601,7 @@ DEEP = [
     ("DL-LIGHTS", "hearth://lights", expect("opensApp", screen="allLights")),
     ("DL-DETAILS", "hearth://chargepoint-details", expect("opensApp", screen="chargePointDetails", absentText="isn't set up on this iPhone")),
     ("DL-EXCLUDED", "hearth://chargepoint-excluded", expect("opensApp", screen="chargePointPage")),
-    ("DL-HOME", "hearth://home", expect("opensApp", screen="home")),
+    ("DL-HOME", "hearth://home", expect("opensApp", screen="chargePointPage")),   # #298, Home Assistant connected
     ("DL-THERMO", "hearth://thermostat-readings/unavailable", expect("opensApp", screen="thermostat", absentText="Live tab")),
     ("DL-CAR", "hearth://car-readings/unavailable", expect("opensApp", screen="car")),
     ("DL-BRAIN", "hearth://brain-page", expect("opensUrl", url="https://127.0.0.1")),
@@ -606,6 +609,13 @@ DEEP = [
 
 # --- the app (section 8): taps from Home on the stub's demo house ---------------------------------
 A = lambda *steps, **opts: dict(flow(*steps), **opts)   # an app flow; opts: args (launch), stage, background
+TYPED = "Zq"   # in no word the app draws
+SWIPE_DOWN = {"sheetDown": "Cancel"}
+RENAMED = lambda *steps: A({"appTap": "Rename"}, {"type": ["Widget name", TYPED]}, *steps, args=["-widgetPage", "alarm"])
+# The sheet is gone without a question, and the page behind it has the name it had.
+RENAME_CLOSED = expect("appAbsent", all=["Discard changes?", "Widget name", TYPED], still=["Home Alarm", "Card style"])
+EXCLUDED_BACK = lambda *steps: A({"appTap": "ChargePoint"}, {"appTap": "Excluded chargers"}, {"appSwitch": "HBR7-14"}, MARK,
+                                 {"appTapId": "cp.excluded.back"}, *steps, link="bound")
 APP_EXTRA = [
     ("APP-HOME-STRIP", A({"appTap": "Alarm"}), expect("opensApp", screen="widgetPage")),
     # Backs the approved substitute: on Debug / the Simulator the footer draws no update control at all.
@@ -634,29 +644,41 @@ APP_EXTRA = [
     ("APP-EVERYDAY-*", A({"appTap": "Leave-by"}), expect("opensApp", screen="leaveBy")),
     ("APP-EVERYDAY-*", A({"appTap": "Safety alerts"}), expect("opensApp", screen="safetyAlerts")),
     ("APP-PICKS", A({"appTap": "Skip"}, args=["-devicePicks"]), expect("opensApp", screen="home")),
-    ("APP-HOUSECONFIRM", A(MARK, {"appTap": "Confirm"}, args=["-houseConfirm"]), expect("appSends", service="")),
-    ("APP-TEXT-DISCARD", A({"appTap": "Rename"}, {"type": ["Widget name", "x"]}, {"appTap": "Cancel"}, args=["-widgetPage", "alarm"]),
-     expect("appShows", all=["Discard changes?"])),
+    # #295 (A10, coordinator ruling 2026-12-22): Cancel closes and never asks; a swipe with a changed text asks.
+    ("APP-TEXT-DISCARD", RENAMED({"appTap": "Cancel"}), RENAME_CLOSED),
+    ("APP-TEXT-DISCARD-ASK", RENAMED(MARK, SWIPE_DOWN), expect("appShows", all=["Discard changes?"])),
+    ("APP-TEXT-DISCARD-YES", RENAMED(SWIPE_DOWN, {"wait": 1}, {"appTap": "Discard"}), RENAME_CLOSED),
+    ("APP-TEXT-DISCARD-KEEP", RENAMED(SWIPE_DOWN, {"wait": 1}, {"appTap": "Keep editing"}),
+     expect("appAbsent", all=["Discard changes?"], still=["Widget name", TYPED])),
     ("APP-WIDGET-REMOVE", A(args=["-widgetPage", "alarm"]), expect("appAbsent", all=["Remove from home screen"])),
-    ("APP-GOODNIGHT-ADDALARM", A({"appTap": "Add Alarm"}, args=["-tapMatrixStubOff", "-goodnight"]), expect("opensApp", screen="widgetPage")),
+    ("APP-GOODNIGHT-ADDALARM", A({"appTap": "Add Alarm"}, args=["-tapMatrixStubOff", "-goodnight"]), expect("opensApp", screen="homeAssistantPage")),   # #301: Home Assistant first while it isn't connected
     ("APP-SIGNIN-GO", A({"appTap": "Our Home"}, args=["-tapMatrixStubOff", "-haDiscoverFixture", "two"]),
      expect("systemAlert", contains="Wants to Use")),
     ("APP-CPB-*", A({"appTap": "ChargePoint"}, {"appTap": "Watch-only"}, link="bound"),
      expect("appShows", all=["Let Hearth Brain act on your account?"])),
     ("APP-CPB-*", A({"appTap": "ChargePoint"}, {"appTap": "Excluded chargers"}, link="bound"), expect("appShows", all=["Save"])),
-    ("APP-CPEXCLUDED-BACK", A({"appTap": "ChargePoint"}, {"appTap": "Excluded chargers"}, {"appSwitch": "HBR7-14"},
-                              {"appTapId": "BackButton"}, link="bound"), expect("appShows", all=["Discard changes?"])),
-    # DL-CONFIRM (legacy link; QA-101): the sheet's answer sends, and the sheet shows the result.
-    ("DL-CONFIRM", A({"confirmLink": "join"}, {"wait": 2}, MARK, {"appTap": "Join"}),
-     dict(expect("appSends", command="join"), resultAny=["Joined", "In line", "Sent", "wasn't sent", "Couldn't", "No answer"])),
+    # #301: with unsaved switches the page has its own Back, and it asks; each answer does what it says.
+    ("APP-CPEXCLUDED-BACK", EXCLUDED_BACK(), expect("appShows", all=["Discard changes?"])),
+    ("APP-CPEXCLUDED-BACK", EXCLUDED_BACK({"wait": 1}, {"appTap": "Discard"}),
+     expect("appAbsent", all=["Discard changes?", "HBR7-14"], still=["Excluded chargers"])),
+    ("APP-CPEXCLUDED-BACK", EXCLUDED_BACK({"wait": 1}, {"appTap": "Keep editing"}),
+     expect("appAbsent", all=["Discard changes?"], still=["HBR7-14"])),
+    # DL-CONFIRM (legacy link; #298): the answer sends; it says nothing when done, and the reason when it failed.
+    ("DL-CONFIRM", A({"confirmLink": "join"}, {"wait": 2}, MARK, {"appTap": "Join"}), expect("appSends", command="join", noAlert=True)),
+    ("DL-CONFIRM", A({"stub": {"id": "B-idle", "commandMode": "fail"}}, {"confirmLink": "join"}, {"wait": 2}, MARK, {"appTap": "Join"}),
+     expect("appSends", command="join", resultAny=["ChargePoint didn't accept it"], wait=20)),
+    # DL-HOME (#298): connected is in DEEP; Home Assistant refusing the saved sign-in, and none saved.
+    ("DL-HOME", A({"stub": {"id": "B-idle", "ha": 401}}, {"pull": True}, {"wait": 5}, {"url": "hearth://home"}), expect("opensApp", screen="reconnect")),
+    ("DL-HOME", A({"url": "hearth://home"}, args=["-tapMatrixSignedOut"]), expect("opensApp", screen="homeAssistantPage")),
     ("APP-HOME-TOAST", A({"wait": 6}, {"appTap": "OK"}, args=["-tapMatrixSignedOut", "-tapMatrixSignInAfter", "3"]),
      expect("appAbsent", all=["widgets live again"])),
     ("N-CP-BRAIN", A({"push": {"aps": {"alert": {"title": "Your turn", "body": "I'll accept your charger at the deadline."},
                                         "thread-id": "cp", "sound": "default"}}}, background=True, stage="04-offer"),
-     expect("opensApp", screen="chargePointPage")),
+     expect("opensApp", screen="chargePointDetails")),   # #292: every ChargePoint alert opens the details sheet
+    # As the app's own alert: by its thread, which CpNotify.post sets on every one (test_cases.sh reads that source).
     ("N-CP-LOCAL", A({"push": {"aps": {"alert": {"title": "Your turn again", "body": "Accept before the deadline."},
-                                        "sound": "default"}}}, background=True, stage="04-offer"),
-     expect("opensApp", screen="chargePointPage")),
+                                        "thread-id": "cp", "sound": "default"}}}, background=True, stage="04-offer"),
+     expect("opensApp", screen="chargePointDetails")),
     ("N-SAFETY", A({"push": {"aps": {"alert": {"title": "Garage didn't close", "body": "Tap to check"}, "sound": "default"}}},
                    background=True), expect("opensApp", screen="home")),
 ]
@@ -678,7 +700,6 @@ APP_SHEETS = [
     SHEET("travelDays", "Travel days", args=["-travelDays"]),
     SHEET("safetyAlerts", "Safety alerts", args=["-safetyAlerts"]),
     SHEET("goodnight", "Goodnight key", args=["-goodnight"]),
-    SHEET("houseConfirm", "Leaving for Event?", args=["-houseConfirm"]),
     SHEET("devicePicks", "Done", args=["-devicePicks"]),
     SHEET("allLights", "All lights", {"url": "hearth://lights"}),
     SHEET("thermostat", "Thermostat", {"url": "hearth://thermostat-readings/unavailable"}),
@@ -833,7 +854,7 @@ def cases():
                                                                      "caption": "Tap Accept now again to confirm"}, [])
     # First, on the fresh Simulator before any widget is placed: Home's Get started card shows only then.
     add_group("app:first-run", "testAppFirstRun", "app", {},
-              [("APP-HOME-GETSTARTED", A({"appTap": "How"}), expect("appShows", all=["Hide"]))])
+              [("APP-HOME-GETSTARTED", A({"appTap": "Step 1 of 1"}), expect("appShows", all=["Tap Edit, then Add Widget"]))])   # #297: the current step is the key
     # ChargePoint widget: one group per stage; two stages per test method (each seed is a launch).
     stages = sorted(set(CP_KEYS) | set(CP_FLOWS))
     for i, sid in enumerate(stages):

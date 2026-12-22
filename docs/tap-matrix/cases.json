@@ -159,7 +159,7 @@
     {
      "expect": {
       "all": [
-       "Hide"
+       "Tap Edit, then Add Widget"
       ],
       "outcome": "appShows"
      },
@@ -169,7 +169,7 @@
       "kind": "flow",
       "steps": [
        {
-        "appTap": "How"
+        "appTap": "Step 1 of 1"
        }
       ]
      }
@@ -9321,32 +9321,7 @@
    "surface": "widget"
   },
   {
-   "cases": [
-    {
-     "expect": {
-      "count": 1,
-      "exact": true,
-      "outcome": "sends",
-      "service": "light."
-     },
-     "id": "w:Lights#0",
-     "row": "W-LIGHTS-TILE-PENDING",
-     "target": {
-      "kind": "flow",
-      "steps": [
-       {
-        "tap": "Kitchen"
-       },
-       {
-        "wait": 0.4
-       },
-       {
-        "tap": "Kitchen"
-       }
-      ]
-     }
-    }
-   ],
+   "cases": [],
    "discover": {
     "rules": [
      {
@@ -10693,6 +10668,44 @@
    "cases": [
     {
      "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "light.turn_off"
+     },
+     "id": "ws:lights-pending#0",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Kitchen, On · 80%"
+       },
+       {
+        "tap": "Kitchen, Turning off…",
+        "within": 9.0
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lights-pending",
+   "method": "testWidgetState08",
+   "seed": {
+    "confirmAfter": 20,
+    "family": "medium",
+    "gallery": "Lights",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "outcome": "opensApp",
       "screen": "reconnect"
      },
@@ -10939,7 +10952,7 @@
     {
      "expect": {
       "outcome": "opensApp",
-      "screen": "home"
+      "screen": "chargePointPage"
      },
      "id": "dl#3",
      "row": "DL-HOME",
@@ -11535,34 +11548,18 @@
     },
     {
      "expect": {
-      "outcome": "appSends",
-      "service": ""
+      "all": [
+       "Discard changes?",
+       "Widget name",
+       "Zq"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "Home Alarm",
+       "Card style"
+      ]
      },
      "id": "app:3#3",
-     "row": "APP-HOUSECONFIRM",
-     "target": {
-      "args": [
-       "-houseConfirm"
-      ],
-      "kind": "flow",
-      "steps": [
-       {
-        "mark": true
-       },
-       {
-        "appTap": "Confirm"
-       }
-      ]
-     }
-    },
-    {
-     "expect": {
-      "all": [
-       "Discard changes?"
-      ],
-      "outcome": "appShows"
-     },
-     "id": "app:3#4",
      "row": "APP-TEXT-DISCARD",
      "target": {
       "args": [
@@ -11577,7 +11574,7 @@
        {
         "type": [
          "Widget name",
-         "x"
+         "Zq"
         ]
        },
        {
@@ -11589,19 +11586,78 @@
     {
      "expect": {
       "all": [
-       "Remove from home screen"
+       "Discard changes?"
       ],
-      "outcome": "appAbsent"
+      "outcome": "appShows"
      },
-     "id": "app:3#5",
-     "row": "APP-WIDGET-REMOVE",
+     "id": "app:3#4",
+     "row": "APP-TEXT-DISCARD-ASK",
      "target": {
       "args": [
        "-widgetPage",
        "alarm"
       ],
       "kind": "flow",
-      "steps": []
+      "steps": [
+       {
+        "appTap": "Rename"
+       },
+       {
+        "type": [
+         "Widget name",
+         "Zq"
+        ]
+       },
+       {
+        "mark": true
+       },
+       {
+        "sheetDown": "Cancel"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "Widget name",
+       "Zq"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "Home Alarm",
+       "Card style"
+      ]
+     },
+     "id": "app:3#5",
+     "row": "APP-TEXT-DISCARD-YES",
+     "target": {
+      "args": [
+       "-widgetPage",
+       "alarm"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Rename"
+       },
+       {
+        "type": [
+         "Widget name",
+         "Zq"
+        ]
+       },
+       {
+        "sheetDown": "Cancel"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Discard"
+       }
+      ]
      }
     }
    ],
@@ -11614,10 +11670,69 @@
    "cases": [
     {
      "expect": {
-      "outcome": "opensApp",
-      "screen": "widgetPage"
+      "all": [
+       "Discard changes?"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "Widget name",
+       "Zq"
+      ]
      },
      "id": "app:4#0",
+     "row": "APP-TEXT-DISCARD-KEEP",
+     "target": {
+      "args": [
+       "-widgetPage",
+       "alarm"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Rename"
+       },
+       {
+        "type": [
+         "Widget name",
+         "Zq"
+        ]
+       },
+       {
+        "sheetDown": "Cancel"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Keep editing"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Remove from home screen"
+      ],
+      "outcome": "appAbsent"
+     },
+     "id": "app:4#1",
+     "row": "APP-WIDGET-REMOVE",
+     "target": {
+      "args": [
+       "-widgetPage",
+       "alarm"
+      ],
+      "kind": "flow",
+      "steps": []
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "homeAssistantPage"
+     },
+     "id": "app:4#2",
      "row": "APP-GOODNIGHT-ADDALARM",
      "target": {
       "args": [
@@ -11637,7 +11752,7 @@
       "contains": "Wants to Use",
       "outcome": "systemAlert"
      },
-     "id": "app:4#1",
+     "id": "app:4#3",
      "row": "APP-SIGNIN-GO",
      "target": {
       "args": [
@@ -11660,7 +11775,7 @@
       ],
       "outcome": "appShows"
      },
-     "id": "app:4#2",
+     "id": "app:4#4",
      "row": "APP-CPB-*",
      "target": {
       "kind": "flow",
@@ -11682,7 +11797,7 @@
       ],
       "outcome": "appShows"
      },
-     "id": "app:4#3",
+     "id": "app:4#5",
      "row": "APP-CPB-*",
      "target": {
       "kind": "flow",
@@ -11696,7 +11811,15 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "app:4",
+   "method": "testAppScreens04",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "all": [
@@ -11704,7 +11827,7 @@
       ],
       "outcome": "appShows"
      },
-     "id": "app:4#4",
+     "id": "app:5#0",
      "row": "APP-CPEXCLUDED-BACK",
      "target": {
       "kind": "flow",
@@ -11720,7 +11843,91 @@
         "appSwitch": "HBR7-14"
        },
        {
-        "appTapId": "BackButton"
+        "mark": true
+       },
+       {
+        "appTapId": "cp.excluded.back"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?",
+       "HBR7-14"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "Excluded chargers"
+      ]
+     },
+     "id": "app:5#1",
+     "row": "APP-CPEXCLUDED-BACK",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Excluded chargers"
+       },
+       {
+        "appSwitch": "HBR7-14"
+       },
+       {
+        "mark": true
+       },
+       {
+        "appTapId": "cp.excluded.back"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Discard"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Discard changes?"
+      ],
+      "outcome": "appAbsent",
+      "still": [
+       "HBR7-14"
+      ]
+     },
+     "id": "app:5#2",
+     "row": "APP-CPEXCLUDED-BACK",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Excluded chargers"
+       },
+       {
+        "appSwitch": "HBR7-14"
+       },
+       {
+        "mark": true
+       },
+       {
+        "appTapId": "cp.excluded.back"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Keep editing"
        }
       ]
      }
@@ -11728,17 +11935,10 @@
     {
      "expect": {
       "command": "join",
-      "outcome": "appSends",
-      "resultAny": [
-       "Joined",
-       "In line",
-       "Sent",
-       "wasn't sent",
-       "Couldn't",
-       "No answer"
-      ]
+      "noAlert": true,
+      "outcome": "appSends"
      },
-     "id": "app:4#5",
+     "id": "app:5#3",
      "row": "DL-CONFIRM",
      "target": {
       "kind": "flow",
@@ -11757,10 +11957,73 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "command": "join",
+      "outcome": "appSends",
+      "resultAny": [
+       "ChargePoint didn't accept it"
+      ],
+      "wait": 20
+     },
+     "id": "app:5#4",
+     "row": "DL-CONFIRM",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "commandMode": "fail",
+         "id": "B-idle"
+        }
+       },
+       {
+        "confirmLink": "join"
+       },
+       {
+        "wait": 2
+       },
+       {
+        "mark": true
+       },
+       {
+        "appTap": "Join"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "reconnect"
+     },
+     "id": "app:5#5",
+     "row": "DL-HOME",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "ha": 401,
+         "id": "B-idle"
+        }
+       },
+       {
+        "pull": true
+       },
+       {
+        "wait": 5
+       },
+       {
+        "url": "hearth://home"
+       }
+      ]
+     }
     }
    ],
-   "id": "app:4",
-   "method": "testAppScreens04",
+   "id": "app:5",
+   "method": "testAppScreens05",
    "seed": {},
    "surface": "app"
   },
@@ -11768,12 +12031,31 @@
    "cases": [
     {
      "expect": {
+      "outcome": "opensApp",
+      "screen": "homeAssistantPage"
+     },
+     "id": "app:6#0",
+     "row": "DL-HOME",
+     "target": {
+      "args": [
+       "-tapMatrixSignedOut"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "url": "hearth://home"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
       "all": [
        "widgets live again"
       ],
       "outcome": "appAbsent"
      },
-     "id": "app:5#0",
+     "id": "app:6#1",
      "row": "APP-HOME-TOAST",
      "target": {
       "args": [
@@ -11795,9 +12077,9 @@
     {
      "expect": {
       "outcome": "opensApp",
-      "screen": "chargePointPage"
+      "screen": "chargePointDetails"
      },
-     "id": "app:5#1",
+     "id": "app:6#2",
      "row": "N-CP-BRAIN",
      "target": {
       "background": true,
@@ -11822,9 +12104,9 @@
     {
      "expect": {
       "outcome": "opensApp",
-      "screen": "chargePointPage"
+      "screen": "chargePointDetails"
      },
-     "id": "app:5#2",
+     "id": "app:6#3",
      "row": "N-CP-LOCAL",
      "target": {
       "background": true,
@@ -11838,7 +12120,8 @@
            "body": "Accept before the deadline.",
            "title": "Your turn again"
           },
-          "sound": "default"
+          "sound": "default",
+          "thread-id": "cp"
          }
         }
        }
@@ -11850,7 +12133,7 @@
       "outcome": "opensApp",
       "screen": "home"
      },
-     "id": "app:5#3",
+     "id": "app:6#4",
      "row": "N-SAFETY",
      "target": {
       "background": true,
@@ -11871,8 +12154,8 @@
      }
     }
    ],
-   "id": "app:5",
-   "method": "testAppScreens05",
+   "id": "app:6",
+   "method": "testAppScreens06",
    "seed": {},
    "surface": "app"
   },
@@ -12114,26 +12397,10 @@
     {
      "expect": {
       "outcome": "opensApp",
-      "screen": "houseConfirm",
-      "title": "Leaving for Event?"
-     },
-     "id": "app:sheets:2#1",
-     "row": "APP-SHEETS",
-     "target": {
-      "args": [
-       "-houseConfirm"
-      ],
-      "kind": "flow",
-      "steps": []
-     }
-    },
-    {
-     "expect": {
-      "outcome": "opensApp",
       "screen": "devicePicks",
       "title": "Done"
      },
-     "id": "app:sheets:2#2",
+     "id": "app:sheets:2#1",
      "row": "APP-SHEETS",
      "target": {
       "args": [
@@ -12149,7 +12416,7 @@
       "screen": "allLights",
       "title": "All lights"
      },
-     "id": "app:sheets:2#3",
+     "id": "app:sheets:2#2",
      "row": "APP-SHEETS",
      "target": {
       "kind": "flow",
@@ -12166,7 +12433,7 @@
       "screen": "thermostat",
       "title": "Thermostat"
      },
-     "id": "app:sheets:2#4",
+     "id": "app:sheets:2#3",
      "row": "APP-SHEETS",
      "target": {
       "kind": "flow",
@@ -12183,13 +12450,33 @@
       "screen": "car",
       "title": "Car readings"
      },
-     "id": "app:sheets:2#5",
+     "id": "app:sheets:2#4",
      "row": "APP-SHEETS",
      "target": {
       "kind": "flow",
       "steps": [
        {
         "url": "hearth://car-readings/unavailable"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "reconnect",
+      "title": "Sign in"
+     },
+     "id": "app:sheets:2#5",
+     "row": "APP-SHEETS",
+     "target": {
+      "args": [
+       "-tapMatrixSignedOut"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Sign in"
        }
       ]
      }
@@ -12205,30 +12492,10 @@
     {
      "expect": {
       "outcome": "opensApp",
-      "screen": "reconnect",
-      "title": "Sign in"
-     },
-     "id": "app:sheets:3#0",
-     "row": "APP-SHEETS",
-     "target": {
-      "args": [
-       "-tapMatrixSignedOut"
-      ],
-      "kind": "flow",
-      "steps": [
-       {
-        "appTap": "Sign in"
-       }
-      ]
-     }
-    },
-    {
-     "expect": {
-      "outcome": "opensApp",
       "screen": "thermostatReconnect",
       "title": "Sign in"
      },
-     "id": "app:sheets:3#1",
+     "id": "app:sheets:3#0",
      "row": "APP-SHEETS",
      "target": {
       "args": [
@@ -12650,5 +12917,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "7dd35d6d341e4960560a305b70e22ac8afb5baf2ac904f5964933a98999f46ce"
+ "tableSha256": "6bea2223d2c2fd4931af4aa8ea8a11a862f9d53898f1321f26cb5e1d4fef66eb"
 }

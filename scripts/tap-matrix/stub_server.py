@@ -13,7 +13,7 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
   snapshot (`<data>/stages/<id>.json`, its times moved to now); `command` answers 202 with the request
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
 - Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|hang|lost][, "ha": 401]
-  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|hang]} or {"probe": <http code>} (the brain
+  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|hang][, "confirmAfter": <seconds until a switched entity reads so>]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
   [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
 
@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, urlparse
 LOCK = threading.Lock()
 LOG = []
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "haPatch": {}, "serviceMode": "ok", "link": None, "lost": {}}
+         "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "posts": 0, "link": None, "lost": {}}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
 SERVICE_HANG_S = 90   # longer than any widget's own hold (it must give up first)
@@ -124,11 +124,23 @@ def patched_states(states):
 SWITCHED = ("switch", "light", "fan", "input_boolean")
 
 
-def switch(domain, service, body):
+def switch(domain, service, body, late=False):
     """turn_on / turn_off / toggle changes what the next read says, as in a real house, so a tile that keeps its old state
     is seen (2026-12-22: it changed nothing, and no row could have told). An unavailable entity stays so; the next stage
     post puts the house back. Alarm, lock, garage, thermostat and scripts answer and never confirm: their own cases
     ("Didn't arm", "Check again") are about that."""
+    with LOCK:
+        wait, post = STATE["confirmAfter"], STATE["posts"]
+    if wait and not late:   # accepted now, seen later (W-LIGHTS-TILE-PENDING: the tile says "Turning off…" until then)
+        def confirm():
+            with LOCK:
+                same = STATE["posts"] == post
+            if same:   # never into a later stage
+                switch(domain, service, body, late=True)
+        timer = threading.Timer(wait, confirm)
+        timer.daemon = True
+        timer.start()
+        return []
     if domain not in SWITCHED or service not in ("turn_on", "turn_off", "toggle"):
         return []
     ids = (body or {}).get("entity_id") if isinstance(body, dict) else None
@@ -338,6 +350,9 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:   # every stage post sets these (absent = the demo house as is, services answer)
                 STATE["haPatch"] = parsed.get("haPatch") if isinstance(parsed.get("haPatch"), dict) else {}
                 STATE["serviceMode"] = parsed.get("serviceMode") if parsed.get("serviceMode") in ("ok", "fail", "hang") else "ok"
+                wait = parsed.get("confirmAfter")
+                STATE["confirmAfter"] = wait if isinstance(wait, (int, float)) and 0 < wait <= 60 else 0
+                STATE["posts"] += 1
                 STATE["link"] = "bound" if parsed.get("link") == "bound" else None
             if parsed.get("commandMode") in ("ok", "fail", "hang", "lost"):
                 with LOCK:
