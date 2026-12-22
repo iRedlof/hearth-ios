@@ -61,6 +61,14 @@ stub)
   done
   curl -s --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/health" >/dev/null || { log "stub didn't start in 10 s"; cat "$work/stub.out"; exit 1; }
   echo "https://127.0.0.1:$port" > "$work/stub.url"
+  # A card's blank-tap count must be readable from the start (0 before the first), or no tap beside a key is ever
+  # proven: the wording `defaults` uses for "no such key" changes with the system, so it is checked once, here.
+  counts="$(curl -s --max-time 60 --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/blank-taps")"
+  python3 -I -c 'import json, sys
+c = json.loads(sys.argv[1]); want = [k for k in sys.argv[2].split(",") if k]
+sys.exit(0 if all(type(c.get(k)) is int for k in want) else 1)' "$counts" "$catchers" 2>/dev/null \
+    || { log "the blank-tap count can't be read, so no tap could be proven: $counts"; kill "$(cat "$work/stub.pid")" 2>/dev/null; exit 1; }
+  log "blank taps so far: $counts"
   ;;
 method)
   m="$2"; stub="$(cat "$work/stub.url")"

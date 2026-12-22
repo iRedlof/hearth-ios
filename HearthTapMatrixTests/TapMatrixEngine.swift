@@ -384,7 +384,7 @@ final class TapMatrix {
         if let overlay = systemOverlay() {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
-        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil
+        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil
         textTapped = false; pictureBefore = nil; openStep = nil
         guard perform(target, frame: f) else {
             // A key that isn't drawn: what IS drawn, on a card proven at its base with nothing sent (QA-104's symptom).
@@ -497,6 +497,8 @@ final class TapMatrix {
                     guard hits.count == 1, keys.count == 1 else {
                         lastAmbiguity = "\(hits.count) texts match /\(pattern)/ and \(keys.count) keys /\(key)/ on the card"; return false
                     }
+                    flowBlankTaps = blankTaps()
+                    if flowBlankTaps == -1 { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
                     tap(NearPoints.nearest(in: hits[0].frame, to: keys[0].frame))
                 } else if let pattern = step["tapKey"] as? String {
                     // A key whose label carries a live value ("Raise heat setpoint, now 72°"): by pattern, one match only.
@@ -801,6 +803,9 @@ final class TapMatrix {
     private static let nearSettle: TimeInterval = 90
     /// ChargePoint's card has a catcher, and a count, of its own.
     private var nearsChargePoint = false
+    /// The catcher's count just before a flow's tap beside a live key (`tapTextNear`); nil: no such tap in this
+    /// case, or a build without a catcher.
+    private var flowBlankTaps: Int?
 
     private struct NearTap { let row: String, target: String, offset: CGVector, expect: [String: Any], key: Item, keyAt: CGRect }
 
@@ -1199,6 +1204,11 @@ final class TapMatrix {
             let scoped = labels(in: frame()).map(\.label)
             pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && !want.isEmpty
                 && want.allSatisfy { w in scoped.contains { $0.hasPrefix(w) } }
+            if let was = flowBlankTaps {   // W-NEAR-WORKING: the tap landed on the catcher, on no key and not on ↻
+                let taken = blankTaps() ?? -1
+                if taken != was + 1 { pass = false }
+                stepDetail = " taken by the catcher: \(was) → \(taken)"
+            }
         case "drawn":
             let want = expect["all"] as? [String] ?? []
             let scoped = labels(in: frame()).map(\.label)

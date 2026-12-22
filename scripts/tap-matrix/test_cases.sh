@@ -419,8 +419,17 @@ def count(answer, group=Answer(0, "/g")):
     try: return stub.blank_taps("widget.blankTaps")
     finally: stub.subprocess.run = real
 stub.DATA["udid"] = "U"
-assert count(Answer(0, "7\n")) == 7 and count(Answer(1, "", "The domain/default pair of (/g, widget.blankTaps) does not exist")) == 0
+assert count(Answer(0, "7\n")) == 7 and count(Answer(1, "", "Error: Could not find key 'widget.blankTaps' in domain '/g/Library'.")) == 0
+assert count(Answer(1, "", "Error: Domain '/g/Library' not found.")) == 0 and count(Answer(1, "", "Could not find key widget.blankTaps in domain /g")) == 0
+assert isinstance(count(Answer(1, "", "Error: Could not find key 'other' in domain '/g'.")), str) and isinstance(count(Answer(1)), str)
 assert isinstance(count(Answer(1, "", "Unable to lookup")), str) and isinstance(count(Answer(0, "x")), str) and isinstance(count(Answer(0, "7"), Answer(2, "", "no device")), str)
+session = open(sys.argv[1] + "/sim_session.sh").read(); block = session[session.index("\nstub)"):session.index("\nmethod)")]
+assert block.index("/_stub/blank-taps") < block.index("no tap could be proven"), "a run whose count can't be read must stop at its start"
+check = re.search(r"python3 -I -c '(import json, sys\nc = .*?)'", block, re.S).group(1)
+readable = lambda counts, want: subprocess.run([sys.executable, "-I", "-c", check, counts, want], capture_output=True).returncode == 0
+assert readable('{"widget": 0, "chargePoint": 3}', ",widget,chargePoint") and readable('{"widget": null, "chargePoint": 0}', ",chargePoint") and readable('{"widget": null}', "")
+assert not readable('{"widget": "not read: x"}', ",widget") and not readable('{"widget": null}', ",widget") and not readable("", ",widget") and not readable('{"widget": true}', "widget")
+p = fn("perform"); assert p.index("flowBlankTaps = blankTaps()") < p.index("NearPoints.nearest(in: hits[0].frame") and "taken != was + 1 { pass = false }" in fn("judge") and "flowBlankTaps = nil" in fn("runCase")
 print("ok   QA-177: the catcher's count is a number, 0 before the first, and never a guess")
 print("cases lint: all tests passed")
 PY

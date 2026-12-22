@@ -117,7 +117,9 @@ def blank_taps(key):
     except (subprocess.TimeoutExpired, OSError, TypeError) as error:
         return f"not read: {error}"
     if out.returncode != 0:
-        return 0 if "does not exist" in out.stderr and "pair" in out.stderr else f"not read: {out.stderr.strip()[:200]}"
+        # Before the first blank tap there is no such key, or no such file yet: `defaults` says so in these two ways.
+        absent = re.search(rf"Could not find key '?{re.escape(key)}'? in domain|Domain .* not found", out.stderr)
+        return 0 if absent else f"not read: {out.stderr.strip()[:200]}"
     return int(out.stdout) if out.stdout.strip().isdigit() else f"not a count: {out.stdout[:80]}"
 
 
