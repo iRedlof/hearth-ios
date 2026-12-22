@@ -7847,7 +7847,7 @@
         ]
        },
        {
-        "tapKey": "…$"
+        "tapKey": "^Stopping Auto…$"
        }
       ]
      }
@@ -7960,6 +7960,9 @@
         "wait": 9
        },
        {
+        "waitText": "^Couldn't stop Auto$"
+       },
+       {
         "waitDrawn": "Try again"
        },
        {
@@ -7994,6 +7997,9 @@
        },
        {
         "wait": 9
+       },
+       {
+        "waitText": "^Couldn't stop Auto$"
        },
        {
         "waitDrawn": "Try again"
@@ -8032,6 +8038,9 @@
         "wait": 9
        },
        {
+        "waitText": "^Couldn't stop Auto$"
+       },
+       {
         "waitDrawn": "Try again"
        },
        {
@@ -8039,9 +8048,6 @@
         "sent": [
          "autoOff"
         ]
-       },
-       {
-        "waitText": "^Couldn't stop Auto$"
        },
        {
         "tap": "Cancel"
@@ -18358,8 +18364,6 @@
         "tap": "Kitchen, On · 80%"
        },
        {
-        "before": 9.8,
-        "lands": "/api/template",
         "tap": "Kitchen, Turning off…",
         "within": 8.0
        }
@@ -21698,5 +21702,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "788460e1b92896e380b1c083e2afad4756fa96859b1542c5ef71a721d35a6bab"
+ "tableSha256": "19447c20d45f645d1a1e4cda8d513a68294f3859eea86d2efeef52fcc83cf5f1"
 }

@@ -166,8 +166,7 @@ print("ok   every edit sheet that asks is tapped, both ways out")
 ttl = float(re.search(r"lightPendingTTL: TimeInterval = (\d+)", swift["HearthKit/Sources/HearthKit/LightsPending.swift"]).group(1))
 light = next(w for w in cases.WIDGET_STATES if w[0] == "lights-pending")
 second = light[5][0][1]["steps"][-1]
-assert second["within"] < second["before"] < ttl < light[4]["confirmAfter"], "the second tap isn't on a pending light, or its proof outlasts the pending time"
-assert second["lands"] == "/api/template" and "/api/template" in open("HearthCore/Sources/HearthCore/HaClient.swift", encoding="utf-8").read(), "the Lights card reads its lights elsewhere"
+assert second["within"] < ttl < light[4]["confirmAfter"], "the second tap isn't on a pending light"
 print("ok   the pending light: tapped again within its pending time, confirmed after it")
 # The tiles' steps (#307): the words the cases tap and the log lines they rest on are the app's own.
 run, look = swift["Shared/TileRunRuntime.swift"], swift["HearthKit/Sources/HearthKit/TileRun.swift"]
@@ -181,6 +180,22 @@ for w in tiles_.values():
         proven = any("appSaid" in s for s in t["steps"])
         assert r != "W-TILE-RUNNING" or proven and e["count"] == 1, ("a tap that sends nothing, with no proof that it landed", w[0])
 print("ok   the tiles' running, not run and not confirmed cases tap the app's own words, and prove each tap that sends nothing")
+# A run stopped while the record is locked: teardown frees it before it deletes the Simulator, or the folder keeps it from going.
+session = open("scripts/tap-matrix/sim_session.sh", encoding="utf-8").read()
+end = session[session.index("\nteardown)"):]
+assert end.index("      free_tiles ") < end.index('simctl shutdown "$each"') < end.index('simctl delete "$each"')
+import shutil, subprocess, tempfile
+free = session[session.index("free_tiles() {"):]; free = free[:free.index("\n}\n") + 3]
+with tempfile.TemporaryDirectory() as d:
+    held = os.path.join(d, "group", "Library/Application Support/TileRuns"); os.makedirs(held)
+    open(os.path.join(held, "record"), "w").close(); os.chmod(held, 0o500)
+    shutil.rmtree(d, ignore_errors=True)
+    assert os.path.isdir(held) or os.geteuid() == 0, "the locked folder didn't keep it from going: this test proves nothing"
+    if os.path.isdir(held):
+        assert subprocess.run(["bash", "-c", "log() { echo \"$*\"; }\n" + free + 'free_tiles "$1"; free_tiles "$1/none"', "-", d], capture_output=True, text=True).stdout == ""
+        shutil.rmtree(d)
+    os.makedirs(d, exist_ok=True)
+print("ok   a tile record left locked by a stopped run is freed before its Simulator is deleted")
 # Review of d140f8d2: where the evidence rules (tested in testSelfEvidence) are used.
 def fun(name): b = eng[eng.index(f"func {name}("):]; return b[:b.index("\n    }\n")]
 for f in ("judge", "judgeLock", "judgeApp"):   # every verdict that can pass a tap: one rule, after the last read of the log
@@ -266,7 +281,7 @@ for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
-            if "within" in s: assert g["surface"] != "cp-lock" and set(s) - {"lands", "before"} == {"tap", "within"} and i and ("lands" in s) == ("before" in s), ("within limits a tap after another", gid, c["row"]); s = {"tap": s["tap"]}
+            if "within" in s: assert g["surface"] != "cp-lock" and set(s) == {"tap", "within"} and i, ("within limits a tap after another", gid, c["row"]); s = {"tap": s["tap"]}
             if "tapTwice" in s: assert set(s) == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and c["expect"].get("count") == 1, ("two taps, one command", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
             if "appSaid" in s: assert i == len(steps) - 1 and any(k in steps[i - 1] for k in ("tap", "tapTwice")), ("the app's log is read for the last tap", gid, c["row"])
             assert set(s) - {"sent"} <= (lock if g["surface"] == "cp-lock" else other) and len(set(s) - {"sent"}) == 1, (gid, c["row"], s)
@@ -461,7 +476,7 @@ assert len(set(words.values())) == len(words) - 1 and words["join"] == words["jo
 def any_words(all_groups):
     return [(g["id"], c["row"], s) for g in all_groups for c in g["cases"] for s in c["target"].get("steps") or []
             if s.get("tapText") == "…$" or s.get("waitText") in ("…$", "try again$") or s.get("tapWorking") is True
-            or (s.get("tapKey") == "…$" and not g["id"].endswith(":slow:autoOff")) or s.get("expectDrawn") in (["try again", "Not yet"], ["Couldn't", "Not yet"])]
+            or s.get("tapKey") == "…$" or s.get("expectDrawn") in (["try again", "Not yet"], ["Couldn't", "Not yet"])]
 assert not any_words(groups), any_words(groups)
 for s in ({"tapText": "…$"}, {"waitText": "try again$"}, {"tapWorking": True}, {"tapKey": "…$"}, {"expectDrawn": ["Couldn't", "Not yet"]}):
     assert any_words([{"id": "g", "cases": [{"row": "R", "target": {"steps": [s]}}]}]), s

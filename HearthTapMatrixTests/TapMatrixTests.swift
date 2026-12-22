@@ -3279,16 +3279,10 @@ final class TapMatrixTests: XCTestCase {
     /// The stub's log: unread is never "nothing sent", a late send is its own tap's, a reset is only a known
     /// key's command, a button only a rule for any button covers is unmapped, a gated key not drawn is missing.
     func testSelfEvidence() {
-        // A double tap is two taps 0.3 to 1 s apart; and a tap that sends nothing landed only if its widget read again in time.
+        // A double tap is two taps 0.3 to 1 s apart.
         XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
-        func reread(_ entries: [[String: Any]], readable: Bool = true) -> Bool {
-            TapMatrix.landed(TapMatrix.StubLog(entries: entries, readable: readable), path: "/api/template", after: 100, until: 109.8)
-        }
-        XCTAssertTrue(reread([["path": "/api/template", "t": 101.0]]), "a re-read after the tap wasn't seen")
-        XCTAssertFalse(reread([]), "a tap with no re-read counted as landed"); XCTAssertFalse(reread([["path": "/api/template", "t": 99.0]]), "a read before the tap counted")
-        XCTAssertFalse(reread([["path": "/api/template", "t": 110.0]]), "the widget's own re-read at 10 s counted")
-        XCTAssertFalse(reread([["path": "/api/states/light.kitchen", "t": 101.0]]), "the first tap's own wait counted")
-        XCTAssertFalse(reread([["path": "/api/template", "t": 101.0]], readable: false), "an unread log proved a landing")
+        let saved: [String: Any] = ["method": "POST", "path": "/v1/phone/settings"], read: [String: Any] = ["method": "GET", "path": "/v1/phone/settings"]
+        XCTAssertEqual(TapMatrix.StubLog(entries: [saved, read]).settingsSent, 1, "a saved setting wasn't counted, or a read was")
         typealias Log = TapMatrix.StubLog
         let unlock: [String: Any] = ["method": "POST", "path": "/api/services/lock/unlock"]
         let check: [String: Any] = ["method": "POST", "path": "/v1/phone/command", "t": 20.0, "body": ["command": "checkPlugs", "via": "card"],

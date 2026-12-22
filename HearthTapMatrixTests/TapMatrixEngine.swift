@@ -391,6 +391,7 @@ final class TapMatrix {
             var keys = labels(in: frame()).filter(\.isButton).map(\.label).sorted()
             let refresh = keys.firstIndex(of: "Check again")
             if let refresh { keys.remove(at: refresh) }
+            defer { if (target["steps"] as? [[String: Any]] ?? []).contains(where: { $0["stub"] != nil }) { reseed() } }   // what it changed goes back
             let front = frontmost(), log = stubLog(since: seq)
             let fault = lastAmbiguity ?? lastReadFault ?? (refresh == nil ? "the card's ↻ isn't drawn" : nil) ?? (cardShowing() ? nil : "not on the Home Screen")
                 ?? (log.readable ? nil : "the stub's log couldn't be read") ?? (target["kind"] as? String == "key" ? nil : "not a single key")
@@ -427,6 +428,7 @@ final class TapMatrix {
             coordinate(CGPoint(x: frame.midX, y: frame.midY)).press(forDuration: 1.2); return true
         case "flow":
             var flowTaps: [String] = [], tappedAt = Date()
+            var askedAt = Date()   // before the last tap was made: a slow return never puts what it did before it
             for step in target["steps"] as? [[String: Any]] ?? [] {
                 if let label = step["tap"] as? String {
                     // A key tapped again (the step's answer): only once the step is drawn, so the stage's own key
@@ -443,40 +445,28 @@ final class TapMatrix {
                         lastAmbiguity = String(format: "TIMING: '%@' was ready %.1f s after the tap before it, its limit is %.0f s: not tapped", label, Date().timeIntervalSince(tappedAt), limit)
                         return false
                     }
-                    let first = tappedAt.timeIntervalSince1970, tapping = Date().timeIntervalSince1970
+                    let tapping = Date()
                     guard el.tap() else { return false }
-                    flowTaps.append(label); tappedAt = Date()
-                    if let path = step["lands"] as? String, let before = step["before"] as? Double {
-                        // The proof that a tap which must send nothing reached its tile: iOS reloads a widget once after its key's
-                        // work, so the widget reads anew. Only a read before `before` s after the first tap counts: then its own comes.
-                        var landed = false
-                        repeat {
-                            landed = Self.landed(stubLog(since: caseSeq), path: path, after: tapping, until: first + before)
-                            if !landed { Thread.sleep(forTimeInterval: 0.3) }
-                        } while !landed && Date().timeIntervalSince1970 < first + before + 0.5
-                        guard landed else {
-                            lastAmbiguity = String(format: "LANDING NOT SEEN: '%@' was tapped %.1f s after the tap before it, but its widget didn't read again by %.1f s", label, tapping - first, before)
-                            return false
-                        }
-                    }
+                    flowTaps.append(label); tappedAt = Date(); askedAt = tapping
                 } else if let label = step["tapTwice"] as? String {
                     // A person's double tap: the same point again `apart` s after the first tap, whatever is drawn there by then.
                     guard let el = waitLiveButton(label, in: frame, timeout: 8) else { return false }
                     let at = CGPoint(x: el.frame.midX, y: el.frame.midY)
+                    let asked = Date()
                     guard el.tap() else { return false }
                     let one = Date()
                     Thread.sleep(forTimeInterval: step["apart"] as? Double ?? 0.4)
                     tap(at)
                     let gap = Date().timeIntervalSince(one)
-                    flowTaps.append(label); tappedAt = one
-                    NSLog("TAPMATRIX double tap on '%@': %.2f s apart", label, gap)
+                    flowTaps.append(label); tappedAt = one; askedAt = asked
+                    NSLog("TAPMATRIX double tap on '%@': %.2f s apart, the first tap made in %.2f s", label, gap, one.timeIntervalSince(asked))
                     guard Self.isDoubleTap(gap) else {
                         lastAmbiguity = String(format: "TIMING: the two taps were %.2f s apart, not %.1f to %.1f s", gap, Self.doubleTap.lowerBound, Self.doubleTap.upperBound)
                         return false
                     }
                 } else if let words = step["appSaid"] as? [String], words.count == 2 {
                     // Hearth's own log says what the last tap did ([category, words]), once: the tap reached it.
-                    let since = tappedAt.timeIntervalSince1970 - 1, until = Date().addingTimeInterval(20)
+                    let since = askedAt.timeIntervalSince1970, until = Date().addingTimeInterval(20)
                     var said: Int?
                     repeat {
                         said = appSaid(category: words[0], words: words[1], since: since)
@@ -941,14 +931,6 @@ final class TapMatrix {
     /// The gap a person's double tap has, in seconds.
     static let doubleTap = 0.3...1.0
     static func isDoubleTap(_ gap: TimeInterval) -> Bool { doubleTap.contains(gap) }
-
-    /// Whether the stub's log has a request to `path` in that time (pure, self-tested). An unread log proves nothing.
-    static func landed(_ log: StubLog, path: String, after: Double, until: Double) -> Bool {
-        log.readable && log.entries.contains { e in
-            guard e["path"] as? String == path, let t = e["t"] as? Double else { return false }
-            return t > after && t < until
-        }
-    }
 
     /// How often Hearth logged `words` since then; nil: the log can't be read.
     private func appSaid(category: String, words: String, since: Double) -> Int? {
@@ -2150,7 +2132,7 @@ final class TapMatrix {
         // Effects that must NOT happen are judged at the end of the window.
         switch outcome {
         case "appNoSend": log = stubLog(since: seq); pass = frontmost() == "hearth" && Self.appNoSendPass(log)
-        case "appAbsent": pass = frontmost() == "hearth" && !(expect["all"] as? [String] ?? []).contains(where: appHasText)   // anywhere, even below the fold
+        case "appAbsent": pass = frontmost() == "hearth" && log.settingsSent == 0 && !(expect["all"] as? [String] ?? []).contains(where: appHasText)   // anywhere, even below the fold
             // `still`: what must be there instead (a closed sheet's page, an open one's field), by label or by value.
             let gone = (expect["still"] as? [String] ?? []).filter { !appHasText($0) && !appHasValue($0) }
             if !gone.isEmpty { pass = false; stillMiss = " not drawn: \(gone)" }
@@ -3705,6 +3687,8 @@ final class TapMatrix {
                 return p.dropFirst("/api/services/".count).replacingOccurrences(of: "/", with: ".")
             }
         }
+        /// Changes to the brain's settings (Accept offers' Save): no command, so counted by themselves.
+        var settingsSent: Int { entries.filter { $0["method"] as? String == "POST" && ($0["path"] as? String)?.hasSuffix("/phone/settings") == true }.count }
         /// When each service call reached the stub (its own clock, which is this Mac's).
         var serviceTimes: [Double] {
             entries.filter { $0["method"] as? String == "POST" && ($0["path"] as? String)?.hasPrefix("/api/services/") == true }.compactMap { $0["t"] as? Double }

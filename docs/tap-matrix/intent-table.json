@@ -813,7 +813,7 @@
   {
    "context": "\"Stop auto\" while it runs, and once it failed",
    "expected": "the step says what was asked: \"Stopping Auto…\", then \"Couldn't stop Auto\"; the working key does nothing, Cancel closes",
-   "flag": "NEW (QA-209: fails until its fix)",
+   "flag": "OK (fixed on main: QA-209, #338; expected to pass)",
    "id": "CPB-STEP-STOPWORDS",
    "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
    "target": "the working key; Cancel",

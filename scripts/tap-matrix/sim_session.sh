@@ -29,6 +29,12 @@ import json, sys
 print("\n".join(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d.get("name") == sys.argv[1]))' "tapmatrix-$TAPMATRIX_RUN" 2>/dev/null
 }
 
+# A case that locked the tiles' record (stub_server.py, lock_tile_record) and never got to free it, as in a stopped run: a folder
+# without write permission can't be deleted with the Simulator.
+free_tiles() {
+  [ ! -d "$1" ] || find "$1" -type d -name TileRuns ! -perm -200 -exec chmod 700 {} \; || log "a locked tile record in $1 wasn't freed"
+}
+
 case "${1:-}" in
 setup)
   runtime_id="$(xcrun simctl list runtimes -j | python3 -I -c '
@@ -182,6 +188,7 @@ teardown)
     [ -z "$udid" ] || runner="$(xcrun simctl get_app_container "$udid" com.rohit.hearth.tapmatrixtests.xctrunner data 2>/dev/null)"
     [ -n "${runner:-}" ] && [ -d "$runner/Documents/renders" ] && cp -R "$runner/Documents/renders" "$evidence/shots"
     for each in $udid $(made_here | grep -vx "${udid:-none}"); do
+      free_tiles "$HOME/Library/Developer/CoreSimulator/Devices/$each/data/Containers/Shared/AppGroup"
       xcrun simctl shutdown "$each" >/dev/null 2>&1
       xcrun simctl delete "$each" >/dev/null 2>&1 || log "Simulator $each (tapmatrix-$TAPMATRIX_RUN) wasn't deleted: it is LEFT"
     done

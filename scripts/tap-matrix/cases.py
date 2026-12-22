@@ -363,17 +363,17 @@ BEACON_COMMANDS = [("B-idle", "Join", "Join", "join", ["Cancel", "Auto-run"]),
 
 def beacon_command_flows(mode, key_, answer, command, others):
     sent = [TAP(key_), WAIT(1.6), TAP(answer)]
-    if mode == "slow":    # CPB-STEP-LOADING, "any key": the working one (by its own word; Stop auto's by CPB-STEP-STOPWORDS) and each other, still drawn and nothing sent
+    if mode == "slow":    # CPB-STEP-LOADING, "any key": the working one (by its own word) and each other, still drawn and nothing sent
         busy = lambda at: ("CPB-STEP-LOADING", flow(*sent, WAIT(3), SENT(command), at), expect("busy", all=[f"{o}, unavailable" for o in others], keysSame=True))
         said = [("CPB-STEP-STOPWORDS", flow(*sent, WAIT(3), SENT(command), {"tapKey": RUNS_AS("autoOff")}), expect("busy", all=["Stopping Auto…"], keysSame=True))]
-        return [busy({"tapKey": "…$" if command == "autoOff" else RUNS_AS(command)})] + [busy(TAP(f"{o}, unavailable")) for o in others] + (said if command == "autoOff" else [])
+        return [busy({"tapKey": RUNS_AS(command)})] + [busy(TAP(f"{o}, unavailable")) for o in others] + (said if command == "autoOff" else [])
     settled = [WAIT(9 if mode == "fail" else NO_ANSWER_AFTER + 3), WAIT_DRAWN("Try again"), SENT(command)]
-    if mode == "fail" and command != "autoOff":   # its title names what was asked (Stop auto's: CPB-STEP-STOPWORDS)
+    if mode == "fail":   # its title names what was asked
         settled.insert(1, {"waitText": FAILED_AS(command)})
     return [("CPB-STEP-FAILED", flow(*sent, *settled, TAP("Try again")), expect("sends", command=command)),
             ("CPB-STEP-FAILED", flow(*sent, *settled, TAP("Cancel")), expect("closes"))] + (
-           # QA-209, on cases of their own: the wrong words fail these, not the keys' cases.
-           [("CPB-STEP-STOPWORDS", flow(*sent, *settled, {"waitText": FAILED_AS("autoOff")}, TAP("Cancel")), expect("closes"))]
+           # QA-209 has cases of its own too: they are the row that names it.
+           [("CPB-STEP-STOPWORDS", flow(*sent, *settled, TAP("Cancel")), expect("closes"))]
            if command == "autoOff" and mode == "fail" else [])
 
 
@@ -793,9 +793,9 @@ WIDGET_STATES = [
     # #296: a second tap while the tile says "Turning off…" sends nothing. The house confirms after the pending time
     # (lightPendingTTL, 10 s) is over, and the second tap must come before that, or it is a new tap.
     ("lights-pending", "Lights", "medium", "Kitchen", {"confirmAfter": 20}, [
-        # The second tap must send nothing, so its landing is proven by the re-read iOS gives a widget after its key's work: the
-        # card reads its lights again before 10 s, when the pending time ends and it would read anyway.
-        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tap": "Kitchen, Turning off…", "within": 8.0, "lands": "/api/template", "before": 9.8}),
+        # The second tap must send nothing, and nothing proves that it landed: the widget asks iOS for a read of its own 2 s
+        # after the first tap, so a read is no witness, and Hearth says nothing of a repeat until fix/light-repeat-log is in (then: appSaid).
+        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tap": "Kitchen, Turning off…", "within": 8.0}),
          expect("sends", service="light.turn_off", count=1))]),
     ("lights-double", "Lights", "medium", "Kitchen", {}, [
         ("W-LIGHTS-TILE-PENDING", flow(TWICE("Bedroom, Off")), expect("sends", service="light.turn_on", count=1, turns=True, tile="Bedroom, Off"))]),
@@ -807,7 +807,7 @@ WIDGET_STATES = [
         ("W-ALL-DISABLED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(1.5), SENT("climate.set_temperature"), {"tapText": "^Lower heat setpoint, .*, unavailable$"}),
          expect("noop"))]),
     # The tiles' own steps (#307, QA-41): one command for each start, however often the tile is tapped. A failed tile keeps its
-    # words for 5 min, so each group taps tiles the ones before it left alone.
+    # words for 5 min, so the groups that leave them there tap different tiles; a leftover would fail the next case, not pass it.
     ("fav-double", "Favourites", "medium", "Coffee", {}, [
         ("W-TILE-RUNNING", flow(TWICE("Coffee maker, Off"), TILE_USED), expect("sends", service="switch.turn_on", count=1, turns=True, tile="Coffee maker, Off"))]),
     ("fav-running", "Favourites", "medium", "Coffee", {"serviceMode": "hang"}, [
@@ -1350,16 +1350,10 @@ final class TapMatrixTests: XCTestCase {{
     /// The stub's log: unread is never "nothing sent", a late send is its own tap's, a reset is only a known
     /// key's command, a button only a rule for any button covers is unmapped, a gated key not drawn is missing.
     func testSelfEvidence() {{
-        // A double tap is two taps 0.3 to 1 s apart; and a tap that sends nothing landed only if its widget read again in time.
+        // A double tap is two taps 0.3 to 1 s apart.
         XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
-        func reread(_ entries: [[String: Any]], readable: Bool = true) -> Bool {{
-            TapMatrix.landed(TapMatrix.StubLog(entries: entries, readable: readable), path: "/api/template", after: 100, until: 109.8)
-        }}
-        XCTAssertTrue(reread([["path": "/api/template", "t": 101.0]]), "a re-read after the tap wasn't seen")
-        XCTAssertFalse(reread([]), "a tap with no re-read counted as landed"); XCTAssertFalse(reread([["path": "/api/template", "t": 99.0]]), "a read before the tap counted")
-        XCTAssertFalse(reread([["path": "/api/template", "t": 110.0]]), "the widget's own re-read at 10 s counted")
-        XCTAssertFalse(reread([["path": "/api/states/light.kitchen", "t": 101.0]]), "the first tap's own wait counted")
-        XCTAssertFalse(reread([["path": "/api/template", "t": 101.0]], readable: false), "an unread log proved a landing")
+        let saved: [String: Any] = ["method": "POST", "path": "/v1/phone/settings"], read: [String: Any] = ["method": "GET", "path": "/v1/phone/settings"]
+        XCTAssertEqual(TapMatrix.StubLog(entries: [saved, read]).settingsSent, 1, "a saved setting wasn't counted, or a read was")
         typealias Log = TapMatrix.StubLog
         let unlock: [String: Any] = ["method": "POST", "path": "/api/services/lock/unlock"]
         let check: [String: Any] = ["method": "POST", "path": "/v1/phone/command", "t": 20.0, "body": ["command": "checkPlugs", "via": "card"],
