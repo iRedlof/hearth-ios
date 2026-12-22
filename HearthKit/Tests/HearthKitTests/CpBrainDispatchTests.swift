@@ -29,7 +29,8 @@ import Testing
                 code = 200
                 body = row.map { #"{"requests":[{"id":"\#(Self.requestId)","outcome":"\#($0)"}]}"# } ?? #"{"requests":[]}"#
             }
-            let response = try #require(HTTPURLResponse(url: #require(request.url), statusCode: code, httpVersion: nil, headerFields: nil))
+            let url = try #require(request.url)
+            let response = try #require(HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil))
             return (Data(body.utf8), response)
         })
         return CpBrainCommandCalls(client, instance: .production, install: "11111111-2222-4333-8444-555555555555")
