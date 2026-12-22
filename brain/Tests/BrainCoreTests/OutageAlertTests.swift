@@ -501,6 +501,8 @@ import Testing
         #expect(owed.telling(since: [left, waiting], run: nil, now: t0) == .tell(Self.back(Self.plain)))
         #expect(owed.telling(since: [left, gone], run: nil, now: t0) == .cancel("the owner left the line"))
         #expect(owed.telling(since: [gone, waiting, left, gone], run: nil, now: t0) == .cancel("the owner left the line"))
+        #expect(owed.telling(since: [left.with { $0.command = "snooze" }, gone], run: nil, now: t0) == .tell(Self.back(Self.line)),
+                "only a Leave leaves")
     }
 
     static let leftLine = JournalEntry(t: t0, kind: .requestDone).with {
