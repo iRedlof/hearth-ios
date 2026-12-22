@@ -85,7 +85,8 @@ public enum BrainAPIPolicy {
 /// - `POST /v1/push/register` `{deviceId, environment, scope, alertToken?, pushToStartToken?,
 ///   activityTokens?, activityStartedAt?}`: the phone's whole push state (Phase 3b; the start, 0.3.2), 204. Ids and tokens are taken in
 ///   any case and kept in lowercase; no tokens at all forgets the phone. A bad field is 400 naming
-///   the rule only.
+///   the rule only. A phone linked to an account is registered there; under `/v1/accounts/{id}`, another
+///   account's phone is 409.
 /// - `PUT /v1/push/key` `{keyId, teamId, key}` keeps the owner's APNs key and answers 200
 ///   `{"configured":true,"keyId","teamId"}`, never the key; `DELETE /v1/push/key` forgets it (204).
 /// - `POST /v1/phone/diagnostics` (0.3.26, phone scope only): the phone's own record into its
@@ -484,9 +485,10 @@ public struct BrainAPI: Sendable {
             return await refusal(.badRequest, APIInput.phoneDeviceRule)
         }
         do {
-            try await host.registerPush(device, merge: merge, on: unit)
-            await unit.runtime.noteRegistration()
+            try await host.registerPush(device, merge: merge, on: unit, named: scope != .legacy)
             return Response(status: .noContent)
+        } catch let refused as HostRefusal {
+            return await refusal(refused)
         } catch {
             await log.error("The push tokens of \(device.label) could not be saved: \(error)")
             return await refusal(.internalServerError, "The push tokens could not be saved")
