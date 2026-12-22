@@ -33,8 +33,7 @@ import HearthKit
             let stored = try CpSessionStore.context()
             return Card(display: try stored.displaySnapshot(now: now), state: try stored.viewState,
                         location: stored.location, autoArmed: stored.run.armed, acceptMode: nil,
-                        run: CpDetailsRun(armed: stored.run.armed, snoozeUsed: stored.run.snoozeUsed,
-                                          failure: stored.run.failedReason))
+                        run: CpDetailsRun(stored.run))
         } catch {
             logger.error("ChargePoint card not read for a sheet: \(error.localizedDescription, privacy: .private)")
             return nil

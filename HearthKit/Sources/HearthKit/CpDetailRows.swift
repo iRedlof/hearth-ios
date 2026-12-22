@@ -49,13 +49,40 @@ public func cpDetailRows(_ display: CpSnapshot, state: CpState?, now: Date = Dat
 /// three; Hearth Brain's answer says only whether Auto is on (`snoozeUsed` and `failure` nil).
 public struct CpDetailsRun: Equatable, Sendable {
     public let armed: Bool
-    /// nil: not known (brain mode). A snoozed place (PASS) is then read as the snooze spent.
+    /// nil: not known (brain mode). A snoozed place (PASS) is then read as the snooze spent, and
+    /// anywhere else no snooze is promised.
     public let snoozeUsed: Bool?
-    /// Why the run stopped acting; nil or empty: it didn't.
-    public let failure: String?
+    /// The run's last failed step, kept until a command clears it; nil: none.
+    let failure: Failure?
 
-    public init(armed: Bool, snoozeUsed: Bool? = nil, failure: String? = nil) {
-        self.armed = armed; self.snoozeUsed = snoozeUsed; self.failure = failure
+    /// Why a step failed, and where: the phase and the offer's end it was tried in.
+    struct Failure: Equatable, Sendable {
+        let reason: String
+        let phase: String
+        let untilMs: Int64?
+    }
+
+    /// Hearth Brain's run: only whether Auto is on.
+    public init(armed: Bool, snoozeUsed: Bool? = nil) {
+        self.armed = armed; self.snoozeUsed = snoozeUsed; failure = nil
+    }
+
+    /// The phone's own run.
+    public init(_ run: CpRun) {
+        armed = run.armed
+        snoozeUsed = run.snoozeUsed
+        failure = run.failedReason.isEmpty
+            ? nil : Failure(reason: run.failedReason, phase: run.failedState, untilMs: run.failedUntil)
+    }
+
+    /// Why the armed run is stopped now: its failure, while `state` is still the phase and offer it
+    /// failed in (the engine's own test, `cpAutoDecide`). An older one says nothing about this card.
+    func currentFailure(_ state: CpState?) -> String? {
+        guard armed, let failure, case .inLine(_, let phase, _, let offer, _) = state?.waitlist,
+              failure.phase == phase,
+              // An offer with no end is kept as nil, as the engine keeps it.
+              failure.untilMs == offer.flatMap({ $0.untilMs > 0 ? $0.untilMs : nil }) else { return nil }
+        return failure.reason
     }
 }
 
@@ -70,7 +97,7 @@ public func cpDetailsSection(_ display: CpSnapshot, state: CpState?, run: CpDeta
     }
     // The whole sentence, never the rail's short line, when it has one.
     if display.stale { add("Source error", display.statusDescription ?? display.sub) }
-    add("Run failure", run?.failure)
+    add("Run failure", run?.currentFailure(state))
     add("Vehicle", state?.charging?.vehicle)
     if let run, run.armed { add("Run plan", cpRunPlanSentence(state, run: run)) }
     for floor in state?.floors ?? display.floors {
@@ -96,6 +123,8 @@ public func cpRunPlanSentence(_ state: CpState?, run: CpDetailsRun) -> String? {
     switch state.snoozesLeft {
     case nil: return "Accept; check snoozes"
     case 0?: return "Accept; no snoozes"
+    // ChargePoint's count isn't the run's: the brain may have used its one snooze already.
+    case _? where run.snoozeUsed == nil: return "Accept; check snoozes"
     default: return "Accept, snooze once for \(CP_AUTO_SNOOZE_SECONDS / 60) min, then keep the next offer"
     }
 }

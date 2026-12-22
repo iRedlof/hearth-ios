@@ -54,11 +54,38 @@ struct CpDetailsSectionTests {
         #expect(rows.first == CpDetailRow(name: "Source error", value: "Couldn't check · Refresh to retry"))
     }
 
+    /// The run as the phone keeps it after its accept of `F.offered` failed.
+    static func failedRun(armed: Bool = true, state: String = "ACCEPT_PENDING", until: Int64? = offeredUntil) -> CpDetailsRun {
+        CpDetailsRun(CpRun(armed: armed, failedState: state, failedUntil: until, failedReason: "Accept failed twice"))
+    }
+
+    static var offeredUntil: Int64? {
+        guard case .inLine(_, _, _, let offer?, _) = F.offered.waitlist else { return nil }
+        return offer.untilMs
+    }
+
     @Test func aStoppedRunSaysWhyAfterTheSourceError() {
-        let rows = cpDetailsSection(F.iPhoneDisplay(F.offered), state: F.offered,
-                                    run: CpDetailsRun(armed: true, snoozeUsed: false, failure: "Accept failed twice"))
+        let rows = cpDetailsSection(F.iPhoneDisplay(F.offered), state: F.offered, run: Self.failedRun())
         #expect(rows.first == CpDetailRow(name: "Run failure", value: "Accept failed twice"))
         #expect(rows.map(\.name).firstIndex(of: "Run plan") == 1)
+    }
+
+    /// The phone keeps a failure until the next command clears it. It is shown only while the run is
+    /// armed and the card is still where it failed: that phase, that offer (#291 review).
+    @Test func anOldFailureIsNotShown() {
+        func shown(_ state: CpState?, _ run: CpDetailsRun) -> Bool {
+            cpDetailsSection(F.iPhoneDisplay(F.offered), state: state, run: run).contains { $0.name == "Run failure" }
+        }
+        #expect(shown(F.offered, Self.failedRun()))
+        #expect(!shown(F.offered, Self.failedRun(armed: false)), "Auto is off")
+        #expect(!shown(F.offered, Self.failedRun(state: "PASS_PENDING")), "it failed in another phase")
+        #expect(!shown(F.offered, Self.failedRun(until: 1)), "it failed on an earlier offer")
+        let endless = CpOffer(deviceId: 101, port: 1, charger: "MG-29 P3", untilMs: 0, startMs: 0)
+        #expect(shown(F.state(.inLine(place: 1, state: "ACCEPT_PENDING", stations: 4, offer: endless, auto: true)),
+                      Self.failedRun(until: nil)), "an offer with no end")
+        #expect(!shown(F.state(.notQueued), Self.failedRun()), "no longer in line")
+        #expect(!shown(nil, Self.failedRun()), "the card's state isn't known")
+        #expect(!shown(F.offered, CpDetailsRun(CpRun(armed: true))), "nothing failed")
     }
 
     /// Android's run-plan words (`cpDiscoveryRows`), for each case it has.
@@ -78,14 +105,26 @@ struct CpDetailsSectionTests {
         #expect(cpRunPlanSentence(nil, run: armed) == nil)
     }
 
-    /// Brain mode doesn't say whether the snooze is spent: a snoozed place (PASS) is read as spent,
-    /// anything else as not.
+    /// Brain mode doesn't say whether the snooze is spent. A snoozed place (PASS) shows it is; with a
+    /// count from ChargePoint, the brain may already have used its one snooze, so none is promised.
     @Test func brainModeReadsASnoozedPlaceAsTheSnoozeSpent() {
         let brain = CpDetailsRun(armed: true)
         let snoozed = F.state(.inLine(place: nil, state: "PASS", stations: 4, offer: nil, auto: true), snoozesLeft: 0)
         #expect(cpRunPlanSentence(snoozed, run: brain) == "Snooze used. Next offer is kept")
-        let waiting = F.state(.inLine(place: 3, state: "WAITING", stations: 4, offer: nil, auto: true), snoozesLeft: 1)
-        #expect(cpRunPlanSentence(waiting, run: brain) == "Accept, snooze once for 60 min, then keep the next offer")
+        let waiting = CpWaitlist.inLine(place: 3, state: "WAITING", stations: 4, offer: nil, auto: true)
+        #expect(cpRunPlanSentence(F.state(waiting, snoozesLeft: 1), run: brain) == "Accept; check snoozes")
+        #expect(cpRunPlanSentence(F.state(waiting, snoozesLeft: 2), run: brain) == "Accept; check snoozes")
+        #expect(cpRunPlanSentence(F.state(waiting, snoozesLeft: 0), run: brain) == "Accept; no snoozes")
+        #expect(cpRunPlanSentence(F.state(waiting), run: brain) == "Accept; check snoozes")
+    }
+
+    /// The sheet's card carries the phone's whole run, and only "armed" from the brain.
+    @Test func theCardCarriesTheRun() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("Shared/CpCardSource.swift"), encoding: .utf8)
+        #expect(source.contains("run: CpDetailsRun(stored.run)"))
+        #expect(source.contains("run: CpDetailsRun(armed: armed)"))
     }
 
     @Test func noRunPlanWhenAutoIsOff() {
