@@ -321,6 +321,7 @@ final class TapMatrix {
                     // step only ~2 s after the tap); the case's verdict still needs the step's own words.
                     guard let at = caseBaseItems.first(where: { $0.isButton && $0.label == slot })?.frame else { return false }
                     tap(CGPoint(x: at.midX, y: at.midY)); blindTap = slot
+                } else if let pattern = step["tapText"] as? String {
                     // A working line ("Accepting…") lasts only while its command runs: by live query too.
                     guard let el = liveTarget(button: false, NSPredicate(format: "label MATCHES %@", ".*" + pattern), in: frame, name: "/\(pattern)/")
                             ?? text(matching: pattern, in: frame) else { return false }
