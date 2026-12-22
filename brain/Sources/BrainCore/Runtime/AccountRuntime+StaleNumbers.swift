@@ -8,8 +8,17 @@ import HearthCore
 // back-off, the pause and the brain-wide gate (asked read-only, `peekSignIn`) allow it, and never
 // inside an act. F-67: at most one such sign-in per account per 12 h, whatever the session ids do,
 // kept in stale-sign-in.json before the sign-in starts (an unreadable file counts as one just made).
-// Still empty after it: no more sign-ins, and the surfaces say so (`unavailableLine`).
+// Still empty after it: no more sign-ins. What the surfaces say meanwhile (`unavailableLine`) is
+// `ChargingNumbersWords`' alone (QA-181).
 extension AccountRuntime {
+    /// After every fresh 200 charging-detail reply for `sessionId`: what the surfaces say of its numbers.
+    func wordChargingNumbers(_ body: String, sessionId: Int64, identity: CpObservedIdentity) {
+        guard StaleNumbersPolicy.charging(identity, runActive: true),
+              StaleNumbersPolicy.namedSession(body).map({ $0 == sessionId }) ?? true else { return }
+        numbersWords.after(StaleNumbersPolicy.classify(body), saysError: StaleNumbersPolicy.saysError(body),
+                           sessionId: sessionId)
+    }
+
     /// After every fresh 200 charging-detail reply for `sessionId` (never a kept one).
     func watchChargingNumbers(_ body: String, sessionId: Int64, identity: CpObservedIdentity) async {
         guard StaleNumbersPolicy.charging(identity, runActive: runRecord != nil), identity.sessionID == sessionId else {
@@ -52,22 +61,23 @@ extension AccountRuntime {
         journalNumbers("blocked", "Charging detail blocked by DataDome; not counted")
     }
 
-    /// Not charging any more (no run, in line, held, finishing, no session): nothing counted or shown.
+    /// Not charging any more (in line, held, finishing, no session): nothing shown, nor counted (nor
+    /// without a run).
     func resetChargingNumbersWatch(_ identity: CpObservedIdentity) {
+        if !StaleNumbersPolicy.charging(identity, runActive: true) { numbersWords = ChargingNumbersWords() }
         guard !StaleNumbersPolicy.charging(identity, runActive: runRecord != nil) else { return }
         staleNumbers.reset()
     }
 
-    /// The session is stale: the account's one sign-in when it may go now, else the honest line.
+    /// The session is stale: the account's one sign-in when it may go now.
     private func decideStaleSession() async {
         // Never inside an act (a confirming re-read): it would borrow the act's sign-in allowance
         // in a DataDome hold. The next read of the loop decides.
-        guard GateAct.current == nil else { return await tellHeld((why: "an owner action is running", short: true)) }
+        guard GateAct.current == nil else { return await tellHeld("an owner action is running") }
         let now = clock.now()
         if staleSignInSpent(at: now) { return await tellNotAgain() }
         if let held = await staleSignInHeld(at: now) { return await tellHeld(held) }
         guard let previous = await spendStaleSignIn(at: now) else {
-            staleNumbers.unavailable = true
             journalNumbers("held", "Session stale; not signing in (stale-sign-in.json could not be saved)")
             await log.error("Charging numbers: not signing in; the account's mark could not be saved first")
             return
@@ -90,20 +100,17 @@ extension AccountRuntime {
     }
 
     private func tellNotAgain() async {
-        staleNumbers.unavailable = true
         guard !staleNumbers.unavailableTold else { return }
         staleNumbers.unavailableTold = true
         journalNumbers("unavailable", "Still empty; not signing in again")
         await log.warning("Charging numbers: still empty after this account's stale sign-in; not signing in again")
     }
 
-    private func tellHeld(_ held: (why: String, short: Bool)) async {
-        // A short wait keeps the usual line; the next empty reply asks again.
-        if !held.short { staleNumbers.unavailable = true }
+    private func tellHeld(_ why: String) async {
         // Each reason is told once a spell, by what it says without its clock time (QA-57).
-        guard staleNumbers.told.insert(StaleNumbersPolicy.reasonKey(held.why)).inserted else { return }
-        journalNumbers("held", "Session stale; not signing in now (\(held.why)); once when allowed")
-        await log.warning("Charging numbers: the session looks stale; not signing in now (\(held.why))")
+        guard staleNumbers.told.insert(StaleNumbersPolicy.reasonKey(why)).inserted else { return }
+        journalNumbers("held", "Session stale; not signing in now (\(why)); once when allowed")
+        await log.warning("Charging numbers: the session looks stale; not signing in now (\(why))")
     }
 
     private func tellStaleSignIn(_ report: SignInReport?, previous: StaleSignInMark?) async {
@@ -111,41 +118,40 @@ extension AccountRuntime {
             // Nothing left (the gate or the machine refused it first): the mark is given back.
             await returnStaleSignIn(previous)
             let why = report.map { Self.describe($0.result, adopted: false, ms: $0.ms) } ?? "no sign-in started"
-            return await tellHeld((why: why, short: false))
+            return await tellHeld(why)
         }
         if report.adopted {
             journalNumbers("signedIn", "Signed in; the next read uses the new session")
             return
         }
-        staleNumbers.unavailable = true
         staleNumbers.unavailableTold = true
         let why = Self.describe(report.result, adopted: false, ms: report.ms)
         journalNumbers("notSignedIn", "No new session (\(why)); not signing in again")
         await log.warning("Charging numbers: no new session (\(why)); not signing in again")
     }
 
-    /// Why the sign-in may not start now, and whether that is a short wait; nil: it may.
+    /// Why the sign-in may not start now; nil: it may.
     /// Asked before the mark is spent; the gate only read-only (`peekSignIn`). The peek is advisory
     /// (`admitSignIn` decides): if the gate changes in between, nothing is sent and the mark is
     /// given back, so it may be spent and returned more than once, but no more than one sign-in
     /// ever leaves per `StaleNumbersPolicy.signInEvery`.
-    private func staleSignInHeld(at now: Date) async -> (why: String, short: Bool)? {
-        guard let state = signInState, session.isLive else { return ("not signed in", false) }
-        if state.holdUntil != nil { return ("sign-ins held after a damaged sign-in file", false) }
-        if state.machine.heldUntil(at: now) != nil { return ("DataDome hold", false) }
-        if context.pause.isOn { return ("paused", false) }
-        if let until = accountBackoffUntil, now < until { return ("ChargePoint refused a new session", false) }
-        if freshSessionRefusals > 0 { return ("ChargePoint refused a new session", false) }
-        if sessionIsFresh(at: now) { return ("the session is new", true) }
+    private func staleSignInHeld(at now: Date) async -> String? {
+        guard let state = signInState, session.isLive else { return "not signed in" }
+        if state.holdUntil != nil { return "sign-ins held after a damaged sign-in file" }
+        if state.machine.heldUntil(at: now) != nil { return "DataDome hold" }
+        if context.pause.isOn { return "paused" }
+        if let until = accountBackoffUntil, now < until { return "ChargePoint refused a new session" }
+        if freshSessionRefusals > 0 { return "ChargePoint refused a new session" }
+        if sessionIsFresh(at: now) { return "the session is new" }
         if !state.machine.refreshAllowed(at: now) {
             let busy = state.machine.health != .signedIn || state.machine.nextSignInAt != nil
-            return busy ? ("a sign-in is already under way", true) : ("the hourly sign-in cap", false)
+            return busy ? "a sign-in is already under way" : "the hourly sign-in cap"
         }
         let until = await GateAct.$current.withValue(nil) {
             await CpLane.working(.runRead) { await signInRefusal(at: now, peek: true) }
         }
         guard let until else { return nil }
-        return ("sign-ins held until \(localTime(until))", until.timeIntervalSince(now) <= StaleNumbersPolicy.shortWait)
+        return "sign-ins held until \(localTime(until))"
     }
 
     // MARK: - The account's mark (stale-sign-in.json)

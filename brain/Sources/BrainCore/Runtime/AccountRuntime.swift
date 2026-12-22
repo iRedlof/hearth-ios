@@ -300,6 +300,8 @@ public actor AccountRuntime {
     var powerKeptOnDisk: PowerKept?
     /// The live session's empty charging-detail replies (QA-45, `StaleNumbersWatch`).
     var staleNumbers = StaleNumbersWatch()
+    /// Whether the surfaces say the live session's numbers cannot be had (QA-181).
+    var numbersWords = ChargingNumbersWords()
     /// This account's last sign-in for stale charging numbers (stale-sign-in.json, F-67).
     var staleSignIn: StaleSignInMark?
 

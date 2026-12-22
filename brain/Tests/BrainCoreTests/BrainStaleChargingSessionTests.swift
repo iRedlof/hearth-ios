@@ -46,8 +46,9 @@ import Testing
 
     /// A phone run, charging, the detail answering `detail`.
     static func charging(_ detail: Detail, status: String = R.chargingInLine, clock: ManualClock? = nil,
-                         admission: any SignInAdmission = OpenAdmission()) async throws -> RuntimeHarness {
-        let h = try await BrainRunPushTests.phoneRun(clock: clock, admission: admission)
+                         admission: any SignInAdmission = OpenAdmission(),
+                         phone: PushDevice = BrainRunPushTests.phone) async throws -> RuntimeHarness {
+        let h = try await BrainRunPushTests.phoneRun([phone], clock: clock, admission: admission)
         detail.install(on: h.stub)
         h.stub.setDefault(.userStatus, .http(200, body: status))
         return h
@@ -89,7 +90,7 @@ import Testing
         let logins = h.stub.count(.login)
         await Self.untilDetailReads(h, 3)
         #expect(h.stub.count(.login) == logins, "three empty replies within 7 min: no sign-in yet")
-        #expect(try await !Self.unavailableShown(h))
+        #expect(try await Self.unavailableShown(h), "said from the second (QA-181), whatever the sign-in does")
         await Self.untilDetailReads(h, 4)
         #expect(h.stub.count(.login) == logins + 1, "7 min of empty replies: one sign-in")
         // The next read goes on the new session, and ChargePoint answers with numbers.
@@ -146,7 +147,7 @@ import Testing
         await Self.untilDetailReads(h, 4)
         #expect(h.stub.count(.login) == logins + 1)
         await Self.untilDetailReads(h, 5)
-        #expect(try await !Self.unavailableShown(h), "the new session's count starts again")
+        #expect(try await Self.unavailableShown(h), "still no numbers on the new session: still said")
         await Self.untilDetailReads(h, 8)
         await h.runFor(10)
         #expect(try await Self.unavailableShown(h), "7 min more of empty replies on the new session")

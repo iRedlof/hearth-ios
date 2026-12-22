@@ -31,6 +31,9 @@ struct WidgetMoment: Sendable, Equatable {
     /// 0.3.41 (F-66): the session is not drawing power. It takes the place of `slowed` (false while
     /// it holds), so a stop and its end are each one moment, whatever the slowdown does meanwhile.
     var notDrawing = false
+    /// 0.3.42 (QA-181): the surfaces say the session's numbers are unavailable: one push as the words
+    /// come and one as they go (never the numbers themselves).
+    var numbersUnavailable = false
     var zeroIncluded = false
     /// The place in line, while in line and known.
     var place: Int?
@@ -40,6 +43,7 @@ struct WidgetMoment: Sendable, Equatable {
         if view.state.charging == nil { offerNote = view.display.portNote }
         notDrawing = view.chargingPower?.notDrawing ?? false
         slowed = !notDrawing && (view.chargingPower?.slowed ?? false)
+        numbersUnavailable = view.chargingNumbersUnavailable
         zeroIncluded = view.zeroIncluded
     }
 
