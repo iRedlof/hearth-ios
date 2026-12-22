@@ -20,7 +20,7 @@ enum CpLeaveCheck {
     /// The contract's table (qa183-leave-target-contract, section 4).
     static func stands(_ shown: HaBrainTarget?, _ now: HaBrainTarget) -> Bool {
         if waiting.contains(now.phase) { return sameStations(shown, now) }
-        guard let shown, !waiting.contains(shown.phase), same(shown.deviceId, now.deviceId), same(shown.port, now.port) else { return false }
+        guard let shown, same(shown.deviceId, now.deviceId), same(shown.port, now.port) else { return false }
         if shown.phase == now.phase { return same(shown.startMs, now.startMs) }
         return CP_HELD.contains(now.phase) && (shown.phase == "ACCEPT_PENDING" || CP_HELD.contains(shown.phase))
     }

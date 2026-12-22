@@ -111,13 +111,20 @@ public enum CpBrainViewDecoder {
         (try? decoder.decode(CapabilitiesBody.self, from: data))?.capabilities?.joinAuto == true
     }
 
+    /// The snapshot's `capabilities.leaveTarget` (QA-183): the brain takes Leave's target. False
+    /// when missing (an older brain, which refuses it).
+    public static func takesLeaveTarget(_ data: Data) -> Bool {
+        (try? decoder.decode(CapabilitiesBody.self, from: data))?.capabilities?.leaveTarget == true
+    }
+
     private struct CapabilitiesBody: Decodable {
         struct Capabilities: Decodable {
             let stop: Bool?
             let widgetPush: Bool?
             let joinAuto: Bool?
+            let leaveTarget: Bool?
 
-            private enum Keys: String, CodingKey { case stop, widgetPush, joinAuto }
+            private enum Keys: String, CodingKey { case stop, widgetPush, joinAuto, leaveTarget }
 
             /// Each flag on its own: a damaged one never hides the other.
             init(from decoder: any Decoder) throws {
@@ -125,6 +132,7 @@ public enum CpBrainViewDecoder {
                 stop = try? container.decodeIfPresent(Bool.self, forKey: .stop)
                 widgetPush = try? container.decodeIfPresent(Bool.self, forKey: .widgetPush)
                 joinAuto = try? container.decodeIfPresent(Bool.self, forKey: .joinAuto)
+                leaveTarget = try? container.decodeIfPresent(Bool.self, forKey: .leaveTarget)
             }
         }
         let capabilities: Capabilities?

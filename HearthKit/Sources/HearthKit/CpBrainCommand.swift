@@ -252,9 +252,12 @@ public enum CpBrainCommandRun {
     /// returns there (`CpCommandHandoff`), so the widget can draw the command running.
     /// `dispatch`: the send deadline from the tap (F-61). Past it nothing is sent and the result says
     /// so; once the request may have left, no answer is unknown (its row is looked for), never a failure.
+    /// `leaveNamesTarget`: Leave goes with `target`, for the brain to check (`CpLeaveTargetFlag`);
+    /// `leaveTargetRefused`: it would not take one, so nothing was sent.
     public static func run(_ request: CpBrainCommandRequest, target: HaBrainTarget?,
                            requestId: String = CpBrainCommandRequest.newRequestId(), calls: CpBrainCommandCalls,
-                           dispatch: CpBrainDispatch = CpBrainDispatch(),
+                           dispatch: CpBrainDispatch = CpBrainDispatch(), leaveNamesTarget: Bool = false,
+                           leaveTargetRefused: @escaping @Sendable () async -> Void = {},
                            window: TimeInterval = resultWindow, clock: @escaping Clock = Date.init,
                            sleep: @escaping Sleep = realSleep, timer: @escaping Sleep = realSleep,
                            onSent: @escaping @Sendable () async -> Void = {})
@@ -271,11 +274,12 @@ public enum CpBrainCommandRun {
             return .failed(CpBrainCommandText.confirmFirst)
         }
         let seen = SeenRunning()
+        let names = request.takesTarget || (leaveNamesTarget && request.word == "leave" && target != nil)
         let first = await withTaskGroup(of: CpBrainCommandResult?.self) { group in
             group.addTask {
                 await CpBrainDispatch.$current.withValue(dispatch) {
-                    await send(request, target: target, requestId: requestId, calls: calls, window: window,
-                               clock: clock, sleep: sleep, seen: seen, onSent: onSent)
+                    await send(request, target: target, names: names, requestId: requestId, calls: calls, window: window,
+                               clock: clock, sleep: sleep, seen: seen, leaveTargetRefused: leaveTargetRefused, onSent: onSent)
                 }
             }
             group.addTask {
@@ -315,11 +319,11 @@ public enum CpBrainCommandRun {
         }
     }
 
-    private static func send(_ request: CpBrainCommandRequest, target: HaBrainTarget?, requestId: String,
+    private static func send(_ request: CpBrainCommandRequest, target: HaBrainTarget?, names: Bool, requestId: String,
                              calls: CpBrainCommandCalls, window: TimeInterval, clock: Clock, sleep: Sleep,
-                             seen: SeenRunning, onSent: @Sendable () async -> Void) async -> CpBrainCommandResult {
+                             seen: SeenRunning, leaveTargetRefused: @Sendable () async -> Void, onSent: @Sendable () async -> Void) async -> CpBrainCommandResult {
         // QA-183: Leave goes only for what its card showed. Past the deadline there is nothing to read for.
-        if request.word == "leave" {
+        if request.word == "leave", !names {
             let line = CpBrainDispatch.current?.inTime == false ? CpBrainCommandText.notSent(request)
                 : await CpLeaveCheck.refusal(request, shown: target, calls: calls)
             if let line {
@@ -329,7 +333,12 @@ public enum CpBrainCommandRun {
         }
         let start = clock()
         // However the POST ended, the brain has had its chance at the request: the hand-off.
-        let answered = await post(request, target: target, requestId: requestId, calls: calls)
+        var answered = await post(request, target: names ? target : nil, requestId: requestId, calls: calls)
+        if request.word == "leave", names, answered == .failed(HaBrainText.commandRefused) {
+            // A brain rolled back since its flag was read: it takes no target, and sent nothing.
+            await leaveTargetRefused()
+            answered = .failed(CpBrainCommandText.notSent(request))
+        }
         await onSent()
         if let final = answered { return final }
         let bounds = Bounds(unseen: start.addingTimeInterval(min(ackWindow, window)),
@@ -349,7 +358,7 @@ public enum CpBrainCommandRun {
             } else if request.confirmed, let sendConfirmed = calls.sendConfirmed {
                 reply = try await sendConfirmed(request.word, requestId)
             } else {
-                reply = try await calls.send(request.word, requestId, request.minutes, request.takesTarget ? target : nil)
+                reply = try await calls.send(request.word, requestId, request.minutes, target)
             }
             return CpBrainCommandText.line(for: reply).map { .failed($0) }
         } catch {

@@ -73,6 +73,7 @@ struct CpLeaveReadsFirstTests {
 
     @Test("An offer or a held charger the card didn't show, or another place in line: nothing is sent",
           arguments: [
+            (target("WAITING", device: 11, port: 1), offer()), (target("WAITING", device: 11, port: 1), target("PENDING_PLUG_IN", device: 11, port: 1)),
             (waiting, offer()), (target("PASS"), offer()), (waiting, target("PENDING_PLUG_IN", device: 11, port: 1)),
             (waiting, target("CHARGING_FAULT", device: 11, port: 1)), (waiting, target("SOMETHING_NEW")),
             (offer(), offer(12)), (offer(), offer(port: 2)), (offer(), offer(start: 2_000)),
