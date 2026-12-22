@@ -597,10 +597,11 @@ WIDGET_STATES = [
          expect("noop")),
         ("W-ALL-DISABLED", flow({"tapKey": "^Next page$"}, WAIT(3), {"tapText": "^Next page, unavailable$", "atRest": True}), expect("noop"))]),
     # At its limit "+" can't be used; one step down and it is a real key again, whose first tap acts.
+    # The widget's reads end within 0.2 s of the send, before the stub reports 94, so a re-check reads it.
     ("thermo-limit", "Thermostat", "medium", "Hallway", {"haPatch": {HALLWAY: {"attributes": {"temperature": 95}}}}, [
         ("W-ALL-DISABLED", flow({"tapText": "^Raise heat setpoint, now 95°, unavailable$", "atRest": True}), expect("noop")),
-        ("W-THERMO-STEP", flow({"tapKey": "^Lower heat setpoint, now 95°$"}, WAIT(1), STUB(haPatch={HALLWAY: {"attributes": {"temperature": 94}}}), WAIT(12),
-                               SENT("climate.set_temperature"), {"tapKey": "^Raise heat setpoint, now 94°$"}), expect("sends", service="climate.set_temperature", temperature=95.0, count=1))]),
+        ("W-THERMO-STEP", flow({"tapKey": "^Lower heat setpoint, now 95°$"}, WAIT(1), STUB(haPatch={HALLWAY: {"attributes": {"temperature": 94}}}),
+                               {"tapNth": ["Check again", 0]}, WAIT(5), SENT("climate.set_temperature"), {"tapKey": "^Raise heat setpoint, now 94°$"}), expect("sends", service="climate.set_temperature", temperature=95.0, count=1))]),
 ]
 
 # --- near a key (section 6e, QA-177) ---------------------------------------------------------------

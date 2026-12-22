@@ -10796,7 +10796,13 @@
         }
        },
        {
-        "wait": 12
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
        },
        {
         "mark": true,
