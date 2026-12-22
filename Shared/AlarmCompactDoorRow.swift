@@ -36,6 +36,9 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
                 status
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: layout.rowHeight)
+            // Text is kept inside the row's height; the key isn't clipped, or its touch area would be (QA-177).
+            .clipShape(AlarmDoorTextClip(side: Metrics.rowHorizontalPadding))
             trailing()
         }
         .padding(.horizontal, Metrics.rowHorizontalPadding)
@@ -49,7 +52,6 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
                     .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityText)
     }
@@ -78,6 +80,12 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
             }
         }
     }
+}
+
+/// The row's full height, and past the text's sides up to the row's padding, so no glyph's edge is cut.
+private struct AlarmDoorTextClip: Shape {
+    let side: CGFloat
+    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: -side, dy: 0)) }
 }
 
 /// The trailing pill of a compact door row (Unlock / Lock / Open / Close / Stop / Settings).

@@ -64,9 +64,9 @@ struct AlarmGarageRowView: View {
         if let held = garage.held, held.key == .checkAgain {
             if hasOrigin, let operation = garage.heldOperation {
                 // No answer: Check again re-reads only (never a send).
-                Button(intent: DoorCheckAgainIntent(scope: scope, operation: operation)) {
+                GrownKey(intent: DoorCheckAgainIntent(scope: scope, operation: operation)) {
                     label(checkAgainWord)
-                }.buttonStyle(.plain)
+                }
                     .accessibilityLabel(rowKeyAccessibilityLabel(widgetCheckAgain, on: garage.name))
             } else {
                 label(checkAgainWord)
@@ -77,17 +77,17 @@ struct AlarmGarageRowView: View {
         } else if let action = garage.action {
             if hasOrigin, !DoorActionPolicy.requiresAuthentication(action) {
                 // Close secures the house: it runs in place.
-                Button(intent: DoorCloseIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID)) {
+                GrownKey(intent: DoorCloseIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID)) {
                     label(keyWord(action))
-                }.buttonStyle(.plain)
+                }
                     .accessibilityLabel(rowKeyAccessibilityLabel(keyWord(action) == action.label ? action.label
                                                                  : "\(widgetTryAgain), \(action.label)", on: garage.name))
             } else if hasOrigin {
                 // Open and Stop ask for the iPhone's authentication first.
-                Button(intent: DoorActionIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID,
+                GrownKey(intent: DoorActionIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID,
                     action: action, replacingOperation: action == .stop ? garage.replacingOperation : "")) {
                     label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)
-                }.buttonStyle(.plain)
+                }
                     .accessibilityLabel(rowKeyAccessibilityLabel(keyWord(action) == action.label ? action.label
                                                                  : "\(widgetTryAgain), \(action.label)", on: garage.name))
             } else {
@@ -95,9 +95,9 @@ struct AlarmGarageRowView: View {
             }
         } else if needsSignIn || needsSettings {
             // Sign in / Open Settings in the row's key slot (F-106), spoken with the card.
-            Button(intent: HaSetupIntent(reconnect: fix.reconnect, kind: Self.kind)) {
+            GrownKey(intent: HaSetupIntent(reconnect: fix.reconnect, kind: Self.kind)) {
                 label(fixWord(fix))
-            }.buttonStyle(.plain)
+            }
                 .accessibilityLabel(fix.spokenLabel(card: widgetCardName(kindID: Self.kind)))
         }
     }

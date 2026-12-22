@@ -9,6 +9,8 @@ public enum PanelLayout {
     public static let bodyBottomPadding = 6.0
     /// Between the header and what is under it, and between that and the keys.
     public static let sectionGap = 5.0
+    /// Above and below a well that is centred between the header and the keys.
+    public static let middlePadding = 8.0
     /// A key at the bottom of a body: Connect, Arm home, Open Tesla, Join, a Mode chip.
     public static let keyHeight = 34.0
     /// The round reload button in every header.

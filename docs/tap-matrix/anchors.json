@@ -451,6 +451,19 @@
    "CPW-ALL-EDGE",
    "CPB-ALL-EDGE"
   ],
+  "Shared/GrownKey.swift::GrownKey.body::button-intent::intent": [
+   "W-ALARM-ARM",
+   "W-ALARM-DISARM",
+   "W-LOCK-UNLOCK",
+   "W-LOCK-LOCK",
+   "W-GARAGE-OPEN",
+   "W-GARAGE-CLOSE",
+   "W-GARAGE-STOP",
+   "W-THERMO-STEP"
+  ],
+  "Shared/GrownKey.swift::GrownKey.body::hit-shape::contentShape": [
+   "W-ALL-EDGE"
+  ],
   "Shared/Panels/BeaconFixKey.swift::BeaconFixKey.body::button-intent::HaSetupIntent": [
    "W-ALL-SETUP",
    "W-CAR-SETTINGS",

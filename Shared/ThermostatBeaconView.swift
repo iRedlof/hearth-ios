@@ -96,15 +96,21 @@ public struct ThermostatBeaconView: View {
         BeaconPanelBody(title: snap.name, kind: Self.kind, checked: panelCheckedTime(snap.checkedAt),
                         notice: nil, prompt: setupPrompt, thermostatSelection: snap.evidence?.origin,
                         itemsGap: 0, titleLink: payload.flatMap { thermostatReadingsURL(for: $0.destination) }) {
-            VStack(alignment: .leading, spacing: 0) {
-                BeaconMiddle(maximumHeight: Self.middleMaximumHeight) { middleContent }
-                if snap.needsSettings { recoveryKey } else { controlRow }
+            // The rows fill what the body has, so the reader changes no layout: it plans the − / + touch areas.
+            GeometryReader { geometry in
+                VStack(alignment: .leading, spacing: 0) {
+                    BeaconMiddle(maximumHeight: Self.middleMaximumHeight) {
+                        middleContent(available: max(0, geometry.size.height - PanelMetrics.keyHeight))
+                    }
+                    if snap.needsSettings { recoveryKey } else { controlRow }
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             }
         }
     }
 
     /// Two setpoint rows need more than a prompt's well.
-    private static let middleMaximumHeight: CGFloat = 92
+    private static let middleMaximumHeight = CGFloat(SetpointRowMetrics.wellHeight)
 
     private var setupPrompt: PanelPrompt? {
         guard isSetup else { return nil }
@@ -113,7 +119,7 @@ public struct ThermostatBeaconView: View {
                                                      choose: "Choose thermostat"))
     }
 
-    @ViewBuilder private var middleContent: some View {
+    @ViewBuilder private func middleContent(available: Double) -> some View {
         if isOff && !stale {
             offCard
         } else if snap.heatSetpoint == nil && snap.coolSetpoint == nil {
@@ -128,9 +134,16 @@ public struct ThermostatBeaconView: View {
         } else {
             // The rows spread evenly between the header and the keys.
             VStack(alignment: .leading, spacing: 0) {
+                let rows = [snap.heatSetpoint, snap.coolSetpoint].compactMap { $0 }.count
                 Spacer(minLength: 0)
-                if let heat = snap.heatSetpoint { setpointRow("Heat to", heat, look.heat, side: .heat); Spacer(minLength: 0) }
-                if let cool = snap.coolSetpoint { setpointRow("Cool to", cool, look.cool, side: .cool); Spacer(minLength: 0) }
+                if let heat = snap.heatSetpoint {
+                    setpointRow("Heat to", heat, look.heat, side: .heat, touch: setpointKeyTouch(available: available, rows: rows, index: 0))
+                    Spacer(minLength: 0)
+                }
+                if let cool = snap.coolSetpoint {
+                    setpointRow("Cool to", cool, look.cool, side: .cool, touch: setpointKeyTouch(available: available, rows: rows, index: rows - 1))
+                    Spacer(minLength: 0)
+                }
             }
             .frame(maxHeight: .infinity)
             .disabled(stale)
@@ -233,34 +246,35 @@ public struct ThermostatBeaconView: View {
 
     private static let wellLineGap: CGFloat = 3
     /// The −/+ steppers, about 0.8 of the setpoint's height: a good tap target beside it.
-    private static let stepperSize: CGFloat = 26
+    private static let stepperSize = CGFloat(SetpointRowMetrics.symbolSize)
     /// Anything that can't be used while offline: clearly disabled, caption and value together.
     private static let disabledOpacity: Double = 0.45
     /// The Mode / Fan caption is small print over the value.
     private static let captionScale: CGFloat = 0.82
     private static let captionGap: CGFloat = 1
 
-    private func setpointRow(_ label: String, _ value: String, _ valueColor: UInt32, side: ClimateSide) -> some View {
-        HStack(spacing: PanelMetrics.sectionGap) {
+    private func setpointRow(_ label: String, _ value: String, _ valueColor: UInt32, side: ClimateSide,
+                             touch: SetpointKeyTouch) -> some View {
+        HStack(spacing: CGFloat(SetpointRowMetrics.spacing)) {
             // Unusable while offline: the whole row dims, its label too.
             Text(label).font(HearthFont.footnote.font(scale: textScale))
                 .foregroundStyle(surfaceInk.opacity(stale ? Self.disabledOpacity : 1)).lineLimit(1)
                 .minimumScaleFactor(PanelMetrics.promptMessageShrink)
-            Spacer(minLength: 2)
-            Button(intent: ClimateSetpointIntent("\(side.rawValue)Down", entityID: snap.entityID,
+            Spacer(minLength: CGFloat(SetpointRowMetrics.labelSpacer))
+            GrownKey(intent: ClimateSetpointIntent("\(side.rawValue)Down", entityID: snap.entityID,
                 scope: snap.requestScope, revision: snap.climateRevision, selectionRevision: selectionRevision, expectedMode: observedMode)) {
                 Image(systemName: "minus.circle.fill").font(.system(size: Self.stepperSize)).foregroundStyle(surfaceInk.opacity(0.85))
-            }.buttonStyle(.plain).disabled(!canAdjust(side, up: false)).opacity(canAdjust(side, up: false) ? 1 : 0.4)
+            }.environment(\.keyTouchGrowth, touch.minus).disabled(!canAdjust(side, up: false)).opacity(canAdjust(side, up: false) ? 1 : 0.4)
             .accessibilityLabel(climateStepAccessibilityLabel(side: side, up: false, value: value,
                                                               enabled: canAdjust(side, up: false)))
             Text(value).font(HearthFont.cardHeading.font(scale: textScale).weight(.semibold))
                 // Offline keeps the heat/cool hue, dimmed, so the rows stay recognisable.
                 .foregroundStyle(Color(argb: valueColor).opacity(stale ? Self.disabledOpacity : 1))
-                .lineLimit(1).frame(minWidth: 36)
-            Button(intent: ClimateSetpointIntent("\(side.rawValue)Up", entityID: snap.entityID,
+                .lineLimit(1).frame(minWidth: CGFloat(SetpointRowMetrics.valueMinimumWidth))
+            GrownKey(intent: ClimateSetpointIntent("\(side.rawValue)Up", entityID: snap.entityID,
                 scope: snap.requestScope, revision: snap.climateRevision, selectionRevision: selectionRevision, expectedMode: observedMode)) {
                 Image(systemName: "plus.circle.fill").font(.system(size: Self.stepperSize)).foregroundStyle(surfaceInk.opacity(0.85))
-            }.buttonStyle(.plain).disabled(!canAdjust(side, up: true)).opacity(canAdjust(side, up: true) ? 1 : 0.4)
+            }.environment(\.keyTouchGrowth, touch.plus).disabled(!canAdjust(side, up: true)).opacity(canAdjust(side, up: true) ? 1 : 0.4)
             .accessibilityLabel(climateStepAccessibilityLabel(side: side, up: true, value: value,
                                                               enabled: canAdjust(side, up: true)))
         }

@@ -107,7 +107,7 @@ struct WidgetFixKeySourceTests {
         let body = try Self.block(try Self.source("Shared/Panels/BeaconPanelBody.swift"), from: "struct BeaconPanelBody")
         #expect(body.contains("if let prompt {\n                BeaconPanelPrompt("))
         #expect(try Self.source("Shared/ThermostatBeaconView.swift").contains("if snap.needsSettings { recoveryKey } else { controlRow }"))
-        #expect(try Self.source("Shared/AlarmBeaconView.swift").contains("if needsRecovery { recoveryKey } else { actionsRow }"))
+        #expect(try Self.source("Shared/AlarmBeaconView.swift").contains("if needsRecovery { recoveryKey } else { actionsRow.environment("))
         #expect(try Self.source("Shared/Panels/LightsPagedPanelView.swift").contains("if let prompt = shownPrompt {"))
     }
 
