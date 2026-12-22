@@ -429,7 +429,7 @@ WIDGET_STATES = [
         ("W-GARAGE-CHECK", flow(TAP("Open Garage"), WAIT(63), MARK, TAP("Check again Garage")), expect("reads"))]),
     ("thermo-choices", "Thermostat", "medium", "Hallway", {}, [
         ("W-THERMO-CHOICE", flow(TAP("Mode, Heat"), WAIT(2.5), MARK, TAP("Set mode to Cool")), expect("sends", service="climate.set_hvac_mode")),
-        ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), MARK, {"tapKey": "^Raise heat setpoint"}),
+        ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), MARK, {"tapText": "^Raise heat setpoint, .*, unavailable$"}),
          expect("noop"))]),
     ("thermo-failed", "Thermostat", "medium", "Hallway", {"serviceMode": "fail"}, [
         ("W-THERMO-FAILED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(5), MARK, {"tapText": "^Home Assistant replied 500$"}),
@@ -448,9 +448,14 @@ WIDGET_STATES = [
     ("quick-unavailable", "Quick", "medium", "Movie", {"haPatch": {"script.movie_time": {"state": "unavailable"}}}, [
         ("W-TILE-UNAVAIL", flow({"tapText": "^Movie time, Unavailable$"}), expect("noop"))]),
     ("lights-unavailable", "Lights", "medium", "Kitchen", {}, [
-        ("W-ALL-DISABLED", key("Previous page"), expect("noop")),
+        ("W-ALL-DISABLED", flow({"tapText": "^Previous page, unavailable$"}), expect("noop")),
         ("W-LIGHTS-UNAVAIL", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), MARK, {"tapText": "^Kitchen, Unavailable$"}),
          expect("noop"))]),
+    # QA-223: "+" and "−" at their limits opened Hearth.
+    ("thermo-limit", "Thermostat", "medium", "Hallway", {"haPatch": {"climate.hallway": {"attributes": {"temperature": 95}}}}, [
+        ("W-ALL-DISABLED", flow({"tapText": "^Raise heat setpoint, now 95°, unavailable$"}), expect("noop"))]),
+    ("thermo-limit-low", "Thermostat", "medium", "Hallway", {"haPatch": {"climate.hallway": {"attributes": {"temperature": 45}}}}, [
+        ("W-ALL-DISABLED", flow({"tapText": "^Lower heat setpoint, now 45°, unavailable$"}), expect("noop"))]),
 ]
 
 # --- deep links (section 7): the system opens the URL; the landing is asserted ---------------------
