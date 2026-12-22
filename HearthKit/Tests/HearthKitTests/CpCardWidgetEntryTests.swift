@@ -32,6 +32,31 @@ struct CpCardWidgetEntryTests {
         #expect(fromStage?.keys.map(\.title) == ["Snooze now", "Accept now"])
     }
 
+    @Test("A phone command's outcome is on the run card, with Auto off (QA-41, QA-68)",
+          arguments: ["Joined · Auto didn't start", "Leave wasn't sent", "No response · Refresh to check"])
+    func phoneOutcomeIsDrawn(line: String) throws {
+        let s = CpCardSurfaceParityTests.state("WAITING")
+        var snap = Self.snap(s)
+        snap.statusLine = line
+        let card = try #require(CpCardModel.widget(snap, stage: Self.stage(s), now: Self.now))
+        #expect(card.caption == CpCardCaption(text: line, warn: true))
+        #expect(card.keys.map(\.title) == ["Leave"])
+        #expect(card.spoken.contains(line))
+    }
+
+    @Test("An outcome that doesn't fit takes its short form: never \"Joined\" alone, never nothing")
+    func outcomeShortForm() {
+        let caption = CpCardCaption(text: "Joined · Auto didn't start", warn: true, short: "Auto didn't start")
+        func drawn(_ caption: CpCardCaption, room: Int) -> String? {
+            cpFitCaption(caption, scales: [1, 0.8]) { text, scale, _ in Double(text.count) * scale <= Double(room) ? [text] : nil }?.text
+        }
+        #expect(drawn(caption, room: 26) == "Joined · Auto didn't start")
+        #expect(drawn(caption, room: 20) == "Auto didn't start")
+        #expect(drawn(caption, room: 12) == "Auto didn't start", "smaller, before it is lost")
+        // Without a short form the line fits as every caption did before.
+        #expect(drawn(CpCardCaption(text: "Joined · Auto didn't start", warn: true), room: 10) == "Joined")
+    }
+
     @Test("No state in the entry (idle, signed out, unread): no card, the Beacon card draws it")
     func noStateNoCard() {
         let s = CpCardSurfaceParityTests.state("ACCEPT_PENDING")

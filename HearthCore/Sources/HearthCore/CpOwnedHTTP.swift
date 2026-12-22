@@ -43,8 +43,10 @@ public struct CpOwnedHTTP: Sendable {
         self.onAlert = onAlert
     }
 
+    /// `mayStart`: asked once, right before the request is handed to the network.
     public func send(authority: CpRequestAuthority, purpose: CpRequestPurpose,
-                     now: @Sendable () -> Date = { .now }) async throws -> CpHTTPResult {
+                     now: @Sendable () -> Date = { .now },
+                     mayStart: @Sendable () -> Bool = { true }) async throws -> CpHTTPResult {
         let cancellation = CpRequestCancellation()
         return try await withTaskCancellationHandler {
             try await gate.withLock {
@@ -59,7 +61,8 @@ public struct CpOwnedHTTP: Sendable {
                 let admission: CpDispatchAdmission?
                 do {
                     admission = try cancellation.admit {
-                        try store.authorizeAndStart(credential: credential, purpose: purpose, now: now()) { _ in prepared.start() }
+                        try store.authorizeAndStart(credential: credential, purpose: purpose, now: now(),
+                                                    mayStart: mayStart) { _ in prepared.start() }
                     }
                 } catch { prepared.cancel(); throw error }
                 guard let admission else { prepared.cancel(); throw CpFeedback.detailsChanged }

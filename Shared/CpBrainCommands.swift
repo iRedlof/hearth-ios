@@ -46,7 +46,10 @@ enum CpBrainCommands {
     @discardableResult
     static func send(_ request: CpBrainCommandRequest, target: HaBrainTarget?,
                      via: HaBrainCommandVia, requestId: String? = nil,
+                     dispatch: CpBrainDispatch? = nil,
                      onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult {
+        // From the tap (a confirm step's own), or this call's start.
+        let dispatch = dispatch ?? CpBrainDispatch.tapped ?? CpBrainDispatch()
         guard let context = HaConfigStore.context(), let config = context.config else {
             logger.error("brain command \(request.word, privacy: .public) not sent: no Home Assistant")
             await onSent()
@@ -57,7 +60,7 @@ enum CpBrainCommands {
         // The card shows it running: the intent's (or the app's) own reload.
         await CpWidgetOperation.reload(.intent)
         let result = await CpBrainCommandRun.run(request, target: target, requestId: requestId,
-                                                 calls: calls(config, via: via), onSent: onSent)
+                                                 calls: calls(config, via: via), dispatch: dispatch, onSent: onSent)
         record("finish") { try $0.finish(requestId: requestId, result: result, at: Date()) }
         logger.notice("brain command \(request.word, privacy: .public): \(result.logWord, privacy: .public)")
         await refreshAfterCommand()
@@ -81,7 +84,9 @@ enum CpBrainCommands {
                 return .stillRunning
             }
             let id = requestIds.flatMap { index < $0.count ? $0[index] : nil }
-            result = await send(step, target: nil, via: via, requestId: id, onSent: onSent)
+            // A later step waited for the one before it: it has its own deadline (F-61, per step).
+            result = await send(step, target: nil, via: via, requestId: id,
+                                dispatch: index == 0 ? nil : CpBrainDispatch(), onSent: onSent)
             if result != .done { return result }
         }
         return result

@@ -184,6 +184,7 @@ struct CpConfirmSendingTests {
         #expect(cpConfirmRetryStep(.finished) == .settled(.done))
         #expect(cpConfirmRetryStep(.ended("Not in line")) == .settled(.failed("Not in line")))
         #expect(cpConfirmRetryStep(nil) == .resend, "no row: the same request again")
+        #expect(cpConfirmRetryStep(nil, read: false) == .wait, "the brain not read: still unknown, send nothing")
     }
 
     @Test func aLostPostThenTryAgainReachesTheBrainExactlyOnce() async throws {

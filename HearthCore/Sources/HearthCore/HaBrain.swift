@@ -314,11 +314,13 @@ extension HaClient {
     public func brainCommand(_ command: String, requestId: String, minutes: Int?,
                              target: HaBrainTarget? = nil, stopTarget: HaBrainStopTarget? = nil,
                              confirmed: Bool = false, via: HaBrainCommandVia? = nil, instance: HaBrainInstance,
-                             install: String?) async throws -> HaBrainCommandReply {
+                             install: String?,
+                             isAuthorized: (@Sendable () -> Bool)? = nil) async throws -> HaBrainCommandReply {
         let (id, body) = try Self.commandBody(command, requestId: requestId, minutes: minutes, target: target,
                                               stopTarget: stopTarget, deviceId: install, confirmed: confirmed,
                                               via: via)
-        let (data, code) = try await brainSend("POST", .command, body: body, instance: instance, install: install)
+        let (data, code) = try await brainSend("POST", .command, body: body, instance: instance, install: install,
+                                               isAuthorized: isAuthorized)
         return try Self.commandReply(code: code, data: data, requestId: id)
     }
 
@@ -356,19 +358,21 @@ extension HaClient {
     /// route is used; a phone route that is missing (a 0.2 brain's 501 `brain-too-old`, or an older
     /// integration's 404) is asked again on the legacy route. Account calls have no legacy route.
     func brainSend(_ method: String, _ endpoint: HaBrainEndpoint, query: String = "", body: Data?,
-                   instance: HaBrainInstance, install: String?) async throws -> (Data, Int) {
+                   instance: HaBrainInstance, install: String?,
+                   isAuthorized: (@Sendable () -> Bool)? = nil) async throws -> (Data, Int) {
         let legacy = instance.hasLegacyRoutes ? endpoint.legacyPath : nil
         let installId = HaBrainPath.install(install)
         let memo = HaBrainLegacyMemo.shared
         if let legacy, installId == nil || (endpoint.takesLegacyMemo && memo.prefersLegacy(config.baseUrl)) {
-            return try await send(method, legacy, body)
+            return try await send(method, legacy, body, isAuthorized: isAuthorized)
         }
         guard let installId else { throw HaError(HaBrainText.noInstall) }
         let path = HaBrainPath.phone(instance, endpoint) + query
-        let (data, code) = try await send(method, path, body, headers: [HaBrainPath.installHeader: installId])
+        let (data, code) = try await send(method, path, body, headers: [HaBrainPath.installHeader: installId],
+                                          isAuthorized: isAuthorized)
         if Self.isPhoneRouteAnswer(code, data) { memo.forget(config.baseUrl) }
         guard let legacy, Self.isPhoneRouteMissing(code, data) else { return (data, code) }
-        let fallback = try await send(method, legacy, body)
+        let fallback = try await send(method, legacy, body, isAuthorized: isAuthorized)
         // A 404 may be Home Assistant restarting: remembered only once the legacy route answers.
         if code == 501 || (200..<300).contains(fallback.1) { HaBrainLegacyMemo.shared.remember(config.baseUrl) }
         return fallback

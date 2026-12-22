@@ -43,7 +43,7 @@ public struct CpOwnedRuntime: Sendable {
             } else { plugged = false }
             if runAuto, let origin = observed.renderedOrigin,
                let operation = try store.autoTick(origin: origin, now: now(), carAtCharger: plugged, synchronousAlert: onAlert) {
-                _ = try await execute(operation)
+                _ = try await execute(operation, deadline: nil)   // Auto's own step: no tap to be late for
                 return try await refresh(runAuto: false)
             }
             readPublished = true
@@ -143,16 +143,22 @@ public struct CpOwnedRuntime: Sendable {
         }
     }
     /// `snoozeSeconds`: a manual snooze's chosen length (`CP_SNOOZE_CHOICE_MINUTES`); nil: the hour.
-    public func perform(origin: CpRenderedOrigin, action: CpOwnedAction, snoozeSeconds: Int? = nil) async throws -> CpSnapshot {
-        try await act(origin: origin, claim: store.claim(origin: origin, action: action, snoozeSeconds: snoozeSeconds, now: now()))
+    /// `deadline`: the tap's; nil: from now. Past it nothing is sent and the card says so (F-61, F-64).
+    public func perform(origin: CpRenderedOrigin, action: CpOwnedAction, snoozeSeconds: Int? = nil,
+                        deadline: CpSendDeadline? = nil) async throws -> CpSnapshot {
+        let deadline = deadline ?? CpSendDeadline(tap: now())
+        return try await act(origin: origin, claim: store.claim(origin: origin, action: action,
+                                                                snoozeSeconds: snoozeSeconds, now: now()), deadline: deadline)
     }
-    public func setAuto(origin: CpRenderedOrigin, desired: CpDesiredAutoAction) async throws -> CpAutoResult {
+    public func setAuto(origin: CpRenderedOrigin, desired: CpDesiredAutoAction,
+                        deadline: CpSendDeadline? = nil) async throws -> CpAutoResult {
+        let deadline = deadline ?? CpSendDeadline(tap: now())
         let claim = try store.claimAuto(origin: origin, desired: desired, now: now())
         guard case .claimed(let owner) = claim else {
-            return CpAutoResult(snapshot: try await act(origin: origin, claim: claim), activatedMode: nil)
+            return CpAutoResult(snapshot: try await act(origin: origin, claim: claim, deadline: deadline), activatedMode: nil)
         }
-        let accepted = try await execute(owner)
-        if accepted { _ = try await refresh(runAuto: false) }
+        let accepted = try await execute(owner, deadline: deadline)
+        if try accepted || isUnsettled(owner) { _ = try await refresh(runAuto: false) }
         let current = try store.snapshot(now: now())
         let scope = current.context
         let activated = accepted && current.run.armed &&
@@ -178,30 +184,40 @@ public struct CpOwnedRuntime: Sendable {
         return try cpOwnedStations(response.body)
     }
 
-    private func act(origin: CpRenderedOrigin, claim: CpClaimResult) async throws -> CpSnapshot {
+    private func act(origin: CpRenderedOrigin, claim: CpClaimResult, deadline: CpSendDeadline) async throws -> CpSnapshot {
         switch claim {
         case .modeChanged(let snapshot): return try snapshot.displaySnapshot(now: now())
         case .rejected(let feedback):
             try store.recordFeedback(origin: origin, feedback: feedback, now: now())
             return try store.snapshot(now: now()).displaySnapshot(now: now())
         case .claimed(let operation):
-            let success = try await execute(operation)
-            if success { return try await refresh(runAuto: false) }
+            let success = try await execute(operation, deadline: deadline)
+            if try success || isUnsettled(operation) { return try await refresh(runAuto: false) }
             return try store.snapshot(now: now()).displaySnapshot(now: now())
         }
     }
 
+    /// Whether this operation may or may not have happened. ChargePoint is then read once more and
+    /// nothing is sent again: the read shows it landed, or leaves "No response" on the card.
+    private func isUnsettled(_ owner: CpOperationOwner) throws -> Bool {
+        guard let operation = try store.snapshot(now: now()).operation else { return false }
+        return operation.owner == owner && operation.stage == .uncertain
+    }
+
     @discardableResult
-    private func execute(_ owner: CpOperationOwner) async throws -> Bool {
+    private func execute(_ owner: CpOperationOwner, deadline: CpSendDeadline?) async throws -> Bool {
+        let inTime: @Sendable () -> Bool = { [now] in deadline?.inTime(now: now()) ?? true }
         var mutationReplied = false
         do {
             let observation = try await fetch(authority: .operation(owner), location: nil)
             guard try store.validatePreflight(owner: owner, observation: observation, now: now()),
                   let operation = try store.snapshot(now: now()).operation, operation.owner == owner else { return false }
             if operation.action == .resume {
+                guard inTime() else { throw CpSendTooLate() }
                 return try store.commitOutcome(owner: owner, outcome: .success, now: now()) != nil
             }
-            let response = try await http.send(authority: .operation(owner), purpose: .mutation(operation.action), now: now)
+            let response = try await http.send(authority: .operation(owner), purpose: .mutation(operation.action), now: now,
+                                               mayStart: inTime)
             mutationReplied = true
             switch cpClassifyActionReply(operation.action, status: response.status, body: Data(response.body.utf8)) {
             case .confirmed: break
@@ -245,7 +261,9 @@ public struct CpOwnedRuntime: Sendable {
                     _ = try store.commitOutcome(owner: owner, outcome: .uncertain, now: now(), synchronousAlert: onAlert)
                 }
             } else if operation?.owner == owner, operation?.stage != .uncertain {
-                _ = try store.commitOutcome(owner: owner, outcome: .cancelledBeforeAdmission, now: now())
+                // Stopped by its deadline, or its own read ran past it: known not sent.
+                let late = error is CpSendTooLate || !inTime()
+                _ = try store.commitOutcome(owner: owner, outcome: late ? .notSent : .cancelledBeforeAdmission, now: now())
             }
             return false
         }

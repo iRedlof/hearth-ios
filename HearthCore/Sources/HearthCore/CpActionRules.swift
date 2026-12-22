@@ -95,7 +95,8 @@ public func cpReplyStatusMessage(_ status: Int) -> String {
 /// A 401 or 403 is a refusal; any other non-2xx, or no reply after sending, is uncertain.
 /// Accept, snooze and unsnooze need a JSON-boolean `result` and, when present, a JSON-boolean
 /// `response.success`, with no error field on either level; a false one is a refusal and anything
-/// malformed is uncertain. Every other action is confirmed by a 2xx (stop's acknowledgement is
+/// malformed is uncertain. Join and leave follow `cpJoinLeaveReply` (F-87). Every other action is
+/// confirmed by a 2xx (stop's acknowledgement is
 /// followed up by its caller).
 public func cpClassifyActionReply(_ action: CpOwnedAction, status: Int?, body: Data?,
                                   delivery: CpActionDelivery = .mayHaveReached) -> CpActionReply {
@@ -106,6 +107,7 @@ public func cpClassifyActionReply(_ action: CpOwnedAction, status: Int?, body: D
         if cpActionRefusalStatuses.contains(status) { return .refused(cpReplyStatusMessage(status)) }
         return .uncertain(CP_ACTION_UNCERTAIN)
     }
+    if [.join, .leave].contains(action) { return cpJoinLeaveReply(body) }
     guard [.accept, .snooze, .unsnooze].contains(action) else { return .confirmed }
     guard let body, let refused = cpAcknowledgementRefused(body) else { return .uncertain(CP_ACTION_UNCERTAIN) }
     return refused ? .refused(CP_REFUSED) : .confirmed

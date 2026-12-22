@@ -251,6 +251,8 @@ public struct CpStoreSnapshot: Sendable, Equatable {
     public var renderedOrigin: CpRenderedOrigin? = nil
     public var operation: CpOwnedOperation? = nil
     public var ownershipFeedback: CpFeedback? = nil
+    /// The action `.notSent` names.
+    public var feedbackAction: CpOwnedAction? = nil
     public var providerActionable: Bool? = nil
     /// The last attempted action (tap or Auto arm), secret-free, for the Diagnostics block.
     public var lastAction: CpActionRecord? = nil
@@ -293,6 +295,12 @@ public struct CpStoreSnapshot: Sendable, Equatable {
         return nil
     }
 
+    private var showsRun: Bool {
+        guard let provider = reading?.provider else { return false }
+        if case .inLine = provider.waitlist { return true }
+        return provider.charging != nil
+    }
+
     public func displaySnapshot(now: Date = .now) throws -> CpSnapshot {
         guard now.timeIntervalSinceReferenceDate.isFinite else { throw CpStateStoreError.invalidClock }
         let state = try viewState
@@ -326,14 +334,20 @@ public struct CpStoreSnapshot: Sendable, Equatable {
         if let operation {
             display = cpOwnedOperationDisplay(display, action: operation.action, stage: operation.stage)
         } else if let ownershipFeedback {
-            display.sub = ownershipFeedback.caption
-            display.statusDescription = ownershipFeedback.message
+            display.sub = ownershipFeedback == .notSent ? cpNotSentCaption(feedbackAction?.rawValue) : ownershipFeedback.caption
+            display.statusDescription = ownershipFeedback == .notSent ? cpNotSentLine(feedbackAction?.rawValue)
+                : ownershipFeedback.message
             display.railNotes = []
             if ownershipFeedback == .offerChanged || ownershipFeedback == .sessionChanged {
                 display.deadline = nil; display.goTo = nil; display.stats = []
                 display.bigAnswer = "—"; display.unit = ""; display.stale = true
                 display.heroKind = CpHeroKind.count.rawValue
             }
+        }
+        // The run card (in line, charging) draws `statusLine`, never `sub`: a command's outcome goes there too.
+        if operation?.stage == .uncertain || (operation == nil && ownershipFeedback != nil), showsRun {
+            display.statusLine = display.statusDescription
+            display.statusLineShort = (operation == nil ? ownershipFeedback : .noResponse)?.short
         }
         // Chosen local mode stays visible and pausable regardless of provider readiness/content.
         if run.armed {

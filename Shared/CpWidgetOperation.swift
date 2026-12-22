@@ -16,6 +16,7 @@ import HearthKit
                         via: HaBrainCommandVia, requestIds: [String]? = nil,
                         onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult? {
         let tapAt = Date()
+        let deadline = CpSendDeadline.tapped ?? CpSendDeadline(tap: tapAt)
         let box = CpResultBox()
         await CpCommandRoute.perform(name, origin: encoded, scope: CpBrainCommands.scope,
                                      brainMode: CpBrainModeCache.runsChargePoint, snoozeMinutes: snoozeMinutes,
@@ -29,7 +30,8 @@ import HearthKit
                                          await box.put(.failed(line))
                                          await onSent()
                                      },
-                                     phone: { await performOnPhone(name, origin: encoded, snoozeMinutes: snoozeMinutes) })
+                                     phone: { await performOnPhone(name, origin: encoded, snoozeMinutes: snoozeMinutes,
+                                                                   deadline: deadline) })
         return await recorded(name, via: via, tapAt: tapAt, requestIds: requestIds, result: box.value)
     }
 
@@ -41,6 +43,7 @@ import HearthKit
                         stillCurrent: @escaping @Sendable () async -> Bool = { true },
                         onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult? {
         let tapAt = Date()
+        let deadline = CpSendDeadline.tapped ?? CpSendDeadline(tap: tapAt)
         let box = CpResultBox()
         await CpCommandRoute.setAuto(desired, origin: encoded, scope: CpBrainCommands.scope,
                                      brainMode: CpBrainModeCache.runsChargePoint,
@@ -56,7 +59,7 @@ import HearthKit
                                          await box.put(.failed(line))
                                          await onSent()
                                      },
-                                     phone: { await setAutoOnPhone(desired, origin: encoded) })
+                                     phone: { await setAutoOnPhone(desired, origin: encoded, deadline: deadline) })
         return await recorded("auto " + desired, via: via, tapAt: tapAt, requestIds: requestIds, result: box.value)
     }
 
@@ -77,7 +80,8 @@ import HearthKit
         return result
     }
 
-    private static func performOnPhone(_ name: String, origin encoded: String, snoozeMinutes: Int?) async {
+    private static func performOnPhone(_ name: String, origin encoded: String, snoozeMinutes: Int?,
+                                       deadline: CpSendDeadline) async {
         guard let origin = CpSessionStore.actionOrigin(encoded),
               let action = CpOwnedAction(rawValue: name == "rejoin" ? "unsnooze" : name), action != .legacy else {
             // No silent drop even here: leave a Diagnostics line and one log line before returning.
@@ -86,15 +90,15 @@ import HearthKit
             return
         }
         _ = try? await CpSessionStore.runtime().perform(origin: origin, action: action,
-                                                         snoozeSeconds: snoozeMinutes.map { $0 * 60 })
+                                                         snoozeSeconds: snoozeMinutes.map { $0 * 60 }, deadline: deadline)
         await CpLiveActivityController.syncFromStore()
         // The phone's own command has ended: the draw it asks for is its own wait's.
         reload(.ownWait)
     }
 
-    private static func setAutoOnPhone(_ desired: String, origin encoded: String) async {
+    private static func setAutoOnPhone(_ desired: String, origin encoded: String, deadline: CpSendDeadline) async {
         guard let origin = CpSessionStore.actionOrigin(encoded), let desired = CpDesiredAutoAction(rawValue: desired) else { return }
-        if let result = try? await CpSessionStore.runtime().setAuto(origin: origin, desired: desired),
+        if let result = try? await CpSessionStore.runtime().setAuto(origin: origin, desired: desired, deadline: deadline),
            let mode = result.activatedMode {
             _ = try? CpSessionStore.repository().store.withChosenMode(expected: mode) { CpSessionStore.requestOwnedNotificationPermission() }
         }

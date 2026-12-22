@@ -179,8 +179,8 @@ struct CpCardFit {
         captionType = min(dynamicType, .xxLarge)
         let captionMeasurer = PanelTextMeasurer(textScale: textScale, dynamicType: captionType)
         caption = card.caption.flatMap {
-            cpFitLine($0.text, rule: CpLineRule(scales: [1, 0.9, 0.8], wrapLines: 1, cuts: false),
-                      wrap: CpLineMeasure(width: width, measurer: captionMeasurer).wrap(.caption, weight: .semibold))
+            cpFitCaption($0, scales: [1, 0.9, 0.8],
+                         wrap: CpLineMeasure(width: width, measurer: captionMeasurer).wrap(.caption, weight: .semibold))
         }
         let captionHeight = caption.map { _ in captionMeasurer.lineHeight(token: .caption, weight: .semibold) + Self.captionGap } ?? 0
         let keysHeight = keyCount == 0 ? 0 : PanelMetrics.keyHeight + Self.keyGap

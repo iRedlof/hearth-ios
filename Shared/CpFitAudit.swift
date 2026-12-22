@@ -254,7 +254,12 @@ struct CpFitAuditScreen: View {
         let cards = Dictionary(ParityCatalog.chargePointCards(now: now).map { ($0.id, $0.card) }, uniquingKeysWith: { a, _ in a })
         guard var available = cards["available"] else { return [] }
         available.floors = []
-        return [CpParityCard(id: "audit-available", card: available)]
+        // The phone's own Join that never left (QA-41), or went unanswered (QA-68).
+        var notSent = available, noResponse = available
+        notSent.sub = "Join\nwasn't sent"; notSent.statusDescription = cpNotSentLine("join")
+        noResponse.sub = CpFeedback.noResponse.caption; noResponse.statusDescription = CpFeedback.noResponse.message
+        return [CpParityCard(id: "audit-available", card: available), CpParityCard(id: "audit-join-not-sent", card: notSent),
+                CpParityCard(id: "audit-join-no-response", card: noResponse)]
     }
 
     /// The fixtures the widget draws as the Beacon card (QA-73 PR 6): those the one card doesn't

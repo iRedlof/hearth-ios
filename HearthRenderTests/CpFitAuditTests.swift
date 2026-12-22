@@ -86,11 +86,13 @@ final class CpFitAuditTests: XCTestCase {
     private static let dynamicTypeSizes = 4
     /// The Beacon card's fixtures (QA-73 PR 6): the catalog's 9 that the one card doesn't show
     /// (available, signed out, no site, can't join; a failed check and before a reading while
-    /// idle; the brain's available, signed out and no site) and the audit's plugs-only card.
-    private static let leastFixtures = 10
+    /// idle; the brain's available, signed out and no site), the audit's plugs-only card, and the phone's own
+    /// Join that never left or went unanswered (QA-41, QA-68).
+    private static let leastFixtures = 12
     static let beaconIds: Set<String> = ["available", "signed_out", "no_location", "cant_join", "live_check_failed",
                                          "live_before_reading", "brain_available", "brain_signed_out",
-                                         "brain_no_location", "audit-available"]
+                                         "brain_no_location", "audit-available", "audit-join-not-sent",
+                                         "audit-join-no-response"]
 
     private static func field(_ report: String, _ key: String) -> String? {
         report.split(separator: " ").first { $0.hasPrefix(key + "=") }.map { String($0.dropFirst(key.count + 1)) }

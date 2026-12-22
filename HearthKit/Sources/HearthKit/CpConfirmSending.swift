@@ -184,12 +184,14 @@ public enum CpConfirmRetryStep: Equatable, Sendable {
     case wait
     /// It ended: show that, send nothing.
     case settled(CpConfirmSendEnd)
-    /// No row (the brain never had it, or it could not be read): send the SAME request again,
-    /// which the brain runs at most once.
+    /// The brain was read and has no row, so it never had it: send the SAME request again, which
+    /// the brain runs at most once.
     case resend
 }
 
-public func cpConfirmRetryStep(_ row: CpBrainRequestRow.Outcome?) -> CpConfirmRetryStep {
+/// `read`: whether the brain was read. Unread, the first send is still unknown: nothing is sent.
+public func cpConfirmRetryStep(_ row: CpBrainRequestRow.Outcome?, read: Bool = true) -> CpConfirmRetryStep {
+    guard read else { return .wait }
     switch row {
     case .running?: return .wait
     case .finished?: return .settled(.done)
