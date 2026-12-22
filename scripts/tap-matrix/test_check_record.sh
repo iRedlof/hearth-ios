@@ -286,5 +286,21 @@ PY
 git add -A; git commit -qm "approval restored, reusing an old reconfirmation"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" "$SC" "$AP"
 expect_why 1 "$(commit_rec sc-break-reuse)" "a restored approval that reuses an older reconfirmation is refused" "was broken in"
+# No approved scope (a retired approval, F-110): a scoped record is refused, the full matrix is needed.
+x="$xs2"; reset; SPEC="$(cat docs/tap-matrix/scopes.json)"
+echo '{"_doc": "none"}' > docs/tap-matrix/scopes.json; git add -A; git commit -qm "scope retired"
+x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xn="$x"
+NS='r["scope"]="s"; r["mode"]["scope"]="s"; r["rows"][1]["result"]="outOfScope"; r["scopeSha256"]="0"*64'
+rec "releases/ios/$x.json" "$NS" "$AP"; expect_why 1 "$(commit_rec none-scoped)" "no approved scope: a scoped record citing the retired approval is refused" "is not in scopes.json"
+reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="outOfScope"'; expect_why 1 "$(commit_rec none-oos)" "no approved scope: a record that leaves a row out is refused" "row R-2"
+reset; rec "releases/ios/$x.json"; expect 0 "$(commit_rec none-full)" "no approved scope: a full record is accepted"
+# A scope defined without an approval is no scope either.
+reset; python3 -I -c 'import json, sys; d = json.loads(sys.argv[1]); del d["s"]["approval"]; json.dump(d, open("docs/tap-matrix/scopes.json", "w"))' "$SPEC"
+git add -A; git commit -qm "defined, not approved"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec none-unapproved)" "a scope with no approval: its scoped record is refused" "has no owner approval"
+# The retired approval put back word for word is not an approval again.
+x="$xn"; reset; printf '%s' "$SPEC" > docs/tap-matrix/scopes.json
+git add -A; git commit -qm "retired scope put back"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec none-back)" "a retired approval put back unchanged is refused" "was broken in"
 x="$xs2"
 echo "check_record: all gate tests passed"

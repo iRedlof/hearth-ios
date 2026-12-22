@@ -9,8 +9,9 @@
   baseline, paths, notApp, pins): changing any of them visibly invalidates the approval.
 check_record.py uses these same functions.
 
-Usage: scope_pins.py [--scope cp-surfaces] [--check]   prints the pins and the definition digest;
-       --check exits 1 if a pin or the approval's digest no longer matches."""
+Usage: scope_pins.py [--scope NAME] [--check]   prints the pins and the definition digest of NAME, or of
+       every approved scope; --check exits 1 if a pin or an approval's digest no longer matches.
+       With no approved scope nothing is pinned (exit 0) and check_record.py takes only full records."""
 import hashlib, json, os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -88,18 +89,35 @@ def redigest_problems(repo, sha, name, approval_id):
     return out
 
 
+def approved_scopes(scopes):
+    """The scopes in scopes.json that carry an approval, complete or not (an incomplete one must fail)."""
+    return {name: s for name, s in scopes.items() if isinstance(s, dict) and s.get("approval")}
+
+
 def main():
-    name = sys.argv[sys.argv.index("--scope") + 1] if "--scope" in sys.argv else "cp-surfaces"
-    scope = json.load(open(os.path.join(REPO, "docs", "tap-matrix", "scopes.json"), encoding="utf-8"))[name]
-    for f in sorted(scope.get("pinned") or {}):
-        print(f"{pin(REPO, 'HEAD', f)}  {f}")
-    print(f"definition digest {definition_digest(scope)}")
-    if "--check" in sys.argv:
-        found = problems(REPO, "HEAD", scope)
-        for p in found:
-            print("FAIL:", p)
-        return 1 if found else 0
-    return 0
+    with open(os.path.join(REPO, "docs", "tap-matrix", "scopes.json"), encoding="utf-8") as f:
+        scopes = json.load(f)
+    chosen = approved_scopes(scopes)
+    if "--scope" in sys.argv:
+        name = sys.argv[sys.argv.index("--scope") + 1]
+        if name not in chosen:
+            print(f"FAIL: scope {name!r} is not an approved scope in scopes.json")
+            return 1
+        chosen = {name: chosen[name]}
+    if not chosen:
+        print("no approved scope: nothing is pinned, and a release needs the full matrix")
+    found = []
+    for name, scope in sorted(chosen.items()):
+        print(f"scope {name}")
+        for f in sorted(scope.get("pinned") or {}):
+            print(f"{pin(REPO, 'HEAD', f)}  {f}")
+        print(f"definition digest {definition_digest(scope)}")
+        found += [f"{name}: {p}" for p in problems(REPO, "HEAD", scope)]
+    if "--check" not in sys.argv:
+        return 0
+    for p in found:
+        print("FAIL:", p)
+    return 1 if found else 0
 
 
 if __name__ == "__main__":
