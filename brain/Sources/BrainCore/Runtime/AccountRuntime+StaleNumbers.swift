@@ -8,6 +8,7 @@ import HearthCore
 // back-off, the pause and the brain-wide gate (asked read-only, `peekSignIn`) allow it, and never
 // inside an act. F-67: at most one such sign-in per account per 12 h, whatever the session ids do,
 // kept in stale-sign-in.json before the sign-in starts (an unreadable file counts as one just made).
+// QA-181: and never while another account of the brain has a run.
 // Still empty after it: no more sign-ins. What the surfaces say meanwhile (`unavailableLine`) is
 // `ChargingNumbersWords`' alone (QA-181).
 extension AccountRuntime {
@@ -150,8 +151,9 @@ extension AccountRuntime {
         let until = await GateAct.$current.withValue(nil) {
             await CpLane.working(.runRead) { await signInRefusal(at: now, peek: true) }
         }
-        guard let until else { return nil }
-        return "sign-ins held until \(localTime(until))"
+        if let until { return "sign-ins held until \(localTime(until))" }
+        // QA-181: last, after the gate's wait. A block met now would hold that account's sign-ins too.
+        return context.runs.another(than: id) ? "another account has a run" : nil
     }
 
     // MARK: - The account's mark (stale-sign-in.json)

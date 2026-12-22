@@ -142,6 +142,8 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
     public var pushesSent = 0
     public var pushesFailed = 0
     public var errors = 0
+    /// QA-181: each charge's ChargePoint session and first numbers.
+    public var charges: [DailyCharge] = []
     /// What the phone's own record (0.3.26) says of the day; nil when the phone sent none.
     public var phone: DailyPhoneMetrics?
 
@@ -185,6 +187,7 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
         pushesSent = c.value(.pushesSent, pushesSent)
         pushesFailed = c.value(.pushesFailed, pushesFailed)
         errors = c.value(.errors, errors)
+        charges = c.value(.charges, charges)
         phone = try c.decodeIfPresent(DailyPhoneMetrics.self, forKey: .phone)
     }
 }
@@ -238,6 +241,7 @@ enum DailyHealth {
         followCommands(lines, all: all, sent: sent, partial: partial, now: now, into: &m)
         followOffers(lines, sent: sent, into: &m)
         followCharging(lines, into: &m)
+        m.charges = DailyCharge.all(lines, after: after)
         followRuns(lines, sent: sent, partial: partial, now: now, into: &m)
         if !phone.isEmpty { m.phone = followPhone(phone) }
         let findings = Self.findings(m)

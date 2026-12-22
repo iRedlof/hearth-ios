@@ -159,6 +159,7 @@ public actor AccountRuntime {
     var runRecord: RunRecord? {
         didSet {
             pushes.runPhone.set(runRecord?.deviceId)
+            context.runs.set(id, running: runRecord != nil)
             journalRunChange(from: oldValue)
         }
     }
@@ -302,6 +303,8 @@ public actor AccountRuntime {
     var staleNumbers = StaleNumbersWatch()
     /// Whether the surfaces say the live session's numbers cannot be had (QA-181).
     var numbersWords = ChargingNumbersWords()
+    /// What the live charge shows of its ChargePoint session's age (QA-181).
+    var chargeSession = ChargeSessionWatch()
     /// This account's last sign-in for stale charging numbers (stale-sign-in.json, F-67).
     var staleSignIn: StaleSignInMark?
 
@@ -467,6 +470,9 @@ public actor AccountRuntime {
         await journal.close()
         wakeEarly()
     }
+
+    /// The account is gone: its run is no other account's concern (`ActiveRuns`).
+    func forgetRun() { context.runs.set(id, running: false) }
 
     /// Whether `retire` has run.
     public var isRetired: Bool { retired }

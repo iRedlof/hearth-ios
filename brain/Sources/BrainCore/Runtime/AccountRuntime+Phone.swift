@@ -62,12 +62,14 @@ extension AccountRuntime {
         replies.allowance = await allowanceReply(initial)
         await endPowerIfNoSession(initial.identity)
         resetChargingNumbersWatch(initial.identity)
+        noteChargeSeen(initial.identity, at: now)
         if let id = initial.identity.sessionID, let charging = await chargingReply(id, at: now) {
             replies.charging = (charging.sessionId, charging.json)
             await trackPower(id, body: charging.json, identity: initial.identity,
                              readAt: phone.charging.attemptedAt ?? now)
             // QA-45: only a reply read now counts (never the one kept between reads).
             if charging.fresh {
+                noteChargeReply(charging.json, sessionId: id)
                 wordChargingNumbers(charging.json, sessionId: id, identity: initial.identity)
                 await watchChargingNumbers(charging.json, sessionId: id, identity: initial.identity)
             }
@@ -141,7 +143,9 @@ extension AccountRuntime {
     /// The session's numbers for the log (kW, kWh, minutes; no names), so a slow charging card can be
     /// told apart from numbers ChargePoint did not move.
     static func chargingNumbers(_ body: String) -> String {
-        guard let charging = cpChargingFrom(body) else { return "no numbers in the reply" }
+        guard let charging = cpChargingFrom(body) else {
+            return "no numbers in the reply (\(StaleNumbersPolicy.emptyShape(body)))"
+        }
         func number(_ value: Double?, _ unit: String) -> String {
             value.map { String(format: "%.2f \(unit)", $0) } ?? "— \(unit)"
         }
