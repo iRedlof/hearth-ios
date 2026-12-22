@@ -570,9 +570,6 @@ WIDGET_STATES = [
         ("W-GARAGE-CHECK", flow(TAP("Open Garage"), WAIT(63), SENT("cover.open_cover"), TAP("Check again Garage")), expect("reads"))]),
     ("thermo-choices", "Thermostat", "medium", "Hallway", {}, [
         ("W-THERMO-CHOICE", flow(TAP("Mode, Heat"), WAIT(2.5), MARK, TAP("Set mode to Cool")), expect("sends", service="climate.set_hvac_mode")),
-        # A second tap while the first one's command runs.
-        ("W-ALL-DISABLED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(1.5), SENT("climate.set_temperature"), {"tapText": "^Raise heat setpoint, .*, unavailable$"}),
-         expect("noop")),
         ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Raise heat setpoint, .*, unavailable$", "atRest": True}),
          expect("noop"))]),
     ("thermo-failed", "Thermostat", "medium", "Hallway", {"serviceMode": "fail"}, [
@@ -602,6 +599,10 @@ WIDGET_STATES = [
         ("W-ALL-DISABLED", flow({"tapText": "^Raise heat setpoint, now 95°, unavailable$", "atRest": True}), expect("noop")),
         ("W-THERMO-STEP", flow({"tapKey": "^Lower heat setpoint, now 95°$"}, WAIT(1), STUB(haPatch={HALLWAY: {"attributes": {"temperature": 94}}}),
                                {"tapNth": ["Check again", 0]}, WAIT(5), SENT("climate.set_temperature"), {"tapKey": "^Raise heat setpoint, now 94°$"}), expect("sends", service="climate.set_temperature", temperature=95.0, count=1))]),
+    # A second tap while the first one's command runs: the home must hold that command, or it is over in 0.1 s.
+    ("thermo-working", "Thermostat", "medium", "Hallway", {"serviceMode": "hang"}, [
+        ("W-ALL-DISABLED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(1.5), SENT("climate.set_temperature"), {"tapText": "^Raise heat setpoint, .*, unavailable$"}),
+         expect("noop"))]),
 ]
 
 # --- near a key (section 6e, QA-177) ---------------------------------------------------------------

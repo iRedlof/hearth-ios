@@ -10340,33 +10340,6 @@
       "kind": "flow",
       "steps": [
        {
-        "tapKey": "^Raise heat setpoint"
-       },
-       {
-        "wait": 1.5
-       },
-       {
-        "mark": true,
-        "sent": [
-         "climate.set_temperature"
-        ]
-       },
-       {
-        "tapText": "^Raise heat setpoint, .*, unavailable$"
-       }
-      ]
-     }
-    },
-    {
-     "expect": {
-      "outcome": "noop"
-     },
-     "id": "ws:thermo-choices#2",
-     "row": "W-ALL-DISABLED",
-     "target": {
-      "kind": "flow",
-      "steps": [
-       {
         "stub": {
          "ha": 500,
          "id": "B-idle"
@@ -10824,6 +10797,49 @@
      }
     },
     "marker": "Hallway"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Raise heat setpoint, now "
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:thermo-working#0",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapKey": "^Raise heat setpoint"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "climate.set_temperature"
+        ]
+       },
+       {
+        "tapText": "^Raise heat setpoint, .*, unavailable$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:thermo-working",
+   "method": "testWidgetState08",
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "marker": "Hallway",
+    "serviceMode": "hang"
    },
    "surface": "widget",
    "tellApart": [
