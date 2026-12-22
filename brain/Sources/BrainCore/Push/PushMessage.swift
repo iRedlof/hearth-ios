@@ -174,4 +174,6 @@ struct PushJob: Sendable {
     /// Why it was sent, when the sender knows better than the message (`journalWhy`): the
     /// journal's word for a priority-5 update, "charging numbers changed", "level counts changed" or "checked time".
     var why: String? = nil
+    /// Told whether Apple accepted it (for at least one token), once it was tried.
+    var onResult: (@Sendable (Bool) async -> Void)? = nil
 }

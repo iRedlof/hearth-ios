@@ -109,18 +109,19 @@ public actor AccountHost {
     /// bound install id becomes a secret first: it selects an account, so it is never logged.
     public func start() async throws {
         for record in try await registry.load() where units[record.id] == nil {
-            _ = try await adopt(record, lastUp: uptime.previous)
+            let unit = try await adopt(record, existing: true)
+            await uptime.watch(unit.runtime.outageKeeper)
         }
         await settleSharedTokens()
         await log.info("\(units.count) account(s) loaded (\(role.rawValue), at most \(role.maxAccounts))")
     }
 
-    /// `lastUp`: when the brain last ran, for an account it had then (nil for one made now).
-    private func adopt(_ record: AccountRecord, lastUp: BrainLastUp? = nil) async throws -> AccountUnit {
+    /// `existing`: an account the brain had before this start (not one made now).
+    private func adopt(_ record: AccountRecord, existing: Bool = false) async throws -> AccountUnit {
         await registerInstalls(of: record)
         let pause = PauseSwitch(record.state == .paused)
         let unit = try await factory(record, await registry.directory(for: record.id), pause)
-        await unit.runtime.follow(uptime, lastUp: lastUp)
+        await unit.runtime.follow(uptime, existing: existing)
         units[record.id] = unit
         if running { launch(unit) }
         return unit

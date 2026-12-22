@@ -288,15 +288,16 @@ public actor PushCenter {
 
     /// Queues `message` for `deviceId`. A Live Activity update still waiting for the same phone is
     /// replaced by this newer one, and a widget push by a newer widget push; an alert never is. A
-    /// `ticket` asks for the result (`takeOutcomes`).
+    /// `ticket` asks for the result (`takeOutcomes`); `onResult` is told it.
     func enqueue(_ message: PushMessage, for deviceId: String, ticket: PushTicket? = nil, notBefore: Date? = nil,
-                 why: String? = nil) {
+                 why: String? = nil, onResult: (@Sendable (Bool) async -> Void)? = nil) {
         let replaced = queue.filter { $0.deviceId == deviceId && message.supersedes($0.message) }
         let kept = queue.filter { !($0.deviceId == deviceId && message.supersedes($0.message)) }
         // A replacement is never later than what it replaces: at once (nil) wins, else the earlier.
         let times = replaced.map(\.notBefore) + [notBefore]
         let due: Date? = times.contains { $0 == nil } ? nil : times.compactMap { $0 }.min()
-        queue = kept + [PushJob(deviceId: deviceId, message: message, ticket: ticket, notBefore: due, why: why)]
+        queue = kept + [PushJob(deviceId: deviceId, message: message, ticket: ticket, notBefore: due, why: why,
+                                onResult: onResult)]
         if let journal {
             let now = clock.now()
             for job in replaced {
@@ -376,6 +377,7 @@ public actor PushCenter {
             let job = queue.remove(at: index)
             if case .widgets = job.message { lastWidgetAt[job.deviceId] = clock.now() }
             let ok = await process(job)
+            await job.onResult?(ok)
             if let ticket = job.ticket, ticket.generation == OwedLiveEnd.ticketGeneration {
                 await settleOwedEnd(job.deviceId, ticket: ticket, delivered: ok)
             } else if let ticket = job.ticket {
