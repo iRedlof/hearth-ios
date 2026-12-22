@@ -30386,6 +30386,97 @@
   },
   {
    "cases": [],
+   "id": "near:AlarmArmed:Read",
+   "identity": [
+    "^Disarm$"
+   ],
+   "method": "testNearReadCards",
+   "near": [],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_away"
+     },
+     "cover.garage_door": {
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:AlarmMoving:Read",
+   "identity": [
+    "^Stop Garage$"
+   ],
+   "method": "testNearReadCards",
+   "near": [],
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "cover.garage_door": {
+      "state": "opening"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:AlarmOneDoor:Read",
+   "identity": [
+    "^Unlock Front Door$"
+   ],
+   "method": "testNearReadCards",
+   "near": [],
+   "proofOnly": true,
+   "seed": {
+    "args": [
+     "-tapMatrixNoGarage"
+    ],
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
+   "id": "near:AlarmOneDoorUnlocked:Read",
+   "identity": [
+    "^Lock Front Door$"
+   ],
+   "method": "testNearReadCards",
+   "near": [],
+   "proofOnly": true,
+   "seed": {
+    "args": [
+     "-tapMatrixNoGarage"
+    ],
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget"
+  },
+  {
+   "cases": [],
    "id": "near:ThermoLimit:Raise",
    "identity": [
     "^Raise heat setpoint, now 95°, unavailable$"

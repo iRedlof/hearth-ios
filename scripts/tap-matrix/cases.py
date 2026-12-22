@@ -1121,6 +1121,9 @@ def cases():
     for method, gid, sid, rules, proof in near_groups():
         add_group(gid, method, "widget", NEAR[sid]["seed"], [],
                   extra=dict({"identity": NEAR[sid]["identity"], "near": rules}, **({"proofOnly": True} if proof else {})))
+    # Each Alarm card with other keys than the usual one, opened and read, never tapped: its keys' names and areas for a few seconds' cost.
+    for sid in ("AlarmArmed", "AlarmMoving", "AlarmOneDoor", "AlarmOneDoorUnlocked"):
+        add_group(f"near:{sid}:Read", "testNearReadCards", "widget", NEAR[sid]["seed"], [], extra={"identity": NEAR[sid]["identity"], "near": [], "proofOnly": True})
     for word, limit in (("Raise", 95), ("Lower", 45)):
         add_group(f"near:ThermoLimit:{word}", f"testNearThermoLimit{word}", "widget", dict(NEAR["ThermoMedium"]["seed"], haPatch={HALLWAY: {"attributes": {"temperature": limit}}}), [],
                   extra={"identity": [f"^{word} heat setpoint, now {limit}°, unavailable$"], "near": [unusable(f"^{word} heat setpoint, .*, unavailable$")], "proofOnly": True})
