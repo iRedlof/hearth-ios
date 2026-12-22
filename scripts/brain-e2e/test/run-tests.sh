@@ -539,6 +539,7 @@ expect "the clean-up leaves once the join settles" [ "$(count_requests '.body.co
 expect "not in line afterwards" not_in_line
 expect "watch-only is back on" watch_only_on
 expect "a slow join writes no record" no_record
+expect "no ATTENTION: the snapshot shows the slow join finished" out_lacks "ATTENTION"
 start_fake join-stuck
 run_e2e
 expect "a join that never settles fails the run" rc_is 1
