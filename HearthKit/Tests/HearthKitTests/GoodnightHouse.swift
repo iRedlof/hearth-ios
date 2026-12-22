@@ -50,6 +50,8 @@ final class GoodnightHouse: @unchecked Sendable {
     var status: [String: Int] = [:]
     /// Signed in, with a sign-in that renews, not a pasted token.
     var signedIn = false
+    /// Home Assistant doesn't accept that sign-in any more.
+    var renewalRefused = false
     /// Accepted, but nothing happens.
     var ignored: Set<String> = []
     /// What a light becomes when it is switched off, if not `off`.
@@ -146,7 +148,11 @@ final class GoodnightHouse: @unchecked Sendable {
             return answer
         }
         guard signedIn else { return HaClient(ha, tokenProvider: { asking(); return "inert" }, transport: transport) }
-        let auth = HaAuth(renew: { _, _ in HaTokens(access: UUID().uuidString, expiresAt: .greatestFiniteMagnitude, refresh: nil) }, nowMilliseconds: { 0 })
+        let refused = renewalRefused
+        let auth = HaAuth(renew: { _, _ in
+            guard !refused else { throw HaError(HaClientText.signedOut, code: 400) }
+            return HaTokens(access: UUID().uuidString, expiresAt: .greatestFiniteMagnitude, refresh: nil)
+        }, nowMilliseconds: { 0 })
         return HaClient(ha, auth: auth, transport: transport)
     }
 
