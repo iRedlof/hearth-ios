@@ -74,6 +74,25 @@ import Testing
         #expect(await Phones.holders(h, of: PushFixtures.alert) == [])
     }
 
+    /// A registration that leaves its alert token out keeps the one waiting, which its account doesn't have yet.
+    /// Only for the same Apple environment, as for a phone already saved: the token is no use in the other.
+    @Test(arguments: [("production", true), ("sandbox", false)])
+    func aRegistrationThatLeavesATokenOutKeepsTheStrays(environment: String, keeps: Bool) async throws {
+        let (h, _, b) = try await Self.withAStray()
+        defer { h.cleanup() }
+        var body = Phones.registration(Phones.after, ["environment": environment])
+        body["alertToken"] = nil
+        let sent = jsonBody(body)
+        try await h.test { client in
+            try await client.execute(uri: "/v1/phone/push/register", method: .post, headers: phone(Phones.after),
+                                     body: sent) { #expect($0.status == .noContent, "\($0.text)") }
+        }
+        let kept = try #require(await b.runtime.pushes.registeredDevices().first)
+        #expect(kept.alertToken == (keeps ? PushFixtures.alert : nil) && kept.pushToStartToken == PushFixtures.start)
+        #expect(await h.host.strays.isEmpty)
+        #expect(await Phones.holders(h, of: PushFixtures.alert) == (keeps ? [Phones.accountB] : []))
+    }
+
     /// Another phone's registration, and one that could not be saved, leave it waiting.
     @Test func onlyItsOwnSavedRegistrationEndsTheWait() async throws {
         let (h, _, b) = try await Self.withAStray()

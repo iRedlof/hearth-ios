@@ -19,6 +19,7 @@ extension AccountHost {
         defer { pushRegistrations.leave() }
         let linked = await linkedAccount(device)
         if scope == .phone, linked != unit.id { throw HostRefusal.notBound }
+        let device = overStray(device, merge: merge)
         guard let linked, linked != unit.id else {
             try await register(device, merge: merge, on: unit)
             return registered(device)
@@ -28,6 +29,12 @@ extension AccountHost {
         defer { release(own.id) }
         try await register(device, merge: merge, on: own)
         registered(device)
+    }
+
+    /// The registration with the tokens it leaves out ("keep mine") taken from the same phone waiting to be
+    /// saved: its account has none of them to keep yet.
+    private func overStray(_ device: PushDevice, merge: PushRegistrationMerge) -> PushDevice {
+        merge.merged(device, over: strays.last { $0.deviceId == device.deviceId }).device
     }
 
     /// `phone` registered by itself, with or without tokens: it no longer waits to be saved (`strays`), nor
