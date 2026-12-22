@@ -1079,6 +1079,17 @@ expect "... all three" [ "$(cat "$LOCKS"/{portal,sim-03,xcodebuild}.who | grep -
 expect "... really held" bash -c '! python3 -I -c "import fcntl, sys; fcntl.flock(open(sys.argv[1]), fcntl.LOCK_EX | fcntl.LOCK_NB)" "$1" 2>/dev/null' _ "$LOCKS/portal.lock"
 free_locks
 expect "... and takes its name off when it lets go" [ -z "$(cat "$LOCKS"/{portal,sim-03,xcodebuild}.who)" ]
+hold_refused() { # hold_refused <locks folder>: it stops by itself, saying REFUSED
+    ! HEARTH_LOCKS_DIR="$1" python3 -I "$E2E_DIR/hold-mac.py" >"$WORK/hold-mac" 2>&1 && grep -q REFUSED "$WORK/hold-mac"
+}
+echo "not to be touched" >"$WORK/elsewhere"
+mv "$LOCKS/portal.who" "$LOCKS/portal.was"
+ln -s "$WORK/elsewhere" "$LOCKS/portal.who"
+expect "a .who that is a link is refused" hold_refused "$LOCKS"
+expect "... and what it links to is untouched" grep -qx "not to be touched" "$WORK/elsewhere"
+mv "$LOCKS/portal.was" "$LOCKS/portal.who"
+ln -s "$LOCKS" "$WORK/linked-locks"
+expect "a locks folder that is a link is refused" hold_refused "$WORK/linked-locks"
 start_fake ok
 : >"$LOCKS/RECORDED"
 quiet_run 1
