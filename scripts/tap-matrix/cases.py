@@ -67,10 +67,10 @@ def flow(*steps):
 TAP = lambda label: {"tap": label}
 WAIT = lambda s: {"wait": s}
 # A second tap inside the step's first second (its double-tap guard), where the step draws its answer: the
-# (each XCUITest tap costs ~0.5 s of its own, so WAIT(0.15) lands it ~0.65 s after the first; rerun C's 0.6
-# landed at 1.12 s after the step opened, past the guard, and the product rightly sent it)
 # base's second key slot. Blind by necessity (the tree shows the step ~2 s after the tap); judged by the
-# step's own "Tap again", never by the tap landing.
+# step's own "Tap again" and caption, never by the tap landing. Each XCUITest tap costs ~0.5 s of its own,
+# so WAIT(0.15) lands it ~0.65 s after the first (rerun C's 0.6 landed 1.12 s after the step opened, past
+# the guard, and the app rightly sent it).
 EARLY_AT = lambda base_key: {"tapWhere": base_key}
 MARK = {"mark": True}   # what is judged starts here; the steps before it set the state up
 
