@@ -105,15 +105,18 @@ struct CpLiveOutcomeTests {
     func keepChargingRetryChecksFirst() throws {
         let run = try Self.record("still", kind: .still, on: Self.notCharging(), ends: .failed("x"))
         let now = Self.t0.addingTimeInterval(22)
-        #expect(cpLiveRetryCheck(run, read: true, on: Self.notCharging(at: 21), now: now) == .send(origin: Self.origin))
-        #expect(cpLiveRetryCheck(run, read: false, on: Self.notCharging(), now: now) == .unread)
+        #expect(cpLiveRetryCheck(run, read: true, on: Self.notCharging(at: 21), resend: false, now: now) == .send(origin: Self.origin))
+        #expect(cpLiveRetryCheck(run, read: false, on: Self.notCharging(), resend: false, now: now)
+                == .unread(end: .failed("Keep charging wasn't sent")))
+        // The same request again, after no answer: the first may have gone through.
+        #expect(cpLiveRetryCheck(run, read: false, on: Self.notCharging(), resend: true, now: now) == .unread(end: .unsettled))
         var later = Self.notCharging(at: 21), charging = Self.notCharging(at: 21)
         later.deadline = Self.t0.addingTimeInterval(900)
         charging.phase = .charging; charging.holdKind = nil; charging.deadline = nil
         for gone in [later, charging, Self.offer(at: 21), nil] {
-            #expect(cpLiveRetryCheck(run, read: true, on: gone, now: now) == .gone)
+            #expect(cpLiveRetryCheck(run, read: true, on: gone, resend: false, now: now) == .gone)
         }
-        #expect(cpLiveRetryCheck(nil, read: true, on: Self.notCharging(), now: now) == .gone)
+        #expect(cpLiveRetryCheck(nil, read: true, on: Self.notCharging(), resend: false, now: now) == .gone)
     }
 
     @Test("Keep charging confirmed: the card again, never no answer")

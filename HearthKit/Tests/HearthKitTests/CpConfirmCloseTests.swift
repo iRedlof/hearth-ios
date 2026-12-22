@@ -67,7 +67,7 @@ import Testing
         })
         let slept = CloseSlept()
         let result = await CpBrainCommandRun.$fastWait.withValue(true) {
-            await CpBrainCommandRun.run(.action("leave")!, target: nil, requestId: Self.id, calls: calls,
+            await CpBrainCommandRun.run(.action("join")!, target: nil, requestId: Self.id, calls: calls,
                                         sleep: { await slept.add($0) })
         }
         #expect(result == .done)

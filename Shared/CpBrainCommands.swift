@@ -59,8 +59,13 @@ enum CpBrainCommands {
         record("begin") { try $0.begin(scope: context.scope, command: request.feedbackName, requestId: requestId, at: Date()) }
         // The card shows it running: the intent's (or the app's) own reload.
         await CpWidgetOperation.reload(.intent)
-        let result = await CpBrainCommandRun.run(request, target: target, requestId: requestId,
-                                                 calls: calls(config, via: via), dispatch: dispatch, onSent: onSent)
+        let result = await CpBrainCommandRun.run(
+            request, target: target, requestId: requestId, calls: calls(config, via: via), dispatch: dispatch,
+            leaveNamesTarget: leaveTargetFlag?.names(target, scope: context.scope) == true,
+            leaveTargetRefused: {
+                logger.notice("brain takes no target with leave: nothing sent")
+                keep(.refusing(target, scope: context.scope))
+            }, onSent: onSent)
         record("finish") { try $0.finish(requestId: requestId, result: result, at: Date()) }
         logger.notice("brain command \(request.word, privacy: .public): \(result.logWord, privacy: .public)")
         await refreshAfterCommand()
@@ -116,7 +121,21 @@ enum CpBrainCommands {
     /// Keeps what a snapshot says this brain takes.
     static func noteCapabilities(_ data: Data) {
         defaults.set(CpBrainViewDecoder.takesJoinAuto(data), forKey: joinAutoKey)
+        guard let scope else { return }
+        keep(.noting(leaveTargetFlag, scope: scope, takes: CpBrainViewDecoder.takesLeaveTarget(data)))
     }
+
+    /// Whether Leave names its target to this account's brain (QA-183).
+    private static var leaveTargetFlag: CpLeaveTargetFlag? {
+        defaults.data(forKey: leaveTargetKey).flatMap { try? JSONDecoder().decode(CpLeaveTargetFlag.self, from: $0) }
+    }
+
+    /// Unwritten, no flag is kept: Leave reads first.
+    private static func keep(_ flag: CpLeaveTargetFlag) {
+        defaults.set(try? JSONEncoder().encode(flag), forKey: leaveTargetKey)
+    }
+
+    private static let leaveTargetKey = "cp.brain.leaveTarget"
 
     private static let joinAutoKey = "cp.brain.takesJoinAuto"
     private static var defaults: UserDefaults { UserDefaults(suiteName: HaConfigStore.appGroup) ?? .standard }
