@@ -33,6 +33,16 @@ extension AccountRuntime {
         return true
     }
 
+    /// QA-29: the answer to a refresh that pulled nothing because the run has just read: that reading,
+    /// when it was a good one (`lastMapReadAt` is stamped as a read starts, so a failed one sets it too).
+    func answerFromLastReading(_ command: BrainCommand) -> RefreshAnswer? {
+        let now = clock.now()
+        guard runRecord != nil, command.source != .auto, let started = lastMapReadAt, now >= started,
+              now.timeIntervalSince(started) < LiveReadPolicy.refreshGap,
+              let evidence = phone.evidence, !evidence.stale, evidence.reading.observedAt >= started else { return nil }
+        return RefreshAnswer(requestId: command.requestId, readAt: evidence.reading.observedAt, note: RefreshAnswer.justNow)
+    }
+
     /// Whether an owner's refresh may pull one more read forward at `now` (`refreshCalls`, pruned here).
     func refreshCallAllowed(at now: Date) -> Bool {
         refreshCalls = refreshCalls.filter { now >= $0 && now.timeIntervalSince($0) < 3600 }
