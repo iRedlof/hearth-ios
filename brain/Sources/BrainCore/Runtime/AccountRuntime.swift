@@ -275,6 +275,9 @@ public actor AccountRuntime {
     var widgetPlaceBudget = WidgetPlaceBudget()
     /// When the last pushed "numbers unavailable" was pushed away again (`WidgetNumbersPolicy`).
     var widgetNumbersBackAt: Date?
+    /// A phone may show "numbers unavailable" with no push of its own: it read the view, or another widget
+    /// push went out, while the words were true (`phonesMayDraw`). Their going is then pushed too.
+    var widgetNumbersDrawn = false
     /// This runtime's copy of the station-detail book for the saved site (0.3.9), refreshed each
     /// step: the views read it without waiting on the shared book.
     var sharedKnown: [String: StationInfoEntry] = [:]

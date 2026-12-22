@@ -75,7 +75,8 @@ struct WidgetMoment: Sendable, Equatable {
 /// read, out of WidgetKit's day (`WidgetPlacePolicy`).
 enum WidgetNumbersPolicy {
     /// After the words came and went on the widgets, they get no push of their own for this long. Their going is
-    /// always pushed, and every other push and read shows what is true.
+    /// pushed whenever a phone may have drawn them (`AccountRuntime.widgetNumbersDrawn`), once, and every other
+    /// push and read shows what is true.
     static let gap: TimeInterval = 30 * 60
 
     /// Whether `moment` differs from the pushed `previous` by the words' coming alone, too soon after `backAt`.
@@ -113,21 +114,40 @@ extension AccountRuntime {
         guard reReadRetry == nil, let view = phoneView(at: clock.now()) else { return }
         let moment = WidgetMoment(view)
         guard let previous = widgetMoment else {
-            widgetMoment = moment
+            widgetsCarry(moment)
             // The first view after a start: once, unhurried, so a push a restart lost is made good.
             await pushes.enqueueWidgets(urgent: false)
             return
         }
-        guard previous.withoutPlace == moment.withoutPlace else {
-            let now = clock.now()
+        let wordsWent = widgetNumbersDrawn && !moment.numbersUnavailable
+        guard previous.withoutPlace == moment.withoutPlace, !wordsWent else {
             // The pushed moment is kept: the words go at the first reading after the gap, if still true.
-            if WidgetNumbersPolicy.holds(moment, after: previous, backAt: widgetNumbersBackAt, now: now) { return }
-            if previous.numbersUnavailable, !moment.numbersUnavailable { widgetNumbersBackAt = now }
-            widgetMoment = moment
+            if WidgetNumbersPolicy.holds(moment, after: previous, backAt: widgetNumbersBackAt, now: clock.now()) {
+                return
+            }
+            widgetsCarry(moment)
             return await pushStateChange(moment, from: previous, urgent: urgent)
         }
         guard let place = moment.place, place != previous.place else { return }
         await pushPlaceIfBudgeted(moment)
+    }
+
+    /// A widget push of `moment` goes out. The words went with it when a phone may have shown them until now.
+    func widgetsCarry(_ moment: WidgetMoment) {
+        if widgetNumbersDrawn, !moment.numbersUnavailable { widgetNumbersBackAt = clock.now() }
+        widgetNumbersDrawn = moment.numbersUnavailable
+        widgetMoment = moment
+    }
+
+    /// A phone draws `view` now, by its own read or after a push that is not for its moment.
+    func phonesMayDraw(_ view: BrainPhoneView?) {
+        if view?.chargingNumbersUnavailable == true { widgetNumbersDrawn = true }
+    }
+
+    /// The widget push for a phone command's result alone: the widget then draws the view as it is.
+    func pushWidgetsForResult() async {
+        phonesMayDraw(phoneView(at: clock.now()))
+        await pushes.enqueueWidgets(urgent: true)
     }
 
     private func pushStateChange(_ moment: WidgetMoment, from previous: WidgetMoment, urgent: Bool) async {
