@@ -7,8 +7,9 @@ enum LightsMetrics {
     /// The right-edge pager's ▲ / ▼ keys: a step smaller than the header's reload ring.
     static let pagerKeySize: CGFloat = 22
     static let pagerGlyphSize: CGFloat = 9.5
-    /// A key at either end of the pages: drawn, plainly not the thing to press.
-    static let pagerEndOpacity: Double = 0.35
+    /// A key at either end of the pages: drawn, plainly not the thing to press. The whole shade, as `UsableKey` has
+    /// no disabled Button to halve it.
+    static let pagerEndOpacity: Double = 0.175
     /// A pager dot; smaller when there are more than `pagerRoomyDots`.
     static let pagerDotSize: CGFloat = 5
     static let pagerSmallDotSize: CGFloat = 4
