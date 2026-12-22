@@ -190,14 +190,23 @@ BEACON_FAIL_FLOWS = {
     "fail": [("CPB-STEP-FAILED", flow(TAP("Join"), WAIT(1.6), TAP("Join"), WAIT(9), TAP("Try again")),
               expect("sends", command="join", count=2))],
 }
+# A command with no answer is drawn as running until CpBrainCommandFeedback.pendingFor (resultWindow 60 + 5), and only then as
+# "No answer yet" (a card draws one or the other, never both). So: still running at 30 s, no answer 3 s past the app's own time,
+# and what was sent by then is one `accept` (SENT); what the next tap sends is counted from there.
+NO_ANSWER_AFTER = 65
+# The brain must have lost the command (stub mode "lost": accepted, no row ever). While it still shows the row running, the app's Try again
+# rightly sends nothing (cpConfirmRetryStep; CpConfirmSendingTests.aRunningRowThenTryAgainSendsNothing). Same test method as "hang".
+FAIL_METHOD = lambda prefix, mode: prefix + {"lost": "hang"}.get(mode, mode).title()
+CPW_UNANSWERED = [WAIT(30), WAIT_DRAWN("Accepting…"), WAIT(NO_ANSWER_AFTER + 3 - 30), WAIT_DRAWN("No answer yet · may still go through")]
 CP_FAIL_FLOWS = {
     "fail": [("CPW-14-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), TAP("Accept now")),
               expect("sends", command="accept", count=2)),
              ("CPW-14-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), SENT("accept"), TAP("Not yet")), expect("closes"))],
-    "hang": [("CPW-15-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), TAP("Accept now")),
-              expect("sends", command="accept", count=2)),
-             ("CPW-15-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), SENT("accept"), TAP("Not yet")), expect("closes")),
-             # Last in the hang group: the command never settles, so its working line stays drawn long enough
+    "lost": [("CPW-15-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), *CPW_UNANSWERED, SENT("accept"), TAP("Accept now")),
+              expect("sends", command="accept")),
+             ("CPW-15-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), *CPW_UNANSWERED, SENT("accept"), TAP("Not yet")), expect("closes"))],
+    "hang": [
+             # Last in its method: the command never settles, so its working line stays drawn long enough
              # for the tree (~2 s late) to show it and the tap to land on it (in the ok group it settles in
              # ~2 s, rerun D); the hung record is cleared before the next method (sim_session).
              ("CPW-13-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(3), SENT("accept"), {"tapText": "…$"}), expect("noop"))],
@@ -251,46 +260,57 @@ LA_RULES = [
     {"blank": True, "row": "LA-ALL-BLANK", "expect": expect("noop")},
     {"edge": True, "row": "LA-ALL-EDGE", "expect": expect("noop")},
 ]
+# On the Lock Screen a key is found by its word alone (OCR), and a step's answer can have the stage key's own word: the
+# second tap waits until the step's caption and "Not yet" are drawn (LA-17-LEAVE, 2026-12-22: the step opened 4.1 s after
+# the tap, so the second tap at 2.4 s took the stage's key again). A step not drawn in `expectDrawn`'s time fails the case.
+# `expectDrawn` itself looks for only 3 s, so a wait always comes before it. WAIT(1.1): the step takes no answer in its first second. The widget's and the island's flows have this in the engine (waitStepOpen).
+SEEN = lambda *words: {"expectDrawn": list(words)}
+LA_OPENED = lambda key_, step_: [TAP(key_), WAIT(1.6), SEEN(step_["all"][0], "Not yet"), WAIT(1.1)]
+LA_ANSWER = lambda key_, step_: flow(*LA_OPENED(key_, step_), TAP(key_))
+# An early tap: inside the step's first second, so it can't wait to see it. Its "Tap again" must be drawn before anything else counts.
+LA_EARLY = [TAP("Accept now"), WAIT(0.3), TAP("Accept now")]
+# The Lock Screen is read as drawn (OCR), so its key is the drawn word (cpOpenAppKeyLabel), never the spoken OPEN.
+LA_OPEN = "Open app"
 LA_KEYS = {
     "02-in-line": [("LA-01-LEAVE", key("Leave"), LEAVE_STEP),
-                   ("LA-02A-LEAVE", ANSWER("Leave", "Leave"), expect("sends", command="leave")),
+                   ("LA-02A-LEAVE", LA_ANSWER("Leave", LEAVE_STEP), expect("sends", command="leave")),
                    ("LA-02A-NOTYET", ANSWER("Leave", "Not yet"), expect("closes"))],
     "04-offer": [("LA-04-ACCEPT", key("Accept now"), ACCEPT_STEP),
                  ("LA-04-SNOOZE", key("Snooze"), SNOOZE_STEP),
-                 ("LA-11-ACCEPT", ANSWER("Accept now", "Accept now"), expect("sends", command="accept")),
+                 ("LA-11-ACCEPT", LA_ANSWER("Accept now", ACCEPT_STEP), expect("sends", command="accept")),
                  ("LA-11-NOTYET", ANSWER("Accept now", "Not yet"), expect("closes")),
-                 ("LA-11-EARLY", flow(TAP("Accept now"), WAIT(0.3), TAP("Accept now")), expect("early")),
+                 ("LA-11-EARLY", flow(*LA_EARLY), expect("early")),
                  ("LA-16-10", ANSWER("Snooze", "10 min"), expect("sends", command="snooze", minutes=10)),
                  ("LA-16-30", ANSWER("Snooze", "30 min"), expect("sends", command="snooze", minutes=30)),
                  ("LA-16-60", ANSWER("Snooze", "60 min"), expect("sends", command="snooze", minutes=60)),
-                 ("LA-12-ACCEPT", flow(TAP("Accept now"), WAIT(0.3), TAP("Accept now"), WAIT(1.6), TAP("Accept now")),
+                 ("LA-12-ACCEPT", flow(*LA_EARLY, WAIT(1.6), SEEN("Tap again", "Not yet"), WAIT(1.1), TAP("Accept now")),
                   expect("sends", command="accept")),
-                 ("LA-12-NOTYET", flow(TAP("Accept now"), WAIT(0.3), TAP("Accept now"), WAIT(1.0), TAP("Not yet")), expect("closes")),
+                 ("LA-12-NOTYET", flow(*LA_EARLY, WAIT(1.6), SEEN("Tap again", "Not yet"), TAP("Not yet")), expect("closes")),
                  ("LA-16-NOTYET", ANSWER("Snooze", "Not yet"), expect("closes"))],
     "07-offer-no-snoozes": [("LA-04-ACCEPT", key("Accept now"), ACCEPT_STEP),   # drawn, though the table's row doesn't list 07
                             ("LA-07-LEAVE", key("Leave"), LEAVE_STEP),
-                            ("LA-17-LEAVE", ANSWER("Leave", "Leave"), expect("sends", command="leave")),
+                            ("LA-17-LEAVE", LA_ANSWER("Leave", LEAVE_STEP), expect("sends", command="leave")),
                             ("LA-17-NOTYET", ANSWER("Leave", "Not yet"), expect("closes"))],
     "08-offer-snoozes-unknown": [("LA-08-SECOND", key("Snooze"), SNOOZE_STEP),
                                  ("LA-04-ACCEPT", key("Accept now"), ACCEPT_STEP), ("LA-07-LEAVE", key("Leave"), LEAVE_STEP)],   # the table lists 08 on both
     "10-offer-excluded": [("LA-10-SNOOZE", key("Snooze"), SNOOZE_STEP)],
-    "18-offer-time-up": [("LA-18-OPEN", key(OPEN), OPEN_CP), ("LA-18-LEAVE", key("Leave"), LEAVE_STEP)],
+    "18-offer-time-up": [("LA-18-OPEN", key(LA_OPEN), OPEN_CP), ("LA-18-LEAVE", key("Leave"), LEAVE_STEP)],
     "19-snoozed": [("LA-19-REJOIN", key("Rejoin"), REJOIN_STEP),
                    ("LA-19-LEAVE", key("Leave"), LEAVE_STEP)],
-    "20-on-hold": [("LA-20-OPEN", key(OPEN), OPEN_CP), ("LA-20-SNOOZE", key("Snooze"), SNOOZE_STEP)],
+    "20-on-hold": [("LA-20-OPEN", key(LA_OPEN), OPEN_CP), ("LA-20-SNOOZE", key("Snooze"), SNOOZE_STEP)],
     "21-not-charging": [("LA-21-KEEP", key("Keep charging"), expect("sends", command="still")),
                         ("LA-21-DONE", key("I'm done"), DONE_STEP)],
     "23-charging": [("LA-23-STOP", key("Stop"), STOP_STEP)],
-    "27-complete": [("LA-27-OPEN", key(OPEN), OPEN_CP)],
+    "27-complete": [("LA-27-OPEN", key(LA_OPEN), OPEN_CP)],
     "X-offer-no-deadline": [("LA-X-OFFERNODEADLINE", key("Check again"), expect("reads")),
                             ("LA-X-OFFERNODEADLINE", key("Leave"), LEAVE_STEP)],
     "X-lapsed": [("LA-X-LAPSED-SIGNIN", key("Sign in"), expect("opensUrl", url="hearth://brain-page")),
-                 ("LA-X-LAPSED-OPEN", key(OPEN), OPEN_CP)],
-    "X-canstop-false": [("LA-X-CANSTOPFALSE", key(OPEN), OPEN_CP)],
-    "X-prompt-up": [("LA-X-PROMPTUP", key(OPEN), OPEN_CP)],
+                 ("LA-X-LAPSED-OPEN", key(LA_OPEN), OPEN_CP)],
+    "X-canstop-false": [("LA-X-CANSTOPFALSE", key(LA_OPEN), OPEN_CP)],
+    "X-prompt-up": [("LA-X-PROMPTUP", key(LA_OPEN), OPEN_CP)],
 }
 # The step's own expiry: an open step reverts to the keys by itself (CpLiveContent.stepUntil).
-LA_EXPIRED = [TAP("Accept now"), {"expectDrawn": [ACCEPT_STEP["all"][0], "Not yet"]}, WAIT(40)]
+LA_EXPIRED = [TAP("Accept now"), WAIT(1.6), SEEN(ACCEPT_STEP["all"][0], "Not yet"), WAIT(40)]
 LA_STALE = [("LA-X-STALE", flow(*LA_EXPIRED), dict(expect("closes"), absent=[ACCEPT_STEP["all"][0]])),
             # ...and each key then acts as on the live stage (the table's words), not only drawn again: a dead key, one that
             # opens Hearth and one that still answers the expired step (it would send `accept`) all fail.
@@ -298,23 +318,26 @@ LA_STALE = [("LA-X-STALE", flow(*LA_EXPIRED), dict(expect("closes"), absent=[ACC
             ("LA-X-STALE", flow(*LA_EXPIRED, TAP("Snooze")), SNOOZE_STEP)]
 # An activity whose origin was dropped (the seam's -cpCardStage stages carry none): its keys are inert.
 LA_INERT = [("LA-ALL-INERT", key(k), expect("noop")) for k in ("Accept now", "Snooze")]
+# The failed step keeps the asking step's keys ("Not yet", "Accept now"): only its caption tells it from them (cpCardFailedCaption).
+LA_FAILED = SEEN("try again", "Not yet")
+LA_UNANSWERED = [WAIT(30), SEEN("Accepting"), WAIT(NO_ANSWER_AFTER + 3 - 30), SEEN("No answer yet", "Not yet")]
 LA_FAIL = {
-    "fail": [("LA-14-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), TAP("Accept now")),
+    "fail": [("LA-14-RETRY", flow(*LA_OPENED("Accept now", ACCEPT_STEP), TAP("Accept now"), WAIT(9), LA_FAILED, TAP("Accept now")),
               expect("sends", command="accept", count=2)),
-             ("LA-14-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), SENT("accept"), TAP("Not yet")), expect("closes"))],
-    "hang": [("LA-15-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), TAP("Accept now")),
-              expect("sends", command="accept", count=2)),
-             ("LA-15-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), SENT("accept"), TAP("Not yet")), expect("closes"))],
+             ("LA-14-NOTYET", flow(*LA_OPENED("Accept now", ACCEPT_STEP), TAP("Accept now"), WAIT(9), LA_FAILED, SENT("accept"), TAP("Not yet")), expect("closes"))],
+    "lost": [("LA-15-RETRY", flow(*LA_OPENED("Accept now", ACCEPT_STEP), TAP("Accept now"), *LA_UNANSWERED, SENT("accept"), TAP("Accept now")),
+              expect("sends", command="accept")),
+             ("LA-15-NOTYET", flow(*LA_OPENED("Accept now", ACCEPT_STEP), TAP("Accept now"), *LA_UNANSWERED, SENT("accept"), TAP("Not yet")), expect("closes"))],
 }
 # The Lock Screen card's key row per stage, in order (the one key rule, cpCardCommands): the engine
 # taps by position because the Lock Screen exposes no labels (probe P2).
 LA_STAGE_KEYS = {
     "02-in-line": ["Leave"], "04-offer": ["Accept now", "Snooze"], "07-offer-no-snoozes": ["Accept now", "Leave"],
     "08-offer-snoozes-unknown": ["Accept now", "Leave"], "10-offer-excluded": ["Snooze"],
-    "18-offer-time-up": [OPEN, "Leave"], "19-snoozed": ["Rejoin", "Leave"], "20-on-hold": [OPEN, "Snooze"],
-    "21-not-charging": ["Keep charging", "I'm done"], "23-charging": ["Stop"], "27-complete": [OPEN],
-    "X-offer-no-deadline": ["Check again", "Leave"], "X-lapsed": ["Sign in", OPEN], "X-canstop-false": [OPEN],
-    "X-prompt-up": [OPEN],
+    "18-offer-time-up": [LA_OPEN, "Leave"], "19-snoozed": ["Rejoin", "Leave"], "20-on-hold": [LA_OPEN, "Snooze"],
+    "21-not-charging": ["Keep charging", "I'm done"], "23-charging": ["Stop"], "27-complete": [LA_OPEN],
+    "X-offer-no-deadline": ["Check again", "Leave"], "X-lapsed": ["Sign in", LA_OPEN], "X-canstop-false": [LA_OPEN],
+    "X-prompt-up": [LA_OPEN],
 }
 ISLAND_RULES = [
     {"type": "text", "row": "DI-X-ALL-TEXT", "expect": expect("noop")},
@@ -499,6 +522,10 @@ SETUP_INTENT = [("DL-HASETUP", key("Sign in"), expect("opensApp", screen="reconn
 WIDGETS_SIGNED_OUT = {"Home Alarm": {"marker": "Front door", "identity": ["^Home$", "^Sign in$"], "rules": SETUP_RULES},
                       "Lights": {"marker": "Lights", "identity": ["^Lights( ›)?$", "^Sign in$"],
                                  "rules": [WIDGETS["Lights"]["rules"][0]] + SETUP_RULES}}
+
+# The signed-out Alarm draws two Sign in keys, the garage row's and the full-width one below it (picture of 2026-12-22): each is
+# its own case, by its place in reading order, and each lands where the table says Sign in does.
+SIGNED_OUT_CASES = {"Home Alarm": [("W-ALL-SETUP", key("Sign in", nth=n), expect("opensApp", screen="reconnect")) for n in (0, 1)]}
 
 # Widget states the demo house doesn't start in (section 6b): Home Assistant states patched in the
 # stub, failing or hanging services, a config seam, another text size. Timers: Alarm reads 10x2 s
@@ -799,7 +826,7 @@ def cases():
         items = CP_KEYS.get(sid, []) + CP_FLOWS.get(sid, [])
         add_group(f"cpw:{sid}", f"testCpWidget{i // 2:02d}", "cp-widget", {"stage": sid}, items, CARD_RULES)
     for mode, items in CP_FAIL_FLOWS.items():
-        add_group(f"cpw:04-offer:{mode}", f"testCpWidgetFail{mode.title()}", "cp-widget",
+        add_group(f"cpw:04-offer:{mode}", FAIL_METHOD("testCpWidgetFail", mode), "cp-widget",
                   {"stage": "04-offer", "commandMode": mode}, items)
     # CPB-PLACEHOLDER (provisional sign-off replaced by this case): the provider's placeholder entry.
     add_group("cpb:placeholder", "testCpPlaceholder", "cp-widget", {"stage": "B-idle", "placeholder": True},
@@ -822,7 +849,7 @@ def cases():
               {"stage": "04-offer", "keys": LA_STAGE_KEYS["04-offer"], "liveSeam": True}, LA_INERT,
               extra={"gated": lock_keys("la:04-offer:inert", LA_STAGE_KEYS["04-offer"], LA_INERT)})
     for mode, items in LA_FAIL.items():
-        add_group(f"la:04-offer:{mode}", f"testLiveActivityFail{mode.title()}", "cp-lock",
+        add_group(f"la:04-offer:{mode}", FAIL_METHOD("testLiveActivityFail", mode), "cp-lock",
                   {"stage": "04-offer", "commandMode": mode, "keys": LA_STAGE_KEYS["04-offer"]}, items)
     for i, (sid, items) in enumerate(ISLAND.items()):
         add_group(f"di:{sid}", f"testIsland{i:02d}", "cp-island", {"stage": sid}, items, ISLAND_RULES)
@@ -842,7 +869,7 @@ def cases():
                   extra={"tellApart": WIDGETS[gallery + ("#small" if family == "small" else "")]["identity"]})
     for i, (title, spec) in enumerate(WIDGETS_SIGNED_OUT.items()):
         add_group(f"w:{title}:ha-401", f"testWidgetSignedOut{i:02d}", "widget",
-                  {"gallery": title, "family": "medium", "marker": spec["marker"], "ha": 401}, [], spec["rules"],
+                  {"gallery": title, "family": "medium", "marker": spec["marker"], "ha": 401}, SIGNED_OUT_CASES.get(title, []), spec["rules"],
                   extra={"identity": spec["identity"]})
     add_group("dl", "testDeepLinks", "deeplink", {}, [(r, {"kind": "url", "url": u}, e) for r, u, e in DEEP])
     add_group("app", "testApp", "app", {}, [(r, t, e) for r, t, e in APP])

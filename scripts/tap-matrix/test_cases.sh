@@ -174,10 +174,100 @@ live = {c["target"]["label"]: c["expect"] for c in seeds["la:04-offer"]["cases"]
 stale = {}
 for c in seeds["la:04-offer:stale"]["cases"]:
     steps = c["target"]["steps"]
-    assert c["row"] == "LA-X-STALE" and steps[:3] == [{"tap": "Accept now"}, {"expectDrawn": [cases.ACCEPT_STEP["all"][0], "Not yet"]}, {"wait": 40}], c
-    if len(steps) > 3: assert len(steps) == 4; stale[steps[3]["tap"]] = c["expect"]
+    assert c["row"] == "LA-X-STALE" and steps[:4] == [{"tap": "Accept now"}, {"wait": 1.6}, {"expectDrawn": [cases.ACCEPT_STEP["all"][0], "Not yet"]}, {"wait": 40}], c
+    if len(steps) > 4: assert len(steps) == 5; stale[steps[4]["tap"]] = c["expect"]
 assert stale == {k_: live[k_] for k_ in cases.LA_STAGE_KEYS["04-offer"]} and len(stale) == 2, stale
 print("ok   LA-X-STALE: after its step expired, each key acts as on the live stage")
+# A key's word tapped again is the step's answer, so the step must be seen first (LA-17-LEAVE, 2026-12-22): on the Lock
+# Screen by the case itself, elsewhere by the engine. Only an early tap can't wait: "Tap again" then proves the step.
+def unseen(steps):
+    """The taps of a word already tapped, with no step seen drawn since the tap before."""
+    tapped, seen, out = set(), False, []
+    for i, s in enumerate(steps):
+        if "Not yet" in s.get("expectDrawn", []): seen = True
+        if "tap" in s:
+            if s["tap"] in tapped and not seen: out.append(i)
+            tapped.add(s["tap"]); seen = False
+    return out
+again = 0
+for gid, g in seeds.items():
+    if not gid.startswith("la:"): continue
+    for c in g["cases"]:
+        steps = c["target"].get("steps") or []
+        early = c["row"] in ("LA-11-EARLY", "LA-12-ACCEPT", "LA-12-NOTYET")
+        assert unseen(steps) == ([2] if early else []), (gid, c["row"], steps)
+        if early: assert steps[1] == {"wait": 0.3} and (c["expect"]["outcome"] == "early" if len(steps) == 3 else steps[3] == {"wait": 1.6} and "Tap again" in steps[4]["expectDrawn"]), c
+        again += len([s for s in steps if "tap" in s]) > len({s["tap"] for s in steps if "tap" in s})
+assert again == 11, again
+tap, wait, seen_ = {"tap": "Leave"}, {"wait": 1.6}, {"expectDrawn": ["Tap Leave again", "Not yet"]}
+assert unseen([tap, wait, tap]) == [2] and unseen([tap, seen_, tap, wait, tap]) == [4] and unseen([tap, wait, seen_, tap]) == []
+# An engine skips a step it doesn't know, in silence: every step type must be one that its surface's own engine reads.
+import re
+engine = open("HearthTapMatrixTests/TapMatrixEngine.swift", encoding="utf-8").read()
+def reads(name):
+    body = engine[engine.index(f"    private func {name}("):]; body = body[:body.index("\n    }\n")]
+    return set(re.findall(r'step\["(\w+)"\]', body))
+lock, other = reads("runLiveActivity"), reads("perform")
+assert lock == {"tap", "wait", "mark", "expectDrawn"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
+for gid, g in seeds.items():
+    for c in g["cases"]:
+        steps = c["target"].get("steps") or []
+        for i, s in enumerate(steps):
+            assert set(s) - {"sent"} <= (lock if g["surface"] == "cp-lock" else other) and len(set(s) - {"sent"}) == 1, (gid, c["row"], s)
+            if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
+assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {" in open("HearthTapMatrixTests/TapMatrixEngine.swift").read()
+print("ok   a key's word is tapped again only once its step is seen drawn (the early taps: then 'Tap again')")
+# The Lock Screen's words are the drawn ones, from the app's own source (testLiveActivity12, 2026-12-22: it looked for the spoken one).
+def source(path): return open(path, encoding="utf-8").read()
+import json, re
+drawn_open = re.search(r'cpOpenAppKeyLabel = "([^"]+)"', source("HearthCore/Sources/HearthCore/ChargePointView.swift")).group(1)
+body = source("HearthKit/Sources/HearthKit/CpCard/CpCardModel.swift")
+body = body[body.index("func cpCardKeyTitle"):]; titles = set(re.findall(r'"([A-Z][^"]*)"', body[:body.index("default: nil")])) | {drawn_open}
+for sid, keys in cases.LA_STAGE_KEYS.items(): assert set(keys) <= titles, (sid, set(keys) - titles)
+assert sum(drawn_open in keys for keys in cases.LA_STAGE_KEYS.values()) == 6
+for gid, g in seeds.items():
+    if gid.startswith("la:"): assert cases.OPEN not in json.dumps(g), gid
+# No answer: at the app's own time, never before; and what was sent by then is one command.
+window = int(re.search(r"resultWindow: TimeInterval = (\d+)\n", source("HearthKit/Sources/HearthKit/CpBrainCommand.swift")).group(1))
+extra = int(re.search(r"pendingFor: TimeInterval = CpBrainCommandRun.resultWindow \+ (\d+)\n", source("HearthKit/Sources/HearthKit/CpBrainCommandFeedback.swift")).group(1))
+assert cases.NO_ANSWER_AFTER == window + extra
+for gid, word in (("la:04-offer:lost", "expectDrawn"), ("cpw:04-offer:lost", "waitDrawn")):
+    late = seeds[gid]["cases"]
+    assert len(late) == 2 and seeds[gid]["seed"]["commandMode"] == "lost", gid
+    for c in late:
+        steps = c["target"]["steps"]; i = steps.index({"wait": 30})
+        said = [[s[word]] if isinstance(s[word], str) else s[word] for s in (steps[i + 1], steps[i + 3])]
+        assert said[0] == ["Accepting" if gid.startswith("la:") else "Accepting…"] and said[1][0].startswith("No answer yet") and steps[i + 2] == {"wait": window + extra + 3 - 30}, c
+        assert steps[i + 4] == {"mark": True, "sent": ["accept"]} and c["expect"].get("count", 1) == 1, c
+mapping = source("HearthKit/Sources/HearthKit/CpCard/CpCardMapping.swift")
+assert "if let working = cpLiveWorkingLabel(c) {" in mapping and "} else if let failed = cpLiveFailedButtons(c) {" in mapping   # one or the other
+assert [c["row"] for c in seeds["cpw:04-offer:hang"]["cases"]] == ["CPW-13-WORKING"] and seeds["cpw:04-offer:hang"]["seed"]["commandMode"] == "hang"
+print("ok   the Lock Screen is read by its drawn words; no answer is judged at the app's own time, after 'Accepting…' at 30 s")
+# The stub's command modes, over HTTP as the phone sees them.
+import importlib.util, os, tempfile, threading, urllib.request
+os.environ["STUB_DELAY"] = "0"
+spec = importlib.util.spec_from_file_location("stub_server", "scripts/tap-matrix/stub_server.py"); stub = importlib.util.module_from_spec(spec); spec.loader.exec_module(stub)
+with tempfile.TemporaryDirectory() as d:
+    os.mkdir(d + "/stages"); open(d + "/stages/s.json", "w").write('{"now": "2026-12-22T00:00:00Z"}'); stub.DATA["dir"] = d
+    server = stub.ThreadingHTTPServer(("127.0.0.1", 0), stub.Handler); threading.Thread(target=server.serve_forever, daemon=True).start()
+    def call(path, body=None):
+        req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}{path}", data=None if body is None else json.dumps(body).encode())
+        with urllib.request.urlopen(req, timeout=10) as r: return r.status, json.load(r)
+    phone = "/api/hearth_brain/sandbox/phone/"
+    def sent(): return [e["body"]["command"] for e in call("/_stub/log?since=0")[1]["entries"] if e.get("method") == "POST" and e["path"].endswith("/phone/command")]
+    def accept(rid): assert call(phone + "command", {"command": "accept", "requestId": rid}) == (202, {"requestId": rid})
+    def rows(): return [(r["id"], r["outcome"]) for r in call(phone + "snapshot")[1]["requests"]]
+    call("/_stub/stage", {"id": "s", "commandMode": "lost"}); assert stub.STATE["commandMode"] == "lost"; accept("a"); accept("a")
+    assert rows() == [] and sent() == ["accept", "accept"], sent()
+    accept("b"); assert rows() == [] and sent() == ["accept"] * 3 + ["accept (a new request id)"], sent()
+    assert [e["sameRequest"] for e in stub.LOG if e.get("kind") == "lost" and "sameRequest" in e] == [True, True, False]
+    call("/_stub/stage", {"id": "s", "commandMode": "lost"}); stub.LOG.clear(); accept("c"); assert sent() == ["accept"], "each case starts anew"
+    call("/_stub/stage", {"id": "s", "commandMode": "hang"}); stub.LOG.clear(); accept("a"); accept("b")
+    assert rows() == [("a", "running"), ("b", "running")] and sent() == ["accept", "accept"]
+    server.shutdown(); server.server_close()
+twins = seeds["w:Home Alarm:ha-401"]["cases"]
+assert [(c["row"], c["target"]["label"], c["target"]["nth"], c["expect"]["screen"]) for c in twins] == [("W-ALL-SETUP", "Sign in", n, "reconnect") for n in (0, 1)]
+print("ok   the stub's lost command: accepted, no row, and a retry under a new id is a send no case declares")
 print("ok   review of 7f18434f: each widget by its own identity; every Lock Screen key and every stamp is required")
 # The send rule, on the examples the harness's self-test judges too, and against the real cases.
 for e in symptoms.SEND_EXAMPLES:

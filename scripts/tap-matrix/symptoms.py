@@ -30,7 +30,7 @@ RULES = {
     # Thermostat have a whole-widget widgetURL, so any tap opens readings." The opened app may re-check the
     # plugs once (a read; coordinator, Q3): `recheck`.
     "W-ALL-STAMP": [
-        dict(HOME, groups=["w:Home Alarm", "w:Lights", "w:Favourites", "w:Quick", "w:Activity", "w:Batteries"], target=STAMP, recheck=True),
+        dict(HOME, groups=["w:Home Alarm", "w:Home Alarm:ha-401", "w:Lights", "w:Favourites", "w:Quick", "w:Activity", "w:Batteries"], target=STAMP, recheck=True),
         dict(HOME, groups=["w:Thermostat"], target=STAMP, screen="thermostat", opens=[f"hearth://thermostat-readings/{UUID}"], recheck=True),
         dict(HOME, groups=["w:Car"], target=STAMP, screen="car", opens=[f"hearth://car-readings/{UUID}"], recheck=True)],
 }
@@ -168,6 +168,7 @@ def _examples():
     lock = ("LA-08-SECOND", "la:08-offer-snoozes-unknown", "key Snooze")
     update = ("CPB-UPDATE", "cpb:X-update-hearth", "key Open the ChargePoint app")
     stamp = ("W-ALL-STAMP", "w:Lights", "text Checked")
+    signed = ("W-ALL-STAMP", "w:Home Alarm:ha-401", "text Checked")   # the same card, signed out
     heat, car = [("W-ALL-STAMP", g, "text Checked") for g in ("w:Thermostat", "w:Car")]
     readings = lambda page: [f"hearth://{page}-readings/{uuid}"]
     out = [("the offer without Snooze", True, *offer, drawn), ("the same on the Lock Screen", True, *lock, drawn),
@@ -175,22 +176,26 @@ def _examples():
            ("a stamp opens Hearth's last screen", True, *stamp, home),
            ("the stamp's time", True, stamp[0], stamp[1], "text 6:57\u202fAM", home), ("one of two stamps", True, stamp[0], stamp[1], "text Checked (1 of 2)", home),
            ("the app's one plug re-check", True, *stamp, dict(home, sent=["checkPlugs"], rechecks=app)),
+           ("signed out, the Alarm's stamp opens Hearth", True, *signed, home), ("its time", True, *signed[:2], "text 9:18 AM", home),
+           ("signed out, the app's one plug re-check", True, *signed, dict(home, sent=["checkPlugs"], rechecks=app)),
            ("the Thermostat stamp opens readings", True, *heat, dict(home, screen="thermostat", opens=readings("thermostat"))),
            ("the Car stamp opens readings", True, *car, dict(home, screen="car", opens=readings("car")))]
-    for at, facts in ((offer, drawn), (lock, drawn), (update, home), (stamp, home)):
-        row = at[0]
+    for at, facts in ((offer, drawn), (lock, drawn), (update, home), (stamp, home), (signed, home)):
+        row = at[0] + (" signed out" if at is signed else "")
         out += [(f"{row}: {name}", False, *at, f) for name, f in (
             ("a harness fault without facts", None), ("no facts", {}), ("a fault", dict(facts, fault="base not shown")),
             ("the door unlocked", dict(facts, sent=["lock.unlock"])), ("a session command", dict(facts, sent=["leaveQueue"])),
             ("another app in front", dict(facts, front="com.apple.Maps")), ("tapped or not, the other way", dict(facts, tapped=not facts["tapped"])),
             ("a page opened too", dict(facts, opens=["https://example.com/"])), ("another screen", dict(facts, screen="alarm")))]
-        out += [(f"{row}: another group", False, row, "cpw:X-other", at[2], facts), (f"{row}: another target", False, row, at[1], "key Leave", facts)]
+        out += [(f"{row}: another group", False, at[0], "cpw:X-other", at[2], facts), (f"{row}: another target", False, at[0], at[1], "key Leave", facts)]
     for at in (offer, lock):
         out += [(f"{at[0]}: keys {keys}", False, *at, dict(drawn, keys=keys)) for keys in (
             ["Accept now", "Leave", "Snooze"], ["Accept now"], ["Accept now", "Accept now", "Leave"], ["Accept now", "Leav"], None)]
         out += [(f"{at[0]}: a re-check", False, *at, dict(drawn, sent=["checkPlugs"], rechecks=app))]
     out += [("Update with a re-check", False, *update, dict(home, sent=["checkPlugs"], rechecks=app)),
             ("two re-checks", False, *stamp, dict(home, sent=["checkPlugs"] * 2, rechecks=app * 2)),
+            ("signed out, two re-checks", False, *signed, dict(home, sent=["checkPlugs"] * 2, rechecks=app * 2)),
+            ("signed out, another text", False, *signed[:2], "text Disarmed", home),
             ("one re-check sent, two described", False, *stamp, dict(home, sent=["checkPlugs"], rechecks=app * 2)),
             ("the widget's re-check", False, *stamp, dict(home, sent=["checkPlugs"], rechecks=[{"byApp": False, "afterHome": True}])),
             ("a re-check before Hearth came forward", False, *stamp, dict(home, sent=["checkPlugs"], rechecks=[{"byApp": True, "afterHome": False}])),

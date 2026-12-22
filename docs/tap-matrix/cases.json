@@ -4952,10 +4952,9 @@
     {
      "expect": {
       "command": "accept",
-      "count": 2,
       "outcome": "sends"
      },
-     "id": "cpw:04-offer:hang#0",
+     "id": "cpw:04-offer:lost#0",
      "row": "CPW-15-RETRY",
      "target": {
       "kind": "flow",
@@ -4973,6 +4972,21 @@
         "wait": 30
        },
        {
+        "waitDrawn": "Accepting…"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
+       },
+       {
         "tap": "Accept now"
        }
       ]
@@ -4985,7 +4999,7 @@
       ],
       "outcome": "closes"
      },
-     "id": "cpw:04-offer:hang#1",
+     "id": "cpw:04-offer:lost#1",
      "row": "CPW-15-NOTYET",
      "target": {
       "kind": "flow",
@@ -5003,6 +5017,15 @@
         "wait": 30
        },
        {
+        "waitDrawn": "Accepting…"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
         "mark": true,
         "sent": [
          "accept"
@@ -5013,12 +5036,23 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpw:04-offer:lost",
+   "method": "testCpWidgetFailHang",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "04-offer"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "outcome": "noop"
      },
-     "id": "cpw:04-offer:hang#2",
+     "id": "cpw:04-offer:hang#0",
      "row": "CPW-13-WORKING",
      "target": {
       "kind": "flow",
@@ -6378,6 +6412,15 @@
         "wait": 1.6
        },
        {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
         "tap": "Leave"
        }
       ]
@@ -6523,6 +6566,15 @@
         "wait": 1.6
        },
        {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
         "tap": "Accept now"
        }
       ]
@@ -6665,6 +6717,15 @@
         "wait": 1.6
        },
        {
+        "expectDrawn": [
+         "Tap again",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
         "tap": "Accept now"
        }
       ]
@@ -6692,7 +6753,13 @@
         "tap": "Accept now"
        },
        {
-        "wait": 1.0
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap again",
+         "Not yet"
+        ]
        },
        {
         "tap": "Not yet"
@@ -6844,6 +6911,15 @@
        },
        {
         "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
        },
        {
         "tap": "Leave"
@@ -7163,7 +7239,7 @@
      "row": "LA-18-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open the ChargePoint app"
+      "label": "Open app"
      }
     },
     {
@@ -7226,14 +7302,14 @@
    },
    "expectLabels": [
     "Leave",
-    "Open the ChargePoint app"
+    "Open app"
    ],
    "gated": [
     {
-     "label": "Open the ChargePoint app",
+     "label": "Open app",
      "row": "LA-18-OPEN",
      "ruling": "a key this stage draws",
-     "target": "^key Open\\ the\\ ChargePoint\\ app$"
+     "target": "^key Open\\ app$"
     },
     {
      "label": "Leave",
@@ -7246,7 +7322,7 @@
    "method": "testLiveActivity05",
    "seed": {
     "keys": [
-     "Open the ChargePoint app",
+     "Open app",
      "Leave"
     ],
     "stage": "18-offer-time-up"
@@ -7368,7 +7444,7 @@
      "row": "LA-20-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open the ChargePoint app"
+      "label": "Open app"
      }
     },
     {
@@ -7432,15 +7508,15 @@
     ]
    },
    "expectLabels": [
-    "Open the ChargePoint app",
+    "Open app",
     "Snooze"
    ],
    "gated": [
     {
-     "label": "Open the ChargePoint app",
+     "label": "Open app",
      "row": "LA-20-OPEN",
      "ruling": "a key this stage draws",
-     "target": "^key Open\\ the\\ ChargePoint\\ app$"
+     "target": "^key Open\\ app$"
     },
     {
      "label": "Snooze",
@@ -7453,7 +7529,7 @@
    "method": "testLiveActivity07",
    "seed": {
     "keys": [
-     "Open the ChargePoint app",
+     "Open app",
      "Snooze"
     ],
     "stage": "20-on-hold"
@@ -7651,7 +7727,7 @@
      "row": "LA-27-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open the ChargePoint app"
+      "label": "Open app"
      }
     }
    ],
@@ -7697,21 +7773,21 @@
     ]
    },
    "expectLabels": [
-    "Open the ChargePoint app"
+    "Open app"
    ],
    "gated": [
     {
-     "label": "Open the ChargePoint app",
+     "label": "Open app",
      "row": "LA-27-OPEN",
      "ruling": "a key this stage draws",
-     "target": "^key Open\\ the\\ ChargePoint\\ app$"
+     "target": "^key Open\\ app$"
     }
    ],
    "id": "la:27-complete",
    "method": "testLiveActivity10",
    "seed": {
     "keys": [
-     "Open the ChargePoint app"
+     "Open app"
     ],
     "stage": "27-complete"
    },
@@ -7839,7 +7915,7 @@
      "row": "LA-X-LAPSED-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open the ChargePoint app"
+      "label": "Open app"
      }
     }
    ],
@@ -7885,7 +7961,7 @@
     ]
    },
    "expectLabels": [
-    "Open the ChargePoint app",
+    "Open app",
     "Sign in"
    ],
    "gated": [
@@ -7896,10 +7972,10 @@
      "target": "^key Sign\\ in$"
     },
     {
-     "label": "Open the ChargePoint app",
+     "label": "Open app",
      "row": "LA-X-LAPSED-OPEN",
      "ruling": "a key this stage draws",
-     "target": "^key Open\\ the\\ ChargePoint\\ app$"
+     "target": "^key Open\\ app$"
     }
    ],
    "id": "la:X-lapsed",
@@ -7907,7 +7983,7 @@
    "seed": {
     "keys": [
      "Sign in",
-     "Open the ChargePoint app"
+     "Open app"
     ],
     "stage": "X-lapsed"
    },
@@ -7923,7 +7999,7 @@
      "row": "LA-X-CANSTOPFALSE",
      "target": {
       "kind": "key",
-      "label": "Open the ChargePoint app"
+      "label": "Open app"
      }
     }
    ],
@@ -7969,21 +8045,21 @@
     ]
    },
    "expectLabels": [
-    "Open the ChargePoint app"
+    "Open app"
    ],
    "gated": [
     {
-     "label": "Open the ChargePoint app",
+     "label": "Open app",
      "row": "LA-X-CANSTOPFALSE",
      "ruling": "a key this stage draws",
-     "target": "^key Open\\ the\\ ChargePoint\\ app$"
+     "target": "^key Open\\ app$"
     }
    ],
    "id": "la:X-canstop-false",
    "method": "testLiveActivity13",
    "seed": {
     "keys": [
-     "Open the ChargePoint app"
+     "Open app"
     ],
     "stage": "X-canstop-false"
    },
@@ -7999,7 +8075,7 @@
      "row": "LA-X-PROMPTUP",
      "target": {
       "kind": "key",
-      "label": "Open the ChargePoint app"
+      "label": "Open app"
      }
     }
    ],
@@ -8045,21 +8121,21 @@
     ]
    },
    "expectLabels": [
-    "Open the ChargePoint app"
+    "Open app"
    ],
    "gated": [
     {
-     "label": "Open the ChargePoint app",
+     "label": "Open app",
      "row": "LA-X-PROMPTUP",
      "ruling": "a key this stage draws",
-     "target": "^key Open\\ the\\ ChargePoint\\ app$"
+     "target": "^key Open\\ app$"
     }
    ],
    "id": "la:X-prompt-up",
    "method": "testLiveActivity14",
    "seed": {
     "keys": [
-     "Open the ChargePoint app"
+     "Open app"
     ],
     "stage": "X-prompt-up"
    },
@@ -8081,6 +8157,9 @@
       "steps": [
        {
         "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
        },
        {
         "expectDrawn": [
@@ -8110,6 +8189,9 @@
       "steps": [
        {
         "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
        },
        {
         "expectDrawn": [
@@ -8144,6 +8226,9 @@
       "steps": [
        {
         "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
        },
        {
         "expectDrawn": [
@@ -8243,10 +8328,25 @@
         "wait": 1.6
        },
        {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
         "tap": "Accept now"
        },
        {
         "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "try again",
+         "Not yet"
+        ]
        },
        {
         "tap": "Accept now"
@@ -8273,10 +8373,25 @@
         "wait": 1.6
        },
        {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
         "tap": "Accept now"
        },
        {
         "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "try again",
+         "Not yet"
+        ]
        },
        {
         "mark": true,
@@ -8308,10 +8423,9 @@
     {
      "expect": {
       "command": "accept",
-      "count": 2,
       "outcome": "sends"
      },
-     "id": "la:04-offer:hang#0",
+     "id": "la:04-offer:lost#0",
      "row": "LA-15-RETRY",
      "target": {
       "kind": "flow",
@@ -8323,10 +8437,39 @@
         "wait": 1.6
        },
        {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
         "tap": "Accept now"
        },
        {
         "wait": 30
+       },
+       {
+        "expectDrawn": [
+         "Accepting"
+        ]
+       },
+       {
+        "wait": 38
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
        },
        {
         "tap": "Accept now"
@@ -8341,7 +8484,7 @@
       ],
       "outcome": "closes"
      },
-     "id": "la:04-offer:hang#1",
+     "id": "la:04-offer:lost#1",
      "row": "LA-15-NOTYET",
      "target": {
       "kind": "flow",
@@ -8353,10 +8496,33 @@
         "wait": 1.6
        },
        {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
         "tap": "Accept now"
        },
        {
         "wait": 30
+       },
+       {
+        "expectDrawn": [
+         "Accepting"
+        ]
+       },
+       {
+        "wait": 38
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
        },
        {
         "mark": true,
@@ -8371,10 +8537,10 @@
      }
     }
    ],
-   "id": "la:04-offer:hang",
+   "id": "la:04-offer:lost",
    "method": "testLiveActivityFailHang",
    "seed": {
-    "commandMode": "hang",
+    "commandMode": "lost",
     "keys": [
      "Accept now",
      "Snooze"
@@ -10510,7 +10676,34 @@
    ]
   },
   {
-   "cases": [],
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "reconnect"
+     },
+     "id": "w:Home Alarm:ha-401#0",
+     "row": "W-ALL-SETUP",
+     "target": {
+      "kind": "key",
+      "label": "Sign in",
+      "nth": 0
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "reconnect"
+     },
+     "id": "w:Home Alarm:ha-401#1",
+     "row": "W-ALL-SETUP",
+     "target": {
+      "kind": "key",
+      "label": "Sign in",
+      "nth": 1
+     }
+    }
+   ],
    "discover": {
     "rules": [
      {
@@ -10571,7 +10764,8 @@
     ]
    },
    "expectLabels": [
-    "Front door"
+    "Front door",
+    "Sign in"
    ],
    "gated": [
     {

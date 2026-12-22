@@ -145,6 +145,58 @@ final class TapMatrixTests: XCTestCase {
   {
    "facts": {
     "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "signed out, the Alarm's stamp opens Hearth",
+   "row": "W-ALL-STAMP",
+   "symptom": true,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "its time",
+   "row": "W-ALL-STAMP",
+   "symptom": true,
+   "target": "text 9:18 AM"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "signed out, the app's one plug re-check",
+   "row": "W-ALL-STAMP",
+   "symptom": true,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
     "opens": [
      "hearth://thermostat-readings/0F0E0D0C-0B0A-4908-8706-050403020100"
     ],
@@ -865,6 +917,164 @@ final class TapMatrixTests: XCTestCase {
    "target": "key Leave"
   },
   {
+   "facts": null,
+   "group": "w:Home Alarm:ha-401",
+   "name": "W-ALL-STAMP signed out: a harness fault without facts",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {},
+   "group": "w:Home Alarm:ha-401",
+   "name": "W-ALL-STAMP signed out: no facts",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "fault": "base not shown",
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "W-ALL-STAMP signed out: a fault",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [
+     "lock.unlock"
+    ],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "W-ALL-STAMP signed out: the door unlocked",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [
+     "leaveQueue"
+    ],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "W-ALL-STAMP signed out: a session command",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "com.apple.Maps",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "W-ALL-STAMP signed out: another app in front",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": false
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "W-ALL-STAMP signed out: tapped or not, the other way",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "https://example.com/"
+    ],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "W-ALL-STAMP signed out: a page opened too",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "alarm",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "W-ALL-STAMP signed out: another screen",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpw:X-other",
+   "name": "W-ALL-STAMP signed out: another group",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "W-ALL-STAMP signed out: another target",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "key Leave"
+  },
+  {
    "facts": {
     "front": "springboard",
     "keys": [
@@ -1138,6 +1348,48 @@ final class TapMatrixTests: XCTestCase {
    "row": "W-ALL-STAMP",
    "symptom": false,
    "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     },
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs",
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "signed out, two re-checks",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "signed out, another text",
+   "row": "W-ALL-STAMP",
+   "symptom": false,
+   "target": "text Disarmed"
   },
   {
    "facts": {
@@ -1434,6 +1686,7 @@ final class TapMatrixTests: XCTestCase {
     "front": "hearth",
     "groups": [
      "w:Home Alarm",
+     "w:Home Alarm:ha-401",
      "w:Lights",
      "w:Favourites",
      "w:Quick",
