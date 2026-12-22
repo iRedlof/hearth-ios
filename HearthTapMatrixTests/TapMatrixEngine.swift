@@ -613,7 +613,11 @@ final class TapMatrix {
         defer { stepBefore = nil; keysBefore = nil; blindTap = nil }   // measured before each tap, used by this judge only
         let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? 12) : 4
         var front = "springboard"
-        let deadline = Date().addingTimeInterval(window)
+        let judgeStart = Date()
+        // A step is looked for at once (it lives 10 s, and its re-host must come before it goes): its
+        // watch for anything sent or opened then runs on after it (the same 5.2 s, or longer).
+        let stepFirst = outcome == "step" && !(expect["all"] as? [String] ?? []).isEmpty
+        let deadline = Date().addingTimeInterval(stepFirst ? 0 : window)
         var log = StubLog(entries: [])
         while Date() < deadline {
             front = frontmost()
@@ -623,7 +627,7 @@ final class TapMatrix {
             Thread.sleep(forTimeInterval: 0.3)
         }
         // Settle: a second (duplicate) send or an open after the first match is still seen (review I6).
-        if front == "springboard" { Thread.sleep(forTimeInterval: outcome == "sends" ? 2.5 : 1.2) }
+        if front == "springboard", !stepFirst { Thread.sleep(forTimeInterval: outcome == "sends" ? 2.5 : 1.2) }
         // A step can draw late (the intent, then WidgetKit's redraw): wait for its words, up to 10 s in
         // all, so no case moves on while it is still coming (rerun 1). By live query of the card's own
         // elements, never by its pixels (2026-12-21: the Home Screen's pixels held still for 20 s while
@@ -635,9 +639,20 @@ final class TapMatrix {
             let until = Date().addingTimeInterval(12)
             stepAfter = liveDrawn(stepAll, baseKeys: caseBaseKeys, in: frame()) ?? []
             while Date() < until, stepAfter.count < stepAll.count {
-                Thread.sleep(forTimeInterval: 0.5)
+                Thread.sleep(forTimeInterval: 0.3)
+                front = frontmost()
+                if front != "springboard" { break }
                 stepAfter = liveDrawn(stepAll, baseKeys: caseBaseKeys, in: frame()) ?? []
             }
+        }
+        // Seen while it is up: re-hosted at once (rerun F: re-hosted ~10 s after the tap, the step had
+        // already gone by itself).
+        var stepSeen: [ScreenText.Line]?
+        if stepFirst, front == "springboard", stepAfter.count == stepAll.count, scope != nil { stepSeen = rehostedText(frame()) }
+        if stepFirst {   // then the same watch as any case: 5.2 s from the judge's start at least
+            let rest = window + 1.2 - Date().timeIntervalSince(judgeStart)
+            if rest > 0 { Thread.sleep(forTimeInterval: rest) }
+            front = frontmost()
         }
         // A close redraws the stage's keys the same way: by live query, up to 6 s.
         var closeCounts: [String: Int] = [:], closeLeft: [String] = []
@@ -692,7 +707,7 @@ final class TapMatrix {
             // discrete moments (2026-12-21 experiments), so the card is re-hosted (a page away and back)
             // and its words read by OCR. Recorded per case.
             if pass, scope != nil {
-                let seen = rehostedText(frame())
+                let seen = stepSeen ?? []
                 let keys = stepAll.filter { Self.stepButtonWords.contains($0) || caseBaseKeys.contains($0) }
                 let visible = Self.stepVisible(all: stepAll, keys: keys, keyCount: { ScreenText.keys($0, in: seen).count },
                                                drawsAll: { ScreenText.drawsAll($0, in: seen) })
