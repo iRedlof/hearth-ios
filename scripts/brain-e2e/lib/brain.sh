@@ -10,6 +10,9 @@ JOIN_REQUEST_ID=""
 # The in-line watchdog (in_line_watch): when the join and the leave were sent (epoch seconds).
 JOIN_SENT_AT=""
 LEAVE_SENT_AT=""
+# 1 while a leave that names its target is out (check 9): the brain may refuse it, so the snapshot is
+# still read at the in-line pace.
+LEAVE_MAY_BE_REFUSED=0
 # The clean-up's leave (and the watch-only off it needs) goes even during a hold: a held public
 # charger outweighs one more ChargePoint call, and the brain's own gate still decides.
 URGENT_LEAVE=0
@@ -106,7 +109,7 @@ in_line_watch() {
 
 # poll_now: the pause between snapshot reads; shorter while a place may be held.
 poll_now() {
-    if [ "$JOINED" = 1 ] && [ -z "$LEAVE_SENT_AT" ]; then
+    if [ "$JOINED" = 1 ] && { [ -z "$LEAVE_SENT_AT" ] || [ "$LEAVE_MAY_BE_REFUSED" = 1 ]; }; then
         awk -v p="$POLL_SECONDS" -v q="$IN_LINE_POLL_SECONDS" 'BEGIN { print (p < q ? p : q) }'
     else
         printf '%s\n' "$POLL_SECONDS"
@@ -181,12 +184,17 @@ wait_request() {
     return 0
 }
 
+# request_note <requestId>: ": <the row's note>", the brain's own words for how it ended; else nothing.
+request_note() {
+    jq -r --arg id "$1" '[.requests[]? | select(.id == $id) | .note][0] // empty | ": " + .' "$SNAPSHOT" 2>/dev/null || true
+}
+
 # run_command <command> [extra JSON]: post it and wait until it finished. 1 with COMMAND_PROBLEM.
 run_command() {
     post_command "$@" || return 1
     wait_request "$REQUEST_ID"
     if [ "$WAIT_OUTCOME" != finished ]; then
-        COMMAND_PROBLEM="$1 ended $WAIT_OUTCOME"
+        COMMAND_PROBLEM="$1 ended $WAIT_OUTCOME$(request_note "$REQUEST_ID")"
         return 1
     fi
     # 0.3.12+: the row ends before the re-read; what follows reads the state it left.

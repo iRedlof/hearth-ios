@@ -122,7 +122,11 @@ The checks, in order (a failure skips the rest except 10 and 11):
 7. settings round trip (accept mode there and back, the location set again);
 8. join and Auto: watch-only off (confirmed), join, watch-only on, Auto on (in line), Auto off;
 9. leave and clean: watch-only off (confirmed), leave, watch-only on, and the run ends (else
-   ATTENTION);
+   ATTENTION).
+   - From brain 0.3.42 (`capabilities.leaveTarget`) the leave names the snapshot's own `target`
+     (QA-183).
+   - If that leave is refused, or doesn't end for any reason, a plain leave follows at once and the
+     check fails. The snapshot naming no target fails it too;
 10. no test email, HA token or probe install id in the sandbox add-on log;
 11. production untouched: no production sign-in during the run.
     - It fails when production's sign-ins today (logins + failed) rose, or its rolling
@@ -208,6 +212,7 @@ the script:
 - stops on DataDome holds;
 - enforces the hourly limit;
 - restores watch-only after a failure;
+- reports a leave whose target is wrong, out of date or not taken, after leaving with a plain one;
 - writes a valid record that `scripts/brain-promote.sh --check` accepts.
 
 The tests also run shellcheck. They need `python3` with `aiohttp`, `jq`, `curl` and `shellcheck`.

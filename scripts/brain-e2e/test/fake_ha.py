@@ -46,6 +46,12 @@ Like the real brain, join, leave, autoOn, autoOff and checkPlugs run one at a ti
 sent while another still runs waits behind it (a leave sent during a slow join leaves once the
 join is in). Watch-only on and off apply at once.
   leave-fails      every leave finishes "failed" (the place stays)
+  no-leave-target  a brain before 0.3.42: no capabilities.leaveTarget, and a leave with a target is 400
+  target-missing   the snapshot names no target while in line
+  target-wrong     the snapshot's target is another entry's (other stations than ChargePoint's)
+  target-now-offer the place becomes an offer just before a leave that names a target is checked
+  target-400       the brain says it takes a target, and answers one 400
+  target-500       ... 500
   autooff-fails    every autoOff finishes "failed" (Auto stays on)
   run-lingers      the run stays active after the leave
   autoon-fails-then-prod-hold  autoOn fails, and production turns blocked once autoOff arrives (so
@@ -109,6 +115,9 @@ NOTES = {  # the real brain's notes (fixtures/brain-requests.json)
     "autoOn": "Auto is on; watch-only is on, so Auto won't act until it's off",
     "autoOff": "Auto is off", "checkPlugs": "N of M free", "signIn": "Signed in",
 }
+STATIONS = [1, 2]  # what ChargePoint shows for the place in line
+OFFER_CHANGED = "The offer changed — check again"  # ActionNotes.offerChanged
+TARGET_KEYS = {"phase", "stationIds", "deviceId", "port", "startMs"}  # APIInput.targetKeys
 NOT_IN_LINE = "Not in line at the saved location: join first"
 
 
@@ -183,12 +192,28 @@ class Brain:
                        "state": ("ACCEPT_PENDING" if offer else "WAITING") if self.run_active else None}
         # As the real brain (BrainPhone.target): a target whenever the queue is actionable, plain
         # WAITING included; its phase names the offer. Not a sign of an offer on its own.
-        snap["target"] = ({"phase": "ACCEPT_PENDING" if offer else "WAITING", "stationIds": [1]}
-                          if self.in_line and not late else None)
+        snap["target"] = self.shown_target() if self.in_line and not late else None
+        snap["capabilities"]["leaveTarget"] = self.scenario != "no-leave-target"
         snap["settings"].update({"acceptMode": self.accept_mode, "location": self.location,
                                  "watchOnly": self.watch_only})
         snap["requests"] = self.request_rows()
         return snap
+
+    def shown_target(self) -> dict[str, Any] | None:
+        """TargetJSON's keys: the offer's charger, port and time are null while waiting."""
+        if self.scenario == "target-missing":
+            return None
+        return {"phase": "ACCEPT_PENDING" if self.offer else "WAITING",
+                "stationIds": [77] if self.scenario == "target-wrong" else STATIONS,
+                "deviceId": 1 if self.offer else None, "port": 1 if self.offer else None,
+                "startMs": 1000 if self.offer else None}
+
+    def allows_leave(self, target: dict[str, Any]) -> bool:
+        """CommandTarget.allowsLeave for the two states this fake has, waiting and offered."""
+        if self.offer:
+            return target["phase"] == "ACCEPT_PENDING" and target.get("deviceId", 1) == 1
+        ids = target.get("stationIds")
+        return not ids or set(ids) == set(STATIONS)
 
     def request_rows(self) -> list[dict[str, Any]]:
         rows = []
@@ -274,6 +299,14 @@ class Brain:
             uuid.UUID(str(request_id))
         except ValueError:
             return 400, {"error": "requestId must be a UUID"}
+        target = body.get("target")
+        if target is not None:
+            if word != "leave" or self.scenario in ("no-leave-target", "target-400"):
+                return 400, {"error": "target is only for accept, snooze, rejoin, still and done"}
+            if self.scenario == "target-500":
+                return 500, {"error": "brain error"}
+            if not isinstance(target, dict) or not set(target) <= TARGET_KEYS or "phase" not in target:
+                return 400, {"error": "target must name a waitlist phase"}
         acting = word in ("join", "leave")
         if acting and self.watch_only:
             return 409, {"error": "watch-only"}
@@ -302,7 +335,12 @@ class Brain:
                                       "settle_at": settle, "effect": word})
                 self.commands += 1
                 return 202, {"requestId": request_id}
-            final, note = self.effect(word, str(request_id))
+            if target is not None and self.scenario == "target-now-offer":
+                self.offer = True
+            if target is not None and not self.allows_leave(target):
+                final, note = "failed", OFFER_CHANGED
+            else:
+                final, note = self.effect(word, str(request_id))
         else:
             return 400, {"error": "Unknown command"}
         row: dict[str, Any] = {"id": request_id, "command": word, "final": final}
