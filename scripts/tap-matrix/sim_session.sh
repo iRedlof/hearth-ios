@@ -83,11 +83,13 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   # grabbed once a second (simctl io screenshot), to compare with what the runner's screenshots saw.
   video=""; frames=""
   if [[ "$m" == testProbe* ]]; then
-    perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' xcrun simctl io "$udid" recordVideo --codec=h264 --force "$evidence/$m.mp4" \
+    # simctl io can't write to the external evidence volume ("you don't have permission", OSStatus
+    # -12204, 2026-12-21): it writes under the run's /tmp work dir, copied to the evidence after.
+    perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' xcrun simctl io "$udid" recordVideo --codec=h264 --force "$work/$m.mp4" \
       > "$work/video-$m.log" 2>&1 & video=$!
-    mkdir -p "$evidence/$m-frames"
-    ( while :; do xcrun simctl io "$udid" screenshot "$evidence/$m-frames/$(python3 -I -c 'import time; print("%.2f" % time.time())').png" \
-        > /dev/null 2>&1; sleep 1; done ) & frames=$!
+    mkdir -p "$work/$m-frames"
+    ( while :; do xcrun simctl io "$udid" screenshot "$work/$m-frames/$(python3 -I -c 'import time; print("%.2f" % time.time())').png" \
+        > /dev/null 2>&1; sleep 0.5; done ) & frames=$!
     sleep 2
   fi
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
@@ -116,7 +118,8 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     kill -INT "$video" 2>/dev/null
     for _ in $(seq 1 20); do kill -0 "$video" 2>/dev/null || break; sleep 0.5; done   # the file is finalised on exit
     kill -0 "$video" 2>/dev/null && { log "  $m: the recorder didn't stop on SIGINT"; kill "$video" 2>/dev/null; }
-    [ -s "$evidence/$m.mp4" ] || log "  $m: no video ($(tail -1 "$work/video-$m.log" 2>/dev/null))"
+    if [ -s "$work/$m.mp4" ]; then cp "$work/$m.mp4" "$evidence/"; else log "  $m: no video ($(tail -1 "$work/video-$m.log" 2>/dev/null))"; fi
+    cp -R "$work/$m-frames" "$evidence/" 2>/dev/null
     xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
       --predicate 'subsystem BEGINSWITH "com.rohit.hearth"' > "$evidence/$m-applog.txt" 2>&1
   fi
