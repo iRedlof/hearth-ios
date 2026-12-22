@@ -1189,14 +1189,17 @@ final class TapMatrix {
     }
 
     private func runApp(_ group: [String: Any], gid: String) {
-        guard seedStage(["stage": "B-idle"]) else { return }
+        lastAppSeed = ""
         for c in group["cases"] as? [[String: Any]] ?? [] {
             currentCase = c["id"] as? String   // review C2: every case answers exactly once
             let row = c["row"] as? String ?? "?"
             let target = c["target"] as? [String: Any] ?? [:]
             var seed: [String: Any] = ["stage": target["stage"] as? String ?? "B-idle"]
             if let link = target["link"] { seed["link"] = link }
-            seedStage(seed, foreground: 0.5)
+            // Seed only when this case's stage or link differs from the last one: each seed is a launch,
+            // and a method has ~12 (rerun 1: testAppScreens00 hit 13 and failed).
+            let seedKey = "\(seed["stage"] ?? "")|\(seed["link"] ?? "")"
+            if seedKey != lastAppSeed { seedStage(seed, foreground: 0.5); lastAppSeed = seedKey }
             if target["background"] as? Bool == true {
                 // A notification case: Hearth launched once (its permission asked and allowed), then sent home.
                 _ = Render.launch(["-tapMatrixStub", config.stub.absoluteString], appearance: .dark, demoHouse: false)
@@ -1216,7 +1219,7 @@ final class TapMatrix {
             let startShown = proofWords.filter(appHasText)
             guard perform(target, frame: .zero) else {
                 record(gid: gid, row: row, target: describe(c["target"] as? [String: Any] ?? [:]), pass: false,
-                       detail: "the app control wasn't found"); hearth.terminate(); continue
+                       detail: lastAmbiguity ?? "the app control wasn't found (it draws: \(appLabels()))"); hearth.terminate(); continue
             }
             let expect = c["expect"] as? [String: Any] ?? [:]
             if proofBefore == nil { proofBefore = startShown }   // no mark: the state before the action
@@ -1468,6 +1471,23 @@ final class TapMatrix {
     /// already drawn at the mark (or before the action): a proof must be caused by the action.
     private var proofWords: [String] = []
     private var proofBefore: [String]?
+
+    /// The last app seed (stage and link), so a group seeds once per change.
+    private var lastAppSeed = ""
+
+    /// What the app draws (labels of its buttons and texts, from one snapshot), for a failure's detail.
+    func appLabels() -> [String] {
+        guard hearth.state == .runningForeground, let snap = try? hearth.snapshot() else { return [] }
+        var out: [String] = []
+        func walk(_ n: XCUIElementSnapshot) {
+            if !n.label.isEmpty, n.elementType == .button || n.elementType == .staticText || n.elementType == .cell {
+                out.append((n.elementType == .staticText ? "" : "[\(n.elementType == .button ? "b" : "c")] ") + n.label)
+            }
+            n.children.forEach(walk)
+        }
+        walk(snap)
+        return Array(out.prefix(40))
+    }
 
     /// A text anywhere in the app (any layer, scrolled out of view or not).
     func appHasText(_ text: String) -> Bool {

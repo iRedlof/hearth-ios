@@ -721,7 +721,7 @@ def cases():
                   {"gallery": title, "family": "medium", "marker": spec["marker"], "ha": 401}, [], spec["rules"])
     add_group("dl", "testDeepLinks", "deeplink", {}, [(r, {"kind": "url", "url": u}, e) for r, u, e in DEEP])
     add_group("app", "testApp", "app", {}, [(r, t, e) for r, t, e in APP])
-    for i in range(0, len(APP_EXTRA), 6):   # six launches a method (the Simulator's launch budget)
+    for i in range(0, len(APP_EXTRA), 6):   # a launch per case, plus one seed per stage change: under ~12
         add_group(f"app:{i // 6}", f"testAppScreens{i // 6:02d}", "app", {}, APP_EXTRA[i:i + 6])
     for i in range(0, len(APP_SHEETS), 6):
         add_group(f"app:sheets:{i // 6}", f"testAppSheets{i // 6:02d}", "app", {}, APP_SHEETS[i:i + 6])
