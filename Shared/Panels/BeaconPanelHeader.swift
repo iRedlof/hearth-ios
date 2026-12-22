@@ -36,6 +36,8 @@ struct BeaconPanelHeader<Subtitle: View>: View {
     var titleLink: URL? = nil
     /// The width the header is drawn in: measured as drawn (F-108d). Nil: `ViewThatFits` steps.
     var width: CGFloat? = nil
+    /// What VoiceOver reads for the title when it isn't the title as drawn ("Favourites · 4").
+    var spokenTitle: String? = nil
     let subtitle: Subtitle
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.dynamicTypeSize) private var dynamicType
@@ -85,7 +87,7 @@ struct BeaconPanelHeader<Subtitle: View>: View {
         let measure = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
         return titleText(fit.titleLines.joined(separator: "\n"), step, lines: PanelHeaderLimits.titleLines)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel(title)
+            .accessibilityLabel(spokenTitle ?? title)
             .drawnFit(need: (fit.titleLines.map {
                 measure.systemWidth($0, size: PanelMetrics.titleSize * textScale * step, weight: .bold)
             }.max() ?? 1) - 1, drawn: fit.titleLines)
@@ -157,6 +159,12 @@ struct BeaconPanelHeader<Subtitle: View>: View {
     /// The same header measured in `width` (F-108d).
     func within(width: CGFloat?) -> Self {
         var copy = self; copy.width = width
+        return copy
+    }
+
+    /// The same header read as `title` by VoiceOver.
+    func spoken(as title: String) -> Self {
+        var copy = self; copy.spokenTitle = title
         return copy
     }
 
@@ -255,6 +263,18 @@ struct BeaconHeaderMeasure {
                               gap: PanelMetrics.headerSpacing, titleTrailing: chevron) { text, step in
             measure.systemWidth(text, size: PanelMetrics.titleSize * textScale * steps[step], weight: .bold)
         }
+    }
+
+    /// Whether `counted` can take this title's place: on one line at the same size, the stamp unchanged (F-108e).
+    func canCount(as counted: String, width: CGFloat) -> Bool {
+        let now = fit(width: width), new = titled(counted).fit(width: width)
+        return new.showsStamp == now.showsStamp && new.titleStep == now.titleStep && new.titleLines == [counted]
+            && now.titleLines == [title]
+    }
+
+    private func titled(_ title: String) -> Self {
+        BeaconHeaderMeasure(title: title, checked: checked, inFlight: inFlight, showsFreshness: showsFreshness, linked: linked,
+                            textScale: textScale, dynamicType: dynamicType, smallPrint: smallPrint, growth: growth)
     }
 
     /// The header's height as drawn in `width`: its title's lines or its freshness, the taller.

@@ -25,22 +25,26 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
     public let spoken: String?
     /// What its tap carries, so one drawing sends at most once (`TileTapToken`).
     public let tapToken: String
+    /// `reading` is about its last tap ("Running…", "Not sent · Try again", "No answer"), not its state.
+    public let showsTap: Bool
 
     public init(id: String, name: String, reading: String, icon: String, lit: Bool, live: Bool,
                 turnOn: Bool, accentARGB: UInt32? = nil, tieBreaker: String? = nil,
-                shortReadings: [String] = [], spoken: String? = nil, tapToken: String = "") {
+                shortReadings: [String] = [], spoken: String? = nil, tapToken: String = "",
+                showsTap: Bool = false) {
         self.id = id; self.name = name; self.reading = reading; self.icon = icon
         self.lit = lit; self.live = live; self.turnOn = turnOn; self.accentARGB = accentARGB
         self.tieBreaker = tieBreaker; self.shortReadings = shortReadings; self.spoken = spoken
-        self.tapToken = tapToken
+        self.tapToken = tapToken; self.showsTap = showsTap
     }
 
-    /// Its second line, most complete first; the tie-breaker is in every one (`tileReadingLines`).
+    /// Its second line, most complete first. A state has the tie-breaker in every one
+    /// (`tileReadingLines`); a message gives the tie-breaker up last of all, never itself (F-108e).
     public var readingLines: [String] {
-        guard !shortReadings.isEmpty else { return tileReadingLines(reading: reading, tieBreaker: tieBreaker) }
-        let forms = [reading] + shortReadings
-        guard let tieBreaker, !tieBreaker.isEmpty else { return forms }
-        return forms.map { "\($0) · \(tieBreaker)" } + [tieBreaker]
+        let messages = messageLines
+        guard !messages.isEmpty else { return tileReadingLines(reading: reading, tieBreaker: tieBreaker) }
+        guard let tieBreaker, !tieBreaker.isEmpty else { return messages }
+        return messages.map { "\($0) · \(tieBreaker)" } + [messages[messages.count - 1]]
     }
 
     /// Its VoiceOver label; two tiles with one name always differ in it.
@@ -49,11 +53,18 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
         return parts.filter { !$0.isEmpty }.joined(separator: ", ") + (spoken ?? "")
     }
 
+    /// What matters more than its name while it applies, most complete first ("Unavailable"; "Not sent ·
+    /// Try again", "Not sent"): a tile with room for one of them draws it in the name's place (F-108e).
+    /// Empty: nothing.
+    public var messageLines: [String] {
+        (live && !showsTap) || reading.isEmpty ? [] : [reading] + shortReadings
+    }
+
     /// The same tile with `tieBreaker` in place of its own.
     func with(tieBreaker: String?) -> PanelTile {
         PanelTile(id: id, name: name, reading: reading, icon: icon, lit: lit, live: live, turnOn: turnOn,
                   accentARGB: accentARGB, tieBreaker: tieBreaker, shortReadings: shortReadings, spoken: spoken,
-                  tapToken: tapToken)
+                  tapToken: tapToken, showsTap: showsTap)
     }
 
     /// A live tile with its last tap drawn on it; one that is not live keeps its own reading.
@@ -62,7 +73,7 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
         return PanelTile(id: id, name: name, reading: shows ? look.readings[0] : reading, icon: icon, lit: lit, live: live,
                          turnOn: look.turnOn ?? turnOn, accentARGB: accentARGB, tieBreaker: tieBreaker,
                          shortReadings: shows ? Array(look.readings.dropFirst()) : shortReadings,
-                         spoken: shows ? look.spoken : spoken, tapToken: look.token)
+                         spoken: shows ? look.spoken : spoken, tapToken: look.token, showsTap: shows)
     }
 }
 
@@ -87,7 +98,8 @@ func panelNamedTiles(_ tiles: [PanelTile]) -> [PanelTile] {
         let tile = tiles[index]
         return PanelTile(id: tile.id, name: names[index], reading: tile.reading, icon: tile.icon, lit: tile.lit,
                          live: tile.live, turnOn: tile.turnOn, accentARGB: tile.accentARGB, tieBreaker: ties[index],
-                         shortReadings: tile.shortReadings, spoken: tile.spoken, tapToken: tile.tapToken)
+                         shortReadings: tile.shortReadings, spoken: tile.spoken, tapToken: tile.tapToken,
+                         showsTap: tile.showsTap)
     }
 }
 

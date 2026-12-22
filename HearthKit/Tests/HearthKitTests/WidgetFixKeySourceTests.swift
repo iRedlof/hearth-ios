@@ -56,11 +56,13 @@ struct WidgetFixKeySourceTests {
         let tiles = try Self.block(try Self.source("Shared/Panels/BeaconTilePanelView.swift"), from: "struct BeaconTilePanelView")
         // F-106b: the notice sits directly above its fix key in the footer, measured with the grid.
         // QA-154: the panel plans its notice with the grid, with or without a key.
-        #expect(tiles.contains("BeaconPanelBody(title: title, kind: kind, checked: panel.checked, notice: nil, prompt: panel.prompt)"))
-        #expect(tiles.contains("let plan = noticePlan(height: geometry.size.height, width: width, measure: measure, key: false)"))
-        #expect(tiles.contains("footer(fix, step: plan.notice, width: width, measure: measure)"))
+        #expect(tiles.contains("BeaconPanelBody(title: title, kind: kind, checked: panel.checked, notice: nil, prompt: panel.prompt,"))
+        #expect(tiles.contains("panelTileBody(available: size.height, gap: PanelMetrics.sectionGap,"))
+        #expect(tiles.contains("footer(fix, step: body.notice, width: size.width, measure: measure)"))
         // F-108d: the key measured in the footer's width, its short label before any "…".
         #expect(tiles.contains("fit: PanelNoticeFit(step: step, lines: lines))\n            }\n            // F-108d: its label, then its short label, measured; never \"…\".\n            BeaconFixKey(action: fix, kind: kind, width: width, measure: measure)"))
+        // Nothing fits: one key, measured like the fix key, never a blank body (F-108e).
+        #expect(tiles.contains("} else if body.opensHearth {") && tiles.contains("BeaconFixKey(action: .openHearth, kind: kind, width: size.width, measure: measure)"))
         // Measured, never tried (F-100/F-111b).
         #expect(!tiles.contains("ViewThatFits("))
     }

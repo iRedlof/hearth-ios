@@ -166,8 +166,9 @@ struct KeyTouchAreaTests {
         let metrics = try Self.source("Shared/Panels/PanelMetrics.swift")
         let gap = try #require(metrics.firstMatch(of: /static let gridSpacing: CGFloat = ([0-9.]+)/).flatMap { Double($0.1) })
         #expect(gap * Double(size.growth) >= KeyTouchArea.safetyGap)
-        let grid = try Self.source("Shared/Panels/BeaconTileGrid.swift")
-        #expect(grid.components(separatedBy: "spacing: PanelMetrics.gridSpacing * panelSize.growth)").count == 3, "rows and columns")
+        let grid = try Self.source("Shared/Panels/BeaconTilePanelView.swift")
+        #expect(grid.contains("PanelTileGeometry(gap: PanelMetrics.gridSpacing * growth,"))
+        #expect(grid.components(separatedBy: "spacing: geometry.gap)").count == 3, "rows and columns")
         // Lights spaces its own grid, and its pager, with the slot's gap: the same one.
         let slot = try Self.source("Shared/Panels/LightsSlot.swift"), lights = try Self.source("Shared/Panels/LightsPagedPanelView.swift")
         #expect(slot.contains("    var gap: CGFloat { PanelMetrics.gridSpacing * growth }\n"))
@@ -181,8 +182,8 @@ struct KeyTouchAreaTests {
         let body = try Self.source("Shared/Panels/BeaconPanelBody.swift"), card = try Self.source("Shared/Panels/BeaconTilePanelView.swift")
         #expect(body.contains("    var itemsGap = PanelMetrics.sectionGap\n") && body.contains("items()\n                    .padding(.top, itemsGap)"))
         #expect(card.contains("BeaconPanelBody(") && !card.contains("itemsGap"), "Quick actions and Favourites: ↻ to a tile")
-        #expect(card.contains("grid(fit, width: width, measure: measure)\n                                Spacer(minLength: PanelMetrics.sectionGap)\n"), "a tile to a fix key")
-        for path in ["Shared/Panels/BeaconTilePanelView.swift", "Shared/Panels/BeaconTileGrid.swift", "Shared/Panels/BeaconPanelTile.swift",
+        #expect(card.contains("grid(body.plan)\n                Spacer(minLength: body.plan.tiles.isEmpty ? 0 : PanelMetrics.sectionGap)\n"), "a tile to a fix key")
+        for path in ["Shared/Panels/BeaconTilePanelView.swift", "Shared/Panels/BeaconPanelTile.swift",
                      "Shared/Panels/LightsPagedPanelView.swift", "Shared/Panels/LightsTile.swift"] {
             let source = try Self.source(path)
             for wider in ["GrownKey", "keyTouchGrowth", ".contentShape(", ".padding(-"] { #expect(!source.contains(wider), "\(path): \(wider)") }
