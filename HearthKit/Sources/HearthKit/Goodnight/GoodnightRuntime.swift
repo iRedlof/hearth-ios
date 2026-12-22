@@ -487,7 +487,6 @@ public struct GoodnightRuntime: Sendable {
                 guard clock.within(Self.confirmUntil), ours() else { break }
                 do { try await sleep(Self.confirmationInterval) } catch { break }
             }
-            (last.outcome, last.shown) = (.noAnswer, nil)
             await confirmAlarm(&last)
             if last.outcome == .armedOther(GoodnightResult.isNotArmed) { break }
         }
@@ -509,6 +508,7 @@ public struct GoodnightRuntime: Sendable {
               !["unknown", "unavailable"].contains(state.state) else {
             // Read on before, it may be off by now: the person disarmed it.
             if left(haConfig.entityId) != nil, alarm.outcome != .armedOther(GoodnightResult.isNotArmed) { alarm.outcome = .noAnswer }
+            alarm.shown = nil
             return
         }
         alarm.shown = state.state
