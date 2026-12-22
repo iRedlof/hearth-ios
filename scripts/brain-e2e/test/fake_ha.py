@@ -52,6 +52,13 @@ join is in). Watch-only on and off apply at once.
   target-now-offer the place becomes an offer just before a leave that names a target is checked
   target-400       the brain says it takes a target, and answers one 400
   target-500       ... 500
+  target-hangs     a leave that names a target never ends (a plain one does)
+  leave-ignored    every leave finishes, and the place stays; leave-ignored-once: only the first
+  line-502         production's snapshot answers 502 from the join on; line-502-once: one time
+  refused-502      the target is refused, and production's snapshot answers 502 from then on;
+                   refused-502-once: one time; refused-hangs: it takes 10 s to answer
+  refused-role-502 the target is refused, and the sandbox's own admin/brain then answers 502 twice
+  refused-role-production  ... and it then says it is production
   autooff-fails    every autoOff finishes "failed" (Auto stays on)
   run-lingers      the run stays active after the leave
   autoon-fails-then-prod-hold  autoOn fails, and production turns blocked once autoOff arrives (so
@@ -145,6 +152,10 @@ class Brain:
         self.health = scenario.removeprefix("health-") if scenario.startswith("health-") else "signedIn"
         self.prod_health = {"prod-blocked": "blocked", "prod-capped": "capped"}.get(scenario, "signedIn")
         self.prod_snapshot_reads = 0
+        self.prod_failures = 0.0  # how many of production's next snapshot reads answer 502
+        self.role_failures = 0  # the same for the sandbox's own admin/brain
+        self.refused_a_target = False
+        self.leaves_done = 0
 
     def production_snapshot(self) -> dict[str, Any]:
         """Production 0.2.16's legacy GET /v1/snapshot (the fields the script reads)."""
@@ -204,7 +215,8 @@ class Brain:
         if self.scenario == "target-missing":
             return None
         return {"phase": "ACCEPT_PENDING" if self.offer else "WAITING",
-                "stationIds": [77] if self.scenario == "target-wrong" else STATIONS,
+                "stationIds": [77] if self.scenario == "target-wrong" or self.scenario.startswith("refused-")
+                else STATIONS,
                 "deviceId": 1 if self.offer else None, "port": 1 if self.offer else None,
                 "startMs": 1000 if self.offer else None}
 
@@ -248,11 +260,15 @@ class Brain:
             self.in_line = True
             self.joined_at = time.monotonic()
             self.offer = self.scenario == "offer-after-join"
+            self.prod_failures = {"line-502": math.inf, "line-502-once": 1}.get(self.scenario, 0)
             if self.scenario == "hold-in-line":
                 self.held = True
         elif word == "leave":
             if self.scenario == "leave-fails":
                 return "failed", None
+            self.leaves_done += 1
+            if self.scenario == "leave-ignored" or (self.scenario == "leave-ignored-once" and self.leaves_done == 1):
+                return "finished", None
             self.in_line = False
             self.offer = False
             if self.scenario != "run-lingers":
@@ -339,6 +355,11 @@ class Brain:
                 self.offer = True
             if target is not None and not self.allows_leave(target):
                 final, note = "failed", OFFER_CHANGED
+                self.refused_a_target = True
+                self.prod_failures = {"refused-502": math.inf, "refused-502-once": 1}.get(self.scenario, 0)
+                self.role_failures = 2 if self.scenario == "refused-role-502" else 0
+            elif target is not None and self.scenario == "target-hangs":
+                final = "running"
             else:
                 final, note = self.effect(word, str(request_id))
         else:
@@ -400,12 +421,22 @@ def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Applic
         return await handler(request)
 
     async def sandbox_brain(_: web.Request) -> web.Response:
+        if brain.role_failures > 0:
+            brain.role_failures -= 1
+            return web.json_response({"error": "brain error"}, status=502)
         role = {"role-production": "production", "role-missing": None}.get(scenario, "sandbox")
+        if scenario == "refused-role-production" and brain.refused_a_target:
+            role = "production"
         return web.json_response(brain.brain(role))
 
     async def production_snapshot(request: web.Request) -> web.Response:
         if request.query_string:
             return web.json_response({"error": "the script reads production's snapshot plainly"}, status=400)
+        if brain.prod_failures > 0:
+            brain.prod_failures -= 1
+            return web.json_response({"error": "brain error"}, status=502)
+        if scenario == "refused-hangs" and brain.refused_a_target:
+            await asyncio.sleep(10)
         return web.json_response(brain.production_snapshot())
 
     async def production_brain(_: web.Request) -> web.Response:

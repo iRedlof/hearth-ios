@@ -91,10 +91,11 @@ readonly HTTPS_URL='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'
 readonly MIN_POLL_SECONDS=1
 readonly MIN_WAIT_SECONDS=60
 # The hard rule (2026-12-18): the leave is sent within 30 s of the join, and at once on an offer.
-# The watchdog starts the leave at LEAVE_BY_SECONDS, leaving room to send it before 30 s.
-readonly LEAVE_BY_SECONDS_REAL=25
+# The plain leave goes at LEAVE_BY_SECONDS at the latest (the watchdog; check 9's leave that names a
+# target): live it takes 4-5 s, so it also ends inside the 30 s.
+readonly LEAVE_BY_SECONDS_REAL=22
 # How often the snapshot is read while in line (GETs of the brain only, no ChargePoint call).
-readonly IN_LINE_POLL_SECONDS=2
+readonly IN_LINE_POLL_SECONDS=1
 readonly FAKE_NONCE_SHAPE='^[0-9a-f]{32}$'
 
 # load_config: HA_BASE, HA_TOKEN, TEST_EMAIL, SEARCH_LAT/LON, STATE_DIR, RELEASES_DIR, REGISTRY_BASE,
