@@ -214,18 +214,27 @@ public struct CpPhoneDiagnosticsStore: Sendable {
         }
     }
 
-    /// The pending file's bytes, and which file it is (inode and birth time; nil when there is
-    /// none), so a fold can tell a file it already took lines from.
+    /// The pending file's bytes, and which file it is (inode and birth time, off Apple platforms inode
+    /// and first line; nil when there is none), so a fold can tell a file it already took lines from.
     private static func readPending(_ url: URL) -> (Data, String?) {
         var info = stat()
         guard stat(url.path, &info) == 0, let data = try? Data(contentsOf: url) else { return (Data(), nil) }
         #if canImport(Darwin)
         let born = info.st_birthtimespec
-        #else
-        let born = info.st_ctim
-        #endif
         return (data, "\(info.st_ino)-\(born.tv_sec).\(born.tv_nsec)")
+        #else
+        // Only the package's tests run here. `stat` has no birth time, and the change time moves with
+        // every append; the inode alone may be a new file's, so the file's first line tells them apart.
+        return (data, "\(info.st_ino)-\(firstLineHash(data))")
+        #endif
     }
+
+    #if !canImport(Darwin)
+    /// FNV-1a of the first line, which an append never changes (each line carries its entry's time).
+    private static func firstLineHash(_ data: Data) -> UInt64 {
+        data.prefix { $0 != UInt8(ascii: "\n") }.reduce(0xcbf2_9ce4_8422_2325) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
+    }
+    #endif
 
     /// The pending lines that decode, oldest first (a torn last line is skipped).
     private static func pendingLines(_ data: Data.SubSequence) -> [Pending] {

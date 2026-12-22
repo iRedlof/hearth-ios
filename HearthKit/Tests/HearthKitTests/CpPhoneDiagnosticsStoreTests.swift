@@ -338,6 +338,46 @@ import Testing
         #expect(store.kept().map(\.entry.name).last == "new", "a new pending file is folded in whole")
     }
 
+    /// A pending file folded but not removed, then replaced by a longer new one: that is folded in whole.
+    @Test func aReplacedPendingFileIsFoldedWhole() throws {
+        let (store, dir) = try Self.store()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: store.pendingDirectory.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        store.record(Self.entry("old"), scope: Self.scope, now: Self.t0)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: store.pendingDirectory.path)
+        #expect(store.kept().count == 1, "folded, and the file is still there")
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: store.pendingDirectory.path)
+        try FileManager.default.removeItem(at: store.pendingFile)
+        for index in 0..<3 { store.record(Self.entry("new\(index)"), scope: Self.scope, now: Self.t0) }
+        #expect(store.kept().map(\.entry.name) == ["old", "new0", "new1", "new2"])
+    }
+
+    #if !canImport(Darwin)
+    /// Linux gives a deleted file's inode to the next one: a new file with the same inode, longer than
+    /// what was taken from the old one, is still folded in whole.
+    @Test func aReusedInodeIsNotTakenForTheFoldedFile() throws {
+        let (store, dir) = try Self.store()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: store.pendingDirectory.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let (other, otherDir) = try Self.store()
+        defer { try? FileManager.default.removeItem(at: otherDir) }
+        for index in 0..<3 { other.record(Self.entry("new\(index)"), scope: Self.scope, now: Self.t0) }
+        store.record(Self.entry("old"), scope: Self.scope, now: Self.t0)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: store.pendingDirectory.path)
+        #expect(store.kept().count == 1, "folded, and the file is still there")
+        // The same inode with the new file's bytes.
+        let handle = try FileHandle(forWritingTo: store.pendingFile)
+        try handle.truncate(atOffset: 0)
+        try handle.write(contentsOf: Data(contentsOf: other.pendingFile))
+        try handle.close()
+        #expect(store.kept().map(\.entry.name) == ["old", "new0", "new1", "new2"])
+    }
+    #endif
+
     /// The ring started over while a batch was in flight: the batch's accepted settle deletes
     /// nothing of the new ring (same seqs, another epoch).
     @Test func aSettleNeverDeletesANewRingsEntries() throws {
