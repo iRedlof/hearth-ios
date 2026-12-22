@@ -1,0 +1,3 @@
+{
+ "_doc": "Scoped gates (scripts/tap-matrix/run.sh --scope NAME). A scope gates only its rows; every other row is recorded outOfScope. check_record accepts a scoped record only with the scope's owner approval, once (one record cites the approval id, on the commit it ran), never for a later commit. Every release after a scoped one needs the full matrix. With no approved scope here (as now), the gate accepts only a full-matrix record."
+}

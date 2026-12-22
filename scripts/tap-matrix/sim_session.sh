@@ -1,0 +1,113 @@
+#!/bin/bash
+# The tap matrix's Simulator session, in steps, so run.sh can take the locks per heavy step in the
+# Mac's one order (xcodebuild.lock, THEN sim-03.lock; never the reverse, which deadlocked another lane
+# on 2026-12-20) and hold none between test methods:
+#   sim_session.sh setup        a private Simulator, the run's CA trusted there only, the build installed,
+#                               the stub's data exported by the app (-tapMatrixExport), the stub started
+#   sim_session.sh stub         the loopback stub (outside the locks)
+#   sim_session.sh method <m>   one XCUITest method on a freshly rebooted Simulator (the renderer goes
+#                               black after ~20 launches); its TAPMATRIX-RESULT lines appended
+#   sim_session.sh teardown     the stub stopped, the screenshots collected, the Simulator deleted
+# State lives in $TAPMATRIX_WORK (udid, stub pid and URL).
+set -uo pipefail
+work="$TAPMATRIX_WORK"; certs="$work/certs"; data="$work/data"; evidence="$TAPMATRIX_EVIDENCE"
+here="$(cd "$(dirname "$0")" && pwd)"
+cases_path="$(cd "$here/../.." && pwd)/docs/tap-matrix/cases.json"
+log() { echo "[tap-matrix sim $(date +%H:%M:%S)] $*"; }
+udid="$(cat "$work/udid" 2>/dev/null || true)"
+
+# I4: the harness only ever drives a Simulator it created. A UDID that isn't a Simulator (a
+# physical device, a stale id) is refused before any install or test; nothing here can reach one.
+assert_simulator() {
+  python3 -I "$here/sim_only.py" "$1" --name "tapmatrix-$TAPMATRIX_RUN" || { log "REFUSED: $1 is not a Simulator this run created"; exit 3; }
+}
+
+case "${1:-}" in
+setup)
+  runtime_id="$(xcrun simctl list runtimes -j | python3 -I -c '
+import json,sys; rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"]]
+print(sorted(rs,key=lambda r:r["version"])[-1]["identifier"])')"
+  echo "$runtime_id" > "$work/runtime"
+  udid="$(xcrun simctl create "tapmatrix-$TAPMATRIX_RUN" "$TAPMATRIX_DEVICE" "$runtime_id")" || { log "simctl create failed"; exit 1; }
+  echo "$udid" > "$work/udid"
+  assert_simulator "$udid"
+  log "Simulator $udid ($TAPMATRIX_DEVICE)"
+  xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b >/dev/null
+  bash "$here/mkcert.sh" "$certs" >/dev/null
+  xcrun simctl keychain "$udid" add-root-cert "$certs/ca.pem" || { log "CA not trusted"; exit 1; }
+  xcrun simctl install "$udid" "$TAPMATRIX_APP" || { log "install failed"; exit 1; }
+  xcrun simctl launch --terminate-running-process "$udid" com.rohit.hearth -tapMatrixExport >/dev/null
+  sleep 8
+  container="$(xcrun simctl get_app_container "$udid" com.rohit.hearth data)"
+  rm -rf "$data"; cp -R "$container/Documents/tap-matrix" "$data" || { log "no export"; exit 1; }
+  xcrun simctl terminate "$udid" com.rohit.hearth >/dev/null 2>&1
+  log "exported $(ls "$data/stages" | wc -l | tr -d ' ') stages"
+  ;;
+stub)
+  # Not a heavy step, and run OUTSIDE the locks: a background child of a locked step would inherit
+  # the lock's descriptor and hold the build lock for the whole run.
+  port=$(( 18400 + RANDOM % 400 ))
+  nohup python3 -I "$here/stub_server.py" --port "$port" --cert "$certs/server.pem" --key "$certs/server.key" \
+    --data "$data" --log "$evidence/stub-log.jsonl" --stage B-idle --udid "$udid" > "$work/stub.out" 2>&1 < /dev/null &
+  echo $! > "$work/stub.pid"
+  for i in $(seq 1 20); do
+    curl -s --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/health" >/dev/null && break
+    kill -0 "$(cat "$work/stub.pid")" 2>/dev/null || { log "stub exited"; cat "$work/stub.out"; exit 1; }
+    sleep 0.5
+  done
+  curl -s --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/health" >/dev/null || { log "stub didn't start in 10 s"; cat "$work/stub.out"; exit 1; }
+  echo "https://127.0.0.1:$port" > "$work/stub.url"
+  ;;
+method)
+  m="$2"; stub="$(cat "$work/stub.url")"
+  [ -n "$udid" ] || { log "no Simulator (setup didn't run)"; exit 1; }
+  assert_simulator "$udid"
+  xcrun simctl shutdown "$udid" >/dev/null 2>&1; xcrun simctl boot "$udid" >/dev/null 2>&1
+  xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1
+  # A method whose groups need another text size (W-*-XXXL) runs at it; every other at the default.
+  size="$(python3 -I -c '
+import json,sys
+d=json.load(open(sys.argv[1])); s={g["seed"].get("contentSize") for g in d["groups"] if g["method"]==sys.argv[2]}-{None}
+print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
+  xcrun simctl ui "$udid" content_size "$size" >/dev/null 2>&1 || log "  $m: text size $size not set"
+  TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
+  TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" \
+  taskpolicy -b xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
+    -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$evidence/$m.xcresult" \
+    > "$work/test-$m.log" 2>&1 &
+  xb=$!
+  # Watchdog (it holds both locks while it runs): xcodebuild has been seen to linger after its tests
+  # finished (2026-12-20, ~8 min). 60 s after the suite's end line, or 40 min in all, it is stopped.
+  started=$(date +%s); ended=""; watchdog=false
+  while kill -0 "$xb" 2>/dev/null; do
+    now=$(date +%s)
+    if [ -z "$ended" ] && grep -q "Test Suite 'Selected tests' \(passed\|failed\)" "$work/test-$m.log" 2>/dev/null; then ended=$now; fi
+    if { [ -n "$ended" ] && [ $((now - ended)) -gt 60 ]; } || [ $((now - started)) -gt 2400 ]; then
+      log "  $m: xcodebuild lingered; stopped by the watchdog"; watchdog=true; kill "$xb" 2>/dev/null; sleep 3; kill -9 "$xb" 2>/dev/null
+      break
+    fi
+    sleep 5
+  done
+  wait "$xb" 2>/dev/null; rc=$?
+  # Review C2: the method's exit, for the record (a non-zero exit or the watchdog fails the run).
+  printf '{"method":"%s","rc":%d,"watchdog":%s}\n' "$m" "$rc" "$watchdog" >> "$work/methods.jsonl"
+  grep -o 'TAPMATRIX-RESULT {.*}' "$work/test-$m.log" | sed 's/^TAPMATRIX-RESULT //' >> "$TAPMATRIX_RESULTS_FILE"
+  if [[ "$m" != testSelf* ]] && ! grep -q 'TAPMATRIX-RESULT' "$work/test-$m.log"; then   # self-tests answer by exit code
+    printf '{"group":"%s","row":"*","target":"method","result":"failed","detail":"no results (see test-%s.log)"}\n' "$m" "$m" >> "$TAPMATRIX_RESULTS_FILE"
+    cp "$work/test-$m.log" "$evidence/" 2>/dev/null
+  fi
+  log "  $m: $(grep -c '"result":"passed"' "$work/test-$m.log") passed, $(grep -c '"result":"failed"' "$work/test-$m.log") failed (xcodebuild $rc)"
+  exit $rc
+  ;;
+teardown)
+  [ -f "$work/stub.pid" ] && kill "$(cat "$work/stub.pid")" 2>/dev/null
+  if [ -n "$udid" ]; then
+    runner="$(xcrun simctl get_app_container "$udid" com.rohit.hearth.tapmatrixtests.xctrunner data 2>/dev/null)"
+    [ -n "$runner" ] && [ -d "$runner/Documents/renders" ] && cp -R "$runner/Documents/renders" "$evidence/shots"
+    xcrun simctl shutdown "$udid" >/dev/null 2>&1
+    xcrun simctl delete "$udid" >/dev/null 2>&1
+  fi
+  rm -rf "$certs" "$work/udid" "$work/stub.pid" "$work/stub.url"
+  ;;
+*) echo "usage: sim_session.sh setup|stub|method <name>|teardown"; exit 2 ;;
+esac

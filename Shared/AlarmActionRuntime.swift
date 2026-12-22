@@ -31,6 +31,8 @@ enum AlarmActionRuntime {
         guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
                 entityID: entityID, action: action), let config = started.config,
               let operation = started.alarmOperation else { return }
+        let disarm = action == AlarmAction.disarm.rawValue ? GoodnightShared.disarm(store, home: config.baseUrl) : nil
+        if let disarm { await disarm.began() } else { await GoodnightShared.superseded() }
         await notify()
         let client = HaClient(config)
         let isCurrent: @Sendable () -> Bool = {
@@ -43,6 +45,8 @@ enum AlarmActionRuntime {
             return true
         }
         do {
+            // Within a minute of an Arm of Goodnight's this waits for it, and is sent whatever the panel reads.
+            let lateArm = try await disarm?.lateArm(entityID)
             let outcome = try await executeAlarmAction(entityID: entityID, action: action,
                 isCurrent: isCurrent,
                 read: {
@@ -84,16 +88,19 @@ enum AlarmActionRuntime {
                             Self.logger.error("alarm send mark failed: \(error.localizedDescription, privacy: .public)")
                         }
                     })
+                    disarm?.sent()
                 },
                 observe: { reading in
+                    disarm?.saw(reading)
                     guard let accepted = try store.observeAlarmOperation(expectedScope: scope,
                             operationID: operation.id, reading: reading),
                           accepted.alarmRevision == started.alarmRevision else { return }
                     await notify()
                 },
-                wait: { try await Task.sleep(for: .seconds(2)) })
+                wait: { try await Task.sleep(for: .seconds(2)) }, lateArm: lateArm)
             switch outcome {
             case .confirmed:
+                await disarm?.ended(confirmed: true)
                 _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id, error: nil)
                 await notify()
 
@@ -115,6 +122,7 @@ enum AlarmActionRuntime {
                     ActionHistoryStore.record(entry, now: now)
                 }
             case .obsolete:
+                await disarm?.ended(confirmed: false)
                 _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id,
                     error: "Update interrupted · Refresh to check")
                 await notify()
@@ -126,6 +134,12 @@ enum AlarmActionRuntime {
                 }
                 throw HaError("Couldn't confirm · Refresh to check")
             case .rejected, .unconfirmed:
+                // It reads disarmed, and an Arm may still arrive: "No answer from the alarm", not "Didn't disarm".
+                if disarm?.readsDisarmed == true {
+                    do { try store.markLockSendUncertain(expectedScope: scope, operationID: operation.id) } catch {
+                        Self.logger.error("alarm send mark failed: \(error.localizedDescription, privacy: .public)")
+                    }
+                }
                 // Safety monitoring: retry in background if enabled, never after a send whose
                 // delivery is unknown (it may have gone through).
                 let uncertain = HaConfigStore.context()?.alarmOperation.map { $0.id == operation.id && $0.sendUncertain == true } ?? false
@@ -139,9 +153,11 @@ enum AlarmActionRuntime {
             }
         } catch is WidgetNotSent {
             // Its dispatch deadline stopped it before it was sent: "Arm wasn't sent · Check again".
+            await disarm?.ended(confirmed: false)
             _ = try store.finishAlarmNotSent(expectedScope: scope, operationID: operation.id)
             await notify()
         } catch {
+            await disarm?.ended(confirmed: false)
             let message = error is CancellationError ? "Update interrupted · Refresh to check" : friendlyError(error)
             _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id, error: message)
             await notify()
@@ -207,7 +223,6 @@ enum AlarmActionRuntime {
         case "armHome": return "arm (Home)"
         case "armAway": return "arm (Away)"
         case "armNight": return "arm (Night)"
-        case "disarm": return "disarm"
         default: return "update"
         }
     }

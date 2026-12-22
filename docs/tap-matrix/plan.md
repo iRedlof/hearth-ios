@@ -1,0 +1,348 @@
+# Tap-matrix release gate: plan (Hearth iOS)
+
+Status: **Phase 1, awaiting approval** (2026-12-20). Owner HARD RULE, after QA-89 (TF 101: every tap on
+the ChargePoint medium widget, ↻ included, opened the app). The rule: "test each and every button, each
+and every click … and evaluate if this is the right UX … the intent of the user." No TestFlight build
+ships without a passing tap-matrix record for its exact commit.
+
+- **The product artifact:** `intent-table.md` (this folder). Every surface × stage × tap target, with the
+  outcome the user means. Phase 2 builds only after the owner approves it and answers its §Q questions.
+- **Code base read:** origin/main @ `a4756484`. Harness branch `test/tap-matrix`, worktree
+  `/Volumes/xHome/Github/hearth-ios-wt-tapmatrix`, created from `hearth-ios-wt-deploy`.
+- **Fix lane:** `fix/widget-taps-open-app` (`/Volumes/xHome/Github/hearth-ios-wt-widget-taps`) is read
+  only from here, never touched (§8).
+
+## 1. What the gate proves
+
+For every row of the intent table, on a Simulator, with real WidgetKit, ActivityKit and SpringBoard:
+
+1. **Foreground state.** Does Hearth, Safari, the App Store or nothing come forward within 4 s?
+2. **The redraw.** Does the widget or card show the expected next state (a step's question, a working
+   key, the result)? For a no-op: is it unchanged, with the clocks masked?
+3. **The command.** Did the stub brain or stub Home Assistant receive exactly the expected command
+   (name, arguments, origin)? For a no-op or a step: zero commands.
+4. **The landing.** For an allowed app-open: which screen did it land on (a screen accessibility id)?
+
+The outcome vocabulary maps onto these checks:
+
+| Outcome | Foreground | Redraw | Command | Landing |
+|---|---|---|---|---|
+| acts in place: sends X | none | working, then result | exactly 1 × X | — |
+| opens in-widget / in-card step X | none | step X's caption and answers | 0 | — |
+| no-op | none | unchanged | 0 | — |
+| opens app at S | Hearth | — | 0 (unless the row says so) | screen id S |
+| opens ChargePoint / Tesla app | the hand-off URL logged | — | 0 | the URL logged by Hearth |
+
+## 2. Harness design
+
+### 2.1 Targets and code layout (repo `iRedlof/hearth-ios`)
+
+- **A new UI-test target `HearthTapMatrixTests`**, type `bundle.ui-testing`, with its own scheme
+  `HearthTapMatrix`. It is separate from `HearthRenderTests`, so the gate runs exactly the matrix and
+  nothing else.
+- **Shared XCUITest helpers move to `UITestSupport/`** and both targets compile them: `Render.launch`,
+  `HomeWidgetPlacement.add/remove`, and the lock and wake selectors from `CpCardLiveShotsTests`.
+- **Each test method is one stage group, kept under the Simulator's ~20-launch cap**
+  (`RenderSupport.swift`: "the simulator renders black after about 20"). Examples: `testCpWidget_offer`,
+  `testCpWidget_steps`, `testLiveActivity_inLine`.
+- **Rows are data, not code.** `scripts/tap-matrix/table.py` compiles `docs/tap-matrix/intent-table.md`
+  (the approved copy, moved into the repo) into `HearthTapMatrixTests/intent-table.json`. Each row's
+  checks come from its ID, its outcome words and a small per-row target spec (accessibility label,
+  element kind, or "blank sweep"). The guard (§3) fails if the JSON is stale against the markdown.
+
+### 2.2 Seeding each stage
+
+| Surface | How a stage is seeded | Exists? |
+|---|---|---|
+| CP medium widget, run card | `-cpCardWidgetStage <stage id>` (`CpCardStageWidgetScreen` → `CpWidgetStageSeam` → the real provider), plus the fix lane's `-cpCardWidgetStageOrigin` for live keys. | Yes (main, plus the fix lane). |
+| CP widget, command rows | The same seam with `-cpCardWidgetStageOrigin stub`, so the keys carry an origin the **stub brain** accepts. The extension's intents then really send. | Phase 2 (a small seam addition, after the fix lane merges). |
+| CP widget, Beacon states (idle, signed out, setup, notices, errors, placeholder) | New catalog entries `CpCardStageInputs.beaconStates`, drawn through the same seam (`CpWidgetEntryBody` falls back to `CpBeaconView`). | Phase 2. |
+| GAP stages (intent table §1c, LA-X-*) | Added to `CpCardStageCatalog`: offer with an unknown deadline, snooze now, sign-in lapsed, canStop false, hold / snooze / prompt elapsed, Stop and Rejoin steps open, stale-kept card. They also join the render, fit and parity audits for free. | Phase 2. |
+| Live Activity and Dynamic Island | `-cpCardStage <id>` (`CpCardStageLiveScreen` starts the activity with the stage's `CpLiveContent`). | Yes. |
+| Other widgets | The stub Home Assistant (§2.4) serves each state's entities. Loading, error and placeholder states use `ParityCatalog.activateWidget` fixtures. | The stub: Phase 2. Fixtures: yes. |
+| App screens | The existing DEBUG sheet flags (`-widgetPage`, `-cpPage*`, `-goodnight`, …), plus navigation from Home against the stub. | Yes. |
+
+Widgets get onto the Home Screen with `HomeWidgetPlacement.add(galleryTitle:)`, one of each kind and
+family, placed once per run. Seeds lapse by themselves after 30 min (`CpWidgetStageSeam.lifetime`) and
+are cleared at the end.
+
+### 2.3 Tap targeting
+
+- **Keys and ↻:** `springboard.buttons` by accessibility label (the labels the views set, e.g. "Check
+  again"). A key the row names but that isn't found fails the row. The harness never falls back to
+  coordinates.
+- **Text targets:** `springboard.staticTexts` by label: site, stamp, rail word, body lines, caption.
+- **Blank sweep:** a 6 × 4 grid over the widget's or card's frame, minus every button frame inflated by
+  6 pt. Each surviving point is a case. This is what catches "taps between the keys open the app".
+- **Working and off keys:** tapped by label like any key, expecting a no-op.
+- **The confirm guard:** answers are tapped ≥ 1.5 s after the step opens. Each `*-EARLY` row taps at
+  0.3 s and expects "Tap again".
+
+### 2.4 Commands: a loopback stub, never production, and not the sandbox's real line
+
+The sandbox TEST account joins a **real public ChargePoint line** (hearth-release-surface-checklist.md,
+live-join HARD RULE). Hundreds of Join / Accept / Leave taps therefore must not go to the sandbox.
+
+- **Stub server.** `scripts/tap-matrix/stub_server.py` (`python3 -I`, standard library only) serves
+  HTTPS on **127.0.0.1** only. It is built from the existing loopback fakes
+  (`scripts/brain-e2e/test/fake_ha.py` and `hearth-task-artifacts/cp-confirm-speed-tools/fake_brain.py`):
+  - HA REST, the services and template routes;
+  - the brain phone routes at `/api/hearth_brain/sandbox/phone/…`;
+  - `GET /_stub/log`, every request with its body and time;
+  - `POST /_stub/state`, which sets a stage: a phone view built from the same catalog stage
+    (exported by a DEBUG `-tapMatrixExportStages` so the JSON equals what the app's own mappings expect).
+- **TLS.** The app's `carReady` requires `https://` (`HaConfig.swift:83`). A throwaway CA is minted per
+  run and added only to the run's own Simulator (`xcrun simctl keychain <udid> add-root-cert`). It is
+  deleted with the Simulator.
+- **Pointing the app at it.** The brain is the HA base URL plus `/api/hearth_brain/<instance>/…`, and the
+  Simulator is always `sandbox` (`HaBrain.swift:110-125`). A DEBUG-only flag `-tapMatrixStub
+  https://localhost:<port>` seeds the HA config (App Group, so the extension uses it too). It **refuses
+  any host that isn't localhost or 127.0.0.1**, so production and the real sandbox are unreachable by
+  construction. The record notes "stub" as the command source.
+- **The sandbox brain** is used for one read-only smoke only: ↻ against the sandbox TEST account while
+  idle. It never sends Join, Accept or Leave. It is optional and doesn't gate.
+
+### 2.5 Observing the outcome
+
+- **Foreground:** `hearth.wait(for: .runningForeground, timeout: 4)`, plus the same check for Safari
+  (`com.apple.mobilesafari`) and the App Store. SpringBoard must still be frontmost for "none".
+- **Opened URLs:** a DEBUG `TapMatrixOpenLog`. When `-tapMatrixStub` is on, Hearth's `onOpenURL` and
+  `openFirst` post `{url, handedTo}` to the stub's `/_stub/event`. That lets "opens ChargePoint app"
+  pass on a Simulator where ChargePoint isn't installed: the hand-off URL is proven, and the App Store
+  fallback is the expected next hop.
+- **Landing:** the app's screens and sheets get stable `accessibilityIdentifier("screen.<name>")`, a
+  small app change: CpDetailsSheet, ChargePointPage, HomeAssistantPage, SignInView, WidgetPage,
+  AllLightsScreen, ThermostatControlsScreen, CarReadingsScreen and the every-day sheets.
+- **Redraw:** the widget's accessibility labels are snapshotted before and after the tap, with clock
+  and countdown labels masked. A screenshot of the widget's frame goes into the evidence folder either way.
+- **Commands:** the stub log delta between tap and settle (10 s for a send, 3 s for the rest).
+
+### 2.6 Surfaces XCUITest may not reach, and the documented substitutes
+
+Each is probed on day 1 of Phase 2 (§7 step 0). A substitute is used only if the probe fails, and the
+record marks those rows `substitute`, never `passed`.
+
+| Surface | Plan | Substitute if unreachable |
+|---|---|---|
+| Lock Screen Live Activity | Lock with `pressLockButton` (as `CpCardLiveShotsTests` does), wake, tap the card's buttons in SpringBoard's tree. The Simulator has no passcode, so an app-open goes straight to the app. | HearthKit unit tests assert every `CpCardKeyAction` per stage. The coverage guard proves no `widgetURL` or label-only key sits on the card. Same-stage Home-Screen widget taps cover the shared `CpCardView`. |
+| Dynamic Island expanded | Long-press the island (existing helper), then tap its keys. Needs a Dynamic-Island device type (iPhone 17 Pro). | as above |
+| Dynamic Island compact / minimal | Tap and expect "opens app at CP details" (Q2's proposed exception) | none needed |
+| Lock Screen accessories (Thermostat; ChargePoint later) | Automate Lock Screen customization (long-press → Customize → Lock Screen → add) | A static guard (an accessory view has no Button; its `widgetURL` matches its row) plus a render test. Marked substitute. |
+| HA web sign-in (`ASWebAuthenticationSession`), CpSignInView (refused on the Simulator) | not automatable | Unit tests for the routes. The row passes on "lands on the sign-in screen". |
+| A phone-locked Disarm, Unlock or Garage Open (device auth) | the unlocked case only | `authenticationPolicy` asserted by a unit test |
+| ChargePoint and Tesla apps | not installed | the hand-off URL logged (§2.5) |
+
+### 2.7 A Release-config smoke
+
+The DEBUG seams don't exist in Release, and TF ships Release. So a smaller **Release-configuration
+Simulator build** runs the CP widget and Live Activity "no-op" and "↻" rows against the stub. It seeds
+the stages through `POST /_stub/state` instead of the DEBUG seam. The Release instance is
+`production`, but the host is the loopback stub, so nothing real is reachable. This catches a
+Release-only regression like QA-89's.
+
+## 3. The coverage guard (fails closed)
+
+`scripts/tap-matrix/coverage.py` (`python3 -I`, no dependencies) runs in under 5 s. It runs in the PR
+workflow `iOS checks` (#281) and again as the first step of every gate run.
+
+1. **Source scan** of `Shared/` (including `Shared/CpCard/`, `CpBeaconView.swift`,
+   `CpConfirmStepView.swift`, `CpLive*.swift` and `Panels/`) and `HearthWidgets/`. It looks for
+   `Button(intent:`, `Link(`, `.widgetURL(`, `.onTapGesture`, `Toggle(` and the generic key builders
+   (`CompactThermostatParts.swift` `CtKey`, `BeaconTilePanelView`, `CpCardKeyButton`). Each occurrence
+   becomes an **anchor**: file + enclosing type/function + mechanism + intent or URL symbol. Line
+   numbers are not used, since they drift.
+2. **`docs/tap-matrix/anchors.json`** maps every anchor to ≥ 1 row ID.
+   - An occurrence with no anchor entry → **fail** ("new tappable element without an intent row").
+   - An anchor whose code is gone → fail.
+   - A row ID that doesn't exist in the table → fail.
+3. **Label-only key faces.** A `BeaconPanelKey`, `CpConfirmStepKey` or `CpLiveIslandKey` drawn outside
+   a Button needs a row whose outcome is no-op. This is how CPW-ALL-WORKING and LA-ALL-WORKING are
+   caught statically.
+4. **Stages.** Every `id:` in `CpCardStageInputs.all` / `extraStages` (and later `beaconStates`) must
+   be covered by an `ALL` row and its key rows. A new stage with no rows → fail.
+5. **Kinds and families.** Every `StaticConfiguration(kind:)` × `supportedFamilies` (and accessory
+   families) must have a blank-area row. A new family, e.g. ChargePoint small, with no rows → fail.
+6. **F-103, fail-closed.** Any `.widgetURL(` or `Link(` reachable from a ChargePoint widget or Live
+   Activity view must map to a row whose outcome is "opens app at …" with an Open app, sign-in or
+   setup key, or to Q2's approved island exception. Anything else → fail.
+7. **Table freshness.** The `intent-table.json` hash must equal the compiled markdown.
+
+## 4. Running it, under the Mac rules
+
+`scripts/tap-matrix/run.sh --sha <40-hex>` does everything below. A `trap` cleans up on any exit.
+
+1. Checks the worktree is clean and at that SHA.
+2. **Build (one heavy job):** `lockf -k /tmp/hearth-locks/xcodebuild.lock taskpolicy -b xcodebuild
+   build-for-testing -scheme HearthTapMatrix -derivedDataPath /tmp/tapmatrix-dd-<sha> -skipMacroValidation`
+   (Debug simulator). Then, under the same lock, the Release-config smoke build.
+3. **Simulator:** under `lockf -k /tmp/hearth-locks/sim-03.lock`:
+   1. create a private device (`xcrun simctl create tapmatrix-<sha> "iPhone 17 Pro"`), boot it, add the
+      run's CA;
+   2. start the stub on 127.0.0.1;
+   3. `taskpolicy -b xcodebuild test-without-building -only-testing:HearthTapMatrixTests`;
+   4. then the Release smoke.
+4. **Cleanup:** shut down and **delete** the Simulator, delete `/tmp/tapmatrix-dd-<sha>`, stop the stub,
+   delete the CA. Evidence (xcresult, screenshots, stub log) is kept under
+   `hearth-task-artifacts/tap-matrix/runs/<sha>/`.
+
+Other rules:
+- Never edit `/Volumes/xHome/Github/hearth-ios`. Worktrees only.
+- No live ChargePoint line is ever joined, so the 30 s live-leave rule can't be broken.
+
+Estimated time is ~60–90 min. One seed serves every no-op and text case of a stage; it is re-seeded
+only after a state-changing tap. The first run measures the real number.
+
+## 5. The pass record, and gating `ios-release.yml`
+
+### 5.1 The record: `releases/ios/<sha>.json`
+
+It is written only by `run.sh`, and **never overwritten** (atomic `ln`, like the brain's
+`scripts/brain-e2e/lib/record.sh`).
+
+```json
+{"sha":"<40-hex>","result":"passed","runner":"scripts/tap-matrix/run.sh","harness":"1",
+ "startedAt":"…Z","endedAt":"…Z","xcode":"27A266a","runtime":"iOS 26.x","device":"iPhone 17 Pro",
+ "configs":["Debug-simulator","Release-simulator-smoke"],"commandSource":"loopback stub",
+ "table":{"path":"docs/tap-matrix/intent-table.md","sha256":"…","rows":246},
+ "coverage":{"anchors":N,"unmapped":0,"stagesCovered":32},
+ "cases":{"total":N,"passed":N,"substitute":N,"failed":0},
+ "rows":[{"id":"CPW-ALL-BLANK","result":"passed","cases":384},
+         {"id":"W-THERMO-LOCKRECT","result":"substitute","why":"§2.6 accessories"}],
+ "evidence":"hearth-task-artifacts/tap-matrix/runs/<sha>/","stubLogSha256":"…"}
+```
+
+`result` is `passed` only when:
+- every row is passed (or substitute, where §2.6 allows it);
+- there are 0 failed cases;
+- coverage has 0 unmapped anchors;
+- **no row is still `ASK`**, which is why the owner's answers come first.
+
+### 5.2 Delivery and the gate
+
+This mirrors the brain's `ha/releases/<version>.json` and `promotion-gate.yml` pattern.
+
+- **Delivery.** The record for commit X lands through a record-only PR, so main becomes X → Y, where Y
+  adds only `releases/ios/X.json`.
+- **The gate.** A new first step in the `test` job of `.github/workflows/ios-release.yml`, named
+  "Tap-matrix pass record", runs `scripts/tap-matrix/check-record.sh "$GITHUB_SHA"`. It finds the record
+  R whose `sha` is either `GITHUB_SHA` itself, or an ancestor X with `git diff --name-only X
+  GITHUB_SHA` ⊆ `releases/ios/*`. Then it validates R with jq:
+  - `result=passed`, `failed=0`, `unmapped=0`;
+  - `table.sha256` equals the table at `GITHUB_SHA`;
+  - the row count equals the table's;
+  - the harness version is current.
+- **On failure** it exits 1. The `release` job (`needs: [test]`) never runs, so there's no archive and
+  no `altool` upload. A second copy of the check runs right before "Upload to TestFlight" as a belt.
+- **No grandfathering and no override input.** The workflow is `workflow_dispatch` only today. A
+  dispatch of an untested ref fails at the first step.
+- **`ios-direct-release.yml`** (unsigned archive, no upload) is left alone. It ships nothing to TestFlight.
+
+## 6. Proving the fix lane's fix
+
+The fix lane (`fix/widget-taps-open-app`) is writing `HearthRenderTests/CpWidgetTapsTests.swift` and
+the `-cpCardWidgetStageOrigin` seam. That covers offer stages 04 and 07: blank, site, rail, ↻, Snooze,
+Accept now and Leave.
+
+- I don't touch that branch.
+- After it merges, `test/tap-matrix` rebases onto main and **reuses** that seam. It doesn't fork it.
+  Their single test becomes a subset of the matrix.
+- Acceptance for their fix is a matrix run on their branch head, reported per row ID. The 47 MISMATCH
+  rows include ones their fix may not cover:
+  - the working and off keys (CPW-ALL-WORKING / -OFFKEY), which fall through without a full-bleed backstop;
+  - the Live Activity's `.openHearth` keys (Rejoin, Stop, Keep charging, I'm done);
+  - the Live Activity's and island's blank `widgetURL`;
+  - I'm done with no confirm (F-85).
+
+  I'll send them these row IDs so the scope is explicit.
+
+## 7. Phase 2 work order, after approval
+
+These are small PRs, each with its own review and gate. No TF until PR 6 is green.
+
+0. **Platform probes** (a throwaway branch, one Simulator session). Measure:
+   - a full-bleed no-op `Button(intent:)` on the Home Screen widget, the Lock Screen Live Activity and
+     the expanded island;
+   - a compact island tap;
+   - an accessory tap with no `widgetURL`;
+   - a tap on a `.disabled` `Button(intent:)`;
+   - whether a widget `Link` to `chargepoint://` goes straight to ChargePoint or through Hearth.
+
+   The results answer the PLATFORM halves of Q1, Q2 and Q4 with screenshots.
+1. **The guard.** `coverage.py`, `anchors.json`, `table.py`, the table moved into `docs/tap-matrix/`,
+   and wiring into `iOS checks`. It fails today on the MISMATCH anchors, so it lands with those rows
+   marked `known-failing` and an expiry of the TF they're fixed in.
+2. **The stub and app seams.** `stub_server.py`, the DEBUG `-tapMatrixStub` flag (loopback only),
+   `TapMatrixOpenLog`, screen ids, and the GAP and Beacon stages in the catalog.
+3. **`HearthTapMatrixTests`, ChargePoint.** The widget run card and Beacon states, against the stub.
+4. **Live Activity and Dynamic Island.** Plus the substitutes where the probes said so.
+5. **The other widgets, deep links and app screens.**
+6. **`run.sh`, the record writer, `check-record.sh` and the `ios-release.yml` gate.** The first real
+   record goes to the fix lane's merge commit.
+
+Every PR ends with "🤖 Generated with [Claude Code](https://claude.com/claude-code)". Commits carry no
+Co-Authored-By.
+
+## 8. Coordination
+
+- **Fix lane:** read-only from here; it is proved by this harness (§6).
+- **Android parity:** the peer session owns it. The table's row IDs and outcomes are platform-neutral,
+  so the brief can reuse them one-to-one. Android-only items: its rail and site → details sheet (Q3),
+  and 2×1 / 2×2 families.
+- **Owner answers needed before Phase 2 can finish:** the 18 questions in the table's §Q. Phase 2 PRs 0–2
+  don't depend on them and can start on approval.
+
+## 9. Risks
+
+- **SpringBoard flakiness, and the ~20-launch cap.** Mitigation: small test methods, a reseed helper,
+  and one retry per case that is logged and counted. A case passing only on retry is reported in the
+  record.
+- **WidgetKit reload throttling on the Simulator.** The seam reloads from the app
+  (`WidgetCenter.reloadAllTimelines`). The fix lane's test already works this way.
+- **iOS 26 behaviour drift** (e.g. no-op buttons in Live Activities). The day-0 probes are re-run when
+  the Xcode or runtime changes. The record pins both.
+- **Run length vs. the shared Mac.** Background priority, one heavy job, and the sim lock is held only
+  while testing. If it runs longer than 90 min, split it into two lock windows: ChargePoint, then the rest.
+
+## 10. As built (Phase 2, 2026-12-20)
+
+What changed from §2 while building, and why:
+- **Stages are seeded through the stub, not the DEBUG widget seam.** The app's `-tapMatrixExport` writes each catalog stage's brain snapshot (`CpCardStageInputs.brainView`, the exact phone view `homeCard` reads). The stub serves it, and the real brain-mode path draws it.
+  - So the keys are live, with real brain origins, and every "sends" row proves the command reached the stub.
+  - The Live Activity is started by the app itself (a foreground run with a brain view), so its keys are live too.
+  - The fix lane's `-cpCardWidgetStageOrigin` seam isn't needed for the matrix.
+- **The steps (11–17), failures and "no answer" are reached by real taps** on the stub-driven card. The stub's command modes are `fail` (the request row fails) and `hang` (it never finishes).
+- **Discovery.** On every card the engine taps every drawn text, every button no explicit case covers, and up to six blank points. A drawn element no rule maps is a failure (`UNMAPPED-*`): the runtime half of the coverage guard.
+- **The guard lints `.invalidatableContent()`.** It was QA-89's root cause, found by the fix lane: on a control's label, the tap went to the widget's URL. Every use is an anchor naming the rows whose taps it can steal.
+- **The Release-config smoke (§2.7) isn't built yet.** Release has no seam to reach the stub. The way in is the stub implementing HA's OAuth sign-in (`/auth/authorize` → `hearth://auth-callback`), driven by XCUITest. Records carry `configs: ["Debug-simulator"]` until then.
+- **Records:** `releases/ios/<sha>.json`, delivered by a record-only commit. `check_record.py` accepts the record's own commit, or a descendant whose only changes are under `releases/ios/`.
+- **`docs/tap-matrix/known-failing.json` starts empty**, so every row must pass. An entry needs its bug and the owner ruling that allows shipping with it.
+- **No scope is approved (2026-12-22), so every release needs the full matrix.** The one-time scope for the QA-89/109/110 TestFlight (F-110, approval TF-QA89-109-110) was given up unused. Its approval, digest, pins and the four known-failing rows bound to it are removed. `scope_pins.py --check` pins nothing without an approved scope, and `check_record.py` refuses any scoped record, including one under that approval put back unchanged. A new scope needs its own approval in scopes.json.
+
+### 10.1 Sign-offs: what they are and what they are not
+
+A substitute's `approval` in cases.json (`by`, `date`, `ruling`) records the coordinator session's
+written ruling, relayed to the harness in that session's messages. `by` names the session
+("glimpse-82"), not a person, and it is not a cryptographic identity: anyone who can edit cases.json
+on a branch can write one. What keeps it honest is review, not the gate. CODEOWNERS on
+scripts/tap-matrix/, docs/tap-matrix/ and releases/ios/, and record signing (the follow-up PR for
+review item I1) are what make an edited sign-off or record visible and refusable. Until that PR
+lands, a release's job summary prints every substitute with its sign-off, so a reviewer sees each one.
+
+### 10.2 Review fixes (independent review of 6df865b1, 2026-12-21)
+
+- C1: Lock Screen steps and closes are judged by Vision OCR of the card (every `all` word drawn); a
+  close only after its step was proven open (its answer key found drawn); every key, first and later,
+  is tapped where OCR finds its word, never at a predicted position. Self-tests: testSelfLockJudge,
+  testSelfScreenText (run first in every run).
+- C2: the record requires every method's exit status (0, no watchdog), exactly one result per case
+  id, and a DISCOVERY result per discovering group; discovery that reads nothing, or not the group's
+  own labels, is a fault. Self-tests: test_record.sh (C2 cases).
+- I3: a run builds and tests a fresh `git worktree add --detach <sha>`; the tree must stay exactly the
+  commit (HEAD, tracked and untracked files) through the build and the run. Self-tests: test_run_tree.sh.
+- I6: sends are exact: the expected count of the one command or service, nothing else sent or opened.
+- I7: Allow is only ever tapped on an alert naming Hearth and notifications or Live Activities.
+- I8: the island counts as expanded only when its own rect draws the site or a stage key; snapshot
+  elements are hittable only when their live element says so.
+- I9: every EDGE point is tapped (no cap).
+- I10: refused, busy and inPlace need positive evidence (the words drawn, or the send); the lint
+  refuses them without it.

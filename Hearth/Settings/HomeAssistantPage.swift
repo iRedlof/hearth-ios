@@ -348,6 +348,8 @@ private struct AddressSheet: View {
             // An empty address: look on this Wi-Fi straight away, as the first-run screen does.
             .haAutoDiscover(search, text: $urlText)
         }
+        // A10: a new address asks before a swipe drops it; Cancel never asks.
+        .hearthDiscardGuard(hasChanges: !unchanged) { dismiss() }
     }
 
     @ViewBuilder

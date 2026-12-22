@@ -127,6 +127,11 @@ public struct HaStateStore: Sendable {
         var carReadLease: CarReadLease?
         var doorOperation: DoorOperation?
         var doorActionRevision: String
+        /// By entity: the last command a person gave it.
+        var personCommands: [String: PersonCommand]?
+        /// When `personCommands` was found unreadable: until then a person may have given any command.
+        var personCommandsLostAt: Date?
+        var hearthArm: HearthArm?
         init(config: HaConfig?, scope: String, readings: [String: HaStateReading],
              climateRevision: String = UUID().uuidString, climateOperation: ClimateOperation? = nil,
              alarmRevision: String = UUID().uuidString, alarmOperation: AlarmOperation? = nil,
@@ -148,7 +153,7 @@ public struct HaStateStore: Sendable {
         }
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
-            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision
+            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, personCommands, personCommandsLostAt, hearthArm
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -172,6 +177,15 @@ public struct HaStateStore: Sendable {
             carRouteReadPrefix = try values.decodeIfPresent(String.self, forKey: .carRouteReadPrefix)
             carReadLease = try values.decodeIfPresent(CarReadLease.self, forKey: .carReadLease)
             doorOperation = try values.decodeIfPresent(DoorOperation.self, forKey: .doorOperation)
+            // These two only order Goodnight and the person's taps. One that can't be read, such as after a field
+            // was added, must not take the alarm's controls with it. Without the taps Goodnight sends nothing to
+            // those devices (`personCommand`); without its Arm, a Disarm goes as always.
+            personCommandsLostAt = try? values.decodeIfPresent(Date.self, forKey: .personCommandsLostAt)
+            do { personCommands = try values.decodeIfPresent([String: PersonCommand].self, forKey: .personCommands) } catch {
+                personCommands = nil
+                personCommandsLostAt = Date()
+            }
+            hearthArm = try? values.decodeIfPresent(HearthArm.self, forKey: .hearthArm)
             // A deterministic legacy value remains stable across processes and is persisted on the next mutation.
             // Old collection-revision callbacks do not accidentally become fresh command origins.
             doorActionRevision = try values.decodeIfPresent(String.self, forKey: .doorActionRevision)
@@ -253,6 +267,9 @@ public struct HaStateStore: Sendable {
             stored.scope = UUID().uuidString
             stored.readings = [:]
             stored.failures = [:]
+            stored.personCommands = nil
+            stored.personCommandsLostAt = nil
+            stored.hearthArm = nil
         }
         if stored.config?.climateId != config?.climateId || stored.config?.resumeId != config?.resumeId
             || config == nil || !haSameConnection(stored.config, config) {
@@ -567,6 +584,7 @@ public struct HaStateStore: Sendable {
                 actionRevision: stored.doorActionRevision)
             next.carriedCloseAlertFrom = owing
             stored.doorOperation = next
+            stored.personCommands = (stored.personCommands ?? [:]).adding(action.rawValue, to: entityID, at: now)
             stored.collectionReads.removeValue(forKey: "doors")
             try write(stored)
             return stored.snapshot
@@ -761,9 +779,49 @@ public struct HaStateStore: Sendable {
             }
             stored.alarmOperation = operation
             stored.alarmRevision = UUID().uuidString
+            stored.personCommands = (stored.personCommands ?? [:]).adding(action, to: entityID, at: now)
             try write(stored)
             return stored.snapshot
         }
+    }
+
+    /// The command a person gave `entityID` at or after `since`. Throws when that can't be read: then
+    /// nothing may be sent to it.
+    public func personCommand(_ entityID: String, since: Date) throws -> PersonCommand? {
+        try locked { try Self.personCommand(entityID, since: since, in: read()) }
+    }
+
+    private static func personCommand(_ entityID: String, since: Date, in stored: Stored) throws -> PersonCommand? {
+        if let command = stored.personCommands?[entityID], command.at >= since { return command }
+        if let lost = stored.personCommandsLostAt, lost >= since { throw CocoaError(.fileReadCorruptFile) }
+        return nil
+    }
+
+    /// Lets Hearth's own Arm `id` leave now, and keeps that it did. false: a person commanded the panel at or
+    /// after `since`. The same Arm may ask again.
+    public func claimHearthArm(_ id: String, entityID: String, target: String, since: Date, now: Date = .now) throws -> Bool {
+        try locked {
+            var stored = try read()
+            if try Self.personCommand(entityID, since: since, in: stored) != nil { return false }
+            stored.hearthArm = HearthArm(id: id, entityID: entityID, target: target, sentAt: now)
+            try write(stored)
+            return true
+        }
+    }
+
+    /// How that Arm's request ended. nil: it never left.
+    public func endHearthArm(_ id: String, _ ending: HearthArm.Ending?) throws {
+        try locked {
+            var stored = try read()
+            guard var arm = stored.hearthArm, arm.id == id else { return }
+            arm.ending = ending
+            stored.hearthArm = ending == nil ? nil : arm
+            try write(stored)
+        }
+    }
+
+    public func hearthArm(_ entityID: String) throws -> HearthArm? {
+        try locked { try read().hearthArm.flatMap { $0.entityID == entityID ? $0 : nil } }
     }
 
     /// Only the command's own validated live replies can update its telemetry while pending.

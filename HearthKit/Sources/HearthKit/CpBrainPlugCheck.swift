@@ -65,16 +65,26 @@ public enum CpBrainPlugCheck {
 public actor CpBrainPlugAskGate {
     public static let shared = CpBrainPlugAskGate()
     private var inFlight: Task<Bool, Never>?
+    private let now: @Sendable () -> Date
+    /// When the ask that is running began; nil when none is.
+    public private(set) var began: Date?
 
-    public init() {}
+    public init(now: @escaping @Sendable () -> Date = { Date() }) { self.now = now }
 
     /// True when `ask` (or the ask it joined) asked the brain.
     public func run(_ ask: @escaping @Sendable () async -> Bool) async -> Bool {
-        if let inFlight { return await inFlight.value }
+        if let inFlight { return await end(inFlight) }
         let task = Task { await ask() }
         inFlight = task
+        began = now()
+        return await end(task)
+    }
+
+    /// The ask's answer. Whoever sees it end first clears it, so a caller that asks again right after
+    /// never joins the finished one.
+    private func end(_ task: Task<Bool, Never>) async -> Bool {
         let asked = await task.value
-        inFlight = nil
+        if inFlight == task { inFlight = nil; began = nil }
         return asked
     }
 }

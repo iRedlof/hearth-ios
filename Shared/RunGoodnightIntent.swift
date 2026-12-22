@@ -9,6 +9,9 @@ struct RunGoodnightIntent: AppIntent {
     static var openAppWhenRun: Bool { false }
 
     func perform() async throws -> some IntentResult {
+        // First of all: the run's limits count from here (F-61b).
+        let clock = GoodnightClock()
+
         // Load Goodnight configuration
         let config = GoodnightStore.load()
 
@@ -23,43 +26,27 @@ struct RunGoodnightIntent: AppIntent {
         }
 
         // Check if Goodnight is currently active
-        let now = Date()
         var calendar = Calendar.current
         calendar.timeZone = .current
 
-        guard goodnightActive(now: now, startHour: config.startHour, endHour: config.endHour, calendar: calendar) else {
+        guard goodnightActive(now: clock.startedAt, startHour: config.startHour, endHour: config.endHour, calendar: calendar) else {
             // Format the time window for the dialog
             let startTime = formatHour(config.startHour)
             let endTime = formatHour(config.endHour)
             return .result(dialog: "Goodnight runs only from \(startTime) to \(endTime).")
         }
 
-        // Execute Goodnight automation
-        let result = await GoodnightRuntime.run(config: config, haConfig: haConfig, now: now)
+        // Its one notification is scheduled before anything is sent, so a run iOS ends is still told.
+        let answer = await GoodnightShared.alert.covering(clock, home: haConfig.baseUrl, store: GoodnightShared.store) { ours in
+            await GoodnightRuntime.run(config: config, haConfig: haConfig, clock: clock, latest: { GoodnightStore.load() }, ours: ours,
+                                       commanded: { try GoodnightShared.commanded($0, since: $1) },
+                                       arms: HaConfigStore.store)
+        }
 
         // Reload widgets to reflect the new state
         WidgetReloads.all(.intent)
 
-        // Build a summary of what happened
-        var summary: [String] = []
-        if !result.garagesClosed {
-            summary.append("garages")
-        }
-        if !result.lightsOff {
-            summary.append("lights")
-        }
-        if !result.locked {
-            summary.append("lock")
-        }
-        if !result.armed {
-            summary.append("alarm")
-        }
-
-        if summary.isEmpty {
-            return .result(dialog: "Goodnight completed successfully.")
-        } else {
-            return .result(dialog: "Goodnight completed with errors: \(summary.joined(separator: ", ")).")
-        }
+        return .result(dialog: "\(answer)")
     }
 
     /// Formats an hour (0–23) as a short, locale-aware time (e.g., "9:00 PM").
