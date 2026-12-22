@@ -44,7 +44,7 @@ struct GoodnightNoticeTests {
                               GoodnightNotice(title: Self.may, body: "Check Test garage and the alarm."),
                               GoodnightNotice(title: Self.may, body: "Check Test garage."), nil, nil])
         let due = shown.times.compactMap { $0 }
-        #expect(due[0] == GoodnightAlert.delay && due == due.sorted(by: >), "still \(GoodnightAlert.delay) s after the action")
+        #expect(due[0] == GoodnightAlert.delay && zip(due, due.dropFirst()).allSatisfy { $0 > $1 }, "still \(GoodnightAlert.delay) s after the action")
     }
 
     /// "the garage" only for one Home Assistant has no name for, or before it is read.
