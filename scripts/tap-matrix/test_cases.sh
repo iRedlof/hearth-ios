@@ -161,6 +161,8 @@ print("ok   every ChargePoint alert the phone makes has the thread its tap needs
 asking = {f: t.count(".hearthDiscardGuard(") for f, t in swift.items() if ".hearthDiscardGuard(" in t}
 assert sum(asking.values()) == len(cases.EDIT_SHEETS) + 1, ("an edit sheet with no case, or a case with no sheet", asking)
 assert 'noAlarmFlag = "-tapMatrixNoAlarm"' in swift["Hearth/TapMatrixSeams.swift"] and 'arguments.contains(noAlarmFlag) { config.entityId = "" }' in swift["Hearth/TapMatrixSeams.swift"]
+saves = swift["HearthCore/Sources/HearthCore/HaBrainAccount.swift"] if "HearthCore/Sources/HearthCore/HaBrainAccount.swift" in swift else open("HearthCore/Sources/HearthCore/HaBrainAccount.swift", encoding="utf-8").read()
+assert 'accountSend("PUT", .settings,' in saves and '$0 != "GET"' in eng[eng.index("var settingsSent: Int"):][:200], "a setting saved by a closed sheet isn't seen"
 print("ok   every edit sheet that asks is tapped, both ways out")
 # W-LIGHTS-TILE-PENDING: the second tap is inside the pending time, and the house confirms only after it.
 ttl = float(re.search(r"lightPendingTTL: TimeInterval = (\d+)", swift["HearthKit/Sources/HearthKit/LightsPending.swift"]).group(1))

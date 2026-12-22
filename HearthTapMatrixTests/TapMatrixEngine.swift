@@ -3688,7 +3688,7 @@ final class TapMatrix {
             }
         }
         /// Changes to the brain's settings (Accept offers' Save): no command, so counted by themselves.
-        var settingsSent: Int { entries.filter { $0["method"] as? String == "POST" && ($0["path"] as? String)?.hasSuffix("/phone/settings") == true }.count }
+        var settingsSent: Int { entries.filter { ($0["method"] as? String).map { $0 != "GET" } == true && ($0["path"] as? String)?.hasSuffix("/phone/settings") == true }.count }
         /// When each service call reached the stub (its own clock, which is this Mac's).
         var serviceTimes: [Double] {
             entries.filter { $0["method"] as? String == "POST" && ($0["path"] as? String)?.hasPrefix("/api/services/") == true }.compactMap { $0["t"] as? Double }

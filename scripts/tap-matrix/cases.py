@@ -1352,7 +1352,8 @@ final class TapMatrixTests: XCTestCase {{
     func testSelfEvidence() {{
         // A double tap is two taps 0.3 to 1 s apart.
         XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
-        let saved: [String: Any] = ["method": "POST", "path": "/v1/phone/settings"], read: [String: Any] = ["method": "GET", "path": "/v1/phone/settings"]
+        let settings = "/api/hearth_brain/sandbox/phone/settings"   // Hearth saves with PUT (HaBrainAccount.swift)
+        let saved: [String: Any] = ["method": "PUT", "path": settings], read: [String: Any] = ["method": "GET", "path": settings]
         XCTAssertEqual(TapMatrix.StubLog(entries: [saved, read]).settingsSent, 1, "a saved setting wasn't counted, or a read was")
         typealias Log = TapMatrix.StubLog
         let unlock: [String: Any] = ["method": "POST", "path": "/api/services/lock/unlock"]
