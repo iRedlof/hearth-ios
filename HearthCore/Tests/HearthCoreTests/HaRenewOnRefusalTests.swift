@@ -206,11 +206,11 @@ struct HaRenewOnRefusalTests {
 
     @Test("A refused read overlapping an expiry renewal: both get a bearer and the newer one is kept", arguments: [true, false])
     func overlapsExpiry(expiryFirst: Bool) async throws {
-        let count = Count(), clock = Clock()
-        // Every bearer lives 100 s of the test's clock; renewals after the first take a moment.
+        let count = Count(), olderMayEnd = Count(), clock = Clock()
+        // Every bearer lives 100 s of the test's clock. The older renewal (b2) ends after the newer one (b3).
         let auth = HaAuth(renew: { _, _ in
             let mine = await count.next()
-            if mine > 1 { try await Task.sleep(nanoseconds: 100_000_000) }
+            if mine == 2 { while await olderMayEnd.value == 0 { await Task.yield() } }
             return HaTokens(access: "b\(mine)", expiresAt: clock.ms + 100_000, refresh: nil)
         }, nowMilliseconds: { clock.ms })
         let old = try await auth.accessToken(Self.config)
@@ -225,7 +225,10 @@ struct HaRenewOnRefusalTests {
             while await count.value < 2 { await Task.yield() }
             expired = Task { try await auth.accessToken(Self.config) }
         }
-        #expect(Set([try await refused.value, try await expired.value]) == ["b2", "b3"])
+        let (older, newer) = expiryFirst ? (expired, refused) : (refused, expired)
+        #expect(try await newer.value == "b3")
+        _ = await olderMayEnd.next()
+        #expect(try await older.value == "b2")
         #expect(try await auth.accessToken(Self.config) == "b3")
         #expect(await count.value == 3)
     }
