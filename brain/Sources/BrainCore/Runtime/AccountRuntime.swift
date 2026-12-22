@@ -191,6 +191,13 @@ public actor AccountRuntime {
     /// What the owner was last told. A sign-in alert ends with its cause (`clearSignInAlert`).
     var lastAlert: String?
     var bootedAt: Date?
+    /// The brain's heartbeat, and whether this account was there before this start (QA-127; the host's).
+    var uptime: BrainUptime?
+    var wasHereBefore = false
+    /// The outage the owner is still to be told of (`outage.json`), and when to try again.
+    var outage: AccountOutage?
+    var outageRetryAt = Date.distantPast
+    var outageTries = 0
     /// When the "waiting for the clock" warning was last logged (it repeats hourly).
     var waitingForClockLoggedAt: Date?
     /// New sessions the map host refused in a row (the map read backs off while it does).
@@ -379,6 +386,7 @@ public actor AccountRuntime {
         let now = clock.now()
         guard !retired else { return now + ReadPolicy.mapEvery }
         guard await bootIfReady(at: now) else { return now + ClockSyncPolicy.recheck }
+        await tellOutageIfOwed(at: now)
         // A paused account makes no ChargePoint call, nor does a dormant one of its own accord:
         // only the prune runs (`AccountHost`, `DormancyPolicy`).
         guard !context.pause.isOn, !isDormant(at: now) else {

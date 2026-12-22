@@ -58,3 +58,5 @@ backup_exclude:
   - "accounts/*/push-tokens.json*"
   - "accounts/*/brain.sqlite*"
   - "master.key*"
+  - "uptime.json*"
+  - "accounts/*/outage.json*"

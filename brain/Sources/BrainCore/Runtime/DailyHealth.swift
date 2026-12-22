@@ -35,6 +35,10 @@ public enum DailyHealthBudget {
     /// the wire alone is over `slowCallMs` and it waited less than this for the gate. Any other slow
     /// call is the brain's: it queued this long or more, or the queue tipped it over the budget.
     public static let queuedCallMs = 1000
+    /// The brain may be off this many minutes a day (updates, restarts) before a P2 (QA-127).
+    public static let brainDownMinPerDay = 15
+    /// This many calls in a row with no reply, to two hosts or more, is no internet (QA-127).
+    static let offlineCalls = 3
     /// The commands whose latency is followed (QA-75: the widget's joinAuto too).
     static let timedCommands = ["join", "joinAuto", "leave", "accept", "snooze"]
     /// A phone intent run (the phone's own record, 0.3.26) longer than this, or timed out, is a P1.
@@ -109,6 +113,11 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
     /// calls with no reply (QA-36).
     public var http403 = 0
     public var unreachable = 0
+    /// QA-127: of `unreachable`, the calls made while no host answered at all (likely no internet at
+    /// home, not ChargePoint).
+    public var unreachableOffline = 0
+    /// QA-127: how long the brain itself was off in the day, in minutes (`downtime` lines).
+    public var brainDownMin = 0
     /// Calls slower than `DailyHealthBudget.slowCallMs` (the gate's wait and ChargePoint's answer).
     public var slowCalls = 0
     /// QA-85: of `slowCalls`, ChargePoint's alone (`DailyHealthBudget.queuedCallMs`), and the brain's.
@@ -153,6 +162,8 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
         http504 = c.value(.http504, http504)
         http403 = c.value(.http403, http403)
         unreachable = c.value(.unreachable, unreachable)
+        unreachableOffline = c.value(.unreachableOffline, unreachableOffline)
+        brainDownMin = c.value(.brainDownMin, brainDownMin)
         slowCalls = c.value(.slowCalls, slowCalls)
         slowCallsExternal = c.value(.slowCallsExternal, slowCallsExternal)
         slowCallsBrain = c.value(.slowCallsBrain, slowCallsBrain)
@@ -207,13 +218,17 @@ public struct DailyPhoneMetrics: Codable, Sendable, Equatable {
 /// Computes a day's report. `lines` are the day's journal lines; `after` are the next day's, read
 /// only to see what followed a late event (a push just after midnight).
 enum DailyHealth {
+    /// `bounds` is the day itself: only the part of an outage inside it counts (nil: all of it).
     /// `phone` are the phone's lines whose phone time is in the day (they may arrive the day after).
     static func report(day: String, lines: [JournalEntry], after: [JournalEntry], partial: Bool,
-                       at now: Date, phone: [JournalEntry] = []) -> DailyHealthReport {
+                       at now: Date, phone: [JournalEntry] = [],
+                       bounds: DateInterval? = nil) -> DailyHealthReport {
         let all = lines + after
         var m = DailyHealthMetrics()
         let sent = all.filter { $0.kind == .push && $0.outcome == "sent" }
         countCalls(lines, into: &m)
+        m.unreachableOffline = offlineCalls(lines)
+        m.brainDownMin = brainDownMinutes(all, in: bounds)
         followCommands(lines, all: all, sent: sent, partial: partial, now: now, into: &m)
         followOffers(lines, sent: sent, into: &m)
         followCharging(lines, into: &m)
@@ -262,6 +277,36 @@ enum DailyHealth {
                 break
             }
         }
+    }
+
+    /// The calls that failed while no host answered at all (QA-127): `offlineCalls` or more in a row
+    /// with no reply, to two hosts or more. One host down while another answers is ChargePoint's.
+    private static func offlineCalls(_ lines: [JournalEntry]) -> Int {
+        var total = 0
+        var hosts: [String] = []
+        func close() {
+            if hosts.count >= DailyHealthBudget.offlineCalls, Set(hosts).count > 1 { total += hosts.count }
+            hosts = []
+        }
+        for line in lines where line.kind == .cpCall {
+            switch line.outcome {
+            case "unreachable": hosts.append(line.host ?? "")
+            case "held", "cancelled": continue // never sent, or never waited for: says nothing
+            default: close()
+            }
+        }
+        close()
+        return total
+    }
+
+    /// How long the brain was off inside `bounds`: each `downtime` line's time off ends at the line.
+    private static func brainDownMinutes(_ lines: [JournalEntry], in bounds: DateInterval?) -> Int {
+        let seconds = lines.filter { $0.kind == .downtime }.reduce(0.0) { sum, line in
+            let off = DateInterval(start: line.t - Double(Swift.max(0, line.ms ?? 0)) / 1000, end: line.t)
+            guard let bounds else { return sum + off.duration }
+            return sum + (off.intersection(with: bounds)?.duration ?? 0)
+        }
+        return Int(seconds / 60)
     }
 
     /// Each phone or dashboard command: did a push follow its end within the budget; how long it
@@ -426,7 +471,10 @@ enum DailyHealth {
         // A 403 is the account-risk signal (DataDome's first sign): any is a P1 (QA-36).
         add("p1", "http403", m.http403, "\(m.http403) ChargePoint calls were refused with 403")
         add("p2", "unreachable", m.unreachable > DailyHealthBudget.unreachablePerDay ? m.unreachable : 0,
-            "\(m.unreachable) ChargePoint calls had no reply (budget \(DailyHealthBudget.unreachablePerDay))")
+            unreachableText(m))
+        add("p2", "brainDown", m.brainDownMin > DailyHealthBudget.brainDownMinPerDay ? m.brainDownMin : 0,
+            "the brain was off for \(BrainDowntime.words(m.brainDownMin * 60_000)) "
+                + "(budget \(DailyHealthBudget.brainDownMinPerDay) min)")
         // QA-85: the brain's own slow calls grade the day; ChargePoint's alone are told as external.
         add("p2", "slowCalls", m.slowCallsBrain > DailyHealthBudget.slowCallsPerDay ? m.slowCallsBrain : 0,
             "\(m.slowCallsBrain) ChargePoint calls took over \(DailyHealthBudget.slowCallMs / 1000) s with the brain's "
@@ -456,6 +504,17 @@ enum DailyHealth {
                 "\(phone.intentsFailed) of \(phone.intents) phone intent runs failed")
         }
         return out
+    }
+
+    /// Whose fault it reads as (QA-127): no internet at home is never put on ChargePoint.
+    private static func unreachableText(_ m: DailyHealthMetrics) -> String {
+        let offline = "no host answered, likely no internet at home"
+        let budget = "(budget \(DailyHealthBudget.unreachablePerDay))"
+        if m.unreachableOffline == 0 { return "\(m.unreachable) ChargePoint calls had no reply \(budget)" }
+        if m.unreachableOffline == m.unreachable {
+            return "\(m.unreachable) calls had no reply: \(offline) \(budget)"
+        }
+        return "\(m.unreachable) ChargePoint calls had no reply, \(m.unreachableOffline) of them while \(offline) \(budget)"
     }
 
     /// "on the wire up to 6.7 s, queued up to 74 ms": one kind of slow call's two parts at their worst.
