@@ -77,6 +77,11 @@ struct CardDisarmTests {
         }
 
         func tap() { lock.withLock { card = Task { await self.disarm() } } }
+        /// Until the card has looked `times` times, or a while if it never does.
+        func waits(_ times: Int) async {
+            for _ in 0..<2_000 where looks < times { try? await Task.sleep(for: .milliseconds(1)) }
+            #expect(looks >= times, "the card waits for the Arm")
+        }
         func tapped() async -> AlarmActionResult? { await lock.withLock { card }?.value }
         func settle() async { await alert.settle(by: house.alarmReading, home: "home", store: runs, now: house.clock().now) }
         var state: String? { AlarmState.fromJson(house.alarmReading.json)?.state }
@@ -115,7 +120,7 @@ struct CardDisarmTests {
         phone.house.onItsWay = { path in
             guard path == Self.armPath else { return }
             phone.tap()
-            while phone.looks < 3 { try? await Task.sleep(for: .milliseconds(1)) }
+            await phone.waits(3)
             #expect(phone.house.services() == [Self.arm], "it waits")
         }
         _ = await phone.goodnight()
@@ -146,6 +151,29 @@ struct CardDisarmTests {
         #expect((phone.state == "disarmed") == (notice == nil))
     }
 
+    /// Goodnight saw it arming, and then the card disarmed it: that reading is no Arm that came later.
+    @Test func anArmSeenBeforeTheDisarmIsOver() async throws {
+        let phone = Self.phone(60)
+        phone.house.before = {
+            guard $0 == 5 else { return }        // its second reading after the Arm
+            let done = DispatchSemaphore(value: 0)
+            Thread.detachNewThread { Task { #expect(await phone.disarm() == .confirmed); done.signal() } }
+            done.wait()
+        }
+        #expect(await phone.goodnight() == "Goodnight didn't finish. The alarm isn't armed.")
+        #expect(phone.state == "disarmed" && phone.notice == nil)
+        #expect(try phone.runs.check() == nil)
+    }
+
+    /// Sent, and nothing can be read after it: what it read before says nothing about how it ended.
+    @Test func aDisarmNothingReadableConfirmsSaysSo() async {
+        let phone = Self.phone(60)
+        _ = await phone.goodnight()
+        phone.house.onItsWay = { if $0 == Self.disarmPath { phone.house.status = ["/api/states/" + House.panel: 502] } }
+        #expect(await phone.disarm() == nil)
+        #expect(phone.notice == "later: Couldn't confirm the alarm is disarmed / Check the alarm.")
+    }
+
     /// In the exit delay, with the run over: the Disarm is as always, and Goodnight's notice goes with it.
     @Test func duringTheExitDelay() async throws {
         let phone = Self.phone(60)
@@ -169,7 +197,7 @@ struct CardDisarmTests {
         phone.house.onItsWay = { path in
             guard path == Self.armPath else { return }
             phone.tap()
-            while phone.looks < 3 { try? await Task.sleep(for: .milliseconds(1)) }
+            await phone.waits(3)
             phone.house.set(House.panel, state)
         }
         _ = await phone.goodnight()
@@ -260,12 +288,14 @@ struct CardDisarmTests {
         let phone = Self.phone()
         #expect(try phone.store.claimHearthArm("lost", entityID: House.panel, since: House.tap, now: House.tap.addingTimeInterval(-1)))
         phone.tap()
-        while phone.looks < 2 { await Task.yield() }
+        await phone.waits(2)
         phone.house.pass(wall: jump, continuous: 0)
         #expect(await phone.tapped() == .confirmed)
         #expect(phone.house.services() == [Self.disarm], "sent though it reads disarmed")
         #expect(try #require(phone.house.commands.first).at <= 10.5)
         #expect(phone.looks <= 40)
+        // An ending written late would be there by now: nothing earlier confirms it.
+        if jump == 0 { #expect(phone.house.elapsed >= 14) }
     }
 
     // MARK: - The record
