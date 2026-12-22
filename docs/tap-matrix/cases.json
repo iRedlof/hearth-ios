@@ -8122,8 +8122,7 @@
     ]
    },
    "expectLabels": [
-    "Hallway",
-    "Readings ›"
+    "Hallway"
    ],
    "id": "w:Thermostat",
    "method": "testWidget01",
@@ -8538,9 +8537,7 @@
      }
     ]
    },
-   "expectLabels": [
-    "Readings ›"
-   ],
+   "expectLabels": [],
    "id": "w:Car",
    "method": "testWidget06",
    "seed": {

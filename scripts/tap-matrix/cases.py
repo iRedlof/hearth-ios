@@ -653,8 +653,12 @@ def cases():
         if rules:
             g["discover"] = {"rules": rules}
             # ...and discovery must read at least the group's own keys (and its marker) on the card.
+            # (Not a key the table says isn't built on main: a MISMATCH row's control, e.g. the Car and
+            # Thermostat "Readings ›" links that only #290 adds, can't be required to be drawn.)
+            unbuilt = {t.get("label") for r, t, _ in items if r in unbuilt_rows() and t.get("kind") == "key"}
             want = {t.get("label") for _, t, _ in items if t.get("kind") == "key"}
             want |= {(t.get("steps") or [{}])[0].get("tap") for _, t, _ in items if t.get("kind") == "flow"}
+            want -= unbuilt   # (nor a flow that starts at such a control)
             if seed.get("marker"):
                 want.add(seed["marker"])
             g["expectLabels"] = sorted(w for w in want if w)
@@ -722,6 +726,18 @@ def cases():
     for i in range(0, len(APP_SHEETS), 6):
         add_group(f"app:sheets:{i // 6}", f"testAppSheets{i // 6:02d}", "app", {}, APP_SHEETS[i:i + 6])
     return groups
+
+
+_UNBUILT = None
+
+
+def unbuilt_rows():
+    """Rows the table flags MISMATCH with "not built" today: their controls aren't on the card yet."""
+    global _UNBUILT
+    if _UNBUILT is None:
+        rows = table.parse(os.path.join(DOCS, "intent-table.md"))
+        _UNBUILT = {r["id"] for r in rows if "MISMATCH" in r.get("flag", "").upper() and "not built" in r.get("today", "").lower()}
+    return _UNBUILT
 
 
 def remaining(rows, groups):
