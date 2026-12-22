@@ -380,7 +380,8 @@ final class TapMatrix {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
         markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil
-        textTapped = false; pictureBefore = nil; openStep = nil
+        textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil
+        leavesWorking = expect["moving"] as? Bool == true
         guard perform(target, frame: f) else {
             // A key that isn't drawn: what IS drawn, on a card proven at its base with nothing sent (QA-104's symptom).
             // The answer keys: every button but the header's one ↻.
@@ -455,10 +456,10 @@ final class TapMatrix {
                         guard Date() < until else { lastAmbiguity = "the step \(words) wasn't drawn in 8 s"; return false }
                         Thread.sleep(forTimeInterval: 0.2)
                     }
-                    let opened = Date()
+                    let opened = Date(), before = openCounts(words, in: frame)
                     springboard.swipeLeft(); springboard.swipeRight(); tapEpoch += 1
                     guard scopeFor(frame) != nil else { lastAmbiguity = "the card isn't back at its place after the swipe"; return false }
-                    openStep = OpenStep(words: words, opened: opened, before: openCounts(words, in: frame))
+                    openStep = OpenStep(words: words, opened: opened, before: before)
                     markSeq = mark(since: caseSeq, step: step)
                 } else if let slot = step["tapWhere"] as? String {
                     // Where the base drew this key: the step draws its answer there. Tapped without waiting to
@@ -476,12 +477,17 @@ final class TapMatrix {
                     let found = texts.filter { $0.range(of: pattern, options: .regularExpression) != nil }
                     if Set(found).count > 1 { lastAmbiguity = "AMBIGUOUS: texts \(found) match /\(pattern)/ in one card"; return false }
                     guard let label = found.first, let el = liveText(label, in: frame) else { return false }
-                    textTapped = true; pictureBefore = cardPicture(frame)
+                    textTapped = true; workingText = leavesWorking ? label : nil
+                    pictureBefore = cardPicture(frame)
                     guard el.tap() else { return false }
-                    if var open = openStep {   // read again at once: the step closes by itself 10 s after it opened
-                        Thread.sleep(forTimeInterval: 0.5)
-                        open.after = openCounts(open.words, in: frame); open.picture = cardPicture(frame)
-                        open.seconds = Date().timeIntervalSince(open.opened)
+                    if var open = openStep {
+                        // A redraw shows ~2 s late (review of a03c60a3): the step is read again and again until 3 s after
+                        // the tap, before it closes by itself 10 s after it opened.
+                        let tapped = Date()
+                        let watch = Self.watchOpenStep(before: open.before, now: { Date().timeIntervalSince(tapped) },
+                                                       read: { self.openCounts(open.words, in: frame) }, pause: { Thread.sleep(forTimeInterval: 0.2) })
+                        open.after = watch.after; open.watched = watch.watched; open.picture = cardPicture(frame)
+                        open.tappedAt = tapped.timeIntervalSince(open.opened); open.seconds = Date().timeIntervalSince(open.opened)
                         openStep = open
                     }
                 } else if let pattern = step["tapKey"] as? String {
@@ -907,7 +913,8 @@ final class TapMatrix {
             let keysAfter = front == "springboard" ? liveKeys(in: frame()) : [:]
             // And every key and text the card holds, by digit shape (a text-only change fails too).
             let sigAfter = front == "springboard" ? cardSignature(frame()) : nil
-            pass = Self.noopPass(quiet: Self.isQuiet(front: front, log), changed: changed, keysBefore: keysBefore, keysAfter: keysAfter,
+            // (A working case's ring moves: its whole-card picture below, with only that left out, decides what changed.)
+            pass = Self.noopPass(quiet: Self.isQuiet(front: front, log), changed: changed && workingText == nil, keysBefore: keysBefore, keysAfter: keysAfter,
                                  sigBefore: sigBefore, sigAfter: sigAfter)
             stepDetail = (keysBefore == keysAfter ? "" : " keys before=\(Self.describeCounts(keysBefore ?? [:])) after=\(Self.describeCounts(keysAfter))")
                 + (sigBefore != nil && sigBefore == sigAfter ? "" : " card before=\(sigBefore ?? ["(unread)"]) after=\(sigAfter ?? ["(unread)"])")
@@ -916,14 +923,19 @@ final class TapMatrix {
                 let read = { (p: CardPicture?) in p?.image.map { ScreenText.stacked(ScreenText.recognize($0, region: card)) } ?? [] }
                 let fault = Self.openStepFault(words: open.words, before: open.before, after: open.after,
                                                seenBefore: ScreenText.drawsAll(open.words, in: read(pictureBefore)),
-                                               seenAfter: ScreenText.drawsAll(open.words, in: read(open.picture)),
+                                               seenAfter: ScreenText.drawsAll(open.words, in: read(open.picture)), watched: open.watched,
                                                picture: Self.pictureDiffers(before: pictureBefore, after: open.picture))
                 pass = Self.isQuiet(front: front, log) && log.reads == 0 && fault == nil
-                stepDetail = " on the open step, last read \(String(format: "%.1f", open.seconds)) s after it was drawn" + (fault.map { ": \($0)" } ?? ", unchanged")
+                stepDetail = String(format: " on the open step: tapped %.1f s after it was drawn, read until %.1f s after the tap, done at %.1f s", open.tappedAt, open.watched, open.seconds) + (fault.map { ": \($0)" } ?? ", unchanged")
             } else if expect["coveredPoint"] as? Bool == true {
                 let differs = Self.pictureDiffers(before: pictureBefore, after: front == "springboard" ? cardPicture(frame()) : nil)
                 pass = pass && log.reads == 0 && differs == nil
                 stepDetail += differs.map { " whole card: \($0)" } ?? ""
+                if let word = workingText {   // the busy word itself, still drawn
+                    let still = front == "springboard" && liveTextLabels(in: frame()).contains(word)
+                    pass = pass && still
+                    stepDetail += " '\(word)' still drawn=\(still)"
+                }
             }
         case "reads":   // a real re-read; the plug re-check is the only send allowed beside it
             pass = front == "springboard" && (log.commandsBesidesRecheck.map { $0.0 } + log.services).isEmpty
@@ -934,7 +946,7 @@ final class TapMatrix {
             // step's own words absent before the tap (the tap caused it). Pixels never decide a step
             // (2026-12-21): `changed` is kept in the detail only.
             if stepAll.isEmpty, expect["changedOnly"] as? Bool == true {
-                // A picker that names no words (W-THERMO-PICK, out of the cp-surfaces scope): pixels only.
+                // A picker that names no words (W-THERMO-PICK): pixels only.
                 pass = Self.isQuiet(front: front, log) && changed
             } else {
                 pass = Self.stepPass(quiet: Self.isQuiet(front: front, log), all: stepAll, baseKeys: caseBaseKeys,
@@ -2828,6 +2840,8 @@ final class TapMatrix {
         let width: Int, height: Int, scale: CGFloat
         let pixels: [UInt8]   // RGBA, width x 4 bytes a row
         let countdowns: [CGRect]
+        /// A working case only: its ring's and its own word's frames ("Working…" counts seconds).
+        var working: [CGRect] = []
         var image: CGImage?
     }
 
@@ -2840,7 +2854,13 @@ final class TapMatrix {
         guard a.width == b.width, a.height == b.height, a.scale == b.scale else { return "another size" }
         guard a.countdowns.count == b.countdowns.count else { return "\(a.countdowns.count) countdowns before, \(b.countdowns.count) after" }
         guard a.countdowns.count <= 1 else { return "\(a.countdowns.count) countdowns: at most one is left out" }
-        var out = CGRect.null
+        guard a.working.count == b.working.count else { return "\(a.working.count) working parts before, \(b.working.count) after" }
+        guard a.working.count <= 2 else { return "\(a.working.count) working parts: at most a ring and its word are left out" }
+        var out = CGRect.null, working: [CGRect] = []
+        for (x, y) in zip(a.working, b.working) {
+            guard abs(x.minX - y.minX) < 2, abs(x.midY - y.midY) < 2 else { return "a working part moved" }
+            working.append(x.union(y))
+        }
         if let x = a.countdowns.first, let y = b.countdowns.first {
             guard abs(x.midX - y.midX) < 6, abs(x.midY - y.midY) < 6 else { return "the countdown moved" }
             out = x.union(y)
@@ -2852,7 +2872,7 @@ final class TapMatrix {
                 let i = (y * a.width + x) * 4
                 if (0..<4).allSatisfy({ a.pixels[i + $0] / 16 == b.pixels[i + $0] / 16 }) { continue }
                 let p = CGPoint(x: (CGFloat(x) + 0.5) / a.scale, y: (CGFloat(y) + 0.5) / a.scale)
-                if !out.contains(p) { return "changed at \(Int(p.x)),\(Int(p.y))" }
+                if !out.contains(p), !working.contains(where: { $0.contains(p) }) { return "changed at \(Int(p.x)),\(Int(p.y))" }
             }
         }
         return nil
@@ -2862,7 +2882,7 @@ final class TapMatrix {
     private func cardPicture(_ frame: CGRect) -> CardPicture? {
         let image = XCUIScreen.main.screenshot().image, scale = image.scale
         let px = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale).integral
-        guard let crop = image.cgImage?.cropping(to: px), let countdowns = countdownFrames(frame) else { return nil }
+        guard let crop = image.cgImage?.cropping(to: px), let countdowns = countdownFrames(frame), let working = workingFrames(frame) else { return nil }
         var pixels = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
             guard let context = CGContext(data: buffer.baseAddress, width: crop.width, height: crop.height, bitsPerComponent: 8,
@@ -2873,14 +2893,32 @@ final class TapMatrix {
         }
         guard drawn else { return nil }
         return CardPicture(width: crop.width, height: crop.height, scale: scale, pixels: pixels,
-                           countdowns: countdowns.map { $0.offsetBy(dx: -px.minX / scale, dy: -px.minY / scale) }, image: crop)
+                           countdowns: countdowns.map { $0.offsetBy(dx: -px.minX / scale, dy: -px.minY / scale) },
+                           working: working.map { $0.offsetBy(dx: -px.minX / scale, dy: -px.minY / scale) }, image: crop)
+    }
+
+    /// A working case's two moving parts, by their live elements: the card's one ring, then the one word tapped. [] in
+    /// any other case; nil: not exactly one of each was read (then no picture is the same).
+    private func workingFrames(_ frame: CGRect) -> [CGRect]? {
+        guard let word = workingText else { return [] }
+        guard let scope = scopeFor(frame) else { return nil }
+        var out: [CGRect] = []
+        for q in [scope.progressIndicators, scope.staticTexts.matching(NSPredicate(format: "label == %@", word))] {
+            guard q.count == 1, let f = liveRead(q.element(boundBy: 0), hittability: false)?.0,
+                  frame.contains(CGPoint(x: f.midX, y: f.midY)) else { return nil }
+            out.append(f)
+        }
+        return out
     }
 
     /// Where the card's running countdowns are, each from its live element; nil: not all of them were read. The
     /// Dynamic Island (no scope) has none left out.
     private func countdownFrames(_ frame: CGRect) -> [CGRect]? {
         guard scope != nil else { return [] }
-        guard let scope = scopeFor(frame), let snap = try? scope.snapshot() else { return nil }
+        guard let scope = scopeFor(frame) else { return nil }
+        // None (the open step of an idle card, which lives 10 s): said by one count, not by a snapshot of the card.
+        if scope.staticTexts.matching(NSPredicate(format: "label CONTAINS ':'")).count == 0 { return [] }
+        guard let snap = try? scope.snapshot() else { return nil }
         var labels: [String] = []
         func walk(_ n: XCUIElementSnapshot) { if n.elementType == .staticText, Self.isCountdown(n.label) { labels.append(n.label) }; n.children.forEach(walk) }
         walk(snap)
@@ -2906,6 +2944,26 @@ final class TapMatrix {
         let words: [String], opened: Date
         var before: [String: Int]?, after: [String: Int]?
         var picture: CardPicture?, seconds: TimeInterval = 0
+        /// How long after the tap the last read that still held the step began, and when the tap was (after the step was drawn).
+        var watched: TimeInterval = 0, tappedAt: TimeInterval = 0
+    }
+
+    /// A tap that closes a step can take ~2 s to show: how long after it the step must still be read open.
+    static let stepWatch: TimeInterval = 3
+
+    /// Reads an open step again and again until a read that BEGAN at least `stepWatch` s after the tap (`now`: seconds
+    /// since it), or until it isn't as it was (pure but for its closures, self-tested). `watched`: when the last
+    /// read that still held the step began.
+    static func watchOpenStep(before: [String: Int]?, now: () -> TimeInterval, read: () -> [String: Int]?,
+                              pause: () -> Void) -> (after: [String: Int]?, watched: TimeInterval) {
+        var watched: TimeInterval = 0
+        while true {
+            let at = now(), counts = read()
+            guard counts != nil, counts == before else { return (counts, watched) }
+            watched = at
+            if at >= stepWatch { return (counts, watched) }
+            pause()
+        }
     }
     private var openStep: OpenStep?
 
@@ -2923,11 +2981,12 @@ final class TapMatrix {
     /// Why a text's tap on an open step proves nothing, or changed it (pure, self-tested); nil: the step was open before
     /// and after it, in the tree and in both pictures, and nothing on the card changed.
     static func openStepFault(words: [String], before: [String: Int]?, after: [String: Int]?, seenBefore: Bool, seenAfter: Bool,
-                              picture: String?) -> String? {
+                              watched: TimeInterval, picture: String?) -> String? {
         guard !words.isEmpty, let before, let after else { return "the step wasn't read before and after the tap" }
         func open(_ c: [String: Int]) -> Bool { words.allSatisfy { (c["b:" + $0] ?? 0) + (c["t:" + $0] ?? 0) > 0 } }
         guard open(before), seenBefore else { return "the step wasn't open and drawn before the tap" }
         guard open(after), seenAfter else { return "the step wasn't open and drawn after the tap" }
+        guard watched >= stepWatch else { return String(format: "the step was read only until %.1f s after the tap, not %.0f s", watched, stepWatch) }
         guard before == after else { return "the card's keys or texts changed: \(describeCounts(before)) -> \(describeCounts(after))" }
         return picture.map { "whole card: \($0)" }
     }
@@ -2935,6 +2994,9 @@ final class TapMatrix {
     /// The picture before a text's tap, and whether the case tapped one (then it is judged as a covered point).
     private var pictureBefore: CardPicture?
     private var textTapped = false
+    /// A case on a working word (cases.py `moving`): its ring moves, and nothing else may. `workingText`: the word tapped.
+    private var leavesWorking = false
+    private var workingText: String?
 
     /// Whether a target is still what was read, just before its tap (pure, self-tested): nil, or why not. `live`: the
     /// card's elements of its kind now. A key must be there under its exact label and take a tap; a text may tick.
