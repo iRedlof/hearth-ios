@@ -54,7 +54,9 @@ public struct GoodnightAlert: Sendable {
         let result = await body { standing() == true }
         guard standing() != false else { return result.summary }     // the notification is the newer run's now
         let seen = clock.within(Self.seenWithin) && !Task.isCancelled
-        let untold = seen ? nil : result.untold
+        var repeated = false
+        if let store { do { repeated = try store.toldBefore(result.allUntold) && result.onlyUntoldLights } catch { Self.log(error) } }
+        let untold = seen || repeated ? nil : result.untold
         var check = [.arming, .alreadyArming].contains(result.alarm) ? result.arm.map { GoodnightArmCheck($0, home: home, untold: untold, now: clock.now) } : nil
         // Still arming from the Goodnight before this one: its check goes on.
         if result.alarm == .alreadyArming, var before = kept, before.home == home, !before.shown {
@@ -71,7 +73,7 @@ public struct GoodnightAlert: Sendable {
         if let check {
             // Scheduled before it is stored: a reading that settles it always finds it to remove.
             await show(check.notice(), check.noticeAt.timeIntervalSince(clock.now))
-        } else if seen { await remove() } else { await show(GoodnightNotice(body: result.summary), nil) }
+        } else if seen || (repeated && result.completed) { await remove() } else { await show(GoodnightNotice(body: result.summary), nil) }
         if let store, let id {
             do {
                 switch try store.end(id, check: check, arm: arm, seenOn: result.arm?.seenOn, untold: untold,

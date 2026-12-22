@@ -81,7 +81,8 @@ public struct GoodnightRuntime: Sendable {
         if let mode = plan.armMode { await readAfterDisarm(&alarm, mode, start) }
         return (GoodnightResult(garages: garages.map { .init(name: $0.name, outcome: $0.outcome) },
                                 lights: lights.outcome, lock: lock.outcome, alarm: alarm.outcome, arm: alarm.theirs ? nil : alarm.sent,
-                                untoldLights: lights.untold, lockName: lockName), garages.map(\.id) + lights.ids)
+                                keptWentOff: lights.wentOff.map(\.name), untoldLights: lights.untold, rememberedLights: lights.remembered,
+                                lockName: lockName), garages.map(\.id) + lights.ids)
     }
 
     private var lockID: String? { haConfig.lockId.hasPrefix("lock.") ? haConfig.lockId : nil }
@@ -203,6 +204,11 @@ public struct GoodnightRuntime: Sendable {
         var outcome: GoodnightOutcome
         /// Sent, and not yet seen off.
         var pending = false
+        /// The kept lights that were on, and those of them a later reading shows off.
+        var kept: [(id: String, name: String)] = []
+        var wentOff: [(id: String, name: String)] = []
+        /// Lights Home Assistant only remembers for now.
+        var remembered: [String] = []
         /// On before it, and unavailable since: Hearth can't tell.
         var untold: [String] = []
     }
@@ -220,13 +226,16 @@ public struct GoodnightRuntime: Sendable {
         // of them (QA-202).
         guard !lights.isStillLoading, kept.unknown.isEmpty else { return LightsStep(outcome: .notDone) }
         let ids = lightsToTurnOff(all: lights.ids, keepOn: kept.lights)
-        guard !ids.isEmpty else { return LightsStep(outcome: .done) }
+        let remembered = lights.untold(keeping: kept.lights)
+        guard !ids.isEmpty else { return LightsStep(outcome: .done, remembered: remembered) }
+        let states = Self.states(json) ?? [:]
         // Home Assistant takes a comma-separated list of entities too.
         let sent = await send(step, id: "lights", unless: { latest().keepOnLights != settings.keepOnLights }) { allowed in
             try await client.callService(domain: "light", service: "turn_off", entityId: ids.joined(separator: ","), isAuthorized: allowed)
         }
-        return LightsStep(ids: ids, wereOn: Self.on(ids, in: Self.states(json) ?? [:]), outcome: sent.mayHaveArrived ? .noAnswer : .notDone,
-                          pending: sent.mayHaveArrived)
+        return LightsStep(ids: ids, wereOn: Self.on(ids, in: states), outcome: sent.mayHaveArrived ? .noAnswer : .notDone,
+                          pending: sent.mayHaveArrived,
+                          kept: kept.lights.filter { states[$0] == "on" }.map { ($0, lights.shownName($0)) }, remembered: remembered)
     }
 
     // MARK: - Lock and alarm
@@ -459,6 +468,7 @@ public struct GoodnightRuntime: Sendable {
                 else if garage.outcome == .noAnswer, !garage.sent, let left = left(garage.id) { garage.outcome = .left(left) }
                 return garage
             }
+            lights.wentOff = lights.kept.filter { states[$0.id] == "off" }
             guard lights.pending else { continue }
             // One that was on must read off: a missing one is no answer, an unavailable one can't be told.
             let on = Self.on(lights.ids, in: states)

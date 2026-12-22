@@ -13,6 +13,10 @@ public struct GoodnightLights: Sendable, Equatable {
     /// Lights Home Assistant only remembers (`restored`), by name: their integration hasn't loaded, so
     /// a group among them has lost what marks it as one.
     private let restored: [String: String]
+    /// The single lights' own names.
+    private let names: [String: String]
+    /// Lights that look single but are unavailable now: Home Assistant drops what marks a group then.
+    private let unavailable: Set<String>
 
     /// The entities a group holds, and whether that is all of them. `waiting`: some it lacks are lights
     /// Home Assistant only remembers for now.
@@ -42,6 +46,8 @@ public struct GoodnightLights: Sendable, Equatable {
         isLoaded = false
         held = [:]
         restored = [:]
+        names = [:]
+        unavailable = []
     }
 
     /// Throws when the reply isn't a list of states: the lights weren't read, which is not "no lights".
@@ -62,11 +68,19 @@ public struct GoodnightLights: Sendable, Equatable {
             ($0.id, $0.held(idsByName: idsByName, singleIDs: singleIDs, waitingNames: waitingNames, waitingIDs: waitingIDs))
         }, uniquingKeysWith: { first, _ in first })
         restored = Dictionary(waiting.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        names = Dictionary(single.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        unavailable = Set(single.filter(\.isUnavailable).map(\.id))
     }
 
     /// Home Assistant has lights but has loaded none of them (a restart): what is on can't be told,
-    /// which is not a home without lights.
-    public var isStillLoading: Bool { ids.isEmpty && !restored.isEmpty }
+    /// which is not a home without lights. A single one is taken for what a removed light left behind.
+    public var isStillLoading: Bool { ids.isEmpty && restored.count > 1 }
+
+    /// The lights Home Assistant only remembers, but the kept ones: Hearth can't tell whether they are on.
+    func untold(keeping kept: [String]) -> [String] { restored.keys.filter { !kept.contains($0) }.sorted() }
+
+    /// The name Home Assistant gives a light, else one from its id.
+    func shownName(_ id: String) -> String { names[id] ?? restored[id] ?? Self.name(id) }
 
     /// The lights the saved "Keep on" choices keep on, each once. A group chosen before QA-202 stands
     /// for the lights it holds, a segment for its strip. `unknown`: the choices whose lights Hearth
@@ -81,8 +95,10 @@ public struct GoodnightLights: Sendable, Equatable {
 
     /// What the "Keep on" sheet says for each saved choice whose lights Hearth can't tell.
     public func unknownLines(_ config: GoodnightConfig) -> [String] {
-        keptOn(config).unknown.map {
+        let listed = Set(unlisted(config).map(\.id))
+        return keptOn(config).unknown.map {
             "Hearth can't tell which lights are in \(held[$0]?.name ?? restored[$0] ?? Self.name($0)). Choose them here."
+                + (listed.contains($0) ? " If it was removed, untick it." : "")
         }
     }
 
@@ -103,13 +119,15 @@ public struct GoodnightLights: Sendable, Equatable {
 
     /// The settings Save stores for the rows ticked, `chosen`: exactly those. A listed group Hearth
     /// can't tell goes, as its line asked the person to choose. They are marked as single lights,
-    /// unless an older choice that isn't available now stays: that may be a group. With no list to
-    /// choose from, the settings stand.
+    /// unless an older choice that isn't available now stays: that may be a group, even one that looks
+    /// single while it is unavailable. With no list to choose from, the settings stand.
     public func saving(_ chosen: [String], over config: GoodnightConfig) -> GoodnightConfig {
         guard isLoaded else { return config }
         let waiting = Set(unlisted(config).map(\.id))
         let kept = chosen.filter { ids.contains($0) || waiting.contains($0) }
-        let mayBeGroup = kept.contains { waiting.contains($0) && !resolve($0, in: config).complete }
+        let mayBeGroup = kept.contains {
+            unavailable.contains($0) || (waiting.contains($0) && !resolve($0, in: config).complete)
+        }
         return config.keepingOn(kept, single: mayBeGroup ? nil : true)
     }
 
@@ -139,6 +157,7 @@ public struct GoodnightLights: Sendable, Equatable {
         let name: String
         let isSingle: Bool
         let isRestored: Bool
+        let isUnavailable: Bool
         private let isSegmentOnly: Bool
         private let memberIDs: [String]?
         private let memberNames: [String]?
@@ -157,6 +176,7 @@ public struct GoodnightLights: Sendable, Equatable {
             ]
             isSingle = lightIsSingle(row)
             isSegmentOnly = !isSingle && !lightIsGroup(row)
+            isUnavailable = state["state"] as? String == "unavailable"
             isRestored = attributes["restored"] as? Bool ?? false
             memberIDs = attributes["entity_id"] as? [String]
             memberNames = attributes["lights"] as? [String]

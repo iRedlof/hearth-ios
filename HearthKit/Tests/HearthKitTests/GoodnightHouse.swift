@@ -58,6 +58,9 @@ final class GoodnightHouse: @unchecked Sendable {
     var ignored: Set<String> = []
     /// What a light becomes when it is switched off, if not `off`.
     var offAs: [String: String] = [:]
+    /// What a light takes along when it is switched off (a group nothing marks as one), and to what state.
+    var along: [String: [String]] = [:]
+    var alongState = "off"
     /// The whole `/api/states` reply, in place of the house's.
     var statesReply: String?
 
@@ -205,7 +208,8 @@ final class GoodnightHouse: @unchecked Sendable {
             return
         }
         if new == "closing" { closingUntil[id] = continuous + closing }
-        states = states.map { $0.id == id ? ($0.id, new == "off" ? offAs[id] ?? new : new, $0.more) : $0 }
+        let taken = new == "off" ? along[id] ?? [] : []
+        states = states.map { $0.id == id ? ($0.id, new == "off" ? offAs[id] ?? new : new, $0.more) : taken.contains($0.id) ? ($0.id, alongState, $0.more) : $0 }
     }
 
     private func row(_ entity: (id: String, state: String, more: String)) -> String {
