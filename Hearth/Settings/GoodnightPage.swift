@@ -103,8 +103,9 @@ struct GoodnightPage: View {
         .sheet(isPresented: $showKeepOnPicker) {
             KeepOnLightsSheet(
                 // A group saved before QA-202 shows as its lamps, or as a line when they can't be told.
-                selectedLights: lights.keptOn(config).lights,
+                selectedLights: lights.ticked(config),
                 allLights: lights.ids,
+                unlisted: lights.unlisted(config),
                 unknownLines: lights.unknownLines(config),
                 onSave: { kept in
                     config = lights.saving(kept, over: config)
@@ -422,15 +423,18 @@ private struct ArmModePickerSheet: View {
 private struct KeepOnLightsSheet: View {
     @State private var selectedLights: [String]
     let allLights: [String]
+    /// Saved choices that aren't available now: listed last, ticked, so only a tap drops one.
+    let unlisted: [GoodnightLights.Unlisted]
     /// A saved group whose lights Hearth can't tell, one line each.
     let unknownLines: [String]
     let onSave: ([String]) -> Void
     let onCancel: () -> Void
 
-    init(selectedLights: [String], allLights: [String], unknownLines: [String],
+    init(selectedLights: [String], allLights: [String], unlisted: [GoodnightLights.Unlisted], unknownLines: [String],
          onSave: @escaping ([String]) -> Void, onCancel: @escaping () -> Void) {
         _selectedLights = State(initialValue: selectedLights)
         self.allLights = allLights
+        self.unlisted = unlisted
         self.unknownLines = unknownLines
         self.onSave = onSave
         self.onCancel = onCancel
@@ -439,7 +443,7 @@ private struct KeepOnLightsSheet: View {
     var body: some View {
         NavigationStack {
             HearthPage("Keep on at night") {
-                if allLights.isEmpty {
+                if allLights.isEmpty && unlisted.isEmpty {
                     HearthGroup {
                         HearthTextRow("No lights found. Check that Home Assistant is connected.")
                     }
@@ -449,18 +453,13 @@ private struct KeepOnLightsSheet: View {
                             ForEach(unknownLines, id: \.self) { HearthTextRow($0) }
                         }
                     }
-                    HearthLazyGroup(allLights, id: \.self) { lightId in
-                        Button {
-                            if selectedLights.contains(lightId) {
-                                selectedLights.removeAll { $0 == lightId }
-                            } else {
-                                selectedLights.append(lightId)
-                            }
-                        } label: {
-                            HearthChoiceRow(lightName(lightId), selected: selectedLights.contains(lightId))
+                    if !allLights.isEmpty {
+                        HearthLazyGroup(allLights, id: \.self) { choice($0, name: GoodnightLights.name($0)) }
+                    }
+                    if !unlisted.isEmpty {
+                        HearthGroup {
+                            ForEach(unlisted) { choice($0.id, name: $0.name, subtitle: "Not available now") }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityValue(selectedLights.contains(lightId) ? "Selected" : "Not selected")
                     }
                 }
             }
@@ -469,8 +468,18 @@ private struct KeepOnLightsSheet: View {
         }
     }
 
-    private func lightName(_ entityId: String) -> String {
-        GoodnightLights.name(entityId)
+    private func choice(_ id: String, name: String, subtitle: String? = nil) -> some View {
+        Button {
+            if selectedLights.contains(id) {
+                selectedLights.removeAll { $0 == id }
+            } else {
+                selectedLights.append(id)
+            }
+        } label: {
+            HearthChoiceRow(name, subtitle: subtitle, selected: selectedLights.contains(id))
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(selectedLights.contains(id) ? "Selected" : "Not selected")
     }
 }
 

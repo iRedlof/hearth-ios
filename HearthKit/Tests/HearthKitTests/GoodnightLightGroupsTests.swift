@@ -199,21 +199,77 @@ struct GoodnightLightGroupsTests {
     }
 
     /// After a restart, a light whose integration hasn't loaded is `restored`, without the attributes
-    /// that mark a group. It is never switched or listed; kept, it can't be told, marked or not.
-    @Test func aRestoredKeptLightCantBeTold() async throws {
+    /// that mark a group. It is never switched or listed. Kept by an older choice it can't be told;
+    /// chosen as a single light it is that light, and stays kept without stopping the others.
+    @Test func aRestoredKeptLight() async throws {
         let states = Self.home([("light.test_lamp", "Test lamp", ""), ("light.test_room", "Test room", #","restored":true"#)])
         #expect(try GoodnightLights(statesJson: states).ids == ["light.test_lamp"])
-        for single in [false, true] {
-            let (sent, result) = await goodnight(keepOn: ["light.test_room"], single: single, statesReply: states)
-            #expect(sent.all.isEmpty && !result.lightsOff)
-        }
+        let old = await goodnight(keepOn: ["light.test_room"], statesReply: states)
+        #expect(old.sent.all.isEmpty && !old.result.lightsOff)
+        let marked = await goodnight(keepOn: ["light.test_room"], single: true, statesReply: states)
+        #expect(marked.sent.all == ["light.test_lamp"] && marked.result.lightsOff)
         #expect(try GoodnightLights(statesJson: states).unknownLines(Self.saved(["light.test_room"]))
             == ["Hearth can't tell which lights are in Test room. Choose them here."])
+        #expect(try GoodnightLights(statesJson: states).unknownLines(Self.saved(["light.test_room"], single: true)).isEmpty)
         let group = Self.home([("light.test_lamp", "Test lamp", ""), ("light.test_inner", "Test inner", #","restored":true"#),
                                ("light.test_group", "Test group", #","entity_id":["light.test_inner"]"#)])
-        #expect(try GoodnightLights(statesJson: group).keptOn(Self.saved(["light.test_group"])).unknown == ["light.test_group"])
+        for single in [false, true] {
+            #expect(try GoodnightLights(statesJson: group).keptOn(Self.saved(["light.test_group"], single: single)).unknown == ["light.test_group"])
+        }
         // Restored, but not kept: the rest are switched.
         #expect(await goodnight(keepOn: [], statesReply: states).sent.all == ["light.test_lamp"])
+    }
+
+    /// Save pressed while the light's integration is down: once it is back, it is still kept (#322 review).
+    @Test(arguments: [false, true]) func saveDuringAnOutageKeepsTheLight(single: Bool) async throws {
+        let lamp = ("light.test_lamp", "Test lamp", ""), spot = ("light.test_spot", "Test spot", "")
+        let down = Self.home([lamp, ("light.test_spot", "Test spot", #","restored":true"#)])
+        let gone = Self.home([lamp])
+        let back = Self.home([lamp, spot])
+        for outage in [down, gone] {
+            let lights = try GoodnightLights(statesJson: outage)
+            let before = Self.saved(["light.test_spot"], single: single)
+            #expect(lights.unlisted(before) == [.init(id: "light.test_spot", name: outage == down ? "Test spot" : "Test Spot")])
+            #expect(lights.ticked(before) == ["light.test_spot"])
+            let after = lights.saving(lights.ticked(before), over: before)
+            #expect(after == before, "unchanged, and an older choice stays unmarked")
+            let both = lights.saving(["light.test_spot", "light.test_lamp"], over: before)
+            #expect(both.keepOnLights == ["light.test_spot", "light.test_lamp"])
+            #expect(both.keepOnAreSingle == before.keepOnAreSingle)
+            let night = await goodnight(keepOn: after.keepOnLights, single: single, statesReply: back)
+            #expect(night.sent.all == ["light.test_lamp"] && night.result.lightsOff)
+            // Unticked on purpose, it goes.
+            let dropped = lights.saving([], over: before)
+            #expect(dropped.keepOnLights.isEmpty && dropped.keepOnAreSingle == true)
+        }
+    }
+
+    /// An older group that can't be told only because lights in it aren't loaded stays too, by member
+    /// or by Hue name, and so does a segment whose strip isn't loaded.
+    @Test(arguments: [#","entity_id":["light.test_lamp","light.test_spot"]"#, #","is_hue_group":true,"lights":["Test lamp","Test spot"]"#])
+    func saveDuringAnOutageKeepsAnOlderGroup(more: String) throws {
+        func lights(_ spot: String) throws -> GoodnightLights {
+            try GoodnightLights(statesJson: Self.home([("light.test_lamp", "Test lamp", ""), ("light.test_spot", "Test spot", spot),
+                                                       ("light.test_room", "Test room", more)]))
+        }
+        let down = try lights(#","restored":true"#), before = Self.saved(["light.test_room"])
+        #expect(down.unlisted(before) == [.init(id: "light.test_room", name: "Test room")])
+        let after = down.saving(down.ticked(before), over: before)
+        #expect(after.keepOnLights == ["light.test_lamp", "light.test_room"] && after.keepOnAreSingle == nil)
+        #expect(try lights("").keptOn(after) == (["light.test_lamp", "light.test_spot"], []))
+        let strip = try GoodnightLights(statesJson: Self.home([("light.tv", "Test TV", #","restored":true"#), ("light.tv_segment_1", "Test TV Segment 1", "")]))
+        let segment = Self.saved(["light.tv_segment_1"])
+        #expect(strip.saving(strip.ticked(segment), over: segment) == segment)
+    }
+
+    /// Every light restored: nothing is known, which isn't "no lights".
+    @Test func aHouseStillLoadingItsLightsIsNotDone() async {
+        let states = Self.home([("light.test_lamp", "Test lamp", #","restored":true"#), ("light.test_spot", "Test spot", #","restored":true"#)])
+        for keepOn in [[], ["light.test_lamp"]] {
+            let (sent, result) = await goodnight(keepOn: keepOn, single: true, statesReply: states)
+            #expect(sent.all.isEmpty && !result.lightsOff)
+            #expect(sent.recorded == nil)
+        }
     }
 
     /// One kept bulb without power is unavailable, not restored: it doesn't stop the others.
@@ -308,7 +364,10 @@ struct GoodnightLightGroupsTests {
         let page = try String(contentsOf: root.appendingPathComponent("Hearth/Settings/GoodnightPage.swift"), encoding: .utf8)
         #expect(page.contains("lights = try GoodnightLights(statesJson: await client.allStatesJson())"))
         #expect(page.contains("allLights: lights.ids"))
-        #expect(page.contains("selectedLights: lights.keptOn(config).lights"))
+        #expect(page.contains("selectedLights: lights.ticked(config)"))
+        #expect(page.contains("unlisted: lights.unlisted(config)"))
+        #expect(page.contains(#"ForEach(unlisted) { choice($0.id, name: $0.name, subtitle: "Not available now") }"#))
+        #expect(page.contains("if allLights.isEmpty && unlisted.isEmpty {"))
         #expect(page.contains("unknownLines: lights.unknownLines(config)"))
         #expect(page.contains("config = lights.saving(kept, over: config)"))
         #expect(page.contains(".id(lights.isLoaded)"))

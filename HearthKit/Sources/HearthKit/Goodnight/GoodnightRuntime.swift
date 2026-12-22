@@ -225,6 +225,7 @@ public enum GoodnightRuntime {
             panelSupportsNight = false
         }
 
+        if lights.isStillLoading { lightsProblem = HaError("Home Assistant hasn't loaded the lights") }
         let kept = lights.keptOn(config)
         if !kept.unknown.isEmpty { lightsProblem = HaError("Couldn't tell which lights a kept group holds") }
         return HouseState(allLights: lights.ids, keepOn: kept.lights, lightsProblem: lightsProblem,
