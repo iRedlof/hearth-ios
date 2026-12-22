@@ -305,6 +305,8 @@ assert asked and all("hittability: isButton" in l or "hittability: false" in l o
 target = eng[eng.index("struct Target {"):]; target = target[:target.index("\n    }\n")]
 assert target.index("tapFault(") < target.index("engine.tap("), "a target is tapped before it is read again"
 app = eng[eng.index("private func perform("):]; app = app[:app.index("\n    }\n")]; assert app.count("tapAppKey(") == 4 and app.count("tapStill(") == 2 and "query.element" not in app
+# An app key below the fold is scrolled to as a person does (run of 3ec9b22e: "Card style" at y 1124 was refused), a few times at most.
+key = fun("tapAppKey"); assert "scrolls: Int = 6" in key and "scrolls: scrolls - 1, lastY: y" in key and key.index("Self.scrollTo(") < key.index('"NOT TAPPABLE:')
 # A text's tap is judged as a covered point: nothing but "nothing happens", nothing read, the whole card's picture.
 assert 'if textTapped { judged["coveredPoint"] = true }' in fun("runCase") and "pictureBefore = cardPicture(frame)" in app
 judge = fun("judge"); covered = judge[judge.index('if expect["coveredPoint"] as? Bool == true {'):]

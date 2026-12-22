@@ -2785,8 +2785,8 @@ final class TapMatrix {
 
     /// Taps the app's one key among `query`'s matches. A match off screen or without a size is never asked and never
     /// tapped (run O: "ChargePoint, 1 plugs free", scrolled off to x 1504, ended the method); none left: the step
-    /// fails with why, and the run goes on.
-    private func tapAppKey(_ query: XCUIElementQuery, name: String) -> Bool {
+    /// fails with why, and the run goes on. A key below or above what the page shows is scrolled to first, as a person does.
+    private func tapAppKey(_ query: XCUIElementQuery, name: String, scrolls: Int = 6, lastY: CGFloat? = nil) -> Bool {
         var found: [(el: XCUIElement, match: AppMatch)] = [], refused: [String] = [], refusedKeys: [AppMatch] = []
         for i in 0..<min(query.count, 12) {
             let el = query.element(boundBy: i)
@@ -2797,11 +2797,30 @@ final class TapMatrix {
             found.append((el, match))
         }
         if !refused.isEmpty { NSLog("TAPMATRIX %@ not tappable: %@", name, refused.joined(separator: "; ")) }
+        if found.isEmpty, scrolls > 0, let (y, drag) = Self.scrollTo(refusedKeys, screen: springboard.frame, scrolling: lastY != nil), lastY.map({ abs($0 - y) > 5 }) ?? true {
+            let middle = hearth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: drag)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            Thread.sleep(forTimeInterval: 0.6)
+            return tapAppKey(query, name: name, scrolls: scrolls - 1, lastY: y)
+        }
         guard !found.isEmpty else { lastAmbiguity = "NOT TAPPABLE: \(name): \(refused)"; return false }
         guard let key = Self.appKey(found.map(\.match), refused: refusedKeys) else {
             lastAmbiguity = "AMBIGUOUS: \(found.count) hittable \(name) in the top layer: \(found.map(\.match.described)); not tappable: \(refused)"; return false
         }
         return tapStill(found[key].el, name: name, was: found[key].match)
+    }
+
+    /// Where the one key that is only scrolled out of view is, and how far to drag the page toward it (pure, self-tested).
+    /// nil: another key, a key off to the side, or one that is on the screen (covered): never scrolled for. Once
+    /// `scrolling`, on until it is clear of the page's own bars (the middle three fifths).
+    static func scrollTo(_ refused: [AppMatch], screen: CGRect, scrolling: Bool) -> (y: CGFloat, drag: CGFloat)? {
+        let keys = refused.filter { !$0.isText }
+        guard keys.count == 1, let f = keys.first?.frame, f.width > 0.5, f.height > 0.5,
+              f.midX >= screen.minX, f.midX < screen.maxX else { return nil }
+        let clear = scrolling ? screen.insetBy(dx: 0, dy: screen.height * 0.2) : screen
+        guard f.midY < clear.minY || f.midY >= clear.maxY else { return nil }
+        let most = screen.height * 0.35   // from the middle: the drag stays on the page
+        return (f.midY, min(most, max(-most, screen.midY - f.midY)))
     }
 
     /// Taps an element once two reads in a row agree on its label and place (up to 3 s: a banner slides in).

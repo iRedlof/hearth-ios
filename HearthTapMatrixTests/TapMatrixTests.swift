@@ -3564,6 +3564,20 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNil(TapMatrix.appKey([title], refused: [row]), "a refused button's own title was tapped in its place")
         XCTAssertEqual(TapMatrix.appKey([row, title], refused: [match("Button", "Home Assistant, far", 1504)]), 0, "another button, off screen, blocked the row")
         XCTAssertNil(TapMatrix.appKey([]), "nothing resolved")
+        // A key below or above what the page shows is scrolled to; one off to the side, covered, or one of two isn't.
+        func at(_ y: CGFloat, x: CGFloat = 16, kind: String = "Button") -> TapMatrix.AppMatch {
+            TapMatrix.AppMatch(kind: kind, label: "Card style", frame: CGRect(x: x, y: y, width: 370, height: 62), isText: kind == "Text")
+        }
+        func drag(_ hits: [TapMatrix.AppMatch], _ scrolling: Bool = false) -> CGFloat? { TapMatrix.scrollTo(hits, screen: phone, scrolling: scrolling)?.drag }
+        XCTAssertTrue((drag([at(1124), at(1137, kind: "Text")]) ?? 0) < -100, "a key below the page wasn't scrolled to")
+        XCTAssertTrue((drag([at(-300)]) ?? 0) > 100, "a key above the page wasn't scrolled to")
+        XCTAssertTrue(abs(drag([at(5000)]) ?? 999) < phone.height / 2, "the drag leaves the page")
+        XCTAssertNil(drag([at(400)]), "a covered key was scrolled")
+        XCTAssertNil(drag([at(1124, x: 1504)]), "a key off to the side was scrolled to")
+        XCTAssertNil(drag([at(1124), at(1300)]), "one of two keys was scrolled to")
+        XCTAssertNil(drag([at(1137, kind: "Text")]), "a text alone was scrolled to")
+        XCTAssertNotNil(drag([at(phone.maxY - 70)], true), "a key under the page's bottom bar stopped the scroll")
+        XCTAssertNil(drag([at(400)], true), "the scroll went on past the key")
         XCTAssertFalse(TapMatrix.samePlace(row, match("Button", "Home Assistant, Our Home", 40)), "a row that moved was tapped")
         XCTAssertFalse(TapMatrix.samePlace(row, match("Button", "Sign out", 16)), "another key at its place was tapped")
         XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: ["Discard changes?"], drawnNow: true),
