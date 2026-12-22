@@ -34,6 +34,14 @@ import Testing
             (#"{"error":{"message":"\#(secret)"}}"#, "error in the reply (object)"),
             (#"{"error":{"code":1234567890}}"#, "error in the reply (object)"),
             (#"{"error":{"code":4.5}}"#, "error in the reply (object)"),
+            (#"{"error":\#(Int.min)}"#, "error in the reply (number)"),
+            (#"{"error":"\#(Int.min)"}"#, "error in the reply (text)"),
+            (#"{"error":\#(Int.max)}"#, "error in the reply (number)"),
+            (#"{"error":{"code":-9223372036854775809,"status":1e300}}"#, "error in the reply (object)"),
+            (#"{"error":-99999.5}"#, "error in the reply (number)"),
+            (#"{"error":-99999}"#, "error in the reply (number, code -99999)"),
+            (#"{"error":100000}"#, "error in the reply (number)"),
+            (#"{"error":"\#(String(repeating: "9", count: 5000))"}"#, "error in the reply (text)"),
             (#"{"error":null,"charging_status":{"error_message":"\#(secret)","error_code":7}}"#,
              "error in the reply (null); error_message in charging_status (text, code 7)"),
         ]
@@ -217,7 +225,10 @@ import Testing
                                                     device: "dashboard"))
         #expect(runs.another(than: b) && !runs.another(than: a))
         let again = try await h.restarted()
-        for unit in again.accounts.all { await unit.runtime.tick() }
+        for unit in again.accounts.all {
+            unit.stub.setDefault(.userStatus, .offline(.timedOut)) // a reading would end the run
+            await unit.runtime.tick()
+        }
         let restarted = try #require(again.accounts[b])
         let next = await restarted.runtime.context.runs
         #expect(next.another(than: b), "a restart knows it too")

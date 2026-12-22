@@ -111,7 +111,8 @@ enum StaleNumbersPolicy {
         case let number as NSNumber where !Self.isBool(number): Int(exactly: number.doubleValue)
         default: nil
         }
-        return found.flatMap { abs($0) <= 99_999 ? $0 : nil }
+        // Never `abs`: it traps on Int.min.
+        return found.flatMap { (-99_999...99_999).contains($0) ? $0 : nil }
     }
 
     private static func isBool(_ number: NSNumber) -> Bool {

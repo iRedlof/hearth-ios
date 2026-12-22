@@ -201,14 +201,11 @@ public func cpOwnedObservation(statusJson: String, inlineJson: String? = nil,
               let duration = cpOwnedInteger(state?["duration"]), duration >= 0 else {
             throw CpObservationError.malformed
         }
-        let sum = start.addingReportingOverflow(duration)
-        let startMillis = start.multipliedReportingOverflow(by: 1_000)
-        let deadlineMillis = sum.partialValue.multipliedReportingOverflow(by: 1_000)
-        guard !sum.overflow, !startMillis.overflow, !deadlineMillis.overflow else {
+        guard let times = CpNumberLimits.offerTimes(start: start, length: duration) else {
             throw CpObservationError.malformed
         }
         if start > 0, duration > 0 {
-            startMs = startMillis.partialValue; deadlineMs = deadlineMillis.partialValue
+            startMs = times.startMs; deadlineMs = times.untilMs
         }
     }
     if let requested = details.allowanceToken, requested != token { throw CpObservationError.detailsChanged }
