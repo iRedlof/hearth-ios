@@ -39,7 +39,7 @@ struct BeaconPanelTile: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius * growth))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([tile.name, tile.reading, tile.tieBreaker ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
+            .accessibilityLabel(tile.accessibilityLabel)
     }
 
     @ViewBuilder private var content: some View {
