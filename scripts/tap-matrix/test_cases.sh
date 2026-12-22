@@ -498,7 +498,7 @@ assert {r for r in left if r.startswith(("W-", "CPW-", "CPB-"))} == {r for r, s,
 assert set(reads) == {"CPB-STEP-TEXT", "CPB-STEP-LOADING", "CPW-13-WORKING", "W-ALL-WORKING", "W-ALL-DISABLED"}, reads
 assert sum(c["row"] == "W-ALL-DISABLED" and any(x.get("atRest") for x in c["target"].get("steps", [])) for g in groups for c in g["cases"]) == 4
 rest = {r for r, s, how in cases.off_key_rows(groups) if how == "atRest"}
-assert rest == {"W-LIGHTS-UNAVAIL", "W-THERMO-FAILED", "W-THERMO-LITKEY", "W-TILE-UNAVAIL"}, rest
+assert rest == {"W-LIGHTS-UNAVAIL", "W-THERMO-FAILED", "W-THERMO-LITKEY", "W-TILE-UNAVAIL", "W-ALL-DISABLED"}, rest
 doc = json.load(open(docs + "cases.json")); assert doc["notProvenLanded"] == left and doc["readsNotJudged"] == reads
 r = fn("runCase"); assert r.index("expectCaught(&expect)") < r.index("caseStart()") < r.index("perform(target"), "a point's count is read before its tap"
 t = p[p.index('step["tapText"] as? String'):p.index('step["tapTextNear"]')]

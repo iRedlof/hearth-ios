@@ -10340,6 +10340,33 @@
       "kind": "flow",
       "steps": [
        {
+        "tapKey": "^Raise heat setpoint"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "climate.set_temperature"
+        ]
+       },
+       {
+        "tapText": "^Raise heat setpoint, .*, unavailable$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:thermo-choices#2",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
         "stub": {
          "ha": 500,
          "id": "B-idle"
@@ -10362,33 +10389,6 @@
        },
        {
         "atRest": true,
-        "tapText": "^Raise heat setpoint, .*, unavailable$"
-       }
-      ]
-     }
-    },
-    {
-     "expect": {
-      "outcome": "noop"
-     },
-     "id": "ws:thermo-choices#2",
-     "row": "W-ALL-DISABLED",
-     "target": {
-      "kind": "flow",
-      "steps": [
-       {
-        "tapKey": "^Raise heat setpoint"
-       },
-       {
-        "wait": 1.5
-       },
-       {
-        "mark": true,
-        "sent": [
-         "climate.set_temperature"
-        ]
-       },
-       {
         "tapText": "^Raise heat setpoint, .*, unavailable$"
        }
       ]
