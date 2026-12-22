@@ -1,0 +1,685 @@
+{
+ "anchors": {
+  "HearthWidgets/CpLiveActivityWidget.swift::CpLiveActivityWidget.body::widget-url::cpDetailsLink": [
+   "DI-C-TAP",
+   "DL-DETAILS"
+  ],
+  "HearthWidgets/HearthWidgetBundle.swift::CompactThermostatEntryView.body::widget-url::thermostatReadingsURL": [
+   "W-THERMO-BLANK",
+   "W-THERMO-LITKEY",
+   "W-THERMO-LOCKRECT",
+   "W-THERMO-LOCKCIRC",
+   "DL-THERMO"
+  ],
+  "HearthWidgets/HearthWidgetBundle.swift::ThermostatBeaconEntryView.body::widget-url::thermostatReadingsURL": [
+   "W-THERMO-BLANK",
+   "W-THERMO-REFRESH-NOORIGIN",
+   "DL-THERMO"
+  ],
+  "Shared/AlarmBeaconView.swift::AlarmBeaconView.actionLabel::key-face::BeaconPanelKey": [
+   "W-ALL-WORKING"
+  ],
+  "Shared/AlarmBeaconView.swift::AlarmBeaconView.actionsRow::button-intent::AlarmControlIntent": [
+   "W-ALARM-ARM",
+   "W-ALARM-RETRY"
+  ],
+  "Shared/AlarmBeaconView.swift::AlarmBeaconView.actionsRow::button-intent::AlarmGatedIntent": [
+   "W-ALARM-DISARM",
+   "W-ALARM-RETRY"
+  ],
+  "Shared/AlarmBeaconView.swift::AlarmBeaconView.actionsRow::button-intent::WidgetRefreshIntent": [
+   "W-ALARM-CHECK"
+  ],
+  "Shared/AlarmBeaconView.swift::AlarmBeaconView.checkAgainKey::button-intent::WidgetRefreshIntent": [
+   "W-ALARM-CHECK"
+  ],
+  "Shared/AlarmBeaconView.swift::AlarmBeaconView.doorButton::button-intent::AlarmControlIntent": [
+   "W-LOCK-LOCK"
+  ],
+  "Shared/AlarmBeaconView.swift::AlarmBeaconView.doorButton::button-intent::AlarmGatedIntent": [
+   "W-LOCK-UNLOCK"
+  ],
+  "Shared/AlarmBeaconView.swift::AlarmBeaconView.doorControl::button-intent::HaSetupIntent": [
+   "W-ALL-SETUP"
+  ],
+  "Shared/AlarmBeaconView.swift::AlarmBeaconView.doorRow::button-intent::HaSetupIntent": [
+   "W-ALARM-NODOOR"
+  ],
+  "Shared/AlarmBeaconView.swift::AlarmBeaconView.heldDoorKey::button-intent::AlarmControlIntent": [
+   "W-LOCK-RETRY"
+  ],
+  "Shared/AlarmBeaconView.swift::AlarmBeaconView.heldDoorKey::button-intent::AlarmGatedIntent": [
+   "W-LOCK-RETRY"
+  ],
+  "Shared/AlarmBeaconView.swift::AlarmBeaconView.heldDoorKey::button-intent::LockCheckAgainIntent": [
+   "W-LOCK-CHECK"
+  ],
+  "Shared/AlarmBeaconView.swift::AlarmBeaconView.recoveryKey::button-intent::HaSetupIntent": [
+   "W-ALL-SETUP"
+  ],
+  "Shared/AlarmCompactDoorRow.swift::AlarmCompactDoorLabel.body::hit-shape::frameMin": [
+   "W-ALL-EDGE"
+  ],
+  "Shared/AlarmGarageRowView.swift::AlarmGarageRowView.control::button-intent::DoorActionIntent": [
+   "W-GARAGE-OPEN",
+   "W-GARAGE-STOP"
+  ],
+  "Shared/AlarmGarageRowView.swift::AlarmGarageRowView.control::button-intent::DoorCheckAgainIntent": [
+   "W-GARAGE-CHECK"
+  ],
+  "Shared/AlarmGarageRowView.swift::AlarmGarageRowView.control::button-intent::DoorCloseIntent": [
+   "W-GARAGE-CLOSE"
+  ],
+  "Shared/AlarmGarageRowView.swift::AlarmGarageRowView.control::button-intent::HaSetupIntent": [
+   "W-ALL-SETUP"
+  ],
+  "Shared/BeaconFreshness.swift::BeaconFreshness.body::button-intent::CpWidgetRefreshIntent": [
+   "CPB-ALL-REFRESH"
+  ],
+  "Shared/BeaconFreshness.swift::BeaconFreshness.body::button-intent::WidgetRefreshIntent": [
+   "W-ALL-REFRESH"
+  ],
+  "Shared/BeaconFreshness.swift::BeaconFreshness.body::invalidatable-label::invalidatableContent": [
+   "CPB-ALL-TEXT",
+   "W-ALL-STAMP"
+  ],
+  "Shared/BeaconFreshness.swift::BeaconFreshness.refreshLabel::invalidatable-label::invalidatableContent": [
+   "W-ALL-REFRESH",
+   "CPB-ALL-REFRESH"
+  ],
+  "Shared/CarBeaconView.swift::CarBeaconView.actionLabel::key-face::BeaconPanelKey": [
+   "W-CAR-TESLA",
+   "W-ALL-SETUP"
+  ],
+  "Shared/CarBeaconView.swift::CarBeaconView.openTesla::button-intent::HaSetupIntent": [
+   "W-ALL-SETUP",
+   "W-CAR-SETTINGS"
+  ],
+  "Shared/CarBeaconView.swift::CarBeaconView.openTesla::link::URL(string: \"tesla://\")!": [
+   "W-CAR-TESLA",
+   "DL-TESLA"
+  ],
+  "Shared/CarBeaconView.swift::CarReadableSummary.navigation::link::destination": [
+   "W-CAR-XXXL",
+   "W-CAR-XXXL-REFRESH",
+   "DL-CAR"
+  ],
+  "Shared/CarBeaconView.swift::CarWidgetPresentation.body::widget-url::destination": [
+   "W-CAR-BLANK",
+   "DL-CAR"
+  ],
+  "Shared/CompactThermostat/CompactThermostatParts.swift::CtKey.body::button-intent::intent": [
+   "W-THERMO-STEP",
+   "W-THERMO-MODEKEY",
+   "W-THERMO-LITKEY"
+  ],
+  "Shared/CompactThermostat/CompactThermostatParts.swift::CtKey.body::hit-shape::contentShape": [
+   "W-ALL-EDGE"
+  ],
+  "Shared/CpBeaconView.swift::CpBeaconView.openKey::link::URL(string: \"chargepoint://\")!": [
+   "CPB-IDLE-OPEN",
+   "DL-CPOPEN"
+  ],
+  "Shared/CpBeaconView.swift::CpBeaconView.routed::bare-label::": [
+   "CPB-ALL-TEXT",
+   "CPW-ALL-OFFKEY"
+  ],
+  "Shared/CpBeaconView.swift::CpBeaconView.routed::button-intent::CpCommandIntent": [
+   "CPW-21-KEEP",
+   "CPW-21-DONE"
+  ],
+  "Shared/CpBeaconView.swift::CpBeaconView.routed::button-intent::CpConfirmOpenIntent": [
+   "CPB-IDLE-JOIN",
+   "CPB-IDLE-JOINAUTO",
+   "CPB-IDLE-PILL",
+   "CPB-SOON-JOIN",
+   "CPB-PAUSED-PILL",
+   "CPB-RUN-PILL"
+  ],
+  "Shared/CpBeaconView.swift::CpBeaconView.routed::button-intent::CpSetupIntent": [
+   "CPB-SIGNEDOUT-PHONE",
+   "CPB-SIGNEDOUT-PILL",
+   "CPB-SETUP"
+  ],
+  "Shared/CpBeaconView.swift::CpBeaconView.routed::button-intent::CpSetupIntent#2": [
+   "CPB-SIGNEDOUT-PHONE",
+   "CPB-SIGNEDOUT-PILL",
+   "CPB-SETUP"
+  ],
+  "Shared/CpBeaconView.swift::CpBeaconView.routed::button-intent::CpWidgetRefreshIntent": [
+   "CPB-ALL-REFRESH"
+  ],
+  "Shared/CpBeaconView.swift::CpBeaconView.routed::link::URL(string: \"chargepoint://\")!": [
+   "CPB-UNREACH",
+   "CPB-NOTALLOWED",
+   "CPB-UPDATE",
+   "CPB-WAITING",
+   "CPB-CHECKING",
+   "DL-CPOPEN"
+  ],
+  "Shared/CpBeaconView.swift::CpBeaconView.routed::link::cpBrainPageLink": [
+   "CPB-SIGNEDOUT",
+   "CPB-SIGNEDOUT-PILL",
+   "CPB-SETUP",
+   "DL-BRAIN"
+  ],
+  "Shared/CpBeaconView.swift::CpBeaconView.routed::link::cpExcludedChargersLink": [
+   "CPB-ZERO",
+   "DL-EXCLUDED"
+  ],
+  "Shared/CpBeaconView.swift::CpBeaconView.routed::link::cpHearthHomeLink": [
+   "CPB-HASIGNIN",
+   "CPB-NOTLINKED",
+   "DL-HOME"
+  ],
+  "Shared/CpCard/CpCardParts.swift::CpLiveAutoPill.body::hit-shape::frameMin": [
+   "CPW-ALL-RAIL",
+   "CPW-ALL-EDGE",
+   "LA-ALL-EDGE"
+  ],
+  "Shared/CpCard/CpCardParts.swift::CpLiveAutoPill.body::hit-shape::frameMin#2": [
+   "CPW-ALL-RAIL",
+   "CPW-ALL-EDGE",
+   "LA-ALL-EDGE"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::bare-label::": [
+   "LA-ALL-INERT"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::button-intent::CpCommandIntent": [
+   "LA-19-REJOIN",
+   "LA-21-KEEP",
+   "LA-21-DONE",
+   "LA-23-STOP",
+   "DI-X-KEYS"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::button-intent::CpConfirmAnswerIntent": [
+   "LA-02A-NOTYET",
+   "LA-02A-LEAVE",
+   "LA-11-NOTYET",
+   "LA-11-ACCEPT",
+   "LA-11-EARLY",
+   "LA-12-ACCEPT",
+   "LA-12-NOTYET",
+   "LA-14-RETRY",
+   "LA-14-NOTYET",
+   "LA-15-RETRY",
+   "LA-15-NOTYET",
+   "LA-16-NOTYET",
+   "LA-16-10",
+   "LA-16-30",
+   "LA-16-60",
+   "LA-17-NOTYET",
+   "LA-17-LEAVE"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::button-intent::CpConfirmAnswerIntent#2": [
+   "CPW-02A-NOTYET",
+   "CPW-02A-LEAVE",
+   "CPW-11-NOTYET",
+   "CPW-11-ACCEPT",
+   "CPW-12-ACCEPT",
+   "CPW-12-NOTYET",
+   "CPW-14-RETRY",
+   "CPW-14-NOTYET",
+   "CPW-15-RETRY",
+   "CPW-15-NOTYET",
+   "CPW-16-NOTYET",
+   "CPW-16-10",
+   "CPW-16-30",
+   "CPW-16-60",
+   "CPW-17-NOTYET",
+   "CPW-17-LEAVE"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::button-intent::CpConfirmCancelIntent": [
+   "CPW-02A-NOTYET",
+   "CPW-11-NOTYET",
+   "CPW-14-NOTYET",
+   "CPW-16-NOTYET",
+   "CPW-17-NOTYET"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::button-intent::CpConfirmWidgetAnswerIntent": [
+   "CPW-02A-NOTYET",
+   "CPW-02A-LEAVE",
+   "CPW-11-NOTYET",
+   "CPW-11-ACCEPT",
+   "CPW-12-ACCEPT",
+   "CPW-12-NOTYET",
+   "CPW-14-RETRY",
+   "CPW-14-NOTYET",
+   "CPW-15-RETRY",
+   "CPW-15-NOTYET",
+   "CPW-16-NOTYET",
+   "CPW-16-10",
+   "CPW-16-30",
+   "CPW-16-60",
+   "CPW-17-NOTYET",
+   "CPW-17-LEAVE"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::button-intent::CpLiveConfirmCancelIntent": [
+   "LA-02A-NOTYET",
+   "LA-11-NOTYET",
+   "LA-14-NOTYET",
+   "LA-16-NOTYET",
+   "LA-17-NOTYET"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::button-intent::CpLiveConfirmOpenIntent": [
+   "LA-01-LEAVE",
+   "LA-04-ACCEPT",
+   "LA-04-SNOOZE",
+   "LA-07-LEAVE",
+   "LA-10-SNOOZE",
+   "LA-18-LEAVE",
+   "LA-19-LEAVE",
+   "LA-20-SNOOZE",
+   "LA-08-SECOND"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::button-intent::CpWidgetRefreshIntent": [
+   "LA-X-OFFERNODEADLINE"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::link::URL(string: \"chargepoint://\")!": [
+   "LA-18-OPEN",
+   "LA-20-OPEN",
+   "LA-27-OPEN",
+   "LA-X-LAPSED-OPEN",
+   "LA-X-CANSTOPFALSE",
+   "LA-X-PROMPTUP",
+   "DL-CPOPEN"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::link::cpBrainPageLink": [
+   "LA-X-LAPSED-SIGNIN",
+   "DL-BRAIN"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::link::cpExcludedChargersLink": [
+   "CPB-ZERO-STEP"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.routed::bare-label::": [
+   "CPW-ALL-OFFKEY"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.routed::button-intent::CpCommandIntent": [
+   "CPW-21-KEEP",
+   "CPW-22-KEEP",
+   "CPW-21-DONE",
+   "CPW-22-DONE"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.routed::button-intent::CpConfirmOpenIntent": [
+   "CPW-01-LEAVE",
+   "CPW-02-LEAVE",
+   "CPW-03-LEAVE",
+   "CPW-04-ACCEPT",
+   "CPW-04-SNOOZE",
+   "CPW-05-ACCEPT",
+   "CPW-05-SNOOZE",
+   "CPW-07-ACCEPT",
+   "CPW-07-LEAVE",
+   "CPW-08-ACCEPT",
+   "CPW-08-SECOND",
+   "CPW-10-SNOOZE",
+   "CPW-18-LEAVE",
+   "CPW-19-REJOIN",
+   "CPW-19-LEAVE",
+   "CPW-20-SNOOZE",
+   "CPW-23-STOP"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.routed::button-intent::CpSetupIntent": [
+   "CPB-SIGNEDOUT-PHONE",
+   "CPB-SETUP",
+   "DL-CPSETUP"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.routed::button-intent::CpSetupIntent#2": [
+   "CPB-SIGNEDOUT-PHONE",
+   "CPB-SETUP",
+   "DL-CPSETUP"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.routed::button-intent::CpWidgetRefreshIntent": [
+   "CPW-X-OFFERNODEADLINE-CHECK"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.routed::link::URL(string: \"chargepoint://\")!": [
+   "CPW-18-OPEN",
+   "CPW-20-OPEN",
+   "CPW-27-OPEN",
+   "CPW-28-OPEN",
+   "CPW-X-LAPSED-OPEN",
+   "CPW-X-CANSTOPFALSE",
+   "DL-CPOPEN"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.routed::link::cpBrainPageLink": [
+   "CPW-X-LAPSED-SIGNIN",
+   "DL-BRAIN"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.routed::link::cpExcludedChargersLink": [
+   "CPB-ZERO",
+   "DL-EXCLUDED"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardKeyButton.routed::link::cpHearthHomeLink": [
+   "CPB-HASIGNIN",
+   "DL-HOME"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardView.header::invalidatable-label::invalidatableContent": [
+   "CPW-ALL-STAMP"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardView.keyRow::key-face::BeaconPanelKey": [
+   "CPW-ALL-WORKING",
+   "CPW-13-WORKING",
+   "LA-ALL-WORKING"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardView.refresh::button-intent::CpWidgetRefreshIntent": [
+   "CPW-ALL-REFRESH",
+   "CPW-ALL-DOT"
+  ],
+  "Shared/CpCard/CpCardView.swift::CpCardView.refresh::hit-shape::contentShape": [
+   "CPW-ALL-EDGE"
+  ],
+  "Shared/CpConfirmStepView.swift::CpConfirmStepKey.body::key-face::BeaconPanelKey": [
+   "CPB-JOINSTEP-AUTORUN",
+   "CPB-STEP-LOADING"
+  ],
+  "Shared/CpConfirmStepView.swift::CpConfirmStepKey.body::key-face::BeaconPanelKey#2": [
+   "CPB-JOINSTEP-AUTORUN",
+   "CPB-STEP-LOADING"
+  ],
+  "Shared/CpConfirmStepView.swift::CpConfirmStepView.body::invalidatable-label::invalidatableContent": [
+   "CPB-STEP-LOADING",
+   "CPB-JOINSTEP-JOIN",
+   "CPB-JOINSTEP-AUTORUN"
+  ],
+  "Shared/CpConfirmStepView.swift::CpConfirmStepView.key::button-intent::CpConfirmAnswerIntent": [
+   "CPB-JOINSTEP-AUTORUN",
+   "CPB-JOINSTEP-JOIN",
+   "CPB-AUTOSTEP-GO"
+  ],
+  "Shared/CpConfirmStepView.swift::CpConfirmStepView.key::button-intent::CpConfirmCancelIntent": [
+   "CPB-JOINSTEP-CANCEL",
+   "CPB-AUTOSTEP-CANCEL",
+   "CPB-STEP-FAILED"
+  ],
+  "Shared/CpConfirmStepView.swift::CpConfirmStepView.key::button-intent::CpConfirmWidgetAnswerIntent": [
+   "CPB-STEP-LOADING"
+  ],
+  "Shared/CpConfirmStepView.swift::CpConfirmStepView.key::button-intent::CpConfirmWidgetAnswerIntent#2": [
+   "CPB-STEP-FAILED"
+  ],
+  "Shared/CpConfirmStepView.swift::CpConfirmStepView.key::button-intent::CpConfirmWidgetAnswerIntent#3": [
+   "CPB-JOINSTEP-AUTORUN",
+   "CPB-JOINSTEP-JOIN",
+   "CPB-AUTOSTEP-GO"
+  ],
+  "Shared/CpConfirmStepView.swift::CpConfirmStepView.key::key-face::CpConfirmStepKey": [
+   "CPB-STEP-LOADING"
+  ],
+  "Shared/CpConfirmStepView.swift::CpConfirmStepView.key::link::cpExcludedChargersLink": [
+   "CPB-ZERO-STEP"
+  ],
+  "Shared/CpLiveIslandViews.swift::CpLiveIslandCardKeys.body::key-face::CpLiveIslandKey": [
+   "DI-X-WORKING"
+  ],
+  "Shared/CpLiveIslandViews.swift::CpLiveIslandCardKeys.body::key-face::CpLiveIslandKey#2": [
+   "DI-X-KEYS",
+   "DI-X-ALL-TEXT"
+  ],
+  "Shared/CpLiveIslandViews.swift::CpLiveIslandKey.body::hit-shape::contentShape": [
+   "DI-X-EDGE"
+  ],
+  "Shared/CpWidgetTapCatcher.swift::CpLiveTapCatcher.body::button-intent::CpLiveBlankTapIntent": [
+   "LA-ALL-TEXT",
+   "LA-ALL-BLANK",
+   "LA-ALL-INERT",
+   "DI-X-ALL-TEXT",
+   "DI-X-ALL-BLANK",
+   "DI-X-INLINE",
+   "DI-X-CHARGING"
+  ],
+  "Shared/CpWidgetTapCatcher.swift::CpLiveTapCatcher.body::hit-shape::contentShape": [
+   "LA-ALL-EDGE",
+   "DI-X-EDGE"
+  ],
+  "Shared/CpWidgetTapCatcher.swift::CpWidgetTapCatcher.body::button-intent::CpWidgetBlankTapIntent": [
+   "CPW-ALL-SITE",
+   "CPW-ALL-STAMP",
+   "CPW-ALL-TRACKER",
+   "CPW-ALL-RAIL",
+   "CPW-ALL-BODY",
+   "CPW-ALL-CAPTION",
+   "CPW-ALL-BLANK",
+   "CPB-ALL-TEXT",
+   "CPB-ALL-BLANK",
+   "CPB-PLACEHOLDER",
+   "CPB-STEP-TEXT"
+  ],
+  "Shared/CpWidgetTapCatcher.swift::CpWidgetTapCatcher.body::hit-shape::contentShape": [
+   "CPW-ALL-EDGE",
+   "CPB-ALL-EDGE"
+  ],
+  "Shared/Panels/BeaconPanelHeader.swift::BeaconPanelHeader.row::hit-shape::frameMin": [
+   "W-ALL-EDGE"
+  ],
+  "Shared/Panels/BeaconPanelMore.swift::BeaconPanelMore.body::button-intent::HaSetupIntent": [
+   "W-ALL-MORE"
+  ],
+  "Shared/Panels/BeaconPanelPrompt.swift::BeaconPanelPrompt.body::button-intent::HaSetupIntent": [
+   "W-ALL-SETUP"
+  ],
+  "Shared/Panels/BeaconPanelPrompt.swift::BeaconPanelPrompt.key::key-face::BeaconPanelKey": [
+   "W-ALL-SETUP",
+   "W-ALL-TAPTO"
+  ],
+  "Shared/Panels/BeaconTilePanelView.swift::BeaconTilePanelView.cell::button-intent::intent": [
+   "W-FAV-TILE",
+   "W-QUICK-TILE",
+   "W-TILE-UNAVAIL"
+  ],
+  "Shared/Panels/LightsHeader.swift::LightsHeader.body::link::LightsLink.url": [
+   "W-LIGHTS-TITLE",
+   "DL-LIGHTS"
+  ],
+  "Shared/Panels/LightsPagedPanelView.swift::LightsTileGrid.cell::button-intent::LightToggleIntent": [
+   "W-LIGHTS-TILE",
+   "W-LIGHTS-TILE-PENDING"
+  ],
+  "Shared/Panels/LightsPager.swift::LightsPagerKey.body::button-intent::intent": [
+   "W-LIGHTS-PAGE",
+   "W-ALL-DISABLED"
+  ],
+  "Shared/Panels/LightsTile.swift::PendingContent.body::invalidatable-label::invalidatableContent": [
+   "W-LIGHTS-TILE-PENDING"
+  ],
+  "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.choiceRow::button-intent::ClimateInlineChoiceIntent": [
+   "W-THERMO-CHOICE"
+  ],
+  "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.ordinaryControlRow::button-intent::ClimateSetpointIntent": [
+   "W-THERMO-RESUME"
+  ],
+  "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.pickerButton::button-intent::ClimateInlinePickerIntent": [
+   "W-THERMO-PICK"
+  ],
+  "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.pickerButton::button-intent::ClimatePickerIntent": [
+   "APP-THERMO"
+  ],
+  "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.recoveryKey::button-intent::HaSetupIntent": [
+   "W-ALL-SETUP"
+  ],
+  "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.setpointRow::button-intent::ClimateSetpointIntent": [
+   "W-THERMO-STEP",
+   "W-ALL-DISABLED"
+  ],
+  "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.setpointRow::button-intent::ClimateSetpointIntent#2": [
+   "W-THERMO-STEP",
+   "W-ALL-DISABLED"
+  ],
+  "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.setpointRow::hit-shape::frameMin": [
+   "W-ALL-EDGE"
+  ],
+  "Shared/ThermostatBeaconView.swift::ThermostatFocusedCard.accessibilityBands::link::destination": [
+   "W-THERMO-XXXL",
+   "DL-THERMO"
+  ],
+  "Shared/ThermostatBeaconView.swift::ThermostatFocusedCard.panel::link::destination": [
+   "W-THERMO-XXXL",
+   "DL-THERMO"
+  ],
+  "Shared/WidgetGalleryView.swift::WidgetGalleryView.selectorLabel::hit-shape::contentShape": [
+   "APP-GALLERY",
+   "W-ALL-EDGE"
+  ]
+ },
+ "note": "Every tappable element -> its intent-table rows. Written by bootstrap_anchors.py from reviewed rules; coverage.py fails on any element missing here.",
+ "stages": [
+  "01-joined-no-place",
+  "02-in-line",
+  "02-in-line-6levels-leave-asks",
+  "02-in-line-leave-asks",
+  "02-in-line-long-levels",
+  "03-in-line-auto-off",
+  "04-offer",
+  "04-offer-check-failed",
+  "05-offer-auto-off",
+  "06-offer-shared-busy",
+  "07-offer-no-snoozes",
+  "08-offer-snoozes-unknown",
+  "09-offer-no-level",
+  "10-offer-excluded",
+  "11-accept-asks",
+  "12-accept-tap-again",
+  "13-accepting",
+  "14-accept-failed",
+  "15-no-answer",
+  "16-snooze-asks",
+  "17-leave-asks",
+  "18-offer-time-up",
+  "19-snoozed",
+  "20-on-hold",
+  "21-not-charging",
+  "22-unplugged",
+  "23-charging",
+  "24-charging-slowed",
+  "25-charging-no-numbers",
+  "26-charging-numbers-unavailable",
+  "27-complete",
+  "28-overdue"
+ ],
+ "widgets": {
+  "ActivityWidget": {
+   "families": [
+    "systemMedium",
+    "systemLarge"
+   ],
+   "rows": [
+    "W-ALL-BLANK",
+    "W-ACTIVITY-ROWS",
+    "W-ALL-PLACEHOLDER"
+   ]
+  },
+  "AlarmWidget": {
+   "families": [
+    "systemMedium"
+   ],
+   "rows": [
+    "W-ALL-BLANK",
+    "W-ALL-REFRESH",
+    "W-ALL-PLACEHOLDER"
+   ]
+  },
+  "BatteryWidget": {
+   "families": [
+    "systemMedium"
+   ],
+   "rows": [
+    "W-ALL-BLANK",
+    "W-BATTERY-ROWS",
+    "W-ALL-PLACEHOLDER"
+   ]
+  },
+  "CarReadingsRouteProbeWidget": {
+   "debugOnly": true,
+   "families": [
+    "systemMedium"
+   ],
+   "rows": [
+    "W-DBG-CARPROBE"
+   ]
+  },
+  "CarWidget": {
+   "families": [
+    "systemMedium"
+   ],
+   "rows": [
+    "W-CAR-BLANK",
+    "W-ALL-REFRESH",
+    "W-ALL-PLACEHOLDER"
+   ]
+  },
+  "ChargePointWidget": {
+   "families": [
+    "systemMedium"
+   ],
+   "rows": [
+    "CPW-ALL-BLANK",
+    "CPB-ALL-BLANK",
+    "CPB-PLACEHOLDER"
+   ]
+  },
+  "CpLiveActivityWidget": {
+   "families": [
+    "activity"
+   ],
+   "rows": [
+    "LA-ALL-BLANK",
+    "DI-X-ALL-BLANK",
+    "DI-C-TAP"
+   ]
+  },
+  "FavouritesWidget": {
+   "families": [
+    "systemMedium",
+    "systemLarge"
+   ],
+   "rows": [
+    "W-ALL-BLANK",
+    "W-FAV-TILE",
+    "W-ALL-PLACEHOLDER"
+   ]
+  },
+  "LightsWidget": {
+   "families": [
+    "systemMedium",
+    "systemLarge"
+   ],
+   "rows": [
+    "W-ALL-BLANK",
+    "W-LIGHTS-TILE",
+    "W-ALL-PLACEHOLDER"
+   ]
+  },
+  "QuickWidget": {
+   "families": [
+    "systemMedium"
+   ],
+   "rows": [
+    "W-ALL-BLANK",
+    "W-QUICK-TILE",
+    "W-ALL-PLACEHOLDER"
+   ]
+  },
+  "ReadableConceptWidget": {
+   "debugOnly": true,
+   "families": [
+    "systemMedium"
+   ],
+   "rows": [
+    "W-DBG-READABLE"
+   ]
+  },
+  "ThermostatWidget": {
+   "families": [
+    "systemMedium",
+    "systemSmall",
+    "accessoryRectangular",
+    "accessoryCircular"
+   ],
+   "rows": [
+    "W-THERMO-BLANK",
+    "W-THERMO-LOCKRECT",
+    "W-THERMO-LOCKCIRC",
+    "W-ALL-PLACEHOLDER"
+   ]
+  }
+ }
+}

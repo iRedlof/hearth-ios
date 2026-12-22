@@ -51,7 +51,7 @@ struct ArmSafetyRetryTests {
         let result = await Self.run(panel)
         #expect(result == ending)
         #expect(await panel.sends == sends)
-        #expect(ArmSafetyText.alert(result, action: "armHome")?.title == title)
+        #expect(ArmSafetyText.alert(result, action: "armHome", sent: true)?.title == title)
     }
 
     @Test("Whatever its one send answers, it is never sent again", arguments: [
@@ -122,7 +122,7 @@ struct ArmSafetyRetryTests {
                                                               entityID: Self.config.entityId, action: "armHome"))
         let id = try #require(begun.alarmOperation).id
         #expect(!armRetryMaySend(try store.snapshot(), scope: "home", config: Self.config, operationID: id))   // no check yet
-        #expect(try store.beginArmCheck(expectedScope: "home", operationID: id))
+        #expect(try store.beginArmCheck(expectedScope: "home", operationID: id, sent: true))
         _ = try store.finishAlarmOperation(expectedScope: "home", operationID: id, error: "Couldn't confirm · Refresh to check")
         let ended = try store.snapshot()
         #expect(ended.alarmOperation?.pending == false)
@@ -147,14 +147,22 @@ struct ArmSafetyRetryTests {
         #expect(lock.lowerBound < begun.lowerBound && begun.lowerBound < gone.lowerBound && gone.lowerBound < reads.lowerBound)
         #expect(runtime.contains("""
                                            enabled: HouseFeaturesStore.safetyEnabled),
-                   ArmSafety.notifier.begin(operation, scope: scope, store: store) {
+                   await ArmSafety.notifier.begin(operation, sent: outcome == .unconfirmed, scope: scope, store: store) {
 """))
         let retry = try #require(runtime.components(separatedBy: "private static func safetyRetry(").last)
         #expect(!retry.contains("isCurrent"))
         #expect(retry.contains("ArmSafety.notifier.settle(reading, scope: scope, store: store)"))
-        #expect(retry.contains("ArmSafety.notifier.sends(operation, scope: scope, store: store)\n                try await client.callService("))
+        #expect(retry.contains("await ArmSafety.notifier.sends(operation, scope: scope, store: store)\n                try await sendArmRetry(operation, target: command.target, store: store, maySend: maySend,"))
         #expect(!runtime.contains("HouseNotify"))   // only ArmSafety posts, after the store said yes
-        #expect(runtime.contains("if armMoved(alarmObservation(reading, entityID: entityID)?.state) { moved.set() }"))
+        #expect(retry.components(separatedBy: "callService(").count == 2 && retry.contains("isAuthorized: allowed)"))
+        #expect(runtime.contains("panel.saw(alarmObservation(reading, entityID: entityID)?.state)"))
+        // Rejected, so never sent: decided by what the panel read, before any retry.
+        let never = try #require(runtime.range(of: "switch armNeverSent(panel.last) {")), begins = try #require(runtime.range(of: "ArmSafety.notifier.begin("))
+        #expect(never.lowerBound < begins.lowerBound)
+        #expect(runtime.contains("case .notSent: throw WidgetNotSent()"))
+        #expect(runtime.components(separatedBy: "store.finishArmLeft(").count == 3)
+        // The alert is with the system when `schedule` returns, not some time after.
+        #expect(try source("Shared/ArmSafety.swift").contains("schedule: { await HouseNotify.replace(id: ArmSafetyText.alertID,"))
         let settings = try source("Shared/HaConfigStore.swift")
         #expect(settings.components(separatedBy: "store.saveConfig(").count == 2 && settings.components(separatedBy: "store.editConfig(").count == 2)
         #expect(settings.components(separatedBy: "ArmSafety.notifier.saved(before: before, after: saved)").count == 4)   // save, edit, clear

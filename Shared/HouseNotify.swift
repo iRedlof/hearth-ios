@@ -76,6 +76,22 @@ enum HouseNotify {
         }
     }
 
+    /// Shows `body` `seconds` from now (nil: at once), in place of any notification with this id.
+    /// Returns once the system has it, so it comes even if this process ends right after.
+    static func replace(id: String, title: String, body: String, after seconds: TimeInterval?) async {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let trigger = seconds.map { UNTimeIntervalNotificationTrigger(timeInterval: max(1, $0), repeats: false) }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id])
+        do {
+            try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+        } catch {
+            logger.error("Failed to schedule notification \(id, privacy: .public): \(error)")
+        }
+    }
+
     /// Takes a notification away, still to come or already showing.
     static func remove(id: String) {
         cancel(ids: [id])

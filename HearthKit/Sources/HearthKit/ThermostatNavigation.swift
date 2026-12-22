@@ -276,3 +276,18 @@ public struct ThermostatRouteSession: Sendable {
         controlOrigin = nil; pickerID = nil
     }
 }
+
+/// What the Thermostat readings screen says when it has no current readings to show (QA-102).
+/// Home is one page now (no Live tab): a pull on it reads Home Assistant again, the thermostat too
+/// (`refreshFromHome`).
+public enum ThermostatReadingsText {
+    static let refreshOnHome = "Pull down on Hearth's Home to refresh."
+    public static let notSaved = "These readings weren't saved. " + refreshOnHome
+    public static let expired = "These saved readings have expired. " + refreshOnHome
+    public static let missing = "These saved readings are no longer available. " + refreshOnHome
+}
+
+/// Where the readings screen's "Open Settings" goes (QA-102, APP-THERMO-SETTINGS): the Thermostat
+/// widget's own page, where its thermostat and sensors are chosen, the same page Home's own
+/// "Choose thermostat" opens. Never just back to Home.
+public let thermostatReadingsSettingsRoute: HomeRoute = .widget(.thermostat)

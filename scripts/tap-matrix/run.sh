@@ -1,0 +1,180 @@
+#!/bin/bash
+# The tap matrix's Simulator run (docs/tap-matrix/plan.md §4) and its pass record (§5).
+#
+#   scripts/tap-matrix/run.sh [--only testMethod[,testMethod…]] [--no-record] [--keep]
+#
+# Runs on a clean worktree at the commit to record. Mac rules (shared machine):
+# - one heavy job at a time: the build holds /tmp/hearth-locks/xcodebuild.lock;
+# - each Simulator step (setup, each test method) holds the build lock THEN the sim lock, the Mac's
+#   one lock order (a Simulator run is a heavy job too); no lock is held between methods;
+# - both run under `taskpolicy -b`;
+# - a private DerivedData under /tmp, deleted afterwards (unless --keep);
+# - a private Simulator, created and deleted by this run.
+# Commands only ever reach the loopback stub (127.0.0.1); never production, never the sandbox brain.
+#
+# Writes releases/ios/<sha>.json (never overwritten) unless --no-record, plus evidence under
+# $TAPMATRIX_EVIDENCE_ROOT/<sha>/ (default: hearth-task-artifacts/tap-matrix/runs).
+set -euo pipefail
+
+# Review I3: the run builds and tests a fresh detached worktree of the commit (never the caller's
+# tree, which may be dirty or move mid-run); the record goes back to the caller's releases/ios/.
+# The nested run proves it is the one this outer run made: a nonce only the outer run wrote, outside
+# the tree, naming the fresh tree's path (review I-1: TAPMATRIX_FRESH can't be set from outside).
+run_id="$(date +%m%d%H%M%S)-$RANDOM"
+if [ -z "${TAPMATRIX_FRESH:-}" ]; then
+  origin="$(git rev-parse --show-toplevel)"; cd "$origin"; sha="$(git rev-parse HEAD)"
+  if [ -n "$(git status --porcelain --untracked-files=all)" ] && ! printf '%s\n' "$@" | grep -qx -- '--no-record'; then
+    echo "run.sh: the worktree has changes (tracked or untracked); a record must describe a commit exactly (use --no-record to try)"; exit 2
+  fi
+  src="/tmp/tapmatrix-src-${sha:0:10}-$run_id"
+  git worktree add -q --detach "$src" "$sha"
+  echo "TAPMATRIX-DIR $src"; echo "TAPMATRIX-DIR /tmp/tapmatrix-fresh-$run_id"   # what this run made (its tests remove exactly these)
+  nonce="$(openssl rand -hex 16)"; umask 077; echo "$nonce $(cd "$src" && pwd -P)" > "/tmp/tapmatrix-fresh-$run_id"
+  set +e
+  # cd into the fresh tree: the build, the guard, the cases and record.py all come from it (review I-1).
+  (cd "$src" && TAPMATRIX_FRESH="$nonce" TAPMATRIX_RUN="$run_id" TAPMATRIX_ORIGIN="$origin" TAPMATRIX_SHA="$sha" \
+     bash "$src/scripts/tap-matrix/run.sh" "$@"); rc=$?
+  set -e
+  rm -f "/tmp/tapmatrix-fresh-$run_id"
+  git worktree remove --force "$src" >/dev/null 2>&1 || true
+  exit $rc
+fi
+run_id="${TAPMATRIX_RUN:?}"
+repo="$(git rev-parse --show-toplevel)"; cd "$repo"
+if [ "$(cat "/tmp/tapmatrix-fresh-$run_id" 2>/dev/null)" != "$TAPMATRIX_FRESH $(pwd -P)" ]; then
+  echo "run.sh: not a fresh tree made by this run (TAPMATRIX_FRESH can't be set by hand)"; exit 2
+fi
+sha="$(git rev-parse HEAD)"; short="${sha:0:10}"
+[ "$sha" = "$TAPMATRIX_SHA" ] || { echo "run.sh: the fresh tree is at $sha, not $TAPMATRIX_SHA"; exit 2; }
+# The tree is exactly the commit: nothing changed, nothing untracked (ignored build output aside).
+tree_clean() { [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain --untracked-files=all)" ]; }
+only=""; record=1; keep=0; build=1; scope=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --only) only="$2"; shift 2 ;;
+    --no-record) record=0; shift ;;
+    --keep) keep=1; shift ;;
+    --no-build) build=0; shift ;;   # reuse this commit's DerivedData from an earlier (stopped) run
+    # A scoped gate (docs/tap-matrix/scopes.json, owner-approved, one use): only the scope's groups run;
+    # every other row is recorded outOfScope. Still a clean gating run.
+    --scope) scope="$2"; shift 2 ;;
+    *) echo "usage: run.sh [--scope NAME] [--only m1,m2] [--no-record] [--keep] [--no-build]"; exit 2 ;;
+  esac
+done
+# Review item 3: a gating (recorded) run takes no debug or tracing modes. --only, --no-build and every
+# override env (slots, list top, device, stub delay) change what or how it tests, so they refuse.
+overrides="$(env | { grep -E '^(TAPMATRIX_SLOT_|TAPMATRIX_LOCK_LIST_TOP|TAPMATRIX_DEVICE|STUB_DELAY|TAPMATRIX_ONLY|TAPMATRIX_EVIDENCE_ROOT)' || true; } | cut -d= -f1 | tr '\n' ' ')"
+if [ "$record" = 1 ] && { [ -n "$only" ] || [ "$build" = 0 ] || [ -n "$overrides" ]; }; then
+  echo "run.sh: a recorded run is a clean run: no --only, no --no-build, no overrides (${overrides:-none}); use --no-record to try"; exit 2
+fi
+tree_clean || { echo "run.sh: the fresh tree isn't exactly $sha"; exit 2; }
+if [ -n "$scope" ] && ! python3 -I -c 'import json,sys; a=(json.load(open(sys.argv[1])).get(sys.argv[2]) or {}).get("approval") or {}; sys.exit(0 if a.get("text") and a.get("id") else 1)' docs/tap-matrix/scopes.json "$scope"; then
+  echo "run.sh: scope '$scope' has no owner approval in docs/tap-matrix/scopes.json"; exit 2
+fi
+# Per run (two runs of one commit never share a Simulator or state); the DerivedData per commit.
+work="/tmp/tapmatrix-run-$run_id"; dd="/tmp/tapmatrix-dd-$short"; data="$work/data"; certs="$work/certs"
+echo "TAPMATRIX-DIR $work"
+evidence="${TAPMATRIX_EVIDENCE_ROOT:-/Volumes/xHome/Github/hearth-task-artifacts/tap-matrix/runs}/$short"
+device_type="${TAPMATRIX_DEVICE:-iPhone 17 Pro}"
+mkdir -p "$work" "$evidence" /tmp/hearth-locks
+results="$evidence/results.jsonl"; : > "$results"
+started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+log() { echo "[tap-matrix $(date +%H:%M:%S)] $*"; }
+
+# 1. The guard (fails closed before any build).
+python3 -I scripts/tap-matrix/coverage.py --json "$work/coverage.json" | tail -3
+python3 -I scripts/tap-matrix/cases.py --check
+python3 -I scripts/tap-matrix/table.py --check
+tree_clean || { log "the tree changed while the guard ran: not exactly $sha"; exit 2; }
+
+# 2. Build (one heavy job).
+# Every heavy step takes the build lock, THEN the sim lock (the Mac's one order: never the reverse).
+heavy() {   # heavy <who> <command…>
+  # The build lock first; the sim lock is only TRIED (-t 0). If another lane holds the Simulator, the
+  # build lock is let go at once and the step retries in 30 s, so a long sim job elsewhere never
+  # leaves the build lock held by a waiter (2026-12-20: a 2 h rail audit held sim-03 alone).
+  local who="$1"; shift
+  while :; do
+    lockf -k /tmp/hearth-locks/xcodebuild.lock lockf -k -t 0 /tmp/hearth-locks/sim-03.lock bash -c '
+      echo "$0 (held $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
+      "$@"; rc=$?
+      echo "free ($0 released $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
+      [ $rc -eq 75 ] && rc=1   # never mistaken for "the sim lock was busy"
+      exit $rc' "$who" "$@"
+    local rc=$?
+    [ $rc -eq 75 ] || return $rc   # 75: lockf -t 0 found sim-03 busy
+    sleep 30
+  done
+}
+if [ "$build" = 1 ]; then
+xcodegen generate --quiet
+log "build (waiting for the build lock)"
+lockf -k /tmp/hearth-locks/xcodebuild.lock bash -c "
+  echo \"tap-matrix build $short (held \$(date +%H:%M:%S))\" > /tmp/hearth-locks/xcodebuild.who
+  taskpolicy -b xcodebuild build-for-testing -project Hearth.xcodeproj -scheme HearthTapMatrix \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath '$dd' \
+    -skipMacroValidation -skipPackagePluginValidation > '$work/build.log' 2>&1
+  rc=\$?; echo 'free (tap-matrix $short released \$(date +%H:%M:%S))' > /tmp/hearth-locks/xcodebuild.who; exit \$rc"
+grep -q "TEST BUILD SUCCEEDED" "$work/build.log" || { grep -E "error:" "$work/build.log" | head -20; log "build failed"; exit 1; }
+# C1: the products say which commit (and tree) they were built from; a record needs them to match.
+printf '{"sha":"%s","tree":"%s"}\n' "$sha" "$(git rev-parse "$sha^{tree}")" > "$dd/tapmatrix-built-from.json"
+fi
+app="$(find "$dd/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name Hearth.app | head -1)"
+xctestrun="$(find "$dd/Build/Products" -maxdepth 1 -name 'HearthTapMatrix_*.xctestrun' | head -1)"
+xcode="$(xcodebuild -version | tr '\n' ' ' | sed 's/ *$//')"
+
+# 3. The Simulator session (its own lock), torn down whatever happens.
+export TAPMATRIX_WORK="$work" TAPMATRIX_APP="$app" TAPMATRIX_XCTESTRUN="$xctestrun" TAPMATRIX_RESULTS_FILE="$results" \
+       TAPMATRIX_EVIDENCE="$evidence" TAPMATRIX_ONLY="$only" TAPMATRIX_DEVICE="$device_type" TAPMATRIX_SHORT="$short" TAPMATRIX_RUN="$run_id"
+# The Simulator steps: setup, each method, teardown. Each heavy step holds both locks (build, then
+# sim) for its own length only, so other lanes interleave and no lock order is ever inverted.
+methods="$(python3 -I -c '
+import json,sys
+d=json.load(open(sys.argv[1])); seen=[]
+for g in d["groups"]:
+    if g["method"] not in seen: seen.append(g["method"])
+only=[m for m in sys.argv[2].split(",") if m]
+if sys.argv[3]:   # a scope: the methods of its groups (by surface, or named)
+    sc=json.load(open(sys.argv[4]))[sys.argv[3]]
+    keep={g["method"] for g in d["groups"] if g["surface"] in sc.get("surfaces",[]) or g["id"] in sc.get("groups",[])}
+    seen=[m for m in seen if m in keep]
+print("\n".join(m for m in seen if not only or m in only))' docs/tap-matrix/cases.json "$only" "$scope" docs/tap-matrix/scopes.json)"
+# The harness's own self-tests run first, every run: a resolver, Lock Screen judge or OCR fault fails it.
+methods="testSelfResolver testSelfLockJudge testSelfCardJudge testSelfStubLog testSelfScreenText $methods"
+printf '%s\n' $methods > "$work/expected-methods.txt"; rm -f "$work/methods.jsonl"
+trap 'bash scripts/tap-matrix/sim_session.sh teardown' EXIT
+trap 'bash scripts/tap-matrix/sim_session.sh teardown; trap - EXIT; exit 143' TERM INT   # a stopped run leaves no Simulator
+set +e
+session_rc=0
+log "Simulator setup (waiting for the build lock, then the sim lock)"
+heavy "tap-matrix $short setup" bash scripts/tap-matrix/sim_session.sh setup || { log "setup failed"; exit 1; }
+bash scripts/tap-matrix/sim_session.sh stub || { log "stub failed"; exit 1; }
+for m in $methods; do
+  heavy "tap-matrix $short $m" bash scripts/tap-matrix/sim_session.sh method "$m" || session_rc=1
+done
+bash scripts/tap-matrix/sim_session.sh teardown; trap - EXIT
+set -e
+runtime="$(cat "$work/runtime" 2>/dev/null | sed 's/.*SimRuntime.//' || echo unknown)"
+
+# 4. The record, bound to the build it tested (C1): the commit and tree the products were built from,
+# and the hashes of the app, the widget extension and the test bundle that ran.
+python3 -I scripts/tap-matrix/build_identity.py --dd "$dd" --out "$work/build.json"
+clean=true; { [ -n "$only" ] || [ "$build" = 0 ] || [ -n "$overrides" ]; } && clean=false
+# Review I3: still exactly the commit after the build and the run (HEAD, tracked and untracked files).
+tree_clean || { log "the tree changed during the run (HEAD or files): the record can't be clean"; clean=false; }
+printf '{"clean":%s,"only":"%s","noBuild":%s,"overrides":"%s","scope":"%s","freshTree":true}\n' "$clean" "$only" "$([ "$build" = 0 ] && echo true || echo false)" "${overrides% }" "$scope" > "$work/mode.json"
+if [ "$record" = 1 ]; then
+  python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
+    --out "$TAPMATRIX_ORIGIN/releases/ios/$sha.json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
+    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json" --scope "$scope" \
+    --methods "$work/methods.jsonl" --expected-methods "$work/expected-methods.txt"
+  cp "$TAPMATRIX_ORIGIN/releases/ios/$sha.json" "$evidence/record.json"
+else
+  python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
+    --out "$evidence/record-$(date +%H%M%S).json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
+    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json" --scope "$scope" \
+    --methods "$work/methods.jsonl" --expected-methods "$work/expected-methods.txt"
+fi
+[ "$keep" = 1 ] || rm -rf "$dd"
+log "done (session exit $session_rc); evidence in $evidence"
+exit "$session_rc"

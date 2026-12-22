@@ -32,9 +32,11 @@ enum AlarmActionRuntime {
                 entityID: entityID, action: action), let config = started.config,
               let operation = started.alarmOperation else { return }
         ArmSafety.notifier.replaced()
+        let disarm = action == AlarmAction.disarm.rawValue ? GoodnightShared.disarm(store, home: config.baseUrl) : nil
+        if let disarm { await disarm.began() } else { await GoodnightShared.superseded() }
         await notify()
         let client = HaClient(config)
-        let moved = LockedFlag()   // a reading showed the panel doing something: an Arm is never sent again
+        let panel = LockedState()   // what the panel read last, and whether it ever moved: then an Arm is never sent again
         let isCurrent: @Sendable () -> Bool = {
             guard let current = HaConfigStore.context(), current.scope == scope,
                   current.alarmRevision == started.alarmRevision,
@@ -45,6 +47,8 @@ enum AlarmActionRuntime {
             return true
         }
         do {
+            // Within a minute of an Arm of Goodnight's this waits for it, and is sent whatever the panel reads.
+            let lateArm = try await disarm?.lateArm(entityID)
             let outcome = try await executeAlarmAction(entityID: entityID, action: action,
                 isCurrent: isCurrent,
                 read: {
@@ -86,17 +90,20 @@ enum AlarmActionRuntime {
                             Self.logger.error("alarm send mark failed: \(error.localizedDescription, privacy: .public)")
                         }
                     })
+                    disarm?.sent()
                 },
                 observe: { reading in
-                    if armMoved(alarmObservation(reading, entityID: entityID)?.state) { moved.set() }
+                    panel.saw(alarmObservation(reading, entityID: entityID)?.state)
+                    disarm?.saw(reading)
                     guard let accepted = try store.observeAlarmOperation(expectedScope: scope,
                             operationID: operation.id, reading: reading),
                           accepted.alarmRevision == started.alarmRevision else { return }
                     await notify()
                 },
-                wait: { try await Task.sleep(for: .seconds(2)) })
+                wait: { try await Task.sleep(for: .seconds(2)) }, lateArm: lateArm)
             switch outcome {
             case .confirmed:
+                await disarm?.ended(confirmed: true)
                 _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id, error: nil)
                 await notify()
 
@@ -118,6 +125,7 @@ enum AlarmActionRuntime {
                     ActionHistoryStore.record(entry, now: now)
                 }
             case .obsolete:
+                await disarm?.ended(confirmed: false)
                 _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id,
                     error: "Update interrupted · Refresh to check")
                 await notify()
@@ -128,14 +136,34 @@ enum AlarmActionRuntime {
                     Self.logger.error("alarm send mark failed: \(error.localizedDescription, privacy: .public)")
                 }
                 throw HaError("Couldn't confirm · Refresh to check")
+            case .refusedLeft(let state):
+                _ = try store.finishArmLeft(expectedScope: scope, operationID: operation.id, state: state)
+                await notify()
             case .rejected, .unconfirmed:
+                // Rejected: nothing was sent. An alarm that is going off, or that someone else armed, isn't a failed Arm.
+                if outcome == .rejected, AlarmAction(rawValue: action)?.isArm == true {
+                    switch armNeverSent(panel.last) {
+                    case .left(let state):
+                        _ = try store.finishArmLeft(expectedScope: scope, operationID: operation.id, state: state)
+                        await notify()
+                        return
+                    case .notSent: throw WidgetNotSent()
+                    case .unread: break
+                    }
+                }
+                // It reads disarmed, and an Arm may still arrive: "No answer from the alarm", not "Didn't disarm".
+                if disarm?.readsDisarmed == true {
+                    do { try store.markLockSendUncertain(expectedScope: scope, operationID: operation.id) } catch {
+                        Self.logger.error("alarm send mark failed: \(error.localizedDescription, privacy: .public)")
+                    }
+                }
                 // Safety monitoring: retry in background if enabled, never after a send whose
                 // delivery is unknown (it may have gone through).
                 let uncertain = HaConfigStore.context()?.alarmOperation.map { $0.id == operation.id && $0.sendUncertain == true } ?? false
                 if alarmSafetyRetryApplies(outcome, action: action, sendUncertain: uncertain,
                                            enabled: HouseFeaturesStore.safetyEnabled),
-                   ArmSafety.notifier.begin(operation, scope: scope, store: store) {
-                    let awake = CpProcessAwake(reason: "Arm safety retry"), started = moved.value
+                   await ArmSafety.notifier.begin(operation, sent: outcome == .unconfirmed, scope: scope, store: store) {
+                    let awake = CpProcessAwake(reason: "Arm safety retry"), started = panel.moved
                     let retry = Task {
                         await safetyRetry(operation, moved: started, scope: scope, config: config, client: client, store: store)
                         awake.end()
@@ -146,9 +174,11 @@ enum AlarmActionRuntime {
             }
         } catch is WidgetNotSent {
             // Its dispatch deadline stopped it before it was sent: "Arm wasn't sent · Check again".
+            await disarm?.ended(confirmed: false)
             _ = try store.finishAlarmNotSent(expectedScope: scope, operationID: operation.id)
             await notify()
         } catch {
+            await disarm?.ended(confirmed: false)
             let message = error is CancellationError ? "Update interrupted · Refresh to check" : friendlyError(error)
             _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id, error: message)
             await notify()
@@ -168,20 +198,33 @@ enum AlarmActionRuntime {
             read: {
                 let reading = HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now)
                 // Its exit delay may move the alert.
-                ArmSafety.notifier.settle(reading, scope: scope, store: store)
+                await ArmSafety.notifier.settle(reading, scope: scope, store: store)
                 return reading
             },
             send: { command in
                 // Its own dispatch window (N5), from the read that just ended.
                 let attempt = WidgetDispatchClock()
                 attempt.preflight(ended: .now)
-                ArmSafety.notifier.sends(operation, scope: scope, store: store)
-                try await client.callService(domain: command.domain, service: command.service,
-                    entityId: command.entityID, isAuthorized: { maySend() && attempt.inTime(id: id) })
+                await ArmSafety.notifier.sends(operation, scope: scope, store: store)
+                try await sendArmRetry(operation, target: command.target, store: store, maySend: maySend,
+                                       inTime: { attempt.inTime(id: id) }, failed: { ArmSafety.notifier.failed($0) }) { allowed in
+                    try await client.callService(domain: command.domain, service: command.service,
+                                                 entityId: command.entityID, isAuthorized: allowed)
+                }
             },
             wait: { try await Task.sleep(for: .seconds(2)) })
         logger.notice("arm safety retry ended: \(String(describing: ending), privacy: .public)")
         ArmSafety.notifier.ended(ending, operation, scope: scope, store: store)
         await notify()
     }
+}
+
+/// What an alarm command's readings showed, for the steps after it.
+private final class LockedState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var state: String?
+    private var everMoved = false
+    var last: String? { lock.withLock { state } }
+    var moved: Bool { lock.withLock { everMoved } }
+    func saw(_ new: String?) { lock.withLock { state = new; everMoved = everMoved || armMoved(new) } }
 }

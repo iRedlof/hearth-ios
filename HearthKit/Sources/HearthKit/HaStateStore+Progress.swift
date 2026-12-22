@@ -314,6 +314,19 @@ extension HaStateStore {
         })
     }
 
+    /// An Arm that changed nothing: the panel is in `state`, not by this tap (`armLeftWords`).
+    public func finishArmLeft(expectedScope: String, operationID: String, state left: String) throws -> HaStoreSnapshot? {
+        try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
+                  operation.pending else { return (false, false) }
+            operation.left = left
+            operation.error = armLeftWords(left, action: operation.action)
+            state.alarmOperation = operation
+            state.alarmRevision = UUID().uuidString
+            return (true, true)
+        })
+    }
+
     /// The retry ended: locked (the held line goes) or not (the held line stays, taps allowed again).
     public func endLockSafetyRetry(expectedScope: String, operationID: String, locked: Bool) throws {
         _ = try transactCommands { state -> (changed: Bool, value: Bool) in

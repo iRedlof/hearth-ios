@@ -18,8 +18,11 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
     private var delayKnown = false
     /// The retry has ended, so nothing more will be sent.
     var retryOver = false
+    /// An Arm of this tap left the phone. One that never did is "wasn't sent", never "won't arm".
+    var sent: Bool
 
-    init(_ operation: AlarmOperation, now: Date) {
+    init(_ operation: AlarmOperation, sent: Bool, now: Date) {
+        self.sent = sent
         operationID = operation.id; entityID = operation.entityID; action = operation.action
         startedAt = now
         noticeAt = now.addingTimeInterval(ArmSafetyText.cantConfirmAfter)
@@ -73,11 +76,12 @@ public func alarmExitDelay(_ json: String) -> TimeInterval? {
 
 extension HaStateStore {
     /// Before the failed Arm's step ends, so no other command can be in between. false: replaced already.
-    public func beginArmCheck(expectedScope: String, operationID: String, now: Date = .now) throws -> Bool {
+    /// `sent`: the failed Arm left the phone.
+    public func beginArmCheck(expectedScope: String, operationID: String, sent: Bool, now: Date = .now) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID,
                   AlarmAction(rawValue: operation.action)?.isArm == true else { return (false, false) }
-            state.armCheck = ArmSafetyCheck(operation, now: now)
+            state.armCheck = ArmSafetyCheck(operation, sent: sent, now: now)
             return (true, true)
         }.value
     }
@@ -93,6 +97,15 @@ extension HaStateStore {
         }.value
     }
 
+    /// Right before the retry's Arm leaves. false: the check is gone, so it may not.
+    func armCheckLeaves(operationID: String) throws -> Bool {
+        try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.armCheck?.operationID == operationID else { return (false, false) }
+            state.armCheck?.sent = true
+            return (true, true)
+        }.value
+    }
+
     /// The retry ended without an answer: any later reading may give it. false: the check is gone.
     @discardableResult
     public func armCheckRetryOver(expectedScope: String, operationID: String) throws -> Bool {
@@ -103,23 +116,23 @@ extension HaStateStore {
         }.value
     }
 
-    /// The retry knows the ending. true: it is this caller's to tell, once.
-    public func endArmCheck(expectedScope: String, operationID: String, armed: Bool) throws -> Bool {
-        try transactCommands { state -> (changed: Bool, value: Bool) in
-            guard state.scope == expectedScope, let check = state.armCheck, check.operationID == operationID else { return (false, false) }
+    /// The retry knows the ending. The check: it is this caller's to tell, once. nil: it is gone.
+    public func endArmCheck(expectedScope: String, operationID: String, armed: Bool) throws -> ArmSafetyCheck? {
+        try transactCommands { state -> (changed: Bool, value: ArmSafetyCheck?) in
+            guard state.scope == expectedScope, let check = state.armCheck, check.operationID == operationID else { return (false, nil) }
             state.end(check, armed: armed)
-            return (true, true)
+            return (true, check)
         }.value
     }
 
     /// Any good reading of the panel may settle it.
-    public func settleArmCheck(expectedScope: String, reading: HaStateReading, now: Date = .now) throws -> ArmCheckResult {
-        try transactCommands { state -> (changed: Bool, value: ArmCheckResult) in
-            guard state.scope == expectedScope, let before = state.armCheck else { return (false, .waiting) }
+    public func settleArmCheck(expectedScope: String, reading: HaStateReading, now: Date = .now) throws -> (result: ArmCheckResult, check: ArmSafetyCheck?) {
+        try transactCommands { state -> (changed: Bool, value: (ArmCheckResult, ArmSafetyCheck?)) in
+            guard state.scope == expectedScope, let before = state.armCheck else { return (false, (.waiting, nil)) }
             var check = before
             let result = check.settle(reading, now: now)
             if case .ended(let ending) = result { state.end(check, armed: ending == .armed) } else { state.armCheck = check }
-            return (state.armCheck != before, result)
+            return (state.armCheck != before, (result, before))
         }.value
     }
 

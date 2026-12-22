@@ -7,7 +7,7 @@ import Testing
 /// card is drawn from (read when the entry is made, never while it draws), the placeholder aside.
 @Suite("The ChargePoint widget draws the one card from its entries")
 struct CpWidgetEntrySourceTests {
-    static let bundlePath = "HearthWidgets/HearthWidgetBundle.swift"
+    static let bundlePath = "HearthWidgets/CpWidget.swift"   // the ChargePoint widget's own file
 
     static func bundle() throws -> String {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

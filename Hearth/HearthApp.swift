@@ -20,6 +20,9 @@ struct HearthApp: App {
         }
         // Render harness (docs/RENDER-HARNESS.md). Inert unless `-demoHouse` is, or was last, passed.
         DemoHouse.prepareLaunch()
+        // The tap matrix's loopback stub (`-tapMatrixStub https://127.0.0.1:<port>`), after the demo
+        // house so a demo sign-out never clears it.
+        TapMatrixSeams.applyLaunchArguments()
         probeSelection = CarRouteProbe.resolveLaunch(arguments: ProcessInfo.processInfo.arguments)
         if case .inactive = probeSelection,
            Self.settingsFixture() == nil,
@@ -40,7 +43,8 @@ struct HearthApp: App {
             case .armed(let run): CarReadingsProbeHost(run: run)
             case .blocked(let reason): CarReadingsProbeBlockedHost(reason: reason)
             case .inactive:
-                if let stage = CpCardStageLiveScreen.launch() { CpCardStageLiveScreen(stageID: stage) }
+                if TapMatrixSeams.exportRequested { TapMatrixExportScreen() }
+                else if let stage = CpCardStageLiveScreen.launch() { CpCardStageLiveScreen(stageID: stage) }
                 else if let stage = CpCardStageWidgetScreen.launch() { CpCardStageWidgetScreen(stageID: stage) }
                 else if let live = CpLiveFixture.launch() { CpLiveActivityFixtureScreen(fixture: live) }
                 else if let state = Self.carReadingsFixture() { CarReadingsFixtureHost(state: state) }
@@ -142,10 +146,13 @@ struct ContentView: View {
     @ObservedObject private var climateGate = ClimateGate.shared
     @ObservedObject private var garageGate = GarageGate.shared
     @ObservedObject private var cpSetup = CpSetupGate.shared
-    @ObservedObject private var cpPage = CpPageRequest.shared
+    @ObservedObject private var cpDetails = CpDetailsRequest.shared
+    @ObservedObject private var alarmPage = AlarmPageRequest.shared
     @ObservedObject private var haSetup = HaSetupGate.shared
     @ObservedObject private var carReadings = CarReadingsGate.shared
     @State private var presentedSheet: HearthSheet?
+    /// The legacy confirm sheet's send failed: its line, shown once (QA-101 DL-CONFIRM).
+    @State private var cpConfirmFailure: String?
     /// The widget page opens scrolled to its Uses (opened from a widget's Choose key).
     @State private var widgetPageFocusesUses = false
     @State private var thermostatAdmission = ThermostatRouteAdmission()
@@ -196,70 +203,30 @@ struct ContentView: View {
             retireThermostat()
             presentedSheet = .chargePointPage(route, UUID())
         }
-        .onChange(of: cpPage.request, initial: true) {
-            // A tap on a Hearth Brain alert: the ChargePoint page.
-            guard cpPage.request != nil else { return }
-            cpPage.request = nil
+        .onChange(of: alarmPage.request, initial: true) {
+            // A tap on Goodnight's notification (QA-206).
+            guard alarmPage.request != nil else { return }
+            alarmPage.request = nil
             guard !inertTabs else { return }
             retireThermostat()
-            presentedSheet = .chargePointPage(nil, UUID())
+            widgetPageFocusesUses = false
+            presentedSheet = .widgetPage(.alarm, UUID())
+        }
+        .onChange(of: cpDetails.request, initial: true) {
+            // A tap on a ChargePoint notification, Hearth Brain's or the phone's own: the
+            // ChargePoint details sheet (F-104, F-107, QA-106).
+            guard cpDetails.request != nil else { return }
+            cpDetails.request = nil
+            guard !inertTabs else { return }
+            retireThermostat()
+            presentedSheet = .chargePointDetails(UUID())
         }
         .onChange(of: carReadings.request, initial: true) {
             guard let request = carReadings.request else { return }
             carReadings.request = nil
             presentCarReadings(request)
         }
-        .onOpenURL { url in
-            // "Open app" on a ChargePoint widget or Live Activity: hand it on to ChargePoint.
-            if let targets = cpExternalOpenTargets(for: url) {
-                openFirst(targets)
-                return
-            }
-            // A ChargePoint widget key Android confirms: its confirm or picker sheet.
-            if let request = CpConfirmRequest(url: url) {
-                presentChargePointConfirm(request)
-                return
-            }
-            // "Lights ›" on the Lights widget: All lights.
-            if LightsLink.matches(url) {
-                retireThermostat()
-                presentedSheet = .allLights(UUID())
-                return
-            }
-            // The ChargePoint card's own tap: its details sheet.
-            if cpIsDetailsLink(url) {
-                retireThermostat()
-                presentedSheet = .chargePointDetails(UUID())
-                return
-            }
-            // Every charger excluded (brain 0.3.9): the card's key opens Settings › ChargePoint › Excluded chargers.
-            if cpIsExcludedChargersLink(url) {
-                guard !inertTabs else { return }
-                retireThermostat()
-                presentedSheet = .chargePointPage(.excludedChargers, UUID())
-                return
-            }
-            // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page.
-            if cpIsBrainPageLink(url) {
-                if let page = HaConfigStore.load().flatMap({ cpBrainPageURL(baseUrl: $0.baseUrl) }) { openFirst([page]) }
-                return
-            }
-            if let destination = thermostatDestination(from: url) {
-                presentThermostat(destination)
-                return
-            }
-            guard let destination = carReadingsDestination(from: url) else { return }
-            let request = CarReadingsRequest(destination: destination)
-            #if DEBUG
-            var fields = ["requestID": request.id.uuidString, "destination": "unavailable"]
-            if case .ticket(let id) = destination {
-                fields["destination"] = "ticket"
-                fields["ticketID"] = id.uuidString
-            }
-            carReadingsRuntime.probeReceipts?.record(phase: "sceneReceived", fields: fields)
-            #endif
-            presentCarReadings(request)
-        }
+        .onOpenURL { handleOpenURL($0) }
         .onChange(of: haSetup.request, initial: true) {
             guard haSetup.request != nil else { return }
             haSetup.request = nil
@@ -319,7 +286,12 @@ struct ContentView: View {
             if let config { DemoHousePickerHost(picker: picker, config: config) }
         }
         #endif
+        .alert(cpConfirmFailure ?? "", isPresented: Binding(
+            get: { cpConfirmFailure != nil }, set: { if !$0 { cpConfirmFailure = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
         .sheet(item: $presentedSheet) { sheet in
+            Group {
             switch sheet {
             case .reconnect(_, let original):
                 NavigationStack {
@@ -344,8 +316,8 @@ struct ContentView: View {
                             retireThermostat(); presentedSheet = nil
                         }, onSettings: {
                             guard presentedSheet?.id == sheet.id else { return }
-                            thermostatModel?.close(); thermostatAdmission.close()
-                            presentedSheet = nil
+                            // The Thermostat widget's own page, never just back to Home (QA-102).
+                            handleHomeRoute(thermostatReadingsSettingsRoute)
                         }, onReconnect: {
                             guard presentedSheet?.id == sheet.id else { return }
                             let returning = ThermostatRecoveryReturn(original: request)
@@ -423,12 +395,16 @@ struct ContentView: View {
                         presentedSheet = .chargePointPage(.excludedChargers, UUID())
                         return
                     }
-                    Task { await CpCardSource.send(step, origin: request.origin, via: .widget) }
+                    Task {
+                        // A refused or failed send says why, never vanishes (QA-101 DL-CONFIRM).
+                        let result = await CpCardSource.send(step, origin: request.origin, via: .widget)
+                        if let line = cpConfirmSheetFailureLine(result) { cpConfirmFailure = line }
+                    }
                 }
                 .id(sheet.id)
             case .chargePointDetails(_):
                 NavigationStack {
-                    CpDetailsSheet(card: inertTabs ? nil : CpCardSource.current()) {
+                    CpLiveDetailsSheet(inert: inertTabs) {
                         guard presentedSheet?.id == sheet.id else { return }
                         presentedSheet = .chargePointPage(nil, UUID())
                     }
@@ -525,7 +501,16 @@ struct ContentView: View {
                 .id(sheet.id)
             case .goodnight(_):
                 NavigationStack {
-                    GoodnightPage()
+                    GoodnightPage(onAddAlarm: { destination in
+                        guard presentedSheet?.id == sheet.id else { return }
+                        switch destination {
+                        case .widgetPage(let kind):
+                            widgetPageFocusesUses = true
+                            presentedSheet = .widgetPage(kind, UUID())
+                        case .homeAssistant, .signIn:
+                            presentedSheet = .homeAssistantPage(UUID())
+                        }
+                    })
                         .hearthCloseButton {
                             guard presentedSheet?.id == sheet.id else { return }
                             presentedSheet = nil
@@ -550,8 +535,6 @@ struct ContentView: View {
                         }
                 }
                 .id(sheet.id)
-            case .houseConfirm(_):
-                houseConfirmSheetView(for: sheet)
             case .devicePicks(_):
                 DevicePicksSheet(runtime: LiveSettingsRuntime.shared) {
                     guard presentedSheet?.id == sheet.id else { return }
@@ -561,6 +544,9 @@ struct ContentView: View {
                 .id(sheet.id)
                 .interactiveDismissDisabled()
             }
+            }
+            // The tap matrix asserts where an allowed app-open lands (never spoken by VoiceOver).
+            .accessibilityIdentifier("screen.\(sheet.screenID)")
         }
     }
 
@@ -635,12 +621,14 @@ struct ContentView: View {
             Text("Controlled Car route fixture · Single-page root")
         } else if let config, config.carReady {
             HomeView(config: config, onRoute: handleHomeRoute, onRefresh: refreshFromHome)
+                .accessibilityIdentifier("screen.home")
         } else {
             SignInView(onSignedIn: {
                 config = HaConfigStore.load()
                 // First sign-in: pick the devices Home Assistant makes clear, confirm the rest.
                 Task { await offerDevicePicksIfNeeded() }
             })
+            .accessibilityIdentifier("screen.sign-in")
         }
     }
 
@@ -658,6 +646,93 @@ struct ContentView: View {
             presentedSheet = .devicePicks(UUID())
         } catch {
             NSLog("[FirstRun] device look after sign-in failed: \(friendlyError(error))")
+        }
+    }
+
+    /// A link Hearth was opened with: a widget's or Live Activity's key, a deep link (kept out of
+    /// `body`'s modifier chain so the type checker keeps up).
+    private func handleOpenURL(_ url: URL) {
+        #if DEBUG
+        TapMatrixSeams.noteOpened(url, via: "onOpenURL")
+        #endif
+        // "Open app" on a ChargePoint widget or Live Activity: hand it on to ChargePoint.
+        if let targets = cpExternalOpenTargets(for: url) {
+            openFirst(targets)
+            return
+        }
+        // A ChargePoint widget key Android confirms: its confirm or picker sheet.
+        if let request = CpConfirmRequest(url: url) {
+            presentChargePointConfirm(request)
+            return
+        }
+        // "Lights ›" on the Lights widget: All lights.
+        if LightsLink.matches(url) {
+            retireThermostat()
+            presentedSheet = .allLights(UUID())
+            return
+        }
+        // The ChargePoint card's own tap: its details sheet.
+        if cpIsDetailsLink(url) {
+            retireThermostat()
+            presentedSheet = .chargePointDetails(UUID())
+            return
+        }
+        // Every charger excluded (brain 0.3.9): the card's key opens Settings › ChargePoint › Excluded chargers.
+        if cpIsExcludedChargersLink(url) {
+            guard !inertTabs else { return }
+            retireThermostat()
+            presentedSheet = .chargePointPage(.excludedChargers, UUID())
+            return
+        }
+        // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page; with no
+        // Home Assistant address yet, Settings › Home Assistant (QA-101 DL-BRAIN).
+        if cpIsBrainPageLink(url) {
+            land(cpBrainPageLanding(baseUrl: HaConfigStore.load()?.baseUrl, homeShown: config?.carReady == true))
+            return
+        }
+        // "Open Hearth" on a ChargePoint card: Home Assistant's sign-in, or with it signed in the
+        // ChargePoint page, where Hearth Brain's account is set up (QA-101 DL-HOME).
+        if cpIsHearthHomeLink(url) {
+            land(cpHearthHomeLanding(homeShown: config?.carReady == true,
+                                     ha: HaConfigStore.load().map(haConnectionStatus),
+                                     signInRefused: CpBrainModeCache.status()?.verdict.haSignInNeeded == true))
+            return
+        }
+        if let destination = thermostatDestination(from: url) {
+            presentThermostat(destination)
+            return
+        }
+        guard let destination = carReadingsDestination(from: url) else { return }
+        let request = CarReadingsRequest(destination: destination)
+        #if DEBUG
+        var fields = ["requestID": request.id.uuidString, "destination": "unavailable"]
+        if case .ticket(let id) = destination {
+            fields["destination"] = "ticket"
+            fields["ticketID"] = id.uuidString
+        }
+        carReadingsRuntime.probeReceipts?.record(phase: "sceneReceived", fields: fields)
+        #endif
+        presentCarReadings(request)
+    }
+
+    /// Lands a ChargePoint card's Hearth link where `cpBrainPageLanding` / `cpHearthHomeLanding`
+    /// say (QA-101).
+    private func land(_ landing: CpLinkLanding) {
+        switch landing {
+        case .open(let url): openFirst([url])
+        case .homeAssistantPage:
+            guard !inertTabs else { return }
+            retireThermostat()
+            presentedSheet = .homeAssistantPage(UUID())
+        case .homeAssistantSignIn:
+            guard !inertTabs else { return }
+            retireThermostat()
+            presentedSheet = .reconnect(UUID(), returningTo: nil)
+        case .chargePointPage:
+            guard !inertTabs else { return }
+            retireThermostat()
+            presentedSheet = .chargePointPage(nil, UUID())
+        case .stay: break   // the first screen is already Home Assistant's sign-in
         }
     }
 
@@ -703,25 +778,6 @@ struct ContentView: View {
         }
     }
 
-    @ViewBuilder private func houseConfirmSheetView(for sheet: HearthSheet) -> some View {
-        HouseConfirmSheet(
-            title: "Leaving for Event?",
-            actions: [
-                HouseAction(icon: "lock", hue: .green, title: "Lock Front door", subtitle: "Secure the entry"),
-                HouseAction(icon: "shield.checkered", hue: .blue, title: "Arm Home alarm", subtitle: "Set to Away mode")
-            ],
-            onConfirm: {
-                guard presentedSheet?.id == sheet.id else { return }
-                presentedSheet = nil
-            },
-            onCancel: {
-                guard presentedSheet?.id == sheet.id else { return }
-                presentedSheet = nil
-            }
-        )
-        .id(sheet.id)
-    }
-
     private func refreshFromHome() {
         RefreshSignal.shared.bump()
         if let context = HaConfigStore.context(), let selection = ThermostatSelectionOrigin(context) {
@@ -756,8 +812,6 @@ struct ContentView: View {
             presentedSheet = .goodnight(UUID())
         } else if args.contains("-routines") {
             presentedSheet = .routines(UUID())
-        } else if args.contains("-houseConfirm") {
-            presentedSheet = .houseConfirm(UUID())
         } else if let index = args.firstIndex(of: "-cpConfirm"), index + 1 < args.count {
             // Render harness: `-cpConfirm <kind>[:<auto mode>]`, a widget key's sheet over a fixed
             // site; its answer sends nothing (the fixture origin matches no card).
@@ -824,9 +878,11 @@ private enum HearthSheet: Identifiable {
     case travelDays(UUID)
     case safetyAlerts(UUID)
     case goodnight(UUID)
-    case houseConfirm(UUID)
     case devicePicks(UUID)
     case allLights(UUID)
+    /// The sheet's kind, for the tap matrix's landing check (`screen.<kind>`).
+    var screenID: String { String(id.prefix { $0 != ":" }) }
+
     var id: String {
         switch self {
         case .reconnect(let id, _): "reconnect:\(id)"
@@ -846,7 +902,6 @@ private enum HearthSheet: Identifiable {
         case .travelDays(let id): "travelDays:\(id)"
         case .safetyAlerts(let id): "safetyAlerts:\(id)"
         case .goodnight(let id): "goodnight:\(id)"
-        case .houseConfirm(let id): "houseConfirm:\(id)"
         case .devicePicks(let id): "devicePicks:\(id)"
         case .allLights(let id): "allLights:\(id)"
         }
@@ -1063,6 +1118,9 @@ private final class MockPhase3RuntimeNotSetUp: SettingsRuntime {
 @MainActor
 func openFirst(_ urls: [URL]) {
     guard let url = urls.first else { return }
+    #if DEBUG
+    TapMatrixSeams.noteOpened(url, via: "openFirst")
+    #endif
     UIApplication.shared.open(url, options: [:]) { opened in
         if !opened { Task { @MainActor in openFirst(Array(urls.dropFirst())) } }
     }

@@ -85,10 +85,12 @@ public enum ArmSafetyText {
     /// One id for every alert about the alarm not arming: a newer one replaces the older.
     public static let alertID = "safety-arm"
 
-    /// nil: nothing to say.
-    public static func alert(_ ending: ArmRetryEnding, action: String) -> ArmSafetyAlert? {
+    /// nil: nothing to say. `sent`: an Arm left the phone; without one, how the panel is now is someone else's doing.
+    public static func alert(_ ending: ArmRetryEnding, action: String, sent: Bool) -> ArmSafetyAlert? {
         switch ending {
         case .armed, .stillArming, .triggered: nil
+        case .otherMode where !sent: nil
+        case .notArmed where !sent: ArmSafetyAlert(title: alarmNotSentTitle(action), body: "Tap to check")
         case .otherMode(let state): ArmSafetyAlert(title: statusFor(state).title + " instead", body: "Tap to check")
         case .notArmed: ArmSafetyAlert(title: "Home alarm won't arm\(mode(action))", body: "Tap to check")
         case .unknown: cantConfirm

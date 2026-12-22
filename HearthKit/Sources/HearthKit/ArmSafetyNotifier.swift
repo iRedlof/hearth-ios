@@ -3,8 +3,8 @@ import Foundation
 /// Shows and takes away the one alert of an Arm that didn't arm (F-106x, QA-213). `ArmSafetyCheck` in the
 /// store says whose it is and when it is due.
 public struct ArmSafetyNotifier: Sendable {
-    /// Hands an alert to the system, for later.
-    let schedule: @Sendable (ArmSafetyAlert, Date) -> Void
+    /// Hands an alert to the system, for later, and returns once the system has it.
+    let schedule: @Sendable (ArmSafetyAlert, Date) async -> Void
     /// Shows one now.
     let post: @Sendable (ArmSafetyAlert) -> Void
     /// Takes away one still to come, never one already showing: that may be the told ending.
@@ -12,35 +12,36 @@ public struct ArmSafetyNotifier: Sendable {
     /// Takes it away, still to come or showing.
     let remove: @Sendable () -> Void
     let enabled: @Sendable () -> Bool
-    let failed: @Sendable (any Error) -> Void
+    public let failed: @Sendable (any Error) -> Void
 
-    public init(schedule: @escaping @Sendable (ArmSafetyAlert, Date) -> Void, post: @escaping @Sendable (ArmSafetyAlert) -> Void,
+    public init(schedule: @escaping @Sendable (ArmSafetyAlert, Date) async -> Void, post: @escaping @Sendable (ArmSafetyAlert) -> Void,
                 cancelScheduled: @escaping @Sendable () -> Void, remove: @escaping @Sendable () -> Void,
                 enabled: @escaping @Sendable () -> Bool, failed: @escaping @Sendable (any Error) -> Void) {
         self.schedule = schedule; self.post = post; self.cancelScheduled = cancelScheduled; self.remove = remove
         self.enabled = enabled; self.failed = failed
     }
 
-    /// "Couldn't confirm" is with the system before the retry starts: if iOS stops Hearth, it still comes.
-    /// false: no retry.
-    public func begin(_ operation: AlarmOperation, scope: String, store: HaStateStore, now: Date = .now) -> Bool {
+    /// "Couldn't confirm" is with the system before its check is saved and before the retry starts: wherever iOS
+    /// stops Hearth, there is never a check without its alert. An alert too many is better than silence.
+    /// `sent`: the failed Arm left the phone. false: no retry.
+    public func begin(_ operation: AlarmOperation, sent: Bool, scope: String, store: HaStateStore, now: Date = .now) async -> Bool {
         let due = now.addingTimeInterval(ArmSafetyText.cantConfirmAfter)
+        await schedule(ArmSafetyText.cantConfirm, due)
         do {
-            guard try store.beginArmCheck(expectedScope: scope, operationID: operation.id, now: now) else { return false }
+            let ours = try store.beginArmCheck(expectedScope: scope, operationID: operation.id, sent: sent, now: now)
+            try await leaveToTheCheck(store, scheduled: due)
+            return ours
         } catch {
             // Nothing could take the alert away again, but a silent failed Arm is worse.
             failed(error)
-            schedule(ArmSafetyText.cantConfirm, due)
             return false
         }
-        postpone(to: due, store: store)
-        return true
     }
 
     /// The retry is about to send again.
-    public func sends(_ operation: AlarmOperation, scope: String, store: HaStateStore, now: Date = .now) {
+    public func sends(_ operation: AlarmOperation, scope: String, store: HaStateStore, now: Date = .now) async {
         do {
-            if let due = try store.armCheckSends(expectedScope: scope, operationID: operation.id, now: now) { postpone(to: due, store: store) }
+            if let due = try store.armCheckSends(expectedScope: scope, operationID: operation.id, now: now) { await postpone(to: due, store: store) }
         } catch { failed(error) }
     }
 
@@ -51,21 +52,23 @@ public struct ArmSafetyNotifier: Sendable {
             switch ending {
             case .unknown, .stillArming: ours = try store.armCheckRetryOver(expectedScope: scope, operationID: operation.id)
             case .armed, .otherMode, .notArmed, .triggered:
-                ours = try store.endArmCheck(expectedScope: scope, operationID: operation.id, armed: ending == .armed)
-                if ours { tell(ending, action: operation.action) }
+                let check = try store.endArmCheck(expectedScope: scope, operationID: operation.id, armed: ending == .armed)
+                ours = check != nil
+                if let check { tell(ending, check) }
             }
             if !ours { try cancelIfNobodys(store) }
         } catch { failed(error) }   // the scheduled alert still comes
     }
 
     /// Any good reading of the alarm decides it, also after the alert showed.
-    public func settle(_ reading: HaStateReading?, scope: String, store: HaStateStore, now: Date = .now) {
+    public func settle(_ reading: HaStateReading?, scope: String, store: HaStateStore, now: Date = .now) async {
         do {
-            guard let reading, let check = try store.snapshot().armCheck else { return }
-            switch try store.settleArmCheck(expectedScope: scope, reading: reading, now: now) {
+            guard let reading, try store.snapshot().armCheck != nil else { return }
+            let settled = try store.settleArmCheck(expectedScope: scope, reading: reading, now: now)
+            switch settled.result {
             case .waiting: break
-            case .postponed(let due): postpone(to: due, store: store)
-            case .ended(let ending): tell(ending, action: check.action)
+            case .postponed(let due): await postpone(to: due, store: store)
+            case .ended(let ending): if let check = settled.check { tell(ending, check) }
             }
         } catch { failed(error) }
     }
@@ -86,14 +89,22 @@ public struct ArmSafetyNotifier: Sendable {
         if after.armCheck == nil, before.map({ $0.armCheck != nil }) ?? true { remove() }
     }
 
-    private func tell(_ ending: ArmRetryEnding, action: String) {
+    private func tell(_ ending: ArmRetryEnding, _ check: ArmSafetyCheck) {
         remove()
-        if enabled(), let alert = ArmSafetyText.alert(ending, action: action) { post(alert) }
+        if enabled(), let alert = ArmSafetyText.alert(ending, action: check.action, sent: check.sent) { post(alert) }
     }
 
-    private func postpone(to due: Date, store: HaStateStore) {
-        schedule(ArmSafetyText.cantConfirm, due)
-        do { try cancelIfNobodys(store) } catch { failed(error) }   // the check may have gone in between
+    /// Its alert is with the system already, so this one only takes its place.
+    private func postpone(to due: Date, store: HaStateStore) async {
+        await schedule(ArmSafetyText.cantConfirm, due)
+        do { try await leaveToTheCheck(store, scheduled: due) } catch { failed(error) }
+    }
+
+    /// After scheduling: the check may have gone meanwhile, and its alert with it. Another command's check gets
+    /// its own time back.
+    private func leaveToTheCheck(_ store: HaStateStore, scheduled due: Date) async throws {
+        guard let check = try store.snapshot().armCheck else { return cancelScheduled() }
+        if check.noticeAt != due { await schedule(ArmSafetyText.cantConfirm, check.noticeAt) }
     }
 
     /// With no check left the scheduled alert is nobody's. Another command's check keeps its own.

@@ -1,0 +1,322 @@
+#!/bin/bash
+# The release gate's own tests (check_record.py), in a throwaway git repo. Each refusal the Android
+# gate review asked about (C1, I1, I2) has a case here; a passing record must be accepted.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+t="$(mktemp -d)"; o="$(mktemp -d)"; trap 'rm -rf "$t" "$o"' EXIT
+cd "$t"; git init -q; git config user.email t@example.com; git config user.name t
+mkdir -p docs/tap-matrix releases/ios
+printf '| ID | Target | Expected | Today | Flag |\n|---|---|---|---|---|\n| R-1 | a | no-op | x | OK |\n| R-2 | b | no-op | x | OK |\n| R-3 | c | no-op | x | OK |\n' > docs/tap-matrix/intent-table.md
+echo '{"rows":[{"id":"R-1"},{"id":"R-2"},{"id":"R-3"}]}' > docs/tap-matrix/intent-table.json
+echo '{"notAutomated":{"R-3":{"why":"approved substitute","substitute":true,"approval":{"by":"glimpse-82","date":"2026-12-20","ruling":"approved"}}}}' > docs/tap-matrix/cases.json
+echo '{"rows":{}}' > docs/tap-matrix/known-failing.json
+echo code > app.swift; git add -A; git commit -qm base
+x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+th="$(shasum -a 256 docs/tap-matrix/intent-table.md | cut -d' ' -f1)"
+h64="$(printf 'a%.0s' $(seq 1 64))"
+
+# rec <out> [key=value…]: a passing record, with overrides (python expressions on `r`).
+rec() {
+  out="$1"; shift
+  python3 -I - "$out" "$x" "$tree" "$th" "$h64" "$@" <<'PY'
+import json, sys
+out, x, tree, th, h = sys.argv[1:6]
+r = {"sha": x, "result": "passed", "harness": "1", "cases": {"total": 3, "passed": 3, "failed": 0},
+     "counts": {"passed": 2, "substitute": 1}, "coverage": {"unmapped": 0}, "drawnWithoutRow": [], "harnessFaults": [],
+     "table": {"sha256": th, "rows": 3}, "endedAt": "t",
+     "build": {"builtFrom": x, "tree": tree, "app": h, "widgets": h, "testBundle": h},
+     "mode": {"clean": True, "only": "", "noBuild": False, "overrides": "", "freshTree": True},
+     "rows": [{"id": "R-1", "result": "passed"}, {"id": "R-2", "result": "passed"}, {"id": "R-3", "result": "substitute"}]}
+for expr in sys.argv[6:]:
+    exec(expr)
+json.dump(r, open(out, "w"))
+PY
+}
+commit_rec() { git add -A; git commit -qm "$1"; git rev-parse HEAD; }
+expect() {
+  if GITHUB_STEP_SUMMARY="$o/summary.md" python3 -I "$here/check_record.py" "$2" --repo "$t" > "$o/out.txt" 2>&1; then got=0; else got=1; fi
+  if [ "$got" = "$1" ]; then echo "ok   $3"; else echo "FAIL $3 (exit $got, wanted $1)"; cat "$o/out.txt"; exit 1; fi
+}
+reset() { git checkout -q "$x" 2>/dev/null; git checkout -q -B "case-$RANDOM"; mkdir -p releases/ios; }
+# expect_why <exit> <sha> <label> <reason>: refused, and for THIS reason (re-review I-6: no passing for the wrong one).
+expect_why() {
+  expect "$1" "$2" "$3"
+  grep -q -- "$4" "$o/out.txt" && echo "ok   ($3: for its own reason)" || { echo "FAIL $3: refused, but not for '$4'"; cat "$o/out.txt"; exit 1; }
+}
+
+expect 1 "$x" "no record is refused"
+reset; rec "releases/ios/$x.json"; y="$(commit_rec record)"
+expect 0 "$y" "a passing record covers its record-only child"
+grep -q "R-3: substitute: approved by glimpse-82, 2026-12-20" "$o/summary.md" && echo "ok   I2: the approved substitute is printed with its sign-off in the job summary" || { echo "FAIL I2 summary"; exit 1; }
+echo more >> app.swift; z="$(commit_rec code)"
+expect 1 "$z" "a code change after the run is refused"
+reset; rec "releases/ios/$x.json" 'r["result"]="failed"'; expect 1 "$(commit_rec bad)" "a failing record is refused"
+reset; echo '| R-4 | d | no-op | x | OK |' >> docs/tap-matrix/intent-table.md; rec "releases/ios/$x.json"
+expect 1 "$(commit_rec table)" "a changed table is refused"
+# C1: the record must be bound to the build that ran.
+reset; rec "releases/ios/$x.json" 'r["build"]["builtFrom"]="b"*40'; expect 1 "$(commit_rec c1a)" "C1: a build from another commit is refused"
+reset; rec "releases/ios/$x.json" 'r["build"]["tree"]="c"*40'; expect 1 "$(commit_rec c1b)" "C1: a build of another tree is refused"
+reset; rec "releases/ios/$x.json" 'r["build"]["testBundle"]=None'; expect 1 "$(commit_rec c1c)" "C1: an unhashed test bundle is refused"
+reset; rec "releases/ios/$x.json" 'del r["build"]'; expect 1 "$(commit_rec c1d)" "C1: a record with no build identity is refused"
+reset; rec "releases/ios/$x.json" 'r["sha"]="d"*40'; expect 1 "$(commit_rec c1e)" "C1: a record whose sha isn't its commit is refused"
+# I1: unknown or missing verdicts fail; every table row needs one.
+reset; rec "releases/ios/$x.json" 'r["rows"]=r["rows"][:2]'; expect 1 "$(commit_rec i1a)" "I1: a table row with no verdict is refused"
+reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="unknown"'; expect 1 "$(commit_rec i1b)" "I1: an unknown verdict is refused"
+reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="notRun"'; expect 1 "$(commit_rec i1c)" "I1: a notRun row is refused"
+reset; rec "releases/ios/$x.json" 'r["rows"].append({"id":"R-9","result":"passed"})'; expect 1 "$(commit_rec i1d)" "I1: a verdict for no table row is refused"
+reset; rec "releases/ios/$x.json" 'r["rows"].append({"id":"R-1","result":"passed"})'; expect 1 "$(commit_rec i1e)" "I1: two verdicts for one row are refused"
+reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="substitute"'; expect 1 "$(commit_rec i1f)" "I1: an unapproved substitute is refused"
+# Review 2 and 3: an open-bug row's unexpected pass, and any non-clean run, are refused.
+reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="unexpectedPass"'; expect 1 "$(commit_rec r2a)" "review 2: an open-bug row that passed (unexpectedPass) is refused"
+reset; rec "releases/ios/$x.json" 'r["mode"]["clean"]=False; r["mode"]["only"]="testCpWidget00"'; expect 1 "$(commit_rec r3a)" "review 3: a run with --only is refused"
+reset; rec "releases/ios/$x.json" 'del r["mode"]'; expect 1 "$(commit_rec r3b)" "review 3: a record with no run mode is refused"
+reset; rec "releases/ios/$x.json" 'del r["mode"]["freshTree"]'; expect 1 "$(commit_rec r3c)" "I-1: a record not run from a fresh tree is refused"
+# A substitute with no sign-off (who and when) in cases.json is refused.
+reset; echo '{"notAutomated":{"R-3":{"why":"approved substitute","substitute":true}}}' > docs/tap-matrix/cases.json
+git add -A; git commit -qm unsigned; xu="$(git rev-parse HEAD)"; xs="$x"; ts="$tree"; x="$xu"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json"; expect 1 "$(commit_rec unsigned-rec)" "a substitute with no recorded sign-off is refused"
+x="$xs"; tree="$ts"
+# I2: a known-failing row passes only with its bug and ruling, and is printed by row.
+reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="knownFailing"'; expect 1 "$(commit_rec i2a)" "I2: knownFailing not in known-failing.json is refused"
+reset; echo '{"rows":{"R-2":{"bug":"QA-1"}}}' > docs/tap-matrix/known-failing.json; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="knownFailing"'
+expect 1 "$(commit_rec i2b)" "I2: knownFailing with no owner ruling is refused"
+reset; echo '{"rows":{"R-2":{"bug":"QA-1","ruling":"F-999"}}}' > docs/tap-matrix/known-failing.json
+git add -A; git commit -qm known; x2="$(git rev-parse HEAD)"
+echo "(the ruling commit is a code change, so the run is recorded on it)"
+x="$x2"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" 'r["rows"][1]["result"]="knownFailing"'; : > "$o/summary.md"
+expect 0 "$(commit_rec i2c)" "I2: knownFailing with its bug and ruling is accepted"
+grep -q "R-2: knownFailing: QA-1 (F-999)" "$o/summary.md" && echo "ok   I2: the known-failing row is printed by row in the job summary" || { echo "FAIL I2 knownFailing summary"; exit 1; }
+# Scoped gates (owner approval 2026-12-20): the approval, once, on the commit it ran only.
+reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="outOfScope"'; expect 1 "$(commit_rec unscoped-oos)" "an unscoped record with an outOfScope row is refused"
+reset
+base0="$(git rev-list --max-parents=0 HEAD)"
+cat > docs/tap-matrix/scopes.json <<J
+{"s": {"rows": ["R-1", "R-3"], "surfaces": ["a"], "outOfScope": "unchanged since TF 101, not gated",
+       "baselineCommit": "$base0", "paths": ["app.swift"], "notApp": ["docs/*", "releases/*"],
+       "approval": {"id": "TF-1", "text": "scoped gate approved by owner", "by": "owner", "date": "2026-12-20", "uses": 1}}}
+J
+# approve <scope edits as python on s>: edit the scope, then bind its approval to the new definition.
+approve() { python3 -I - "$here" "$@" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]
+old = s["approval"].get("definitionDigest")
+for expr in sys.argv[2:]:
+    exec(expr)
+new = scope_pins.definition_digest(s); s["approval"]["definitionDigest"] = new
+if old and old != new:   # a visible, attributable re-digest (round-4)
+    s["approval"].setdefault("reconfirmations", []).append({"old": old, "new": new, "by": "glimpse-82", "date": "2026-12-21", "reason": "test re-pin"})
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+}
+approve
+git add -A; git commit -qm scopes; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+SC='import hashlib; r["scope"]="s"; r["mode"]["scope"]="s"; r["rows"][1]["result"]="outOfScope"; r["outOfScope"]={"surfaces":["b"],"why":"unchanged since TF 101, not gated","rows":1}; r["scopeSha256"]=hashlib.sha256(json.dumps(json.load(open("docs/tap-matrix/scopes.json"))["s"],sort_keys=True,ensure_ascii=False).encode()).hexdigest()'
+AP='r["scopeApproval"]={"id":"TF-1","text":"scoped gate approved by owner","by":"owner","date":"2026-12-20","uses":1}'
+reset() { git checkout -q "$x" 2>/dev/null; git checkout -q -B "case-$RANDOM"; mkdir -p releases/ios; }
+reset; rec "releases/ios/$x.json" "$SC"; expect 1 "$(commit_rec sc-noapproval)" "scoped: a record without the owner approval is refused"
+reset; rec "releases/ios/$x.json" "$SC" "$AP" 'r["rows"][0]["result"]="outOfScope"'; expect 1 "$(commit_rec sc-inscope)" "scoped: an in-scope row can't be outOfScope"
+reset; rec "releases/ios/$x.json" "$SC" "$AP" 'r["mode"]["scope"]=""'; expect 1 "$(commit_rec sc-mode)" "scoped: a run whose mode doesn't name the scope is refused"
+reset; rec "releases/ios/$x.json" "$SC" "$AP"; : > "$o/summary.md"; ys="$(commit_rec sc-ok)"
+expect 0 "$ys" "scoped: with the owner approval, on the commit it ran, it is accepted"
+grep -q "SCOPED gate 's': scoped gate approved by owner" "$o/summary.md" && grep -q "Not gated: b" "$o/summary.md" \
+  && echo "ok   scoped: the summary says it is scoped, by whose approval, and what is not gated" || { echo "FAIL scoped summary"; cat "$o/summary.md"; exit 1; }
+echo x > releases/ios/notes.json; expect 1 "$(commit_rec sc-later)" "scoped: reused for a later commit (even record-only) is refused"
+git checkout -q "$ys"; git checkout -q -B "case-$RANDOM"; echo more >> app.swift; git add -A; git commit -qm code2; x3="$(git rev-parse HEAD)"
+xo="$x"; x="$x3"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect 1 "$(commit_rec sc-twice)" "scoped: a second record citing the same approval is refused (one use)"
+x="$xo"; tree="$(git rev-parse "$x^{tree}")"
+# Review I5: pinned to the scope definition; out of scope must be unchanged since the baseline; once by history.
+reset; rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-sha-control)" "I5: (control) the same record with its own scope definition is accepted"
+reset; rec "releases/ios/$x.json" "$SC" "$AP" 'r["scopeSha256"]="0"*64'
+expect_why 1 "$(commit_rec sc-sha)" "I5: a record for another scope definition is refused" "scope definition isn't the one"
+reset; echo other > other.swift; git add -A; git commit -qm other; xb="$(git rev-parse HEAD)"; xs2="$x"; x="$xb"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-stray)" "I5: an out-of-scope app file changed since the baseline is refused" "out-of-scope app file"
+x="$xs2"; tree="$(git rev-parse "$x^{tree}")"
+reset; rec "releases/ios/$x.json" "$SC" "$AP"; y1="$(commit_rec sc-first)"
+git rm -q "releases/ios/$x.json"; git commit -qm "drop the record"
+echo again >> app.swift; git add -A; git commit -qm code3; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; mkdir -p releases/ios
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-reuse)" "I5: a second use is refused even after the first record was deleted (history)" "already used by"
+x="$xs2"; tree="$(git rev-parse "$x^{tree}")"
+# A known-failing row bound to a scope approval: allowed in the scoped record citing it, refused anywhere else.
+reset; echo '{"rows":{"R-1":{"bug":"QA-1","ruling":"r","approval":"TF-1"}}}' > docs/tap-matrix/known-failing.json
+git add -A; git commit -qm bound; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xk="$x"
+rec "releases/ios/$x.json" "$SC" "$AP" 'r["rows"][0]["result"]="knownFailing"'
+expect 0 "$(commit_rec sc-known)" "a known-failing row bound to the scope's approval is allowed in that scoped record"
+x="$xk"; reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="knownFailing"'
+expect_why 1 "$(commit_rec full-known)" "a known-failing row bound to a scope approval is refused in a full record" "row R-1: verdict 'knownFailing' is not allowed"
+x="$xs2"; tree="$(git rev-parse "$x^{tree}")"
+# A pinned (mixed) file (re-review I-3): a REAL change to a file outside `paths`, pinned by content.
+reset; echo "mixed code" > mixed.swift; git add -A; git commit -qm "a mixed file changes"
+approve 's["pinned"] = {"mixed.swift": scope_pins.pin(".", "HEAD", "mixed.swift")}'
+git add -A; git commit -qm pin; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xp="$x"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-pin-ok)" "pinned: a changed mixed file with exactly its approved content is accepted"
+# Mutant: without `f not in pinned` the path check refuses the pinned file, so this test must catch it.
+sed 's/if f and f not in pinned and not any/if f and not any/' "$here/check_record.py" > "$o/mut.py"; cp "$here/scope_pins.py" "$o/"
+grep -q 'if f and not any' "$o/mut.py" || { echo "FAIL the mutant wasn't made"; exit 1; }
+x="$xp"; reset; rec "releases/ios/$x.json" "$SC" "$AP"; ym="$(commit_rec sc-pin-mut)"
+if python3 -I "$o/mut.py" "$ym" --repo "$t" > /dev/null 2>&1; then echo "FAIL mutant (pinned files not exempt from the path check) not caught"; exit 1
+else echo "ok   mutant caught: a pinned file not exempted from the path check is refused"; fi
+x="$xp"; reset; echo later >> mixed.swift; git add -A; git commit -qm edit-pinned; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-pin-bad)" "pinned: a later edit to a pinned file is refused" "pinned file mixed.swift changed"
+# Re-review I-2: changing the pins (or any of the definition) without a new approval is refused.
+x="$xp"; reset
+python3 -I - <<'PY'
+import json; d = json.load(open("docs/tap-matrix/scopes.json")); d["s"]["notApp"].append("mixed.swift"); json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm widen-silently; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-def)" "I-2: a scope definition changed without a new approval is refused" "isn't the one its approval was given for"
+# Round-4: a re-digest needs a reconfirmation added in the same commit.
+x="$xs2"; tree="$(git rev-parse "$x^{tree}")"; reset
+python3 -I - "$here" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]; s["paths"].append("other.swift")
+s["approval"]["definitionDigest"] = scope_pins.definition_digest(s)   # re-digested, no reconfirmation
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "re-digest with no reconfirmation"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xr="$x"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-redigest)" "a re-digested approval with no reconfirmation is refused" "with no reconfirmation added"
+x="$xs2"; reset
+python3 -I - "$here" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]; old = s["approval"]["definitionDigest"]
+s["paths"].append("other.swift"); new = scope_pins.definition_digest(s); s["approval"]["definitionDigest"] = new
+s["approval"]["reconfirmations"] = [{"old": old, "new": new, "by": "glimpse-82", "date": "2026-12-21", "reason": "test"}]
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "re-digest with its reconfirmation"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-reconfirmed)" "a re-digest with its reconfirmation (same commit) is accepted"
+x="$xr"; reset
+python3 -I - "$here" <<'PY'
+import json, sys; d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]
+s["approval"]["reconfirmations"] = [{"old": "x", "new": s["approval"]["definitionDigest"], "by": "late", "date": "2026-12-21", "reason": "added later"}]
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "reconfirmation added a commit late"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-late)" "a reconfirmation added after the re-digest commit doesn't cover it" "with no reconfirmation added"
+# Round-4 check: a broken approval (renamed, then back) is a break needing a reconfirmation, not a reset.
+x="$xs2"; reset
+python3 -I - <<'PY'
+import json; d = json.load(open("docs/tap-matrix/scopes.json")); d["s"]["approval"]["id"] = "TF-renamed"; json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "approval renamed"
+python3 -I - "$here" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]; s["approval"]["id"] = "TF-1"
+s["paths"].append("other.swift"); s["approval"]["definitionDigest"] = scope_pins.definition_digest(s)
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "approval back, re-digested, no reconfirmation"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-break)" "a renamed-then-restored approval with a new digest is refused" "was broken in"
+# Quick check of 2779bf51: every break kind, and a reused reconfirmation, each against its mutant.
+# brk <label> <python that breaks scopes.json>: break, then restore with a new digest and no entry: refused.
+brk() {
+  x="$xs2"; reset
+  python3 -I -c "$2"
+  git add -A; git commit -qm "break: $1"
+  python3 -I - "$here" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins, subprocess
+base = json.loads(subprocess.run(["git", "show", "HEAD~1:docs/tap-matrix/scopes.json"], capture_output=True, text=True).stdout)
+s = base["s"]; s["paths"].append("other.swift"); s["approval"]["definitionDigest"] = scope_pins.definition_digest(s)
+json.dump(base, open("docs/tap-matrix/scopes.json", "w"))
+PY
+  git add -A; git commit -qm "back: $1"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+  rec "releases/ios/$x.json" "$SC" "$AP"; BRK_SHA="$(commit_rec "brk-$RANDOM")"
+}
+brk "unparseable" 'open("docs/tap-matrix/scopes.json", "w").write("{ not json")'
+expect_why 1 "$BRK_SHA" "an unparseable scopes.json, then a new digest, is refused (a break, not a reset)" "was broken in"
+brk "approval gone" 'import json; d = json.load(open("docs/tap-matrix/scopes.json")); del d["s"]["approval"]; json.dump(d, open("docs/tap-matrix/scopes.json", "w"))'
+expect_why 1 "$BRK_SHA" "a deleted approval, then a new digest, is refused" "was broken in"
+brk "undigested" 'import json; d = json.load(open("docs/tap-matrix/scopes.json")); del d["s"]["approval"]["definitionDigest"]; json.dump(d, open("docs/tap-matrix/scopes.json", "w"))'
+expect_why 1 "$BRK_SHA" "an undigested approval, then a new digest, is refused" "was broken in"
+# Mutant: a break treated as a reset must be caught by the case above.
+mkdir -p "$o/mutb"; cp "$here/check_record.py" "$o/mutb/"
+python3 -I - "$here/scope_pins.py" "$o/mutb/scope_pins.py" <<'PY'
+import sys; s = open(sys.argv[1]).read(); old = "            if prev_digest:\n                broken = broken or commit\n            continue"
+assert old in s; open(sys.argv[2], "w").write(s.replace(old, "            prev_digest, prev_entries, broken = None, [], None\n            continue"))
+PY
+# (the real gate refuses BRK_SHA; the mutant must ACCEPT it, which is how the test above catches it)
+if python3 -I "$o/mutb/check_record.py" "$BRK_SHA" --repo "$t" > /dev/null 2>&1; then echo "ok   mutant caught: a break treated as a reset (it would pass the record)"
+else echo "FAIL mutant (a break is a reset) changes nothing: the test can't tell"; exit 1; fi
+# A reconfirmation reused: X->Y (entry), Y->X (entry), X->Y again with no NEW entry: refused.
+x="$xs2"; reset
+for step in a b c; do
+python3 -I - "$here" "$step" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]; a = s["approval"]; old = a["definitionDigest"]
+if "other.swift" in s["paths"]: s["paths"].remove("other.swift")
+else: s["paths"].append("other.swift")
+new = scope_pins.definition_digest(s); a["definitionDigest"] = new
+if sys.argv[2] != "c":   # the third flip reuses the first flip's entry and adds none
+    a.setdefault("reconfirmations", []).append({"old": old, "new": new, "by": "glimpse-82", "date": "2026-12-21", "reason": sys.argv[2]})
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "flip $step"
+done
+x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; REUSE="$(commit_rec sc-reuse-entry)"
+expect_why 1 "$REUSE" "a re-digest that reuses an earlier reconfirmation (none added in its commit) is refused" "with no reconfirmation added"
+mkdir -p "$o/mutr"; cp "$here/check_record.py" "$o/mutr/"
+sed 's/ and e not in prev_entries for e in entries)/ for e in entries)/' "$here/scope_pins.py" > "$o/mutr/scope_pins.py"
+[ "$(grep -c 'e not in prev_entries' "$o/mutr/scope_pins.py")" = 0 ] || { echo "FAIL the mutant wasn't made"; exit 1; }
+if python3 -I "$o/mutr/check_record.py" "$REUSE" --repo "$t" > /dev/null 2>&1; then echo "ok   mutant caught: dropping 'e not in prev_entries' (it would pass the record)"
+else echo "FAIL mutant (reused reconfirmation) changes nothing: the test can't tell"; exit 1; fi
+# A broken-then-restored approval that reuses an OLDER reconfirmation (already there before the break): refused.
+x="$xs2"; reset
+for step in a b; do
+python3 -I - "$here" "$step" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]; a = s["approval"]; old = a["definitionDigest"]
+if "other.swift" in s["paths"]: s["paths"].remove("other.swift")
+else: s["paths"].append("other.swift")
+new = scope_pins.definition_digest(s); a["definitionDigest"] = new
+a.setdefault("reconfirmations", []).append({"old": old, "new": new, "by": "glimpse-82", "date": "2026-12-21", "reason": sys.argv[2]})
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "flip $step"
+done
+python3 -I -c 'import json; d=json.load(open("docs/tap-matrix/scopes.json")); d["s"]["approval"]["id"]="TF-gone"; json.dump(d, open("docs/tap-matrix/scopes.json","w"))'
+git add -A; git commit -qm "approval renamed"
+python3 -I - "$here" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]; a = s["approval"]; a["id"] = "TF-1"
+s["paths"].append("other.swift"); a["definitionDigest"] = scope_pins.definition_digest(s)   # back to flip a's digest, its entry reused
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "approval restored, reusing an old reconfirmation"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"
+expect_why 1 "$(commit_rec sc-break-reuse)" "a restored approval that reuses an older reconfirmation is refused" "was broken in"
+# No approved scope (a retired approval, F-110): a scoped record is refused, the full matrix is needed.
+x="$xs2"; reset; SPEC="$(cat docs/tap-matrix/scopes.json)"
+echo '{"_doc": "none"}' > docs/tap-matrix/scopes.json; git add -A; git commit -qm "scope retired"
+x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xn="$x"
+NS='r["scope"]="s"; r["mode"]["scope"]="s"; r["rows"][1]["result"]="outOfScope"; r["scopeSha256"]="0"*64'
+rec "releases/ios/$x.json" "$NS" "$AP"; expect_why 1 "$(commit_rec none-scoped)" "no approved scope: a scoped record citing the retired approval is refused" "is not in scopes.json"
+reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="outOfScope"'; expect_why 1 "$(commit_rec none-oos)" "no approved scope: a record that leaves a row out is refused" "row R-2"
+reset; rec "releases/ios/$x.json"; expect 0 "$(commit_rec none-full)" "no approved scope: a full record is accepted"
+# A scope defined without an approval is no scope either.
+reset; python3 -I -c 'import json, sys; d = json.loads(sys.argv[1]); del d["s"]["approval"]; json.dump(d, open("docs/tap-matrix/scopes.json", "w"))' "$SPEC"
+git add -A; git commit -qm "defined, not approved"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec none-unapproved)" "a scope with no approval: its scoped record is refused" "has no owner approval"
+# The retired approval put back word for word is not an approval again.
+x="$xn"; reset; printf '%s' "$SPEC" > docs/tap-matrix/scopes.json
+git add -A; git commit -qm "retired scope put back"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec none-back)" "a retired approval put back unchanged is refused" "was broken in"
+# The same through a merge that keeps the old file: git's default history hides the retirement.
+x="$xs2"; reset; echo aside >> app.swift; git add -A; git commit -qm "a branch from before the retirement"
+git merge -q --no-ff -s ours -m "merge main, keep the old scopes.json" "$xn"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec none-back-merge)" "a retired approval kept by a merge is refused" "was broken in"
+# F-110's own approval is refused by its id, even as a new, correctly bound scope.
+x="$xs2"; reset; rid=TF-QA89-109-110
+sed "s/TF-1/$rid/g" docs/tap-matrix/scopes.json > "$o/s.json"; cp "$o/s.json" docs/tap-matrix/scopes.json
+git add -A; git commit -qm "the given-up approval again"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "${AP/TF-1/$rid}"; expect_why 1 "$(commit_rec retired-id)" "F-110's approval is refused by its id" "is retired: a release needs the full matrix"
+# One use, by the whole history: a record added and deleted on a merged branch still counts.
+x="$xs2"; tree="$(git rev-parse "$x^{tree}")"; reset; main_side="$(git branch --show-current)"
+git checkout -q -b "side-$RANDOM"; side="$(git branch --show-current)"; rec "releases/ios/$x.json" "$SC" "$AP"
+git add -A; git commit -qm "used on a branch"; git rm -q "releases/ios/$x.json"; git commit -qm "dropped on the branch"
+git checkout -q "$main_side"; echo onward >> app.swift; git add -A; git commit -qm "main goes on"
+git merge -q --no-ff -m "merge the branch" "$side"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; mkdir -p releases/ios
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec used-on-branch)" "a use added and deleted on a merged branch still counts" "already used by"
+x="$xs2"
+echo "check_record: all gate tests passed"

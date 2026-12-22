@@ -31,12 +31,12 @@ struct ArmSafetyCheckTests {
         /// An Arm that failed, with its check begun as the app does: before its step ends.
         func failedArm(_ action: String = "armHome") throws -> String {
             let arm = try begin(action)
-            #expect(try store.beginArmCheck(expectedScope: "home", operationID: arm.id, now: start))
+            #expect(try store.beginArmCheck(expectedScope: "home", operationID: arm.id, sent: true, now: start))
             try finish(arm, error: "Couldn't confirm · Refresh to check")
             return arm.id
         }
         func settle(_ reading: HaStateReading, now: TimeInterval) throws -> ArmCheckResult {
-            try store.settleArmCheck(expectedScope: "home", reading: reading, now: at(now))
+            try store.settleArmCheck(expectedScope: "home", reading: reading, now: at(now)).result
         }
     }
 
@@ -49,7 +49,7 @@ struct ArmSafetyCheckTests {
         try house.finish(newer)   // confirmed: the record is empty, as after a Lock
         #expect(try house.now.alarmOperation == nil)
         #expect(!armRetryMaySend(try house.now, scope: "home", config: Self.config, operationID: id))
-        #expect(try !house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false))
+        #expect(try house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false) == nil)
         #expect(try house.settle(Self.reading("disarmed", 200, changed: 60), now: 200) == .waiting)
     }
 
@@ -61,8 +61,8 @@ struct ArmSafetyCheckTests {
         try house.finish(lock)
         #expect(try house.now.alarmOperation == nil)
         #expect(!armRetryMaySend(try house.now, scope: "home", config: Self.config, operationID: id))
-        #expect(try house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false))
-        #expect(try !house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false))   // told once
+        #expect(try house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false) != nil)
+        #expect(try house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false) == nil)   // told once
     }
 
     @Test("Another account or panel ends it; another lock doesn't")
@@ -74,7 +74,7 @@ struct ArmSafetyCheckTests {
             change(&next)
             _ = try house.store.saveConfig(next)
             #expect(try (house.now.armCheck != nil) == kept)
-            #expect(try house.store.endArmCheck(expectedScope: try house.now.scope, operationID: id, armed: false) == kept)
+            #expect((try house.store.endArmCheck(expectedScope: try house.now.scope, operationID: id, armed: false) != nil) == kept)
         }
     }
 
@@ -82,20 +82,20 @@ struct ArmSafetyCheckTests {
     func beginsOnlyForItsArm() throws {
         let house = House(), first = try house.begin("armHome")
         try house.finish(first)
-        #expect(try !house.store.beginArmCheck(expectedScope: "home", operationID: first.id, now: Self.start))
+        #expect(try !house.store.beginArmCheck(expectedScope: "home", operationID: first.id, sent: true, now: Self.start))
         #expect(try house.now.armCheck == nil)
     }
 
     @Test("Armed after all clears the card's failure, but only its own")
     func armedClearsTheCard() throws {
         let house = House(), id = try house.failedArm()
-        #expect(try house.store.endArmCheck(expectedScope: "home", operationID: id, armed: true))
+        #expect(try house.store.endArmCheck(expectedScope: "home", operationID: id, armed: true) != nil)
         #expect(try house.now.alarmOperation == nil)
 
         let other = House(), arm = try other.failedArm()
         let lock = try other.begin("lock", "lock.front")
         try other.finish(lock, error: "x")
-        #expect(try other.store.endArmCheck(expectedScope: "home", operationID: arm, armed: true))
+        #expect(try other.store.endArmCheck(expectedScope: "home", operationID: arm, armed: true) != nil)
         #expect(try other.now.alarmOperation?.error == "x")
     }
 
@@ -165,7 +165,7 @@ struct ArmSafetyCheckTests {
         // Once settled, neither the retry nor another reading tells it again.
         if expected != .waiting {
             #expect(try house.settle(Self.reading(state, read + 1, changed: changed), now: read + 1) == .waiting)
-            #expect(try !house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false))
+            #expect(try house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false) == nil)
         }
     }
 
@@ -177,7 +177,7 @@ struct ArmSafetyCheckTests {
         #expect(try house.settle(Self.reading("armed_home", 500), now: 60) == .waiting)
         let other = HaStateReading(entityID: "alarm_control_panel.other", json: #"{"entity_id":"alarm_control_panel.other","state":"armed_home"}"#, checkedAt: Self.at(60))
         #expect(try house.settle(other, now: 60) == .waiting)
-        #expect(try house.store.settleArmCheck(expectedScope: "another", reading: Self.reading("armed_home", 60), now: Self.at(60)) == .waiting)
+        #expect(try house.store.settleArmCheck(expectedScope: "another", reading: Self.reading("armed_home", 60), now: Self.at(60)).result == .waiting)
         #expect(try house.now.armCheck != nil)
     }
 
@@ -186,6 +186,6 @@ struct ArmSafetyCheckTests {
         let house = House(), id = try house.failedArm()
         try house.store.dropArmCheck(expectedScope: "home")
         #expect(try house.now.armCheck == nil)
-        #expect(try !house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false))
+        #expect(try house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false) == nil)
     }
 }

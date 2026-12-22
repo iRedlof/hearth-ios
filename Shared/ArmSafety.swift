@@ -7,7 +7,7 @@ enum ArmSafety {
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "ArmSafety")
 
     static let notifier = ArmSafetyNotifier(
-        schedule: { HouseNotify.schedule(id: ArmSafetyText.alertID, title: $0.title, body: $0.body, after: $1.timeIntervalSinceNow) },
+        schedule: { await HouseNotify.replace(id: ArmSafetyText.alertID, title: $0.title, body: $0.body, after: $1.timeIntervalSinceNow) },
         post: { HouseNotify.postImmediate(id: ArmSafetyText.alertID, title: $0.title, body: $0.body) },
         cancelScheduled: { HouseNotify.cancel(ids: [ArmSafetyText.alertID]) },
         remove: { HouseNotify.remove(id: ArmSafetyText.alertID) },

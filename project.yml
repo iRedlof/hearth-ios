@@ -152,6 +152,22 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: "YES"
         TEST_TARGET_NAME: Hearth
+  # The tap-matrix release gate (docs/tap-matrix/): drives SpringBoard through every surface x stage
+  # x tap target against the loopback stub. In no shipping scheme; `scripts/tap-matrix/run.sh` runs it.
+  HearthTapMatrixTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - HearthTapMatrixTests
+      - path: HearthRenderTests/RenderSupport.swift
+    dependencies:
+      - target: Hearth
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rohit.hearth.tapmatrixtests
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: Hearth
   # QA-73's render harness: draws every card stage with the real views to PNGs (PR 3's proof). An
   # app of its own, in no shipping scheme (`Hearth` archives the app and the extension only).
   CpCardRender:
@@ -196,10 +212,24 @@ schemes:
       targets:
         Hearth: all
         HearthRenderTests: [test]
+        # Built here too, so the iOS checks' build-for-testing compiles the tap matrix (not run).
+        HearthTapMatrixTests: [test]
     test:
       config: Debug
       targets:
         - HearthRenderTests
+      gatherCoverageData: false
+    run:
+      config: Debug
+  HearthTapMatrix:
+    build:
+      targets:
+        Hearth: all
+        HearthTapMatrixTests: [test]
+    test:
+      config: Debug
+      targets:
+        - HearthTapMatrixTests
       gatherCoverageData: false
     run:
       config: Debug
