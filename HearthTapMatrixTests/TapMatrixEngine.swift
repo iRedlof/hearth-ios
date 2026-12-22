@@ -830,9 +830,9 @@ final class TapMatrix {
         }
         // At its base: by the card's live elements where it has a scope (the headless display holds a
         // widget's old picture, so its pixels can't tell a step or a new stage, 2026-12-21), else pixels.
-        let atBase = { () -> Bool in
-            if let sig = self.baseSignature { return self.liveSignature(frame()) == sig }
-            return self.bodyHash(frame()) == base
+        func atBase() -> Bool {
+            if let sig = baseSignature { return liveSignature(frame()) == sig }
+            return bodyHash(frame()) == base
         }
         if atBase() { return }
         // A step left open: its own cancel (not a judged tap), then the stage again if needed.
