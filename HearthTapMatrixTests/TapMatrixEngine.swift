@@ -1368,6 +1368,13 @@ final class TapMatrix {
             let ours = seed["controlApp"] as? String == "Hearth"
             for _ in 0..<(ours ? 2 : 1) { TapMatrixPlacement.add(galleryTitle: control, app: seed["controlApp"] as? String ?? control) }
         }
+        // The live check on a timer stage first, when the probe's own stage has no timer (Leave on 01).
+        var liveLine = ""
+        if let first = seed["liveCheckFirst"] as? String {
+            seedStage(["stage": first], foreground: 5); home()
+            if waitForCard({ self.cardFrame() }, timeout: 10) == nil { placeChargePoint(); seedStage(["stage": first]); home() }
+            if let f = waitForCard({ self.cardFrame() }) { Thread.sleep(forTimeInterval: 3); liveLine = displayLiveCheck(f) }
+        }
         guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "PROBE", target: key, pass: false, detail: "not seeded") }
         home()
         var at: CGPoint?
@@ -1387,6 +1394,9 @@ final class TapMatrix {
         }
         guard let point = at else { return record(gid: gid, row: "PROBE", target: key, pass: false, detail: "'\(key)' not found") }
         Thread.sleep(forTimeInterval: 3)
+        // Precondition (2026-12-21): is the display live? The card's own countdown read by OCR for 10 s,
+        // with no accessibility query in between; a live display draws ~10 different times.
+        if seed["liveCheck"] as? Bool == true { liveLine = displayLiveCheck(card) }
         let caption = seed["caption"] as? String ?? ""
         let seq = stubSeq()
         NSLog("TAPMATRIX-PROBE %@", "the one tap on '\(key)' at \(point)")
@@ -1442,8 +1452,26 @@ final class TapMatrix {
         lines.insert(axAfter.map { String(format: "step in the accessibility tree %.2f s after the one tap", $0) }
                      ?? (lock ? "accessibility: no tree on the Lock Screen" : "step NOT in the accessibility tree within 20 s"), at: 0)
         lines.insert(visibleAfter.map { String(format: "step visible (OCR) %.2f s after the one tap", $0) } ?? "step NOT visible (OCR) within 20 s", at: 0)
+        if !liveLine.isEmpty { lines.insert(liveLine, at: 0) }
         record(gid: gid, row: "PROBE", target: key, pass: true, detail: lines.joined(separator: " || "))
         if lock { unlock() }
+    }
+
+    /// Is the display live? The card's own countdown read by OCR for 10 s, no accessibility query in
+    /// between; a live display draws about ten different values (2026-12-21).
+    func displayLiveCheck(_ card: CGRect) -> String {
+        var seen: [String] = []
+        let until = Date().addingTimeInterval(10)
+        while Date() < until {
+            let text = ScreenText.read(card).map(\.text).joined(separator: " ")
+            if let r = text.range(of: "[0-9]+:[0-9][0-9](?! ?[AP]M)", options: .regularExpression) {
+                let v = String(text[r]); if seen.last != v { seen.append(v) }
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        let line = "display live check: \(seen.count) countdown values in 10 s \(seen)"
+        NSLog("TAPMATRIX-PROBE %@", line)
+        return line
     }
 
     // MARK: - Seeding

@@ -684,6 +684,12 @@ def cases():
                                                                               "caption": "Tap Accept now again to confirm"}, [])
     add_group("probe:accept-nudge", "testProbeAcceptNudge", "probe", {"stage": "04-offer", "key": "Accept now", "nudgeAt": 4.0,
                                                                      "caption": "Tap Accept now again to confirm"}, [])
+    # The coordinator's decisive test: a live display first (the countdown ticks 10 s), then one tap.
+    add_group("probe:accept-live", "testProbeAcceptLive", "probe", {"stage": "04-offer", "key": "Accept now", "liveCheck": True,
+                                                                   "caption": "Tap Accept now again to confirm"}, [])
+    add_group("probe:leave-01-live", "testProbeLeave01Live", "probe", {"stage": "01-joined-no-place", "key": "Leave",
+                                                                      "liveCheckFirst": "04-offer",
+                                                                      "caption": "Tap Leave again to give up your place"}, [])
     add_group("probe:accept-light", "testProbeAcceptLight", "probe", {"stage": "04-offer", "key": "Accept now", "appearance": "light",
                                                                      "caption": "Tap Accept now again to confirm"}, [])
     # First, on the fresh Simulator before any widget is placed: Home's Get started card shows only then.

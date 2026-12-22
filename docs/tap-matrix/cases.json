@@ -84,6 +84,30 @@
   },
   {
    "cases": [],
+   "id": "probe:accept-live",
+   "method": "testProbeAcceptLive",
+   "seed": {
+    "caption": "Tap Accept now again to confirm",
+    "key": "Accept now",
+    "liveCheck": true,
+    "stage": "04-offer"
+   },
+   "surface": "probe"
+  },
+  {
+   "cases": [],
+   "id": "probe:leave-01-live",
+   "method": "testProbeLeave01Live",
+   "seed": {
+    "caption": "Tap Leave again to give up your place",
+    "key": "Leave",
+    "liveCheckFirst": "04-offer",
+    "stage": "01-joined-no-place"
+   },
+   "surface": "probe"
+  },
+  {
+   "cases": [],
    "id": "probe:accept-light",
    "method": "testProbeAcceptLight",
    "seed": {
