@@ -485,7 +485,13 @@ final class HearthAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               CpBrainPushAlerts.opensChargePoint(threadId: request.content.threadIdentifier,
                                                  identifier: request.identifier) else { return }
-        await MainActor.run { CpDetailsRequest.shared.request = UUID() }
+        let active = await MainActor.run {
+            CpDetailsRequest.shared.request = UUID()
+            return UIApplication.shared.applicationState == .active
+        }
+        // The sheet opens from the saved card at once; with Hearth already open, this reads the brain.
+        let alertAt = response.notification.date
+        Task { await CpBrainPlugRefresh.alertTapped(at: alertAt, active: active) }
     }
 
     private nonisolated static func isBrainAlert(_ notification: UNNotification) -> Bool {

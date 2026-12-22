@@ -421,8 +421,11 @@ import Testing
                 "the card is read in body, so each refresh reads it again")
 
         let plugs = try String(contentsOf: Self.root.appendingPathComponent("Shared/CpBrainPlugRefresh.swift"), encoding: .utf8)
-        let foreground = try #require(plugs.range(of: "static func foreground() async {"))
-        let end = plugs.range(of: "\n    }\n", range: foreground.upperBound..<plugs.endIndex)?.lowerBound ?? plugs.endIndex
-        #expect(plugs[foreground.upperBound..<end].contains("RefreshSignal.shared.bump()"))
+        for (function, needed) in [("static func foreground() async {", "redraw: redrawAfterRead"),
+                                   ("static func redrawAfterRead() async {", "RefreshSignal.shared.bump()")] {
+            let from = try #require(plugs.range(of: function))
+            let end = plugs.range(of: "\n    }\n", range: from.upperBound..<plugs.endIndex)?.lowerBound ?? plugs.endIndex
+            #expect(plugs[from.upperBound..<end].contains(needed), "\(function)")
+        }
     }
 }
