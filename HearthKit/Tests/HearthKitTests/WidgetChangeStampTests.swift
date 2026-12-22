@@ -244,8 +244,27 @@ struct WidgetChangeSourceTests {
         "ClimatePickerIntent": "opens Hearth's choices; the choice made there reloads (WidgetReloads)",
     ]
 
-    /// ChargePoint's widget has its own provider and stored card (`CpProvider`), never the kept timelines.
-    static func isChargePoint(_ name: String) -> Bool { name.hasPrefix("Cp") }
+    /// ChargePoint's own intents: its widget has its own provider and stored card (`CpProvider`), never the kept
+    /// timelines, and none of them changes another widget. A new one is added here only if both still hold.
+    static let chargePointOnly: Set<String> = [
+        "CpJoinIntent", "CpCheckNowIntent", "CpCommandIntent", "CpControlIntent", "CpSetupIntent", "CpWidgetRefreshIntent",
+        "CpConfirmOpenIntent", "CpConfirmCancelIntent", "CpConfirmAnswerIntent", "CpConfirmWidgetAnswerIntent",
+        "CpLiveConfirmOpenIntent", "CpLiveConfirmCancelIntent",
+    ]
+
+    /// The widget each intent changes, as it names it.
+    static let changes: [String: String] = [
+        "LightToggleIntent": "LightsPageStore.widgetKind", "LightsPageIntent": "LightsPageStore.widgetKind",
+        "FavToggleIntent": "\"com.rohit.hearth.favourites\"", "QuickRunIntent": "\"com.rohit.hearth.quick\"",
+        "ClimateInlinePickerIntent": "\"com.rohit.hearth.thermostat\"", "ClimateInlineChoiceIntent": "\"com.rohit.hearth.thermostat\"",
+        "ClimateSetpointIntent": "\"com.rohit.hearth.thermostat\"", "ClimateModeIntent": "\"com.rohit.hearth.thermostat\"",
+        "AlarmGatedIntent": "\"com.rohit.hearth.alarm\"", "AlarmControlIntent": "\"com.rohit.hearth.alarm\"",
+        "LockCheckAgainIntent": "LockStepRuntime.kind", "DoorOpenIntent": "DoorActionRuntime.kind",
+        "DoorActionIntent": "DoorActionRuntime.kind", "DoorCloseIntent": "DoorActionRuntime.kind",
+        "DoorCheckAgainIntent": "DoorActionRuntime.kind",
+        "WidgetRefreshIntent": "kind.isEmpty ? nil : kind",   // the widget its ↻ is on, or every one
+        "RunGoodnightIntent": "nil",   // lights, doors, the lock and the alarm: every widget
+    ]
 
     static func intents() throws -> [(name: String, file: String, block: Substring)] {
         let declaration = /(?:struct|class|actor|extension)\s+(\w+)\s*:[^{]*\b\w*Intent\b[^{]*\{/
@@ -262,14 +281,27 @@ struct WidgetChangeSourceTests {
     func everyIntentStamps() throws {
         let intents = try Self.intents()
         #expect(intents.count >= 34, "found \(intents.count) intents")
-        for intent in intents where !Self.isChargePoint(intent.name) {
-            let stamps = intent.block.contains(
-                /func perform\(\) async throws -> some IntentResult \{\n        try await WidgetChange\.perform\(kind: [^\n]+\) \{ try await change\(\) \}\n    \}/)
-            let listed = Self.changesNothing[intent.name] != nil
-            #expect(stamps != listed, "\(intent.file): \(intent.name) \(listed ? "is listed and stamps" : "changes a widget with no stamp")")
+        for intent in intents {
+            let stamp = intent.block.firstMatch(of:
+                /func perform\(\) async throws -> some IntentResult \{\n        try await WidgetChange\.perform\(kind: ([^\n]+)\) \{ try await change\(\) \}\n    \}/)
+                .map { String($0.1) }
+            if Self.chargePointOnly.contains(intent.name) || Self.changesNothing[intent.name] != nil {
+                #expect(stamp == nil, "\(intent.file): \(intent.name) is listed and stamps")
+            } else {
+                #expect(stamp != nil && stamp == Self.changes[intent.name], "\(intent.file): \(intent.name) stamps \(stamp ?? "nothing")")
+            }
         }
         let names = Set(intents.map(\.name))
-        for name in Self.changesNothing.keys { #expect(names.contains(name), "\(name) is listed but gone") }
+        for name in Self.chargePointOnly.union(Self.changesNothing.keys).union(Self.changes.keys) {
+            #expect(names.contains(name), "\(name) is listed but gone")
+        }
+        // The constants those names stand for.
+        for (file, line) in [("Shared/LightsPageStore.swift", "static let widgetKind = \"com.rohit.hearth.lights\""),
+                             ("Shared/LockStepRuntime.swift", "static let kind = \"com.rohit.hearth.alarm\""),
+                             ("Shared/DoorActionIntent.swift", "static let kind = \"com.rohit.hearth.alarm\"")] {
+            let source = try CpWidgetReloadHintSourceTests.sources().first { $0.path == file }?.lines.joined(separator: "\n")
+            #expect(source?.contains(line) == true, "\(file)")
+        }
     }
 
     @Test("Only WidgetReloads reloads a Hearth widget: the change is stamped before the reload")
