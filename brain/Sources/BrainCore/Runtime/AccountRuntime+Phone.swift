@@ -116,12 +116,13 @@ extension AccountRuntime {
     /// the pace forward (`pullRunReadForward`). A first reading of the session reads them at once (a new
     /// key is due). A 401 is skipped until the next sign-in, as before. `fresh`: read now, not kept.
     private func chargingReply(_ sessionId: Int64, at now: Date) async -> (sessionId: Int64, json: String, fresh: Bool)? {
-        guard phone.charging.due(sessionId, at: now) else {
+        let paced = paceTime(at: now)
+        guard phone.charging.due(sessionId, at: paced) else {
             return phone.charging.kept(sessionId).map { (sessionId, $0, false) }
         }
         let reply = await sideRead(.chargingDetail(sessionId: sessionId))
         let pace = runRecord == nil ? ReadPolicy.mapEvery : LiveReadPolicy.chargingDetailEvery
-        phone.charging = phone.charging.after(reply, for: sessionId, at: now, pace: pace)
+        phone.charging = phone.charging.after(reply, for: sessionId, at: now, pace: pace, pacedAt: paced)
         guard case .ok(let body) = reply else {
             // QA-45: a reply that failed says nothing about the numbers; the empty count starts again.
             // A DataDome check (a 403, or its page sent with 200) is never counted, and is said.
