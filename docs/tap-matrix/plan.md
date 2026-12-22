@@ -217,6 +217,12 @@ workflow `iOS checks` (#281) and again as the first step of every gate run.
    delete the CA. Evidence (xcresult, screenshots, stub log) is kept under
    `hearth-task-artifacts/tap-matrix/runs/<sha>/`.
 
+**The toolchain stays the same (2026-12-22).** The App Store replaced Xcode during a build. `run.sh` now
+reads Xcode's version and build and CoreSimulator's version (`toolchain.py`, from their plists) before the
+build, and again after it, before every test method and at the end. A change voids the run: exit 4,
+`VOID.txt` with both versions, no record, the results set aside, the DerivedData deleted. A void run is
+neither a pass nor a test failure. Before the build, `simctl` must answer within 60 s.
+
 Other rules:
 - Never edit `/Volumes/xHome/Github/hearth-ios`. Worktrees only.
 - No live ChargePoint line is ever joined, so the 30 s live-leave rule can't be broken.

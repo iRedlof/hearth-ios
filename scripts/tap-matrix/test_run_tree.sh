@@ -3,6 +3,8 @@
 # scripts are stubs, every refusal must exit 2 with its own words and before the guard runs; a clean
 # commit must reach the guard (exit 99, the stub's marker) inside the fresh tree. The suite is then
 # run against mutated copies of run.sh: each mutant must make at least one check fail.
+# The second half runs all of run.sh with stub tools (no Xcode, no Simulator, its own locks): the
+# toolchain changing at any point voids the run, and a simctl that hangs stops it before the build.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 t="$(mktemp -d)"
@@ -79,4 +81,110 @@ mutant "no cd into the fresh tree" '(cd "$src" && TAPMATRIX_FRESH' '(TAPMATRIX_F
 mutant "no SHA check" '[ "$sha" = "$TAPMATRIX_SHA" ] ||' 'true ||'
 mutant "no nonce check" 'if [ "$(cat "/tmp/tapmatrix-fresh-$run_id" 2>/dev/null)" != "$TAPMATRIX_FRESH $(pwd -P)" ]; then' 'if false; then'
 mutant "the run's tree check ignores untracked files" 'tree_clean() { [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain --untracked-files=all)" ]; }' 'tree_clean() { [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain --untracked-files=no)" ]; }'
+
+# --- The toolchain (toolchain.py, 2026-12-22) ---
+bin="$t/bin"; locks="$t/locks"; mkdir -p "$bin" "$locks" "$t/X.app/Contents/Developer"
+plists() {   # plists <xcode build> <CoreSimulator version>
+  python3 -I - "$t" "$1" "$2" <<'PY'
+import plistlib, sys; t, build, sim = sys.argv[1:]
+plistlib.dump({"CFBundleShortVersionString": "27.0", "ProductBuildVersion": build}, open(t + "/X.app/Contents/version.plist", "wb"))
+plistlib.dump({"CFBundleVersion": sim}, open(t + "/coresim.plist", "wb"))
+PY
+}
+stub() { printf '#!/bin/bash\n%s\n' "$2" > "$bin/$1"; chmod +x "$bin/$1"; }
+stub xcodegen 'exit 0'
+stub taskpolicy 'shift; exec "$@"'
+# The build step's own note is overwritten by the next step's, so the lock stub keeps the first.
+stub lockf 'while :; do case "$1" in -k) shift ;; -t) shift 2 ;; *) break ;; esac; done; shift; "$@"; rc=$?
+[ -f "$T/build.who" ] || cp "$T/locks/xcodebuild.who" "$T/build.who"; exit $rc'
+stub xcrun '[ "${SIMCTL:-}" = hang ] && { sleep 30 & wait; }; [ "${SIMCTL:-}" = fail ] && { echo no simctl; exit 72; }; echo "{\"runtimes\":[]}"'
+stub swap 'case "$1" in xcode) cp "$T/new.plist" "$T/X.app/Contents/version.plist" ;; sim) cp "$T/new-sim.plist" "$T/coresim.plist" ;; gone) rm "$T/X.app/Contents/version.plist" ;; esac'
+stub xcodebuild 'echo BUILD >> "$T/calls"; while [ "$1" != -derivedDataPath ]; do shift; done
+mkdir -p "$2/Build/Products/Debug-iphonesimulator/Hearth.app"; [ "${SWAP_AT:-}" = build ] && swap "$SWAP"
+[ -n "${BUILD_FAILS:-}" ] && { echo "error: missing SDK file"; exit 65; }; echo "** TEST BUILD SUCCEEDED **"'
+plists NEW 2; cp "$t/X.app/Contents/version.plist" "$t/new.plist"; cp "$t/coresim.plist" "$t/new-sim.plist"
+
+full_setup() {   # full_setup <run.sh>: the throwaway repo again, now with every later step stubbed
+  setup "$1"; plists OLD 1; rm -rf "$t/calls" "$t/build.who" "$t/dd" "$locks"/* "$t/evidence"; : > "$t/calls"; mkdir -p docs/tap-matrix
+  cp scripts/tap-matrix/cases.py scripts/tap-matrix/coverage.py; cp scripts/tap-matrix/cases.py scripts/tap-matrix/build_identity.py
+  printf 'import os\nopen(os.environ["T"] + "/calls", "a").write("RECORD\\n")\n' > scripts/tap-matrix/record.py
+  printf 'echo "$*" >> "$T/calls"\n[ "${SWAP_AT:-}" = "$*" ] && swap "$SWAP"\n[ "${FAIL_AT:-}" != "$*" ]\n' > scripts/tap-matrix/sim_session.sh
+  echo '{"groups":[{"id":"g","surface":"s","method":"testLast"}]}' > docs/tap-matrix/cases.json; echo '{}' > docs/tap-matrix/scopes.json
+  # Only paths and the time limit differ from the real files: never the Mac's own locks or DerivedData.
+  python3 -I - "$t" "$here/toolchain.py" <<'PY'
+import sys; t, tool = sys.argv[1:]
+def put(src, dst, *subs):
+    s = open(src).read()
+    for a, b in subs: assert a in s, a; s = s.replace(a, b)
+    open(dst, "w").write(s)
+put("scripts/tap-matrix/run.sh", "scripts/tap-matrix/run.sh", ("/tmp/hearth-locks", t + "/locks"), ("/tmp/tapmatrix-dd-$short", t + "/dd"), ("--within 60", "--within 2"))
+put(tool, "scripts/tap-matrix/toolchain.py", ("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/Info.plist", t + "/coresim.plist"),
+    ('os.environ.get("DEVELOPER_DIR")', repr(t + "/X.app/Contents/Developer")))   # not the env: git and python3 are Xcode shims on a Mac
+PY
+  git add -A; git commit -qm full
+}
+full() { env T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh --no-record --keep; }
+expect() {   # expect <label> <command…>: a check on what the last run left
+  local label="$1"; shift
+  if "$@"; then [ -n "${VERBOSE:-}" ] && echo "ok   $label"; else [ -n "${VERBOSE:-}" ] && echo "FAIL $label"; fails=$((fails + 1)); fi
+}
+called() { grep -qx -- "$1" "$t/calls"; }
+not() { ! "$@"; }
+voided() { [ -n "$(find "$t/evidence" -name VOID.txt)" ] && [ -z "$(find "$t/evidence" -name results.jsonl)" ] && [ ! -d "$t/dd" ] && ! called RECORD; }
+toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
+  local total=0
+  full_setup "$1"; fails=0
+  check "an unchanged toolchain: the run finishes and writes its record" 0 "toolchain: Xcode 27.0 Build version OLD, CoreSimulator 1" "RUN VOID" -- full
+  expect "... it recorded" called RECORD
+  expect "the lock notes hold a time, not a literal \$(date)" bash -c "grep -Eq 'released [0-9:]{8}' '$t/build.who' && ! grep -q 'date +' '$t/build.who' '$locks'/*.who"
+  total=$fails
+  local at what
+  for at in "build xcode" "build sim" "build gone" "method testSelfResolver xcode" "method testLast xcode" "method testLast sim"; do
+    what="${at##* }"; full_setup "$1"; fails=0
+    check "$what changed at '${at% *}': void, exit 4" 4 "RUN VOID" - -- full SWAP_AT="${at% *}" SWAP="$what"
+    expect "... no record, results set aside, DerivedData deleted" voided
+    case "$at" in
+      build*) expect "... and no Simulator was made" not called setup ;;
+      *testSelfResolver*) expect "... and no later method ran" not called "method testLast"; expect "... torn down" called teardown ;;
+      *) expect "... torn down" called teardown ;;
+    esac
+    total=$((total + fails))
+  done
+  full_setup "$1"; fails=0
+  check "a build that failed because Xcode changed is void, not a build failure" 4 "RUN VOID" "build failed" -- full SWAP_AT=build SWAP=xcode BUILD_FAILS=1
+  full_setup "$1"
+  check "a build failure on the same toolchain is a build failure" 1 "build failed" "RUN VOID" -- full BUILD_FAILS=1
+  full_setup "$1"
+  check "a setup that failed because Xcode changed is void" 4 "RUN VOID" "setup failed" -- full SWAP_AT=setup SWAP=xcode FAIL_AT=setup
+  full_setup "$1"; local began=$SECONDS
+  check "a simctl that hangs stops the run, with what to do" 1 "didn't answer within 2 s.*runFirstLaunch" "TEST BUILD" -- full SIMCTL=hang
+  expect "... within its limit" [ $((SECONDS - began)) -lt 15 ]
+  expect "... before the build" not called BUILD
+  full_setup "$1"
+  check "a simctl that fails stops the run" 1 "simctl failed (exit 72)" "RUN VOID" -- full SIMCTL=fail
+  expect "... before the build" not called BUILD
+  full_setup "$1"; rm "$t/X.app/Contents/version.plist"
+  check "an unreadable Xcode version stops the run" 1 "can't tell which Xcode" - -- full
+  fails=$((total + fails)); cd "$here"; return $fails
+}
+VERBOSE=1 toolchain_suite "$here/run.sh"; real=$?
+[ "$real" = 0 ] || { echo "run tree: $real toolchain checks failed on the real run.sh"; exit 1; }
+suite() { toolchain_suite "$1"; }   # the mutants below answer to the toolchain checks
+mutant "no check after the build" 'same_toolchain "after the build"' 'true'
+mutant "no check between methods" 'same_toolchain "before $m"' 'true'
+mutant "no check at the end" 'same_toolchain "at the end"' 'true'
+mutant "a failed setup not checked" 'same_toolchain "at the Simulator setup"; ' ''
+mutant "a void run keeps its DerivedData" '  rm -rf "$dd"
+  exit 4' '  exit 4'
+mutant "a void run exits like a failure" 'exit 4' 'exit 1'
+mutant "simctl not checked" 'toolchain.py simctl --within 60 ||' 'toolchain.py versions --within 60 ||'
+mutant "the lock note's literal date" 'echo \"free (tap-matrix $short released \$(date +%H:%M:%S))\"' "echo 'free (tap-matrix \$short released \\\$(date +%H:%M:%S))'"
+# Teardown (the real sim_session.sh) with a simctl that hangs: it names the Simulator and returns.
+w="$t/w"; mkdir -p "$w" "$t/s"; echo UDID-1 > "$w/udid"; cp "$here/toolchain.py" "$t/s/"
+sed 's/--within 60/--within 2/' "$here/sim_session.sh" > "$t/s/sim_session.sh"
+VERBOSE=1; fails=0; began=$SECONDS
+check "a teardown whose simctl hangs names the Simulator left" 0 "UDID-1 (tapmatrix-r1) is LEFT" - -- \
+  env PATH="$bin:$PATH" T="$t" SIMCTL=hang TAPMATRIX_WORK="$w" TAPMATRIX_EVIDENCE="$t" TAPMATRIX_RUN=r1 bash "$t/s/sim_session.sh" teardown
+expect "... within its limit" [ $((SECONDS - began)) -lt 15 ]
+[ "$fails" = 0 ] || { echo "run tree: the teardown check failed"; exit 1; }
 echo "run tree: all tests passed"

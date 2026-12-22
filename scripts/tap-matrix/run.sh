@@ -77,7 +77,7 @@ echo "TAPMATRIX-DIR $work"
 evidence="${TAPMATRIX_EVIDENCE_ROOT:-/Volumes/xHome/Github/hearth-task-artifacts/tap-matrix/runs}/$short"
 device_type="${TAPMATRIX_DEVICE:-iPhone 17 Pro}"
 mkdir -p "$work" "$evidence" /tmp/hearth-locks
-results="$evidence/results.jsonl"; : > "$results"
+results="$evidence/results.jsonl"; : > "$results"; rm -f "$evidence/VOID.txt"
 started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 log() { echo "[tap-matrix $(date +%H:%M:%S)] $*"; }
 
@@ -86,6 +86,21 @@ python3 -I scripts/tap-matrix/coverage.py --json "$work/coverage.json" | tail -3
 python3 -I scripts/tap-matrix/cases.py --check
 python3 -I scripts/tap-matrix/table.py --check
 tree_clean || { log "the tree changed while the guard ran: not exactly $sha"; exit 2; }
+
+# The toolchain is read before the build and must stay the same to the end (2026-12-22: the App Store
+# replaced Xcode mid-build). A change voids the run: no record, exit 4, its DerivedData (built by a mix)
+# deleted, its results set aside. Void is neither a pass nor a test failure.
+toolchain="$(python3 -I scripts/tap-matrix/toolchain.py versions)" || { log "can't tell which Xcode this is; not started"; exit 1; }
+log "toolchain: $toolchain"
+python3 -I scripts/tap-matrix/toolchain.py simctl --within 60 || { log "simctl isn't usable; not started"; exit 1; }
+same_toolchain() {   # same_toolchain <when>: returns only if nothing changed
+  local now; now="$(python3 -I scripts/tap-matrix/toolchain.py versions 2>&1)" || now="unreadable: $now"
+  [ "$now" = "$toolchain" ] && return 0
+  printf 'RUN VOID %s: the toolchain changed during the run\nwas: %s\nnow: %s\n' "$1" "$toolchain" "$now" | tee "$evidence/VOID.txt"
+  mv "$results" "$evidence/results.void.jsonl"
+  rm -rf "$dd"
+  exit 4
+}
 
 # 2. Build (one heavy job).
 # Every heavy step takes the build lock, THEN the sim lock (the Mac's one order: never the reverse).
@@ -114,14 +129,15 @@ lockf -k /tmp/hearth-locks/xcodebuild.lock bash -c "
   taskpolicy -b xcodebuild build-for-testing -project Hearth.xcodeproj -scheme HearthTapMatrix \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath '$dd' \
     -skipMacroValidation -skipPackagePluginValidation > '$work/build.log' 2>&1
-  rc=\$?; echo 'free (tap-matrix $short released \$(date +%H:%M:%S))' > /tmp/hearth-locks/xcodebuild.who; exit \$rc"
+  rc=\$?; echo \"free (tap-matrix $short released \$(date +%H:%M:%S))\" > /tmp/hearth-locks/xcodebuild.who; exit \$rc" || true   # the log says whether it built
+same_toolchain "after the build"   # first: a swap mid-build looks like a build failure
 grep -q "TEST BUILD SUCCEEDED" "$work/build.log" || { grep -E "error:" "$work/build.log" | head -20; log "build failed"; exit 1; }
 # C1: the products say which commit (and tree) they were built from; a record needs them to match.
 printf '{"sha":"%s","tree":"%s"}\n' "$sha" "$(git rev-parse "$sha^{tree}")" > "$dd/tapmatrix-built-from.json"
 fi
 app="$(find "$dd/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name Hearth.app | head -1)"
 xctestrun="$(find "$dd/Build/Products" -maxdepth 1 -name 'HearthTapMatrix_*.xctestrun' | head -1)"
-xcode="$(xcodebuild -version | tr '\n' ' ' | sed 's/ *$//')"
+xcode="$toolchain"
 
 # 3. The Simulator session (its own lock), torn down whatever happens.
 export TAPMATRIX_WORK="$work" TAPMATRIX_APP="$app" TAPMATRIX_XCTESTRUN="$xctestrun" TAPMATRIX_RESULTS_FILE="$results" \
@@ -150,11 +166,13 @@ trap 'bash scripts/tap-matrix/sim_session.sh teardown; trap - EXIT; exit 143' TE
 set +e
 session_rc=0
 log "Simulator setup (waiting for the build lock, then the sim lock)"
-heavy "tap-matrix $short setup" bash scripts/tap-matrix/sim_session.sh setup || { log "setup failed"; exit 1; }
+heavy "tap-matrix $short setup" bash scripts/tap-matrix/sim_session.sh setup || { same_toolchain "at the Simulator setup"; log "setup failed"; exit 1; }
 bash scripts/tap-matrix/sim_session.sh stub || { log "stub failed"; exit 1; }
 for m in $methods; do
+  same_toolchain "before $m"
   heavy "tap-matrix $short $m" bash scripts/tap-matrix/sim_session.sh method "$m" || session_rc=1
 done
+same_toolchain "at the end"
 bash scripts/tap-matrix/sim_session.sh teardown; trap - EXIT
 set -e
 runtime="$(cat "$work/runtime" 2>/dev/null | sed 's/.*SimRuntime.//' || echo unknown)"

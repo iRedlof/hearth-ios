@@ -154,7 +154,10 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   ;;
 teardown)
   [ -f "$work/stub.pid" ] && kill "$(cat "$work/stub.pid")" 2>/dev/null
-  if [ -n "$udid" ]; then
+  # simctl can hang here too (an Xcode swapped mid-run): then the Simulator is named, not waited for.
+  if [ -n "$udid" ] && ! python3 -I "$here/toolchain.py" simctl --within 60; then
+    log "simctl doesn't answer: Simulator $udid (tapmatrix-$TAPMATRIX_RUN) is LEFT; delete it by hand"
+  elif [ -n "$udid" ]; then
     runner="$(xcrun simctl get_app_container "$udid" com.rohit.hearth.tapmatrixtests.xctrunner data 2>/dev/null)"
     [ -n "$runner" ] && [ -d "$runner/Documents/renders" ] && cp -R "$runner/Documents/renders" "$evidence/shots"
     xcrun simctl shutdown "$udid" >/dev/null 2>&1
