@@ -107,12 +107,15 @@ extension GateLane {
 /// The fixed name of a ChargePoint call, from its path (and, for the map host's one endpoint,
 /// whether the body asks for `user_status`). Never the path itself.
 enum CpCallKind {
+    /// The public station map, asked with no session.
+    static let publicMap = "stations"
+
     static func name(of request: URLRequest) -> String {
         let path = request.url?.path ?? ""
         if path.hasSuffix("/account/login") { return "login" }
         if path.hasSuffix("/map-prod/v2") {
             let body = request.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? ""
-            return body.contains("user_status") ? "userStatus" : "stations"
+            return body.contains("user_status") ? "userStatus" : publicMap
         }
         if path.hasSuffix("/map-prod/v3/station/info") { return "stationInfo" }
         if path.hasSuffix("/profile/user") { return "profile" }

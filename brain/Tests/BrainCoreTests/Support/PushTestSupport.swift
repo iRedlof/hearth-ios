@@ -54,6 +54,9 @@ final class StubAPNs: @unchecked Sendable {
     /// The next replies, in order; once they run out every send is `.ok`.
     func reply(_ replies: StubPushReply...) { lock.withLock { script += replies } }
 
+    /// Every send from here on is accepted.
+    func forgetReplies() { lock.withLock { script = [] } }
+
     var factory: ApnsClients {
         ApnsClients { [self] _, environment in
             lock.withLock { made.append(environment) }

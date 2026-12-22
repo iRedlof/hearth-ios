@@ -33,18 +33,36 @@ struct AccountOutage: Codable, Sendable, Equatable {
     var down: BrainDowntime { BrainDowntime(ms: BrainDowntime.ms(from: since, to: until), stop: stop) }
 
     /// What to do about the owner's alert now, asked at every send (#310's second review): what was at
-    /// stake may be gone only while no reading since says otherwise. `read`: ChargePoint's newest state
-    /// since the outage, nil without one. `run`: when the run going now started.
-    func telling(read: JournalEntry?, run: Date?) -> Telling {
+    /// stake may be gone only while no reading since says otherwise. `readings`: ChargePoint's states since
+    /// the outage, oldest first. `run`: when the run going now started.
+    func telling(readings: [JournalEntry], run: Date?) -> Telling {
         if stake == .nothing { return .nothing }
-        if run != runStartedAt { return .cancel(run == nil ? "the run has ended" : "a new run has started") }
-        guard let read else { return .tell(alert(claim: true)) }
+        if let run, run != runStartedAt { return .cancel("a new run has started") }
+        // Before the run's end is looked at: the reading that shows the loss is what ends the run.
+        if lostWhileOff(readings) { return .tell(alert(claim: true)) }
+        if run != runStartedAt { return .cancel("the run has ended") }
+        guard let read = readings.last else { return .tell(alert(claim: true)) }
         // A live session whose waitlist entry is gone is charging all the same.
         if read.charging == true, read.to == "NOT_QUEUED" { return .tell(alert(claim: false)) }
         switch read.to {
         case "NOT_QUEUED": return .cancel(stake == .charging ? "the charge has ended" : "no longer in line")
         case "PENDING_PLUG_OUT", "OVER_STAYED": return .cancel("the charge has ended")
         default: return .tell(alert(claim: false))
+        }
+    }
+
+    /// The first reading after the outage already shows the place (or the hold) gone, and none since shows
+    /// it back: lost while the brain was off. Gone only at a later reading, the owner left (QA-203).
+    private func lostWhileOff(_ readings: [JournalEntry]) -> Bool {
+        guard let last = readings.last, readings.allSatisfy({ $0.charging != true }) else { return false }
+        let out = readings.allSatisfy { $0.to == "NOT_QUEUED" }
+        switch stake {
+        case .inLine: return out
+        // Back in line is a hold lost too; out of line after that is a leave.
+        case .held: return out || last.to != "NOT_QUEUED" && readings.allSatisfy {
+            $0.to == "NOT_QUEUED" || Stake(phase: $0.to, hasRun: false) == .inLine
+        }
+        case .charging, .run, .nothing: return false
         }
     }
 
@@ -162,12 +180,12 @@ struct OutageKeeper: Sendable {
         }
     }
 
-    /// The newest `state` line since the outage: every start logs its first reading.
-    func read(since outage: AccountOutage, now: Date) async -> JournalEntry? {
+    /// The `state` lines since the outage, oldest first: every start logs its first reading.
+    func readings(since outage: AccountOutage, now: Date) async -> [JournalEntry] {
         await journal.flush()
-        // Never more than `lifetime` apart: one day's lines, or two.
+        // Never more than `lifetime` apart: one day's lines, or two (the same one twice changes no answer).
         let lines = await journal.entries(onDayOf: outage.until) + journal.entries(onDayOf: now)
-        return lines.last { $0.kind == .state && $0.t >= outage.until }
+        return lines.filter { $0.kind == .state && $0.t >= outage.until }
     }
 
     private func lastState(before time: Date) async -> JournalEntry? {
