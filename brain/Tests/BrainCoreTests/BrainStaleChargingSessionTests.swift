@@ -239,8 +239,7 @@ import Testing
         let shapes = ["{}": "no charging_status", Self.emptyDetail: "no numbers",
                       #"{"error":"busy"}"#: "an error in the reply: error in the reply (text)",
                       #"{"charging_status":{"error":"x"}}"#: "an error in the reply: error in charging_status (text)",
-                      #"{"charging_status":{"error_message":null}}"#:
-                          "an error in the reply: error_message in charging_status (null)",
+                      #"{"charging_status":{"error_message":null}}"#: "no numbers",
                       "not json": "not a JSON object", "[]": "not a JSON object"]
         for (body, shape) in shapes {
             #expect(P.classify(body) == .empty, "\(body)")

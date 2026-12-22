@@ -14,11 +14,8 @@ extension AccountHost {
         defer { pushRegistrations.leave() }
         let linked = await linkedAccount(device)
         guard let linked, linked != unit.id else { return try await register(device, merge: merge, on: unit) }
-        if named { throw HostRefusal.installBound }
-        // Not there any more (being removed): the account reached, as for a phone linked to none.
-        guard case .success(let own) = await lease(.account(linked)) else {
-            return try await register(device, merge: merge, on: unit)
-        }
+        // Being removed: refused too. The account reached is not this phone's, and must never alert it.
+        guard !named, case .success(let own) = await lease(.account(linked)) else { throw HostRefusal.installBound }
         defer { release(own.id) }
         try await register(device, merge: merge, on: own)
     }
@@ -39,8 +36,8 @@ extension AccountHost {
     }
 
     /// Tokens two accounts hold as the brain starts (files from before this rule, or a stop between
-    /// the two writes above) go to the newest registration; an install both hold, to the account it is
-    /// linked to.
+    /// the two writes above) go to the newest registration; an install linked to an account, to that one,
+    /// whichever holds it.
     func settleSharedTokens() async {
         var held: [(runtime: AccountRuntime, device: PushDevice)] = []
         for runtime in runtimes {
@@ -53,8 +50,29 @@ extension AccountHost {
             // Read again: a newer registration may have taken it, or some of its tokens, already.
             guard let kept = await runtime.pushes.registeredDevices().first(where: { $0.deviceId == device.deviceId })
             else { continue }
-            await release(kept, from: runtimes(but: runtime.id))
+            if let linked = await linkedAccount(kept), linked != runtime.id {
+                await move(kept, from: runtime, to: linked)
+            } else {
+                await release(kept, from: runtimes(but: runtime.id))
+            }
         }
+    }
+
+    /// A phone only another account holds goes to the one it is linked to, which alerts it from now on. When
+    /// that one cannot take it, it is let go all the same: an account never alerts another's phone.
+    private func move(_ phone: PushDevice, from runtime: AccountRuntime, to linked: AccountId) async {
+        do {
+            let own = try await lease(.account(linked)).get()
+            defer { release(own.id) }
+            // As registered when it last did, so it is not taken for a phone long silent.
+            let moved = phone.timed(registeredAt: phone.registrationTime, lastRegisteredAt: phone.lastRegisteredAt,
+                                    lastCommandAt: phone.lastCommandAt)
+            try await register(moved, merge: PushRegistrationMerge(), on: own)
+        } catch {
+            await log.error("\(phone.label) could not move to \(linked.rawValue), its account (\(type(of: error))): "
+                + "no alerts until it registers again")
+        }
+        await release(phone, from: [runtime])
     }
 
     private func release(_ phone: PushDevice, from others: [AccountRuntime]) async {

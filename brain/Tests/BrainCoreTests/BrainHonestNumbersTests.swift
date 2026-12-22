@@ -105,6 +105,15 @@ import Testing
         #expect(await S.watchLines(h).isEmpty)
     }
 
+    /// `"error": null` beside numbers: nothing went wrong, and the numbers are shown.
+    @Test(arguments: ["error", "error_message"]) func aNullErrorIsNoError(key: String) async throws {
+        let body = R.detail(kwh: 3.2).replacingOccurrences(of: #""power_kw""#, with: #""\#(key)":null,"power_kw""#)
+        let (h, _) = try await Self.charging(.reply(200, body))
+        defer { h.cleanup() }
+        #expect(try await !S.unavailableShown(h))
+        #expect(try await S.lastLiveContent(h).kwh == 3.2)
+    }
+
     // MARK: - The widget: once as the words come, once as they go
 
     @Test func theWidgetIsPushedOncePerChangeNeverPerRead() async throws {
@@ -124,6 +133,80 @@ import Testing
         #expect(await Self.widgets(h) == before + 2, "the words went")
         await h.runFor(1800)
         #expect(await Self.widgets(h) == before + 2)
+    }
+
+    /// Replies that alternate on every read: one pair of pushes, then at most one pair in 30 min, and
+    /// the widget is never left with words that are not true.
+    @Test func repliesThatAlternateDoNotPushOnEveryRead() async throws {
+        let (h, detail) = try await Self.charging(.numbers(1))
+        defer { h.cleanup() }
+        await h.runFor(900)
+        let start = await Self.widgets(h), began = h.clock.now()
+        var changes = 0, pushedAt: [TimeInterval] = []
+        for read in 0..<48 {
+            detail.set(read.isMultiple(of: 2) ? Self.error : .numbers(Double(read)))
+            let before = await Self.widgets(h)
+            await S.untilDetailReads(h, h.stub.count(.chargingDetail) + 1)
+            await h.runFor(10)
+            #expect(try await S.unavailableShown(h) == read.isMultiple(of: 2), "the view is right after every read")
+            changes += 1
+            let now = await Self.widgets(h)
+            pushedAt += Array(repeating: h.clock.now().timeIntervalSince(began), count: now - before)
+            if try await !S.unavailableShown(h) {
+                let left = await h.runtime.widgetMoment?.numbersUnavailable
+                #expect(left == false, "never left with words that went")
+            }
+        }
+        let sent = await Self.widgets(h) - start
+        #expect(changes == 48 && sent == pushedAt.count)
+        #expect(sent >= 4 && sent.isMultiple(of: 2), "pairs: \(sent)")
+        for (index, at) in pushedAt.enumerated() where index >= 2 && index.isMultiple(of: 2) {
+            #expect(at - pushedAt[index - 1] >= WidgetNumbersPolicy.gap - 30, "a new pair 30 min after the last: \(pushedAt)")
+        }
+    }
+
+    /// Held back, still true after 30 min: pushed then, once.
+    @Test func wordsHeldBackGoOnceTheGapIsOver() async throws {
+        let (h, detail) = try await Self.charging(.numbers(1))
+        defer { h.cleanup() }
+        await h.runFor(900)
+        for mode in [Self.error, .numbers(2)] {
+            detail.set(mode)
+            await h.runFor(400)
+        }
+        let before = await Self.widgets(h)
+        detail.set(Self.error)
+        await h.runFor(900)
+        #expect(await Self.widgets(h) == before, "no push of its own")
+        #expect(try await S.unavailableShown(h), "said everywhere it is read")
+        await h.runFor(1200)
+        #expect(await Self.widgets(h) == before + 1, "still true: the widgets hear of it")
+        detail.set(.numbers(3))
+        await h.runFor(400)
+        #expect(await Self.widgets(h) == before + 2)
+    }
+
+    /// Words another change carried to the widgets inside the 30 min are pushed away as they go.
+    @Test func wordsAnotherPushCarriedAreTakenBack() async throws {
+        let (h, detail) = try await Self.charging(.numbers(1))
+        defer { h.cleanup() }
+        await h.runFor(900)
+        for mode in [Self.error, .numbers(2)] {
+            detail.set(mode)
+            await h.runFor(400)
+        }
+        detail.set(Self.error)
+        await h.runFor(400)
+        let before = await Self.widgets(h)
+        #expect(try await h.phoneCommand(.autoOff).outcome == "finished")
+        #expect(try await h.phoneCommand(.autoOn).outcome == "finished")
+        await h.runFor(400)
+        #expect(await Self.widgets(h) > before, "Auto changed: pushed, with the words")
+        let carried = await Self.widgets(h)
+        #expect(await h.runtime.widgetMoment?.numbersUnavailable == true)
+        detail.set(.numbers(3))
+        await h.runFor(400)
+        #expect(await Self.widgets(h) == carried + 1, "the words went")
     }
 
     // MARK: - 2026-12-21, in its real order

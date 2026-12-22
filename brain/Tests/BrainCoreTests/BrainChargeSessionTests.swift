@@ -43,10 +43,29 @@ import Testing
             (#"{"error":100000}"#, "error in the reply (number)"),
             (#"{"error":"\#(String(repeating: "9", count: 5000))"}"#, "error in the reply (text)"),
             (#"{"error":null,"charging_status":{"error_message":"\#(secret)","error_code":7}}"#,
-             "error in the reply (null); error_message in charging_status (text, code 7)"),
+             "error_message in charging_status (text, code 7)"),
         ]
         for (body, shape) in cases {
             #expect(StaleNumbersPolicy.emptyShape(body) == "an error in the reply: " + shape, "\(body)")
+        }
+    }
+
+    @Test func theLogSaysWhetherAnErrorKeyCameAndWhatCameWithIt() throws {
+        let secret = "secret-words 1234567890", id = 987_654
+        let cases: [(String, String, Bool)] = [
+            (#"{"charging_status":{"session_id":\#(id),"energy_kwh":3.2,"session_time":60000}}"#, "error missing · energy yes · minutes yes", true),
+            (#"{"charging_status":{"session_id":\#(id),"error":null,"energy_kwh":3.2}}"#, "error null · energy yes · minutes no", true),
+            (#"{"error":null,"charging_status":{"error_message":null}}"#, "error null · energy no · minutes no", false),
+            (#"{"charging_status":{"error":"\#(secret)","error_message":null,"energy_kwh":3.2,"charging_time":"60000"}}"#,
+             "error present · energy yes · minutes yes", false),
+            (#"{"error":{"message":"\#(secret)"}}"#, "error present · energy no · minutes no", false),
+            ("not json", "error missing · energy no · minutes no", false),
+        ]
+        for (body, words, numbers) in cases {
+            #expect(StaleNumbersPolicy.errorAndNumbers(body) == words, "\(body)")
+            #expect((StaleNumbersPolicy.classify(body) == .numbers) == numbers, "a real error beside numbers is as before: \(body)")
+            let line = AccountRuntime.chargingNumbers(body)
+            #expect(!line.contains("secret") && !line.contains("1234567890") && !line.contains("\(id)"))
         }
     }
 
@@ -117,7 +136,7 @@ import Testing
         for _ in 0..<400 where h.stub.count(.chargingDetail) == reads + 1 { await h.runFor(10) }
         await h.runFor(300)
         #expect(h.stub.count(.login) == logins + 2, "the evidence signs in for nothing")
-        let shape = "an error in the reply: error_message in charging_status (text)"
+        let shape = "an error in the reply: error_message in charging_status (text) · error present · energy no · minutes no"
         let lines = await Self.lines(h)
         #expect(lines.map(\.outcome) == [W.started, W.reply, W.numbers], "\(lines.map(\.note))")
         #expect(lines.dropFirst().first?.why == shape, "once, not for each of ~40 replies")

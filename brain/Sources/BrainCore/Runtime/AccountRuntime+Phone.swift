@@ -143,8 +143,8 @@ extension AccountRuntime {
     /// The session's numbers for the log (kW, kWh, minutes; no names), so a slow charging card can be
     /// told apart from numbers ChargePoint did not move.
     static func chargingNumbers(_ body: String) -> String {
-        guard let charging = cpChargingFrom(body) else {
-            return "no numbers in the reply (\(StaleNumbersPolicy.emptyShape(body)))"
+        guard StaleNumbersPolicy.classify(body) == .numbers, let charging = cpChargingFrom(body) else {
+            return "no numbers in the reply (\(StaleNumbersPolicy.emptyShape(body)) · \(StaleNumbersPolicy.errorAndNumbers(body)))"
         }
         func number(_ value: Double?, _ unit: String) -> String {
             value.map { String(format: "%.2f \(unit)", $0) } ?? "— \(unit)"

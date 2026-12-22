@@ -31,7 +31,7 @@ import Testing
     /// The words the journal's "empty ×N" line names each shape with.
     static let shapeWords: [String: String] = [
         "statusError": "an error in the reply: error_message in charging_status (text)",
-        "statusErrorNull": "an error in the reply: error_message in charging_status (null)",
+        "statusErrorNull": "no numbers",
         "rootError": "an error in the reply: error in the reply (object, code 401)", "notJson": "not a JSON object",
         "notAnObject": "not a JSON object", "noStatus": "no charging_status",
     ]

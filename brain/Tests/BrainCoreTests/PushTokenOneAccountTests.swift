@@ -323,6 +323,65 @@ import Testing
         #expect(await Self.holders(h, of: PushFixtures.alert) == [Self.accountB])
     }
 
+    /// Its account is being removed: refused, and the account bound first never has it.
+    @Test func aLinkedPhoneWhoseAccountIsBeingRemovedIsRefusedTheOldWay() async throws {
+        let (h, a, _) = try await Self.twoAccounts()
+        defer { h.cleanup() }
+        guard case .success(let leased) = await h.host.lease(.account(Self.accountB)) else {
+            Issue.record("B is there")
+            return
+        }
+        async let removal: Void = h.host.remove(Self.accountB)
+        for _ in 0..<400 {
+            guard case .success(let again) = await h.host.lease(.account(Self.accountB)) else { break }
+            await h.host.release(again.id)
+            await Task.yield()
+        }
+        let body = jsonBody(Self.registration(Self.after))
+        try await h.test { client in
+            try await client.execute(uri: "/v1/push/register", method: .post, headers: authorized(),
+                                     body: body) { #expect($0.status == .conflict, "\($0.text)") }
+        }
+        #expect(await a.runtime.pushes.book.devices.isEmpty)
+        await h.host.release(leased.id)
+        try await removal
+        #expect(await a.runtime.pushes.book.devices.isEmpty)
+    }
+
+    /// Only the wrong account holds a linked phone as the brain starts: it moves, with its tokens, and is
+    /// alerted by its own account at once, never again by the other.
+    @Test func atTheStartAPhoneOnlyTheWrongAccountHoldsMovesToItsOwn() async throws {
+        let (h, a, b) = try await Self.twoAccounts()
+        defer { h.cleanup() }
+        let stray = PushFixtures.device(PushFixtures.deviceB, start: nil, widget: PushFixtures.widget, at: t0)
+        try await a.runtime.pushes.register(stray)
+        h.clock.advance(60)
+        try await h.host.start()
+        #expect(await Self.holders(h, of: PushFixtures.alert) == [Self.accountB])
+        #expect(await a.runtime.pushes.book.devices.isEmpty)
+        let moved = try #require(await b.runtime.pushes.device(PushFixtures.deviceB))
+        #expect(moved.tokens == stray.tokens && moved.registrationTime == t0, "as it registered, when it did")
+        for runtime in [a.runtime, b.runtime] {
+            await runtime.pushes.enqueue(.alert(CpAlertContent(title: "T", body: "B", id: "test"), timeSensitive: true),
+                                         for: PushFixtures.deviceB)
+            await runtime.pushes.drain()
+        }
+        #expect(a.apns.sent.isEmpty && b.apns.sent.map(\.token) == [PushFixtures.alert])
+        #expect(await h.secrets.all().contains(PushFixtures.alert))
+    }
+
+    /// Its own account cannot save it: the other lets it go all the same.
+    @Test func aStrayItsOwnAccountCannotTakeIsLetGo() async throws {
+        let (h, a, b) = try await Self.twoAccounts()
+        defer { h.cleanup() }
+        try await a.runtime.pushes.register(PushFixtures.device(PushFixtures.deviceB, start: nil, at: t0))
+        let blocked = b.dir.appendingPathComponent("push-tokens.json/x", isDirectory: true)
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        try await h.host.start()
+        #expect(await Self.holders(h, of: PushFixtures.alert) == [])
+        #expect(h.allLogs.contains { $0.contains("could not move to \(Self.accountB.rawValue)") })
+    }
+
     @Test func aRegistrationThatCannotBeSavedMovesNothing() async throws {
         let (h, _, b) = try await Self.twoAccounts()
         defer { h.cleanup() }

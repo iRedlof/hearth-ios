@@ -94,7 +94,7 @@ extension AccountRuntime {
         case .dataDome:
             return
         case .empty:
-            let shape = StaleNumbersPolicy.emptyShape(body)
+            let shape = "\(StaleNumbersPolicy.emptyShape(body)) · \(StaleNumbersPolicy.errorAndNumbers(body))"
             guard chargeSession.newShape(shape) else { return }
             logChargeSession(ChargeSessionWords.reply, why: shape, age: age,
                              note: "No charging numbers: \(shape) · \(ChargeSessionWords.age(age))")
@@ -107,7 +107,8 @@ extension AccountRuntime {
             default: "older or newer than the charge: not known"
             }
             logChargeSession(ChargeSessionWords.numbers, why: than, age: age,
-                             note: "First charging numbers · \(ChargeSessionWords.age(age)), \(words)")
+                             note: "First charging numbers · \(ChargeSessionWords.age(age)), \(words) · "
+                                 + StaleNumbersPolicy.errorAndNumbers(body))
         }
     }
 
@@ -133,7 +134,7 @@ public struct DailyCharge: Codable, Sendable, Equatable {
     public let startSeen: Bool
     /// The ChargePoint session's age then; nil: not known.
     public let sessionAgeMin: Int?
-    /// The replies without numbers, by shape (`StaleNumbersPolicy.emptyShape`).
+    /// The replies without numbers, by shape (`StaleNumbersPolicy.emptyShape` and `errorAndNumbers`).
     public var emptyReplies: [String] = []
     /// The first numbers, this long after `at`; nil: none came.
     public var numbersAfterSec: Int?

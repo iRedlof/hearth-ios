@@ -71,6 +71,24 @@ struct WidgetMoment: Sendable, Equatable {
     }
 }
 
+/// The widget pushes for "numbers unavailable" alone (QA-181): replies that alternate would push on every
+/// read, out of WidgetKit's day (`WidgetPlacePolicy`).
+enum WidgetNumbersPolicy {
+    /// After the words came and went on the widgets, they get no push of their own for this long. Their going is
+    /// always pushed, and every other push and read shows what is true.
+    static let gap: TimeInterval = 30 * 60
+
+    /// Whether `moment` differs from the pushed `previous` by the words' coming alone, too soon after `backAt`.
+    /// A time ahead of `now` (the clock went back) holds nothing.
+    static func holds(_ moment: WidgetMoment, after previous: WidgetMoment, backAt: Date?, now: Date) -> Bool {
+        guard moment.numbersUnavailable, !previous.numbersUnavailable, let backAt, now >= backAt,
+              now.timeIntervalSince(backAt) < gap else { return false }
+        var without = moment
+        without.numbersUnavailable = false
+        return without.withoutPlace == previous.withoutPlace
+    }
+}
+
 extension AccountRuntime {
     /// When the run's snooze ends (`PASS` and its deadline, from the last reading), while it is to
     /// come: the loop wakes then (`nextWake`), draws the account back in line
@@ -101,6 +119,10 @@ extension AccountRuntime {
             return
         }
         guard previous.withoutPlace == moment.withoutPlace else {
+            let now = clock.now()
+            // The pushed moment is kept: the words go at the first reading after the gap, if still true.
+            if WidgetNumbersPolicy.holds(moment, after: previous, backAt: widgetNumbersBackAt, now: now) { return }
+            if previous.numbersUnavailable, !moment.numbersUnavailable { widgetNumbersBackAt = now }
             widgetMoment = moment
             return await pushStateChange(moment, from: previous, urgent: urgent)
         }

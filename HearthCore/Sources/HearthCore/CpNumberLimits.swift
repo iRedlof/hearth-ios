@@ -21,9 +21,10 @@ public enum CpNumberLimits {
     }
 
     /// An offer's start and end (epoch milliseconds) from its start and length in seconds; 0: none.
-    /// Nil when they are no times at all.
+    /// Nil when they are no times at all. A start sent in milliseconds is read as it always was: only
+    /// what could overflow is refused.
     static func offerTimes(start: Int64, length: Int64) -> (startMs: Int64, untilMs: Int64)? {
-        let times = 0...lastSecond
+        let times = 0...(lastSecond * 1000)
         guard times.contains(start), times.contains(length), times.contains(start + length) else { return nil }
         return (start * 1000, start > 0 && length > 0 ? (start + length) * 1000 : 0)
     }
