@@ -284,11 +284,11 @@ struct CardDisarmTests {
     }
 
     /// Its end is never written: the Disarm goes 10 s after the Arm left, also if the clock is set back.
-    @Test(arguments: [0.0, -3_600]) func anArmThatNeverEndsIsNotWaitedForLonger(jump: TimeInterval) async throws {
+    @Test(arguments: [(1.0, 0.0), (1, -3_600), (0, -1)]) func anArmThatNeverEndsIsNotWaitedForLonger(age: TimeInterval, jump: TimeInterval) async throws {
         let phone = Self.phone()
-        #expect(try phone.store.claimHearthArm("lost", entityID: House.panel, since: House.tap, now: House.tap.addingTimeInterval(-1)))
+        #expect(try phone.store.claimHearthArm("lost", entityID: House.panel, since: House.tap, now: House.tap.addingTimeInterval(-age)))
         phone.tap()
-        await phone.waits(2)
+        await phone.waits(5)
         phone.house.pass(wall: jump, continuous: 0)
         #expect(await phone.tapped() == .confirmed)
         #expect(phone.house.services() == [Self.disarm], "sent though it reads disarmed")
