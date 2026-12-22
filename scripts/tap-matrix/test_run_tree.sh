@@ -132,12 +132,13 @@ called() { grep -qx -- "$1" "$t/calls"; }
 not() { ! "$@"; }
 voided() { [ -n "$(find "$t/evidence" -name VOID.txt)" ] && [ -z "$(find "$t/evidence" -name results.jsonl)" ] && [ ! -d "$t/dd" ] && ! called RECORD; }
 toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
-  local total=0
+  local total=0   # a mutant's suite stops at its first failure (caught): CI allows this job 5 minutes
+  caught() { [ -z "${VERBOSE:-}" ] && [ $((total + fails)) -gt 0 ] && cd "$here"; }
   full_setup "$1"; fails=0
   check "an unchanged toolchain: the run finishes and writes its record" 0 "toolchain: Xcode 27.0 Build version OLD, CoreSimulator 1" "RUN VOID" -- full
   expect "... it recorded" called RECORD
   expect "the lock notes hold a time, not a literal \$(date)" bash -c "grep -Eq 'released [0-9:]{8}' '$t/build.who' && ! grep -q 'date +' '$t/build.who' '$locks'/*.who"
-  total=$fails
+  total=$fails; fails=0; caught && return 1
   local at what
   for at in "build xcode" "build sim" "build gone" "method testSelfResolver xcode" "method testLast xcode" "method testLast sim"; do
     what="${at##* }"; full_setup "$1"; fails=0
@@ -148,21 +149,26 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
       *testSelfResolver*) expect "... and no later method ran" not called "method testLast"; expect "... torn down" called teardown ;;
       *) expect "... torn down" called teardown ;;
     esac
-    total=$((total + fails))
+    total=$((total + fails)); fails=0; caught && return 1
   done
   full_setup "$1"; fails=0
   check "a build that failed because Xcode changed is void, not a build failure" 4 "RUN VOID" "build failed" -- full SWAP_AT=build SWAP=xcode BUILD_FAILS=1
+  caught && return 1
   full_setup "$1"
   check "a build failure on the same toolchain is a build failure" 1 "build failed" "RUN VOID" -- full BUILD_FAILS=1
+  caught && return 1
   full_setup "$1"
   check "a setup that failed because Xcode changed is void" 4 "RUN VOID" "setup failed" -- full SWAP_AT=setup SWAP=xcode FAIL_AT=setup
+  caught && return 1
   full_setup "$1"; local began=$SECONDS
   check "a simctl that hangs stops the run, with what to do" 1 "didn't answer within 2 s.*runFirstLaunch" "TEST BUILD" -- full SIMCTL=hang
   expect "... within its limit" [ $((SECONDS - began)) -lt 15 ]
   expect "... before the build" not called BUILD
+  caught && return 1
   full_setup "$1"
   check "a simctl that fails stops the run" 1 "simctl failed (exit 72)" "RUN VOID" -- full SIMCTL=fail
   expect "... before the build" not called BUILD
+  caught && return 1
   full_setup "$1"; rm "$t/X.app/Contents/version.plist"
   check "an unreadable Xcode version stops the run" 1 "can't tell which Xcode" - -- full
   fails=$((total + fails)); cd "$here"; return $fails
