@@ -504,7 +504,7 @@ for g, c in held:
     assert g["surface"] == "widget" and g["seed"].get("serviceMode") == "hang" and len(step) == 1 and set(step[0]) == {"tapHeld", "service"}, c
     assert want["outcome"] == "sends" and want["count"] == 1 and want["service"] == step[0]["service"].replace("/", ".") and "temperature" in want, c
 h = fn("tapHeld"); first = h.index("tap(at)"); second = h.index("tap(at)", first + 1)
-assert first < h.index("sends().first") < h.index("flowBlankTaps = blankTaps()") < second and h.count("tap(at)") == 2, "the count is read between the two taps"
+assert first < h.index("sends().first") < h.index("flowBlankTaps = blankTaps()") < h.index("let tapping = Date()") < second < h.index("let tapped = Date()") and h.count("tap(at)") == 2, "the count, then the time, then the second tap"
 assert "taken == was + 1" in fn("judge")
 assert sum(c["row"] == "W-ALL-DISABLED" and any(x.get("atRest") for x in c["target"].get("steps", [])) for g in groups for c in g["cases"]) == 4
 rest = {r for r, s, how in cases.off_key_rows(groups) if how == "atRest"}
