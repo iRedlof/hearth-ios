@@ -31,12 +31,12 @@ struct CpWidgetReloadHintSourceTests {
     ]
 
     static func reloadsChargePoint(_ line: String, in file: String) -> Bool {
-        guard line.contains("reloadTimelines(ofKind:") else { return false }
-        if line.contains("com.rohit.hearth.chargepoint") || line.contains("chargePointWidgetKind") { return true }
-        if line.contains("ofKind: widgetKind") { return chargePointKindFiles.contains(file) }
         // Settings reloads a set of kinds that may hold it. (Elsewhere `kind` is the tapped card's
         // own widget, the ChargePoint one having its own refresh, `CpBrainPlugRefresh`.)
-        return file == "Hearth/SettingsRuntime.swift" && line.contains("ofKind: kind)")
+        if file == "Hearth/SettingsRuntime.swift", line.contains("WidgetReloads.changed(kind: kind)") { return true }
+        guard line.contains("reloadTimelines(ofKind:") else { return false }
+        if line.contains("com.rohit.hearth.chargepoint") || line.contains("chargePointWidgetKind") { return true }
+        return line.contains("ofKind: widgetKind") && chargePointKindFiles.contains(file)
     }
 
     @Test("Each ChargePoint reloadTimelines is just after a hint")

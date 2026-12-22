@@ -46,6 +46,7 @@ struct HearthApp: App {
                 if TapMatrixSeams.exportRequested { TapMatrixExportScreen() }
                 else if let stage = CpCardStageLiveScreen.launch() { CpCardStageLiveScreen(stageID: stage) }
                 else if let stage = CpCardStageWidgetScreen.launch() { CpCardStageWidgetScreen(stageID: stage) }
+                else if WidgetTapProofScreen.requested() { WidgetTapProofScreen() }
                 else if let live = CpLiveFixture.launch() { CpLiveActivityFixtureScreen(fixture: live) }
                 else if let state = Self.carReadingsFixture() { CarReadingsFixtureHost(state: state) }
                 else if let concept = Self.accessibleFixture() { AccessibleBeaconFixtureScreen(concept: concept) }
@@ -231,8 +232,11 @@ struct ContentView: View {
             case .widgetPage(let kind):
                 widgetPageFocusesUses = true
                 presentedSheet = .widgetPage(kind, UUID())
-            case .homeAssistant, .signIn:
+            case .homeAssistant:
                 presentedSheet = .homeAssistantPage(UUID())
+            case .signIn:
+                // "Sign in" signs in: the reconnect sheet, never the settings page (QA-96).
+                presentedSheet = .reconnect(UUID(), returningTo: nil)
             }
         }
         .onChange(of: presentedSheet?.id) {
@@ -731,6 +735,9 @@ struct ContentView: View {
         case .homeAssistant:
             retireThermostat()
             presentedSheet = .homeAssistantPage(UUID())
+        case .signIn:
+            retireThermostat()
+            presentedSheet = .reconnect(UUID(), returningTo: nil)
         case .chargePoint:
             retireThermostat()
             presentedSheet = .chargePointPage(nil, UUID())
