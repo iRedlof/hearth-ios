@@ -61,6 +61,27 @@ import Testing
                 "the card never calls a command lost while the phone still waits on it")
     }
 
+    /// QA-209: while Hearth Brain turned Auto off the card said only "Working…", and "Didn't work" when it
+    /// failed. On a card with a deadline and on one without.
+    @Test(arguments: [("auto", "Enabling Auto…", "Didn't start Auto"), ("autoOff", "Stopping Auto…", "Didn't stop Auto")])
+    func theCardSaysWhetherAutoIsBeingTurnedOnOrOff(command: String, working: String, failed: String) {
+        func record(_ failure: String?) -> CpBrainCommandFeedback {
+            CpBrainCommandFeedback(scope: F.scope, command: command, requestId: Self.joinId, startedAt: Self.t0,
+                                   endedAt: failure == nil ? nil : Self.t0, failure: failure, done: false)
+        }
+        let timed = F.iPhoneDisplay(F.offered)
+        var plain = timed
+        plain.deadline = nil
+        let now = Self.t0.addingTimeInterval(2)
+        #expect(record(nil).applied(to: timed, now: now).statusLine == working)
+        #expect(record(nil).applied(to: plain, now: now).sub == working)
+        #expect(record("why").applied(to: timed, now: now).statusLine == failed)
+        #expect(record("why").applied(to: timed, now: now).railNotes == ["why"])
+        #expect(record("why").applied(to: plain, now: now).sub == "why")
+        let late = record(nil).applied(to: timed, now: Self.t0.addingTimeInterval(CpBrainCommandFeedback.pendingFor + 1))
+        #expect(late.statusLine == failed && late.railNotes == [CpBrainCommandText.timeout], "lost with its process")
+    }
+
     @Test func aStillWorkingCommandShowsSoThenTheNextReadSettlesIt() throws {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("cp-brain-slow-\(UUID().uuidString)", isDirectory: true)
