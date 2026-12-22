@@ -455,6 +455,18 @@ moving = {(g["id"], c["row"]): c["expect"]["moving"] for g in groups for c in g[
 assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []},
                   ("ws:lock-held", "W-ALL-WORKING"): {"ring": True, "line": ["Locking front door…", "Waiting for the lock…"]},
                   **{(f"cpw:{sid}:slow:{command}", "CPW-ALL-WORKING"): {"ring": True, "line": []} for sid, _, _, command, *_ in cases.CPW_COMMANDS}}, moving
+# Every command names itself while it runs and once it failed: a case that lets any command's words through hides a mix-up (QA-209).
+words = cases.COMMAND_WORDS
+assert len(set(words.values())) == len(words) - 1 and words["join"] == words["joinAuto"], words   # Auto-run joins first
+def any_words(all_groups):
+    return [(g["id"], c["row"], s) for g in all_groups for c in g["cases"] for s in c["target"].get("steps") or []
+            if s.get("tapText") == "…$" or s.get("waitText") in ("…$", "try again$") or s.get("tapWorking") is True
+            or (s.get("tapKey") == "…$" and not g["id"].endswith(":slow:autoOff")) or s.get("expectDrawn") in (["try again", "Not yet"], ["Couldn't", "Not yet"])]
+assert not any_words(groups), any_words(groups)
+for s in ({"tapText": "…$"}, {"waitText": "try again$"}, {"tapWorking": True}, {"tapKey": "…$"}, {"expectDrawn": ["Couldn't", "Not yet"]}):
+    assert any_words([{"id": "g", "cases": [{"row": "R", "target": {"steps": [s]}}]}]), s
+said_by = source("HearthKit/Sources/HearthKit/CpConfirmSending.swift")
+for w in {w for pair in words.values() for w in pair}: assert f'"{w}"' in said_by or f'"{w}"' in source("HearthKit/Sources/HearthKit/CpLiveWorkingStep.swift"), w
 key, alarm, row = source("Shared/Panels/BeaconPanelKey.swift"), source("Shared/AlarmBeaconView.swift"), source("Shared/AlarmCompactDoorRow.swift")
 assert "ringSize: CGFloat = 13\n" in key and "keyIconGap: CGFloat = 5\n" in source("Shared/Panels/PanelMetrics.swift") and all("ringGap: CGFloat = 5\n" in f for f in (alarm, row))
 assert "var size: CGFloat = 13\n" in source("Shared/WidgetProgressViews.swift") and "size: layout.buttonTextSize)" in row and "buttonTextSize = 12.0\n" in source("HearthKit/Sources/HearthKit/AlarmDoorRowsLayout.swift")

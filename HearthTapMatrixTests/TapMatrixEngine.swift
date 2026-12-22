@@ -1598,11 +1598,14 @@ final class TapMatrix {
                     tap(CGPoint(x: at.midX, y: at.midY)); taps.append(label)
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
-                } else if step["tapWorking"] as? Bool == true {
-                    // The working word in the key row ("Accepting…"): the one line there that ends in "…".
+                } else if let word = step["tapWorking"] as? String {
+                    // The command's own word in the key row ("Accepting…"): the one line there that ends in "…".
                     let words = ScreenText.read(keyRow(card)).filter { Self.isWorkingWord($0.text) }
                     guard words.count == 1 else {
                         failure = "\(words.count) working words in the key row after \(taps) (OCR read: \(ScreenText.describe(ScreenText.read(card))))"; break
+                    }
+                    guard Self.isWorkingWord(words[0].text, of: word) else {
+                        failure = "the key row says '\(words[0].text)', not '\(word)', after \(taps)"; break
                     }
                     tap(CGPoint(x: words[0].frame.midX, y: words[0].frame.midY)); taps.append(words[0].text)
                 } else if step["mark"] as? Bool == true {
@@ -1786,6 +1789,12 @@ final class TapMatrix {
 
     /// A command's own word while it runs ("Accepting…"; OCR can read the "…" as dots).
     static func isWorkingWord(_ text: String) -> Bool { text.range(of: "^\\p{L}[\\p{L}' ]*(…|\\.{2,3})$", options: .regularExpression) != nil }
+
+    /// The working word is this command's own ("Stopping…" is not "Stopping Auto…"), its dots aside.
+    static func isWorkingWord(_ text: String, of word: String) -> Bool {
+        let letters = { (s: String) in s.trimmingCharacters(in: CharacterSet(charactersIn: "….")) }
+        return isWorkingWord(text) && letters(text) == letters(word)
+    }
 
     /// The key row while a command runs (pure, self-tested): its working word and nothing else.
     static func lockBusy(quiet: Bool, row: [String]) -> Bool { quiet && row.count == 1 && isWorkingWord(row[0]) }

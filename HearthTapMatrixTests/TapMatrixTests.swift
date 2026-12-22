@@ -3442,6 +3442,10 @@ final class TapMatrixTests: XCTestCase {
         // A command running on the Lock Screen: its word alone in the key row, and nothing sent or opened.
         for word in ["Accepting…", "Accepting...", "Keeping on…"] { XCTAssertTrue(TapMatrix.lockBusy(quiet: true, row: [word]), word) }
         XCTAssertFalse(TapMatrix.lockBusy(quiet: false, row: ["Accepting…"]), "a tap that sent or opened something passed")
+        XCTAssertTrue(TapMatrix.isWorkingWord("Stopping Auto...", of: "Stopping Auto…"), "dots read for the mark")
+        for (read, asked) in [("Stopping…", "Stopping Auto…"), ("Stopping Auto…", "Stopping…"), ("Enabling Auto…", "Stopping Auto…"), ("Stopping", "Stopping…")] {
+            XCTAssertFalse(TapMatrix.isWorkingWord(read, of: asked), "'\(read)' passed as '\(asked)'")
+        }
         for row in [[], ["Accept now"], ["Accepting…", "Snooze"], ["27:45"], ["Accepting… now"]] { XCTAssertFalse(TapMatrix.lockBusy(quiet: true, row: row), "\(row)") }
         // Re-review C-1: keys are whole lines, phrases whole words.
         XCTAssertFalse(ScreenText.isKey("1 snooze left", label: "Snooze"), "'1 snooze left' counted as the Snooze key")

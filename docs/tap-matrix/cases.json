@@ -5275,6 +5275,9 @@
         "wait": 9
        },
        {
+        "waitText": "^Couldn't accept · try again$"
+       },
+       {
         "tap": "Accept now"
        }
       ]
@@ -5303,6 +5306,9 @@
        },
        {
         "wait": 9
+       },
+       {
+        "waitText": "^Couldn't accept · try again$"
        },
        {
         "mark": true,
@@ -5458,7 +5464,7 @@
         ]
        },
        {
-        "tapText": "…$"
+        "tapText": "^Accepting…$"
        }
       ]
      }
@@ -5589,7 +5595,7 @@
         ]
        },
        {
-        "tapText": "…$"
+        "tapText": "^Snoozing…$"
        }
       ]
      }
@@ -5629,7 +5635,7 @@
         "wait": 9
        },
        {
-        "waitText": "try again$"
+        "waitText": "^Couldn't snooze · try again$"
        },
        {
         "mark": true,
@@ -5668,7 +5674,7 @@
         "wait": 9
        },
        {
-        "waitText": "try again$"
+        "waitText": "^Couldn't snooze · try again$"
        },
        {
         "mark": true,
@@ -5717,7 +5723,7 @@
         "wait": 30
        },
        {
-        "waitText": "…$"
+        "waitText": "^Snoozing…$"
        },
        {
         "wait": 38
@@ -5762,7 +5768,7 @@
         "wait": 30
        },
        {
-        "waitText": "…$"
+        "waitText": "^Snoozing…$"
        },
        {
         "wait": 38
@@ -5825,7 +5831,7 @@
         ]
        },
        {
-        "tapText": "…$"
+        "tapText": "^Leaving…$"
        }
       ]
      }
@@ -5864,7 +5870,7 @@
         "wait": 9
        },
        {
-        "waitText": "try again$"
+        "waitText": "^Couldn't leave · try again$"
        },
        {
         "mark": true,
@@ -5903,7 +5909,7 @@
         "wait": 9
        },
        {
-        "waitText": "try again$"
+        "waitText": "^Couldn't leave · try again$"
        },
        {
         "mark": true,
@@ -5951,7 +5957,7 @@
         "wait": 30
        },
        {
-        "waitText": "…$"
+        "waitText": "^Leaving…$"
        },
        {
         "wait": 38
@@ -5996,7 +6002,7 @@
         "wait": 30
        },
        {
-        "waitText": "…$"
+        "waitText": "^Leaving…$"
        },
        {
         "wait": 38
@@ -6059,7 +6065,7 @@
         ]
        },
        {
-        "tapText": "…$"
+        "tapText": "^Rejoining…$"
        }
       ]
      }
@@ -6098,7 +6104,7 @@
         "wait": 9
        },
        {
-        "waitText": "try again$"
+        "waitText": "^Couldn't rejoin · try again$"
        },
        {
         "mark": true,
@@ -6137,7 +6143,7 @@
         "wait": 9
        },
        {
-        "waitText": "try again$"
+        "waitText": "^Couldn't rejoin · try again$"
        },
        {
         "mark": true,
@@ -6185,7 +6191,7 @@
         "wait": 30
        },
        {
-        "waitText": "…$"
+        "waitText": "^Rejoining…$"
        },
        {
         "wait": 38
@@ -6230,7 +6236,7 @@
         "wait": 30
        },
        {
-        "waitText": "…$"
+        "waitText": "^Rejoining…$"
        },
        {
         "wait": 38
@@ -6293,7 +6299,7 @@
         ]
        },
        {
-        "tapText": "…$"
+        "tapText": "^Stopping…$"
        }
       ]
      }
@@ -6332,7 +6338,7 @@
         "wait": 9
        },
        {
-        "waitText": "try again$"
+        "waitText": "^Couldn't stop · try again$"
        },
        {
         "mark": true,
@@ -6371,7 +6377,7 @@
         "wait": 9
        },
        {
-        "waitText": "try again$"
+        "waitText": "^Couldn't stop · try again$"
        },
        {
         "mark": true,
@@ -6419,7 +6425,7 @@
         "wait": 30
        },
        {
-        "waitText": "…$"
+        "waitText": "^Stopping…$"
        },
        {
         "wait": 38
@@ -6464,7 +6470,7 @@
         "wait": 30
        },
        {
-        "waitText": "…$"
+        "waitText": "^Stopping…$"
        },
        {
         "wait": 38
@@ -6527,7 +6533,7 @@
         ]
        },
        {
-        "tapText": "…$"
+        "tapText": "^Finishing…$"
        }
       ]
      }
@@ -6566,7 +6572,7 @@
         "wait": 9
        },
        {
-        "waitText": "try again$"
+        "waitText": "^Couldn't finish · try again$"
        },
        {
         "mark": true,
@@ -6602,7 +6608,7 @@
         "wait": 9
        },
        {
-        "waitText": "try again$"
+        "waitText": "^Couldn't finish · try again$"
        },
        {
         "mark": true,
@@ -6650,7 +6656,7 @@
         "wait": 30
        },
        {
-        "waitText": "…$"
+        "waitText": "^Finishing…$"
        },
        {
         "wait": 38
@@ -6692,7 +6698,7 @@
         "wait": 30
        },
        {
-        "waitText": "…$"
+        "waitText": "^Finishing…$"
        },
        {
         "wait": 38
@@ -7284,7 +7290,7 @@
         ]
        },
        {
-        "tapKey": "…$"
+        "tapKey": "^Joining…$"
        }
       ]
      }
@@ -7399,6 +7405,9 @@
         "wait": 9
        },
        {
+        "waitText": "^Couldn't join$"
+       },
+       {
         "waitDrawn": "Try again"
        },
        {
@@ -7433,6 +7442,9 @@
        },
        {
         "wait": 9
+       },
+       {
+        "waitText": "^Couldn't join$"
        },
        {
         "waitDrawn": "Try again"
@@ -7576,7 +7588,7 @@
         ]
        },
        {
-        "tapKey": "…$"
+        "tapKey": "^Joining…$"
        }
       ]
      }
@@ -7652,6 +7664,9 @@
         "wait": 9
        },
        {
+        "waitText": "^Couldn't join$"
+       },
+       {
         "waitDrawn": "Try again"
        },
        {
@@ -7686,6 +7701,9 @@
        },
        {
         "wait": 9
+       },
+       {
+        "waitText": "^Couldn't join$"
        },
        {
         "waitDrawn": "Try again"
@@ -7903,7 +7921,7 @@
         ]
        },
        {
-        "tapKey": "…$"
+        "tapKey": "^Stopping Auto…$"
        }
       ]
      }
@@ -8023,7 +8041,7 @@
         ]
        },
        {
-        "waitText": "^Couldn't stop Auto"
+        "waitText": "^Couldn't stop Auto$"
        },
        {
         "tap": "Cancel"
@@ -8158,7 +8176,7 @@
         ]
        },
        {
-        "tapKey": "…$"
+        "tapKey": "^Enabling Auto…$"
        }
       ]
      }
@@ -8234,6 +8252,9 @@
         "wait": 9
        },
        {
+        "waitText": "^Couldn't start Auto$"
+       },
+       {
         "waitDrawn": "Try again"
        },
        {
@@ -8268,6 +8289,9 @@
        },
        {
         "wait": 9
+       },
+       {
+        "waitText": "^Couldn't start Auto$"
        },
        {
         "waitDrawn": "Try again"
@@ -14479,7 +14503,7 @@
         ]
        },
        {
-        "tapWorking": true
+        "tapWorking": "Accepting…"
        }
       ]
      }
@@ -14540,7 +14564,7 @@
         ]
        },
        {
-        "tapWorking": true
+        "tapWorking": "Snoozing…"
        }
       ]
      }
@@ -14595,7 +14619,8 @@
        },
        {
         "expectDrawn": [
-         "Couldn't",
+         "Couldn't snooze",
+         "try again",
          "Not yet"
         ]
        },
@@ -14646,7 +14671,8 @@
        },
        {
         "expectDrawn": [
-         "Couldn't",
+         "Couldn't snooze",
+         "try again",
          "Not yet"
         ]
        },
@@ -14835,7 +14861,7 @@
         ]
        },
        {
-        "tapWorking": true
+        "tapWorking": "Leaving…"
        }
       ]
      }
@@ -14889,7 +14915,8 @@
        },
        {
         "expectDrawn": [
-         "Couldn't",
+         "Couldn't leave",
+         "try again",
          "Not yet"
         ]
        },
@@ -14940,7 +14967,8 @@
        },
        {
         "expectDrawn": [
-         "Couldn't",
+         "Couldn't leave",
+         "try again",
          "Not yet"
         ]
        },
@@ -15128,7 +15156,7 @@
         ]
        },
        {
-        "tapWorking": true
+        "tapWorking": "Rejoining…"
        }
       ]
      }
@@ -15182,7 +15210,8 @@
        },
        {
         "expectDrawn": [
-         "Couldn't",
+         "Couldn't rejoin",
+         "try again",
          "Not yet"
         ]
        },
@@ -15233,7 +15262,8 @@
        },
        {
         "expectDrawn": [
-         "Couldn't",
+         "Couldn't rejoin",
+         "try again",
          "Not yet"
         ]
        },
@@ -15421,7 +15451,7 @@
         ]
        },
        {
-        "tapWorking": true
+        "tapWorking": "Stopping…"
        }
       ]
      }
@@ -15474,7 +15504,8 @@
        },
        {
         "expectDrawn": [
-         "Couldn't",
+         "Couldn't stop",
+         "try again",
          "Not yet"
         ]
        },
@@ -15525,7 +15556,8 @@
        },
        {
         "expectDrawn": [
-         "Couldn't",
+         "Couldn't stop",
+         "try again",
          "Not yet"
         ]
        },
@@ -15711,7 +15743,7 @@
         ]
        },
        {
-        "tapWorking": true
+        "tapWorking": "Finishing…"
        }
       ]
      }
@@ -15765,7 +15797,8 @@
        },
        {
         "expectDrawn": [
-         "Couldn't",
+         "Couldn't finish",
+         "try again",
          "Not yet"
         ]
        },
@@ -15813,7 +15846,8 @@
        },
        {
         "expectDrawn": [
-         "Couldn't",
+         "Couldn't finish",
+         "try again",
          "Not yet"
         ]
        },
@@ -15992,6 +16026,7 @@
        },
        {
         "expectDrawn": [
+         "Couldn't accept",
          "try again",
          "Not yet"
         ]
@@ -16037,6 +16072,7 @@
        },
        {
         "expectDrawn": [
+         "Couldn't accept",
          "try again",
          "Not yet"
         ]
@@ -16350,7 +16386,7 @@
         ]
        },
        {
-        "tapText": "…$"
+        "tapText": "^Accepting…$"
        }
       ]
      }
@@ -21662,5 +21698,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "6ee8426bed55f7cddc4efa50de422e5572b7b20fdc36f7891532b9d97823a62f"
+ "tableSha256": "788460e1b92896e380b1c083e2afad4756fa96859b1542c5ef71a721d35a6bab"
 }

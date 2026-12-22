@@ -87,7 +87,7 @@
    "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPW-ALL-WORKING",
    "section": "1a. Targets on every run stage",
-   "target": "The working key while a command runs (\"Accepting…\", spinner)",
+   "target": "The working key while a command runs, by that command's own word (\"Accepting…\", \"Snoozing…\", \"Leaving…\", \"Rejoining…\", \"Stopping…\", \"Finishing…\"; spinner)",
    "today": "drawn as `BeaconPanelKey` with no Button (CpCardView.swift:350), so it falls through to widgetURL → app. `CpConfirmStepView` guards this case (its comment: \"rather than falling through to the widget's link and opening the app\"); the card doesn't."
   },
   {
@@ -802,7 +802,7 @@
    "today": "same"
   },
   {
-   "context": "Any Beacon step after a choice (\"Joining…\")",
+   "context": "Any Beacon step after a choice (\"Joining…\", also for Auto-run, which joins first; \"Enabling Auto…\")",
    "expected": "no-op (busy); the step answers busy",
    "flag": "OK",
    "id": "CPB-STEP-LOADING",
@@ -982,12 +982,12 @@
    "today": "drawn-shape hit areas in code; Lock Screen taps by position"
   },
   {
-   "context": "13-accepting",
+   "context": "13-accepting, and the other commands",
    "expected": "no-op",
    "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "LA-ALL-WORKING",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
-   "target": "the working key \"Accepting…\"",
+   "target": "the working key, by that command's own word (\"Accepting…\", \"Snoozing…\", \"Leaving…\", \"Rejoining…\", \"Stopping…\", \"Finishing…\")",
    "today": "not a Button → widgetURL → app"
   },
   {

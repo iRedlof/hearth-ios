@@ -222,6 +222,16 @@ CP_FLOWS = {
 # The kept card while the brain doesn't answer (CPW-X-STALE-KEYS): every key a kept card can draw, once each, does what it
 # does on the live stage. The set-up is the card's own ↻ against a brain that answers 503 (its plug check is the one send).
 KEPT = [{"stub": {"probe": 503}}, {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs")]
+# What the app says while each command runs, and once it failed: the words of the command that was asked for (from the intent
+# table's rows and CpConfirmSending's own list, never from what a screen shows). A command named as another fails (QA-209).
+COMMAND_WORDS = {"accept": ("Accepting…", "Couldn't accept"), "snooze": ("Snoozing…", "Couldn't snooze"),
+                 "leave": ("Leaving…", "Couldn't leave"), "unsnooze": ("Rejoining…", "Couldn't rejoin"),
+                 "stop": ("Stopping…", "Couldn't stop"), "done": ("Finishing…", "Couldn't finish"),
+                 "join": ("Joining…", "Couldn't join"), "joinAuto": ("Joining…", "Couldn't join"),   # it joins first
+                 "autoOn": ("Enabling Auto…", "Couldn't start Auto"), "autoOff": ("Stopping Auto…", "Couldn't stop Auto")}
+RUNS_AS = lambda command: f"^{COMMAND_WORDS[command][0]}$"
+FAILED_AS = lambda command, after="": f"^{COMMAND_WORDS[command][1]}{after}$"
+CARD_FAILED = " · try again"   # what a ChargePoint card adds to it (cpCardFailedCaption)
 KEPT_KEY = lambda label, e, nth=None: ("CPW-X-STALE-KEYS", flow(*KEPT, TAP(label) if nth is None else {"tapNth": [label, nth]}), e)
 CPW_STALE = {
     "04-offer": [KEPT_KEY("Snooze", SNOOZE_STEP)],   # Accept now: with the stage's own cases
@@ -245,9 +255,9 @@ NO_ANSWER_AFTER = 65
 FAIL_METHOD = lambda prefix, mode: prefix + {"lost": "hang"}.get(mode, mode).title()
 CPW_UNANSWERED = [WAIT(30), WAIT_DRAWN("Accepting…"), WAIT(NO_ANSWER_AFTER + 3 - 30), WAIT_DRAWN("No answer yet · may still go through")]
 CP_FAIL_FLOWS = {
-    "fail": [("CPW-14-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), TAP("Accept now")),
+    "fail": [("CPW-14-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), {"waitText": FAILED_AS("accept", CARD_FAILED)}, TAP("Accept now")),
               expect("sends", command="accept", count=2)),
-             ("CPW-14-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), SENT("accept"), TAP("Not yet")), expect("closes"))],
+             ("CPW-14-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), {"waitText": FAILED_AS("accept", CARD_FAILED)}, SENT("accept"), TAP("Not yet")), expect("closes"))],
     "lost": [("CPW-15-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), *CPW_UNANSWERED, SENT("accept"), TAP("Accept now")),
               expect("sends", command="accept")),
              ("CPW-15-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), *CPW_UNANSWERED, SENT("accept"), TAP("Not yet")), expect("closes"))],
@@ -255,7 +265,7 @@ CP_FAIL_FLOWS = {
              # Last in its method: the command never settles, so its working line stays drawn long enough
              # for the tree (~2 s late) to show it and the tap to land on it (in the ok group it settles in
              # ~2 s, rerun D); the hung record is cleared before the next method (sim_session).
-             ("CPW-13-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(3), SENT("accept"), {"tapText": "…$"}), working(ring=True))],
+             ("CPW-13-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(3), SENT("accept"), {"tapText": RUNS_AS("accept")}), working(ring=True))],
 }
 
 # The other commands' working word, failure and no answer: the row of the answer each one repeats (same key, command and
@@ -275,11 +285,11 @@ def command_flows(mode, answer, command, minutes, retry, retry_row, close_row, k
     sent = [TAP(key_), WAIT(1.6), TAP(answer)]
     again = expect("sends", command=command, **({"minutes": minutes} if minutes else {}))
     if mode == "slow":    # it runs SLOW s, then goes through: the word is tapped while it runs
-        return [("CPW-ALL-WORKING", flow(*sent, WAIT(3), SENT(command), {"tapText": "…$"}), working(ring=True))]
+        return [("CPW-ALL-WORKING", flow(*sent, WAIT(3), SENT(command), {"tapText": RUNS_AS(command)}), working(ring=True))]
     if mode == "fail":
-        settled = [WAIT(9), {"waitText": "try again$"}, SENT(command)]
+        settled = [WAIT(9), {"waitText": FAILED_AS(command, CARD_FAILED)}, SENT(command)]
     else:
-        settled = [WAIT(30), {"waitText": "…$"}, WAIT(NO_ANSWER_AFTER + 3 - 30), WAIT_DRAWN("No answer yet · may still go through"), SENT(command)]
+        settled = [WAIT(30), {"waitText": RUNS_AS(command)}, WAIT(NO_ANSWER_AFTER + 3 - 30), WAIT_DRAWN("No answer yet · may still go through"), SENT(command)]
     return [(retry_row, flow(*sent, *settled, TAP(retry)), again), (close_row, flow(*sent, *settled, TAP("Not yet")), expect("closes"))]
 
 
@@ -353,15 +363,17 @@ BEACON_COMMANDS = [("B-idle", "Join", "Join", "join", ["Cancel", "Auto-run"]),
 
 def beacon_command_flows(mode, key_, answer, command, others):
     sent = [TAP(key_), WAIT(1.6), TAP(answer)]
-    if mode == "slow":    # CPB-STEP-LOADING, "any key": the working one (by its "…") and each other, still drawn and nothing sent
+    if mode == "slow":    # CPB-STEP-LOADING, "any key": the working one (by its own word; Stop auto's by CPB-STEP-STOPWORDS) and each other, still drawn and nothing sent
         busy = lambda at: ("CPB-STEP-LOADING", flow(*sent, WAIT(3), SENT(command), at), expect("busy", all=[f"{o}, unavailable" for o in others], keysSame=True))
-        said = [("CPB-STEP-STOPWORDS", flow(*sent, WAIT(3), SENT(command), {"tapKey": "…$"}), expect("busy", all=["Stopping Auto…"], keysSame=True))]
-        return [busy({"tapKey": "…$"})] + [busy(TAP(f"{o}, unavailable")) for o in others] + (said if command == "autoOff" else [])
+        said = [("CPB-STEP-STOPWORDS", flow(*sent, WAIT(3), SENT(command), {"tapKey": RUNS_AS("autoOff")}), expect("busy", all=["Stopping Auto…"], keysSame=True))]
+        return [busy({"tapKey": "…$" if command == "autoOff" else RUNS_AS(command)})] + [busy(TAP(f"{o}, unavailable")) for o in others] + (said if command == "autoOff" else [])
     settled = [WAIT(9 if mode == "fail" else NO_ANSWER_AFTER + 3), WAIT_DRAWN("Try again"), SENT(command)]
+    if mode == "fail" and command != "autoOff":   # its title names what was asked (Stop auto's: CPB-STEP-STOPWORDS)
+        settled.insert(1, {"waitText": FAILED_AS(command)})
     return [("CPB-STEP-FAILED", flow(*sent, *settled, TAP("Try again")), expect("sends", command=command)),
             ("CPB-STEP-FAILED", flow(*sent, *settled, TAP("Cancel")), expect("closes"))] + (
            # QA-209, on cases of their own: the wrong words fail these, not the keys' cases.
-           [("CPB-STEP-STOPWORDS", flow(*sent, *settled, {"waitText": "^Couldn't stop Auto"}, TAP("Cancel")), expect("closes"))]
+           [("CPB-STEP-STOPWORDS", flow(*sent, *settled, {"waitText": FAILED_AS("autoOff")}, TAP("Cancel")), expect("closes"))]
            if command == "autoOff" and mode == "fail" else [])
 
 
@@ -498,12 +510,12 @@ LA_INERT = [("LA-ALL-INERT", key(k), expect("noop")) for k in ("Accept now", "Sn
 LA_INERT_MORE = {"05-offer-auto-off": ["Accept"], "07-offer-no-snoozes": ["Leave"], "19-snoozed": ["Rejoin"],
                  "21-not-charging": ["Keep charging", "I'm done"], "23-charging": ["Stop"]}
 # The failed step keeps the asking step's keys ("Not yet", "Accept now"): only its caption tells it from them (cpCardFailedCaption).
-LA_FAILED = SEEN("try again", "Not yet")
+LA_FAILED = lambda command: SEEN(COMMAND_WORDS[command][1], "try again", "Not yet")
 LA_UNANSWERED = [WAIT(30), SEEN("Accepting"), WAIT(NO_ANSWER_AFTER + 3 - 30), SEEN("No answer yet", "Not yet")]
 LA_FAIL = {
-    "fail": [("LA-14-RETRY", flow(*LA_OPENED("Accept now", ACCEPT_STEP), TAP("Accept now"), WAIT(9), LA_FAILED, TAP("Accept now")),
+    "fail": [("LA-14-RETRY", flow(*LA_OPENED("Accept now", ACCEPT_STEP), TAP("Accept now"), WAIT(9), LA_FAILED("accept"), TAP("Accept now")),
               expect("sends", command="accept", count=2)),
-             ("LA-14-NOTYET", flow(*LA_OPENED("Accept now", ACCEPT_STEP), TAP("Accept now"), WAIT(9), LA_FAILED, SENT("accept"), TAP("Not yet")), expect("closes"))],
+             ("LA-14-NOTYET", flow(*LA_OPENED("Accept now", ACCEPT_STEP), TAP("Accept now"), WAIT(9), LA_FAILED("accept"), SENT("accept"), TAP("Not yet")), expect("closes"))],
     "lost": [("LA-15-RETRY", flow(*LA_OPENED("Accept now", ACCEPT_STEP), TAP("Accept now"), *LA_UNANSWERED, SENT("accept"), TAP("Accept now")),
               expect("sends", command="accept")),
              ("LA-15-NOTYET", flow(*LA_OPENED("Accept now", ACCEPT_STEP), TAP("Accept now"), *LA_UNANSWERED, SENT("accept"), TAP("Not yet")), expect("closes"))],
@@ -520,10 +532,10 @@ LA_COMMANDS = [
 
 def la_command_flows(mode, key_, step_, answer, command, minutes, retry, retry_row, close_row):
     sent = [*LA_OPENED(key_, step_), TAP(answer)]
-    if mode == "slow":   # LA-ALL-WORKING: the word by its "…" alone (the table names only "Accepting…"), still drawn, nothing sent
-        return [("LA-ALL-WORKING", flow(*sent, WAIT(3), SENT(command), {"tapWorking": True}), expect("busy", all=["…"]))]
+    if mode == "slow":   # LA-ALL-WORKING: the command's own word, still drawn, nothing sent
+        return [("LA-ALL-WORKING", flow(*sent, WAIT(3), SENT(command), {"tapWorking": COMMAND_WORDS[command][0]}), expect("busy", all=["…"]))]
     again = expect("sends", command=command, **({"minutes": minutes} if minutes else {}))
-    settled = [WAIT(9), SEEN("Couldn't", "Not yet"), SENT(command)] if mode == "fail" else \
+    settled = [WAIT(9), LA_FAILED(command), SENT(command)] if mode == "fail" else \
         [WAIT(NO_ANSWER_AFTER + 3), SEEN("No answer yet", "Not yet"), SENT(command)]
     return [(retry_row, flow(*sent, *settled, TAP(retry)), again), (close_row, flow(*sent, *settled, TAP("Not yet")), expect("closes"))]
 
@@ -550,7 +562,7 @@ ISLAND = {  # expanded: the stages whose island differs (keys or none)
                  # After an early tap the step's caption IS "Tap again" (QA-61, intent table CPW-11-EARLY / DI-X-TAPAGAIN)
                  # and its keys stay: those prove it is still the Accept step (a blind tap on Snooze opens another).
                  ("DI-X-TAPAGAIN", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze")), expect("early", all=["Tap again", "Not yet", "Accept now"])),
-                 ("DI-X-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(0.8), SENT("accept"), {"tapText": "…$"}),
+                 ("DI-X-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(0.8), SENT("accept"), {"tapText": RUNS_AS("accept")}),
                   expect("noop"))],
     "19-snoozed": [("DI-X-KEYS", key("Rejoin"), REJOIN_STEP)],
     "23-charging": [("DI-X-CHARGING", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
@@ -1501,6 +1513,10 @@ final class TapMatrixTests: XCTestCase {{
         // A command running on the Lock Screen: its word alone in the key row, and nothing sent or opened.
         for word in ["Accepting…", "Accepting...", "Keeping on…"] {{ XCTAssertTrue(TapMatrix.lockBusy(quiet: true, row: [word]), word) }}
         XCTAssertFalse(TapMatrix.lockBusy(quiet: false, row: ["Accepting…"]), "a tap that sent or opened something passed")
+        XCTAssertTrue(TapMatrix.isWorkingWord("Stopping Auto...", of: "Stopping Auto…"), "dots read for the mark")
+        for (read, asked) in [("Stopping…", "Stopping Auto…"), ("Stopping Auto…", "Stopping…"), ("Enabling Auto…", "Stopping Auto…"), ("Stopping", "Stopping…")] {{
+            XCTAssertFalse(TapMatrix.isWorkingWord(read, of: asked), "'\\(read)' passed as '\\(asked)'")
+        }}
         for row in [[], ["Accept now"], ["Accepting…", "Snooze"], ["27:45"], ["Accepting… now"]] {{ XCTAssertFalse(TapMatrix.lockBusy(quiet: true, row: row), "\\(row)") }}
         // Re-review C-1: keys are whole lines, phrases whole words.
         XCTAssertFalse(ScreenText.isKey("1 snooze left", label: "Snooze"), "'1 snooze left' counted as the Snooze key")
