@@ -449,6 +449,20 @@ struct TileRunTests {
         #expect(tileRunLook(store.runs()[script], on: nil, now: now).readings.first == "Didn't run · Try again")
     }
 
+    @Test("Check again works after an end that couldn't be recorded: the record that is written wins")
+    func recheckAfterUnwrittenEnd() throws {
+        let storage = FullStorage(); storage.full = false
+        let store = self.store(storage)
+        let run = try #require(try store.tap(id: plug, turnOn: true, shown: "", now: t).run)
+        storage.full = true
+        #expect(throws: CocoaError.self) { try store.finish(run, .unconfirmed, now: t) }
+        storage.full = false
+        let now = t.addingTimeInterval(1), tile = plugTile(store, on: false, now: now)
+        #expect(tile.reading == "No answer · Check again")
+        #expect(try store.tap(id: plug, turnOn: true, shown: tile.tapToken, now: now).decision == .recheck)
+        #expect(plugTile(store, on: false, now: now).reading == "Off")
+    }
+
     @Test("VoiceOver keeps the tie-breaker while a script runs or is not confirmed")
     func spokenTieBreaker() {
         let keys = [QuickKey(id: script, name: "Movie"), QuickKey(id: "script.movie_2", name: "Movie")]
