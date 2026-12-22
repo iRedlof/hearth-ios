@@ -121,6 +121,8 @@ public actor AccountRuntime {
     /// When the map was last read (the loop's or a command's re-read): an owner's refresh this
     /// recent pulls nothing forward (`LiveReadPolicy.refreshGap`).
     var lastMapReadAt: Date?
+    /// The owner's last refresh, when the run's last reading answered it (the snapshot's `refreshed`).
+    var refreshAnswer: RefreshAnswer?
     /// Until when the brain's Auto ownership holds with no further read (F-83, `AutoLease.swift`).
     var autoLeaseUntil: Date?
     /// The lease the latest usable map read vouches for: its next planned read + 60 s (F-83a).
