@@ -490,8 +490,38 @@ expect "watch-only is back on" watch_only_on
 expect "Auto is off" auto_off
 expect "a failed join writes no record" no_record
 
-expect "a failed join sends no leave (no place in line)" \
-    [ "$(count_requests '.body.command == "leave"')" -eq 0 ]
+echo "- a join that failed, was dropped or went unanswered may hold a place: it is left all the same (review of #324)"
+left_after_a_lost_join() { # left_after_a_lost_join <name>
+    expect "$1: exits 1" rc_is 1
+    expect "$1: one leave is sent" [ "$(leave_targets)" = '[null]' ]
+    expect "$1: ... at once" leave_within 3
+    expect "$1: not in line afterwards" not_in_line
+    expect "$1: ATTENTION says what to do" out_has "ATTENTION: the join isn't known to have finished"
+    expect "$1: watch-only is back on" watch_only_on
+    expect "$1: no record" no_record
+}
+start_fake join-fails
+run_e2e --write-record
+left_after_a_lost_join "a join that took no place"
+start_fake join-lost
+run_e2e --write-record
+left_after_a_lost_join "a join ChargePoint took, its reply lost and its place not shown"
+expect "... and the place was really held" fake_is '.place.joined and .place.left'
+start_fake join-dropped
+run_e2e --write-record
+left_after_a_lost_join "the brain restarted during the join"
+expect "... and the place was really held" fake_is '.place.joined and .place.left'
+start_fake join-unanswered
+run_e2e --write-record
+expect "a join answered 502 but taken: one leave is sent" [ "$(leave_targets)" = '[null]' ]
+expect "... not in line afterwards" not_in_line
+expect "... it exits 1 with watch-only back on" watch_only_on
+start_fake join-lost-blind
+EXTRA_ENV="BRAIN_E2E_LEAVE_BY_SECONDS=5" run_e2e --write-record
+expect "the snapshot can't be read after the join: a leave is sent all the same" [ "$(leave_targets)" = '[null]' ]
+expect "... by the limit" leave_within 5
+expect "... not in line afterwards" not_in_line
+expect "... and ATTENTION, since nothing shows it" out_has "ATTENTION: could not restore the sandbox test account: leave-sent-but-not-confirmed"
 
 echo "- brain 0.3.12+: a join's row ends before its re-read; the run waits for the place"
 start_fake reread-after
@@ -648,7 +678,8 @@ echo "- out of line within 30 s of the join, with the real limits, at 20 ms, 150
 # 1 s the calls slow down with the join: a Home Assistant that slow before it is not joined on at all.
 SLOW_FROM_JOIN="--delay 1 --delay-from join"
 IN_TIME_CASES="ok target-wrong target-now-offer target-hangs target-400 target-missing no-leave-target offer-after-join
-line-502 refused-502 refused-role-502 leave-ignored-once autoon-fails-then-prod-hold join-takes-9.7 snapshot-hangs"
+line-502 refused-502 refused-role-502 leave-ignored-once autoon-fails-then-prod-hold join-takes-9.7 snapshot-hangs
+join-lost join-dropped"
 
 # timed_run <scenario> <pace words>: one run at the real limits in its own shell; writes $TIMED/<name>.
 timed_run() (
@@ -707,8 +738,11 @@ for pace in "--delay 0.02" "--delay 0.15" "$SLOW_FROM_JOIN" "--delay 1 --delay-f
         [ "$case" = leave-ignored-once ] ||
             expect "$name: the first plain leave, if any, is sent by 17 s" timed_sent '(.plain | length) == 0 or .plain[0] <= 17'
         expect "$name: a target is only named by 12 s" timed_sent '.named | all(. <= 12)'
-        # Out of line, and it says it couldn't see it.
-        [ "$case" = snapshot-hangs ] || expect "$name: nothing left for ATTENTION" out_lacks "ATTENTION"
+        case "$case" in
+            snapshot-hangs) ;; # Out of line, and it says it couldn't see it.
+            join-lost | join-dropped) expect "$name: ATTENTION for the join" out_has "ATTENTION: the join isn't known to have finished" ;;
+            *) expect "$name: nothing left for ATTENTION" out_lacks "ATTENTION" ;;
+        esac
     done
 done
 
@@ -1005,27 +1039,46 @@ echo "tap-matrix, not the trial (held 13:53:49)" >"$LOCKS/xcodebuild.who"
 quiet_run 1
 refused_as_busy "a lock somebody else holds" "xcodebuild.lock is held"
 start_fake ok
-echo "trial (held 15:00:00)" >"$LOCKS/xcodebuild.who"
+echo "trial $HOLDER (held 15:00:00)" >"$LOCKS/xcodebuild.who"
 quiet_run 1
 expect "a lock held for the trial itself doesn't refuse it" rc_is 0
-start_fake ok
-touch -t 202601010000 "$LOCKS/xcodebuild.who"
-quiet_run 1
-refused_as_busy "a trial's name left behind on another's lock" "xcodebuild.lock is held"
+LET_GO="$HOLDER"
+free_locks
+hold_locks "$LOCKS/xcodebuild.lock"
+for who in "trial $LET_GO (held 15:00:00)" "trial $$ (held 15:00:00)" "trial (held 15:00:00)"; do
+    start_fake ok
+    echo "$who" >"$LOCKS/xcodebuild.who"
+    quiet_run 1
+    name="another's lock under the name of a trial that let go"
+    [ "$who" = "trial $$ (held 15:00:00)" ] && name="... of a process that doesn't have it open"
+    [ "$who" = "trial (held 15:00:00)" ] && name="... of no process"
+    refused_as_busy "$name" "xcodebuild.lock is held"
+done
 free_locks
 start_fake ok
 : >"$LOCKS/portal.lock"
-echo "trial (held 15:00:00)" >"$LOCKS/xcodebuild.who"
 hold_locks "$LOCKS/xcodebuild.lock" "$LOCKS/portal.lock"
+echo "trial $HOLDER (held 15:00:00)" >"$LOCKS/xcodebuild.who"
 quiet_run 1
 free_locks
 refused_as_busy "the trial's own lock and another's" "not quiet: portal.lock is held"
 start_fake ok
-echo "trial (held 15:00:00)" >"$LOCKS/xcodebuild.who"
 hold_locks "$LOCKS/xcodebuild.lock"
+echo "trial $HOLDER (held 15:00:00)" >"$LOCKS/xcodebuild.who"
 quiet_run 10
 free_locks
 refused_as_busy "the trial's own lock at a load of 10" "the load is 10"
+start_fake ok
+HEARTH_LOCKS_DIR="$LOCKS" python3 -I "$E2E_DIR/hold-mac.py" sim-03 >"$WORK/hold-mac" &
+HOLDER=$!
+until grep -q HELD "$WORK/hold-mac"; do sleep 0.1; done
+quiet_run 1
+expect "hold-mac.py holds the locks for the trial" rc_is 0
+expect "... all three" [ "$(cat "$LOCKS"/{portal,sim-03,xcodebuild}.who | grep -c "^trial $HOLDER ")" -eq 3 ]
+# shellcheck disable=SC2016 # its own shell's $1
+expect "... really held" bash -c '! python3 -I -c "import fcntl, sys; fcntl.flock(open(sys.argv[1]), fcntl.LOCK_EX | fcntl.LOCK_NB)" "$1" 2>/dev/null' _ "$LOCKS/portal.lock"
+free_locks
+expect "... and takes its name off when it lets go" [ -z "$(cat "$LOCKS"/{portal,sim-03,xcodebuild}.who)" ]
 start_fake ok
 : >"$LOCKS/RECORDED"
 quiet_run 1

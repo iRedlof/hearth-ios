@@ -21,7 +21,12 @@ script did and did not call. The scenario (--scenario) bends one behaviour:
                    hour) while its sign-ins today stay the same: no sign-in happened
   masked-signin    signInsThisHour stays 1 (one ages out, one new) but sign-ins today rise 1 -> 2
   midnight         production's day rolls over: sign-ins today drop 3 -> 0
-  join-fails       the join request finishes "failed"
+  join-fails       the join request finishes "failed"; no place was taken
+  join-lost        ChargePoint takes the join but its reply is lost: the request finishes "failed", its
+                   re-read fails too, so the place is held and the snapshot never shows it
+  join-lost-blind  ... and the snapshot answers 502 from the join on
+  join-dropped     the brain restarts during the join: the request ends "dropped", the place is held
+  join-unanswered  the join is taken, but the command itself is answered 502
   bound            the isolation probe's random install is answered 200 (not not-bound)
   not-test         the sandbox's one account has test false
   image-present    the Supervisor info also carries the right `image` (older Supervisors)
@@ -129,6 +134,7 @@ NOTES = {  # the real brain's notes (fixtures/brain-requests.json)
     "autoOff": "Auto is off", "checkPlugs": "N of M free", "signIn": "Signed in",
 }
 STATIONS = [1, 2]  # what ChargePoint shows for the place in line
+UNCERTAIN = "ChargePoint didn't confirm — check the ChargePoint app"  # CP_ACTION_UNCERTAIN
 OFFER_CHANGED = "The offer changed — check again"  # ActionNotes.offerChanged
 TARGET_KEYS = {"phase", "stationIds", "deviceId", "port", "startMs"}  # APIInput.targetKeys
 NOT_IN_LINE = "Not in line at the saved location: join first"
@@ -224,7 +230,8 @@ class Brain:
         self.blinks -= 1
         offer = self.in_line and self.offer
         late = self.scenario == "spot-late" and time.monotonic() < getattr(self, "joined_at", 0.0) + SPOT_LATE_SECONDS
-        if self.in_line and not late and not blinks:  # QueueSpotJSON's keys
+        hidden = self.scenario.startswith("join-lost")
+        if self.in_line and not late and not blinks and not hidden:  # QueueSpotJSON's keys
             spot = {"position": 1 if offer else 3, "building": "x", "chargers": 0, "joinedAt": snap["now"],
                     "state": "ACCEPT_PENDING" if offer else "WAITING",
                     "offer": {"charger": "x", "offeredAt": snap["now"], "until": snap["now"]} if offer else None}
@@ -236,7 +243,7 @@ class Brain:
                        "state": ("ACCEPT_PENDING" if offer else "WAITING") if self.run_active else None}
         # As the real brain (BrainPhone.target): a target whenever the queue is actionable, plain
         # WAITING included; its phase names the offer. Not a sign of an offer on its own.
-        snap["target"] = self.shown_target() if self.in_line and not late else None
+        snap["target"] = self.shown_target() if self.in_line and not late and not hidden else None
         snap["capabilities"]["leaveTarget"] = self.scenario != "no-leave-target"
         snap["settings"].update({"acceptMode": self.accept_mode, "location": self.location,
                                  "watchOnly": self.watch_only})
@@ -300,12 +307,16 @@ class Brain:
         if word == "join":
             if self.scenario == "join-fails":
                 return "failed", None
+            if self.scenario.startswith("join-lost"):
+                self.in_line = True
+                self.place["joined"] = time.time() - time.monotonic() + moment
+                return "failed", UNCERTAIN
             self.place["joined"] = time.time() - time.monotonic() + moment
             if self.pace.live:
                 self.offer = self.scenario == "offer-after-join"
                 self.run_active = True
                 self.reread = (request_id, moment + self.pace.reread)
-                return "finished", None
+                return "dropped" if self.scenario == "join-dropped" else "finished", None
             if self.scenario == "reread-after":
                 self.run_active = True  # the run starts before the join's row ends (AccountRuntime)
                 self.reread = (request_id, time.monotonic() + REREAD_SECONDS)
@@ -316,6 +327,8 @@ class Brain:
             self.prod_failures = {"line-502": math.inf, "line-502-once": 1}.get(self.scenario, 0)
             if self.scenario == "hold-in-line":
                 self.held = True
+            if self.scenario == "join-dropped":
+                return "dropped", None
         elif word == "leave":
             if self.scenario == "leave-fails":
                 return "failed", None
@@ -325,7 +338,7 @@ class Brain:
                 return "finished", None
             if self.scenario == "leave-ignored" or (self.scenario == "leave-ignored-once" and self.leaves_done == 1):
                 return "finished", None
-            if self.pace.live and ("joined" not in self.place or "left" in self.place):
+            if (self.pace.live or self.scenario == "join-fails") and ("joined" not in self.place or "left" in self.place):
                 return "failed", NOT_IN_LINE
             self.place["left"] = time.time() - time.monotonic() + moment
             if self.pace.live:
@@ -539,13 +552,19 @@ def build_app(scenario: str, request_log: Path, nonce: str | None, pace: Pace) -
     async def snapshot(_: web.Request) -> web.Response:
         if scenario == "snapshot-hangs" and "join" in brain.received:
             await asyncio.sleep(25)
+        if scenario == "join-lost-blind" and "join" in brain.received:
+            brain.request_rows()
+            return web.json_response({"error": "bad gateway"}, status=502)
         return web.json_response(brain.snapshot())
 
     async def requests(_: web.Request) -> web.Response:
         return web.json_response({"requests": brain.request_rows()})
 
     async def command(request: web.Request) -> web.Response:
-        status, reply = brain.command(await request.json())
+        body = await request.json()
+        status, reply = brain.command(body)
+        if scenario == "join-unanswered" and body.get("command") == "join":
+            return web.json_response({"error": "bad gateway"}, status=502)
         return web.json_response(reply, status=status)
 
     async def locations(_: web.Request) -> web.Response:

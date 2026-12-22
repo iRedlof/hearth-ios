@@ -11,6 +11,8 @@ JOIN_REQUEST_ID=""
 # finished, and when a leave was sent.
 JOIN_SENT_MS=""
 JOIN_FINISHED=0
+# 1 once the clean-up has dealt with a join that isn't known to have finished: said loudly at the end.
+JOIN_LOST=0
 LEAVE_SENT_AT=""
 # What the last watch-only command that was answered set: "off", or "" (on, or not known).
 WATCH_ONLY_SET=""
@@ -150,14 +152,13 @@ leave_when_due() {
 }
 
 # leave_lead_ms: how long the plain leave needs before it is sent, from the state now: the role check
-# always; a snapshot when the join is not known to have finished; watch-only off when it may be on;
+# always; watch-only off when it may be on;
 # Auto off and two snapshots (it may be seen still running once) when Auto may be on. Each at the pace
 # seen since just before the join. A call that is suddenly slower makes the leave that much later: at
 # most URGENT_CURL_SECONDS a call.
 leave_lead_ms() {
     local calls=1 each=$((SLOWEST_CALL_MS + CALL_OVERHEAD_MS))
     [ "$each" -ge "$LEAD_CALL_MIN_MS" ] || each="$LEAD_CALL_MIN_MS"
-    [ "$JOIN_FINISHED" = 1 ] || calls=$((calls + 1))
     [ "$WATCH_ONLY_SET" = off ] || calls=$((calls + 1))
     [ "$AUTO_ON" = 0 ] || calls=$((calls + 3))
     echo $((calls * each + LEAD_SLACK_MS))
@@ -326,36 +327,29 @@ confirm_left() {
     JOIN_REQUEST_ID=""
 }
 
-# restore_line: after a join that may have taken a place: leave AT ONCE (the hard rule). Only a
-# join whose own request already ended failed or dropped is not left; one still running is not
-# waited for, since a leave sent now waits behind it in the brain's queue, and a snapshot that
-# doesn't answer (2 s) doesn't stop the leave either. The leave (and the watch-only off it needs) goes
+# restore_line: after a join that may have taken a place: leave AT ONCE (the hard rule), however its
+# request ended. A join that ended failed or dropped may hold a place all the same: ChargePoint took it and
+# its reply was lost, or the brain restarted. The snapshot can't rule that out (its re-read may have failed,
+# and it then still shows the line from before the join), but the leave can: the brain reads the line
+# at ChargePoint before it sends one, and with no place it ends failed. A join still running is not waited
+# for: a leave sent now waits behind it in the brain's queue. The leave (and the watch-only off it needs) goes
 # even during a hold, and production is not read first, but never with Auto on, and never to an
 # instance that doesn't say it is the sandbox. The account is the one check 2 found: the sandbox's
 # only one, marked test (ACCOUNT_ID is set nowhere else).
 # Sets LINE_PROBLEM (empty when the line is clear) and JOINED. LEAVE_AGAIN is 1 when one more try
 # can help: the leave was not sent, or it ended and the place is still there.
 restore_line() {
-    local outcome=""
     LINE_PROBLEM=""
     LEAVE_AGAIN=0
     if [ -z "$JOIN_REQUEST_ID" ]; then
         JOINED=0 # the join was never sent (a guard or a hold stopped it first)
         return 0
     fi
-    if [ "$JOIN_FINISHED" != 1 ] && snapshot; then
-        outcome="$(jq -r --arg id "$JOIN_REQUEST_ID" '[.requests[]? | select(.id == $id) | .outcome][0] // empty' "$SNAPSHOT" 2>/dev/null)"
-    fi
-    case "$outcome" in
-        failed | dropped)
-            JOINED=0
-            return 0
-            ;;
-    esac
     if [ "$AUTO_ON" = 1 ]; then
         LINE_PROBLEM=" still-in-line(Auto would not turn off)"
         return 0
     fi
+    local join_id="$JOIN_REQUEST_ID"
     URGENT_LEAVE=1
     if [ -n "$PENDING_LEAVE_ID" ]; then
         local wait_was="$WAIT_SECONDS"
@@ -366,7 +360,15 @@ restore_line() {
         leave_plainly
     fi
     URGENT_LEAVE=0
+    if join_finished "$join_id"; then JOIN_LOST=0; else JOIN_LOST=1; fi
     return 0
+}
+
+# join_finished <request id>: 0 when the join is known to have finished: check 8 saw it, or the last
+# snapshot shows it (it was still running when the leave was sent).
+join_finished() {
+    [ "$JOIN_FINISHED" = 1 ] && return 0
+    [ "$(jq -r --arg id "$1" '[.requests[]? | select(.id == $id) | .outcome][0] // empty' "$SNAPSHOT" 2>/dev/null)" = finished ]
 }
 
 # leave_plainly: restore_line's own leave, with the watch-only off it needs. One role check, then both
@@ -456,6 +458,9 @@ restore_account() {
     if [ -n "$ACCEPT_MODE_ORIGINAL" ]; then
         sandbox_call PUT "admin/accounts/$ACCOUNT_ID/settings" "$(jq -cn --arg m "$ACCEPT_MODE_ORIGINAL" '{acceptMode: $m}')"
         if [ "$HTTP_STATUS" = 200 ]; then ACCEPT_MODE_ORIGINAL=""; else problems="$problems accept-mode-changed"; fi
+    fi
+    if [ "$JOIN_LOST" = 1 ] && [ "$JOINED" = 0 ]; then
+        warn "ATTENTION: the join isn't known to have finished. A leave was sent and no place shows now, but ChargePoint may still show one. Run scripts/brain-leave-now.sh in a minute: it must say OUT OF LINE."
     fi
     if [ -n "$problems" ]; then
         warn "ATTENTION: could not restore the sandbox test account:$problems. Fix it on /dashboard/brain-sandbox (watch-only ON, Auto off, not in line)."

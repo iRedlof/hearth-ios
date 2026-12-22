@@ -46,6 +46,10 @@ All automated, Simulator and agent testing of the brain targets the **sandbox** 
      check 2 found, the sandbox's only one and marked test. Each call gets 2 s.
    - That leave, and the watch-only off it needs, goes **even during a DataDome hold**. A held
      public charger outweighs one more ChargePoint call, and the brain's own gate still decides.
+   - **A join that failed, was dropped or went unanswered is left too.** ChargePoint may have taken it and
+     its reply was lost, or the brain restarted. The snapshot can't rule that out; the leave can, because the
+     brain reads the line at ChargePoint first. The script then says `ATTENTION`: run
+     `scripts/brain-leave-now.sh` a minute later, and it must say `OUT OF LINE`.
    - A leave counts only once the snapshot shows no place, up to 5 s after it ended. Otherwise the
      clean-up leaves again, at most twice.
    - The script can only see an offer the brain has read. The brain re-reads a run's line every
@@ -59,6 +63,8 @@ All automated, Simulator and agent testing of the brain targets the **sandbox** 
      - Auto doesn't turn off;
      - ChargePoint takes longer than 5.9 s, or confirms a leave without doing it. The second leave then
        only goes when the place still shows 5 s after the first one ended;
+     - a leave that names its target hangs at ChargePoint: the brain runs one command at a time, so the plain
+       leave waits behind it. The fake doesn't hold the plain one back, so 30 s isn't proven for this;
      - the script is killed: see "A killed run" under "Running the live E2E".
 7. **Leave it as you found it.** Every exit leaves the test account out of line, with Auto off,
    watch-only on and its accept mode unchanged. A join that is still running when a step fails is
@@ -83,9 +89,10 @@ If that snapshot can't be read, the run doesn't start (exit 1).
 
 **Only on a quiet Mac.** The script refuses (75), before any call and without counting the run, at a load of 10 or
 more, while a build lock in `/tmp/hearth-locks` is held, or while `RECORDED` is there. It looks once, at the start,
-so whoever runs a trial holds the build locks until it ends. A lock held for the trial doesn't refuse it: write
-`trial` as the first word of its `.who` file (`xcodebuild.who` for `xcodebuild.lock`, `portal.who` for
-`portal.lock`) within the hour before the run, and overwrite it when letting go.
+so whoever runs a trial holds the build locks until it ends. Hold them in a second terminal with
+`python3 scripts/brain-e2e/hold-mac.py` (Ctrl-C lets go); name any other lock to hold too, such as `sim-03`.
+Those locks don't refuse the trial: their `.who` files say `trial <process>`, which counts only while that
+process is alive and has the lock open.
 `scripts/brain-leave-now.sh` never looks: a place is left whatever else runs.
 
 **Runs are pinned to one host.** The hourly limit, the lock and the DataDome hold marker live on
