@@ -344,7 +344,8 @@ struct GoodnightAlertTests {
         var alert = GoodnightAlert(show: { notice, after in
             if shows.next() == 1 {
                 for _ in 0..<2_000 where held.count == 0 { try? await Task.sleep(for: .milliseconds(5)) }
-                try? await Task.sleep(for: .milliseconds(100))
+                // Then as late as can be: after the end's, if that one didn't wait for its turn.
+                for _ in 0..<200 where !phone.every.contains("removed") { try? await Task.sleep(for: .milliseconds(5)) }
             }
             await phone.alert.show(notice, after)
         }, remove: { await phone.alert.remove() })
@@ -356,7 +357,7 @@ struct GoodnightAlertTests {
         #expect(Date().timeIntervalSince(began) < 5)
         try await Task.sleep(for: .milliseconds(200))
         #expect(phone.log == [Self.scheduled, "removed"])
-        #expect(phone.every.firstIndex(of: "removed") == phone.every.count - 1, "the late one never came after it, not even for a moment")
+        #expect(phone.every.drop { $0 != "removed" }.allSatisfy { $0 == "removed" }, "the late one never came after it, not even for a moment: \(phone.every)")
     }
     private final class Counter: @unchecked Sendable {
         private let lock = NSLock()

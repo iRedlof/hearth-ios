@@ -175,16 +175,15 @@ struct GoodnightLateStepsTests {
     func anOldReadingIsntHowItEnded(state: String, then: String) async {
         let house = House([House.cover(House.garage, "open")])
         if state == "closing" { house.closing = 60 } else { house.ignored = [House.garage] }
-        @Sendable func seen() -> Bool {     // the lights read the house once before
-            guard let close = house.paths.firstIndex(of: "/api/services/cover/close_cover") else { return false }
-            return house.paths[close...].filter { $0 == "/api/states" }.count >= 2
-        }
+        final class Flag: @unchecked Sendable { var isSet = false }
+        let waited = Flag()         // the run waits only once its first reading after the steps is there
+        @Sendable func seen() -> Bool { waited.isSet }
         house.before = { _ in
             guard seen() else { return }
             if then == "502" { house.status["/api/states"] = 502 }
             if then == "not a list" { house.statesReply = "<html>" }
         }
-        if then == "cancelled" { house.wakes = { !seen() } }
+        house.wakes = { waited.isSet = true; return then != "cancelled" }
         let result = await house.run(ha: house.haConfig(lock: "", panel: ""), ours: { then != "another run" || !seen() })
         #expect(seen() && result.summary == "Goodnight didn't finish. No answer from the garage.")
         #expect(house.services().filter { $0 == "cover/close_cover" }.count == 1)
@@ -198,7 +197,7 @@ struct GoodnightLateStepsTests {
         house.onItsWay = { if $0 == "/api/services/light/turn_off" { house.pass(slow) } }
         let result = await house.run()
         #expect(result.summary == "Goodnight didn't finish. " + words)
-        #expect(!result.finished && result.untold == result.summary && house.record == nil)
+        #expect(!result.finished && result.notice?.title == "Goodnight didn't finish" && house.record == nil)
     }
 
     /// The run's last reading is asked for `age` seconds after the first Close left, and takes `takes` to arrive.
