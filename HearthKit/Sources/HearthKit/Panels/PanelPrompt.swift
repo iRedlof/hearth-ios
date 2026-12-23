@@ -17,8 +17,37 @@ public enum PanelAction: Sendable, Equatable {
         }
     }
 
+    /// F-108d: the label a key takes, short of room, before it would ever shrink or be cut
+    /// ("Settings"). The same words when there is no shorter form.
+    public var shortLabel: String {
+        switch self {
+        case .openSettings: "Settings"
+        case .connect, .signIn, .choose: label
+        }
+    }
+
+    /// The key's labels, longest first: its own, then its short form when it has one.
+    public var labelForms: [String] { shortLabel == label ? [label] : [label, shortLabel] }
+
+    /// The short form only when it differs from the label; nil when the key has none.
+    public var distinctShortLabel: String? { labelForms.count > 1 ? shortLabel : nil }
+
     /// Whether Hearth should open on signing in again rather than on Settings.
     public var reconnect: Bool { self == .signIn }
+
+    /// F-106: a fix key, the one a card needs the person for (Sign in, Open Settings). It is drawn as
+    /// Car's "Open Settings" and spoken with its card's name; Connect and Choose… keep their own look.
+    public var isFix: Bool { self == .signIn || self == .openSettings }
+
+    /// What VoiceOver says for the key (F-106): "Sign in to Alarm", "Open Quick actions settings";
+    /// any other key, its own words.
+    public func spokenLabel(card: String) -> String {
+        switch self {
+        case .signIn: "Sign in to \(card)"
+        case .openSettings: "Open \(card) settings"
+        case .connect, .choose: label
+        }
+    }
 }
 
 /// What a body shows in place of its items: one message, and a button when the person can act.
@@ -36,7 +65,9 @@ public struct PanelPrompt: Sendable, Equatable {
 /// The prompt for a snapshot, or nil when the body shows its items.
 ///
 /// A failed read keeps its last-known items on screen, unless the failure is one only the person
-/// can fix (sign in again, a missing entity): then the way back into the app comes first.
+/// can fix (sign in again, a missing entity): then the way back into the app comes first. A read
+/// that partly answered (one chosen script gone, the others read) keeps every item: its fix key
+/// goes in the footer slot instead (`panelFix`, F-106a).
 public func panelPrompt(state: TileSnapshotState, error: String?, hasItems: Bool,
                         choice: String, empty: String, chooseKey: String? = nil) -> PanelPrompt? {
     switch state {
@@ -47,14 +78,26 @@ public func panelPrompt(state: TileSnapshotState, error: String?, hasItems: Bool
     case .loading:
         return PanelPrompt(message: PanelCopy.checking, action: nil)
     case .failed:
-        if beaconNeedsSettings(error) {
-            return PanelPrompt(message: error ?? PanelCopy.couldNotRead,
-                               action: beaconNeedsSignIn(error) ? .signIn : .openSettings)
-        }
+        if let fix = panelFixPrompt(error) { return fix }
         return hasItems ? nil : PanelPrompt(message: error ?? PanelCopy.couldNotRead, action: nil)
     case .ready, .empty:
         return hasItems ? nil : PanelPrompt(message: empty, action: nil)
     }
+}
+
+/// F-106a: the fix key beside the items, in the footer slot, when a read partly answered and what
+/// failed only the person can fix (a chosen entity gone): Sign in or Open Settings. Nil when the
+/// prompt already stands in for the body (with its own key) or there is nothing to fix.
+public func panelFix(error: String?, prompt: PanelPrompt?) -> PanelAction? {
+    guard prompt == nil, let fix = panelFixPrompt(error) else { return nil }
+    return fix.action
+}
+
+/// The prompt for an error only the person can put right (F-106): the reason, and "Sign in" when it
+/// is auth, otherwise "Open Settings". Nil for any other error (↻ reads again).
+private func panelFixPrompt(_ error: String?) -> PanelPrompt? {
+    guard let error, beaconNeedsSettings(error) else { return nil }
+    return PanelPrompt(message: error, action: beaconNeedsSignIn(error) ? .signIn : .openSettings)
 }
 
 /// The line under the header while items are shown: why the read failed ("Can't reach Home

@@ -30,3 +30,9 @@ public func panelPage<Item: Sendable>(_ items: [Item], limit: Int) -> PanelPage<
 public func panelRowPage<Item: Sendable>(_ items: [Item], limit: Int) -> PanelPage<Item> {
     items.count == limit + 1 ? panelPage(items, limit: items.count) : panelPage(items, limit: limit)
 }
+
+/// Whether a list draws its "+N more" line (Android's rule): only under two rows or more. Under a
+/// single row (or none) the line is not drawn alone; the hidden count goes to VoiceOver only.
+public func panelDrawsMore<Item: Sendable>(_ page: PanelPage<Item>) -> Bool {
+    page.moreLabel != nil && page.shown.count > 1
+}

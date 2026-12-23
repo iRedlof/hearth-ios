@@ -3240,7 +3240,7 @@ final class TapMatrixTests: XCTestCase {
     /// Every outcome cases.json expects.
     static let outcomes = ["appAbsent", "appNoSend", "appReads", "appSends", "appShows", "busy", "closes", "drawn", "early", "exception", "noop", "openAppKey", "opensApp", "opensUrl", "reads", "sends", "step", "systemAlert"]
     /// Every widget group and the size it needs.
-    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
+    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("ws:thermo-limit", "medium"), ("ws:thermo-limit-low", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
 
     override func setUp() {
         continueAfterFailure = true
@@ -4118,6 +4118,7 @@ final class TapMatrixTests: XCTestCase {
     func testWidgetState06() throws { try run("testWidgetState06") }
     func testWidgetState07() throws { try run("testWidgetState07") }
     func testWidgetState08() throws { try run("testWidgetState08") }
+    func testWidgetState09() throws { try run("testWidgetState09") }
     func testWidgetSignedOut00() throws { try run("testWidgetSignedOut00") }
     func testWidgetSignedOut01() throws { try run("testWidgetSignedOut01") }
     func testDeepLinks() throws { try run("testDeepLinks") }

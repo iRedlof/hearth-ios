@@ -95,8 +95,23 @@ enum AlarmParityInputs {
                     : state == "interrupted" ? "Update interrupted · Refresh to check" : nil))
         }
         // An empty scope/revision renders the production controls as inert native labels.
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-parityKeyOrigins") { return withOrigins(result) }
+        #endif
         return result
     }
+
+    #if DEBUG
+    /// `-parityKeyOrigins`: the card's keys as the Home Screen has them, real Buttons and not labels, so a
+    /// render or a frame check covers what ships. The in-app parity screen takes no taps, and the scope names
+    /// no account, so nothing could be sent.
+    static func withOrigins(_ snapshot: AlarmSnapshot) -> AlarmSnapshot {
+        var live = snapshot
+        live.requestScope = "parity"; live.alarmRevision = "parity"
+        live.garage?.actionRevision = "parity"
+        return live
+    }
+    #endif
 
     /// `garage_failed`: a Close that ended after the garage's reading, unconfirmed, through the
     /// same rule the live card applies (`garageCommandFailure`), so the row keeps it until a newer reading.

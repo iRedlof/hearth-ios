@@ -36,20 +36,31 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
                 status
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: layout.rowHeight)
+            // Text is kept inside the row's height; the key isn't clipped, or its touch area would be (QA-177).
+            .clipShape(AlarmDoorTextClip(side: Metrics.rowHorizontalPadding))
             trailing()
         }
         .padding(.horizontal, Metrics.rowHorizontalPadding)
         .frame(maxWidth: .infinity)
         .frame(height: layout.rowHeight)
-        .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
-        .overlay(alignment: .bottom) {
-            // Flush on the row's bottom edge, under the status's descenders, clipped to its corners.
+        .background {
+            // Clipped to its own shape as well, so its corners are drawn exactly as when the whole row was clipped.
+            Color.clear.background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+                .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+        }
+        .overlay {
+            // Flush on the row's bottom edge, under the status's descenders, clipped to the row's corners in a
+            // layer of the row's size that takes no taps (a clip on the row would cut the key's touch area).
             if let travel {
-                WidgetTravelBar(range: travel, tint: ink)
+                Color.clear.overlay(alignment: .bottom) {
+                    WidgetTravelBar(range: travel, tint: ink)
+                        .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+                }
                     .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+                    .allowsHitTesting(false)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityText)
     }
@@ -78,6 +89,12 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
             }
         }
     }
+}
+
+/// The row's full height, and past the text's sides up to the row's padding, so no glyph's edge is cut.
+private struct AlarmDoorTextClip: Shape {
+    let side: CGFloat
+    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: -side, dy: 0)) }
 }
 
 /// The trailing pill of a compact door row (Unlock / Lock / Open / Close / Stop / Settings).
