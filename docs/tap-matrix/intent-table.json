@@ -2541,11 +2541,11 @@
   {
    "context": "WidgetPage (Home alarm) · Safety",
    "expected": "it moves, and what it shows is what is saved: the page left and opened again shows the same (the coordinator, 2026-12-22, on QA-340)",
-   "flag": "MISMATCH (QA-340)",
+   "flag": "MISMATCH (QA-340): the setting has no effect",
    "id": "APP-WIDGETPAGE-SAFETY",
    "section": "8. The app's main screens and sheets",
    "target": "the \"Disarm & unlock\" switch itself",
-   "today": "read in the code: the switch moves by itself, and only the row around it saves"
+   "today": "read in the code: no Disarm or Unlock on iPhone reads this setting; and the switch moves by itself, only the row around it saves"
   },
   {
    "context": "WidgetPage (Home alarm) · Safety",
