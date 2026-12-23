@@ -207,19 +207,18 @@ struct AlarmHouseTests {
         #expect(two.railDetail == "Didn't arm\n2 doors open")
     }
 
-    @Test("A door names the cause only when it was open as the arm ended, and reads so now (QA-292)")
+    @Test("A door names the cause only when it was open before the tap, and reads so now (QA-292)")
     func failedArmOtherCause() {
-        func ended(minutesAgo: Int) -> AlarmOperation {
+        func tapped(minutesAgo: Int) -> AlarmOperation {
             var operation = Self.failedArm()
-            operation.startedAt = Self.now - Double(minutesAgo * 60) - 20
-            operation.endedAt = Self.now - Double(minutesAgo * 60)
+            operation.startedAt = Self.now - Double(minutesAgo * 60)
             return operation
         }
-        // The Deck opened 10 minutes ago: after an arm that ended 11 minutes ago, before one that ended 9 ago.
-        #expect(Self.causeSnapshot("disarmed", deckMinutesAgo: 10, operation: ended(minutesAgo: 11)).railDetail == "Didn't arm")
-        #expect(Self.causeSnapshot("disarmed", deckMinutesAgo: 10, operation: ended(minutesAgo: 9)).railDetail == "Didn't arm\nDeck open")
+        // The Deck opened 10 minutes ago: after an Arm tapped 11 minutes ago, before one tapped 9 ago.
+        #expect(Self.causeSnapshot("disarmed", deckMinutesAgo: 10, operation: tapped(minutesAgo: 11)).railDetail == "Didn't arm")
+        #expect(Self.causeSnapshot("disarmed", deckMinutesAgo: 10, operation: tapped(minutesAgo: 9)).railDetail == "Didn't arm\nDeck open")
         // One of two opened since: neither count nor name is what the arm met.
-        #expect(Self.causeSnapshot("disarmed", deckMinutesAgo: 70, pantryOpen: true, operation: ended(minutesAgo: 6)).railDetail == "Didn't arm")
+        #expect(Self.causeSnapshot("disarmed", deckMinutesAgo: 70, pantryOpen: true, operation: tapped(minutesAgo: 6)).railDetail == "Didn't arm")
         // A reading that failed can't say the door is open.
         let open = Self.door(Self.deck, "Deck Door", "on")
         #expect(alarmHouseTable([open], garageTitle: nil, limit: 3, panelStale: false, now: Self.now)?.openDoorsLine == "Deck open")

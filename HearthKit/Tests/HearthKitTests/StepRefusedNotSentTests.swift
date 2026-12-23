@@ -149,7 +149,7 @@ struct StepRefusedNotSentTests {
     func closeKeepsItsAlert(_ renewal: Renewal) async throws {
         let home = Home("open")
         let result = try await Self.garage(Self.client(home, renewal), "close")
-        #expect(result == .refusedNotSent)
+        #expect(result == .noAnswer)
         #expect(await home.commands == ["close_cover"])
         #expect(!garageCloseCancelsUnconfirmed(result))
         #expect(garageCloseCancelsUnconfirmed(.notSent) && garageCloseCancelsUnconfirmed(.confirmed))
@@ -158,7 +158,7 @@ struct StepRefusedNotSentTests {
         let context = try store.snapshot()
         let operation = try #require(try store.beginDoorOperation(expectedScope: "scope", expectedRevision: context.doorActionRevision,
             entityID: "cover.garage", action: "close", now: Self.tap)?.doorOperation)
-        _ = try store.finishGarageStep(expectedScope: "scope", operationID: operation.id, outcome: .refusedNotSent, heldSince: nil, now: Self.tap + 1)
+        _ = try store.finishGarageStep(expectedScope: "scope", operationID: operation.id, outcome: .refusedNotSent, heldSince: nil, now: Self.tap + 1)   // one an earlier version kept
         #expect(try store.snapshot().doorOperation?.error == "Close wasn't sent · Check again")
         #expect(try store.takeGarageCloseAlert(expectedScope: "scope") == operation.id)
         #expect(try store.takeGarageCloseAlert(expectedScope: "scope") == nil)
@@ -167,7 +167,7 @@ struct StepRefusedNotSentTests {
     @Test("Open and Unlock answered 401: sent once, no alert")
     func openAndUnlock() async throws {
         let garage = Home("closed"), front = Home("locked")
-        #expect(try await Self.garage(Self.client(garage, .works), "open") == .refusedNotSent)
+        #expect(try await Self.garage(Self.client(garage, .works), "open") == .noAnswer)
         guard case .held(.refusedNotSent, _, false) = try await Self.lock(Self.client(front, .works), "unlock") else { Issue.record("not held"); return }
         #expect(await garage.commands == ["open_cover"])
         #expect(await front.commands == ["unlock"])
@@ -179,8 +179,8 @@ struct StepRefusedNotSentTests {
         #expect(try await Self.lock(Self.client(Home("unlocked", then: ["locking", "locking", "locked"]), .works)) == .confirmed)
         #expect(try await Self.garage(Self.client(Home("open", then: ["closed"]), .works), "close") == .confirmed)
         #expect(try await Self.garage(Self.client(Home("open", then: ["closing", "closing", "closed"]), .works), "close") == .confirmed)
-        // It started and came back: a definite failure, as after any send.
-        #expect(try await Self.garage(Self.client(Home("open", then: ["closing", "open"]), .works), "close") == .didntClose)
+        // "closing" and then "open": the garage may only have said so. The readings after the window tell.
+        #expect(try await Self.garage(Self.client(Home("open", then: ["closing", "open"]), .works), "close") == .noAnswer)
     }
 
     @Test("It started, then nothing could be read: can't confirm, never \"Didn't lock\"; Lock still owes its retry and alert")
@@ -232,17 +232,17 @@ struct StepRefusedNotSentTests {
         Case(action: "unlock", start: "locked", then: nil, words: "No answer from the lock · Check again"),
         Case(action: "open", start: "closed", then: ["open"], words: nil),
         Case(action: "open", start: "closed", then: ["opening", "closed"], words: "No answer from the garage · Check again"),
-        Case(action: "open", start: "closed", then: ["closed"], words: "Open wasn't sent · Check again"),
+        Case(action: "open", start: "closed", then: ["closed"], words: "No answer from the garage · Check again"),
         Case(action: "open", start: "closed", then: ["unavailable"], words: "No answer from the garage · Check again"),
         Case(action: "open", start: "closed", then: nil, words: "No answer from the garage · Check again"),
         Case(action: "close", start: "open", then: ["closed"], words: nil),
-        Case(action: "close", start: "open", then: ["closing", "open"], words: "Garage didn't close · Try again", alert: .didntClose),
+        Case(action: "close", start: "open", then: ["closing", "open"], words: "No answer from the garage · Check again", alert: .cantConfirmClosed),
         Case(action: "close", start: "open", then: ["closing"], words: "No answer from the garage · Check again", alert: .cantConfirmClosed),
-        Case(action: "close", start: "open", then: ["open"], words: "Close wasn't sent · Check again", alert: .didntClose),
+        Case(action: "close", start: "open", then: ["open"], words: "No answer from the garage · Check again", alert: .cantConfirmClosed),
         Case(action: "close", start: "open", then: ["unavailable"], words: "No answer from the garage · Check again", alert: .cantConfirmClosed),
         Case(action: "close", start: "open", then: nil, words: "No answer from the garage · Check again", alert: .cantConfirmClosed),
         Case(action: "stop", start: "closing", then: ["open"], words: nil),
-        Case(action: "stop", start: "closing", then: ["closing"], words: "Not sent"),
+        Case(action: "stop", start: "closing", then: ["closing"], words: "Couldn't confirm · Refresh to check"),
         Case(action: "stop", start: "closing", then: ["opening"], words: "Couldn't confirm · Refresh to check"),
         Case(action: "stop", start: "closing", then: ["unavailable"], words: "Couldn't confirm · Refresh to check"),
         Case(action: "stop", start: "closing", then: nil, words: "Couldn't confirm · Refresh to check"),
@@ -273,38 +273,46 @@ struct StepRefusedNotSentTests {
         #expect(await home.commands.count == 1, "never sent again by the step")
     }
 
-    /// A Close answered 401 whose first reading fails. `reads`: what the door shows at a time after the tap; nil: no answer.
-    static func unreadClose(_ reads: @escaping @Sendable (TimeInterval) -> String?) async throws -> (result: GarageStepResult, ended: Date, unknown: Int) {
+    /// A Close answered 401. `reads`: what the door shows at a time after the tap; nil: no answer.
+    static func close(_ reads: @escaping @Sendable (TimeInterval) -> String?) async throws -> (result: GarageStepResult, ended: Date) {
         let clock = Clock(), sent = Count(), unknown = Count()
         let result = try await runGarageStep(entityID: "cover.garage", action: "close", startedAt: tap, isCurrent: { true }, claimDispatch: { _ in .claimed },
             read: {
-                let at = clock.now.timeIntervalSince(tap)
-                guard let state = await sent.value == 0 ? "open" : at == 0 ? nil : reads(at) else { throw URLError(.timedOut) }
-                return HaStateReading(entityID: "cover.garage", json: #"{"entity_id":"cover.garage","state":"\#(state)","attributes":{"device_class":"garage","supported_features":11}}"#,
-                                      checkedAt: clock.now)
+                guard let state = await sent.value == 0 ? "open" : reads(clock.now.timeIntervalSince(tap)) else { throw URLError(.timedOut) }
+                return reading(state, at: clock.now)
             },
             send: { _ in _ = await sent.next(); throw HaError(HaClientText.notSent, code: 401) },
             deliveryUnknown: { _ = await unknown.next() }, sleep: { clock.advance($0) }, now: { clock.now })
-        #expect(await sent.value == 1)
-        return (result, clock.now, await unknown.value)
+        #expect(await sent.value == 1 && unknown.value == 1)
+        return (result, clock.now)
+    }
+    static func reading(_ state: String, at: Date) -> HaStateReading {
+        HaStateReading(entityID: "cover.garage", json: #"{"entity_id":"cover.garage","state":"\#(state)","attributes":{"device_class":"garage","supported_features":11}}"#,
+                       checkedAt: at)
     }
 
-    @Test("A Close answered 401 with no reading after it is read on to the window's end: it may be moving (QA-292)")
-    func anUnreadCloseIsReadOn() async throws {
-        // Home Assistant shows "open" for a while: not a failure, and nothing offers a second Close.
-        let late = try await Self.unreadClose { $0 < 20 ? "open" : "closed" }
-        #expect(late.result == .confirmed && late.ended >= Self.tap + 20 && late.unknown == 1)
-        let open = try await Self.unreadClose { _ in "open" }
-        #expect(open.result == .noAnswer && open.ended >= Self.tap + 59 && open.unknown == 1)
-        // Nothing read at all: the follow-up ends when the scheduled alert is due, so a "closed" until then takes it away.
-        let silent = try await Self.unreadClose { _ in nil }
-        #expect(silent.result == .noAnswer)
-        let store = try Self.store()
-        let id = try #require(try store.beginDoorOperation(expectedScope: "scope", expectedRevision: store.snapshot().doorActionRevision,
-            entityID: "cover.garage", action: "close", now: Self.tap)?.doorOperation).id
-        _ = try store.finishGarageStep(expectedScope: "scope", operationID: id, outcome: .noAnswer, heldSince: nil, now: silent.ended)
-        let operation = try #require(try store.snapshot().doorOperation), until = try #require(operation.followUpUntil)
-        #expect(abs(until.timeIntervalSince(try #require(garageCloseUnconfirmedAt(operation)))) < 1)
+    /// Some garages say "closing" for 25 s after a Close without looking at the door, so neither that nor an early
+    /// "open" says how it went.
+    @Test("A Close answered 401 is read on to the window's end, and only then said to have failed (QA-292)")
+    func aRefusedCloseIsReadOn() async throws {
+        for closes in [try await Self.close({ $0 < 20 ? "open" : "closed" }), try await Self.close({ $0 < 25 ? "closing" : "closed" }),
+                       try await Self.close({ $0 == 0 ? nil : $0 < 20 ? "open" : "closed" })] {
+            #expect(closes.result == .confirmed && closes.ended >= Self.tap + 20)
+        }
+        #expect(try await Self.close({ _ in "closed" }).ended == Self.tap, "read at once")
+        for reads: @Sendable (TimeInterval) -> String? in [{ _ in "open" }, { $0 < 25 ? "closing" : "open" }, { $0 == 0 ? nil : "open" }, { _ in nil }] {
+            let ended = try await Self.close(reads)
+            #expect(ended.result == .noAnswer && ended.ended >= Self.tap + 59)
+            let store = try Self.store()
+            let id = try #require(try store.beginDoorOperation(expectedScope: "scope", expectedRevision: store.snapshot().doorActionRevision,
+                entityID: "cover.garage", action: "close", now: Self.tap)?.doorOperation).id
+            _ = try store.finishGarageStep(expectedScope: "scope", operationID: id, outcome: .noAnswer, heldSince: nil, now: ended.ended)
+            let operation = try #require(try store.snapshot().doorOperation), alertAt = try #require(garageCloseUnconfirmedAt(operation))
+            // Until the scheduled alert comes, a later reading still decides: closed takes it away, open is told.
+            #expect(garageCloseFollowUp(operation, reading: Self.reading("closed", at: alertAt - 2), now: alertAt - 2) == .closed)
+            #expect(garageCloseFollowUp(operation, reading: Self.reading("open", at: Self.tap + 62), now: Self.tap + 62) == .didntClose)
+            #expect(garageCloseFollowUp(operation, reading: Self.reading("closing", at: alertAt - 2), now: alertAt - 2) == .waiting)
+        }
     }
 
     static func lockEnding(_ action: String, _ client: HaClient, _ store: HaStateStore, _ end: Date) async throws -> (String?, Alert) {
@@ -326,14 +334,12 @@ struct StepRefusedNotSentTests {
         guard WidgetProgressAction(garage: action) != nil else {
             // Stop has no step: its words are the runtime's (`GarageStepRuntime`).
             switch result {
-            case .refusedNotSent: return (HaClientText.notSent, .none)
             case .noAnswer: return ("Couldn't confirm · Refresh to check", .none)
             default: Issue.record("\(result)"); return (nil, .none)
             }
         }
         let outcome: WidgetHeldOutcome
         switch result {
-        case .refusedNotSent: outcome = .refusedNotSent
         case .noAnswer: outcome = .noAnswer
         case .didntClose: outcome = .wrongEnd
         default: Issue.record("\(result)"); return (nil, .none)

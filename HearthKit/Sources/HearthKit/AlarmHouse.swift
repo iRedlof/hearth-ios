@@ -27,7 +27,7 @@ public struct AlarmHouseTable: Codable, Sendable, Equatable {
     /// The doors open just now as Android says them under "Didn't arm": "Deck open", "2 doors open". nil when a
     /// door's reading failed: it may be shut by now.
     public var openDoorsLine: String?
-    /// When the last of those doors opened: an Arm that had ended by then failed for another reason. nil: not known.
+    /// When the last of those doors opened: named as the cause only for an Arm tapped after it. nil: not known.
     public var openDoorsSince: Date?
     /// The door that opened as the alarm went off ("Deck"); nil when no house door is the cause.
     public var triggerCause: String?
