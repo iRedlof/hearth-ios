@@ -48125,7 +48125,8 @@
          "again": false,
          "back": "Kitchen, On",
          "name": "Kitchen",
-         "over": "right"
+         "over": "right",
+         "silent": true
         }
        }
       ]
@@ -48149,7 +48150,8 @@
          "again": false,
          "back": "Kitchen, On",
          "name": "Kitchen",
-         "over": "below"
+         "over": "below",
+         "silent": true
         }
        }
       ]
@@ -48173,7 +48175,8 @@
          "again": true,
          "back": "Kitchen, On",
          "name": "Kitchen",
-         "over": "inside"
+         "over": "inside",
+         "silent": true
         }
        }
       ]
@@ -48222,6 +48225,56 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Answered#1",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 8,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Answered#2",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 8,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
     }
    ],
    "id": "near:LightsMedium:Answered",
@@ -48251,6 +48304,56 @@
       "service": "light."
      },
      "id": "near:LightsMedium:Late#0",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 30,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Late#1",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 30,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Late#2",
      "row": "W-LIGHTS-TILE-PENDING",
      "target": {
       "kind": "flow",
@@ -48348,7 +48451,8 @@
          "again": false,
          "back": "Kitchen, On",
          "name": "Kitchen",
-         "over": "right"
+         "over": "right",
+         "silent": true
         }
        }
       ]
@@ -48372,7 +48476,8 @@
          "again": false,
          "back": "Kitchen, On",
          "name": "Kitchen",
-         "over": "below"
+         "over": "below",
+         "silent": true
         }
        }
       ]
@@ -48396,7 +48501,8 @@
          "again": true,
          "back": "Kitchen, On",
          "name": "Kitchen",
-         "over": "inside"
+         "over": "inside",
+         "silent": true
         }
        }
       ]
@@ -48445,6 +48551,56 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsLarge:Answered#1",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 8,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsLarge:Answered#2",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 8,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
     }
    ],
    "id": "near:LightsLarge:Answered",
@@ -48474,6 +48630,56 @@
       "service": "light."
      },
      "id": "near:LightsLarge:Late#0",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 30,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsLarge:Late#1",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 30,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsLarge:Late#2",
      "row": "W-LIGHTS-TILE-PENDING",
      "target": {
       "kind": "flow",
@@ -51861,7 +52067,7 @@
          "across": [
           56
          ],
-         "after": 10,
+         "after": 10.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -51891,7 +52097,7 @@
          "across": [
           56
          ],
-         "after": 10.5,
+         "after": 11.0,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -51921,7 +52127,7 @@
          "across": [
           56
          ],
-         "after": 11,
+         "after": 11.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -51968,8 +52174,9 @@
          "across": [
           128
          ],
-         "after": 2,
+         "after": 2.85,
          "caught": true,
+         "lands": 3,
          "match": "^Open Garage$",
          "over": "^Arm home$",
          "place": "bottom edge",
@@ -51998,8 +52205,9 @@
          "across": [
           128
          ],
-         "after": 2.5,
+         "after": 3.35,
          "caught": true,
+         "lands": 3.5,
          "match": "^Open Garage$",
          "over": "^Arm home$",
          "place": "bottom edge",
@@ -52028,8 +52236,9 @@
          "across": [
           128
          ],
-         "after": 3,
+         "after": 3.85,
          "caught": true,
+         "lands": 4,
          "match": "^Open Garage$",
          "over": "^Arm home$",
          "place": "bottom edge",
@@ -52075,7 +52284,7 @@
          "across": [
           34
          ],
-         "after": 10.7,
+         "after": 11.2,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -52105,7 +52314,7 @@
          "across": [
           34
          ],
-         "after": 11,
+         "after": 11.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -52135,7 +52344,7 @@
          "across": [
           34
          ],
-         "after": 11.3,
+         "after": 11.8,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -52182,7 +52391,7 @@
          "across": [
           128
          ],
-         "after": 24.7,
+         "after": 25.2,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -52212,7 +52421,7 @@
          "across": [
           128
          ],
-         "after": 25,
+         "after": 25.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -52242,7 +52451,7 @@
          "across": [
           128
          ],
-         "after": 25.3,
+         "after": 25.8,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -52257,6 +52466,1240 @@
    ],
    "id": "near:Alarm:Single270Late",
    "method": "testNearAlarmSingle270Late",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:Again180#0",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38
+         ],
+         "after": 2.5,
+         "caught": true,
+         "match": "^Close Garage$",
+         "over": "^Disarm",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:Again180#1",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38
+         ],
+         "after": 2.5,
+         "caught": true,
+         "match": "^Close Garage$",
+         "over": "^Disarm",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:Again180#2",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38
+         ],
+         "after": 2.5,
+         "caught": true,
+         "match": "^Close Garage$",
+         "over": "^Disarm",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:AlarmArmed:Again180",
+   "method": "testNearAlarmArmedAgain180",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_away"
+     },
+     "cover.garage_door": {
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Disarm$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:Again272#0",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130
+         ],
+         "after": 2.5,
+         "caught": true,
+         "match": "^Close Garage$",
+         "over": "^Disarm",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:Again272#1",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130
+         ],
+         "after": 2.5,
+         "caught": true,
+         "match": "^Close Garage$",
+         "over": "^Disarm",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:Again272#2",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130,
+          130
+         ],
+         "after": 2.5,
+         "caught": true,
+         "match": "^Close Garage$",
+         "over": "^Disarm",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:AlarmArmed:Again272",
+   "method": "testNearAlarmArmedAgain272",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_away"
+     },
+     "cover.garage_door": {
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Disarm$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:Single180#0",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          38
+         ],
+         "after": 10.5,
+         "caught": true,
+         "match": "^Close Garage$",
+         "over": "^Disarm",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:Single180#1",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          38
+         ],
+         "after": 11.0,
+         "caught": true,
+         "match": "^Close Garage$",
+         "over": "^Disarm",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:Single180#2",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          38
+         ],
+         "after": 11.5,
+         "caught": true,
+         "match": "^Close Garage$",
+         "over": "^Disarm",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:AlarmArmed:Single180",
+   "method": "testNearAlarmArmedSingle180",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_away"
+     },
+     "cover.garage_door": {
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Disarm$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:Single272#0",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          130
+         ],
+         "after": 2.85,
+         "caught": true,
+         "lands": 3,
+         "match": "^Close Garage$",
+         "over": "^Disarm",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:Single272#1",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          130
+         ],
+         "after": 3.35,
+         "caught": true,
+         "lands": 3.5,
+         "match": "^Close Garage$",
+         "over": "^Disarm",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:Single272#2",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          130
+         ],
+         "after": 3.85,
+         "caught": true,
+         "lands": 4,
+         "match": "^Close Garage$",
+         "over": "^Disarm",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:AlarmArmed:Single272",
+   "method": "testNearAlarmArmedSingle272",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_away"
+     },
+     "cover.garage_door": {
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Disarm$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtTen#0",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          56
+         ],
+         "after": 9.3,
+         "caught": true,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtTen#1",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          56
+         ],
+         "after": 9.5,
+         "caught": true,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtTen#2",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          56
+         ],
+         "after": 9.7,
+         "caught": true,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtTen#3",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          56
+         ],
+         "after": 9.9,
+         "caught": true,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtTen#4",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          56
+         ],
+         "after": 10.1,
+         "caught": true,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:Alarm:SingleAtTen",
+   "method": "testNearAlarmSingleAtTen",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtTenLine#0",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          34
+         ],
+         "after": 9.3,
+         "caught": true,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "seconds",
+         "shows": "stop",
+         "up": 10.9
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtTenLine#1",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          34
+         ],
+         "after": 9.5,
+         "caught": true,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "seconds",
+         "shows": "stop",
+         "up": 10.9
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtTenLine#2",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          34
+         ],
+         "after": 9.7,
+         "caught": true,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "seconds",
+         "shows": "stop",
+         "up": 10.9
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtTenLine#3",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          34
+         ],
+         "after": 9.9,
+         "caught": true,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "seconds",
+         "shows": "stop",
+         "up": 10.9
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtTenLine#4",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          34
+         ],
+         "after": 10.1,
+         "caught": true,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "seconds",
+         "shows": "stop",
+         "up": 10.9
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:Alarm:SingleAtTenLine",
+   "method": "testNearAlarmSingleAtTenLine",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtThree#0",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          128
+         ],
+         "after": 2.65,
+         "caught": true,
+         "lands": 2.8,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtThree#1",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          128
+         ],
+         "after": 2.85,
+         "caught": true,
+         "lands": 3,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtThree#2",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          128
+         ],
+         "after": 3.05,
+         "caught": true,
+         "lands": 3.2,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "bottom edge",
+         "shows": "stop",
+         "up": 6.7
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtThree#3",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          34
+         ],
+         "after": 2.85,
+         "caught": true,
+         "lands": 3,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "seconds",
+         "shows": "stop",
+         "up": 10.9
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleAtThree#4",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          34
+         ],
+         "after": 3.05,
+         "caught": true,
+         "lands": 3.2,
+         "match": "^Open Garage$",
+         "over": "^Arm home$",
+         "place": "seconds",
+         "shows": "stop",
+         "up": 10.9
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:Alarm:SingleAtThree",
+   "method": "testNearAlarmSingleAtThree",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleStamp#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "after": 2.85,
+         "caught": true,
+         "lands": 3,
+         "match": "^Open Garage$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleStamp#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "after": 3.05,
+         "caught": true,
+         "lands": 3.2,
+         "match": "^Open Garage$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleStamp#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "after": 9.5,
+         "caught": true,
+         "match": "^Open Garage$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleStamp#3",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "after": 9.7,
+         "caught": true,
+         "match": "^Open Garage$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:SingleStamp#4",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "after": 11.0,
+         "caught": true,
+         "match": "^Open Garage$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:Alarm:SingleStamp",
+   "method": "testNearAlarmSingleStamp",
    "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {

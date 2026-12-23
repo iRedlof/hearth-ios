@@ -249,6 +249,7 @@ def patched_states(states):
 
 
 SWITCHED = ("switch", "light", "fan", "input_boolean")
+LONGEST_CONFIRM = 3600   # seconds: longer than any test method, so a light that gets this never answers in it
 
 
 def switch(domain, service, body, late=False):
@@ -675,6 +676,9 @@ class Handler(BaseHTTPRequestHandler):
                     STATE["probe"] = int(parsed["probe"])
                 record({"kind": "control", "probe": STATE["probe"]})
                 return self.reply(200, {"ok": True})
+            wait = parsed.get("confirmAfter")   # absent: a switched entity reads so at once
+            if wait is not None and (isinstance(wait, bool) or not isinstance(wait, (int, float)) or not 0 < wait <= LONGEST_CONFIRM):
+                return self.reply(400, {"error": f"confirmAfter {wait!r} is not between 0 and {LONGEST_CONFIRM} s"})
             if not load_stage(parsed.get("id", "")):
                 return self.reply(404, {"error": f"no stage {parsed.get('id')}"})
             if parsed.get("home") not in (None, *MORE_LIGHTS):   # never the usual house under another's name
@@ -685,8 +689,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:   # every stage post sets these (absent = the demo house as is, services answer)
                 STATE["haPatch"] = parsed.get("haPatch") if isinstance(parsed.get("haPatch"), dict) else {}
                 STATE["serviceMode"] = parsed.get("serviceMode") if parsed.get("serviceMode") in ("ok", "fail", "refuse", "hang", "late", "late-fail") else "ok"
-                wait = parsed.get("confirmAfter")
-                STATE["confirmAfter"] = wait if isinstance(wait, (int, float)) and 0 < wait <= 60 else 0
+                STATE["confirmAfter"] = wait or 0
                 hold = parsed.get("readHold")
                 STATE["readHold"], STATE["heldFrom"], STATE["heldUntil"] = hold if isinstance(hold, (int, float)) and 0 < hold <= 20 else 0, 0, 0
                 STATE["posts"] += 1

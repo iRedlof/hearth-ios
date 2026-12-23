@@ -587,6 +587,14 @@ with tempfile.TemporaryDirectory() as d:
     try: call("/_stub/stage", {"id": "s", "home": "bigger"}); raise SystemExit("an unknown home was served as the usual one")
     except urllib.error.HTTPError as error: assert error.code == 400
     stub.DATA["ha"] = usual
+    # A delay the stub can't keep is refused: turned into "at once" it made a light that should never answer answer at once.
+    for g in json.load(open("docs/tap-matrix/cases.json"))["groups"]:
+        if (wait := g["seed"].get("confirmAfter")) is not None:
+            assert call("/_stub/stage", {"id": "s", "confirmAfter": wait})[0] == 200 and stub.STATE["confirmAfter"] == wait, (g["id"], wait)
+    for wait in (-1, 0, "5", True, stub.LONGEST_CONFIRM + 1):
+        try: call("/_stub/stage", {"id": "s", "confirmAfter": wait}); raise AssertionError(f"accepted a delay of {wait!r}")
+        except urllib.error.HTTPError as e: assert e.code == 400, wait
+    call("/_stub/stage", {"id": "s"}); assert stub.STATE["confirmAfter"] == 0
     # slow: it runs, then goes through; "after": the brain is then in that stage, once the command it names is done, and only then.
     def now_stage(): return call(phone + "snapshot")[1].get("which")
     def until(ok):
@@ -811,6 +819,9 @@ edge["group"] = sorted(near_ids)[0]
 assert said(edge, "light.turn_off light.porch") is None and said(edge, "light.turn_off light.kitchen") and said(dict(edge, target="Attic, On, left edge"), "light.turn_off light.porch"), edge
 print("ok   exact targets: the other lock, the other cover, another tile, on for off, another mode; a near-key tap by its own key")
 print(f"ok   sends: {len(symptoms.SEND_EXAMPLES)} taps judged by what they sent and opened; Sign in that leaves is refused")
+rc, ra = fun("runCase"), fun("resetAlarm")   # every case that got as far as its base clears its command, judged or not, and what comes meanwhile is seen
+assert rc.index("guard ensureBase(") < rc.index("defer { if let since = resetSeq { resetAlarm(") < rc.index("settle(frame())") < rc.index("guard perform("), "a case that isn't judged leaves its command on the card"
+assert ra.index("launch([") < ra.index("reseed()") < ra.index("let after = stubLog(since: since)") < ra.index("Self.sentInReset(") < ra.index("resetSeq = after.readable ? after.end : stubSeq()") < ra.index("if let late { record(") and "pass: false, detail: late)" in ra, "a command during the reset is lost"
 assert "guard log.readable else" in fun("resetAlarm") and "stubGet" not in fun("judge") + fun("judgeApp") + fun("judgeLock")
 print("ok   evidence: every judge reads the log through the one reader that knows an unread log")
 assert fun("run").index("loadApps()") < fun("run").index("runGroup(") and "for (id, app) in installed where app.state == .runningForeground { return id }" in fun("frontmost")
@@ -983,11 +994,38 @@ for sid, keys in (("B-idle", {"Auto-run", "Cancel", "Join"}), ("01-joined-no-pla
     (g,) = [g for g in near if g["id"] == f"near:ChargePoint-{sid}:Question"]
     steps = [c["target"]["steps"] for c in g["cases"]]
     assert {(s[-1]["above"]["key"], s[-1]["above"]["pt"]) for s in steps} == {(k, pt) for k in keys for pt in (1, 2, 5)} and all("stepOpen" in s[1] for s in steps) and all(c["expect"]["outcome"] == "noop" for c in g["cases"]), sid
+# Where and when the old build leaked, and on the card's own changes at 3 and 10 s: 3 openings of 20 taps, or one tap an opening (review of 2026-12-23).
+tw = lambda m: [(c["target"]["steps"][0]["tapWaiting"], c["expect"]["service"]) for c in byMethod[m]["cases"]]
+for m, x, up in (("Again198", 56, 6.7), ("Again270", 128, 6.7), ("Again176", 34, 10.9), ("ArmedAgain180", 38, 6.7), ("ArmedAgain272", 130, 6.7)):
+    assert [(t["across"], t["up"], t["after"]) for t, _ in tw("testNearAlarm" + m)] == [([x] * 20, up, 2.5)] * 3, m
+lands_at = lambda t: round(t["after"] + (0.15 if "lands" in t else 0.5), 2)   # the early tap comes straight after its wait
+for m, x, at in (("ArmedSingle180", 38, [11, 11.5, 12]), ("ArmedSingle272", 130, [3, 3.5, 4]), ("SingleAtTen", 56, [9.8, 10, 10.2, 10.4, 10.6]), ("SingleAtTenLine", 34, [9.8, 10, 10.2, 10.4, 10.6])):
+    assert [(t["across"], lands_at(t)) for t, _ in tw("testNearAlarm" + m)] == [([x], t) for t in at], m
+assert {lands_at(t) for t, _ in tw("testNearAlarmSingleAtThree")} == {2.8, 3, 3.2} and {t["place"] for t, _ in tw("testNearAlarmSingleAtThree")} == {"bottom edge", "seconds"} and {t["shows"] for t, _ in tw("testNearAlarmSingleAtThree")} == {"stop"}
+assert [lands_at(t) for t, _ in tw("testNearAlarmSingleStamp")] == [3, 3.2, 10, 10.2, 11.5] and all("text" in t for t, _ in tw("testNearAlarmSingleStamp"))
+for m in [n for n in byMethod if n.startswith(("testNearAlarmAgain", "testNearAlarmSingle", "testNearAlarmArmedAgain", "testNearAlarmArmedSingle"))]:
+    assert m in gate and byMethod[m]["proofOnly"] and all(t["caught"] and s == ("cover.close_cover" if "Armed" in m else "cover.open_cover") for t, s in tw(m)), m
+# Up to 4 s the bar may not be drawn: such a tap, and no later one, must show the row changing and its own measured second.
+timed = [(m, t, lands_at(t)) for m in byMethod if "Single" in m for t, _ in tw(m)]
+assert sorted({m for m, _, s in timed if s <= 4}) == ["testNearAlarmArmedSingle272", "testNearAlarmSingle270", "testNearAlarmSingleAtThree", "testNearAlarmSingleStamp"] and len([1 for _, _, s in timed if s <= 4]) == 13
+for m, t, s in timed: assert t.get("lands") == (s if s <= 4 else None) and (t.get("across") is None or len(t["across"]) == 1), (m, t)
+assert not [m for m, g in byMethod.items() if "Single" not in m and "'lands'" in str(g["cases"])]
+f = fn("perform"); f = f[f.index("if let lands, let still {"):]; f = f[:f.index('if let along = wait["along"]')]
+order = ["let seen = Date()", 'kept("first")', "Thread.sleep(until: next)", "tap(point)", "waitingTapMade = true", "let tapped = lastTap", "Self.garageCommand(stubLog(since: caseSeq), before: tapped)", "if let why = Self.earlyFault("]
+assert [f.index(x) for x in order] == sorted(f.index(x) for x in order) and f.count(" tap(") == 1 and f.count("waitingTapMade = true") == 1 and "return false" in f[f.index("Self.earlyFault("):], "the row is looked at before the tap, and the tap's second is measured after it"
+r = fn("runCase"); r = r[r.index("guard perform(target"):]; r = r[:r.index("return record(") + 400]
+assert "Self.wrongCommand(expect: expect, steps: steps, tiles: tileOpenings?.sent, log: log)" in r and "detail: Self.led(by: first, words)" in r and "let fault = Self.led(by: first, why)" in r and "tapped: waitingTapMade" in r, "a wrong command comes first in a case that ends without a verdict"
+j = fn("judge"); assert "Self.wrongCommand(expect: expect, steps: [], tiles: tileOpenings?.sent, log: last)" in j and "if first != nil { pass = false }" in j and "let detail = (first.map" in j, "and in the verdict of a tap on what waits"
+w = fn("perform"); assert w.index('kept("base")') < w.index("tap(middle)\n                    let next") < w.index("waitingBlankTaps = was\n                    }\n") < w.index("if let lands, let still {"), "the base picture and the catcher's count come before the judged tap"
+assert "landing.map" in fn("judge") and "bar in the picture" in f and "landing = nil" in fn("runCase"), "a result doesn't say what was seen"
 held = byMethod["testNearAlarmHeld"]; assert held["seed"]["serviceMode"] == "hang" and all(c["expect"]["service"] == "cover.open_cover" and c["expect"]["exact"] and c["expect"]["count"] == 1 and c["target"]["steps"][0]["tapWaiting"]["caught"] for c in held["cases"])
 for f in ("Medium", "Large"):   # the waiting tile whole, and that it is a key again: with no answer, a quick one and a late one
     tiles = {n: [c["target"]["steps"][0]["tapTile"] for c in byMethod[f"testNearLights{f}{n}"]["cases"]] for n in ("Waiting", "Answered", "Late", "LateTapped")}
     assert [t["over"] for t in tiles["Waiting"]] == ["right", "below", "inside"] and all(ts[-1]["again"] for ts in tiles.values()), f
+    assert all(t.get("silent") for t in tiles["Waiting"]) and [len(tiles[n]) for n in ("Answered", "Late")] == [3, 3], "no answer is proven silent; each answer is timed three times"
     assert byMethod[f"testNearLights{f}Waiting"]["seed"]["confirmAfter"] > 60 and byMethod[f"testNearLights{f}Answered"]["seed"]["confirmAfter"] < 3, f
+# Lit lights come first, so a tile moves once its light is answered (QA-367): the light under every point is read before the tap.
+t = fn("tapTile"); assert t.count(" tap(") == 1 and t.index("Self.notThere(name, state: state, under: lights(at: p, on: scope))") < t.index(" tap(p)") and t.count("tapLight(") == 5 and 'tapLight(middle, sent == 0 ? ", On"' in t, "a tile is tapped without a look at what is there"
 j = fn("judge"); assert "if let was = waitingBlankTaps {" in j and "waitingBlankTaps = nil" in eng and "pass = pass && Self.allCaught(was: was, taken: taken, taps: waitingTaps)" in j[j.index("if let was = waitingBlankTaps {"):]
 # A tap on what waits sends nothing, so only the catcher's count shows it landed (a87e8e's review): read before it, unread is no tap.
 pend = fn("perform"); pend = pend[pend.index('step["tapPending"]'):pend.index('step["waitDrawn"]')]
@@ -1009,7 +1047,7 @@ for m, command in (("testNearAlarmLockRuns", "lock.unlock"), ("testNearAlarmArme
 assert all(c["expect"]["exact"] and c["expect"]["count"] == 1 for g in near for c in g["cases"] if c["row"] == "W-NEAR-MOVING")
 stop = byMethod["testNearAlarmStop"]["cases"] + byMethod["testNearAlarmStop2"]["cases"]
 assert len(stop) == 7 and {c["expect"]["service"] for c in stop} == {"cover.stop_cover"} and {c["target"]["steps"][-1]["tapInside"].get("side") for c in stop} == {None, "above", "below", "left", "right"}
-assert eng.count("guard underWay(") == 4 and eng.count("NOT PROVEN: the ra") + eng.count("NOT PROVEN: the row") == 4, "taps count only while the row says that its command runs"
+assert eng.count("guard underWay(") == 4 and eng.count("NOT PROVEN: the rail says no step") + len(re.findall("NOT PROVEN: the row (?:beside .{1,12} )?doesn't say its command runs", eng)) == 4, "taps count only while the row says that its command runs"
 state = eng[eng.index("private func underWay("):eng.index("private struct NearTap {")]; assert "label == 'Stop Garage'" in state and "moves(" not in eng and not re.search(r"pixel|colour|[0-9]+ s", state), "known by the row's words or its Stop key"
 for m, sid, command in (("testNearAlarmNoStop", "Alarm", "cover.open_cover"), ("testNearAlarmArmedNoStop", "AlarmArmed", "cover.close_cover")):
     g = byMethod[m]; own = cases.NEAR[sid]["seed"].get("haPatch", {})
