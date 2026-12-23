@@ -84,6 +84,17 @@ import Testing
         }
     }
 
+    /// Done comes only from the brain's row, so it corrects a failure one try was told; a second done moves nothing.
+    @Test func doneCorrectsAFailureOnce() throws {
+        try store(sent("still"), ended: .failed(HaBrainText.notAllowed)) {
+            try $0.finish(requestId: Self.id, result: .done, at: F.t0.addingTimeInterval(5))
+            let done = $0.latest(scope: F.scope)
+            #expect(done?.done == true)
+            try $0.finish(requestId: Self.id, result: .done, at: F.t0.addingTimeInterval(10))
+            #expect($0.latest(scope: F.scope) == done)
+        }
+    }
+
     private func sent(_ word: String, _ target: HaBrainTarget? = C.offerTarget, minutes: Int? = nil) -> CpBrainCommandFeedback.Sent {
         .init(.action(word, snoozeMinutes: minutes)!, target: target)
     }
