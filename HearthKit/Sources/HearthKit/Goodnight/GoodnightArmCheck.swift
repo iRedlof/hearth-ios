@@ -34,6 +34,8 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
     var noticeAt: Date
     /// What the doors didn't do, when nobody saw the run's answer.
     var untold: String?
+    /// When that run ended.
+    var untoldAt: Date?
     /// Its notice has been counted as shown.
     var shown = false
     /// The person's Disarm that came after this Arm: from then on "disarmed" is what is waited for.
@@ -44,6 +46,15 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
         let due = arm.sentAt.addingTimeInterval(arm.exitDelay.map { $0 + Self.slack } ?? Self.unknownDelay)
         noticeAt = max(due, now.addingTimeInterval(Self.slack))
         self.untold = untold
+        untoldAt = untold == nil ? nil : now
+    }
+
+    /// As it is told at `now`: long after the run a door is old news, and may be shut by then. Only the alarm is told.
+    func told(_ now: Date) -> Self {
+        guard now.timeIntervalSince(untoldAt ?? sentAt) > Self.tellsFor else { return self }
+        var check = self
+        check.untold = nil
+        return check
     }
 
     /// The person's Disarm at `now` that no Goodnight tells about (QA-224). No Arm came before it, so whatever

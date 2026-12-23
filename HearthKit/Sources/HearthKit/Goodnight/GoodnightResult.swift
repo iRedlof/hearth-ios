@@ -12,6 +12,12 @@ public enum GoodnightOutcome: Sendable, Equatable {
     case unread
     /// Sent, but not confirmed.
     case noAnswer
+    /// The garage's last reading said closing: neither done nor failed.
+    case closing
+    /// Home Assistant took the garage's Close, and its last reading says open, too early to say that it didn't close.
+    case stillOpen
+    /// The same, as long after the Close as the card waits.
+    case didntClose
     /// The alarm took this run's Arm and was still in its exit delay at the end.
     case arming
     /// The alarm took this run's Arm and ended otherwise; the sentence says how.
@@ -68,8 +74,10 @@ public struct GoodnightResult: Sendable, Equatable {
         public let outcome: GoodnightOutcome
         /// Home Assistant has a name for it; else `name` is made from its id.
         public let hasOwnName: Bool
-        public init(name: String, outcome: GoodnightOutcome, hasOwnName: Bool = false) {
-            self.name = name; self.outcome = outcome; self.hasOwnName = hasOwnName
+        /// A notice of its own tells how it ends (`GoodnightGarageCheck`), so Goodnight's leaves it out.
+        public let watched: Bool
+        public init(name: String, outcome: GoodnightOutcome, hasOwnName: Bool = false, watched: Bool = false) {
+            self.name = name; self.outcome = outcome; self.hasOwnName = hasOwnName; self.watched = watched
         }
     }
 
@@ -107,7 +115,7 @@ public struct GoodnightResult: Sendable, Equatable {
     func disarmed(at off: Date) -> GoodnightResult {
         let mayBeOn = switch alarm {
         case .done, .arming, .noAnswer, .armedOther, .leftArmed, .leftBusy: true
-        case .left, .notDone, .partly, .unread, .disarmed: false
+        case .left, .notDone, .partly, .unread, .closing, .stillOpen, .didntClose, .disarmed: false
         }
         guard mayBeOn, arm?.seenOn.map({ $0.at <= off }) ?? true else { return self }
         return GoodnightResult(garages: garages, lights: lights, lock: lock, alarm: .disarmed, arm: arm, keptWentOff: keptWentOff,
@@ -134,22 +142,29 @@ public struct GoodnightResult: Sendable, Equatable {
     public var summary: String {
         ([headline].compactMap { $0 } + otherNotes() + alarmNotes).joined(separator: " ")
     }
-    /// nil: neither finished nor failed, as only an exit delay is left, the person disarmed it, a door
+    /// No garage failed; one may still be closing.
+    private var garagesDidntFail: Bool { garages.allSatisfy { [.done, .closing].contains($0.outcome) } }
+    /// nil: neither finished nor failed, as only an exit delay or a closing garage is left, the person disarmed it, a door
     /// it doesn't close is open or can't be read, or some lights can't be told.
     private var headline: String? {
-        if tapsLost, stepsDone, armed || isLeftArmed {
+        let steps = garagesDidntFail && lights == .done && locked
+        let open = !garagesClosed || !allUntold.isEmpty
+        if tapsLost, steps, armed || isLeftArmed {
             return GoodnightNotice.mayNotHaveFinished.title + ". " + GoodnightNotice.mayNotHaveFinished.body
         }
         if finished, !openCovers.isEmpty || !doorNotes.isEmpty { return nil }
-        if stepsDone, alarm == .arming || alarm == .disarmed || (!allUntold.isEmpty && (armed || isLeftArmed)) { return nil }
+        if steps, alarm == .arming || alarm == .disarmed || (open && (armed || isLeftArmed)) { return nil }
         return finished ? "Goodnight completed successfully." : Self.didntFinish
     }
     private var isLeftArmed: Bool { if case .leftArmed = alarm { true } else { false } }
 
-    /// For the notification: what a door didn't do, with the lights beside it. nil: every door is as asked.
+    /// For the notification: what a door didn't do, with the lights beside it. nil: every door is as asked, or has
+    /// a notice of its own.
     var untold: String? {
-        garagesClosed && locked ? nil : otherNotes(inNotice: true).joined(separator: " ")
+        garages.allSatisfy { $0.outcome == .done || $0.watched } && locked ? nil : otherNotes(inNotice: true).joined(separator: " ")
     }
+    /// What `untold` says is only that a garage was still closing: that is no failure.
+    var untoldIsClosing: Bool { garagesDidntFail && locked }
 
     private static let didntFinish = "Goodnight didn't finish."
     static let arming = "Alarm is arming."
@@ -165,11 +180,15 @@ public struct GoodnightResult: Sendable, Equatable {
         let several = garages.count > 1
         let closed = inNotice ? "didn't close" : "wasn't closed"
         var lines = garages.compactMap { garage -> String? in
+            if inNotice, garage.watched { return nil }
             let byName = several || (inNotice && garage.hasOwnName)
             return switch garage.outcome {
             case .done: nil
             case .unread: "Couldn't read \(byName ? garage.name : "the garage"), so it wasn't closed."
             case .noAnswer: "No answer from \(byName ? garage.name : "the garage")."
+            case .closing: "\(byName ? garage.name : "The garage") was still closing. Check that it shut."
+            case .stillOpen: "\(byName ? garage.name : "The garage") was still open. Check that it shut."
+            case .didntClose: byName ? "\(garage.name) didn't close." : GarageSafetyText.didntClose + "."
             case .left(let left): left.sentence(byName ? garage.name : "the garage")
             case .notDone, .partly, .arming, .armedOther, .leftArmed, .leftBusy, .disarmed: "\(byName ? garage.name : "Garage") \(closed)."
             }
@@ -180,7 +199,7 @@ public struct GoodnightResult: Sendable, Equatable {
         case .done: break
         case .partly: lines.append("Some lights weren't turned off.")
         case .noAnswer: lines.append("No answer from the lights.")
-        case .notDone, .unread, .arming, .armedOther, .left, .leftArmed, .leftBusy, .disarmed: lines.append("Lights weren't turned off.")
+        case .notDone, .unread, .closing, .stillOpen, .didntClose, .arming, .armedOther, .left, .leftArmed, .leftBusy, .disarmed: lines.append("Lights weren't turned off.")
         }
         if !keptWentOff.isEmpty { lines.append("\(keptWentOff.joined(separator: ", ")) went off too.") }
         if !allUntold.isEmpty {
@@ -203,7 +222,7 @@ public struct GoodnightResult: Sendable, Equatable {
         case .left(let left): [left.sentence()]
         case .noAnswer: [GoodnightArmCheck.words + "."]
         case .disarmed: ["You disarmed the alarm."]
-        case .notDone, .partly, .unread: [Self.notArmed]
+        case .notDone, .partly, .unread, .closing, .stillOpen, .didntClose: [Self.notArmed]
         }
     }
 

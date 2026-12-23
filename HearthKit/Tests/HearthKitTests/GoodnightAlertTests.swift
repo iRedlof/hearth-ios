@@ -313,10 +313,152 @@ struct GoodnightAlertTests {
             #expect(house.paths.isEmpty)
         }
     }
+    /// Paused with its notice on the way to iOS, and replaced: the newer run gets its own back. `removes` 1: as the last
+    /// step is seen done; 2: at the run's end.
+    @Test(arguments: [0, 1, 2]) func aReplacedRunsLateWriteGivesTheNewerRunItsNoticeBack(removes: Int) async throws {
+        let (house, phone, once, removed) = (House(), Phone(), Counter(), Counter())
+        let clock = house.clock()
+        @Sendable func replaced() {
+            guard once.next() == 1 else { return }
+            house.pass(31)
+            let id = try! phone.store.begin(now: clock.now)!.id
+            #expect(try! phone.store.shows(id, open: ["Test Door"], dueAt: clock.now.addingTimeInterval(200), now: clock.now))
+        }
+        let alert = GoodnightAlert(show: { notice, after in
+            if removes == 0, phone.every.count == 1 { replaced() }
+            await phone.alert.show(notice, after)
+        }, remove: {
+            if removes > 0, removed.next() == removes { replaced() }
+            await phone.alert.remove()
+        })
+        _ = await alert.covering(clock, home: "home", store: phone.store, steps: ["the garage", "the alarm"]) { await house.run(clock: clock, ours: $0, open: $1) }
+        #expect(once.next() > 1)
+        #expect(phone.every.last == "in 200: Goodnight may not have finished. Check Test Door.")
+        #expect(try phone.store.current().running, "and it is still going")
+    }
+
+    enum Late: String, CaseIterable { case reading, notArmed, stillOn, newerArm, disarmBegan, disarmEnded, pausedRun }
+    enum Newer: String, CaseIterable { case going, failed, leftACheck, wentWell }
+
+    /// QA-225: while an old check, or a run iOS had paused, puts up or takes away its notice, a newer Goodnight begins or
+    /// also ends. What that one has to say is what stays.
+    @Test(arguments: Late.allCases, Newer.allCases) func aNewerGoodnightsNoticeStays(late: Late, newer: Newer) async throws {
+        let (house, phone, once) = (Self.arming(60), Phone(), Counter())
+        let clock = house.clock(), t = clock.now
+        func check(_ at: Date) -> GoodnightArmCheck {
+            GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: at), home: "home", untold: nil, now: at)
+        }
+        let failed = GoodnightNotice(title: GoodnightNotice.didntFinish, body: "Test Door wasn't locked.")
+        let now = t.addingTimeInterval(late == .disarmBegan ? 700 : 100), newCheck = check(now)
+        // The newer run's own way to iOS isn't slow: only what the older one does is.
+        @Sendable func newerRuns() async {
+            let id = try! phone.store.begin(now: now.addingTimeInterval(late == .pausedRun ? 31 : 0))!.id
+            #expect(try! phone.store.shows(id, open: ["Test Door"], dueAt: now.addingTimeInterval(200), now: now))
+            await phone.alert.show(.pending(["Test Door"])!, 200)
+            switch newer {
+            case .going: break
+            case .failed:
+                await phone.alert.show(failed, nil)
+                _ = try! phone.store.end(id, check: nil, left: failed, confirmed: false, now: now)
+            case .leftACheck:
+                await phone.alert.show(newCheck.notice(), 120)
+                _ = try! phone.store.end(id, check: newCheck, confirmed: false, now: now)
+            case .wentWell:
+                await phone.alert.remove()
+                _ = try! phone.store.end(id, check: nil, confirmed: true, now: now)
+            }
+        }
+        let alert = GoodnightAlert(show: { notice, after in
+            if once.next() == 1 { await newerRuns() }
+            await phone.alert.show(notice, after)
+        }, remove: {
+            if once.next() == 1 { await newerRuns() }
+            await phone.alert.remove()
+        })
+        func reading(_ state: String) -> HaStateReading {
+            HaStateReading(entityID: House.panel, json: #"{"entity_id":"\#(House.panel)","state":"\#(state)"}"#, checkedAt: now)
+        }
+        if late != .pausedRun {
+            let id = try #require(try phone.store.begin(now: t)).id
+            _ = try phone.store.end(id, check: check(t), confirmed: false, now: t)
+        }
+        switch late {
+        case .reading: await alert.settle(by: reading("armed_night"), home: "home", store: phone.store, now: now)
+        case .notArmed: await alert.settle(by: reading("disarmed"), home: "home", store: phone.store, now: now)
+        case .newerArm: await alert.superseded(store: phone.store, now: now)
+        case .disarmBegan:
+            let recorded = alert.disarmBegan(store: phone.store, now: now)
+            #expect(!recorded.tells)
+            await recorded.show()
+        case .stillOn, .disarmEnded:
+            _ = try phone.store.disarmBegan(now: t)
+            try phone.store.disarmSent(before: "armed_night", now: t)
+            await alert.disarmEnded(late == .stillOn ? .on("armed_night", before: "armed_night", at: now) : .off(now), after: nil, store: phone.store, now: now)
+        case .pausedRun:
+            let instant = ContinuousClock().now, old = GoodnightClock(now: { (now, instant) })
+            #expect(await alert.covering(old, home: "home", store: phone.store, steps: ["the alarm"]) { await house.run(clock: old, ours: $0, open: $1) }
+                    == GoodnightAlert.alreadyRunning)
+        }
+        #expect(once.count >= 1)
+        let stays: [Newer: String] = [.going: "in 200: Goodnight may not have finished. Check Test Door.",
+                                      .failed: "now: Goodnight didn't finish. Test Door wasn't locked.",
+                                      .leftACheck: "in 120: Couldn't confirm the alarm armed. Check the alarm.", .wentWell: "removed"]
+        #expect(phone.every.last == stays[newer])
+    }
+
+    /// A Goodnight's result nobody saw, then a Disarm with a check of its own, then a newer Arm: only what the door didn't do
+    /// is still told, not what that result said about the alarm.
+    @Test func aNewerArmLeavesOnlyWhatTheDoorsDidnt() async throws {
+        let phone = Phone(), t = House.tap
+        let id = try #require(try phone.store.begin(now: t)).id
+        let told = GoodnightNotice(title: GoodnightNotice.didntFinish, body: "Test Door wasn't locked. Alarm wasn't armed.")
+        _ = try phone.store.end(id, check: nil, untold: "Test Door wasn't locked.", left: told, confirmed: false, now: t)
+        let arm = HearthArm(id: "a", entityID: House.panel, target: "armed_night", sentAt: t)
+        #expect(phone.alert.disarmFollows(arm, home: "home", store: phone.store, now: t.addingTimeInterval(20)).tells)
+        await phone.alert.superseded(store: phone.store, now: t.addingTimeInterval(30))
+        #expect(phone.every == ["now: Goodnight didn't finish. Test Door wasn't locked."])
+        #expect(try phone.store.check() == nil)
+    }
+
+    /// Hours later that run's result isn't news any more: it isn't said a second time.
+    @Test func aPausedRunHoursLaterRepeatsNothing() throws {
+        let phone = Phone(), t = House.tap
+        let id = try #require(try phone.store.begin(now: t)).id
+        let notice = GoodnightNotice(title: GoodnightNotice.didntFinish, body: "Test Door wasn't locked.")
+        _ = try phone.store.end(id, check: nil, left: notice, confirmed: false, now: t)
+        #expect(try phone.store.up(now: t.addingTimeInterval(600)) == .left(.init(notice: notice, at: t)))
+        #expect(try phone.store.up(now: t.addingTimeInterval(601)) == .nothing)
+        _ = try phone.store.begin(now: t.addingTimeInterval(60))
+        #expect(try phone.store.up(now: t.addingTimeInterval(61)) == .begun, "nor over the next one's")
+    }
+
+    /// iOS takes no notice until the Arm has gone: the Arm doesn't wait for it, and the late one never comes over the end's.
+    @Test func theArmDoesntWaitForIOSToTakeANotice() async throws {
+        let (house, phone, held, shows) = (House(), Phone(), Counter(), Counter())
+        house.onItsWay = { if $0.hasSuffix(Self.night) { _ = held.next() } }
+        var alert = GoodnightAlert(show: { notice, after in
+            if shows.next() == 1 {
+                for _ in 0..<2_000 where held.count == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+                // Then as late as can be: after the end's, if that one didn't wait for its turn.
+                for _ in 0..<200 where !phone.every.contains("removed") { try? await Task.sleep(for: .milliseconds(5)) }
+            }
+            await phone.alert.show(notice, after)
+        }, remove: { await phone.alert.remove() })
+        #expect(alert.scheduleLimit == .seconds(2))
+        alert.scheduleLimit = .milliseconds(20)
+        let clock = house.clock(), began = Date()
+        let answer = await alert.covering(clock, home: "home", store: phone.store, steps: ["the garage", "the alarm"]) { await house.run(clock: clock, ours: $0, open: $1) }
+        #expect(answer == "Goodnight completed successfully." && house.isArmed)
+        #expect(Date().timeIntervalSince(began) < 5)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(phone.log == [Self.scheduled, "removed"])
+        #expect(phone.every.drop { $0 != "removed" }.allSatisfy { $0 == "removed" }, "the late one never came after it, not even for a moment: \(phone.every)")
+    }
     private final class Counter: @unchecked Sendable {
         private let lock = NSLock()
-        private var count = 0
-        func next() -> Int { lock.withLock { count += 1; return count } }
+        private var counted = 0
+        var count: Int { lock.withLock { counted } }
+        func next() -> Int { lock.withLock { counted += 1; return counted } }
     }
 
     /// The shared file fails while a run is going: it can't know it is still the one, so nothing more goes.
@@ -459,7 +601,7 @@ struct GoodnightAlertTests {
         #expect(start.lowerBound < stamp.lowerBound, "the limits count from the tap, not from after the widgets' stamp")
         #expect(perform.contains("await GoodnightShared.alert.covering(clock, home: haConfig.baseUrl, store: GoodnightShared.store,"))
         #expect(perform.contains("steps: GoodnightRuntime.steps(config: config, haConfig: haConfig)) { ours, open in"))
-        #expect(perform.contains("open: open, willArm:"))
+        #expect(perform.contains("arms: HaConfigStore.store, open: open,\n"))
         #expect(perform.contains("clock: clock, latest: { GoodnightStore.load() }, ours: ours,"))
         #expect(perform.contains(#".result(dialog: "\(answer)")"#))
         let notify = try String(contentsOf: root.appendingPathComponent("Shared/HouseNotify.swift"), encoding: .utf8)
@@ -478,9 +620,9 @@ struct GoodnightAlertTests {
         let remove = try #require(source("Shared/HouseNotify.swift").components(separatedBy: "static func remove(id: String) {").last)
         #expect(remove.prefix(200).contains("cancel(ids: [id])") && remove.prefix(200).contains("removeDeliveredNotifications(withIdentifiers: [id])"))
         let card = try #require(source("Shared/AlarmActionRuntime.swift").components(separatedBy: "store.beginAlarmOperation(").last)
-        #expect(card.prefix(500).contains("if let disarm { await disarm.began() } else { await GoodnightShared.superseded() }"))
+        #expect(card.prefix(500).contains("if let disarm { disarm.began() } else { await GoodnightShared.superseded() }"))
         let tap = try #require(source("Hearth/CpPushCenter.swift").components(separatedBy: "didReceive response: UNNotificationResponse").last)
-        #expect(tap.prefix(500).contains("[GoodnightAlert.id, GoodnightAlert.disarmID].contains(request.identifier) {\n            await MainActor.run { AlarmPageRequest.shared.request = UUID() }"))
+        #expect(tap.prefix(500).contains("[GoodnightAlert.id, GoodnightAlert.disarmID, GoodnightGarageAlert.id].contains(request.identifier) {\n            await MainActor.run { AlarmPageRequest.shared.request = UUID() }"))
         let app = try #require(source("Hearth/HearthApp.swift").components(separatedBy: ".onChange(of: alarmPage.request, initial: true) {").last)
         #expect(app.prefix(450).contains("presentedSheet = .widgetPage(.alarm, UUID())"))
     }

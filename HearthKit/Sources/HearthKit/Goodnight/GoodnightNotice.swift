@@ -1,7 +1,7 @@
 import Foundation
 
 /// Goodnight's one notification, as it reads now.
-public struct GoodnightNotice: Sendable, Equatable {
+public struct GoodnightNotice: Codable, Sendable, Equatable {
     static let didntFinish = "Goodnight didn't finish"
     static let didntArm = "Goodnight didn't arm the alarm"
 
@@ -24,11 +24,14 @@ extension GoodnightResult {
     /// What to say when nobody saw the answer. nil: every door and the alarm are as asked. The lights
     /// alone never cause it.
     var notice: GoodnightNotice? {
-        if let untold { return GoodnightNotice(title: GoodnightNotice.didntFinish, body: ([untold] + alarmNotes).joined(separator: " ")) }
+        if let untold {
+            return GoodnightNotice(title: untoldIsClosing && armed ? GoodnightAlert.title : GoodnightNotice.didntFinish,
+                                   body: ([untold] + alarmNotes).joined(separator: " "))
+        }
         switch alarm {
         case .done: return tapsLost ? .mayNotHaveFinished : nil
         case .disarmed: return nil          // as the person asked
-        case .notDone, .partly, .unread:
+        case .notDone, .partly, .unread, .closing, .stillOpen, .didntClose:
             // Nothing says why, so where to look.
             return GoodnightNotice(title: GoodnightNotice.didntArm, body: "Check the alarm.")
         case .armedOther(let line): return .later(line)

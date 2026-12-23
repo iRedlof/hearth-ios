@@ -61,6 +61,8 @@ final class GoodnightHouse: @unchecked Sendable {
     /// What a light takes along when it is switched off (a group nothing marks as one), and to what state.
     var along: [String: [String]] = [:]
     var alongState = "off"
+    /// false: the run is cancelled in its next wait.
+    var wakes: @Sendable () -> Bool = { true }
     /// The whole `/api/states` reply, in place of the house's.
     var statesReply: String?
 
@@ -127,7 +129,8 @@ final class GoodnightHouse: @unchecked Sendable {
              latest: (@Sendable () -> GoodnightConfig)? = nil, ours: @escaping @Sendable () -> Bool = { true },
              commanded: @escaping @Sendable (String, Date) throws -> PersonCommand? = { _, _ in nil },
              arms: HaStateStore? = nil, open: @escaping @Sendable ([String]) async -> Void = { _ in },
-             willArm: @Sendable () async -> Void = {}, willLock: @Sendable () async -> Void = {}) async -> GoodnightResult {
+             watch: GoodnightGarageWatch = GoodnightGarageWatch(), willArm: @Sendable () async -> Void = {},
+             willLock: @Sendable () async -> Void = {}) async -> GoodnightResult {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let ha = ha ?? haConfig()
@@ -139,9 +142,10 @@ final class GoodnightHouse: @unchecked Sendable {
             }
             hook.0?(hook.1)
         }
-        return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, arms: arms, open: open, willArm: willArm, willLock: willLock, client: client,
+        return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, arms: arms, open: open, watch: watch, willArm: willArm, willLock: willLock, client: client,
                                           calendar: calendar, sleep: {
                                               while self.lock.withLock({ self.held }) { try await Task.sleep(for: .milliseconds(1)) }
+                                              guard self.wakes() else { throw CancellationError() }
                                               self.pass($0)
                                           },
                                           record: { record, _ in self.lock.withLock { self._record = record } })

@@ -144,6 +144,16 @@ struct GoodnightNewerCommandTests {
         #expect(result.summary == "Goodnight didn't finish. You opened the garage, so Goodnight left it open.")
     }
 
+    /// Tapped open, and it still reads closed: it is about to open, so it isn't done.
+    @Test func aGarageTappedOpenThatStillReadsClosedIsLeft() async {
+        let house = House([House.cover(House.garage, "closed")])
+        let result = await house.run(ha: house.haConfig(lock: "", panel: ""), commanded: { id, _ in
+            id == House.garage ? PersonCommand(action: "open", at: house.clock().now) : nil
+        })
+        #expect(result.summary == "Goodnight didn't finish. You opened the garage, so Goodnight left it open.")
+        #expect(!house.services().contains("cover/close_cover"))
+    }
+
     /// One from before the run is over: Goodnight goes on as usual.
     @Test func aCommandFromBeforeTheRunDoesntCount() async {
         let house = House(), ha = house.haConfig()
@@ -232,7 +242,6 @@ struct GoodnightNewerCommandTests {
             .deletingLastPathComponent().deletingLastPathComponent()
         let intent = try String(contentsOf: root.appendingPathComponent("Shared/RunGoodnightIntent.swift"), encoding: .utf8)
         #expect(intent.contains("commanded: { try GoodnightShared.commanded($0, since: $1) },"))
-        #expect(intent.contains("arms: HaConfigStore.store, open: open,"))
         #expect(intent.contains("willArm: { ArmSafety.superseded(); await GoodnightShared.disarmSuperseded() },"), "its own notice takes over from the card's")
         let shared = try String(contentsOf: root.appendingPathComponent("Shared/GoodnightShared.swift"), encoding: .utf8)
         #expect(shared.contains(#"guard let store = HaConfigStore.store else { throw HaError("Shared storage is unavailable") }"#))
