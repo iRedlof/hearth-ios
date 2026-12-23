@@ -38,6 +38,8 @@ struct BeaconPanelHeader<Subtitle: View>: View {
     var width: CGFloat? = nil
     /// What VoiceOver reads for the title when it isn't the title as drawn ("Favourites · 4").
     var spokenTitle: String? = nil
+    /// The stamp's room is kept whether or not there is one (`BeaconHeaderMeasure`).
+    var keepsStampRoom = false
     let subtitle: Subtitle
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.dynamicTypeSize) private var dynamicType
@@ -57,6 +59,7 @@ struct BeaconPanelHeader<Subtitle: View>: View {
         } else if let width {
             let fit = headerFit(width: width)
             row(title: plannedTitle(fit), showsStamp: fit.showsStamp)
+                .frame(height: keepsStampRoom ? measured.height(width: width) : nil, alignment: .top)
         } else {
             ViewThatFits(in: .horizontal) {
                 ForEach(PanelMetrics.titleShrinkSteps, id: \.self) { step in
@@ -77,7 +80,7 @@ struct BeaconPanelHeader<Subtitle: View>: View {
     private var measured: BeaconHeaderMeasure {
         BeaconHeaderMeasure(title: title, checked: checked, inFlight: inFlight, showsFreshness: showsFreshness,
                             linked: titleLink != nil, textScale: textScale, dynamicType: dynamicType,
-                            smallPrint: cardStyle.smallPrint, growth: panelSize.growth)
+                            smallPrint: cardStyle.smallPrint, growth: panelSize.growth, keepsStampRoom: keepsStampRoom)
     }
 
     /// The planned title: its lines as broken, at its step; never "…". VoiceOver reads the title.
@@ -162,6 +165,12 @@ struct BeaconPanelHeader<Subtitle: View>: View {
         return copy
     }
 
+    /// The same header with its stamp's room kept (`keepsStampRoom`).
+    func keepingStampRoom(_ keeps: Bool) -> Self {
+        var copy = self; copy.keepsStampRoom = keeps
+        return copy
+    }
+
     /// The same header read as `title` by VoiceOver.
     func spoken(as title: String) -> Self {
         var copy = self; copy.spokenTitle = title
@@ -242,49 +251,31 @@ struct BeaconHeaderMeasure {
     let smallPrint: Bool
     let growth: CGFloat
 
-    private var measure: PanelTextMeasurer { PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType) }
-    private var reload: CGFloat? { showsFreshness ? PanelMetrics.reloadButtonSize * growth : nil }
-    private var stampWords: [String] {
-        [inFlight ? "Checking" : "Checked", panelCheckedTime(checked ?? "")].compactMap { $0 }
-    }
+    /// The stamp's room is kept for any time, and while there is none: nothing under the header moves for it (#304).
+    var keepsStampRoom = false
 
-    func fit(width: CGFloat) -> PanelHeaderFit {
-        let measure = measure
-        let stamp: CGFloat? = reload.flatMap { reload in
-            guard stampWords.count == 2, cardShowsCheckedStamp(smallPrint: smallPrint) else { return nil }
-            let words = stampWords.map { measure.naturalWidth($0, token: .caption, weight: .regular) }.max() ?? 0
-            return words + PanelMetrics.stampSpacing + reload
-        }
+    private var measured: PanelHeaderMeasure {
+        let measure = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType), steps = PanelMetrics.titleShrinkSteps
+        let caption: (String) -> CGFloat = { measure.naturalWidth($0, token: .caption, weight: .regular) }
         let chevron = linked ? BeaconTitleChevron.gap
             + measure.symbolSize("chevron.right", size: PanelMetrics.titleSize * textScale * BeaconTitleChevron.scale,
                                  weight: .heavy).width : 0
-        let steps = PanelMetrics.titleShrinkSteps
-        return panelHeaderFit(title: title, width: width, titleSteps: steps.count, stampRoom: stamp, reloadRoom: reload,
-                              gap: PanelMetrics.headerSpacing, titleTrailing: chevron) { text, step in
-            measure.systemWidth(text, size: PanelMetrics.titleSize * textScale * steps[step], weight: .bold)
-        }
+        return PanelHeaderMeasure(
+            title: title, time: panelCheckedTime(checked ?? ""), widestTime: keepsStampRoom ? panelWidestTime(measure: caption) : nil,
+            word: inFlight ? "Checking" : "Checked", hasStamp: cardShowsCheckedStamp(smallPrint: smallPrint),
+            reload: showsFreshness ? PanelMetrics.reloadButtonSize * growth : nil, gap: PanelMetrics.headerSpacing,
+            stampSpacing: PanelMetrics.stampSpacing,
+            stampHeight: 2 * measure.lineHeight(token: .caption, weight: .regular) + PanelMetrics.stampLineOverlap,
+            trailing: chevron, steps: steps.count, captionWidth: caption,
+            titleWidth: { measure.systemWidth($0, size: PanelMetrics.titleSize * textScale * steps[$1], weight: .bold) },
+            titleLineHeight: { measure.systemLineHeight(size: PanelMetrics.titleSize * textScale * steps[$0], weight: .bold) })
     }
+
+    func fit(width: CGFloat) -> PanelHeaderFit { measured.fit(width: width) }
 
     /// Whether `counted` can take this title's place: on one line at the same size, the stamp unchanged (F-108e).
-    func canCount(as counted: String, width: CGFloat) -> Bool {
-        let now = fit(width: width), new = titled(counted).fit(width: width)
-        return new.showsStamp == now.showsStamp && new.titleStep == now.titleStep && new.titleLines == [counted]
-            && now.titleLines == [title]
-    }
-
-    private func titled(_ title: String) -> Self {
-        BeaconHeaderMeasure(title: title, checked: checked, inFlight: inFlight, showsFreshness: showsFreshness, linked: linked,
-                            textScale: textScale, dynamicType: dynamicType, smallPrint: smallPrint, growth: growth)
-    }
+    func canCount(as counted: String, width: CGFloat) -> Bool { measured.canCount(as: counted, width: width) }
 
     /// The header's height as drawn in `width`: its title's lines or its freshness, the taller.
-    func height(width: CGFloat) -> CGFloat {
-        let fit = fit(width: width)
-        let steps = PanelMetrics.titleShrinkSteps
-        let size = PanelMetrics.titleSize * textScale * steps[min(fit.titleStep, steps.count - 1)]
-        let title = CGFloat(fit.titleLines.count) * measure.systemLineHeight(size: size, weight: .bold)
-        let caption = measure.lineHeight(token: .caption, weight: .regular)
-        let freshness = fit.showsStamp ? 2 * caption + PanelMetrics.stampLineOverlap : (reload ?? 0)
-        return max(title, freshness)
-    }
+    func height(width: CGFloat) -> CGFloat { measured.height(width: width) }
 }

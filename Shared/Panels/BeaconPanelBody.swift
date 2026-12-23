@@ -28,6 +28,8 @@ struct BeaconPanelBody<Items: View>: View {
     /// The title with how many items there are ("Favourites · 4"), for the size left for the items; nil:
     /// the title alone. Drawn only when it fits without changing the header otherwise (F-108e).
     var countedTitle: ((CGSize) -> String?)? = nil
+    /// The header keeps the "Checked" stamp's room whether or not there is one, so the items never move for it.
+    var keepsStampRoom = false
     @ViewBuilder let items: () -> Items
     @Environment(\.cardStyle) private var cardStyle
     @Environment(\.cardTextScale) private var textScale
@@ -68,7 +70,7 @@ struct BeaconPanelBody<Items: View>: View {
         BeaconHeaderMeasure(title: title, checked: checked, inFlight: false,
                             showsFreshness: prompt?.keyOnly != true, linked: titleLink != nil,
                             textScale: textScale, dynamicType: dynamicType,
-                            smallPrint: cardStyle.smallPrint, growth: panelSize.growth)
+                            smallPrint: cardStyle.smallPrint, growth: panelSize.growth, keepsStampRoom: keepsStampRoom)
     }
 
     /// `countedTitle` when it fits the header on one line at the title's own size, the stamp unchanged.
@@ -88,6 +90,7 @@ struct BeaconPanelBody<Items: View>: View {
                 .freshness(inFlight: false, shown: prompt?.keyOnly != true)
                 .linked(to: titleLink)
                 .within(width: headerWidth)
+                .keepingStampRoom(keepsStampRoom)
                 .spoken(as: title)
                 // Never wider than the body: a header that can't fit (AX5's stamp on the smallest
                 // medium) must not widen the column, or the items below it, a fix key with them,

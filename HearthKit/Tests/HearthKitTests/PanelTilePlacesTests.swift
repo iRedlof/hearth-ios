@@ -165,22 +165,6 @@ struct PanelTilePlacesTests {
         for card in Self.cards() { Self.expectNoticeMovesNothing(card) }
     }
 
-    // MARK: Tiles that come back where a notice or its key stood
-
-    @Test("Exactly the tiles a notice reached wait when it goes; those above it keep their taps")
-    func onlyUncoveredTilesWait() {
-        for card in Self.cards() {
-            let full = card.plan(card.calm), frames = card.frames(full)
-            for taken in stride(from: CGFloat(10), through: card.height, by: 9) {
-                let waits = panelUncoveredTiles(full, before: [card.plan(card.calm, notice: taken)])
-                let reached = Set(frames.filter { $0.value.maxY > card.height - taken + 0.01 }.keys)
-                #expect(waits == reached, "a notice of \(taken): \(card.label)")
-            }
-            #expect(panelUncoveredTiles(full, before: []).isEmpty && panelUncoveredTiles(full, before: [full]).isEmpty)
-            #expect(panelUncoveredTiles(full, before: [nil]) == Set(full.tiles.map(\.tile.id)), "a prompt had the whole body")
-        }
-    }
-
     @Test("A covered tile is no key for VoiceOver either, and the hidden ones are counted")
     func coveredTilesAreCountedAloud() {
         for card in Self.cards() {

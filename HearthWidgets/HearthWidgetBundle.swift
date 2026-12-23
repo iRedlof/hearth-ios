@@ -196,7 +196,9 @@ struct QuickProvider: TimelineProvider {
         nonisolated(unsafe) let completion = completion
         Task {
             let snap = await Self.fetch()
-            completion(QuickEntry(date: .now, snap: snap.drawing(TileRunRuntime.runs(of: snap.keys.map(\.id)), at: .now)))
+            let now = Date(), drawn = snap.drawing(TileRunRuntime.runs(of: snap.keys.map(\.id)), at: now)
+            // Shown until the timeline is: what stood here before isn't known, so no tile takes a tap (#304).
+            completion(QuickEntry(date: now, snap: drawn.after(.unknown(drawing: quickPanel(drawn), at: now))))
         }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuickEntry>) -> Void) {
@@ -205,10 +207,10 @@ struct QuickProvider: TimelineProvider {
             // Read after the entities: a run that ended meanwhile is drawn ended.
             let runs = TileRunRuntime.runs(of: snap.keys.map(\.id))
             let now = Date()
-            let covers = TileCoverRuntime.draw(quickPanel(snap), kind: "com.rohit.hearth.quick", family: family, now: now)
-            let dates = Set([now] + tileRunRedrawDates(runs, after: now) + covers.releaseDates(after: now)).sorted()
+            let history = TileCardRuntime.draw(quickPanel(snap), kind: "com.rohit.hearth.quick", family: family, now: now)
+            let dates = Set([now] + tileRunRedrawDates(runs, after: now) + history.redrawDates(tileRunEndings(runs), after: now)).sorted()
             let entries = dates.map {
-                QuickEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now).uncovering(covers.holding(at: $0)))
+                QuickEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now).after(history))
             }
             return (entries, tileRunNextRead(runs, now: now, normal: now.addingTimeInterval(60 * 60)))
         }
@@ -217,7 +219,7 @@ struct QuickProvider: TimelineProvider {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "quick") != nil { return .loading }
         #endif
-        return await fetchQuickSnapshot(HaConfigStore.load())
+        return await fetchQuickSnapshot(HaConfigStore.load(), names: TileCardRuntime.names())
     }
 }
 
@@ -246,7 +248,9 @@ struct FavouritesProvider: TimelineProvider {
         nonisolated(unsafe) let completion = completion
         Task {
             let snap = await Self.fetch()
-            completion(FavouritesEntry(date: .now, snap: snap.drawing(TileRunRuntime.runs(of: snap.items.map(\.id)), at: .now)))
+            let now = Date(), drawn = snap.drawing(TileRunRuntime.runs(of: snap.items.map(\.id)), at: now)
+            // Shown until the timeline is: what stood here before isn't known, so no tile takes a tap (#304).
+            completion(FavouritesEntry(date: now, snap: drawn.after(.unknown(drawing: favouritesPanel(drawn), at: now))))
         }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<FavouritesEntry>) -> Void) {
@@ -255,10 +259,10 @@ struct FavouritesProvider: TimelineProvider {
             // Read after the entities: a run that ended meanwhile is drawn ended.
             let runs = TileRunRuntime.runs(of: snap.items.map(\.id))
             let now = Date()
-            let covers = TileCoverRuntime.draw(favouritesPanel(snap), kind: "com.rohit.hearth.favourites", family: family, now: now)
-            let dates = Set([now] + tileRunRedrawDates(runs, after: now) + covers.releaseDates(after: now)).sorted()
+            let history = TileCardRuntime.draw(favouritesPanel(snap), kind: "com.rohit.hearth.favourites", family: family, now: now)
+            let dates = Set([now] + tileRunRedrawDates(runs, after: now) + history.redrawDates(tileRunEndings(runs), after: now)).sorted()
             let entries = dates.map {
-                FavouritesEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now).uncovering(covers.holding(at: $0)))
+                FavouritesEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now).after(history))
             }
             return (entries, tileRunNextRead(runs, now: now, normal: now.addingTimeInterval(15 * 60)))
         }
@@ -267,7 +271,7 @@ struct FavouritesProvider: TimelineProvider {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "favourites") != nil { return .loading }
         #endif
-        return await fetchFavouritesSnapshot(HaConfigStore.load())
+        return await fetchFavouritesSnapshot(HaConfigStore.load(), names: TileCardRuntime.names())
     }
 }
 

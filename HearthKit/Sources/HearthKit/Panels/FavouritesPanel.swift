@@ -19,6 +19,7 @@ public func favouritesPanel(_ snap: FavSnapshot) -> TilePanel {
         let on = fav.domain == "script" ? nil : fav.on
         return favouriteTile(fav, unreachable: unreachable)
             .with(tileRunLook(snap.runs[fav.id], on: on, now: snap.drawnAt, readAt: snap.runsReadAt))
+            .keeping(tileRunKept(snap.runs[fav.id], on: on, now: snap.drawnAt, readAt: snap.runsReadAt))
     })
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !tiles.isEmpty,
                              choice: FavouritesPanelCopy.choose, empty: FavouritesPanelCopy.empty,
@@ -27,7 +28,7 @@ public func favouritesPanel(_ snap: FavSnapshot) -> TilePanel {
     return TilePanel(rail: favouritesRail(snap.state, tiles: tiles), prompt: prompt,
                      notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),
                      tiles: tiles, checked: panelHeaderChecked(snap.checkedAt, failed: failed),
-                     fix: panelFix(error: snap.error, prompt: prompt), uncovering: snap.uncovering)
+                     fix: panelFix(error: snap.error, prompt: prompt), history: snap.history, drawnAt: snap.drawnAt)
 }
 
 /// A favourite is live only when it reported and Home Assistant answered; otherwise it is last

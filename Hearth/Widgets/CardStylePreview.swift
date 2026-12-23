@@ -66,8 +66,8 @@ final class CardStylePreviewModel: ObservableObject {
         case .activity: return .activity(await CollectionLiveSnapshots.activity(now: now))
         case .lights:
             return .lights(await CollectionLiveSnapshots.lights(now: now), hidden: HaConfigStore.load()?.hiddenLightIds ?? [])
-        case .quick: return .quick(await fetchQuickSnapshot(config, now: now))
-        case .favourites: return .favourites(await fetchFavouritesSnapshot(config, now: now))
+        case .quick: return .quick(await fetchQuickSnapshot(config, now: now, names: TileCardRuntime.names()))
+        case .favourites: return .favourites(await fetchFavouritesSnapshot(config, now: now, names: TileCardRuntime.names()))
         }
     }
 }

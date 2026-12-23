@@ -27,6 +27,8 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
     public let tapToken: String
     /// `reading` is about its last tap ("Running…", "Not sent · Try again", "No answer"), not its state.
     public let showsTap: Bool
+    /// How its last tap ended, for as long as a notice covered it (`PanelTileCard`), whatever the time.
+    private(set) var kept: PanelKeptMessage?
 
     public init(id: String, name: String, reading: String, icon: String, lit: Bool, live: Bool,
                 turnOn: Bool, accentARGB: UInt32? = nil, tieBreaker: String? = nil,
@@ -64,7 +66,14 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
     func with(tieBreaker: String?) -> PanelTile {
         PanelTile(id: id, name: name, reading: reading, icon: icon, lit: lit, live: live, turnOn: turnOn,
                   accentARGB: accentARGB, tieBreaker: tieBreaker, shortReadings: shortReadings, spoken: spoken,
-                  tapToken: tapToken, showsTap: showsTap)
+                  tapToken: tapToken, showsTap: showsTap).keeping(kept)
+    }
+
+    /// The same tile with how its last tap ended.
+    func keeping(_ kept: PanelKeptMessage?) -> PanelTile {
+        var next = self
+        next.kept = kept
+        return next
     }
 
     /// A live tile with its last tap drawn on it; one that is not live keeps its own reading.
@@ -75,6 +84,12 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
                          shortReadings: shows ? Array(look.readings.dropFirst()) : shortReadings,
                          spoken: shows ? look.spoken : spoken, tapToken: look.token, showsTap: shows)
     }
+}
+
+/// How a tile's last tap ended ("Not sent · Try again", "No answer"), and when.
+struct PanelKeptMessage: Sendable, Equatable {
+    let look: TileRunLook
+    let ended: Date
 }
 
 /// Each shown tile's shortest state line (its tie-breaker alone, else its state), the lines a page
@@ -99,7 +114,7 @@ func panelNamedTiles(_ tiles: [PanelTile]) -> [PanelTile] {
         return PanelTile(id: tile.id, name: names[index], reading: tile.reading, icon: tile.icon, lit: tile.lit,
                          live: tile.live, turnOn: tile.turnOn, accentARGB: tile.accentARGB, tieBreaker: ties[index],
                          shortReadings: tile.shortReadings, spoken: tile.spoken, tapToken: tile.tapToken,
-                         showsTap: tile.showsTap)
+                         showsTap: tile.showsTap).keeping(tile.kept)
     }
 }
 
@@ -117,8 +132,9 @@ public struct TilePanel: Sendable, Equatable {
     /// F-106a: the fix key under the tiles when a read partly answered and the rest needs the person
     /// (`panelFix`); nil otherwise.
     public let fix: PanelAction?
-    /// What has just gone from over the tiles: those it covered are drawn without a command (`panelUncoveredTiles`).
-    public var uncovering: [TileCover] = []
+    /// What the card drew before this (`PanelTileCard`); nil: a card that takes no taps.
+    public var history: TileCardHistory?
+    public var drawnAt = Date.distantPast
 }
 
 /// The numbers an on/off rail is built from.

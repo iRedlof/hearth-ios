@@ -54,12 +54,12 @@ public struct QuickSnapshot: Sendable, Equatable {
     public private(set) var drawnAt = Date.distantPast
     /// When `runs` was read: an entry drawn ahead knows no more than that.
     public private(set) var runsReadAt = Date.distantPast
-    /// What has just gone from over the tiles: those it covered take no tap yet (`TileCoverRecord`).
-    public private(set) var uncovering: [TileCover] = []
+    /// What the card drew before: a tile that moved or came back takes no tap yet (`TileCardHistory`).
+    public private(set) var history: TileCardHistory?
 
-    public func uncovering(_ covers: [TileCover]) -> QuickSnapshot {
+    public func after(_ history: TileCardHistory) -> QuickSnapshot {
         var next = self
-        next.uncovering = covers
+        next.history = history
         return next
     }
 
@@ -91,7 +91,7 @@ public func scriptShortName(_ id: String) -> String {
 
 /// The configured scripts (≤6) with their names, for the Quick widget. Names come from HA's
 /// friendly_name, falling back to a tidied entity id.
-public func fetchQuickSnapshot(_ config: HaConfig?, now: Date = Date(),
+public func fetchQuickSnapshot(_ config: HaConfig?, now: Date = Date(), names: TileNameStore? = nil,
     read: (@Sendable (String) async throws -> String)? = nil) async -> QuickSnapshot {
     guard let config, config.carReady else { return mapQuickSnapshot(config, replies: [:], now: now) }
     let client = HaClient(config)
@@ -103,10 +103,12 @@ public func fetchQuickSnapshot(_ config: HaConfig?, now: Date = Date(),
             replies[id] = .success(json)
         } catch { replies[id] = .failure(HaError(tileReadError(error))) }
     }
-    return mapQuickSnapshot(config, replies: replies, now: now)
+    names?.keep(tileNamesRead(replies), chosen: Set(config.scriptIds + config.favouriteIds))
+    return mapQuickSnapshot(config, replies: replies, names: names?.names() ?? [:], now: now)
 }
 
-public func mapQuickSnapshot(_ config: HaConfig?, replies: [String: Result<String, HaError>],
+/// `names`: the last name Home Assistant gave each entity; one made from its id is only for one without.
+public func mapQuickSnapshot(_ config: HaConfig?, replies: [String: Result<String, HaError>], names: [String: String] = [:],
     now: Date = Date()) -> QuickSnapshot {
     let checked = widgetClock(now)
     guard let config, config.carReady else { return QuickSnapshot(keys: [], checkedAt: "", state: .setup) }
@@ -119,13 +121,13 @@ public func mapQuickSnapshot(_ config: HaConfig?, replies: [String: Result<Strin
         do {
             let json = try (replies[id] ?? .failure(HaError("No entity reading"))).get()
             let object = try tileStateObject(json, id: id)
-            let name = friendlyName(ofStateJson: json) ?? scriptShortName(id)
+            let name = friendlyName(ofStateJson: json) ?? names[id] ?? scriptShortName(id)
             keys.append(QuickKey(id: id, name: name, available: id.hasPrefix("script.") &&
                                  ["on", "off"].contains(object["state"] as? String ?? ""),
                                  lastRun: quickLastRunLabel(quickLastTriggered(object), now: now)))
             succeeded = true
         } catch {
-            keys.append(QuickKey(id: id, name: scriptShortName(id), available: false))
+            keys.append(QuickKey(id: id, name: names[id] ?? scriptShortName(id), available: false))
             errors.append(tileReadError(error))
         }
     }

@@ -558,7 +558,7 @@ struct PanelTilePlanTests {
             #expect(!text.contains("panelFittedText(") && !text.contains("TightEllipsis"), "\(file): no … cuts")
         }
         let view = try String(contentsOf: root.appendingPathComponent("Shared/Panels/BeaconTilePanelView.swift"), encoding: .utf8)
-        #expect(view.contains("panelTilePlan("))
+        #expect(view.contains("PanelTileCard("))
         #expect(view.contains("spokenLabel: plan.spokenLabel(planned)"), "the hidden count is spoken")
         #expect(view.contains("cells.first?.fullWidth == true ? 1 : plan.grid.columns"), "a full-width tile fills its row")
         // The header's count is drawn only when it fits, and VoiceOver reads the title alone.
