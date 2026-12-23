@@ -105,8 +105,6 @@ struct AlarmHouseRail: View {
                             alignment: detailTrailing ? .trailing : .leading)
                 .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
                 .frame(maxWidth: .infinity, alignment: Alignment(horizontal: detailAlignment, vertical: .center))
-                // It ticks: without the catcher a tap on it can reach a key (`AlarmCompactDoorRow`).
-                .overlay { WidgetTapCatcher(kind: LockStepRuntime.kind) }
                 .padding(.top, PanelMetrics.railDetailGap)
         } else {
             plainDetails(fit)

@@ -30,7 +30,7 @@ struct AlarmGarageRowView: View {
             statusLines: alarmGarageStatusLines(garage),
             statusColor: statusColor, ink: ink, fill: Color(argb: look.chipFaint), layout: layout,
             accessibilityText: "\(garage.name), \(garage.stale ? "last known " : "")\(garage.state). \(garage.error ?? "")",
-            stepLine: stepLine, travel: garage.progress?.travel) {
+            stepLine: stepLine) {
             control
         }
     }

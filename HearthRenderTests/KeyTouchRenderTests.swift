@@ -27,8 +27,8 @@ final class KeyTouchRenderTests: XCTestCase {
     func testTwoSetpoints() { shots("thermostat-auto") }
     func testSetpointAtMaximum() { shots("thermostat-heat_max") }
 
-    /// The garage under way: its ring and travel bar move with the clock, so only the row's bottom corners are
-    /// compared (the bar must stay inside them), never the whole shot: another name than `keytouch__`.
+    /// The garage under way: its ring moves with the clock, so only the row's bottom corners are
+    /// compared, never the whole shot: another name than `keytouch__`.
     func testGarageTravelBar() { shots("alarm-progress-garage_timed", prefix: "keytouch-moving") }
 
     static func open(_ id: String, _ medium: (width: Int, height: Int), style: [String]) -> XCUIApplication {

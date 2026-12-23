@@ -16,8 +16,6 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
     let accessibilityText: String
     /// A step's line in place of the status (progress transparency): its forms, fitted whole.
     var stepLine: WidgetLineForms? = nil
-    /// The garage's travel bar along the row's bottom edge while its step runs.
-    var travel: ClosedRange<Date>? = nil
     @ViewBuilder let trailing: () -> Trailing
 
     private typealias Metrics = AlarmDoorRowsMetrics
@@ -48,16 +46,6 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
             // Clipped to its own shape as well, so its corners are drawn exactly as when the whole row was clipped.
             Color.clear.background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
                 .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
-            // Flush on the row's bottom edge, clipped to the row's corners. Under the row's key, so the key keeps its whole
-            // touch area. A system timer gives a tap on it to a key close by, whatever `allowsHitTesting` says (one on this
-            // bar armed the home, 2026-12-23), so the widget's catcher lies on it, as on the step's ticking line below.
-            if let travel {
-                Color.clear.overlay(alignment: .bottom) {
-                    WidgetTravelBar(range: travel, tint: ink).overlay { WidgetTapCatcher(kind: LockStepRuntime.kind) }
-                        .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
-                }
-                .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
-            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityText)
@@ -71,7 +59,6 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
                 WidgetFormsText(forms: stepLine, width: geometry.size.width, pointSize: layout.statusSize)
                     .foregroundStyle(statusColor)
                     .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
-                    .overlay { WidgetTapCatcher(kind: LockStepRuntime.kind) }
             }
             .frame(height: layout.statusSize * AlarmDoorRowsMetrics.lineHeightFactor)
         } else {
