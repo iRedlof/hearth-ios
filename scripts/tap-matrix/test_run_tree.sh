@@ -136,14 +136,15 @@ def put(src, dst, *subs):
     s = open(src).read()
     for a, b in subs: assert a in s, a; s = s.replace(a, b)
     open(dst, "w").write(s)
-put("scripts/tap-matrix/run.sh", "scripts/tap-matrix/run.sh", ("/tmp/hearth-locks", t + "/locks"), ("/Volumes/xHome/DevCache/tapmatrix-dd/$short", t + "/dd"), ("/Volumes/xHome/DevCache", t + "/cache"), ("--within 60", "--within 2"), ("minutes * 60", "minutes * 10"), ("$(seq 1 40)", "$(seq 1 6)"))
+put("scripts/tap-matrix/run.sh", "scripts/tap-matrix/run.sh", ("/tmp/hearth-locks", t + "/locks"), ("/Volumes/xHome/Github/hearth-task-artifacts/tap-matrix/runs", t + "/evidence"), ("/Volumes/xHome/DevCache/tapmatrix-dd/$short", t + "/dd"), ("/Volumes/xHome/DevCache", t + "/cache"), ("--within 60", "--within 2"), ("minutes * 60", "minutes * 10"), ("$(seq 1 40)", "$(seq 1 6)"))
 put(tool, "scripts/tap-matrix/toolchain.py", ("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/Info.plist", t + "/coresim.plist"),
     ('os.environ.get("DEVELOPER_DIR")', repr(t + "/X.app/Contents/Developer")))   # not the env: git and python3 are Xcode shims on a Mac
 PY
   git add -A; git commit -qm full
 }
 full() { env T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh --no-record --keep ${SCOPE:+--scope "$SCOPE"}; }
-recorded() { env T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh; }
+# (No evidence root in its environment: that's an override, which a recorded run refuses before anything else.)
+recorded() { env -u TAPMATRIX_EVIDENCE_ROOT T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh; }
 expect() {   # expect <label> <command…>: a check on what the last run left
   local label="$1"; shift
   if "$@"; then [ -n "${VERBOSE:-}" ] && echo "ok   $label"; else [ -n "${VERBOSE:-}" ] && echo "FAIL $label"; fails=$((fails + 1)); fi
@@ -165,6 +166,11 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
   full_setup "$1"
   check "... and a recorded one isn't started" 2 "a recorded run would be refused by the gate" - -- recorded
   expect "... nothing was built" not called BUILD
+  expect "... and nothing recorded" not called RECORD
+  caught && return 1
+  # (Only on the real file: a whole run.) The stub record.py writes no file, so only how far it got is checked.
+  [ -z "${VERBOSE:-}" ] || { full_setup "$1"; plists 27A266a 1; recorded > "$t/out" 2>&1; sed -n 's/^TAPMATRIX-DIR //p' "$t/out" >> "$made"
+    expect "a recorded run by the release's Xcode is started, built and recorded" bash -c "grep -qx BUILD '$t/calls' && grep -qx RECORD '$t/calls' && ! grep -q \"CAN'T COUNT\" '$t/out'"; }
   full_setup "$1"
   check "a full run started with a scope list in its environment finishes" 0 "done (session" - -- full TAPMATRIX_SCOPE_ROWS=/tmp/x.json
   expect "... and taps everything: no list reaches the tests" bash -c "grep -qx 'ROWS=' '$t/calls' && ! grep -q 'ROWS=.' '$t/calls'"
@@ -306,6 +312,8 @@ stub_lock
 VERBOSE=1 toolchain_suite "$here/run.sh"; real=$?
 [ "$real" = 0 ] || { echo "run tree: $real toolchain checks failed on the real run.sh"; exit 1; }
 suite() { toolchain_suite "$1"; }   # the mutants below answer to the toolchain checks
+mutant "a recorded run by another Xcode starts" '[ "$record" = 0 ] || { log "a recorded run would be refused by the gate; not started (--no-record to try)"; exit 2; }' ':'
+mutant "the release's Xcode not looked at" 'if [ -z "$part" ] && ! other=' 'if false && ! other='
 mutant "no check after the build" 'same_toolchain "after the build"' 'true'
 mutant "no check between methods" 'same_toolchain "before $m"' 'true'
 mutant "no check at the end" 'same_toolchain "at the end"' 'true'
