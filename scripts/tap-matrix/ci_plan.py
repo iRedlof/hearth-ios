@@ -24,7 +24,7 @@ import argparse, json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True   # the checkout stays exactly the commit
-import fullrun, repeats  # noqa: E402
+import fullrun, mac_only, repeats  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -143,10 +143,17 @@ def main():
     unknown = [m for m in a.only.split(",") if m and m not in {g["method"] for g in cases["groups"]} and m not in SELF_TESTS]
     if unknown:
         print(f"ci_plan: --only names no method: {', '.join(unknown)}"); return 2
-    if not 1 <= a.shards <= MAX_SHARDS:
+    alone_here = a.shards == 0   # version B (mac_only.py): off unless its file is there
+    if alone_here and (why := mac_only.allowed(open(p, encoding="utf-8").read() if os.path.exists(p := os.path.join(REPO, mac_only.FILE)) else None)[1]):
+        print(f"ci_plan: --shards must be 1..{MAX_SHARDS}: {why}"); return 2
+    if alone_here != (a.mac_surfaces == mac_only.WHOLE):
+        print(f"ci_plan: --shards 0 and --mac-surfaces {mac_only.WHOLE} go together, and only so"); return 2
+    if not alone_here and not 1 <= a.shards <= MAX_SHARDS:
         print(f"ci_plan: --shards must be 1..{MAX_SHARDS}"); return 2
     weights = json.load(open(a.weights, encoding="utf-8")).get("seconds", {}) if os.path.exists(a.weights) else {}
     mac, asked = None, [s for s in a.mac_surfaces.split(",") if s]
+    if alone_here:
+        asked = sorted({g["surface"] for g in cases["groups"] if g["method"] in methods})
     if asked:
         named = [s for s in asked if s in methods and s not in SELF_TESTS]   # one method, wherever the rest of its surface runs
         surfaces = [s for s in asked if s not in named]
@@ -155,7 +162,7 @@ def main():
             print(f"ci_plan: --mac-surfaces names no surface and no method of this run: {', '.join(sorted(unknown))}"); return 2
         there = mac_methods(cases, methods, surfaces, named)
         mac = {"surfaces": surfaces, "named": named, "methods": SELF_TESTS + there}
-        if not there or len(mac["methods"]) == len(methods):
+        if not there or (len(mac["methods"]) == len(methods)) != alone_here:
             print("ci_plan: --mac-surfaces leaves the Mac or the shards nothing to run"); return 2
         early = json.load(open(a.first, encoding="utf-8"))["methods"] if os.path.exists(a.first) else []
         gone = [m for m in early if m not in {g["method"] for g in cases["groups"]}]
@@ -165,7 +172,9 @@ def main():
     hosted = [m for m in methods if not mac or m not in mac["methods"]]
     n = min(a.shards, len(hosted))
     single = [m for m in hosted if m in alone(cases)]
-    if len(single) < n:   # each of them on a shard of its own, after the others
+    if alone_here:
+        parts, loads = [], []
+    elif len(single) < n:   # each of them on a shard of its own, after the others
         parts, loads = split([m for m in hosted if m not in single], n - len(single), weights)
         parts, loads = parts + [[m] for m in single], loads + [float(weights.get(m, DEFAULT_SECONDS)) for m in single]
     else:

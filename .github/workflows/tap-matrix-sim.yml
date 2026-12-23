@@ -47,7 +47,7 @@ on:
         type: string
         default: ""
       shards:
-        description: "Simulator shards (1-40; at most 4 run at once)"
+        description: "Simulator shards (1-40; at most 4 run at once). 0: refused without docs/tap-matrix/mac-only.json"
         type: number
         default: 8
       mac:
@@ -213,6 +213,7 @@ jobs:
   shard:
     name: shard ${{ matrix.shard }}/${{ needs.plan.outputs.count }}
     needs: [plan, build]
+    if: needs.plan.outputs.count != '0'   # 0: version B (mac_only.py), off without the owner's own yes
     runs-on: xcode-27
     # Hosted, a method takes ~9 min (reboot, xcodebuild, test; on the Mac 20 s to 12 min; shard-weights.json).
     # GitHub stops a hosted job at 6 h, so a full run needs more shards than run at once.

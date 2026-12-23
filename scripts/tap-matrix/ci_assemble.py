@@ -36,7 +36,7 @@ Writes OUT/results.jsonl, methods.jsonl, expected-methods.txt, mode.json, ci.jso
 import argparse, collections, glob, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ci_part, ci_provenance, release_xcode, repeats  # noqa: E402
+import ci_part, ci_provenance, mac_only, release_xcode, repeats  # noqa: E402
 
 WORKFLOW = ".github/workflows/tap-matrix-sim.yml"
 NAME = re.compile(r"((?:shard|mac)-\d+)-a(\d+)(?:-c(\d+))?")
@@ -73,7 +73,8 @@ def job_checks(jobs, n, faults):
         shard_jobs[k] = got[0] if len(got) == 1 else {}
         if got and got[0].get("conclusion") != "success":
             faults.append(f"shard {k}/{n}: its job concluded {got[0].get('conclusion')!r}")
-    stray = sorted(nm for nm in by_name if nm and nm.startswith("shard ") and
+    # (Version B plans no shard: GitHub then lists the job it left out once, as skipped.)
+    stray = sorted(nm for nm in by_name if nm and nm.startswith("shard ") and (n or any(j.get("conclusion") != "skipped" for j in by_name[nm])) and
                    nm not in {f"shard {k}/{n}" for k in range(1, n + 1)})
     if stray:
         faults.append(f"shard jobs the plan didn't make: {', '.join(stray)}")
@@ -264,6 +265,9 @@ def main():
     build = json.load(open(args.build, encoding="utf-8"))
     jobs = json.load(open(args.jobs, encoding="utf-8"))
     n, mac, faults = plan["shardCount"], plan.get("mac"), []
+    alone, why = mac_only.allowed(release_xcode.from_tree(mac_only.FILE)) if n == 0 else (None, None)
+    if why or (n == 0 and not mac):
+        faults.append(f"the plan has no shard of GitHub's: {why or 'and no part for the Mac'}")
     if build.get("builtFrom") != plan["sha"] or build.get("tree") != args.tree:
         faults.append("the build job's products aren't from the plan's commit and tree")
     if not all(isinstance(build.get(k), str) and len(build[k]) == 64 for k in ("app", "widgets", "testBundle")):
@@ -357,6 +361,7 @@ def main():
           "repository": args.repository, "workflow": WORKFLOW, "shardCount": n,
           "shards": [listed[f"shard-{k}"] for k in range(1, n + 1)],
           "mac": dict(commit=args.mac_commit, surfaces=mac["surfaces"], named=mac.get("named", []), otherRuns=mac_runs, parts=[e for nm, e in listed.items() if nm.startswith("mac-")]) if mac else None,
+          **({"macOnly": alone} if n == 0 else {}),
           "otherRuns": other_runs, "localRuns": "listed with the Mac's part" if mac else "local runs not listed",
           "failures": sorted(set(failed)),
           "faults": [{"group": "*", "target": "ci", "detail": f} for f in faults]}

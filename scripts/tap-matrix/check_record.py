@@ -92,7 +92,10 @@ def hosts(rec):
     on = {place: (rec.get("ranOn") or {}).get(place) or {} for place in ("github", "mac")}
     said = {place: f"{v.get('cases')} of {(rec.get('cases') or {}).get('total')} cases ran on {name} ({', '.join(v.get('surfaces') or [])})"
             for (place, v), name in zip(on.items(), ("GitHub", "the Mac"))}
-    return [(f"A Mac run on GitHub's build: {said['github']}; {said['mac']}, on its own word" if mac else f"A run on GitHub: {said['github']}")
+    only = ci.get("macOnly") or {}
+    first = [f"NO TAP OF THIS RECORD WAS MADE ON A MACHINE OF GITHUB'S: all of them on our own Mac. The owner allowed it for {only.get('testflight')} only, "
+             f"on {only.get('date')}: \"{only.get('ruling')}\""] if ci.get("shardCount") == 0 else []
+    return first + [(f"A Mac run on GitHub's build: {said['github']}; {said['mac']}, on its own word" if mac else f"A run on GitHub: {said['github']}")
             + f". {ci.get('shardCount')} GitHub shard(s)" + (f" and {len(mac.get('parts') or [])} part(s) of the Mac's" if mac else "")
             + f", all on one build, with {rec.get('xcode')}, {rec.get('runtime')}.", built] + (["Run again: " + "; ".join(again) + "."] if again else []) \
         + (["Repeated after it had finished, because a case could not be judged:", *repeated] if repeated else [])
@@ -335,13 +338,21 @@ def main():
         # A hosted run's record: from GitHub, at its exact bytes. A Mac record only as one PR's own proof.
         if "ci" in rec or str(rec.get("runner", "")).startswith("github-actions"):
             import ci_provenance  # noqa: E402  (here, so a copy of this script alone still runs a Mac record)
-            why += ci_provenance.refusals(x, rec, raw, os.environ.get("GITHUB_REPOSITORY", ""))
+            alone = isinstance(rec.get("ci"), dict) and rec["ci"].get("shardCount") == 0
+            if alone:   # version B: off unless the commit holds the owner's yes
+                import mac_only  # noqa: E402
+                held = record_history(repo, sha)
+                no = mac_only.refusal(show(x, mac_only.FILE), rec["ci"], datetime.datetime.now(datetime.timezone.utc).date(),
+                                      None if held is None else [r for name, _, r in held if name != x])
+                why += [f"no shard of GitHub's in it: {no}"] if no else []
+                alone = not no
+            why += ci_provenance.refusals(x, rec, raw, os.environ.get("GITHUB_REPOSITORY", ""), alone)
             if not why:
                 import ci_runs  # noqa: E402
                 runs, why = ci_runs.at_gate(os.environ.get("GITHUB_REPOSITORY", ""), x, rec, at_commit(f"releases/ios/{x}.reasons.json"))
             on = rec.get("ranOn") or {}
             here, there = ((on.get(place) or {}).get("cases") for place in ("github", "mac"))
-            if not (isinstance(here, int) and isinstance(there, int) and here > 0 and here + there == (rec.get("cases") or {}).get("total")
+            if not (isinstance(here, int) and isinstance(there, int) and (here == 0 if alone else here > 0) and here + there == (rec.get("cases") or {}).get("total")
                     and (there > 0) == bool((rec.get("ci") or {}).get("mac"))):
                 why.append(f"it doesn't say how many of its cases ran where ({here} on GitHub, {there} on the Mac)")
             if require_attested and (rec.get("ci") or {}).get("mac"):

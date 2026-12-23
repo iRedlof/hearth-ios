@@ -268,6 +268,7 @@ if plan["mac"]:
         up[f"{name}-a1"]["part"].update(startedAt=f"2026-12-22T0{q['index']}:00:00Z", endedAt=f"2026-12-22T0{q['index']}:40:00Z")
 ran = {s["index"]: [1] for s in plan["shards"]}   # GitHub's own word, whatever was uploaded: the attempts each shard had a machine in
 ends = {}   # {(shard, attempt): its chunks' conclusions}, where they aren't what the upload says
+SKIPPED, left = "shard ${{ matrix.shard }}/${{ needs.plan.outputs.count }}", "skipped"
 history = []   # what else the Mac ran at the commit (None: not said)
 def again(name):
     base, rest = name.split("-a1"); new = f"{base}-a2{rest}"
@@ -300,7 +301,7 @@ jobs = [{"name": "plan", "id": 1, "conclusion": "success"}, {"name": "build", "i
        [{"name": "assemble", "id": 99, "conclusion": None}]
 exec(variant)
 # The jobs of every attempt, as GitHub lists them: a kept job has a new id and attempt, and its old start.
-last = max(a for of in ran.values() for a in of)
+last = max([a for of in ran.values() for a in of], default=1)
 def listed(job, attempt):
     job = dict(hosted, **job); k = int(job["name"].split()[1].split("/")[0]) if job["name"].startswith("shard ") else None
     of = max([a for a in ran.get(k, [1]) if a <= attempt], default=None)
@@ -333,6 +334,8 @@ for name, v in up.items():
             open(f"{d}/{f}.jsonl", "w").write(v[f] if isinstance(v[f], str) else "".join(json.dumps(x) + "\n" for x in v[f]))
     for m, text in v.get("runner", {}).items():
         os.makedirs(f"{d}/work", exist_ok=True); open(f"{d}/work/runner-{m}.jsonl", "w").write(text)
+if not plan["shards"]:   # version B: GitHub lists the job it left out once, under the name in the workflow
+    runs[1].append({"name": SKIPPED, "id": 11, "run_attempt": 1, "conclusion": left, "runner_name": "", "runner_group_name": "", "steps": []})
 json.dump(runs, open(f"{t}/jobs.json", "w"))
 PY
 }
@@ -706,7 +709,25 @@ git checkout -q -- . ; rm -f scripts/tap-matrix/mac_parts.sh scripts/tap-matrix/
 
 # 3. The gate: a hosted record, committed, checked against a stand-in GitHub (`gh` on PATH).
 part_of_mac=""; plan_; fixture ""; assemble >/dev/null; cp "$t/rec.json" "$t/rec-hosted.json"
-part_of_mac=1; plan_; fixture ""; by_run=78; assemble >/dev/null; by_run=""; cp "$t/rec.json" "$t/rec-joined.json"; cp "$t/rec-hosted.json" "$t/rec.json"
+part_of_mac=1; plan_; fixture ""; by_run=78; assemble >/dev/null; by_run=""; cp "$t/rec.json" "$t/rec-joined.json"
+# Version B (mac_only.py): no shard at all. Off as long as its file isn't there, in the plan and where the record is made.
+yes='{"by": "owner", "ruling": "TEST WORDS", "testflight": "TF TEST", "date": "'"$(date -u +%F)"'", "until": "'"$(date -u +%F)"'"}'
+none_() { python3 -I scripts/tap-matrix/ci_plan.py --sha "$S" --shards "$1" --mac-surfaces "$2" --record --out "$t/plan.json" > "$t/b.txt" 2>&1; }
+cp "$t/plan.json" "$t/plan.good"
+none_ 0 all && fail "a plan without a shard was made with the switch off" || grep -q "at least one shard of GitHub's has to succeed (there is no docs/tap-matrix/mac-only.json)" "$t/b.txt" && ok "version B is off: no plan without a shard" || fail "version B's plan is refused, but not for that: $(cat "$t/b.txt")"
+echo "$yes" > docs/tap-matrix/mac-only.json
+for wrong in "0 lock" "2 all"; do none_ $wrong && fail "planned: --shards ${wrong% *} --mac-surfaces ${wrong#* }" || grep -q "go together, and only so" "$t/b.txt" && ok "... switched on, --shards ${wrong% *} with --mac-surfaces ${wrong#* } is refused" || fail "$(cat "$t/b.txt")"; done
+none_ 0 all && python3 -I - "$t/plan.json" "$t/plan.good" <<'PY' && ok "... switched on, every method and self-test goes to the Mac, once" || fail "version B's plan"
+import json, sys
+p, q = (json.load(open(f)) for f in sys.argv[1:])
+sys.exit(not ((p["shardCount"], p["shards"]) == (0, []) and sorted(m for x in p["mac"]["parts"] for m in x["methods"]) == sorted(q["methods"]) == sorted(p["methods"])))
+PY
+by_run=78
+case_ passed "... and its record passes, GitHub's plan and build with it" '"macOnly"' ""; cp "$t/rec.json" "$t/rec-alone.json"
+case_ failed "... not when a shard GitHub lists did run" "shard jobs the plan didn't make" 'left="failure"'
+case_ failed "... not when a tap failed" - 'up["mac-2-a1"]["results"][0]["result"]="failed"'
+rm docs/tap-matrix/mac-only.json; case_ failed "version B is off: no record without a shard, whatever plan is handed over" "the plan has no shard of GitHub's: at least one shard" ""
+by_run=""; cp "$t/plan.good" "$t/plan.json"; cp "$t/rec-hosted.json" "$t/rec.json"
 g="$t/gate"; mkdir -p "$g/docs/tap-matrix" "$g/releases/ios" "$t/bin"
 cd "$g"; git init -q; git config user.email t@e; git config user.name t
 cp -R "$r/docs" "$r/.github" . ; echo code > app.swift; git add -A; git commit -qm base; X="$(git rev-parse HEAD)"; XT="$(git rev-parse "$X^{tree}")"
@@ -909,7 +930,36 @@ edit "$whole"'; r["ci"]["mac"]["parts"][1]["attempts"]=[{"attempt": 1, "finished
 gate 0 "a repeated part is named in the gate's summary, with its reasons" "^- the Mac's part 2: attempt 2 repeated attempt 1: gl#0 R-L: missed window (TIMING: late)" "$joined"
 edit "$whole"'; r["ci"]["mac"]["otherRuns"]=[{"runId": "mac-local-1", "attempt": 1, "result": "failed", "failures": ["R-A in ga"], "methods": 1}]'
 gate 1 "a failed run of the Mac's own needs a reason too" "run mac-local-1 attempt 1 at this commit: failed (R-A in ga), with no written reason" "$joined"
-Y="$Y0"
+# Version B at the gate: the same signed record, with and without the owner's yes in the commit it is for.
+gate 0 "(control) a record with a shard needs no such file" - "" ; X0="$X"
+alone_() {   # alone_ <the file's text, or none> [python on r] [an earlier record's python on r]
+  git checkout -q "$X0"; git checkout -q -B "alone-$RANDOM"
+  if [ "$1" != none ]; then echo "$1" > docs/tap-matrix/mac-only.json; fi
+  if [ -n "${3:-}" ]; then mkdir -p releases/ios; python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); r["sha"]=sys.argv[2]; exec(sys.argv[3]); json.dump(r,open(f"releases/ios/{sys.argv[2]}.json","w"))' "$t/rec-alone.json" "$(printf 'e%.0s' $(seq 1 40))" "$3"; fi
+  git add -A; git commit -q --allow-empty -m "for version B"; X="$(git rev-parse HEAD)"; mkdir -p releases/ios
+  python3 -I - "$t/rec-alone.json" "$X" "$(git rev-parse "$X^{tree}")" "releases/ios/$X.json" "${2:-}" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1])); r["sha"] = r["build"]["builtFrom"] = sys.argv[2]; r["build"]["tree"] = r["build"]["treeAtSha"] = sys.argv[3]
+exec(sys.argv[5]); json.dump(r, open(sys.argv[4], "w"), sort_keys=True)
+PY
+  git add -A; git commit -qm "its record"; Y="$(git rev-parse HEAD)"
+}
+noshard="$joined"'; jobs[2:4]=[{"name": "shard ${{ matrix.shard }}/${{ needs.plan.outputs.count }}", "id": 11, "conclusion": "skipped", "runner_name": "", "runner_group_name": ""}]'
+alone_ "$yes"; gate 0 "version B with the owner's yes in its commit: accepted" "^NO TAP OF THIS RECORD WAS MADE ON A MACHINE OF GITHUB'S: all of them on our own Mac. The owner allowed it for TF TEST only, on .*TEST WORDS" "$noshard"
+gate 1 "... never where attested records are required" "part of it ran on the Mac" "$noshard" --require-attested
+gate 1 "... not when GitHub's build failed" "its build job didn't pass" "$noshard"'; jobs[1]["conclusion"]="failure"'
+gate 1 "... not when a shard did run and failed" "shard jobs the record doesn't name" "$noshard"'; jobs[2]["conclusion"]="failure"'
+alone_ none; gate 1 "version B is off: the same record without the file is refused" "no shard of GitHub's in it: at least one shard of GitHub's has to succeed (there is no" "$noshard"
+refused_() { alone_ "$3" "${4:-}" "${5:-}"; gate 1 "$1" "$2" "$noshard"; }
+refused_ "... a yes that isn't the owner's" "isn't by the owner" "$(sed 's/"owner"/"a1d5375"/' <<< "$yes")"
+refused_ "... a yes without the owner's words" "doesn't give the owner's words" "${yes/TEST WORDS/ }"
+refused_ "... a yes that can't be read" "can't be read" "{"
+refused_ "... a yes for more than a week" "more than 7 days" "$(sed 's/"until": "[0-9]*/"until": "2999/' <<< "$yes")"
+refused_ "... a yes that is over" "and today is" "$(sed 's/20[0-9][0-9]-[0-9]*-[0-9]*/2026-12-01/g' <<< "$yes")" 'r["ci"]["macOnly"].update(date="2026-12-01", until="2026-12-01")'
+refused_ "... a record with other words than the file's" "aren't docs/tap-matrix/mac-only.json's" "$yes" 'r["ci"]["macOnly"]["ruling"]="other"'
+refused_ "... a record that says a tap was GitHub's" "how many of its cases ran where" "$yes" 'r["ranOn"]["github"]["cases"]=1; r["ranOn"]["mac"]["cases"]-=1'
+refused_ "... a second release on the same yes" "was for one release, and an earlier record used it" "$yes" "" "pass"
+X="$X0"; Y="$Y0"
 unset GITHUB_REPOSITORY
 if PATH="$t/bin:$PATH" python3 -I "$here/check_record.py" "$Y" --repo "$g" > "$t/gate.txt" 2>&1; then fail "a hosted record with no repository to check it against passed"; fi
 grep -q "GITHUB_REPOSITORY" "$t/gate.txt" && ok "a hosted record is refused when there's no repository to check it against" || fail "no-repository reason"

@@ -94,8 +94,9 @@ def passed_job(names, name):
     return [f"its {name} job didn't pass ({[g.get('conclusion') for g in got] or 'missing'})"]
 
 
-def run_refusals(slug, x, ci):
-    """The run that signed the record, and the run whose shards it holds (the same one, unless a Mac part was joined)."""
+def run_refusals(slug, x, ci, alone=False):
+    """The run that signed the record, and the run whose shards it holds (the same one, unless a Mac part was joined).
+    alone: the gate found this commit allowed to have no shard at all (mac_only.py)."""
     signed, shards = (ci.get("runId"), ci.get("runAttempt")), (ci.get("shardsRunId"), ci.get("shardsRunAttempt"))
     names, out = run_jobs(slug, x, *signed, "run")
     if names is None:
@@ -110,7 +111,7 @@ def run_refusals(slug, x, ci):
         out += passed_job(names, name)
     n = ci.get("shardCount")
     listed = {s.get("index"): s for s in ci.get("shards") or []}
-    if not isinstance(n, int) or n < 1 or sorted(listed) != list(range(1, n + 1)) or len(ci.get("shards") or []) != n:
+    if type(n) is not int or n < (0 if alone else 1) or sorted(listed) != list(range(1, n + 1)) or len(ci.get("shards") or []) != n:
         return out + [f"its shard list doesn't match its shard count ({n})"]
     for k in range(1, n + 1):
         got = names.get(f"shard {k}/{n}", [])
@@ -123,13 +124,13 @@ def run_refusals(slug, x, ci):
             out.append(f"shard {k}/{n}: the record's job {listed[k].get('jobId')} isn't the run's ({got[0].get('id')})")
         elif listed[k].get("conclusion") != "success":
             out.append(f"shard {k}/{n}: the record says its job concluded {listed[k].get('conclusion')!r}")
-    stray = sorted(nm for nm in names if nm and nm.startswith("shard ") and nm not in {f"shard {k}/{n}" for k in range(1, n + 1)})
+    stray = sorted(nm for nm in names if nm and nm.startswith("shard ") and (n or any(j.get("conclusion") != "skipped" for j in names[nm])) and nm not in {f"shard {k}/{n}" for k in range(1, n + 1)})
     if stray:
         out.append(f"its run has shard jobs the record doesn't name: {', '.join(stray)}")
     return out
 
 
-def refusals(x, rec, raw, slug):
+def refusals(x, rec, raw, slug, alone=False):
     """Why a hosted run's record (raw: its exact committed bytes) doesn't count; [] when it does."""
     ci = rec.get("ci")
     if not isinstance(ci, dict):
@@ -144,4 +145,4 @@ def refusals(x, rec, raw, slug):
     if (rec.get("mode") or {}).get("runner") != "github-actions": out.append("its run mode doesn't name the hosted runner")
     if out:
         return out
-    return attestation_refusals(slug, x, ci, raw) + run_refusals(slug, x, ci)
+    return attestation_refusals(slug, x, ci, raw) + run_refusals(slug, x, ci, alone)
