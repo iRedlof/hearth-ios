@@ -143,11 +143,12 @@ struct GoodnightGarageNoticeTests {
     @Test func theCloseDoesntWaitForIOS() async throws {
         #expect(Phone().alert.limit == .seconds(2))
         let (house, phone) = (House(), Phone())
-        phone.taken = { house.isArmed }
+        phone.taken = { [weak phone] in phone?.log.contains("removed") != false }      // only once it is over
+        let began = Date()
         #expect(await phone.goodnight(house) == "Goodnight completed successfully.")
-        for _ in 0..<400 where phone.log.last != "removed" { try await Task.sleep(for: .milliseconds(5)) }
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(phone.log.last == "removed")
+        #expect(Date().timeIntervalSince(began) < 5)
+        for _ in 0..<400 where phone.log.count < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(phone.log == ["removed", "in 180: " + Self.cant, "removed"], "it came late, and went again")
     }
 
     // MARK: - After it
