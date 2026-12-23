@@ -143,6 +143,32 @@ struct ArmFollowUpTests {
         #expect(page.components(separatedBy: "tries again").count == 2)
     }
 
+    /// The retry: Lock, wait, a reading, Lock again, wait, a reading, then "won't lock".
+    @Test("Safety alerts switched off during the Lock's retry: it sends nothing more and posts nothing", arguments: [
+        (0, []),
+        (1, ["lock", "reading", "reading"]),                            // off during the first wait
+        (2, ["lock", "reading", "lock", "reading"]),                    // off during the second
+        (9, ["lock", "reading", "lock", "reading", "won't lock"]),      // never off
+    ] as [(Int, [String])])
+    func lockRetrySwitchedOff(_ offAfterWaits: Int, _ expected: [String]) async {
+        let seen = Seen(), waits = Seen()
+        await lockSafetyRetry(action: "lock", outcome: .wrongEnd, enabled: waits.lines.count < offAfterWaits,
+                              execute: { seen.add("lock") }, verify: { seen.add("reading"); return false },
+                              sleep: { _ in waits.add("") }, onFinalFailure: { seen.add("won't lock") })
+        #expect(seen.lines == expected)
+    }
+
+    /// The runtime compiles only with the app.
+    @Test("The Lock's retry looks at the switch right before each request leaves, and before its alert")
+    func lockRetryRuntime() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let runtime = try String(contentsOf: root.appendingPathComponent("Shared/LockStepRuntime.swift"), encoding: .utf8)
+        #expect(runtime.contains("await lockSafetyRetry(action: action, outcome: outcome, enabled: HouseFeaturesStore.safetyEnabled,"))
+        #expect(runtime.contains("guard stillOurs(), HouseFeaturesStore.safetyEnabled, attempt.inTime(id: id),"))
+        #expect(runtime.contains("isAuthorized: { stillOurs() && HouseFeaturesStore.safetyEnabled && attempt.inTime(id: id) })"))
+    }
+
     // MARK: A Disarm that left and failed
 
     @Test("The reading from before it decides only after a plain refusal", arguments: [
