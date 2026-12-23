@@ -8,6 +8,7 @@ import Testing
 /// runs at most once.
 @Suite struct CpBrainRepeatTests {
     private typealias C = CpBrainCommandTests
+    private typealias F = CpBrainFixture
     private static let id = "0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90"
     private static let otherOffer = HaBrainTarget(phase: "ACCEPT_PENDING", stationIds: .value([201]),
                                                   deviceId: .value(201), port: .value(1), startMs: .value(1_799_999_999_000))
