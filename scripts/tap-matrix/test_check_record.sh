@@ -523,8 +523,8 @@ waiting() {
 import json, sys
 json.dump({"groups": [{"id": "g", "cases": [{"row": "R-1", "expect": {"outcome": "noop"}, "target": {}}]}],
            "notAutomated": {"R-3": {"why": "w", "substitute": True, "approval": {"by": "glimpse-82", "date": "2026-12-20", "ruling": "approved"}}}}, open("docs/tap-matrix/cases.json", "w"))
-c = [{"row": "S-ARM", "what": "an Arm twice", "service": "alarm/arm", "times": 2, "secondAfter": [20, 100], "watch": 95, "by": "b", "date": "2026-12-23", "ruling": "r"},
-     {"row": "S-DISARM", "what": "a Disarm once", "service": "alarm/disarm", "times": 1, "secondAfter": None, "watch": 95, "by": "b", "date": "2026-12-23", "ruling": "r"}]
+c = [{"row": "S-ARM", "what": "an Arm twice", "service": "alarm_control_panel/alarm_arm_home", "times": 2, "secondAfter": [20, 100], "watch": 95, "by": "b", "date": "2026-12-23", "ruling": "r"},
+     {"row": "S-DISARM", "what": "a Disarm once", "service": "alarm_control_panel/alarm_disarm", "times": 1, "secondAfter": None, "watch": 95, "by": "b", "date": "2026-12-23", "ruling": "r"}]
 exec(sys.argv[1]); json.dump({"conditions": c}, open("docs/tap-matrix/release-conditions.json", "w"))
 PY
   eval "${3:-true}"
@@ -533,25 +533,41 @@ PY
   [ "$1" = none ] || python3 -I - "$c" "$h64" "$runner" "$1" <<'PY'
 import json, sys
 x, h, runner = sys.argv[1:4]
-post = lambda t, s: {"kind": "request", "method": "POST", "path": "/api/services/" + s, "body": {}, "t": t}
-control = lambda t: {"kind": "control", "stage": "B-idle", "t": t}
-probe = lambda t: {"kind": "probe", "id": "p", "t": t}
-log = [control(900.0), {"kind": "request", "method": "POST", "path": "/api/b/phone/command", "body": {"command": "checkPlugs"}, "t": 950.0},
-       post(1001.0, "alarm/arm"), post(1023.5, "alarm/arm"), probe(1060.0), probe(1100.5), control(1900.0), post(2000.5, "alarm/disarm"), probe(2100.5)]
-results = [{"row": "S-ARM", "result": "passed", "at": 1101.0}, {"row": "S-DISARM", "result": "passed", "at": 2101.0}]
+arm, off = "alarm_control_panel/alarm_arm_home", "alarm_control_panel/alarm_disarm"
+def ask(t, method, path, body="", by="HearthWidgets/1"):
+    return {"kind": "request", "method": method, "path": path, "query": "", "body": body, "headers": {"User-Agent": by, "Authorization": "<redacted>"}, "t": t}
+post = lambda t, s: ask(t, "POST", "/api/services/" + s, {"entity_id": "alarm_control_panel.home_alarm"})
+control = lambda t: {"kind": "control", "stage": "B-idle", "commandMode": "ok", "t": t}
+probe = lambda t: {"kind": "probe", "id": f"look-{t}", "t": t}
+# As the harness and the home write them: the house set, Hearth opened (it reads, and asks for the plugs), the tap's command, the card's reads,
+# the looks at the log, then the reset: one more look, the house set again.
+def opened(t):
+    return [control(t), {"kind": "control", "probe": 200, "t": t + .01}, {"kind": "event", "event": {"kind": "scope", "scope": "s"}, "t": t + 2},
+            ask(t + 2.1, "POST", "/api/template", {"template": "{{ 1 }}"}), ask(t + 3, "GET", "/api/states/alarm_control_panel.home_alarm", by="Hearth/1"),
+            ask(t + 4, "POST", "/api/hearth_brain/sandbox/phone/command", {"command": "checkPlugs", "source": "iphone"}, "Hearth/1"), probe(t + 60)]
+def case(row, n, at, facts):
+    return {"at": at, "detail": "front=springboard screen=- opens=[]", "facts": facts, "group": "s", "method": "testS", "n": n, "outcome": "sends", "result": "passed", "row": row, "target": "flow"}
+def cleared(n, at, *sent):
+    return {"at": at, "detail": f"cleared the operation of {', '.join(sent)}; the card's keys then: Try again", "facts": {"expected": list(sent), "sent": list(sent)},
+            "group": "s", "method": "testS", "n": n, "outcome": "", "result": "reset", "row": "RESET", "target": "alarm state"}
+arm1, arm2, disarm, last = post(1001.0, arm), post(1023.5, arm), post(2000.5, off), probe(2100.5)
+log = opened(900.0) + [arm1, ask(1002.0, "GET", "/api/states/alarm_control_panel.home_alarm"), arm2, probe(1060.0), probe(1100.5), probe(1103.0)] \
+    + opened(1110.0) + opened(1900.0) + [disarm, ask(2001.0, "GET", "/api/states/alarm_control_panel.home_alarm"), last, probe(2103.0)] + opened(2110.0)
+results = [case("S-ARM", 1, 1101.0, {"sent": [arm.replace("/", ".")] * 2}), cleared(2, 1112.0, *[arm.replace("/", ".")] * 2),
+           case("S-DISARM", 3, 2101.0, {"sent": [off.replace("/", ".")]}), cleared(4, 2112.0, off.replace("/", "."))]
 number = True
 p = {"sha": x, "app": h, "widgets": h, "runner": runner, "readBy": "reviewer", "readOn": "2026-12-23"}
 exec(sys.argv[4])
 if number:
     log.sort(key=lambda e: e["t"])
     for i, e in enumerate(log): e["seq"] = i + 1
-if "drop" in p: del log[p.pop("drop")]
+if "drop" in p: log.remove(p.pop("drop"))
 p.setdefault("log", "".join(json.dumps(e) + "\n" for e in log)); p.setdefault("results", "".join(json.dumps(r) + "\n" for r in results))
 json.dump({k: v for k, v in p.items() if v is not None}, open(f"releases/ios/{x}.conditions.json", "w"))
 PY
   commit_rec "record and proof"
 }
-expect 0 "$(waiting pass)" "both conditions proven on the record's build: accepted, the proof beside the record"
+expect 0 "$(waiting pass)" "both conditions proven on the record's build, each with the harness's own reset line: accepted, the proof beside the record"
 for said in "proven separately on the same build" "made on our own Mac and is NOT attested by GitHub; reviewer read its raw log" "^- S-ARM: an Arm twice$" "^- S-DISARM: a Disarm once$"; do
   grep -q "$said" "$o/summary.md" || { echo "FAIL the summary doesn't say: $said"; cat "$o/summary.md"; exit 1; }
 done; echo "ok   and the summary names both rows, proven separately, on our own Mac, not attested"
@@ -561,21 +577,26 @@ refused 'p["log"] = None' "no raw log" "raw log is missing"
 refused 'p["log"] = "{cut"' "a raw log that can't be read" "raw log is missing or can't be read"
 refused 'p["results"] = None' "no raw results" "raw results are missing"
 refused 'p.update(log=None, results=None, rows={"S-ARM": {"result": "passed", "sent": 2}, "S-DISARM": {"result": "passed", "sent": 1}})' "typed-in counts instead of the log" "raw log is missing"
-refused 'log.insert(4, post(1060.0, "alarm/arm"))' "three Arms" "alarm/arm was sent 3 times, not exactly 2"
-refused 'log.insert(4, post(1060.0, "alarm/arm")); p["drop"] = 4' "three Arms, one line taken out of the log" "the home's raw log has a gap"
-refused 'log.append(post(2500.0, "alarm/arm"))' "a third Arm long after the watch" "alarm/arm was sent 3 times"
-refused 'del log[3]' "one Arm" "alarm/arm was sent 1 times, not exactly 2"
-refused 'log[3]["t"] = 1020.0' "the second Arm too early" "the second alarm/arm came 19 s after the first"
-refused 'log[3]["t"] = 1102.0; log.append(probe(1103.0))' "the second Arm too late" "the second alarm/arm came 101 s after the first"
-refused 'log.append(post(2030.0, "alarm/disarm"))' "two Disarms" "alarm/disarm was sent 2 times, not exactly 1"
+refused 'log.append(post(1060.5, arm))' "three Arms" "alarm_control_panel/alarm_arm_home was sent 3 times, not exactly 2"
+refused 'log.append(post(1060.5, arm)); p["drop"] = log[-1]' "three Arms, one line taken out of the log" "the home's raw log has a gap"
+refused 'log.append(post(2500.0, arm))' "a third Arm long after the watch" "alarm_control_panel/alarm_arm_home was sent 3 times"
+refused 'log.remove(arm2)' "one Arm" "alarm_control_panel/alarm_arm_home was sent 1 times, not exactly 2"
+refused 'arm2["t"] = 1020.0' "the second Arm too early" "the second alarm_control_panel/alarm_arm_home came 19 s after the first"
+refused 'arm2["t"] = 1102.0' "the second Arm too late" "the second alarm_control_panel/alarm_arm_home came 101 s after the first"
+refused 'log.append(post(2030.0, off))' "two Disarms" "alarm_control_panel/alarm_disarm was sent 2 times, not exactly 1"
 refused 'log.append(post(2030.0, "lock/unlock"))' "another command in the run" "sent lock/unlock too"
-refused 'log[1]["body"]["command"] = "startCharging"' "a ChargePoint command in the run" "sent phone/command startCharging too"
-refused 'log[8]["t"] = 2090.0' "not watched long enough" "S-DISARM: the home wasn't watched for 95 s"
+refused 'next(e for e in log if "command" in e.get("body", ""))["body"]["command"] = "startCharging"' "a ChargePoint command in the run" "sent phone/command startCharging too"
+refused 'log = [e for e in log if e["t"] <= 2050]; log.append(probe(2090.0))' "not watched long enough" "S-DISARM: the home wasn't watched for 95 s"
 refused 'log.append(control(2050.0))' "the home changed under the watch" "the home was changed while it was watched"
-refused 'number = False; [e.update(seq=i + 1) for i, e in enumerate(log)]; log[4]["t"] = 1.0' "a log out of order" "isn't in order"
-refused 'results[1]["result"] = "failed"' "a failed case" "isn't a pass (S-DISARM: failed)"
-refused 'results.pop()' "a case without its result" "S-DISARM: there is no proof that it passed"
+refused 'number = False; [e.update(seq=i + 1) for i, e in enumerate(log)]; log[9]["t"] = 1.0' "a log out of order" "isn't in order"
+refused 'results[2]["result"] = "failed"' "a failed case" "isn't a pass (S-DISARM: failed)"
+refused 'del results[2]' "a case without its result" "S-DISARM: there is no proof that it passed"
 refused 'results.append(dict(results[0]))' "a case with two results" "not one pass"
+refused 'results[1]["result"] = "failed"' "a reset the harness itself failed" "an alarm reset that isn't in order (its result is failed)"
+refused 'del results[1]["facts"]' "a reset that doesn't say what was sent" "isn't in order (a tap sent None"
+refused 'results[1]["facts"]["sent"].append("alarm_control_panel.alarm_arm_home")' "a reset of more commands than its case expects" "isn't in order (a tap sent \['alarm_control_panel.alarm_arm_home', 'alarm_control_panel.alarm_arm_home', 'alarm_control_panel.alarm_arm_home'\]; its case expects"
+refused 'results[3]["facts"]["sent"] = ["lock.unlock"]' "a reset of a command its case doesn't expect" "isn't in order (a tap sent \['lock.unlock'\]; its case expects"
+refused 'results.append(dict(results[1], row="S-ARM"))' "a case that says reset instead of passed" "isn't a pass (S-ARM: reset)"
 refused 'results[0]["at"] = 5000.0' "a result from another time" "wasn't written right after the watch"
 refused 'p["sha"] = "c" * 40' "a proof for another commit" "proof is for cccccccccccc"
 refused 'p["app"] = "b" * 64' "a proof on another app" "proven on another build (its app"

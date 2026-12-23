@@ -13,6 +13,8 @@ It is made on our own Mac: GitHub attests nothing of it, and the summary says so
 """
 import json, math, re
 
+import record
+
 FILE = "docs/tap-matrix/release-conditions.json"
 APP = ("Hearth", "HearthKit", "HearthCore", "HearthWidgets", "Shared", "CpCardStages", "project.yml")   # what the tested app is made of
 
@@ -104,6 +106,15 @@ def row_fault(c, log, results):
     return None
 
 
+def line_fault(r):
+    """What is wrong with one line of the raw results; None: nothing. The harness writes a RESET after each case that sent an alarm command:
+    judged as in the record. Every other line is a case and has to be a pass."""
+    if r.get("row") != "RESET":
+        return None if r.get("result") == "passed" else f"a result that isn't a pass ({r.get('row')}: {r.get('result')})"
+    why = record.reset_problem(r, False) or (None if r.get("result") == "reset" else f"its result is {r.get('result')}")
+    return why and f"an alarm reset that isn't in order ({why})"
+
+
 def refusals(asked, proof, x, build, git):
     """(why the release waits, what the summary says). `asked` and `proof` are the files' texts or None, `build` the record's;
     `git(*args)` runs git in the release's repo and has returncode and stdout."""
@@ -149,8 +160,8 @@ def refusals(asked, proof, x, build, git):
     results = lines(got.get("results"))
     if fault or results is None:
         return why + [fault or "the raw results are missing or can't be read"], []
-    if bad := [r for r in results if r.get("result") != "passed"]:
-        why.append(f"the release conditions' run has a result that isn't a pass ({bad[0].get('row')}: {bad[0].get('result')})")
+    if bad := [f for f in map(line_fault, results) if f]:
+        why.append(f"the release conditions' run has {bad[0]}")
     if other := [s for s in map(command, log) if s and s not in {c["service"] for c in listed}]:
         why.append(f"the release conditions' run sent {other[0]} too")
     why += [f"release condition {c['row']}: {f}" for c in listed if (f := row_fault(c, log, results))]
