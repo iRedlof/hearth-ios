@@ -3145,6 +3145,15 @@ final class TapMatrixTests: XCTestCase {{
             XCTAssertTrue(n - flat.count <= 3, "\\(n) points, \\(flat.count) in groups"); XCTAssertTrue(all.allSatisfy {{ g in zip(g, g.dropFirst()).allSatisfy {{ abs($0 - $1) > all.count }} }}, "neighbours follow each other: \\(all)")
         }}
         XCTAssertEqual(TapMatrix.spotName("near:ChargePoint-22-unplugged:IslandUnplugged#4", 1), "tapmatrix__spot__near-ChargePoint-22-unplugged-IslandUnplugged-4.png")
+        // A card away from the screen's corner: its snapshot counts from the card's own corner (gone-3, 12-23). (86, 158) is on Kitchen; by the snapshot it was on Bedroom.
+        let card = CGRect(x: 24, y: 90, width: 354, height: 170), kitchen = CGRect(x: 13, y: 40, width: 94.7, height: 56), bedroom = CGRect(x: 13, y: 102.3, width: 94.7, height: 56)
+        let on = {{ (f: CGRect) in f.offsetBy(dx: 24, dy: 90) }}
+        let drawn = [TapMatrix.Placed(name: "Kitchen", own: kitchen, live: on(kitchen)), .init(name: "Bedroom", own: bedroom, live: on(bedroom))]
+        XCTAssertEqual(TapMatrix.under(CGPoint(x: 86, y: 158), drawn, card: card), "Kitchen", "the key that is there on the screen")
+        XCTAssertNil(TapMatrix.under(CGPoint(x: 30, y: 125), drawn, card: card), "only the snapshot's frame is there: an empty point")
+        XCTAssertEqual(TapMatrix.under(CGPoint(x: 300, y: 250), drawn + [.init(name: "Office", own: kitchen, live: nil)], card: card), "an unread card: 'Office' has no place")
+        XCTAssertEqual(TapMatrix.under(CGPoint(x: 300, y: 250), drawn + [.init(name: "Office", own: kitchen, live: kitchen)], card: card), "an unread card: 'Office' is outside it")
+        XCTAssertEqual(TapMatrix.under(CGPoint(x: 300, y: 250), [], card: card), "an unread card: nothing on it")
         XCTAssertEqual(TapMatrix.spotName("a:B#4", 2), "tapmatrix__spot__a-B-4__2.png")
         // A second swipe is left out only when nothing at all happened since the last proven one.
         let at = CGRect(x: 20, y: 80, width: 300, height: 140), swipe = TapMatrix.Swipe(epoch: 7, card: at, seq: 31)

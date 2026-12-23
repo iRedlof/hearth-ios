@@ -791,6 +791,8 @@ final class TapMatrix {
                     let p = CGPoint(x: frame.minX + frame.width * at[0], y: frame.minY + frame.height * at[1])
                     if let hit = liveElement(at: p, in: frame) { lastAmbiguity = "the point is on \(hit), not beside everything"; return false }
                     textTapped = true; pictureBefore = cardPicture(frame)
+                    flowBlankTaps = blankTaps()   // the catcher's count must go up by this one tap: a tap on a key, or on nothing, isn't counted
+                    if flowBlankTaps == -1 { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
                     tap(p)
                     readOpenStep(frame)
                 } else if let pattern = step["tapKey"] as? String {
@@ -5443,13 +5445,22 @@ final class TapMatrix {
     /// no picture is the same.
     private func workingParts(_ frame: CGRect) -> [Part]? {
         guard let word = workingText, let moving else { return [] }
-        guard let scope = scopeFor(frame), let snap = try? scope.snapshot() else { workingFault = "the card wasn't read"; return nil }
-        let found = Self.movingParts(texts: Self.drawnTexts(snap).filter { frame.contains(CGPoint(x: $0.at.midX, y: $0.at.midY)) }, word: word, moving: moving)
+        guard let scope = scopeFor(frame) else { workingFault = "the card wasn't read"; return nil }
+        // Each from its live element: a snapshot's frames count from the card's corner, not from the screen's.
+        var texts: [Part] = []
+        for name in [word] + moving.line {
+            let q = scope.staticTexts.matching(NSPredicate(format: "label == %@", name))
+            for i in 0..<min(q.count, Self.readCap) {
+                guard let at = liveRead(q.element(boundBy: i), hittability: false)?.0 else { workingFault = "'\(name)' vanished while it was read"; return nil }
+                texts.append(Part(name: name, at: at))
+            }
+        }
+        let found = Self.movingParts(texts: texts.filter { frame.contains(CGPoint(x: $0.at.midX, y: $0.at.midY)) }, word: word, moving: moving)
         workingFault = found.fault
         return found.parts
     }
 
-    /// Every text a snapshot holds, with its place on the screen.
+    /// Every text a snapshot of the app holds, with its place on the screen. Never for a widget's card: its snapshot counts from the card's corner.
     static func drawnTexts(_ snap: XCUIElementSnapshot) -> [Part] {
         (snap.elementType == .staticText && !snap.label.isEmpty ? [Part(name: snap.label, at: snap.frame)] : []) + snap.children.flatMap(drawnTexts)
     }
@@ -5526,16 +5537,35 @@ final class TapMatrix {
         openStep = open
     }
 
-    /// The live key or text at `p`, by one read of the card; "an unread card" when it can't be read; nil: none there.
+    /// The live key or text at `p`; "an unread card" when any of them can't be read; nil: none there.
     private func liveElement(at p: CGPoint, in frame: CGRect) -> String? {
-        guard let scope = scopeFor(frame), let snap = try? scope.snapshot() else { return "an unread card" }
-        var hit: String?
-        func walk(_ n: XCUIElementSnapshot) {
-            if n.elementType == .button || n.elementType == .staticText, !n.label.isEmpty, n.frame.contains(p) { hit = n.label }
-            n.children.forEach(walk)
+        guard let scope = scopeFor(frame) else { return "an unread card" }
+        var all: [Placed] = []
+        for query in [scope.buttons, scope.staticTexts] {
+            let n = query.count
+            guard n <= Self.readCap else { return "an unread card: \(n) elements" }
+            for i in 0..<n {
+                let el = query.element(boundBy: i)
+                guard let snap = try? el.snapshot() else { return "an unread card: an element vanished" }
+                guard !snap.label.isEmpty else { continue }
+                all.append(Placed(name: snap.label, own: snap.frame, live: liveRead(el, hittability: false)?.0))
+            }
         }
-        walk(snap)
-        return hit
+        return Self.under(p, all, card: frame)
+    }
+
+    /// A key or text of a card: `own` is its frame in a snapshot, which counts from the card's corner; `live` is where it is on the screen.
+    struct Placed { let name: String; let own: CGRect; let live: CGRect? }
+
+    /// What lies at the screen point `p` (pure, self-tested): by the live frames alone, never by a snapshot's (12-23: lights were looked for at
+    /// the wrong place). Only a card read whole, each part of it on the card, can say that a point is empty.
+    static func under(_ p: CGPoint, _ all: [Placed], card: CGRect) -> String? {
+        guard !all.isEmpty else { return "an unread card: nothing on it" }
+        for e in all {
+            guard let live = e.live else { return "an unread card: '\(e.name)' has no place" }
+            guard card.insetBy(dx: -4, dy: -4).contains(CGPoint(x: live.midX, y: live.midY)) else { return "an unread card: '\(e.name)' is outside it" }
+        }
+        return all.last { $0.live?.contains(p) == true }?.name
     }
 
     /// Each word's count on the card, as a key and as a text, and how many keys and texts it holds; nil: not found.

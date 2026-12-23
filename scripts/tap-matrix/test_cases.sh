@@ -892,6 +892,14 @@ texts = [c["target"]["steps"] for c in seeds["cpb:B-idle"]["cases"] if c["row"] 
 assert [[next(iter(x)) for x in t] for t in texts] == [["tap", "stepOpen", "tapText"]] * 3 + [["tap", "stepOpen", "tapPoint"]] * 2, texts
 assert all(t[1]["stepOpen"] == ["Join the waitlist?", "Cancel"] for t in texts)
 point = app[app.index('step["tapPoint"]'):]; assert point.index("guard openStep != nil") < point.index("liveElement(at: p") < point.index("textTapped = true") < point.index("tap(p)")
+assert point.index("flowBlankTaps = blankTaps()") < point.index("NOT TAPPED: the catcher's count") < point.index("tap(p)"), "nothing shows that the tap on the step's empty part wasn't a key's"
+# A widget's snapshot counts from the card's corner, a tap from the screen's (12-23, gone-3): no function that takes a card's snapshot may read a place from it.
+# snapshotLabels only counts what it holds, and takes each place from the live element; marks compares two snapshots with each other.
+for body in re.split(r"\n(?=    (?:@\w+ )?(?:private |static |private\(set\) )*func )", eng):
+    if "scope.snapshot()" in body or "scopeFor(card).flatMap" in body:
+        name = re.search(r"func (\w+)", body).group(1); used = re.findall(r"\b(?:e|n|snap|root|s)\.frame\b|drawnTexts\(", body.split("\n    }\n")[0])
+        assert not used or (name, used) == ("snapshotLabels", ["n.frame"]) or name == "lights", (name, used, "a place from a card's snapshot, against the screen")   # lights: a34adc's fix comes
+under_ = fun("under"); assert "e.own" not in under_ and ".own" not in under_ and "liveRead(el, hittability: false)" in fun("liveElement") and "liveRead(q.element(boundBy: i)" in fun("workingParts")
 assert "Self.isQuiet(front: front, log) && log.reads == 0 && fault == nil" in judge[judge.index("if let open = openStep {"):]
 assert "guard scope != nil else { return [] }" in fun("countdownFrames"), "the island leaves something out of its picture"
 print("ok   the engine asks only a key whether it takes a tap, reads it again before the tap, and judges a text as a covered point")
