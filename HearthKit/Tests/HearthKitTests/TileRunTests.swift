@@ -271,7 +271,7 @@ struct TileRunTests {
         #expect(drawn(store, made: made, at: made.addingTimeInterval(3)).readings.isEmpty)
     }
 
-    @Test("A resting script's blank tap, a shared read and a read after a change keep its one rest (QA-94, QA-270)")
+    @Test("A blank tap beside a resting script, a shared read and a read after a change keep its one rest (QA-94, QA-270)")
     func restsInAKeptTimeline() async throws {
         struct Entry { let date: Date, look: TileRunLook }
         let store = self.store(), calls = FakeCalls(), kept = WidgetKeptTimelines(), key = "quick|systemMedium"
@@ -285,7 +285,7 @@ struct TileRunTests {
         let made = t.addingTimeInterval(7), rested = made.addingTimeInterval(3)
         #expect(kept.admit(key, now: made, stamp: "ended", as: Entry.self) { _ in } == .read)
         _ = kept.finish(read(at: made), nextReload: made.addingTimeInterval(3600), for: key, at: made, stamp: "ended")
-        // A resting tile is no key: a tap on it is a blank tap, and its reload draws the kept timeline.
+        // A blank tap beside the resting tile draws the kept timeline. (A tap on the tile is refused, stamped and read again.)
         let blank = kept.kept(key, unchangedAt: "ended", as: Entry.self)?.entries
         #expect(kept.admit(key, now: made.addingTimeInterval(2), stamp: "ended", as: Entry.self) { _ in } == .recent)
         for (after, resting) in [(0, true), (2.0, true), (2.9, true), (3, false), (60, false)] {
@@ -699,6 +699,22 @@ struct TileRunTests {
         locked.locked = true; full.full = true
         #expect(throws: CocoaError.self) { try store.tap(id: plug, turnOn: true, shown: tile.tapToken, now: now) }
         #expect(plugTile(store, on: false, now: now).reading == "No answer · Check again")
+    }
+
+    @Test("A tap on a resting script that can't be recorded never says it didn't run (QA-270)")
+    func unwrittenTapOnARestingTile() async throws {
+        let storage = LockedStorage(), store = self.store(storage), calls = FakeCalls()
+        storage.locked = false
+        try await tap(store, script, shown: "", calls: calls, at: t, readTook: 5)
+        let made = t.addingTimeInterval(7), now = made.addingTimeInterval(1.5), look = drawn(store, made: made, at: now)
+        #expect(look.readings.first == "Running…")
+        storage.locked = true
+        #expect(throws: (any Error).self) { try store.tap(id: script, turnOn: true, shown: look.token, now: now) }
+        storage.locked = false
+        let after = drawn(store, made: now, at: now)
+        #expect(after.readings.first == "Running…")
+        #expect(try store.tap(id: script, turnOn: true, shown: after.token, now: now).run == nil)
+        #expect(calls.count == 1)
     }
 
     @Test("A script's tap whose lock can't be taken says it didn't run")

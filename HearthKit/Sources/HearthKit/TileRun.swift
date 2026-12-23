@@ -352,9 +352,11 @@ public struct TileRunStore: Sendable {
             }
         } catch {
             // "Check again" on a switch only reads: failing to record it is no failed send. The storage may
-            // have failed before deciding, so the drawing says which key was tapped.
-            let checks = TileTapToken(shown)?.phase == .unconfirmed && !id.hasPrefix("script.")
-            if !checks {
+            // have failed before deciding, so the drawing says which key was tapped. A tile drawn as running
+            // starts nothing either, and its run did leave: "Didn't run" would be untrue (QA-270).
+            let phase = TileTapToken(shown)?.phase
+            let checks = phase == .unconfirmed && !id.hasPrefix("script.")
+            if !checks && phase != .running {
                 unwritten.keep(TileRun(id: id, opID: opID, turnOn: turnOn, startedAt: now, ending: .notSent, endedAt: now),
                                for: key(id))
             }
