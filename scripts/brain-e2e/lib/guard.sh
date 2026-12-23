@@ -249,7 +249,10 @@ def ours(lock):
     if words[:1] != ["trial"] or not words[1:2] or not words[1].isdigit():
         return False
     lsof = shutil.which("lsof") or "/usr/sbin/lsof"
-    opened = subprocess.run([lsof, "-t", "-a", "-p", words[1], str(lock)], capture_output=True, text=True)
+    try:
+        opened = subprocess.run([lsof, "-t", "-a", "-p", words[1], str(lock)], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return False  # not known to be the trial's, so it is somebody's
     return words[1] in opened.stdout.split()
 if locks.exists():
     if (locks / "RECORDED").exists():

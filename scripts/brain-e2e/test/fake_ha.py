@@ -25,6 +25,9 @@ script did and did not call. The scenario (--scenario) bends one behaviour:
   join-lost        ChargePoint takes the join but its reply is lost: the request finishes "failed", its
                    re-read fails too, so the place is held and the snapshot never shows it
   join-lost-blind  ... and the snapshot answers 502 from the join on
+  join-lost-down   ... and ChargePoint can't be read: every leave fails before anything is sent
+  join-lost-back   ... only the first leave: ChargePoint can be read again after it
+  join-unseen-down the join finishes, but the snapshot never shows the place, and every leave fails likewise
   join-dropped     the brain restarts during the join: the request ends "dropped", the place is held
   join-unanswered  the join is taken, but the command itself is answered 502
   bound            the isolation probe's random install is answered 200 (not not-bound)
@@ -138,7 +141,9 @@ STATIONS = [1, 2]  # what ChargePoint shows for the place in line
 UNCERTAIN = "ChargePoint didn't confirm — check the ChargePoint app"  # CP_ACTION_UNCERTAIN
 OFFER_CHANGED = "The offer changed — check again"  # ActionNotes.offerChanged
 TARGET_KEYS = {"phase", "stationIds", "deviceId", "port", "startMs"}  # APIInput.targetKeys
-NOT_IN_LINE = "Not in line at the saved location: join first"
+NOT_IN_LINE = "Not in line at the saved location: join first"  # autoOn's (AutoState)
+NOTHING_TO_LEAVE = "Not in line"  # ActionNotes.notOpen(.leave), after a fresh read at ChargePoint
+CHECK_FAILED = "Couldn't check ChargePoint first; nothing was sent"  # ActionNotes.checkFailed
 
 
 def fixture(name: str) -> Any:
@@ -232,7 +237,7 @@ class Brain:
         self.blinks -= 1
         offer = self.in_line and self.offer
         late = self.scenario == "spot-late" and time.monotonic() < getattr(self, "joined_at", 0.0) + SPOT_LATE_SECONDS
-        hidden = self.scenario.startswith("join-lost")
+        hidden = self.scenario.startswith(("join-lost", "join-unseen"))
         if self.in_line and not late and not blinks and not hidden:  # QueueSpotJSON's keys
             spot = {"position": 1 if offer else 3, "building": "x", "chargers": 0, "joinedAt": snap["now"],
                     "state": "ACCEPT_PENDING" if offer else "WAITING",
@@ -336,13 +341,16 @@ class Brain:
             if self.scenario == "leave-fails":
                 return "failed", None
             self.leaves_done += 1
+            if self.scenario in ("join-lost-down", "join-unseen-down") or (
+                    self.scenario == "join-lost-back" and self.leaves_done == 1):
+                return "failed", CHECK_FAILED
             if self.scenario == "leave-blinks" and self.leaves_done == 1:
                 self.blinks = 2
                 return "finished", None
             if self.scenario == "leave-ignored" or (self.scenario == "leave-ignored-once" and self.leaves_done == 1):
                 return "finished", None
             if (self.pace.live or self.scenario == "join-fails") and ("joined" not in self.place or "left" in self.place):
-                return "failed", NOT_IN_LINE
+                return "failed", NOTHING_TO_LEAVE
             self.place["left"] = time.time() - time.monotonic() + moment
             if self.pace.live:
                 self.leaving = (request_id, moment + self.pace.reread)

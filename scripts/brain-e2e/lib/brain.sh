@@ -13,6 +13,9 @@ JOIN_SENT_MS=""
 JOIN_FINISHED=0
 # 1 once the clean-up has dealt with a join that isn't known to have finished: said loudly at the end.
 JOIN_LOST=0
+# 1 when the last leave that ended proves something at ChargePoint (leave_proves), and how it ended.
+LEAVE_PROVED=0
+LEAVE_ENDED=""
 LEAVE_SENT_AT=""
 # What the last watch-only command that was answered set: "off", or "" (on, or not known).
 WATCH_ONLY_SET=""
@@ -275,6 +278,7 @@ request_note() {
 run_command() {
     post_command "$@" || return 1
     wait_request "$REQUEST_ID"
+    [ "$1" != leave ] || leave_proves "$REQUEST_ID" || true
     if [ "$WAIT_OUTCOME" != finished ]; then
         COMMAND_PROBLEM="$1 ended $WAIT_OUTCOME$(request_note "$REQUEST_ID")"
         return 1
@@ -315,9 +319,25 @@ wait_settled() {
     return 1
 }
 
-# confirm_left <seconds>: 0 with JOINED cleared once the snapshot shows no place, and only then: a leave
-# can finish at ChargePoint and not take. 1 when the place is still there that long after the row's end.
+# leave_proves <request id>: after wait_request, whether that leave's end proves the line at ChargePoint:
+# it finished there, or it failed with the brain's exact "Not in line", said only after a fresh read of the
+# line. Any other failure ("Couldn't check ChargePoint first; nothing was sent") proves nothing, whatever the
+# snapshot shows: the place may never have been read. Keep the words as ActionNotes.notOpen(.leave).
+readonly NOT_IN_LINE_NOTE=": Not in line"
+leave_proves() {
+    local note
+    note="$(request_note "$1")"
+    LEAVE_ENDED="$WAIT_OUTCOME$note"
+    LEAVE_PROVED=0
+    [ "$WAIT_OUTCOME" = finished ] || [ "$WAIT_OUTCOME$note" = "failed$NOT_IN_LINE_NOTE" ] || return 1
+    LEAVE_PROVED=1
+}
+
+# confirm_left <seconds>: 0 with JOINED cleared once the snapshot shows no place after a leave that proves
+# it, and only then: a leave can finish at ChargePoint and not take. 1 when the place is still there that
+# long after the row's end.
 confirm_left() {
+    [ "$LEAVE_PROVED" = 1 ] || return 1
     local wait_was="$WAIT_SECONDS" gone=1
     [ "$WAIT_SECONDS" -gt "$1" ] && WAIT_SECONDS="$1"
     wait_snapshot '.spot == null and .readingAfter == null' && gone=0
@@ -396,9 +416,10 @@ leave_plainly() {
 settle_leave() {
     PENDING_LEAVE_ID=""
     wait_request "$1"
+    leave_proves "$1" || true
     case "$WAIT_OUTCOME" in
         finished) confirm_left "$CONFIRM_LEFT_SECONDS" && return 0 ;;
-        failed) confirm_left 1 && return 0 ;; # "not in line" fails, too
+        failed) confirm_left 1 && return 0 ;; # only "Not in line" can prove it
         *)
             PENDING_LEAVE_ID="$1"
             LINE_PROBLEM=" leave-sent-but-not-confirmed($WAIT_OUTCOME)"
@@ -406,7 +427,7 @@ settle_leave() {
             ;;
     esac
     LEAVE_AGAIN=1
-    LINE_PROBLEM=" still-in-line(the leave ended $WAIT_OUTCOME)"
+    LINE_PROBLEM=" still-in-line(the leave ended $LEAVE_ENDED)"
 }
 
 # restore_account: the exit trap's clean-up. Auto off, then the line left (unless held, or Auto
@@ -460,10 +481,11 @@ restore_account() {
         if [ "$HTTP_STATUS" = 200 ]; then ACCEPT_MODE_ORIGINAL=""; else problems="$problems accept-mode-changed"; fi
     fi
     if [ "$JOIN_LOST" = 1 ] && [ "$JOINED" = 0 ]; then
-        warn "ATTENTION: the join isn't known to have finished. A leave was sent and no place shows now, but ChargePoint may still show one. Run scripts/brain-leave-now.sh in a minute: it must say OUT OF LINE."
+        warn "ATTENTION: the join isn't known to have finished. A leave was sent (it ended $LEAVE_ENDED) and no place shows now, but ChargePoint may still show one. Run scripts/brain-leave-now.sh in a minute: it must say OUT OF LINE."
     fi
     if [ -n "$problems" ]; then
         warn "ATTENTION: could not restore the sandbox test account:$problems. Fix it on /dashboard/brain-sandbox (watch-only ON, Auto off, not in line)."
+        [ "$JOINED" = 0 ] || warn "A place may be held even if the dashboard shows none. Run scripts/brain-leave-now.sh now: it must say OUT OF LINE."
         return 1
     fi
     return 0

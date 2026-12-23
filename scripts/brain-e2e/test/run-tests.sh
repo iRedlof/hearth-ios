@@ -522,6 +522,25 @@ expect "the snapshot can't be read after the join: a leave is sent all the same"
 expect "... by the limit" leave_within 5
 expect "... not in line afterwards" not_in_line
 expect "... and ATTENTION, since nothing shows it" out_has "ATTENTION: could not restore the sandbox test account: leave-sent-but-not-confirmed"
+# A leave that fails because ChargePoint can't be read proves nothing, though no place shows.
+unproved_leave() { # unproved_leave <name>
+    expect "$1: exits 1" rc_is 1
+    expect "$1: both leaves are sent" [ "$(leave_targets)" = '[null,null]' ]
+    expect "$1: ATTENTION, in the brain's own words" out_has "still-in-line(the leave ended failed: Couldn't check ChargePoint first; nothing was sent)"
+    expect "$1: it says what to run" out_has "A place may be held even if the dashboard shows none. Run scripts/brain-leave-now.sh now"
+    expect "$1: the place is really still held" fake_is '.inLine and .watchOnly'
+}
+start_fake join-lost-down
+run_e2e --write-record
+unproved_leave "a lost join, and ChargePoint can't be read"
+start_fake join-unseen-down
+run_e2e --write-record
+unproved_leave "a join that finished with no place shown, and ChargePoint can't be read"
+start_fake join-lost-back
+run_e2e --write-record
+expect "ChargePoint can be read again: a second leave goes" [ "$(leave_targets)" = '[null,null]' ]
+expect "... not in line afterwards" not_in_line
+expect "... ATTENTION for the join says how the leave ended" out_has "A leave was sent (it ended finished"
 
 echo "- brain 0.3.12+: a join's row ends before its re-read; the run waits for the place"
 start_fake reread-after
@@ -783,7 +802,7 @@ held_place() {
 leave_by_hand() {
     set +e
     OUT="$(env -i PATH="$PATH" HOME="$CASE_DIR" TMPDIR="$CASE_DIR" HEARTH_HA_URL="$FAKE_URL" HEARTH_HA_TOKEN="$FAKE_TOKEN" \
-        BRAIN_LEAVE_NOW_WAIT_SECONDS=6 bash "$LEAVE_NOW" 2>&1)"
+        BRAIN_LEAVE_NOW_WAIT_SECONDS=6 BRAIN_LEAVE_NOW_RETRY_SECONDS=2 bash "$LEAVE_NOW" 2>&1)"
     RC=$?
     set -e
 }
@@ -797,6 +816,7 @@ held_place ok
 leave_by_hand
 expect "it exits 0" rc_is 0
 expect "it says OUT OF LINE" out_has "OUT OF LINE"
+expect "... and to look once in the ChargePoint app" out_has "Look once in the ChargePoint app too"
 expect "Auto off, watch-only off, leave, watch-only on" [ "$(sent_words)" = '["autoOff","watchOnlyOff","leave","watchOnlyOn"]' ]
 expect "the last two looks are 3 s apart" awk -v d="$(last_looks_apart)" 'BEGIN { exit !(d >= 3) }'
 expect "not in line, watch-only on" fake_is '(.inLine | not) and .watchOnly'
@@ -821,6 +841,23 @@ expect "... it says so" out_has "NOT CONFIRMED"
 expect "... with what to do next" out_has "/dashboard/brain-sandbox"
 expect "... never OUT OF LINE" out_lacks "OUT OF LINE,"
 expect "... after 3 leaves, with watch-only on" fake_is '.watchOnly and .inLine'
+held_place join-lost-down
+leave_by_hand
+expect "a lost join, and ChargePoint can't be read: exits 1" rc_is 1
+expect "... STILL UNKNOWN, in the brain's own words" out_has "STILL UNKNOWN: no leave could show whether the place is gone. The last of 3 ended failed: Couldn't check ChargePoint first; nothing was sent"
+expect "... never OUT OF LINE" out_lacks "OUT OF LINE,"
+expect "... with what to do next" out_has "Wait 2 minutes and run this script again"
+expect "... after 3 leaves, 2 s apart here" [ "$(jq -s '[.[] | select(.body.command == "leave") | .t] | length == 3 and .[1] - .[0] >= 2 and .[2] - .[1] >= 2' "$REQUEST_LOG")" = true ]
+expect "... the place is really still held, watch-only on" fake_is '.inLine and .watchOnly'
+held_place join-lost-back
+leave_by_hand
+expect "ChargePoint can be read again: OUT OF LINE after the second leave" rc_is 0
+expect "... two leaves" [ "$(leave_targets)" = '[null,null]' ]
+expect "... really out of line" fake_is '(.inLine | not) and .watchOnly'
+held_place join-fails
+leave_by_hand
+expect "nothing held: the brain's \"Not in line\" is enough" rc_is 0
+expect "... after one leave" [ "$(leave_targets)" = '[null]' ]
 held_place leave-stuck
 leave_by_hand
 expect "a leave that never ends is NOT CONFIRMED" out_has "NOT CONFIRMED: the leave is not known to have ended"
@@ -1055,6 +1092,15 @@ for who in "trial $LET_GO (held 15:00:00)" "trial $$ (held 15:00:00)" "trial (he
     [ "$who" = "trial (held 15:00:00)" ] && name="... of no process"
     refused_as_busy "$name" "xcodebuild.lock is held"
 done
+mkdir "$WORK/slow"
+printf '#!/bin/sh\nexec sleep 20\n' >"$WORK/slow/lsof"
+chmod +x "$WORK/slow/lsof"
+start_fake ok
+echo "trial $HOLDER (held 15:00:00)" >"$LOCKS/xcodebuild.who"
+SECONDS=0
+PATH="$WORK/slow:$PATH" quiet_run 1
+refused_as_busy "a lock whose holder can't be looked up" "xcodebuild.lock is held"
+expect "... within 15 s" [ "$SECONDS" -lt 15 ]
 free_locks
 start_fake ok
 : >"$LOCKS/portal.lock"
