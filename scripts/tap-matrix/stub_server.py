@@ -243,6 +243,52 @@ def app_said(category, words, since):
     return said_since(got.stdout.splitlines(), words, since) if got.returncode == 0 else None
 
 
+OPEN = {}   # connections whose request hasn't come yet: the caller's address -> when it connected
+SILENT_S = 20   # a connection may take this long to say what it wants (longer than the app waits for an answer)
+
+
+class StubServer(ThreadingHTTPServer):
+    """Every connection in its own thread, from the first byte. The TLS handshake used to be part of accepting, so one
+    connection that said nothing kept every later request out, and the log then read as if nothing had been sent
+    (2026-12-22). A connection that ends without a request is logged ("noRequest"), and one that is still open without
+    one is counted ("waiting" in the log's answer): nobody can take either for "nothing was sent"."""
+    daemon_threads = True
+    request_queue_size = 128
+
+    def __init__(self, address, handler, tls=None):
+        self.tls = tls
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):   # in the accepting loop: nothing here may wait
+        with LOCK:
+            OPEN[client_address] = time.time()
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            request.settimeout(SILENT_S)
+            if self.tls:
+                request = self.tls.wrap_socket(request, server_side=True)
+            self.finish_request(request, client_address)
+        except OSError:   # it went away or never spoke TLS: logged below if its request never came
+            pass
+        except Exception:
+            self.handle_error(request, client_address)
+        finally:
+            with LOCK:
+                opened = OPEN.get(client_address)
+            if opened is not None:
+                record({"kind": "noRequest", "opened": opened})
+                arrived(client_address)
+            self.shutdown_request(request)
+
+
+def arrived(client_address):
+    """The connection's request is in the log (or was a question about the log): it is no longer waited for."""
+    with LOCK:
+        OPEN.pop(client_address, None)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "HearthTapMatrixStub/1"
 
@@ -290,8 +336,12 @@ class Handler(BaseHTTPRequestHandler):
         p = u.path
         raw, parsed = self.body() if method in ("POST", "PUT") else (b"", None)
         if p.startswith("/_stub/"):
-            return self.control(method, p, u, parsed)
+            if p in ("/_stub/log", "/_stub/probe"):   # the question itself isn't a request that is missing
+                arrived(self.client_address)
+            self.control(method, p, u, parsed)
+            return arrived(self.client_address)
         self.note(raw, parsed)
+        arrived(self.client_address)
         with LOCK:
             ha_code = STATE["ha"]
         if ha_code != 200 and (p.startswith("/api/") or p == "/auth/token"):
@@ -379,8 +429,11 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/_stub/log":
             since = int((parse_qs(u.query).get("since") or ["0"])[0])
             with LOCK:
-                entries = [e for e in LOG if e["seq"] > since]
-                return self.reply(200, {"seq": len(LOG), "stage": STATE["stage"], "entries": entries})
+                answer = {"seq": len(LOG), "stage": STATE["stage"], "entries": [e for e in LOG if e["seq"] > since], "waiting": len(OPEN)}
+            return self.reply(200, answer)   # not under the lock: a reader that stalls must not stop the log
+        if p == "/_stub/probe" and method == "POST":   # proof, after a case's wait, that the stub was taking requests
+            record({"kind": "probe", "id": (parsed or {}).get("id")})
+            return self.reply(200, {"ok": True})
         if p == "/_stub/reset" and method == "POST":
             with LOCK:
                 LOG.clear(); STATE["rows"] = []
@@ -452,10 +505,9 @@ def main():
     LOG_FILE["path"] = args.log
     if args.stage and not load_stage(args.stage):
         sys.exit(f"stub: no stage {args.stage}")
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)   # loopback only, by construction
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(args.cert, args.key)
-    server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    server = StubServer(("127.0.0.1", args.port), Handler, tls=ctx)   # loopback only, by construction
     print(f"stub listening on https://127.0.0.1:{args.port}", flush=True)
     server.serve_forever()
 

@@ -3294,6 +3294,16 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(TapMatrix.readLog(["seq": 7, "entries": [unlock]], since: 5).readable, "an entry missing")
         XCTAssertFalse(TapMatrix.readLog(["seq": 2, "entries": [[String: Any]]()], since: 5).readable, "the log was cleared")
         XCTAssertFalse(TapMatrix.readLog(["seq": 0, "entries": [[String: Any]]()], since: -1).readable, "the place wasn't known")
+        let probed: [String: Any] = ["kind": "probe", "id": "p"], silent: [String: Any] = ["kind": "noRequest", "opened": 1.0]
+        XCTAssertNil(TapMatrix.unproven(["entries": [unlock, probed], "waiting": 0], probe: "p"), "the probe came through and nothing is missing")
+        for (answer, why) in [(nil, "no answer"), (["entries": [probed]], "an answer that doesn't count the silent connections"),
+                              (["entries": [unlock], "waiting": 0], "no probe"), (["entries": [["kind": "probe", "id": "q"]], "waiting": 0], "an older probe"),
+                              (["entries": [probed], "waiting": 1], "a connection still silent"),
+                              (["entries": [silent, probed], "waiting": 0], "a connection that ended silent")] as [([String: Any]?, String)] {
+            XCTAssertNotNil(TapMatrix.unproven(answer, probe: "p"), why)
+        }
+        XCTAssertEqual(TapMatrix.logFault(Log(entries: [], unproven: "x")), "x"); XCTAssertNil(TapMatrix.logFault(Log(entries: [])))
+        XCTAssertNotNil(TapMatrix.logFault(Log(entries: [], readable: false)))
         let none = Log(entries: []), unread = Log(entries: [], readable: false), sent = Log(entries: [unlock]), again = Log(entries: [check])
         XCTAssertFalse(TapMatrix.isQuiet(front: "springboard", unread), "an unread log was quiet")
         XCTAssertFalse(TapMatrix.appNoSendPass(unread)); XCTAssertFalse(TapMatrix.appReadsPass(unread))

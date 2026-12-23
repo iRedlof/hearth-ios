@@ -392,9 +392,9 @@ final class TapMatrix {
             let refresh = keys.firstIndex(of: "Check again")
             if let refresh { keys.remove(at: refresh) }
             defer { if (target["steps"] as? [[String: Any]] ?? []).contains(where: { $0["stub"] != nil }) { reseed() } }   // what it changed goes back
-            let front = frontmost(), log = stubLog(since: seq)
+            let front = frontmost(), log = provenLog(since: seq)
             let fault = lastAmbiguity ?? lastReadFault ?? (refresh == nil ? "the card's ↻ isn't drawn" : nil) ?? (cardShowing() ? nil : "not on the Home Screen")
-                ?? (log.readable ? nil : "the stub's log couldn't be read") ?? (target["kind"] as? String == "key" ? nil : "not a single key")
+                ?? Self.logFault(log) ?? (target["kind"] as? String == "key" ? nil : "not a single key")
             return record(gid: gid, row: row, target: describe(target), pass: false,
                           detail: lastAmbiguity ?? "target not found on the card; it draws \(labels(in: frame()).map { ($0.isButton ? "[b] " : "") + $0.label })",
                           facts: facts(tapped: false, front: front, screen: nil, log: log, keys: keys, fault: fault))
@@ -1234,7 +1234,7 @@ final class TapMatrix {
         let onHome = ["noop", "reads", "step", "closes", "early", "sends", "refused", "inPlace", "busy", "drawn"].contains(outcome) ? cardShowing() : true
         // (openAppKey proves its card is back above, after returning to the Home Screen.)
         if !onHome { pass = false }
-        let last = stubLog(since: seq), sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,
+        let last = provenLog(since: seq), sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,
                                                                 front: front, judged: log, last: last, seq: seq)
         if sealed != nil { pass = false }
         let fault = readFaults.first ?? rehostFault ?? Self.harnessFault(sealed)
@@ -1609,8 +1609,8 @@ final class TapMatrix {
             }
             if let failure {
                 // As on the widget: the key row's lines, all of them, exactly; anything misread is no symptom.
-                let front = frontmost(), log = stubLog(since: seq)
-                let fault = lastAmbiguity ?? (lockCell() == nil ? "the Live Activity isn't showing" : nil) ?? (log.readable ? nil : "the stub's log couldn't be read")
+                let front = frontmost(), log = provenLog(since: seq)
+                let fault = lastAmbiguity ?? (lockCell() == nil ? "the Live Activity isn't showing" : nil) ?? Self.logFault(log)
                 let keys = ScreenText.read(keyRow(card)).map(\.text).sorted()
                 record(gid: gid, row: row, target: describe(target), pass: false, detail: failure,
                        facts: facts(tapped: !taps.isEmpty, front: front, screen: nil, log: log, keys: keys, fault: fault))
@@ -1756,7 +1756,7 @@ final class TapMatrix {
         case "opensApp", "exception": pass = front == "hearth" && screen == expect["screen"] as? String && !log.opens.contains { !$0.hasPrefix("hearth://") }
         default: pass = false
         }
-        let last = stubLog(since: seq), sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,
+        let last = provenLog(since: seq), sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,
                                                                 front: front, judged: log, last: last, seq: seq)
         if sealed != nil { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) provenOpen=\(provenOpen) "
@@ -2140,7 +2140,7 @@ final class TapMatrix {
         }
         if outcome == "appSends" || outcome == "appReads" || outcome == "appShows" { pass = pass && frontmost() == "hearth" }
         // Read again: what was sent is known, and is still what was judged (the plug re-check aside: the app's own).
-        let last = stubLog(since: seq)
+        let last = provenLog(since: seq)
         let sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect, front: "hearth", judged: log, last: last, seq: seq)
         if sealed != nil { pass = false }
         let detail = "front=\(frontmost()) services=\(log.services) commands=\(log.commands.map { $0.0 }) reads=\(log.reads) opens=\(log.opens)"
@@ -3634,6 +3634,8 @@ final class TapMatrix {
         let entries: [[String: Any]]
         /// False when the stub didn't answer: then "nothing was sent" is not known, and no verdict may rest on it.
         var readable = true
+        /// Why the stub may have missed something, though it answered (`unproven`): what was sent then still counts, "nothing" doesn't.
+        var unproven: String?
         /// The log's length at this read: the next case starts exactly here (review of 7f18434f, C).
         var end = -1
         /// The brain's plug re-check: it changes nothing at ChargePoint, but it is NOT traffic-free (it
@@ -3742,6 +3744,34 @@ final class TapMatrix {
 
     func stubLog(since seq: Int) -> StubLog { Self.readLog(seq < 0 ? nil : stubGet("/_stub/log?since=\(seq)"), since: seq) }
 
+    /// The log a verdict rests on: read after the case's wait together with a probe posted just before, so an empty one says
+    /// "nothing was sent" and not "nothing got through" (2026-12-22: one silent connection could keep the app's requests out).
+    /// A connection still without a request gets 8 s to say what it wants.
+    func provenLog(since seq: Int) -> StubLog {
+        let until = Date().addingTimeInterval(8)
+        while true {
+            let probe = UUID().uuidString
+            stubPost("/_stub/probe", ["id": probe])   // that it arrived is read from the log itself
+            let answer = seq < 0 ? nil : stubGet("/_stub/log?since=\(seq)")
+            var log = Self.readLog(answer, since: seq)
+            log.unproven = Self.unproven(answer, probe: probe)
+            if log.unproven == nil || answer?["waiting"] as? Int ?? 0 == 0 || Date() > until { return log }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+    }
+
+    /// Why "nothing was sent" can't be said from this answer, or nil (pure, self-tested): the probe isn't in it, or a
+    /// connection since then brought no request.
+    static func unproven(_ answer: [String: Any]?, probe: String) -> String? {
+        guard let entries = answer?["entries"] as? [[String: Any]], let waiting = answer?["waiting"] as? Int,
+              entries.contains(where: { $0["kind"] as? String == "probe" && $0["id"] as? String == probe })
+        else { return "not judged: the stub's log doesn't hold the probe sent after the wait" }
+        let silent = entries.filter { $0["kind"] as? String == "noRequest" }.count + waiting
+        return silent == 0 ? nil : "not judged: \(silent) connection(s) to the stub brought no request"
+    }
+
+    static func logFault(_ log: StubLog) -> String? { log.readable ? log.unproven : "the stub's log couldn't be read" }
+
     /// An answer that isn't the whole log since `seq` (none, no entries, a log shorter than `seq`) is unreadable, never empty.
     static func readLog(_ answer: [String: Any]?, since seq: Int) -> StubLog {
         guard let entries = answer?["entries"] as? [[String: Any]], let end = answer?["seq"] as? Int, seq >= 0,
@@ -3817,6 +3847,7 @@ final class TapMatrix {
         return setupFault ?? Self.crashFault(outcome: outcome, front: front, state: hearth.state)
             ?? Self.sealFault(judged: judged, last: last, was: judgedTap?.rechecks ?? .init())
             ?? Self.undeclared(outcome: outcome, expect: expect, log: last, after: after)
+            ?? last.unproven.map { "LOG FAULT: \($0)" }   // last: a send that is wrong stays a failure, whatever else is missing
     }
 
     /// The last tap judged, and the log as its verdict saw it.
