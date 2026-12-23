@@ -39,6 +39,10 @@ public enum LiveReadPolicy {
     /// An owner's refresh during a run pulls the run's next map read forward to now, at most this
     /// often per account: a map read this recent pulls nothing.
     public static let refreshGap: TimeInterval = 20
+    /// A paced read that follows the map read is timed from that read's start while the reply took
+    /// no longer than this (QA-54): the run's reads start evenly, ChargePoint's replies do not. A slower
+    /// one is timed from its end, so no two paced reads are ever closer than the pace less this.
+    static let paceSlack: TimeInterval = 5
     /// A refresh pulls the session's numbers forward at most this often.
     public static let refreshDetailGap: TimeInterval = 60
     /// The reads owner refreshes may pull forward per account in any rolling hour (status and

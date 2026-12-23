@@ -66,18 +66,25 @@ import Testing
         return h
     }
 
-    @Test(arguments: ["none left", "unknown", "declined"])
+    /// QA-104 (0.3.42): a re-read that leaves the count out (unknown) no longer refuses the snooze
+    /// (only an explicit 0 does), so it is sent; refused by ChargePoint, the offer is accepted at
+    /// once, as any declined snooze ("unknown, declined"). Until 0.3.41 the re-read refused it.
+    @Test(arguments: ["none left", "unknown, declined", "declined"])
     func aSnoozeThatDidNotLandIsAcceptedAtOnce(_ branch: String) async throws {
+        let declined = StubChargePoint.Reply.http(200, body: StubActionBodies.declined)
         let h: RuntimeHarness = switch branch {
         case "none left": try await Self.fullSpeedOffer(preflight: A.detail(left: 0))
-        case "unknown": try await Self.fullSpeedOffer(preflight: StubActionBodies.unknownOfferDetail)
-        default: try await Self.fullSpeedOffer(snooze: .http(200, body: StubActionBodies.declined))
+        case "unknown, declined":
+            try await Self.fullSpeedOffer(snooze: declined, preflight: StubActionBodies.unknownOfferDetail)
+        default: try await Self.fullSpeedOffer(snooze: declined)
         }
         defer { h.cleanup() }
+        let sent = branch != "none left"
         #expect(h.stub.count(.accept) == 1, "\(branch): accepted at once")
-        #expect(h.stub.count(.snooze) == (branch == "declined" ? 1 : 0), "\(branch)")
-        // Ruling F-39: "no snoozes left" only when the count really is 0 or unknown.
-        let note = branch == "declined" ? "Accepted at about 3.3 kW: couldn't snooze"
+        #expect(h.stub.count(.snooze) == (sent ? 1 : 0), "\(branch)")
+        // Ruling F-39: "no snoozes left" only when the count really is 0 or unknown; a snooze
+        // ChargePoint refused is "couldn't snooze".
+        let note = sent ? "Accepted at about 3.3 kW: couldn't snooze"
             : "Accepted at about 3.3 kW: no snoozes left"
         #expect(A.alerts(h).contains { $0.contains(note) }, "\(A.alerts(h))")
         #expect(!Self.driveNow(h), "never Drive now for an offer not accepted")
@@ -85,6 +92,18 @@ import Testing
         h.stub.setDefault(.accept, .http(200, body: StubActionBodies.declined))
         await h.runFor(120)
         #expect(h.stub.count(.snooze) <= 1)
+        #expect(!Self.driveNow(h))
+    }
+
+    /// QA-104 (0.3.42): Full speed decided the snooze on ChargePoint's count (1); its own re-read
+    /// leaving the count out is not a 0, so the snooze goes, and ChargePoint's confirmation holds:
+    /// snoozed, not accepted.
+    @Test func aFullSpeedSnoozeWhoseReReadLeavesOutTheCountIsSent() async throws {
+        let h = try await Self.fullSpeedOffer(preflight: StubActionBodies.unknownOfferDetail)
+        defer { h.cleanup() }
+        #expect(h.stub.count(.snooze) == 1)
+        #expect(h.stub.count(.accept) == 0)
+        #expect(A.alerts(h).contains { $0.contains("Snoozed: other port in use") }, "\(A.alerts(h))")
         #expect(!Self.driveNow(h))
     }
 

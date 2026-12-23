@@ -16,6 +16,29 @@
 # goes only to HEARTH_HA_URL.
 
 readonly CURL_TIMEOUT=60
+# While a place may be held no call may use up the time to leave it: in line a call gets at most
+# IN_LINE_CURL_MS, and never runs past the moment to leave (line_stop_ms); once leaving,
+# URGENT_CURL_SECONDS.
+readonly IN_LINE_CURL_MS=5000
+readonly URGENT_CURL_SECONDS=2
+readonly MIN_CURL_MS=200
+
+# call_timeout: this call's limit in seconds.
+call_timeout() {
+    local left
+    if [ "$JOINED" != 1 ]; then
+        echo "$CURL_TIMEOUT"
+        return 0
+    fi
+    if [ "$TARGET_WAIT" != 1 ] && ! watching_line; then
+        echo "$URGENT_CURL_SECONDS"
+        return 0
+    fi
+    left=$(($(line_stop_ms) - $(now_ms)))
+    [ "$left" -gt "$IN_LINE_CURL_MS" ] && left="$IN_LINE_CURL_MS"
+    [ "$left" -lt "$MIN_CURL_MS" ] && left="$MIN_CURL_MS"
+    printf '%d.%03d\n' $((left / 1000)) $((left % 1000))
+}
 
 # http_setup: the work directory and the auth header file.
 http_setup() {
@@ -34,7 +57,8 @@ http_teardown() {
 # _ha_request <method> <path under the HA base> [json body] [extra header]
 _ha_request() {
     local method="$1" path="$2" body="${3:-}" header="${4:-}"
-    local args=(-sS --noproxy '*' --proto '=https,http' --max-redirs 0 -m "$CURL_TIMEOUT" -o "$HTTP_BODY"
+    leave_when_due
+    local args=(-sS --noproxy '*' --proto '=https,http' --max-redirs 0 -m "$(call_timeout)" -o "$HTTP_BODY"
         -w '%{http_code}' -X "$method" -H "@$AUTH_HEADER")
     if [ -n "$body" ]; then
         printf '%s' "$body" >"$WORK_DIR/request"
@@ -46,8 +70,12 @@ _ha_request() {
     esac
     [ -n "$header" ] && args+=(-H "$header")
     : >"$HTTP_BODY"
+    local before took
+    before="$(now_ms)"
     HTTP_STATUS="$(curl "${args[@]}" "$HA_BASE$path" 2>/dev/null)" || HTTP_STATUS="000"
     [[ "$HTTP_STATUS" =~ ^[0-9]{3}$ ]] || HTTP_STATUS="000"
+    took=$(($(now_ms) - before))
+    [ "$took" -le "$SLOWEST_CALL_MS" ] || SLOWEST_CALL_MS="$took"
 }
 
 # sandbox_call <method> <sub path> [json body] [extra header]

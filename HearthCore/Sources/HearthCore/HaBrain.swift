@@ -222,8 +222,6 @@ enum HaBrainPath {
     static let source = "iphone"
     /// The longest brain reason passed on in `.refused` (the brain's are one short sentence).
     static let maxReasonLength = 200
-    /// `HaError` codes that mean Home Assistant refused the sign-in (see `isSignInRefusal`).
-    static let signInRefusalCodes: Set<Int> = [400, 401, 403]
 
     static func phone(_ instance: HaBrainInstance, _ endpoint: HaBrainEndpoint) -> String {
         "\(root)/\(instance.rawValue)/phone/\(endpoint.phonePath)"
@@ -245,7 +243,7 @@ extension HaClient {
         do {
             (data, code) = try await brainSend("GET", .snapshot, body: nil, instance: instance, install: install)
         } catch {
-            return Self.isSignInRefusal(error) ? .signedOut : .noAnswer
+            return haSignedOut(error) ? .signedOut : .noAnswer
         }
         switch code {
         case 200..<300:
@@ -264,14 +262,6 @@ extension HaClient {
     /// Today's probe on the legacy route (production, no install id).
     func brainProbe() async -> HaBrainProbe { await brainProbe(.production, install: nil) }
 
-    /// A refused Home Assistant sign-in: `send`'s 401, or `HaAuth` renewal refused by the token
-    /// endpoint (400 revoked refresh token, 401/403 rejected or inactive user). A token endpoint
-    /// that is down (5xx) or unreachable is no answer, not a sign-out.
-    static func isSignInRefusal(_ error: Error) -> Bool {
-        guard let ha = error as? HaError else { return false }
-        return HaBrainPath.signInRefusalCodes.contains(ha.code)
-    }
-
     /// What a `brainSnapshotJson()` failure says about the brain, exactly as `brainProbe()` would
     /// have read the same answer, so a fetch can update the brain-mode verdict without a second
     /// call. The brain's own statuses are told from a refused Home Assistant sign-in by their line
@@ -287,7 +277,7 @@ extension HaClient {
             default: return .noAnswer
             }
         }
-        return isSignInRefusal(error) ? .signedOut : .noAnswer
+        return haSignedOut(error) ? .signedOut : .noAnswer
     }
 
     /// The brain's snapshot JSON (the dashboard's `BrainSnapshot`, with the iPhone's `phone` view),

@@ -236,8 +236,9 @@ private func offerFrom(_ st: [String: Any], _ stations: [Any]?) -> CpOffer? {
     if id > 0, let stations {
         name = stations.compactMap { asObject($0) }.first { optLong($0, "deviceId") == id }.map { optString($0, "name") } ?? ""
     }
+    let times = CpNumberLimits.offerTimes(start: start, length: duration) ?? (startMs: 0, untilMs: 0)
     return CpOffer(deviceId: id, port: optInt(st, "portNo"), charger: chargerName(name),
-                   untilMs: (start > 0 && duration > 0) ? (start + duration) * 1000 : 0, startMs: start * 1000)
+                   untilMs: times.untilMs, startMs: times.startMs)
 }
 
 /// Your waitlist state, from your status + (in line) your place.
@@ -282,11 +283,18 @@ public func cpSessionId(_ statusJson: String?) -> Int64? {
     return id > 0 ? id : nil
 }
 
+/// Whether `object` has an `error` or `error_message`. A key that is null says nothing went wrong.
+func cpSaysError(_ object: [String: Any]) -> Bool {
+    ["error", "error_message"].contains { key in object[key].map { !($0 is NSNull) } ?? false }
+}
+
 /// A session's numbers from ChargePoint's session details (`charging_status`); error/no reply -> nil.
 public func cpChargingFrom(_ detailJson: String?) -> CpCharging? {
     guard let root = asObject(parse(detailJson)), let c = asObject(root["charging_status"]) else { return nil }
-    if c["error_message"] != nil || c["error"] != nil { return nil }
-    let seconds = (optDoubleFinite(c, "session_time") ?? optDoubleFinite(c, "charging_time")).map { Int($0 / 1000) }
+    if cpSaysError(c) { return nil }
+    let seconds = (optDoubleFinite(c, "session_time") ?? optDoubleFinite(c, "charging_time"))
+        .flatMap { CpNumberLimits.sessionLength($0 / 1000) }.map { Int($0) }
+    func reading(_ key: String) -> Double? { optDoubleFinite(c, key).flatMap(CpNumberLimits.reading) }
     var vehicle: String? = nil
     if let v = asObject(c["vehicle_info"]) {
         let s = [optString(v, "make"), optString(v, "model")].filter { !$0.isEmpty }.joined(separator: " ")
@@ -295,11 +303,11 @@ public func cpChargingFrom(_ detailJson: String?) -> CpCharging? {
     let device = optString(c, "device_name")
     return CpCharging(
         sessionId: optLong(c, "session_id"),
-        powerKw: optDoubleFinite(c, "power_kw"),
-        energyKwh: optDoubleFinite(c, "energy_kwh"),
+        powerKw: reading("power_kw"),
+        energyKwh: reading("energy_kwh"),
         minutes: seconds.map { $0 / 60 },
         canStop: optBool(c, "stop_charge_supported") && ((c["enable_stop_charging"] as? NSNumber)?.boolValue ?? true),
-        miles: optDoubleFinite(c, "miles_added"),
+        miles: reading("miles_added"),
         seconds: seconds,
         vehicle: vehicle,
         charger: device.isEmpty ? nil : device)

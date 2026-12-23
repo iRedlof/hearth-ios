@@ -220,12 +220,26 @@ struct HostHarness {
             .appendingPathComponent("brain-host-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let clock = ManualClock(t0)
+        let registry = StubRegistry(role: role, root: root, clock: clock, ids: ids)
+        return try await open(role: role, root: root, clock: clock, registry: registry, saved: saved, stubs: stubs,
+                              wrap: wrap)
+    }
+
+    /// The brain started again on the same files, accounts and clock: a new process.
+    func restarted(stubs: [AccountId: StubChargePoint] = [:]) async throws -> HostHarness {
+        try await Self.open(role: host.role, root: root, clock: clock, registry: registry, saved: nil, stubs: stubs)
+    }
+
+    private static func open(role: BrainRole, root: URL, clock: ManualClock, registry: StubRegistry,
+                             saved: CpCredentials?, stubs: [AccountId: StubChargePoint],
+                             wrap: (@Sendable (AccountId, @escaping CpClient.Transport) -> CpClient.Transport)? = nil)
+        async throws -> HostHarness {
         let secrets = SecretRegistry()
         await secrets.add(credentials: [apiSecret])
-        let registry = StubRegistry(role: role, root: root, clock: clock, ids: ids)
         let gate = StubGate()
         let logs = LogCapture()
         let accounts = Accounts()
+        let runs = ActiveRuns()
         let factory: AccountUnitFactory = { record, directory, pause in
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let stub = stubs[record.id] ?? StubChargePoint()
@@ -233,7 +247,7 @@ struct HostHarness {
                 dir: directory, secrets: secrets, clock: clock, saved: saved, stub: stub, role: role, id: record.id,
                 admission: gate, transport: gate.transport(wrap?(record.id, stub.transport) ?? stub.transport,
                                                            account: record.id), pause: pause,
-                phoneSeenAt: record.lastSeenAt ?? record.createdAt)
+                phoneSeenAt: record.lastSeenAt ?? record.createdAt, runs: runs)
             let queue = CommandQueue()
             accounts.add(h, queue)
             return AccountUnit(id: record.id, runtime: h.runtime, commands: queue, pause: pause)

@@ -209,10 +209,10 @@ public func cpManualKeys(_ s: CpState) -> [CpKey] {
     switch state {
     case "ACCEPT_PENDING":
         return [CpKey(command: "accept", label: "Accept"),
-                (s.snoozesLeft ?? 0) > 0 ? CpKey(command: "snooze", label: "Snooze") : CpKey(command: "leave", label: "Leave")]
+                cpSnoozeMayBeLeft(s.snoozesLeft) ? CpKey(command: "snooze", label: "Snooze") : CpKey(command: "leave", label: "Leave")]
     case "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN":
         return [CpKey(command: "open", label: cpOpenAppKeyLabel),
-                (s.snoozesLeft ?? 0) > 0 ? CpKey(command: "snooze", label: "Snooze") : CpKey(command: "leave", label: "Leave")]
+                cpSnoozeMayBeLeft(s.snoozesLeft) ? CpKey(command: "snooze", label: "Snooze") : CpKey(command: "leave", label: "Leave")]
     case "PASS": return [CpKey(command: "unsnooze", label: "Rejoin"), CpKey(command: "leave", label: "Leave")]
     case "CHARGING", "PENDING_PLUG_OUT", "OVER_STAYED": return [CpKey(command: "open", label: cpOpenAppKeyLabel)]
     case "CHARGING_FAULT", "DIB_PLUG_OUT": return [CpKey(command: "still", label: "Keep charging"), CpKey(command: "done", label: "I'm done")]

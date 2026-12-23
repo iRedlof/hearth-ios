@@ -292,7 +292,8 @@ private func thermostatPresentation(_ evidence: ThermostatRawEvidence) -> Thermo
         if evidence.configuration == .needsAuthentication { recovery = .authentication }
         else if [.unconfigured, .invalid].contains(evidence.configuration) { recovery = .setup }
         else if let failure = evidence.failures[evidence.entityID] {
-            recovery = failure.reason == .authentication ? .authentication : .readFailed
+            // By its words too: a command's own read, or one stored before QA-186, gives no reason.
+            recovery = failure.reason == .authentication || beaconNeedsSignIn(failure.message) ? .authentication : .readFailed
         }
     }
     let retained = [.sharedStoreUnavailable, .readingsNotSaved, .selectionChanged, .operationNotSaved].contains(recovery)
