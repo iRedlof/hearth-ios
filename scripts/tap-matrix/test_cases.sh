@@ -636,12 +636,23 @@ for gid, g in seeds.items():
     if not gid.startswith(("cpw:", "cpb:")) or gid.count(":") != 1: continue
     for c in g["cases"]:
         if c["expect"]["outcome"] == "sends" and c["target"]["kind"] == "flow": answers.setdefault((gid[:3], c["expect"]["command"]), set()).add(c["row"])
-assert {k[1] for k in answers if k[0] == "cpw"} == {"accept", "snooze", "leave", "unsnooze", "stop", "done"}
+assert {k[1] for k in answers if k[0] == "cpw"} == {"accept", "snooze", "leave", "rejoin", "stop", "done"}
+# A command is judged by the word the phone sends, read here from the app's own code: 13 cases waited for the card's "unsnooze", which is sent
+# as "rejoin", so none of them could ever pass.
+import re as words_re
+code = source("HearthKit/Sources/HearthKit/CpBrainCommand.swift") + source("HearthKit/Sources/HearthKit/CpBrainPlugCheck.swift")
+action = code[code.index("public static func action("):code.index("static let autoOffName")]
+own = words_re.search(r'case ([^:]+):\s+return CpBrainCommandRequest\(word: name', action)[1]
+sends = set(words_re.findall(r'"(\w+)"', own)) | set(words_re.findall(r'word: "(\w+)"', code))
+used = {c["expect"]["command"] for g in seeds.values() for c in g["cases"] if c["expect"].get("command")} | \
+       {w for g in seeds.values() for c in g["cases"] for s in (c["target"].get("steps") or []) for w in s.get("sent") or [] if "." not in w}
+assert {"accept", "rejoin", "joinAuto", "checkPlugs"} <= sends and "unsnooze" not in sends and used <= sends, ("a case waits for a word the phone never sends", used - sends)
+print("ok   every command a case waits for is a word the phone sends")
 assert {k[1] for k in answers if k[0] == "cpb"} == {"join", "joinAuto", "autoOff", "autoOn"}
 modes = {}
 for gid, g in seeds.items():
     mode = g["seed"].get("commandMode")
-    if gid.startswith(("cpw:", "cpb:")) and mode: modes.setdefault((gid[:3], gid.split(":")[3] if gid.count(":") == 3 else "accept"), {})[mode] = g["cases"]
+    if gid.startswith(("cpw:", "cpb:")) and mode: modes.setdefault((gid[:3], gid.split(":")[3].replace("unsnooze", "rejoin") if gid.count(":") == 3 else "accept"), {})[mode] = g["cases"]
 assert set(modes) == set(answers), set(modes) ^ set(answers)
 for (surface, command), by in modes.items():
     assert set(by) == ({"fail", "lost", "hang"} if command == "accept" else {"fail", "lost", "slow"}), (surface, command)

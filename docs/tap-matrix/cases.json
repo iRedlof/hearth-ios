@@ -4367,7 +4367,7 @@
     },
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "cpw:19-snoozed#2",
@@ -7782,7 +7782,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -7804,7 +7804,7 @@
    "cases": [
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "cpw:19-snoozed:fail:unsnooze#0",
@@ -7830,7 +7830,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -7869,7 +7869,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -7891,7 +7891,7 @@
    "cases": [
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "cpw:19-snoozed:lost:unsnooze#0",
@@ -7923,7 +7923,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -7968,7 +7968,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -12855,7 +12855,7 @@
     },
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "la:19-snoozed#2",
@@ -16879,7 +16879,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -16906,7 +16906,7 @@
    "cases": [
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "la:19-snoozed:fail:unsnooze#0",
@@ -16945,7 +16945,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -16997,7 +16997,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -17024,7 +17024,7 @@
    "cases": [
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "la:19-snoozed:lost:unsnooze#0",
@@ -17062,7 +17062,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -17113,7 +17113,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -18377,7 +18377,7 @@
     },
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "di:19-snoozed#2",

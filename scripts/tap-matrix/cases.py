@@ -35,7 +35,13 @@ STEP_ANY = ["Not yet", "Tap Accept now again to confirm", "Tap Accept again to c
             "Rejoin the line now?"]
 
 
+# The card's name for a command where the phone sends another word to the brain (CpBrainCommandRequest.action): the stub's log has the sent one.
+SENT_AS = {"unsnooze": "rejoin"}
+
+
 def expect(outcome, **kw):
+    if "command" in kw:
+        kw["command"] = SENT_AS.get(kw["command"], kw["command"])
     return dict(outcome=outcome, **kw)
 
 
@@ -93,7 +99,7 @@ def STEP_OPEN(*words):
 
 def SENT(*names):
     """A mark whose set-up steps send these, each once at most; anything else sent before it fails the case."""
-    return {"mark": True, "sent": list(names)}
+    return {"mark": True, "sent": [SENT_AS.get(n, n) for n in names]}
 
 
 
