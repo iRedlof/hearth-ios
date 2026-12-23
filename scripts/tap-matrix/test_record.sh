@@ -257,7 +257,7 @@ P
 session() {   # session <method>: what sim_session.sh's method step does with $PLAY; $code is its exit
   : > "$s/r.jsonl"; : > "$s/w/methods.jsonl"; echo "$1" > "$s/w/expected-methods.txt"; code=0
   out="$(env PATH="$bin:$PATH" TAPMATRIX_WORK="$s/w" TAPMATRIX_EVIDENCE="$s/ev" TAPMATRIX_RESULTS_FILE="$s/r.jsonl" TAPMATRIX_XCTESTRUN=x TAPMATRIX_RUN=r1 \
-    TAPMATRIX_SHORT=x TAPMATRIX_DEVICE=x TAPMATRIX_ONLY= TAPMATRIX_APP=x bash "$SESSION" method "$1" 2>&1)" || code=$?
+    TAPMATRIX_SHORT=x TAPMATRIX_DEVICE=x TAPMATRIX_ONLY= TAPMATRIX_APP=x bash "$SESSION" method "$@" 2>&1)" || code=$?
 }
 SESSION="${SESSION:-$here/sim_session.sh}"
 judged() {   # judged <damage> <want exit 0|1> <want record> <words in the session's log> <label>
@@ -289,6 +289,15 @@ judged end-old 1 failed "None failed" "results: an end line with no failed count
 judged swapped 1 failed "same results" "results: a verdict that differs between log and file fails the method"
 python3 -I "$s/play.py" "$play" none; echo "Test passed" > "$play/log"; session testSelfX
 [ "$code" = 0 ] && grep -q "testSelfX: 0 passed, 0 failed" <<<"$out" && echo "ok   results: a self-test needs no results" || { echo "FAIL self-test: $code $out"; exit 1; }
+# The wait for a calm machine (settle.sh): only when the shard names a record for it, and before the tests, never beside them.
+printf '#!/bin/bash\necho "{ $LOAD 1 1 }"\n' > "$bin/sysctl"; chmod +x "$bin/sysctl"
+python3 -I "$s/play.py" "$play" fine; LOAD=500 session testW
+[ "$code" = 0 ] && ! grep -q settle <<<"$out" && echo "ok   settle: this Mac's runs don't wait, at any load" || { echo "FAIL settle on this Mac: $code $out"; exit 1; }
+rm -f "$s/settle.jsonl" "$s/w/test-testW.log"; LOAD=500 session testW "$s/settle.jsonl"
+[ "$code" = 75 ] && [ ! -s "$s/w/methods.jsonl" ] && [ ! -s "$s/r.jsonl" ] && [ ! -e "$s/w/test-testW.log" ] && [ "$(wc -l < "$s/settle.jsonl" | tr -d ' ')" = 26 ] \
+  && echo "ok   settle: a machine that isn't calm: 25 looks, then no test is started and nothing is recorded as a result" || { echo "FAIL settle, restless: $code $out"; exit 1; }
+rm -f "$s/settle.jsonl"; LOAD=12 session testW "$s/settle.jsonl"
+[ "$code" = 0 ] && grep -q "testW: 2 passed" <<<"$out" && grep -q '"settled":true,"looks":2' "$s/settle.jsonl" && echo "ok   settle: a calm one runs its test as ever" || { echo "FAIL settle, calm: $code $out"; exit 1; }
 # record.py on its own, without the session's check: each loss is still refused.
 alone() {   # alone <label>: r.jsonl and methods.jsonl as they are now
   rm -f "$t/out.json"; echo testW > "$s/w/expected-methods.txt"

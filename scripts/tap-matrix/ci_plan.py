@@ -31,6 +31,9 @@ SELF_TESTS = ["testSelfResolver", "testSelfEvidence", "testSelfLockJudge", "test
               "testSelfWorking", "testSelfNear"]
 DEFAULT_SECONDS = 600   # about the measured hosted median (shard-weights.json)
 MAX_SHARDS = 40
+JOB_MINUTES = 345            # the shard job's timeout-minutes (tap-matrix-sim.yml)
+SETTLE_MINUTES = 25          # the longest wait for a calm machine: machine_check.sh once, then settle.sh before every method
+SETUP_MINUTES = 10           # a hosted shard's Simulator, app and stub: 370 s measured
 MAC_PART_SECONDS = 45 * 60   # how long a part of the Mac's is meant to be: sizes the plan, stops nothing
 MAC_START_LESS = 300         # shard-weights.json is hosted: its restart and start-up are about this much longer
 
@@ -67,6 +70,11 @@ def split(methods, n, weights, first=0.0):
         k = min(range(n), key=lambda i: (loads[i], i))
         loads[k] += cost[m]; members[k].add(m)
     return [[m for m in methods if m in members[k]] for k in range(n)], loads
+
+
+def longest_minutes(methods, seconds):
+    """A shard's job with every wait for a calm machine at its longest: what has to fit in JOB_MINUTES."""
+    return SETUP_MINUTES + SETTLE_MINUTES * (len(methods) + 1) + seconds / 60
 
 
 def mac_parts(methods, weights):
@@ -132,6 +140,8 @@ def main():
         json.dump(plan, f, indent=1); f.write("\n")
     for s in plan["shards"]:
         print(f"shard {s['index']}/{n}: {len(s['methods'])} methods, ~{s['expectedSeconds'] // 60} min", file=sys.stderr)
+        if (most := longest_minutes(s["methods"], s["expectedSeconds"])) > JOB_MINUTES:   # GitHub would stop it: a stop, no result, but its hours lost
+            print(f"::warning::shard {s['index']}/{n} could need {most:.0f} min with every wait for a calm machine at its longest, and its job has {JOB_MINUTES}: use more shards", file=sys.stderr)
     if mac:
         print(f"Mac: {len(mac['methods'])} methods in {len(mac['parts'])} parts, ~{[p['expectedSeconds'] // 60 for p in mac['parts']]} min", file=sys.stderr)
     print(json.dumps([s["index"] for s in plan["shards"]]))

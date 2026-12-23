@@ -7,6 +7,8 @@
 #   sim_session.sh stub         the loopback stub (outside the locks)
 #   sim_session.sh method <m>   one XCUITest method on a freshly rebooted Simulator (the renderer goes
 #                               black after ~20 launches); its TAPMATRIX-RESULT lines appended
+#   sim_session.sh method <m> <settle.jsonl>   the same on GitHub's Macs: first settle.sh, recorded there. Exit 75:
+#                               the machine didn't get calm, so the method never started and has no result
 #   sim_session.sh teardown     the stub stopped, the screenshots collected, the Simulator deleted
 # State lives in $TAPMATRIX_WORK (udid, stub pid and URL).
 set -uo pipefail
@@ -137,6 +139,9 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   if ! xcrun simctl listapps "$udid" 2>/dev/null | plutil -convert json -o "$work/apps.json" - 2>/dev/null; then
     log "  $m: the Simulator's apps can't be listed"; rm -f "$work/apps.json"
   fi
+  # GitHub's Macs only (ci_shard.sh names the file): the last thing before the tests, so nothing above sets the load off
+  # again after it, and outside the watchdog's 60 min.
+  if [ -n "${3:-}" ]; then bash "$here/settle.sh" "$m" "$3" || exit 75; fi
   # The shared Mac runs tests at background priority; a GitHub-hosted runner is this run's alone, and
   # there background throttling only slows every method (scheduling only: nothing tested changes).
   nice=(taskpolicy -b); [ "${GITHUB_ACTIONS:-}" = true ] && nice=()

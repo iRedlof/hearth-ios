@@ -347,7 +347,10 @@ record keeps every attempt, and the gate's summary names each repeat and its rea
 **A machine that isn't usable.** Some of GitHub's Macs never settle once a Simulator is booted (actions/runner-images#15553).
 `machine_check.sh` is each shard's first step: one Simulator, the load looked at up to 25 times, a minute or more apart. If the load isn't
 at 40 or under twice in a row (a first value, to be set from the samples it keeps), the shard ends as NOT RUN: no chunk
-starts, so there is nothing to judge, and "Re-run failed jobs" gives it another machine.
+starts, so there is nothing to judge, and "Re-run failed jobs" gives it another machine. Each method starts the Simulator again
+and sets the load off again, so `settle.sh` waits by the same limit before each method's tests start, outside the method's
+60 min, and `ci_plan.py` warns of a shard that wouldn't fit in its job with every wait at its longest. A machine that doesn't get
+calm ends the shard there: that method is NOT RUN, with no result. Each look is kept (`settle.jsonl`). This Mac doesn't wait.
 
 **A new run never clears an old one.** `ci_runs.py` lists every other run of the workflow at the commit, from GitHub, and
 the record names each with its result; the gate asks GitHub again. A run that was cancelled, had no machine, or whose

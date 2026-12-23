@@ -111,9 +111,12 @@ cat > "$r/scripts/tap-matrix/sim_session.sh" <<'SH'
 echo "$*" >> "$SEEN"; w="$TAPMATRIX_WORK"
 case "$1" in
 setup) echo "iOS 27.0 (24A434)" > "$w/runtime-build" ;;
-method) [ "$2" != "${DROP:-}" ] || kill -TERM "$PPID"; [ "$2" != "${DROP:-}" ] || exit 1
-  rc=0; [ "$2" != mB ] || rc=65
-  echo "{\"method\": \"$2\", \"rc\": $rc, \"watchdog\": false, \"stored\": 1, \"faults\": 0}" >> "$w/methods.jsonl"; exit $((rc > 0)) ;;
+method) [ -n "${3:-}" ] || { echo "no settle record asked for" >&2; exit 9; }
+  if [ "$2" = "${RESTLESS:-}" ]; then echo "{\"method\": \"$2\", \"settled\": false, \"looks\": 25, \"seconds\": 1500}" >> "$3"; exit 75; fi
+  echo "{\"method\": \"$2\", \"settled\": true, \"looks\": 12, \"seconds\": 0}" >> "$3"
+  [ "$2" != "${DROP:-}" ] || kill -TERM "$PPID"; [ "$2" != "${DROP:-}" ] || exit 1
+  rc=0; [ "$2" != mB ] || rc=65; [ "$2" != "${ODD:-}" ] || rc=75
+  echo "{\"method\": \"$2\", \"rc\": $rc, \"watchdog\": false, \"stored\": 1, \"faults\": 0}" >> "$w/methods.jsonl"; [ "$rc" != 75 ] || exit 75; exit $((rc > 0)) ;;
 esac
 SH
 echo 'print("Xcode 27.3 Build version 27C47, CoreSimulator 1")' > "$r/scripts/tap-matrix/toolchain.py"
@@ -149,6 +152,16 @@ chunks_ || { cat "$t/chunk.txt"; fail "a shard with a red tap failed its job: it
 rm -rf "$t/s1"
 if DROP=mC chunks_; then fail "a shard stopped half way passed its job"; fi
 [ "$(finished | cut -d' ' -f1)" = False ] && [ -s "$t/s1/methods.jsonl" ] && ok "a stopped shard fails its job, says it isn't finished, and keeps what it had done" || fail "the stopped shard: $(finished)"
+# A machine that isn't calm after a restart (settle.sh): that method is not run, and the shard ends as a stop.
+rm -rf "$t/s1"; : > "$SEEN"
+if RESTLESS=mC chunks_; then fail "a shard went on, or passed, on a machine that isn't calm"; fi
+[ "$(finished | cut -d' ' -f1)" = False ] && grep -q "mC: NOT RUN" "$t/chunk.txt" && ! grep -q mC "$t/s1/methods.jsonl" "$t/s1/results.jsonl" "$t/s1/timings.jsonl" && grep -q '"mC", "settled": false' "$t/s1/settle.jsonl" \
+  && ok "a method whose machine isn't calm has no result, and its shard fails as not finished" || fail "the restless machine: $(cat "$t/chunk.txt")"
+[ "$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import ci_assemble as a; p = a.read_part(sys.argv[2]); print(len([s for s in a.stopped_faults(sys.argv[2], p, p["methods"]) if "mC" in s]))' "$here" "$t/s1")" = 0 ] \
+  && ok "... and the join takes that method for a stop: no failure of its own" || fail "the join takes a machine that isn't calm for a failure"
+rm -rf "$t/s1"
+ODD=mC chunks_ || fail "an xcodebuild exit of 75, with its result, was taken for a machine that isn't calm"
+[ "$(finished | cut -d' ' -f1)" = True ] && grep '"mC"' "$t/s1/methods.jsonl" | grep -q '"rc": 75' && ok "a method that ran and ended with exit 75 keeps its result" || fail "exit 75"
 rm -rf "$t/s1"; echo other > "$d/Hearth.app/Hearth"; : > "$SEEN"
 if chunks_; then fail "a shard tested products that aren't the build's"; fi
 [ ! -s "$SEEN" ] && grep -q "aren't the build job's" "$t/chunk.txt" && ok "other products than the build's are refused before any Simulator step" || fail "other products"
@@ -846,5 +859,33 @@ chunks = [s for s in steps if "tap-matrix-chunk" in s]
 step = steps[at[0]] + "\n" if at else ""   # 25 looks, the limit left at the script's own 40; Spotlight off here, never in the script (it runs on a Mac in these tests)
 if 'machine_check.sh "$RUNNER_TEMP/machine" 25\n' not in step or "mdutil -a -i off" not in step or "mdutil" in open(sys.argv[2]).read() or 'limit="${3:-40}"' not in open(sys.argv[2]).read(): sys.exit(1)
 sys.exit(not (len(at) == len(first) == 1 and at < first and "continue-on-error" not in shard and len(chunks) == 6 and not any("if:" in s for s in chunks)))
+PY
+# settle.sh: the same rule before each method, on the same stand-ins.
+settle() {   # settle <want exit> <label> <words> <loads>
+  rm -f "$m/n" "$m/s.jsonl"
+  if env PATH="$m/bin:$PATH" M="$m" LOADS="$4" bash "$here/settle.sh" testX "$m/s.jsonl" 5 > "$m/log" 2>&1; then got=0; else got=$?; fi
+  [ "$got" = "$1" ] && grep -q -- "$3" "$m/log" || { cat "$m/log"; fail "settle: $2 (exit $got)"; }
+  ok "settle: $2"
+}
+settle 0 "calm at the limit or under twice in a row" "calm after 4 looks: 500 90 40 31.5" "500 90 40 31.5"
+[ "$(wc -l < "$m/s.jsonl" | tr -d ' ')" = 5 ] && grep -q '"look":4,"load":"31.5","limit":"40"' "$m/s.jsonl" && tail -1 "$m/s.jsonl" | grep -q '"method":"testX","settled":true,"looks":4' && ok "settle: every look and how it ended are kept" || fail "settle: record"
+settle 3 "never calm" "NOT calm after 5 looks: 500 400 300 200 40.01" "500 400 300 200 40.01"
+tail -1 "$m/s.jsonl" | grep -q '"settled":false,"looks":5' && ok "settle: ... and says so in its record" || fail "settle: record of a restless one"
+settle 3 "one calm look alone" "NOT calm" "500 30 500 30 500"
+settle 3 "a load that can't be read isn't calm" "NOT calm" "? ? ? ? ?"
+python3 -I - "$real" <<'PY' && ok "settle: 25 looks at the machine check's own limit, on GitHub's Macs only, and the plan leaves room for them in the job's time" || fail "settle: its numbers"
+import re, sys
+at = sys.argv[1] + "/scripts/tap-matrix/"; read = lambda f: open(f, encoding="utf-8").read()
+sys.path.insert(0, at); sys.dont_write_bytecode = True
+import ci_plan
+settle, flow = read(at + "settle.sh"), read(sys.argv[1] + "/.github/workflows/tap-matrix-sim.yml")
+shard = re.search(r"\n  shard:\n(.*?)\n  assemble:\n", flow, re.S).group(1)
+limit = lambda text: re.search(r'limit="\$\{\d:-(\d+)\}"', text)[1]
+assert limit(settle) == limit(read(at + "machine_check.sh")) == "40" and "sudo" not in settle
+assert int(re.search(r'looks="\$\{3:-(\d+)\}"', settle)[1]) == ci_plan.SETTLE_MINUTES == int(re.search(r'machine_check.sh "\$RUNNER_TEMP/machine" (\d+)', shard)[1])
+assert int(re.search(r"timeout-minutes: (\d+)", shard)[1]) == ci_plan.JOB_MINUTES
+names = ["testApp", "testAppScreens02", "testAppScreens07", "testWidgetState15"]   # GitHub's part beside the Mac's
+assert ci_plan.longest_minutes(names, 4 * ci_plan.DEFAULT_SECONDS) == 10 + 25 * 5 + 40 < ci_plan.JOB_MINUTES < ci_plan.longest_minutes(names * 3, 12 * 600)
+assert not any('settle' in line for f in ("run.sh", "mac_parts.sh") for line in read(at + f).splitlines())
 PY
 echo "ci: all tests passed"

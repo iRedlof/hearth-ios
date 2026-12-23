@@ -14,7 +14,8 @@
 # A chunk's exit says whether its methods were RUN, never what they found: a red tap is in results.jsonl and
 # fails the record, and a finished shard passes its job. So "re-run failed jobs" can only repeat a shard that
 # was dropped or stopped, never one that found something (ci_assemble.py refuses that too).
-# Writes <out>/results.jsonl, methods.jsonl, timings.jsonl and part.json after every method; evidence in <out>/evidence-<c>.
+# A method whose machine doesn't get calm after its restart (settle.sh) is NOT RUN, and ends the shard: only a stop.
+# Writes <out>/results.jsonl, methods.jsonl, timings.jsonl, settle.jsonl and part.json after every method; evidence in <out>/evidence-<c>.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; repo="$(cd "$here/../.." && pwd)"; cd "$repo"
 if [ "$1" = end ]; then
@@ -69,9 +70,19 @@ at=0; run=0
 for m in $methods; do
   at=$((at + 1)); [ $(( (at - 1) % chunks + 1 )) = "$chunk" ] || continue
   t0=$(date +%s)
-  bash "$here/sim_session.sh" method "$m" || log "$m: failures or faults (in the results; the record judges them)"
+  rc=0; bash "$here/sim_session.sh" method "$m" "$out/settle.jsonl" || rc=$?
+  # settle.sh's own last word on it: calm or not, and how long that took (`seconds` stays what the method itself takes).
+  read -r calm waited <<< "$(python3 -I -c '
+import json, sys
+ends = [d for d in map(json.loads, open(sys.argv[1])) if d["method"] == sys.argv[2] and "settled" in d]
+print(ends[-1]["settled"], ends[-1]["seconds"]) if ends else print("unknown 0")' "$out/settle.jsonl" "$m" 2>/dev/null || echo unknown 0)"
+  if [ "$rc" = 75 ] && [ "$calm" = False ]; then
+    note; echo "::error title=Machine not calm::NOT RUN: $m, before its first tap (settle.jsonl)"
+    log "$m: NOT RUN, the machine didn't get calm after its restart; nothing of it was tapped. The shard stops here"; exit 3
+  fi
+  [ "$rc" = 0 ] || log "$m: failures or faults (in the results; the record judges them)"
   cp "$work/methods.jsonl" "$out/methods.jsonl.new" 2>/dev/null && mv "$out/methods.jsonl.new" "$out/methods.jsonl"
-  printf '{"method":"%s","seconds":%d,"load":"%s"}\n' "$m" $(( $(date +%s) - t0 )) "$(uptime | sed 's/.*load average[s]*: *//; s/[ ,].*//')" >> "$out/timings.jsonl"
+  printf '{"method":"%s","seconds":%d,"waited":%d,"load":"%s"}\n' "$m" $(( $(date +%s) - t0 - waited )) "$waited" "$(uptime | sed 's/.*load average[s]*: *//; s/[ ,].*//')" >> "$out/timings.jsonl"
   grep -q "\"method\": \"$m\"" "$out/methods.jsonl" || { note; log "$m left no exit status"; exit 1; }
   note; run=$((run + 1))
 done
