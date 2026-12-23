@@ -310,7 +310,10 @@ takes one only with `--pr-proof`, as one PR's own proof, and the release workflo
    - **plan** picks run.sh's methods (`test_ci.sh` proves they are the same) and gives each to exactly one part. The
      Mac's share also gets the self-tests: it is the same build, so they hold for every part.
    - **build** makes the one build, bound to the commit and hashed.
-   - **shard k/N** tests it, in 6 chunks, and uploads everything it has after each. At most 4 run at once.
+   - **shard k/N** tests it and uploads everything it has every 5 minutes and as each method ends. At most 4 run at once.
+     GitHub uploads between a job's steps only, so the methods run behind the steps (`behind.sh`) and each step only looks,
+     then uploads: a lost machine takes a few minutes with it. 330 minutes into the job nothing more goes on, and a method
+     that by its usual time wouldn't end by then isn't started: the shard says so and isn't finished.
 2. When the shards are done and their results looked at: `mac_parts.sh <run id>` on the Mac, in a worktree at the same
    commit. The plan has cut the Mac's share into parts of about 45 minutes, before the first tap; each is a
    `run.sh --part <run id>:<k>` of its own, which downloads that build, never makes one, and makes its own Simulator. The
@@ -346,7 +349,7 @@ record keeps every attempt, and the gate's summary names each repeat and its rea
 
 **A machine that isn't usable.** Some of GitHub's Macs never settle once a Simulator is booted (actions/runner-images#15553).
 `machine_check.sh` is each shard's first step: one Simulator, the load looked at up to 25 times, a minute or more apart. If the load isn't
-at 40 or under twice in a row (a first value, to be set from the samples it keeps), the shard ends as NOT RUN: no chunk
+at 40 or under twice in a row (a first value, to be set from the samples it keeps), the shard ends as NOT RUN: no method
 starts, so there is nothing to judge, and "Re-run failed jobs" gives it another machine. Each method starts the Simulator again
 and sets the load off again, so `settle.sh` waits by the same limit before each method's tests start, outside the method's
 60 min, and `ci_plan.py` warns of a shard that wouldn't fit in its job with every wait at its longest. A machine that doesn't get

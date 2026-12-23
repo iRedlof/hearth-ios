@@ -118,7 +118,7 @@ refuses "zero shards are refused" "must be 1.." -- --shards 0
 
 # 2. A shard, in chunks, on stand-ins for the Simulator and the products (the real script, in a throwaway repo).
 r="$t/repo"; mkdir -p "$r/docs/tap-matrix" "$r/scripts/tap-matrix"
-cp "$here/record.py" "$here/symptoms.py" "$here/tile_times.py" "$here/ci_assemble.py" "$here/ci_plan.py" "$here/ci_part.py" "$here/ci_provenance.py" "$here/ci_runs.py" "$here/release_xcode.py" "$here/ci_shard.sh" \
+cp "$here/record.py" "$here/symptoms.py" "$here/tile_times.py" "$here/ci_assemble.py" "$here/ci_plan.py" "$here/ci_part.py" "$here/ci_provenance.py" "$here/ci_runs.py" "$here/release_xcode.py" "$here/ci_shard.sh" "$here/behind.sh" \
    "$here/publish_part.sh" "$here/build_identity.py" "$here/repeats.py" "$r/scripts/tap-matrix/"
 cat > "$r/scripts/tap-matrix/sim_session.sh" <<'SH'
 #!/bin/bash
@@ -157,13 +157,45 @@ echo app > "$d/Hearth.app/Hearth"; echo widgets > "$d/Hearth.app/PlugIns/HearthW
 touch "$p/HearthTapMatrix_x.xctestrun"; printf '{"sha":"%s","tree":"%s"}\n' "$S" "$T" > "$t/dd/tapmatrix-built-from.json"
 python3 -I scripts/tap-matrix/build_identity.py --dd "$t/dd" --out "$t/identity/build.json" >/dev/null; cp "$t/identity/build.json" "$t/build.json"
 export SEEN="$t/seen"
-chunks_() { local c; for c in 1 2 3; do bash scripts/tap-matrix/ci_shard.sh chunk $c 3 "$t/plan.json" 1 "$t/dd" "$t/identity" "$t/s1" > "$t/chunk.txt" 2>&1 || return 1; done; }
+chunks_() { bash scripts/tap-matrix/ci_shard.sh run "$t/plan.json" 1 "$t/dd" "$t/identity" "$t/s1" ${UNTIL:-} > "$t/chunk.txt" 2>&1; }
 finished() { python3 -I -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["finished"], p["done"], p["part"], p["runtime"])' "$t/s1/part.json"; }
 shards=1; plan_; : > "$SEEN"; rm -rf "$t/s1"
 chunks_ || { cat "$t/chunk.txt"; fail "a shard with a red tap failed its job: it would be run again"; }
 [ "$(finished)" = "True $(($(wc -w <<<"$SELF") + 4)) 1 iOS 27.0 (24A434)" ] && ok "a shard that ran is finished and passes its job, a red tap in it or not" || fail "the finished shard: $(finished)"
 [ "$(grep '^method' "$SEEN" | sort | uniq -c | awk '$1 != 1' | wc -l | tr -d ' ') $(grep -c '^method' "$SEEN") $(grep -c '^setup' "$SEEN")" = "0 $(($(wc -w <<<"$SELF") + 4)) 1" ] \
-  && ok "each method runs once over the chunks, on one Simulator" || fail "the chunks: $(cat "$SEEN")"
+  && ok "each method runs once, on one Simulator" || fail "the chunks: $(cat "$SEEN")"
+rm -rf "$t/s1"
+# What an upload holds, at any moment: the finished methods, whole, and what the running one has written up to its last whole line.
+take_() { bash scripts/tap-matrix/ci_shard.sh take "$t/s1" "$1"; }
+chunks_ || fail "a second shard"; mkdir -p "$t/s1/evidence-ready/mA"; echo pic > "$t/s1/evidence-ready/mA/shot"; printf '{"n": 1}\n{"n": 2, "resu' > "$t/s1/work/runner-mZ.jsonl"
+echo half >> "$t/s1/results.jsonl"; take_ 1; take_ 2
+cmp -s "$t/s1/whole-$(cat "$t/s1/whole")/results.jsonl" "$t/s1/up-1/results.jsonl" && ! grep -q half "$t/s1/up-1/results.jsonl" && [ "$(cat "$t/s1/up-1/runner-mZ.jsonl")" = '{"n": 1}' ] \
+  && [ "$(python3 -I -c 'import json,sys; p=json.load(open(sys.argv[1]+"/part.json")); print(p["done"] == len(open(sys.argv[1]+"/methods.jsonl").readlines()))' "$t/s1/up-1")" = True ] \
+  && ok "an upload is one moment's: no half line, and as many methods as its part.json says" || fail "an upload: $(ls "$t/s1/up-1")"
+[ -f "$t/s1/evidence-1/mA/shot" ] && [ ! -e "$t/s1/evidence-2/mA" ] && cmp -s "$t/s1/up-1/part.json" "$t/s1/up-2/part.json" && ok "each upload has all the results, and each method's pictures are in one upload" || fail "the evidence of the uploads"
+rm -rf "$t/s1"; mkdir "$t/s1"; take_ 1 && [ ! -e "$t/s1/up-1/part.json" ] && ok "before the first method there is nothing to upload, and that is no error" || fail "an upload before the start"
+# No time left: not started, a stop, and never a failure of the method's.
+rm -rf "$t/s1"; : > "$SEEN"
+if UNTIL=$(( $(date +%s) + 900 )) chunks_; then fail "a shard without the time for its methods passed"; fi
+[ "$(finished | cut -d' ' -f1)" = False ] && ! grep -q "^method" "$SEEN" && grep -q "NOT RUN, no time left" "$t/chunk.txt" && [ ! -s "$t/s1/results.jsonl" ] \
+  && ok "a method that wouldn't end in the job's time isn't started, and the shard says it isn't finished" || fail "no time left: $(cat "$t/chunk.txt")"
+rm -rf "$t/s1"; UNTIL=$(( $(date +%s) + 30000 )) chunks_ && ok "... and with the time they all run" || fail "a shard with time enough: $(cat "$t/chunk.txt")"
+# behind.sh: a command that outlives the step that started it.
+bh="$t/behind"; export BEHIND_STEP=0.1; far=$(( $(date +%s) + 3600 ))
+behind() { bash scripts/tap-matrix/behind.sh "$@"; }
+behind start "$bh/a" bash -c 'echo one; sleep 1; echo two >> "$0"; sleep 2; echo three; exit 3' "$bh.lines"
+[ "$(BEHIND_LOOK=60 behind look "$bh/a" "$far" 1 99 "$bh.lines" | tail -1)" = "goes on" ] && [ "$(grep -c two "$bh.lines")" = 1 ] && [ ! -f "$bh/a/rc" ] && ok "behind: a look ends as soon as a method has" || fail "behind: a new line"
+said="$(BEHIND_LOOK=60 behind look "$bh/a" "$far" 2 99 "$bh.lines")"; [ "$said" = "$(printf 'three\nover')" ] && ok "behind: ... says only what is new, and when it is over" || fail "behind: $said"
+if behind end "$bh/a"; then rc=0; else rc=$?; fi; [ "$rc" = 3 ] && ok "behind: the command's own exit is the job's" || fail "behind: exit $rc"
+: > "$bh.lines"; behind start "$bh/b" bash -c 'sleep 0.5; echo x >> "$0"; sleep 300' "$bh.lines"; b=$(date +%s)
+[ "$(BEHIND_LOOK=3 behind look "$bh/b" "$far" 5 5 "$bh.lines" | tail -1)" = "goes on" ] && [ $(( $(date +%s) - b )) -ge 2 ] && ok "behind: a look isn't ended early when too few are left for the job's time" || fail "behind: the last looks"
+[ "$(BEHIND_LOOK=60 behind look "$bh/b" "$(date +%s)" 6 9 | tail -1)" = over ] && ok "behind: at the job's time it is over, whatever still runs" || fail "behind: the time's up"
+if behind end "$bh/b" > "$bh.txt"; then fail "behind: a command stopped at the job's time passed"; fi
+! kill -0 -- "-$(cat "$bh/b/pid")" 2>/dev/null && grep -q "was stopped" "$bh.txt" && ok "behind: ... it is stopped with all it started, and the job fails" || fail "behind: it still runs"
+behind start "$bh/c" bash -c 'kill -9 $PPID'; sleep 0.5
+if behind end "$bh/c" > "$bh.txt"; then fail "behind: a command that vanished passed"; fi
+grep -q "without a word" "$bh.txt" && ok "behind: one that ends without an exit status fails the job" || fail "behind: $(cat "$bh.txt")"
+unset BEHIND_STEP
 rm -rf "$t/s1"
 if DROP=mC chunks_; then fail "a shard stopped half way passed its job"; fi
 [ "$(finished | cut -d' ' -f1)" = False ] && [ -s "$t/s1/methods.jsonl" ] && ok "a stopped shard fails its job, says it isn't finished, and keeps what it had done" || fail "the stopped shard: $(finished)"
@@ -634,6 +666,16 @@ PY
 git add -A; git commit -qm record; Y="$(git rev-parse HEAD)"
 cat > "$t/bin/gh" <<'SH'
 #!/bin/bash
+python3 -I - "$here" "$t/fetch" <<'PY' && ok "the join: of an attempt's uploads only the last is fetched, and each of the others is still known to be there" || fail "the join: which uploads are fetched"
+import os, sys
+sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
+import ci_assemble, ci_runs
+got = []; ci_runs.gh = lambda *a: got.append(a[a.index("--name") + 1])
+names = [f"tapmatrix-shard-1-a1-c{c}" for c in (1, 2, 9, 10)] + ["tapmatrix-shard-1-a2-c3", "tapmatrix-shard-12-a1-c1", "tapmatrix-evidence-1-a1-c11", "tapmatrix-record-a1"]
+ci_runs.shard_uploads("o/r", "5", names, sys.argv[2]); faults = []; here = ci_assemble.uploads(sys.argv[2], faults)
+assert sorted(got) == ["tapmatrix-shard-1-a1-c10", "tapmatrix-shard-1-a2-c3", "tapmatrix-shard-12-a1-c1"] and not faults, got
+assert sorted(here["shard-1"][1]) == [1, 2, 9, 10] and ci_assemble.last_of(here["shard-1"][1]).endswith("c10")
+PY
 # A stand-in for GitHub: answers from $GH_FAKE (attest.json, run.json, jobs.jsonl; verify.rc).
 if [ "$1" = attestation ]; then
   [ "$(cat "$GH_FAKE/verify.rc" 2>/dev/null || echo 0)" = 0 ] || { echo "verification failed" >&2; exit 1; }
@@ -865,15 +907,24 @@ machine 3 "a load that can't be read isn't a low one" "didn't settle" "5 ? ? ? ?
 machine 3 "a Simulator that doesn't boot" "didn't boot (exit 7" "5 20 20 20 20 20" BOOT=7
 machine 3 "a Simulator that never finishes booting, at any load" "never finished booting" "5 20 20 20 20 20" BOOT=never
 machine 3 "no Simulator can be made" "no Simulator could be made" "5" NO_SIM=1
-python3 -I - "$real/.github/workflows/tap-matrix-sim.yml" "$real/scripts/tap-matrix/machine_check.sh" <<'PY' && ok "machine: the shard runs it before its first chunk, and nothing lets it go on after a failure" || fail "machine: the workflow"
+python3 -I - "$real/.github/workflows/tap-matrix-sim.yml" "$real/scripts/tap-matrix/machine_check.sh" <<'PY' && ok "machine: the shard runs it before its first method, nothing lets it go on after a failure, and the looks last as long as the job" || fail "machine: the workflow"
 import re, sys
 shard = re.search(r"\n  shard:\n(.*?)\n  assemble:\n", open(sys.argv[1]).read(), re.S).group(1)
 steps = shard.split("\n      - ")
-at = [i for i, s in enumerate(steps) if "machine_check.sh" in s]; first = [i for i, s in enumerate(steps) if s.startswith("name: Chunk 1\n")]
+at = [i for i, s in enumerate(steps) if "machine_check.sh" in s]; first = [i for i, s in enumerate(steps) if "ci_shard.sh run" in s]
 chunks = [s for s in steps if "tap-matrix-chunk" in s]
+# Its result stops the job before the methods start; a look is left out only when what it looks at is over, and the last word is the shard's own.
+machine_end = [i for i, s in enumerate(steps) if 'behind.sh end "$RUNNER_TEMP/machine-behind"' in s and "if:" not in s]
+end = [i for i, s in enumerate(steps) if 'behind.sh end "$RUNNER_TEMP/shard-behind"' in s and "if: always() && env.SHARD_STARTED == 'true'" in s]
+named = [i for i, s in enumerate(steps) if "tap-matrix-chunk" in s]; count = int(re.search(r"\n  CHUNKS: (\d+)", open(sys.argv[1]).read())[1])
+if not (len(machine_end) == len(end) == 1 and at[0] < machine_end[0] < first[0] < named[0] and named[-1] < end[0] and "if:" not in steps[first[0]]): sys.exit(1)
+if [re.match(r"name: Chunk (\d+)\n +if: env.SHARD_OVER != 'true'\n", s) and int(re.match(r"name: Chunk (\d+)", s)[1]) for s in chunks] != list(range(1, count + 1)): sys.exit(1)
+if any(s.count("if:") != 1 or f'chunk: "{k}"' not in s for k, s in enumerate(chunks, 1)): sys.exit(1)
+until, whole = int(re.search(r"\+ (\d+) \* 60", steps[1] if "SHARD_UNTIL" in steps[1] else "")[1]), int(re.search(r"timeout-minutes: (\d+)", shard)[1])
+if not (until <= whole - 15 and count * 5 >= until and len([s for s in steps if "tap-matrix-machine" in s]) * 5 >= 25 + 5): sys.exit(1)
 step = steps[at[0]] + "\n" if at else ""   # 25 looks, the limit left at the script's own 40; Spotlight off here, never in the script (it runs on a Mac in these tests)
 if 'machine_check.sh "$RUNNER_TEMP/machine" 25\n' not in step or "mdutil -a -i off" not in step or "mdutil" in open(sys.argv[2]).read() or 'limit="${3:-40}"' not in open(sys.argv[2]).read(): sys.exit(1)
-sys.exit(not (len(at) == len(first) == 1 and at < first and "continue-on-error" not in shard and len(chunks) == 6 and not any("if:" in s for s in chunks)))
+sys.exit(not (len(at) == len(first) == 1 and at < first and "continue-on-error" not in shard))
 PY
 # settle.sh: the same rule before each method, on the same stand-ins.
 settle() {   # settle <want exit> <label> <words> <loads>

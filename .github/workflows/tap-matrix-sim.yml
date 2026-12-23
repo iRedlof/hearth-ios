@@ -8,8 +8,8 @@ name: Tap-matrix Simulator run (hosted, sharded)
 #   build     (macOS)  ONE build-for-testing of the commit, bound to it (tapmatrix-built-from.json) and
 #                      hashed (build_identity.py); every shard, and the Mac, tests these products.
 #   shard k/N (macOS)  machine_check.sh first: a Mac that can't settle with one Simulator runs nothing. Then ci_shard.sh: the products checked against the build's hashes, then a private
-#                      `tapmatrix-*` Simulator and the loopback stub (never production), in CHUNKS chunks,
-#                      each uploaded as it ends. The job passes when the shard RAN; what it found is in the results.
+#                      `tapmatrix-*` Simulator and the loopback stub (never production). Both run behind the job's
+#                      steps (behind.sh), which upload what there is every 5 minutes and as each method ends. The job passes when the shard RAN; what it found is in the results.
 #   assemble  (Linux)  ci_assemble.py joins the parts (its rules are listed there; anything wrong fails the
 #                      record) and record.py writes the record over the union. It is then attested
 #                      (actions/attest): check_record.py accepts a hosted record only with that attestation,
@@ -79,7 +79,7 @@ env:
   # What RUNS the tests: the shared Mac's Xcode, exactly (ci_assemble.py refuses a part from another).
   # The build job uses the release's instead.
   DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-  CHUNKS: 6   # the shard job's steps name each one
+  CHUNKS: 90   # the shard job's steps name each one: 5 minutes each is more than the job has, so most can end early, with a method
   SHA: ${{ github.sha }}
   ATTEMPT: ${{ github.run_attempt }}
 
@@ -223,6 +223,9 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
+      # 330 of the job's 345 minutes: then what still runs is stopped here, uploaded and named, before GitHub stops it all.
+      - name: When this job's time is up
+        run: echo "SHARD_UNTIL=$(( $(date +%s) + 330 * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
         with:
           ref: ${{ github.sha }}
@@ -242,13 +245,37 @@ jobs:
         # Spotlight's indexing goes off here, on GitHub's machine only, never in the script: that one also runs in tests on a Mac.
         run: |
           sudo -n mdutil -a -i off || echo "::warning::Spotlight's indexing is still on"
-          bash scripts/tap-matrix/machine_check.sh "$RUNNER_TEMP/machine" 25
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: tapmatrix-machine-${{ matrix.shard }}-a${{ github.run_attempt }}
-          path: ${{ runner.temp }}/machine/load.jsonl
-          if-no-files-found: ignore
+          GITHUB_STEP_SUMMARY= bash scripts/tap-matrix/behind.sh start "$RUNNER_TEMP/machine-behind" bash scripts/tap-matrix/machine_check.sh "$RUNNER_TEMP/machine" 25
+      - name: Machine look 1
+        if: env.MACHINE_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-machine
+        with: { look: "1", shard: "${{ matrix.shard }}" }
+      - name: Machine look 2
+        if: env.MACHINE_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-machine
+        with: { look: "2", shard: "${{ matrix.shard }}" }
+      - name: Machine look 3
+        if: env.MACHINE_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-machine
+        with: { look: "3", shard: "${{ matrix.shard }}" }
+      - name: Machine look 4
+        if: env.MACHINE_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-machine
+        with: { look: "4", shard: "${{ matrix.shard }}" }
+      - name: Machine look 5
+        if: env.MACHINE_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-machine
+        with: { look: "5", shard: "${{ matrix.shard }}" }
+      - name: Machine look 6
+        if: env.MACHINE_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-machine
+        with: { look: "6", shard: "${{ matrix.shard }}" }
+      - name: Machine look 7
+        if: env.MACHINE_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-machine
+        with: { look: "7", shard: "${{ matrix.shard }}" }
+      - name: The machine is usable, or the shard ends here
+        run: bash scripts/tap-matrix/behind.sh end "$RUNNER_TEMP/machine-behind"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tapmatrix-plan-a${{ needs.plan.outputs.attempt }}
@@ -270,36 +297,379 @@ jobs:
             || { echo "::error::the products aren't the build job's tar"; exit 1; }
           mkdir -p "$RUNNER_TEMP/dd"; tar -C "$RUNNER_TEMP/dd" -xf "$RUNNER_TEMP/products/products.tar"
           rm -f "$RUNNER_TEMP/products/products.tar"
+      # The methods run behind the steps (behind.sh), as GitHub uploads between steps only: each look below lasts 5 minutes at most, or
+      # until a method ends, and uploads all there is. A lost machine takes no more than that with it. Looks not needed are skipped.
+      - name: The shard's methods start, behind the next steps
+        run: |
+          bash scripts/tap-matrix/behind.sh start "$RUNNER_TEMP/shard-behind" bash scripts/tap-matrix/ci_shard.sh run "$RUNNER_TEMP/plan/plan.json" \
+            "$SHARD" "$RUNNER_TEMP/dd" "$RUNNER_TEMP/identity" "$RUNNER_TEMP/shard" "$SHARD_UNTIL"
+          echo "SHARD_STARTED=true" >> "$GITHUB_ENV"
+        env:
+          SHARD: ${{ matrix.shard }}
       - name: Chunk 1
+        if: env.SHARD_OVER != 'true'
         uses: ./.github/actions/tap-matrix-chunk
-        with:
-          chunk: 1
-          shard: ${{ matrix.shard }}
+        with: { chunk: "1", shard: "${{ matrix.shard }}" }
       - name: Chunk 2
+        if: env.SHARD_OVER != 'true'
         uses: ./.github/actions/tap-matrix-chunk
-        with:
-          chunk: 2
-          shard: ${{ matrix.shard }}
+        with: { chunk: "2", shard: "${{ matrix.shard }}" }
       - name: Chunk 3
+        if: env.SHARD_OVER != 'true'
         uses: ./.github/actions/tap-matrix-chunk
-        with:
-          chunk: 3
-          shard: ${{ matrix.shard }}
+        with: { chunk: "3", shard: "${{ matrix.shard }}" }
       - name: Chunk 4
+        if: env.SHARD_OVER != 'true'
         uses: ./.github/actions/tap-matrix-chunk
-        with:
-          chunk: 4
-          shard: ${{ matrix.shard }}
+        with: { chunk: "4", shard: "${{ matrix.shard }}" }
       - name: Chunk 5
+        if: env.SHARD_OVER != 'true'
         uses: ./.github/actions/tap-matrix-chunk
-        with:
-          chunk: 5
-          shard: ${{ matrix.shard }}
+        with: { chunk: "5", shard: "${{ matrix.shard }}" }
       - name: Chunk 6
+        if: env.SHARD_OVER != 'true'
         uses: ./.github/actions/tap-matrix-chunk
-        with:
-          chunk: 6
-          shard: ${{ matrix.shard }}
+        with: { chunk: "6", shard: "${{ matrix.shard }}" }
+      - name: Chunk 7
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "7", shard: "${{ matrix.shard }}" }
+      - name: Chunk 8
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "8", shard: "${{ matrix.shard }}" }
+      - name: Chunk 9
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "9", shard: "${{ matrix.shard }}" }
+      - name: Chunk 10
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "10", shard: "${{ matrix.shard }}" }
+      - name: Chunk 11
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "11", shard: "${{ matrix.shard }}" }
+      - name: Chunk 12
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "12", shard: "${{ matrix.shard }}" }
+      - name: Chunk 13
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "13", shard: "${{ matrix.shard }}" }
+      - name: Chunk 14
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "14", shard: "${{ matrix.shard }}" }
+      - name: Chunk 15
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "15", shard: "${{ matrix.shard }}" }
+      - name: Chunk 16
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "16", shard: "${{ matrix.shard }}" }
+      - name: Chunk 17
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "17", shard: "${{ matrix.shard }}" }
+      - name: Chunk 18
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "18", shard: "${{ matrix.shard }}" }
+      - name: Chunk 19
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "19", shard: "${{ matrix.shard }}" }
+      - name: Chunk 20
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "20", shard: "${{ matrix.shard }}" }
+      - name: Chunk 21
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "21", shard: "${{ matrix.shard }}" }
+      - name: Chunk 22
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "22", shard: "${{ matrix.shard }}" }
+      - name: Chunk 23
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "23", shard: "${{ matrix.shard }}" }
+      - name: Chunk 24
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "24", shard: "${{ matrix.shard }}" }
+      - name: Chunk 25
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "25", shard: "${{ matrix.shard }}" }
+      - name: Chunk 26
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "26", shard: "${{ matrix.shard }}" }
+      - name: Chunk 27
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "27", shard: "${{ matrix.shard }}" }
+      - name: Chunk 28
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "28", shard: "${{ matrix.shard }}" }
+      - name: Chunk 29
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "29", shard: "${{ matrix.shard }}" }
+      - name: Chunk 30
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "30", shard: "${{ matrix.shard }}" }
+      - name: Chunk 31
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "31", shard: "${{ matrix.shard }}" }
+      - name: Chunk 32
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "32", shard: "${{ matrix.shard }}" }
+      - name: Chunk 33
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "33", shard: "${{ matrix.shard }}" }
+      - name: Chunk 34
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "34", shard: "${{ matrix.shard }}" }
+      - name: Chunk 35
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "35", shard: "${{ matrix.shard }}" }
+      - name: Chunk 36
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "36", shard: "${{ matrix.shard }}" }
+      - name: Chunk 37
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "37", shard: "${{ matrix.shard }}" }
+      - name: Chunk 38
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "38", shard: "${{ matrix.shard }}" }
+      - name: Chunk 39
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "39", shard: "${{ matrix.shard }}" }
+      - name: Chunk 40
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "40", shard: "${{ matrix.shard }}" }
+      - name: Chunk 41
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "41", shard: "${{ matrix.shard }}" }
+      - name: Chunk 42
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "42", shard: "${{ matrix.shard }}" }
+      - name: Chunk 43
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "43", shard: "${{ matrix.shard }}" }
+      - name: Chunk 44
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "44", shard: "${{ matrix.shard }}" }
+      - name: Chunk 45
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "45", shard: "${{ matrix.shard }}" }
+      - name: Chunk 46
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "46", shard: "${{ matrix.shard }}" }
+      - name: Chunk 47
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "47", shard: "${{ matrix.shard }}" }
+      - name: Chunk 48
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "48", shard: "${{ matrix.shard }}" }
+      - name: Chunk 49
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "49", shard: "${{ matrix.shard }}" }
+      - name: Chunk 50
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "50", shard: "${{ matrix.shard }}" }
+      - name: Chunk 51
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "51", shard: "${{ matrix.shard }}" }
+      - name: Chunk 52
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "52", shard: "${{ matrix.shard }}" }
+      - name: Chunk 53
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "53", shard: "${{ matrix.shard }}" }
+      - name: Chunk 54
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "54", shard: "${{ matrix.shard }}" }
+      - name: Chunk 55
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "55", shard: "${{ matrix.shard }}" }
+      - name: Chunk 56
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "56", shard: "${{ matrix.shard }}" }
+      - name: Chunk 57
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "57", shard: "${{ matrix.shard }}" }
+      - name: Chunk 58
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "58", shard: "${{ matrix.shard }}" }
+      - name: Chunk 59
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "59", shard: "${{ matrix.shard }}" }
+      - name: Chunk 60
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "60", shard: "${{ matrix.shard }}" }
+      - name: Chunk 61
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "61", shard: "${{ matrix.shard }}" }
+      - name: Chunk 62
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "62", shard: "${{ matrix.shard }}" }
+      - name: Chunk 63
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "63", shard: "${{ matrix.shard }}" }
+      - name: Chunk 64
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "64", shard: "${{ matrix.shard }}" }
+      - name: Chunk 65
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "65", shard: "${{ matrix.shard }}" }
+      - name: Chunk 66
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "66", shard: "${{ matrix.shard }}" }
+      - name: Chunk 67
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "67", shard: "${{ matrix.shard }}" }
+      - name: Chunk 68
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "68", shard: "${{ matrix.shard }}" }
+      - name: Chunk 69
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "69", shard: "${{ matrix.shard }}" }
+      - name: Chunk 70
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "70", shard: "${{ matrix.shard }}" }
+      - name: Chunk 71
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "71", shard: "${{ matrix.shard }}" }
+      - name: Chunk 72
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "72", shard: "${{ matrix.shard }}" }
+      - name: Chunk 73
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "73", shard: "${{ matrix.shard }}" }
+      - name: Chunk 74
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "74", shard: "${{ matrix.shard }}" }
+      - name: Chunk 75
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "75", shard: "${{ matrix.shard }}" }
+      - name: Chunk 76
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "76", shard: "${{ matrix.shard }}" }
+      - name: Chunk 77
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "77", shard: "${{ matrix.shard }}" }
+      - name: Chunk 78
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "78", shard: "${{ matrix.shard }}" }
+      - name: Chunk 79
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "79", shard: "${{ matrix.shard }}" }
+      - name: Chunk 80
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "80", shard: "${{ matrix.shard }}" }
+      - name: Chunk 81
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "81", shard: "${{ matrix.shard }}" }
+      - name: Chunk 82
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "82", shard: "${{ matrix.shard }}" }
+      - name: Chunk 83
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "83", shard: "${{ matrix.shard }}" }
+      - name: Chunk 84
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "84", shard: "${{ matrix.shard }}" }
+      - name: Chunk 85
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "85", shard: "${{ matrix.shard }}" }
+      - name: Chunk 86
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "86", shard: "${{ matrix.shard }}" }
+      - name: Chunk 87
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "87", shard: "${{ matrix.shard }}" }
+      - name: Chunk 88
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "88", shard: "${{ matrix.shard }}" }
+      - name: Chunk 89
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "89", shard: "${{ matrix.shard }}" }
+      - name: Chunk 90
+        if: env.SHARD_OVER != 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "90", shard: "${{ matrix.shard }}" }
+      # The job's own result: the shard ran to its end, or it didn't (stopped here if the job's time is up).
+      - name: How the shard ended
+        if: always() && env.SHARD_STARTED == 'true'
+        run: bash scripts/tap-matrix/behind.sh end "$RUNNER_TEMP/shard-behind"
       - name: The stub stopped, the Simulator deleted
         if: always()
         run: bash scripts/tap-matrix/ci_shard.sh end "$RUNNER_TEMP/shard"
@@ -359,9 +729,7 @@ jobs:
           gh run download "$RUN" --repo "$REPO" --name "$(latest plan)" --dir "$RUNNER_TEMP/plan"
           identity="$(latest identity || true)"   # a failed build is a fault below, not a missing step
           [ -z "$identity" ] || gh run download "$RUN" --repo "$REPO" --name "$identity" --dir "$RUNNER_TEMP/identity"
-          for name in $(printf '%s\n' "$names" | grep -E '^tapmatrix-shard-[0-9]+-a[0-9]+-c[0-9]+$' || true); do
-            gh run download "$RUN" --repo "$REPO" --name "$name" --dir "$RUNNER_TEMP/parts/${name#tapmatrix-}"
-          done
+          python3 -I scripts/tap-matrix/ci_runs.py uploads --repository "$REPO" --run "$RUN" --out "$RUNNER_TEMP/parts"
       - name: The Mac's part, from its commit
         if: inputs.join != ''
         env:

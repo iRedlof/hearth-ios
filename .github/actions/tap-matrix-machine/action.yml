@@ -1,0 +1,24 @@
+name: Tap-matrix machine look
+description: Looks at the running machine check for at most 5 minutes (behind.sh), then uploads the loads it has so far.
+inputs:
+  look:
+    description: Which look, from 1
+    required: true
+  shard:
+    description: The shard's index
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        LOOK: ${{ inputs.look }}
+      run: |
+        said="$(bash scripts/tap-matrix/behind.sh look "$RUNNER_TEMP/machine-behind" "$SHARD_UNTIL" "$LOOK" "$LOOK")"; echo "$said"
+        [ "$(tail -1 <<< "$said")" = "goes on" ] || echo "MACHINE_OVER=true" >> "$GITHUB_ENV"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always()
+      with:
+        name: tapmatrix-machine-${{ inputs.shard }}-a${{ github.run_attempt }}-m${{ inputs.look }}
+        path: ${{ runner.temp }}/machine/load.jsonl
+        if-no-files-found: ignore

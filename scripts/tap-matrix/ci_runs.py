@@ -3,6 +3,7 @@
 clears a failure of an earlier one.
 
   ci_runs.py list --repository OWNER/REPO --sha SHA --skip ID[,ID] --out F   the hosted runs, from GitHub
+  ci_runs.py uploads --repository OWNER/REPO --run ID --out DIR              one run's shard uploads, for ci_assemble.py
   ci_runs.py history --root DIR --run ID --out F                             this Mac's own runs of the commit
 
 Every run is listed with its result:
@@ -91,6 +92,22 @@ def runs_at(slug, sha):
     return runs
 
 
+def shard_uploads(slug, rid, names, parts):
+    """A run's shard uploads, as ci_assemble.py reads them: a folder for each, filled for the last of each attempt only. A shard uploads
+    every few minutes, always all it has: an earlier one says nothing more, and a run has a thousand of them."""
+    os.makedirs(parts, exist_ok=True); last = {}
+    for m in filter(None, (re.fullmatch(r"tapmatrix-(shard-\d+-a\d+)-c(\d+)", n) for n in names)):
+        os.makedirs(os.path.join(parts, m[0][len("tapmatrix-"):]), exist_ok=True)
+        last[m[1]] = max(int(m[2]), last.get(m[1], 0))
+    for of, chunk in sorted(last.items()):
+        name = f"{of}-c{chunk}"
+        gh("run", "download", rid, "--repo", slug, "--name", f"tapmatrix-{name}", "--dir", os.path.join(parts, name))
+
+
+def artifacts(slug, rid):
+    return gh("api", "--paginate", f"repos/{slug}/actions/runs/{rid}/artifacts?per_page=100", "--jq", ".artifacts[] | select(.expired | not) | .name").split()
+
+
 def read_run(slug, run):
     """One hosted run, judged from its own uploads over all its attempts."""
     rid, last = str(run["id"]), int(run["run_attempt"])
@@ -100,12 +117,11 @@ def read_run(slug, run):
     base, jobs, faults, dirs = f"repos/{slug}/actions/runs/{rid}", {}, [], []
     for a in range(1, last + 1):
         jobs[str(a)] = [json.loads(line) for line in gh("api", "--paginate", f"{base}/attempts/{a}/jobs", "--jq", ".jobs[]").splitlines() if line.strip()]
-    names = gh("api", "--paginate", f"{base}/artifacts?per_page=100", "--jq", ".artifacts[] | select(.expired | not) | .name").split()
+    names = artifacts(slug, rid)
     with tempfile.TemporaryDirectory() as t:
+        shard_uploads(slug, rid, names, os.path.join(t, "parts"))
         for name in names:
-            if re.fullmatch(r"tapmatrix-shard-\d+-a\d+-c\d+", name):
-                gh("run", "download", rid, "--repo", slug, "--name", name, "--dir", os.path.join(t, "parts", name[len("tapmatrix-"):]))
-            elif re.fullmatch(r"tapmatrix-record-a\d+", name):
+            if re.fullmatch(r"tapmatrix-record-a\d+", name):
                 gh("run", "download", rid, "--repo", slug, "--name", name, "--dir", os.path.join(t, "records", name))
         here = ci_assemble.uploads(os.path.join(t, "parts"), faults)
         shards = {m.groups() for of in jobs.values() for j in of if (m := re.fullmatch(r"shard (\d+)/(\d+)", str(j.get("name"))))}
@@ -232,14 +248,16 @@ def history(root, run):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["list", "history"]); ap.add_argument("--out", required=True)
+    ap.add_argument("what", choices=["list", "history", "uploads"]); ap.add_argument("--out", required=True)
     for a in ("--repository", "--sha", "--skip", "--root", "--run"):
         ap.add_argument(a, default="")
     a = ap.parse_args()
     try:
+        if a.what == "uploads":
+            shard_uploads(a.repository, a.run, artifacts(a.repository, a.run), a.out); return 0
         found = others(a.repository, a.sha, set(a.skip.split(","))) if a.what == "list" else history(a.root, a.run)
     except (Unreadable, ValueError, KeyError, TypeError) as e:
-        print(f"ci_runs: the runs at {a.sha[:12]} can't be read: {e}", file=sys.stderr); return 1
+        print(f"ci_runs: the runs at {a.sha[:12] or a.run} can't be read: {e}", file=sys.stderr); return 1
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(found, f, indent=1, sort_keys=True)
     for e in found:
