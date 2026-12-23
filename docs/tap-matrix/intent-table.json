@@ -1756,6 +1756,24 @@
    "today": "the second tap could send Stop"
   },
   {
+   "context": "Garage · Close tapped twice (0.4 s) on a card drawn before the garage shut",
+   "expected": "no-op: nothing sent; the row then says Shut with an Open key. That Open, tapped 1.5 s after it's drawn, sends one `open_cover`",
+   "flag": "MISMATCH (QA-269)",
+   "id": "W-GARAGE-OLDCARD",
+   "section": "6b. Widget-specific controls",
+   "target": "both taps",
+   "today": "the second tap could send Open"
+  },
+  {
+   "context": "Armed, home out of reach and back · Check again tapped twice (0.4 s)",
+   "expected": "no-op: the first tap reads, the second meets the new Disarm key and sends nothing. Disarm, tapped 1.5 s after it's drawn, sends one `alarm_disarm`",
+   "flag": "MISMATCH (QA-273)",
+   "id": "W-ALARM-NEWKEY",
+   "section": "6b. Widget-specific controls",
+   "target": "both taps",
+   "today": "the second tap could send Disarm"
+  },
+  {
    "context": "Garage · open",
    "expected": "acts in place: `cover.close_cover`, no auth (owner ruling)",
    "flag": "OK",

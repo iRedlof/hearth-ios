@@ -286,9 +286,9 @@ for gid, g in seeds.items():
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
             if "within" in s: assert g["surface"] != "cp-lock" and set(s) == {"tap", "within"} and i, ("within limits a tap after another", gid, c["row"]); s = {"tap": s["tap"]}
-            if "tapTwice" in s: assert set(s) == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and c["expect"].get("count") == 1, ("two taps, one command", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
-            if "times" in s: assert set(s) == {"appSaid", "times"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
-            if "appSaid" in s: assert i == len(steps) - 1 and any(k in steps[i - 1] for k in ("tap", "tapTwice")), ("the app's log is read for the last tap", gid, c["row"])
+            if "tapTwice" in s: assert set(s) - {"nth"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
+            if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
+            if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
             assert set(s) - {"sent"} <= (lock if g["surface"] == "cp-lock" else other) and len(set(s) - {"sent"}) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {" in open("HearthTapMatrixTests/TapMatrixEngine.swift").read()
@@ -394,7 +394,7 @@ with tempfile.TemporaryDirectory() as d:
     line = lambda t, m: json.dumps({"timestamp": f"2026-12-22 13:50:{t:02d}.500000-0800", "eventMessage": m})
     at = 1797976235.0   # 13:50:35 there
     lines = ["Filtering the log data", line(30, "tile tap sends nothing: used"), line(36, "tile tap sends nothing: used"), line(37, "tile command done"), "", '{"count": 3}']
-    assert stub.said_since(lines, "tile tap sends nothing", at) == 1 and stub.said_since(lines, "tile tap", at - 10) == 2 and stub.said_since(lines, "none", 0) == 0
+    assert len(stub.said_since(lines, "tile tap sends nothing", at)) == 1 and len(stub.said_since(lines, "tile tap", at - 10)) == 2 and stub.said_since(lines, "none", 0) == [] and len(stub.said_since(lines, "none|tile tap", at - 10)) == 2
     assert stub.lock_tile_record(False) is None and stub.lock_tile_record(True), "with no Simulator nothing can be locked, and it says so"
     assert stub.app_said("TileRun", "x", 0) is None, "with no Simulator its log can't be read"
     server.shutdown(); server.server_close()

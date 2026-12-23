@@ -748,9 +748,13 @@ TWICE = lambda label: {"tapTwice": label, "apart": 0.4}
 # The garage's double tap (QA-252). A quick second tap lands on whatever is drawn there by then: the old Open/Close key, or
 # the new Stop. Either way one command; both taps are proven by Hearth's own log. SOON is the Stop key tapped the moment it's
 # drawn, the case where the fix has to refuse; REAL_STOP is one tapped 1.5 s after it was seen drawn.
-BOTH_TAPS = {"appSaid": ["StepTiming", "STEP intent.start"], "times": 2}
-STOP_REFUSED = {"appSaid": ["StepTiming", "STEP stop.double-tap"]}
-QUICK = lambda key: flow({"tapTwice": key, "apart": 0.3}, BOTH_TAPS)
+BOTH_TAPS = {"appSaid": ["StepTiming", "STEP intent.start"], "times": 2, "gapFrom": "STEP pending.written"}
+# The second tap was refused as a double tap. Without that line it hit the old key, and says nothing about the new one. One
+# line for every key from fix/qa273-new-key on.
+REFUSED = lambda action: {"appSaid": ["StepTiming", f"STEP {'stop' if action == 'stop' else 'opposite'}.double-tap{'' if action == 'stop' else ' ' + action}|STEP key.double-tap {action}"]}
+STOP_REFUSED = REFUSED("stop")
+QUICK = lambda key: flow({"tapTwice": key, "apart": 0.4}, BOTH_TAPS, STOP_REFUSED, {"waitDrawn": "Stop Garage"})
+ALARM_BACK = [*OLD_READING, STUB(ha=200, haPatch={ALARM: {"state": "armed_home"}}), {"tapTwice": "Check again", "apart": 0.4, "nth": 1}]
 SOON = lambda key: flow(TAP(key), TAP("Stop Garage"), STOP_REFUSED)
 REAL_STOP = lambda key, sent: flow(TAP(key), {"waitDrawn": "Stop Garage"}, WAIT(1.5), SENT(sent), TAP("Stop Garage"))
 TILE_USED = {"appSaid": ["TileRun", "tile tap sends nothing"]}   # Hearth's own log: a tap on a used drawing arrived, once
@@ -782,6 +786,17 @@ WIDGET_STATES = [
         ("W-GARAGE-DOUBLETAP", QUICK("Close Garage"), expect("sends", service="cover.close_cover", count=1)),
         ("W-GARAGE-DOUBLETAP", SOON("Close Garage"), expect("sends", service="cover.close_cover", count=1)),
         ("W-GARAGE-STOP", REAL_STOP("Close Garage", "cover.close_cover"), expect("sends", service="cover.stop_cover"))]),
+    # An old card (QA-269): drawn while the garage was open, shut since, not drawn again. Neither tap may send, least of all Open.
+    ("garage-double-old", "Home Alarm", "medium", "Front door", {"haPatch": {GARAGE: {"state": "open"}}}, [
+        ("W-GARAGE-OLDCARD", flow(STUB(haPatch={GARAGE: {"state": "closed"}}), TWICE("Close Garage"), REFUSED("open"), {"waitDrawn": "Open Garage"}),
+         expect("drawn", all=["Shut"], quiet=True)),
+        ("W-GARAGE-OLDCARD", flow(STUB(haPatch={GARAGE: {"state": "closed"}}), TWICE("Close Garage"), REFUSED("open"), {"waitDrawn": "Open Garage"}, WAIT(1.5), TAP("Open Garage")),
+         expect("sends", service="cover.open_cover", count=1))]),
+    # "Check again" turning into Disarm under the finger (QA-273): armed, the home gone and back; 0 is the header's ↻, 1 the key.
+    ("alarm-double-check", "Home Alarm", "medium", "Front door", {"haPatch": {ALARM: {"state": "armed_home"}}}, [
+        ("W-ALARM-NEWKEY", flow(*ALARM_BACK, REFUSED("disarm"), {"waitDrawn": "Disarm"}), expect("drawn", all=["Disarm"], quiet=True)),
+        ("W-ALARM-NEWKEY", flow(*ALARM_BACK, REFUSED("disarm"), {"waitDrawn": "Disarm"}, WAIT(1.5), TAP("Disarm")),
+         expect("sends", service="alarm_control_panel.alarm_disarm", count=1))]),
     ("thermo-choices", "Thermostat", "medium", "Hallway", {}, [
         ("W-THERMO-CHOICE", flow(TAP("Mode, Heat"), WAIT(2.5), MARK, TAP("Set mode to Cool")), expect("sends", service="climate.set_hvac_mode")),
         ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapKey": "^Raise heat setpoint"}),

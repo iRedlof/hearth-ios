@@ -221,16 +221,17 @@ def lock_tile_record(locked):
 
 
 def said_since(lines, words, since):
-    """How many log lines (`log show --style ndjson`) say `words` at or after `since`."""
-    count = 0
+    """When log lines (`log show --style ndjson`) say `words` ("a|b": either) at or after `since`, in order."""
+    said = []
     for line in lines:
         try:
             e = json.loads(line)
             at = datetime.datetime.strptime(e["timestamp"], "%Y-%m-%d %H:%M:%S.%f%z").timestamp()
         except (ValueError, KeyError, TypeError):
             continue   # the header and the closing line are no entries
-        count += words in (e.get("eventMessage") or "") and at >= since
-    return count
+        if at >= since and any(w in (e.get("eventMessage") or "") for w in words.split("|")):
+            said.append(at)
+    return sorted(said)
 
 
 def app_said(category, words, since):
@@ -469,7 +470,7 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/_stub/said":
             q = parse_qs(u.query)
             said = app_said((q.get("category") or [""])[0], (q.get("words") or [""])[0], float((q.get("since") or ["0"])[0]))
-            return self.reply(200, {"count": said}) if said is not None else self.reply(500, {"error": "the Simulator's log can't be read"})
+            return self.reply(200, {"count": len(said), "at": said}) if said is not None else self.reply(500, {"error": "the Simulator's log can't be read"})
         if p == "/_stub/push" and method == "POST":
             # A notification for the run's own Simulator (N-* rows): simctl push, on this host.
             udid = DATA.get("udid")
