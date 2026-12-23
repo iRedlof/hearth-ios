@@ -151,7 +151,7 @@ expect() {   # expect <label> <command…>: a check on what the last run left
 }
 called() { grep -qx -- "$1" "$t/calls"; }
 not() { ! "$@"; }
-voided() { [ -n "$(find "$t/evidence" -name VOID.txt)" ] && [ -z "$(find "$t/evidence" -name results.jsonl)" ] && [ ! -d "$t/dd" ] && ! called RECORD; }
+voided() { [ -n "$(find "$t/evidence" -name VOID.txt)" ] && [ -z "$(find "$t/evidence" -name results.jsonl -not -path '*/local-*')" ] && [ ! -d "$t/dd" ] && ! called RECORD; }
 toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
   local total=0   # a mutant's suite stops at its first failure (caught): each is a whole run
   caught() { [ -z "${VERBOSE:-}" ] && [ $((total + fails)) -gt 0 ] && cd "$here"; }
@@ -189,6 +189,8 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
     what="${at##* }"; full_setup "$1"; fails=0
     check "$what changed at '${at% *}': void, exit 4" 4 "RUN VOID" - -- full SWAP_AT="${at% *}" SWAP="$what"
     expect "... no record, results set aside, DerivedData deleted" voided
+    # A run that had begun is still kept for a later split run to name, as void; one that stopped at its build never tapped.
+    case "$at" in method*) expect "... and its kept findings say void" bash -c "grep -q '\"void\": true' '$t/evidence'/*/local-*/part.json" ;; esac
     case "$at" in
       build*) expect "... and no Simulator was made" not called setup ;;
       *testSelfResolver*) expect "... and no later method ran" not called "method testLast"; expect "... torn down" called teardown ;;
