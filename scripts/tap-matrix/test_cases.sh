@@ -704,6 +704,11 @@ menu = fun("editFromWidgetMenu")
 assert menu.count(".tap()") == 1 and 'springboard.buttons["Edit Home Screen"].tap()' in menu and menu.index("guard isWidgetMenu(") < menu.index("NSLog(") < menu.index(".tap()")
 for runner in ("runCard", "runWidget", "runPlaceholder"): assert "sentWhile" in fun(runner) and "notHearths" in fun(runner), runner
 print("ok   a widget placed on a full page: from the widget's menu only, proven Hearth's, nothing sent while placing")
+# A method's last tap has no next case: it is listened to before the method's end is written, by the same reading as any other.
+end = fun("finish")
+assert end.index("listenAfterTheLast()") < end.index("caseStart()") < end.index("TAPMATRIX-END"), "the last case's late sends are read before they can come"
+assert "Self.lastListen(longest: longestListen)" in fun("listenAfterTheLast") and "tap.gid == runningGroup" in fun("caseStart") and "runningGroup = gid" in fun("runGroup")
+print("ok   a method's last tap is listened to as long as the ones before it")
 # QA-177: the near-key rows (intent table 6e).
 groups = cases.cases(); near = [g for g in groups if g["id"].startswith("near:")]; rules = [(g, r) for g in near for r in g.get("near", [])]
 nearRows = {r for r in table if r.startswith("W-NEAR-")}

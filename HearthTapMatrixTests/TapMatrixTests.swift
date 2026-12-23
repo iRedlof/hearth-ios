@@ -4562,6 +4562,9 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertEqual(only.reads, 0, "the plug re-check alone counted as a read")
         XCTAssertEqual(only.commands.map { $0.0 }, ["checkPlugs"], "the plug re-check wasn't counted as a send")
         XCTAssertTrue(only.commandsBesidesRecheck.isEmpty, "the re-check wasn't the one send a read allows")
+        // A method's last tap is listened to as long as the others were, and at least as long as a send is waited for.
+        XCTAssertEqual(TapMatrix.lastListen(longest: 0), 12, "a method's only case was judged with nobody listening after it")
+        XCTAssertEqual(TapMatrix.lastListen(longest: 20.5), 20.5, "the last case was listened to for less than the ones before it")
         // Placing a widget (run O, testWidget08: the long press landed on a widget of a full page).
         XCTAssertNil(TapMatrix.placementSent(TapMatrix.StubLog(entries: [snapshot])), "a placed widget's own read failed its group")
         XCTAssertNotNil(TapMatrix.placementSent(TapMatrix.StubLog(entries: [join])), "a command sent while placing passed")

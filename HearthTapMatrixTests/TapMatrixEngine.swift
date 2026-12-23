@@ -101,6 +101,7 @@ final class TapMatrix {
     /// The method's end line (method_results.py: without it the method didn't finish), then its verdict:
     /// no result, or any recorded failure the scope doesn't allow, "*" included, fails the XCTest method.
     private func finish(method: String) {
+        listenAfterTheLast()
         caseStart()   // nothing is left to start: what the last tap sent after its verdict
         if launches > Render.maxLaunchesPerTest {
             record(gid: method, row: "*", target: "app launches", pass: false, detail: "\(launches) launches, at most \(Render.maxLaunchesPerTest)")
@@ -195,7 +196,7 @@ final class TapMatrix {
         let surface = group["surface"] as? String ?? ""
         let seed = group["seed"] as? [String: Any] ?? [:]
         NSLog("TAPMATRIX group %@ (%@)", gid, surface)
-        currentCase = nil
+        currentCase = nil; runningGroup = gid
         switch surface {
         case "cp-widget" where seed["placeholder"] as? Bool == true: runPlaceholder(group, gid: gid, seed: seed)
         case "cp-widget", "cp-near": runCard(group, gid: gid, seed: seed, place: { self.placeChargePoint() }, locate: { self.cardFrame() })
@@ -1402,7 +1403,7 @@ final class TapMatrix {
         titleMiss = nil
         var stepDetail = ""
         defer { stepBefore = nil; keysBefore = nil; sigBefore = nil; blindTap = nil; doubleTapGap = nil; doubleTapMarks = nil; rehostFault = nil; pictureBefore = nil; openStep = nil }   // measured before each tap, used by this judge only
-        let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? 12) : 4
+        let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? Self.sendWait) : 4
         var front = "springboard"
         let judgeStart = Date()
         // A step is looked for at once (it lives 10 s, and its re-host must come before it goes): its
@@ -4484,8 +4485,24 @@ final class TapMatrix {
     /// The last tap judged, and the log as its verdict saw it.
     private struct JudgedTap {
         let gid: String, row: String, target: String, seq: Int, log: StubLog, launches: Int, rechecks: StubLog.Rechecks
+        let at = Date()   // when it was judged: from here only the next case's start hears what it still sends
     }
     private var judgedTap: JudgedTap?
+    /// The group whose cases run, and the longest a tap of this method was listened to after its verdict, until the next
+    /// case of its group started.
+    private var runningGroup = "", longestListen: TimeInterval = 0
+
+    /// A method's last tap has no next case to hear what it sends late (review of 1a2c2f15): the log stays open for it as long
+    /// as for any tap before it, and never shorter than a send is waited for. `caseStart` then fails it for what came.
+    private func listenAfterTheLast() {
+        guard let tap = judgedTap else { return }
+        let whole = Self.lastListen(longest: longestListen), rest = max(0, whole - Date().timeIntervalSince(tap.at))
+        NSLog("TAPMATRIX listening %.1f s more after the last case (%.1f s from its verdict)", rest, whole)
+        Thread.sleep(forTimeInterval: rest)
+    }
+
+    static let sendWait: TimeInterval = 12   // `judge`'s own wait for a send
+    static func lastListen(longest: TimeInterval) -> TimeInterval { max(sendWait, longest) }
 
     /// Where the next case starts in the log: read together with everything since the last tap, so nothing falls
     /// between two cases (review of 7f18434f, C). What was sent after a verdict fails that tap's row. Each launch the
@@ -4494,6 +4511,7 @@ final class TapMatrix {
     private func caseStart() -> Int {
         guard let tap = judgedTap else { return stubSeq() }
         judgedTap = nil
+        if tap.gid == runningGroup { longestListen = max(longestListen, Date().timeIntervalSince(tap.at)) }   // a new group's set-up is no measure
         let now = stubLog(since: tap.seq)
         var allowed = tap.rechecks
         allowed.app += launches - tap.launches

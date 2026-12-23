@@ -270,7 +270,8 @@ each pass again from its stored facts (`calls`, `chargers`); a pass without them
 
 **Nothing falls between two cases.** Each case starts at the exact place in the log where the last read ended. Whatever
 was sent after a verdict is recorded as a failure of that tap's row ("after its verdict"); each launch the harness made
-since may re-check the plugs once.
+since may re-check the plugs once. A method's last tap has no next case: the log stays open for it as long as for any tap
+before it in that method, from its verdict to the next case of its group, and at least 12 s, as long as a send is waited for.
 
 **A widget is found by its own identity.** The marker finds candidates; all of the group's `identity` must be drawn in
 one of them, and only one. Two that match is a fault. Apple's Batteries has our title but no ↻; Quick's "All lights
