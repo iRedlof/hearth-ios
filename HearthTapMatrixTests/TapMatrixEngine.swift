@@ -364,7 +364,8 @@ final class TapMatrix {
         operations = Self.operations(of: target, expect: expect, keys: operationKeys)
         currentStepWords = expect["outcome"] as? String == "step" ? expect["all"] as? [String] : nil
         stepBefore = nil; keysBefore = nil; rehostFault = nil
-        if target["kind"] as? String == "point", let why = waitFirst(expect, reseed: reseed) {
+        let restsFirst = (target["steps"] as? [[String: Any]])?.first?["atRest"] as? Bool == true   // a text tapped with no step before it
+        if target["kind"] as? String == "point" || restsFirst, let why = waitFirst(expect, reseed: reseed) {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: \(why)")
         }
         guard ensureBase(frame: frame, base: base, reseed: reseed) else {
@@ -1301,20 +1302,77 @@ final class TapMatrix {
     /// The same wait before a no-op's card is even looked at, so that hardly any falls between measuring it and the tap.
     private func waitFirst(_ expect: [String: Any], reseed: () -> Void) -> String? {
         heldLast = false
-        guard catcher == "widget", expect["outcome"] as? String ?? "noop" == "noop" else { return nil }
+        guard expect["outcome"] as? String ?? "noop" == "noop" else { return nil }
+        guard catcher == "widget" else { return clearOfCardRead(needs: Self.cardReadAhead, reseed: reseed) }
         return clearOfPlannedReads(watch: PlannedReads.ahead + (expect["quietFor"] as? Double ?? 0), reseed: reseed)
+    }
+
+    /// ChargePoint's own next read, as its widget last asked for it (`cp.widget.nextReadAt`, #290). Once it is due, the first tap on
+    /// nothing reads. Nil: this build keeps no such time, or nothing was drawn yet.
+    private enum CardRead { case at(Double?), unreadable }
+    private static let cardReadAhead = 30.0, cardReadAtTap = 5.0
+    private func cardRead() -> CardRead {
+        guard let due = stubGet("/_stub/card-due")?["due"] else { return .unreadable }
+        if due is NSNull { return .at(nil) }
+        guard let time = due as? Double else { return .unreadable }
+        return .at(time)
+    }
+
+    /// Pure, self-tested: a tap that takes `needs` seconds is over before the card's read is due.
+    static func clearOfRead(due: Double?, now: Double, needs: Double) -> Bool { due.map { $0 > now + needs } ?? true }
+
+    /// Before a tap on nothing of ChargePoint's card: never while its own read is due, so no read has to be excused. It gets 35 s from when it
+    /// is due; then Hearth is opened once, while the method has launches to spare. The fault, or nil; `heldLast` as in clearOfPlannedReads.
+    private func clearOfCardRead(needs: Double, reseed: () -> Void) -> String? {
+        guard catcher == "chargePoint", currentMarker != "placeholder" else { return nil }   // the placeholder entry never reads
+        var opened = false
+        for _ in 1...3 {
+            guard case .at(let due) = cardRead() else { return "NOT TAPPED: when ChargePoint's card reads next can't be read" }
+            let began = Date(), now = began.timeIntervalSince1970
+            guard let due, !Self.clearOfRead(due: due, now: now, needs: needs) else { return nil }
+            heldLast = true
+            let from = stubSeq(), until = max(due, now) + Self.catcherReadLimit
+            var came = false
+            func listen(until: Double) {
+                while !came, Date().timeIntervalSince1970 < until { Thread.sleep(forTimeInterval: 1); came = stubLog(since: from).cardReads > 0 }
+            }
+            listen(until: until)
+            if !came {
+                guard !opened, launches + 1 + Self.nearLaunchReserve <= Render.maxLaunchesPerTest else {
+                    return "NOT TAPPED, not run: ChargePoint's card didn't read when it was due, nor after Hearth was opened, or there was no launch left for it"
+                }
+                opened = true
+                listenAfterTheLast(); caseStart(); reseed()
+                listen(until: Date().timeIntervalSince1970 + 40)
+            }
+            NSLog("TAPMATRIX-HOLD ChargePoint's own read was due %.0f s from then: %@ after %.0f s%@", due - now, came ? "it came" : "none",
+                  Date().timeIntervalSince(began), opened ? ", Hearth was opened for it" : "")
+            guard came || !opened else { return "NOT TAPPED, not run: ChargePoint's card didn't read in 40 s after Hearth was opened" }
+            Thread.sleep(forTimeInterval: 2)   // the draw writes its next time after the read
+        }
+        return "NOT TAPPED, not run: ChargePoint's card read three times and was due again each time"
     }
 
     /// Before a tap that must reach no key of a Home Screen card (beside a key, a blank point, a text): its log is quiet
     /// and its catcher's count is known, and `expect` then asks for no read and exactly one more taken. The fault, or nil.
     /// `measured`: whether the card still is as the point was worked out from, asked after a wait here, or before (`waited`).
-    private func expectCaught(_ expect: inout [String: Any], waited: Bool = false, reseed: () -> Void, measured: () -> Bool) -> String? {
+    private func expectCaught(_ expect: inout [String: Any], waited: Bool = false, again: Bool = false, reseed: () -> Void, measured: () -> Bool) -> String? {
         guard catcher != nil else { return nil }
+        heldLast = false
+        if let why = clearOfCardRead(needs: Self.cardReadAhead, reseed: reseed) { return why }
+        let cardWaited = catcher == "chargePoint" && heldLast
         if let why = clearOfPlannedReads(watch: expect["quietFor"] as? Double ?? 0, reseed: reseed) { return why }
-        if waited || heldLast, !measured() { return "NOT TAPPED: after the wait for a planned read the card isn't as it was measured before it" }
+        if waited || heldLast || cardWaited, !measured() { return "NOT TAPPED: after the wait for a planned read the card isn't as it was measured before it" }
         guard quietLog() else { return "NOT TAPPED: the card's own reads didn't end in 45 s" }   // measuring again can have opened Hearth
         let taken = blankTaps()
         if taken == -1 { return "NOT TAPPED: the catcher's count can't be read" }
+        if catcher == "chargePoint", currentMarker != "placeholder" {   // measuring took its own time: the read may be due by now
+            guard case .at(let due) = cardRead() else { return "NOT TAPPED: when ChargePoint's card reads next can't be read" }
+            if !Self.clearOfRead(due: due, now: Date().timeIntervalSince1970, needs: Self.cardReadAtTap) {
+                return again ? "NOT TAPPED, not run: ChargePoint's own read was due again right before the tap"
+                    : expectCaught(&expect, waited: true, again: true, reseed: reseed, measured: measured)
+            }
+        }
         expect["noReads"] = true; expect["blankTaps"] = taken
         return nil
     }

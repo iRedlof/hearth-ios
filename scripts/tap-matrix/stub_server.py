@@ -148,8 +148,16 @@ def save_settings(change):
 
 
 def blank_taps(key):
-    """How often a card's catcher was tapped (a count in the app's App Group, read through the Simulator's own
-    `defaults`, so it is never a stale file). 0 before the first; an error's text when it can't be read."""
+    """How often a card's catcher was tapped. 0 before the first; an error's text when it can't be read."""
+    said = app_group_value(key)
+    if said is None:
+        return 0
+    return int(said) if said.isdigit() else said if said.startswith(("not read:", "no App Group:")) else f"not a count: {said[:80]}"
+
+
+def app_group_value(key):
+    """One value in the app's App Group, as text, read through the Simulator's own `defaults`, so it is never a stale file. None: there is no
+    such key; "not read: …" or "no App Group: …" when it can't be read."""
     run = lambda *a: subprocess.run(["xcrun", "simctl", *a], capture_output=True, text=True, timeout=20)
     try:
         group = run("get_app_container", DATA["udid"], "com.rohit.hearth", "group.com.rohit.hearth")
@@ -161,8 +169,16 @@ def blank_taps(key):
     if out.returncode != 0:
         # Before the first blank tap there is no such key, or no such file yet: `defaults` says so in these two ways.
         absent = re.search(rf"Could not find key '?{re.escape(key)}'? in domain|Domain .* not found", out.stderr)
-        return 0 if absent else f"not read: {out.stderr.strip()[:200]}"
-    return int(out.stdout) if out.stdout.strip().isdigit() else f"not a count: {out.stdout[:80]}"
+        return None if absent else f"not read: {out.stderr.strip()[:200]}"
+    return out.stdout.strip()
+
+
+def card_due(key="cp.widget.nextReadAt"):
+    """When ChargePoint's widget asked to be read next (seconds since 1970); None: no such key (a build before #290, or nothing drawn yet)."""
+    said = app_group_value(key)
+    if said is None or said.startswith(("not read:", "no App Group:")):
+        return said
+    return float(said) if re.fullmatch(r"\d+(\.\d+)?", said) else f"not a time: {said[:80]}"
 
 
 # "home": "big": nine more lights, all off, so the Lights widget has pages (medium 6, 6 and 2; large 10 and 4).
@@ -592,6 +608,8 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/_stub/blank-taps":
             return self.reply(200, {kind: blank_taps(key) if kind in DATA["catchers"] else None
                                     for kind, key in (("widget", "widget.blankTaps"), ("chargePoint", "cp.widget.blankTaps"))})
+        if p == "/_stub/card-due":
+            return self.reply(200, {"due": card_due()})
         if p == "/_stub/app-log":
             q = parse_qs(u.query)
             return self.reply(200, app_log(q.get("category", [""])[0], float(q.get("since", ["0"])[0])))

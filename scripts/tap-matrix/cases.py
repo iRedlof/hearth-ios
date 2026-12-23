@@ -2771,6 +2771,9 @@ final class TapMatrixTests: XCTestCase {{
         // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
         XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
         XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))
+        // ChargePoint's own read, once it is due, is waited for: no tap on nothing is made then, and none is excused.
+        XCTAssertTrue(TapMatrix.clearOfRead(due: nil, now: 100, needs: 30)); XCTAssertTrue(TapMatrix.clearOfRead(due: 131, now: 100, needs: 30))
+        for due in [130.0, 100, 1] {{ XCTAssertFalse(TapMatrix.clearOfRead(due: due, now: 100, needs: 30), "a tap would meet the read due at \\(due)") }}
         XCTAssertTrue(TapMatrix.staysQuiet(reads: 0, readable: true)); XCTAssertFalse(TapMatrix.staysQuiet(reads: 1, readable: true))
         XCTAssertFalse(TapMatrix.staysQuiet(reads: 0, readable: false), "an unreadable log passed")
         // An edge tap's command is its own key's: the neighbour's never passes (review of ca9a52ce).

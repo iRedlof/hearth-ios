@@ -1004,10 +1004,15 @@ w = fn("clearOfPlannedReads"); assert w.index("case .missed(let why): return") <
 assert w.index("PlannedReads.ownDue(") < w.index("launches + 1 + Self.nearLaunchReserve <= Render.maxLaunchesPerTest") < w.index("heldLast = true") < w.index("readAgain(reseed)") < w.index("PlannedReads.hold("), w
 again = fn("readAgain"); assert again.index("listenAfterTheLast(); caseStart()") < again.index("        reseed()\n") < again.index("PlannedReads.isOwn($0, ownRead)") < again.index('return "NOT TAPPED, not run:') and again.count("return nil }") == 1, again
 # After a wait every caller proves again what its point was measured from, or nothing is tapped.
-assert engine_.count("expectCaught(&expect") == engine_.count("measured: {") == 5 and engine_.count("waited: waited") == 2 and engine_.count("waitFirst(") == 5, "a caller that taps a point from before the wait"
+assert engine_.count("expectCaught(&expect") - 1 == engine_.count("measured: {") == 5 and engine_.count("again: true, reseed: reseed, measured: measured)") == 1 and engine_.count("waited: waited") == 2 and engine_.count("waitFirst(") == 5, "a caller that taps a point from before the wait"
 quick, batteries = [re.search(rf'kind: "com.rohit.hearth.{k}".*?addingTimeInterval\((\d+) \* 60\)', open("HearthWidgets/HearthWidgetBundle.swift", encoding="utf-8").read(), re.S)[1] for k in ("quick", "battery")]
 assert (quick, batteries) == ("60", "60") and "{%- set ns = namespace(skip=[], l=[]) -%}" == re.search(r'BATTERY_TEMPLATE = """\n(.*)\n', open("HearthKit/Sources/HearthKit/Battery.swift", encoding="utf-8").read())[1], "a card reads at another pace than PlannedReads says"
 c = fn("expectCaught"); assert c.index("clearOfPlannedReads(") < c.index("if waited || heldLast, !measured() { return") < c.index("blankTaps()") and 'expect["noReads"] = true; expect["blankTaps"] = taken' in c
+# ChargePoint's card (#290): its own read, once due, is what the first tap on nothing makes. It is waited for or fetched, never excused.
+assert c.index("clearOfCardRead(needs: Self.cardReadAhead") < c.index("clearOfPlannedReads(") and "heldLast || cardWaited, !measured()" in c
+assert c.index("let taken = blankTaps()") < c.index("case .at(let due) = cardRead()") < c.index("needs: Self.cardReadAtTap") < c.index('expect["noReads"] = true'), "the time is read last, right before the tap"
+own = fn("clearOfCardRead"); assert own.index("Self.clearOfRead(due: due, now: now, needs: needs) else { return nil }") < own.index("heldLast = true") < own.index("listen(until: until)") < own.index("launches + 1 + Self.nearLaunchReserve <= Render.maxLaunchesPerTest") < own.index("listenAfterTheLast(); caseStart(); reseed()") and own.count("return nil }") == 2, own
+assert "clearOfCardRead(needs: Self.cardReadAhead" in fn("waitFirst") and '== "point" || restsFirst, let why = waitFirst(' in fn("runCase")
 j = fn("judge"); assert 'pass = pass && Self.caught(reads: after.reads, noReads: noReads, was: landed?.0, now: landed?.1)\n        case "reads"' in j
 print("ok   QA-177: an edge tap needs its own key's command; a no-op beside a key reads nothing and lands on the catcher")
 import importlib.util
@@ -1023,6 +1028,13 @@ assert count(Answer(0, "7\n")) == 7 and count(Answer(1, "", "Error: Could not fi
 assert count(Answer(1, "", "Error: Domain '/g/Library' not found.")) == 0 and count(Answer(1, "", "Could not find key widget.blankTaps in domain /g")) == 0
 assert isinstance(count(Answer(1, "", "Error: Could not find key 'other' in domain '/g'.")), str) and isinstance(count(Answer(1)), str)
 assert isinstance(count(Answer(1, "", "Unable to lookup")), str) and isinstance(count(Answer(0, "x")), str) and isinstance(count(Answer(0, "7"), Answer(2, "", "no device")), str)
+def due(answer, group=Answer(0, "/g")):
+    real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: group if a[2] == "get_app_container" else answer
+    try: return stub.card_due()
+    finally: stub.subprocess.run = real
+assert due(Answer(0, "1798033055.25\n")) == 1798033055.25 and due(Answer(1, "", "Error: Could not find key 'cp.widget.nextReadAt' in domain '/g'.")) is None
+for odd in (Answer(0, "nan"), Answer(0, ""), Answer(0, "-5"), Answer(1, "", "Unable to lookup")): assert isinstance(due(odd), str)
+assert isinstance(due(Answer(0, "7"), Answer(2, "", "no device")), str)
 session = open(sys.argv[1] + "/sim_session.sh").read(); block = session[session.index("\nstub)"):session.index("\nmethod)")]
 assert block.index("/_stub/blank-taps") < block.index("no tap could be proven"), "a run whose count can't be read must stop at its start"
 check = re.search(r"python3 -I -c '(import json, sys\nc = .*?)'", block, re.S).group(1)
