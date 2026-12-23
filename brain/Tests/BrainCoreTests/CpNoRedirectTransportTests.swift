@@ -88,7 +88,7 @@ import Testing
 }
 
 /// Cancellation, deadline, size cap and server robustness of the real transport.
-@Suite(.serialized, .timeLimit(.minutes(1))) struct CpNoRedirectTransportLimitTests {
+@Suite(.serialized, .timeLimit(.minutes(5))) struct CpNoRedirectTransportLimitTests {
     private static func request(_ port: UInt16) -> URLRequest {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/login")!)
         request.httpMethod = "POST"
@@ -96,45 +96,42 @@ import Testing
         return request
     }
 
-    /// Run `call` in its own task, cancel it after `cancelAfter` seconds, and report whether it
-    /// returned within `within` seconds of the cancel (a hung call never returns; we don't await it).
-    private static func returnsAfterCancel(cancelAfter: TimeInterval, within: TimeInterval,
-                                           _ call: @escaping @Sendable () async throws -> Void) async throws -> Bool {
-        let done = CallDoneFlag()
-        let task = Task { defer { done.set() }; try await call() }
-        if cancelAfter > 0 { try await Task.sleep(nanoseconds: UInt64(cancelAfter * 1e9)) }
-        task.cancel()
-        let deadline = Date().addingTimeInterval(within)
-        while !done.isSet, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
-        guard done.isSet else { return false }
-        if case .success = await task.result { Issue.record("a cancelled call should throw") }
-        return true
+    /// Cancels one call while the server holds its reply back, and says whether it returned for that.
+    ///
+    /// Ordering, not a stopwatch (QA-255). The server never answers, and the transport's deadline is far
+    /// away, so a call that ignores the cancel ends only at the client's idle read limit. The control, an
+    /// uncancelled call that reached the server first, meets that limit first: the cancelled call must
+    /// return while the control still waits. The suite's time limit is only there so nothing hangs.
+    private static func returnsForItsCancel(inFlight: Bool) async throws -> Bool {
+        let server = try LoopbackHTTPServer(concurrent: true) { _, _ in .init(status: 200, holdUntilHangUp: true) }
+        defer { server.stop() }
+        let port = server.port
+        return try await withCpHTTP { http in
+            let transport = cpNoRedirectTransport(http, deadline: 600)
+            let controlDone = CallDoneFlag(), callDone = CallDoneFlag()
+            let control = Task { defer { controlDone.set() }; _ = try await transport(request(port)) }
+            defer { control.cancel() }
+            try await wait { server.paths.count == 1 }
+            let call = Task { defer { callDone.set() }; _ = try await transport(request(port)) }
+            if inFlight { try await wait { server.paths.count == 2 } }
+            call.cancel()
+            try await wait { callDone.isSet || controlDone.isSet }
+            guard callDone.isSet, !controlDone.isSet else { return false }
+            if case .success = await call.result { Issue.record("a cancelled call should throw") }
+            return true
+        }
+    }
+
+    private static func wait(until met: () -> Bool) async throws {
+        while !met() { try await Task.sleep(nanoseconds: 20_000_000) }
     }
 
     @Test func aCallCancelledAtOnceReturns() async throws {
-        let server = try LoopbackHTTPServer { _, _ in .init(status: 200, body: "{}", delay: 3) }
-        defer { server.stop() }
-        let port = server.port
-        let returned = try await withCpHTTP { http in
-            let transport = cpNoRedirectTransport(http)
-            return try await Self.returnsAfterCancel(cancelAfter: 0, within: 2) {
-                _ = try await transport(Self.request(port))
-            }
-        }
-        #expect(returned)
+        #expect(try await Self.returnsForItsCancel(inFlight: false))
     }
 
     @Test func aCallCancelledInFlightReturns() async throws {
-        let server = try LoopbackHTTPServer { _, _ in .init(status: 200, body: "{}", delay: 3) }
-        defer { server.stop() }
-        let port = server.port
-        let returned = try await withCpHTTP { http in
-            let transport = cpNoRedirectTransport(http)
-            return try await Self.returnsAfterCancel(cancelAfter: 0.3, within: 1.5) {
-                _ = try await transport(Self.request(port))
-            }
-        }
-        #expect(returned)
+        #expect(try await Self.returnsForItsCancel(inFlight: true))
     }
 
     @Test func aReplyOverTheCapIsRefused() async throws {
