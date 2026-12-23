@@ -128,8 +128,9 @@ enum GoodnightDisarm: Codable, Sendable, Equatable {
     /// Still on when read `at`; `before`: as read before the Disarm went.
     case on(String, before: String?, at: Date)
 
-    /// The card's wait for the Arm, its send and its readings, with room to spare.
-    static let cardHas: TimeInterval = 75
+    /// The card has 90 s, and until they are over no other reading settles anything (`HaStateStore`): the one before the
+    /// notice (`GoodnightArmCheck.readAt`) comes after them.
+    static let cardHas: TimeInterval = 120
 
     var sentAt: Date? { if case .sent(let at, _) = self { at } else { nil } }
     var before: String? {

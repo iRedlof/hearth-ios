@@ -3,8 +3,9 @@ import Foundation
 /// A Disarm from the card within a minute of an Arm of Hearth's own (QA-206). It waits for that Arm's request
 /// to end, 10 s at most, and is sent, once, even to a panel that reads disarmed: that may be from before the
 /// Arm got there. Until a reading can tell, Goodnight's one notification waits to say so.
-/// With no such Arm it changes nothing about the Disarm, and the same words come in a notification of its own if it
-/// fails or iOS ends Hearth first (QA-224).
+/// With no such Arm it changes nothing about the Disarm. The same words come in a notification of its own if it fails or
+/// iOS ends Hearth first (QA-224). That one goes only once a Goodnight has a check that tells it: iOS may end a run that
+/// was going to.
 public final class CardDisarm: @unchecked Sendable {
     private static let interval: TimeInterval = 0.25
 
@@ -21,10 +22,10 @@ public final class CardDisarm: @unchecked Sendable {
     private var first: String?
     private var gone = false
     private var metArm: HearthArm?
-    /// `alone` tells how it ends, not Goodnight.
-    private var isAlone = false
+    /// Its own check is on record.
+    private var recorded = false
 
-    /// Where a Disarm that no Goodnight tells about is told: a notification and a record of its own.
+    /// Where a Disarm is told unless a Goodnight tells it: a notification and a record of its own.
     public struct Alone: Sendable {
         let entityID: String
         let alert: GoodnightAlert
@@ -34,24 +35,24 @@ public final class CardDisarm: @unchecked Sendable {
         }
     }
 
-    /// - Parameter home: the Home Assistant address, as Goodnight's check keeps it.
-    public init(store: HaStateStore, alert: GoodnightAlert, runs: GoodnightRunStore?, home: String, alone: Alone? = nil,
+    /// - Parameters:
+    ///   - home: the Home Assistant address, as Goodnight's check keeps it.
+    ///   - safetyAlerts: the person's switch. Off, the Disarm has no notification of its own, as the card's other
+    ///     alerts; the card says that it failed, and Goodnight's notification stays.
+    public init(store: HaStateStore, alert: GoodnightAlert, runs: GoodnightRunStore?, home: String, alone: Alone? = nil, safetyAlerts: Bool = true,
                 now: @escaping @Sendable () -> Date = { Date() },
                 sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
-        self.store = store; self.alert = alert; self.runs = runs; self.home = home; self.alone = alone; self.now = now; self.sleep = sleep
+        self.store = store; self.alert = alert; self.runs = runs; self.home = home; self.alone = safetyAlerts ? alone : nil; self.now = now; self.sleep = sleep
     }
 
     /// Accepted by the store: no Arm of Hearth's leaves from here on.
     public func began() async {
-        if let runs { await alert.disarmBegan(store: runs, now: now()) }
-        guard let alone, !goodnightTells else { return }
-        lock.withLock { isAlone = true }
-        await alone.alert.disarmAlone(alone.entityID, home: home, store: alone.runs, now: now())
-    }
-
-    /// Not readable, it doesn't: two notifications are better than none.
-    private var goodnightTells: Bool {
-        do { return try runs?.tellsDisarm(now: now()) ?? false } catch { GoodnightAlert.log(error); return false }
+        let own = alone.flatMap { $0.alert.recordDisarm($0.entityID, home: home, store: $0.runs, now: now()) }
+        let told = if let runs { await alert.disarmBegan(store: runs, now: now()) } else { false }
+        guard let alone else { return }
+        lock.withLock { recorded = own != nil }
+        if told { await alone.alert.superseded(store: alone.runs, now: now()) }
+        else if let own { await alone.alert.schedule(own, alone.runs, now: now()) }
     }
 
     /// Waits for Hearth's own Arm to end. nil: none can still arm the panel, so the Disarm goes as always.
@@ -66,12 +67,11 @@ public final class CardDisarm: @unchecked Sendable {
         // One it waited for counts whatever the clock says now.
         guard let arm = kept(entityID), arm.mayLand(now: now()) || (looks < most && arm.ending != .refused) else { return nil }
         lock.withLock { metArm = arm }
-        if let runs { await alert.disarmFollows(arm, home: home, store: runs, now: now()) }
-        if let alone, lock.withLock({ isAlone }) {
+        let told = if let runs { await alert.disarmFollows(arm, home: home, store: runs, now: now()) } else { false }
+        if let alone {
             // Told by the Goodnight's own check now, or here with the time that Arm may still take.
-            await alone.alert.superseded(store: alone.runs, now: now())
-            if goodnightTells { lock.withLock { isAlone = false } }
-            else { await alone.alert.disarmFollows(arm, home: home, store: alone.runs, now: now()) }
+            if told { await alone.alert.superseded(store: alone.runs, now: now()) }
+            else { await alone.alert.disarmFollows(arm, home: home, alone: true, store: alone.runs, now: now()) }
         }
         return LateArm(mayLand: { [now] in arm.mayLand(now: now()) })
     }
@@ -102,12 +102,16 @@ public final class CardDisarm: @unchecked Sendable {
     public var readsDisarmed: Bool { lock.withLock { last == AlarmAction.disarm.target } }
 
     public func ended(confirmed: Bool) async {
-        let (last, before, arm) = lock.withLock { (self.last, self.first, self.metArm) }
+        let (last, before, arm, recorded) = lock.withLock { (self.last, self.first, self.metArm, self.recorded) }
         let end: GoodnightDisarm? = confirmed ? .off(now())
             : last.flatMap { GoodnightDisarm.isOn($0) ? .on($0, before: before, at: now()) : nil }
-        let isAlone = lock.withLock { self.isAlone }
-        await alert.disarmEnded(end, after: isAlone ? nil : arm, store: runs, now: now())
-        if let alone, isAlone { await alone.alert.disarmEnded(end, after: arm, store: alone.runs, now: now()) }
+        let teller = await alert.disarmEnded(end, after: recorded ? nil : arm, store: runs, now: now())
+        guard let alone else { return }
+        switch (end, teller) {
+        case (.off, _), (_, .nobody): await alone.alert.disarmEnded(end, after: nil, store: alone.runs, now: now())
+        case (_, .told): await alone.alert.superseded(store: alone.runs, now: now())
+        case (_, .runGoing): await alone.alert.disarmWaits(end, store: alone.runs, now: now())
+        }
     }
 }
 

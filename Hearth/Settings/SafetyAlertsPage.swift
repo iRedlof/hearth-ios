@@ -28,6 +28,7 @@ struct SafetyAlertsPage: View {
                         set: { newValue in
                             enabled = newValue
                             HouseFeaturesStore.safetyEnabled = newValue
+                            if !newValue { Task { await GoodnightShared.disarmSuperseded() } }      // one still to come goes too
 
                             // Request notification permission when enabling (if not determined)
                             if newValue && notificationStatus == .notDetermined {

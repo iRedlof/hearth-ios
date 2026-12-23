@@ -74,7 +74,8 @@ public struct GoodnightRuntime: Sendable {
               goodnightActive(now: clock.now, startHour: config.startHour, endHour: config.endHour, calendar: calendar)
         else { return (notStarted(plan), []) }
 
-        if plan.armMode != nil { await willArm() }
+        // Not over a Disarm tapped since: that one is still to be told (QA-224).
+        if plan.armMode != nil, left(haConfig.entityId) == nil { await willArm() }
         var garages: [GarageStep] = []
         var steps = Steps(plan, lockName: lockName)
         var told = steps.open

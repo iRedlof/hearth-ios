@@ -122,25 +122,18 @@ public struct GoodnightRunStore: Sendable {
     }
 
     /// The Disarm came after `arm`, with that run over and nothing watching any more: a new check. nil: a run
-    /// (its end tells it, or the notice it left if iOS ended it) or a check is there already.
-    func disarmFollows(_ arm: HearthArm, home: String, now: Date) throws -> GoodnightArmCheck? {
+    /// (its end tells it, or the notice it left if iOS ended it) or a check is there already. `alone`: in place of the
+    /// check the Disarm has of its own, if nobody has taken that away.
+    func disarmFollows(_ arm: HearthArm, home: String, alone: Bool = false, now: Date) throws -> GoodnightArmCheck? {
         try change { stored in
-            guard stored.run == nil, stored.check == nil else { return nil }
+            guard stored.run == nil, (stored.check != nil) == alone else { return nil }
             stored.check = GoodnightArmCheck(GoodnightArm(entityID: arm.entityID, target: arm.target, sentAt: arm.sentAt), home: home,
                                              untold: stored.untold, now: now).disarming(.asked, now: now)
             return stored.check
         }
     }
 
-    /// A Goodnight tells how the person's Disarm ends: one still going, or the check it left. A run iOS ended
-    /// tells nothing about it.
-    func tellsDisarm(now: Date) throws -> Bool {
-        try change { stored in
-            stored.check?.disarm != nil || stored.run.map { abs(now.timeIntervalSince($0.heardAt)) <= Self.silentAfter } == true
-        }
-    }
-
-    /// The person's Disarm of `entityID` that no Goodnight tells about, in place of the one before.
+    /// The person's Disarm of `entityID`, in place of the one before.
     func disarmAlone(_ entityID: String, home: String, now: Date) throws -> GoodnightArmCheck {
         try change { stored in
             let check = GoodnightArmCheck(disarmOf: entityID, home: home, now: now)
@@ -157,8 +150,9 @@ public struct GoodnightRunStore: Sendable {
         }
     }
 
-    /// How the Disarm ended; nil: nothing readable says. `running`: that Goodnight's end tells it. `check`: the one that ended with it.
-    func disarmEnded(_ end: GoodnightDisarm?) throws -> (running: Bool, check: GoodnightArmCheck?, waits: Bool) {
+    /// How the Disarm ended; nil: nothing readable says. `running`: that Goodnight's end tells it, unless iOS ended it
+    /// (`silentAfter`). `check`: the one that ended with it.
+    func disarmEnded(_ end: GoodnightDisarm?, now: Date) throws -> (running: Bool, check: GoodnightArmCheck?, waits: Bool) {
         try change { stored in
             var kept = stored.check?.disarm == nil ? nil : stored.check
             if let end {
@@ -167,9 +161,25 @@ public struct GoodnightRunStore: Sendable {
                     kept = kept?.stillOn(end, now: at)
                     if kept != nil { stored.check = kept }
                 } else if kept != nil { stored.check = nil }
-            }
-            return (stored.run?.disarm != nil, kept, end == nil && kept != nil)
+            } else { Self.neverSent(&stored, now: now) }
+            let running = stored.run.map { $0.disarm != nil && abs(now.timeIntervalSince($0.heardAt)) <= Self.silentAfter } ?? false
+            return (running, kept, end == nil && kept != nil)
         }
+    }
+
+    /// What the Disarm's own check says from now on, still at its time. nil: it was taken away.
+    func disarmWaits(_ end: GoodnightDisarm?, now: Date) throws -> GoodnightArmCheck? {
+        try change { stored in
+            guard stored.check?.disarm != nil else { return nil }
+            if let end { stored.check?.disarm = end } else { Self.neverSent(&stored, now: now) }
+            return stored.check
+        }
+    }
+
+    /// The Disarm is over with no send on record: any reading from now on says how the alarm is.
+    private static func neverSent(_ stored: inout Stored, now: Date) {
+        if stored.run?.disarm == .asked { stored.run?.disarm = .sent(now, before: nil) }
+        if stored.check?.disarm == .asked { stored.check?.disarm = .sent(now, before: nil) }
     }
 
     /// A newer Arm began: the check it ends, if one was waiting.

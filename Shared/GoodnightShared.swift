@@ -5,12 +5,18 @@ import HearthKit
 enum GoodnightShared {
     static let alert = GoodnightAlert(
         show: { await HouseNotify.replace(id: GoodnightAlert.id, title: $0.title, body: $0.body, after: $1) },
-        remove: { HouseNotify.remove(id: GoodnightAlert.id) })
+        remove: { HouseNotify.remove(id: GoodnightAlert.id) }, tellsDisarm: { await disarmSuperseded() })
 
-    /// A Disarm from the card that no Goodnight tells about has a notification and a record of its own (QA-224).
+    /// A Disarm from the card has a notification and a record of its own until a Goodnight tells it (QA-224).
     static let disarmAlert = GoodnightAlert(
-        show: { await HouseNotify.replace(id: GoodnightAlert.disarmID, title: $0.title, body: $0.body, after: $1) },
+        show: {
+            guard disarmHasItsOwn else { return }      // switched off since it began
+            await HouseNotify.replace(id: GoodnightAlert.disarmID, title: $0.title, body: $0.body, after: $1)
+        },
         remove: { HouseNotify.remove(id: GoodnightAlert.disarmID) })
+
+    /// Whether it has: as the card's other alerts, only with Safety alerts on.
+    private static var disarmHasItsOwn: Bool { HouseFeaturesStore.safetyEnabled }
 
     static var store: GoodnightRunStore? { record("Goodnight") }
     static var disarmStore: GoodnightRunStore? { record("Disarm") }
@@ -37,7 +43,7 @@ enum GoodnightShared {
     /// The card's Disarm, with what it does about an Arm of Hearth's own.
     static func disarm(_ commands: HaStateStore, entityID: String, home: String) -> CardDisarm {
         CardDisarm(store: commands, alert: alert, runs: store, home: home,
-                   alone: disarmStore.map { .init(entityID: entityID, alert: disarmAlert, runs: $0) })
+                   alone: disarmStore.map { .init(entityID: entityID, alert: disarmAlert, runs: $0) }, safetyAlerts: disarmHasItsOwn)
     }
 
     /// The card's own Arm began: one Arm never has two notices.

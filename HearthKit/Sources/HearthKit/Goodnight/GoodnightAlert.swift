@@ -26,10 +26,14 @@ public struct GoodnightAlert: Sendable {
     let show: @Sendable (_ notice: GoodnightNotice, _ after: TimeInterval?) async -> Void
     /// Takes it away, shown or not.
     let remove: @Sendable () async -> Void
+    /// A run's end tells the person's Disarm from here on: the Disarm's own notification goes.
+    let tellsDisarm: @Sendable () async -> Void
+    /// How long a Disarm waits for iOS to take its notice.
+    var scheduleLimit = Duration.seconds(2)
 
     public init(show: @escaping @Sendable (_ notice: GoodnightNotice, _ after: TimeInterval?) async -> Void,
-                remove: @escaping @Sendable () async -> Void) {
-        self.show = show; self.remove = remove
+                remove: @escaping @Sendable () async -> Void, tellsDisarm: @escaping @Sendable () async -> Void = {}) {
+        self.show = show; self.remove = remove; self.tellsDisarm = tellsDisarm
     }
 
     /// Runs `body` as the only Goodnight going, under the notification, and returns what the action
@@ -88,9 +92,13 @@ public struct GoodnightAlert: Sendable {
                 switch try store.end(id, check: check, arm: arm, seenOn: result.arm?.seenOn, untold: untold,
                                      confirmed: result.arm != nil && result.armed, now: clock.now) {
                 case .dropped: if let check { await withdraw(check) }
-                case .stillOn(let check): await tell(check, store)
+                case .stillOn(let check):
+                    await tell(check, store)
+                    await tellsDisarm()
                 // Disarmed in the last moment: the notice says the other thing.
-                case .waits(let kept): if let kept, kept != check { await show(kept.notice(), kept.noticeAt.timeIntervalSince(clock.now)) }
+                case .waits(let kept):
+                    if let kept, kept != check { await show(kept.notice(), kept.noticeAt.timeIntervalSince(clock.now)) }
+                    if kept?.disarm != nil { await tellsDisarm() }
                 }
             } catch { Self.log(error) }
         }
@@ -143,43 +151,85 @@ public struct GoodnightAlert: Sendable {
         } catch { Self.log(error) }
     }
 
-    /// The card's Disarm began: a Goodnight's Arm is now watched until it is off.
-    func disarmBegan(store: GoodnightRunStore, now: Date) async {
+    // MARK: - The card's Disarm
+
+    /// The card's Disarm began: a Goodnight's Arm is now watched until it is off. true: this tells how it ends.
+    @discardableResult
+    func disarmBegan(store: GoodnightRunStore, now: Date) async -> Bool {
         do {
-            guard let (check, waits) = try store.disarmBegan(now: now) else { return }
-            if waits { await show(check.notice(), check.noticeAt.timeIntervalSince(now)) } else { await withdraw(check) }
-        } catch { Self.log(error) }
+            guard let (check, waits) = try store.disarmBegan(now: now) else { return false }
+            if waits { await schedule(check, store, now: now) } else { await waitAtMost(scheduleLimit) { await withdraw(check) } }
+            return waits
+        } catch { Self.log(error); return false }
     }
 
-    /// It came within a minute of `arm`: watched from now on, also with that run over.
-    func disarmFollows(_ arm: HearthArm, home: String, store: GoodnightRunStore, now: Date) async {
+    /// It came within a minute of `arm`: watched from now on, also with that run over. true: this tells how it ends.
+    /// `alone`: in place of the Disarm's own check.
+    @discardableResult
+    func disarmFollows(_ arm: HearthArm, home: String, alone: Bool = false, store: GoodnightRunStore, now: Date) async -> Bool {
         do {
-            guard let check = try store.disarmFollows(arm, home: home, now: now) else { return }
-            await show(check.notice(), check.noticeAt.timeIntervalSince(now))
-        } catch { Self.log(error) }
+            guard let check = try store.disarmFollows(arm, home: home, alone: alone, now: now) else { return try store.check()?.disarm != nil }
+            await schedule(check, store, now: now)
+            return true
+        } catch { Self.log(error); return false }
     }
 
-    /// A Disarm no Goodnight tells about: its notification is with the system before it is sent.
-    func disarmAlone(_ entityID: String, home: String, store: GoodnightRunStore, now: Date) async {
-        do {
-            let check = try store.disarmAlone(entityID, home: home, now: now)
-            await show(check.notice(), check.noticeAt.timeIntervalSince(now))
-        } catch { Self.log(error) }
+    /// A Disarm of its own is on record before anything else: iOS may end Hearth, or a Goodnight that would tell it, at any time.
+    func recordDisarm(_ entityID: String, home: String, store: GoodnightRunStore, now: Date) -> GoodnightArmCheck? {
+        do { return try store.disarmAlone(entityID, home: home, now: now) } catch { Self.log(error); return nil }
+    }
+
+    /// Its notice is with the system before the Disarm is sent, unless iOS takes longer than that may wait.
+    /// Taken late, maybe after the Disarm had ended, it is put right by what the record says then.
+    func schedule(_ check: GoodnightArmCheck, _ store: GoodnightRunStore, now: Date) async {
+        let began = Date()
+        await waitAtMost(scheduleLimit) {
+            var up = check
+            await show(up.notice(), up.noticeAt.timeIntervalSince(now))
+            do {
+                while true {
+                    let (running, kept) = try store.current()
+                    guard let kept else {
+                        if !running { await withdraw(up) }
+                        return
+                    }
+                    guard kept.notice() != up.notice() || kept.noticeAt != up.noticeAt else { return }
+                    up = kept
+                    await show(up.notice(), up.shown ? nil : up.noticeAt.timeIntervalSince(now) - Date().timeIntervalSince(began))
+                }
+            } catch { Self.log(error) }
+        }
     }
 
     func disarmSent(before: String?, store: GoodnightRunStore, now: Date) {
         do { try store.disarmSent(before: before, now: now) } catch { Self.log(error) }
     }
 
-    /// `end` nil: nothing readable says. `arm`: the Arm of Hearth's own it came after; its failure is then told
-    /// even with no check waiting.
-    func disarmEnded(_ end: GoodnightDisarm?, after arm: HearthArm?, store: GoodnightRunStore?, now: Date) async {
+    enum Teller { case told, runGoing, nobody }
+
+    /// `end` nil: nothing readable says. `arm`: the Arm of Hearth's own it came after; its failure is then told even with
+    /// no check waiting. `runGoing`: a Goodnight's end should tell it, if iOS lets it get there.
+    @discardableResult
+    func disarmEnded(_ end: GoodnightDisarm?, after arm: HearthArm?, store: GoodnightRunStore?, now: Date) async -> Teller {
         var (running, check, waits) = (false, GoodnightArmCheck?.none, false)
-        if let store { do { (running, check, waits) = try store.disarmEnded(end) } catch { Self.log(error) } }
-        if running || waits { return }      // told by that run's end, or by the notice already waiting
-        if case .off = end { if let check { await withdraw(check) }; return }
-        if let check, let store { return await tell(check, store) }
-        if let arm { await show((end ?? .asked).notice(target: arm.target), nil) }
+        if let store { do { (running, check, waits) = try store.disarmEnded(end, now: now) } catch { Self.log(error) } }
+        if running { return .runGoing }
+        if waits { return .told }      // by the notice already waiting
+        let ended = check
+        if case .off = end {
+            if let ended { await waitAtMost(scheduleLimit) { await withdraw(ended) } }
+            return .told
+        }
+        if let ended, let store { await waitAtMost(scheduleLimit) { await tell(ended, store) }; return .told }
+        guard let arm else { return .nobody }
+        await waitAtMost(scheduleLimit) { await show((end ?? .asked).notice(target: arm.target), nil) }
+        return .told
+    }
+
+    /// The Disarm ended while a Goodnight is going, whose end tells it and takes this away. iOS may end that run first,
+    /// so it stays scheduled, with what is known now.
+    func disarmWaits(_ end: GoodnightDisarm?, store: GoodnightRunStore, now: Date) async {
+        do { if let check = try store.disarmWaits(end, now: now) { await schedule(check, store, now: now) } } catch { Self.log(error) }
     }
 
     /// An Arm from the card began: it has its own answer, so Goodnight stops watching its Arm.
