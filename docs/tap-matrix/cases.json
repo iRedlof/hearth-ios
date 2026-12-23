@@ -19901,11 +19901,12 @@
       "temperature": 73.0
      },
      "id": "ws:thermo-working#0",
-     "row": "W-ALL-DISABLED",
+     "row": "W-THERMO-SECOND",
      "target": {
       "kind": "flow",
       "steps": [
        {
+        "refusal": "Climate heatUp not started: the store refused the operation",
         "service": "climate/set_temperature",
         "tapHeld": "^Raise heat setpoint, now 72°$"
        }
@@ -44353,5 +44354,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "33bf48c27ea53e9962c36fcbb6ff9739ca81dc8b212ce4860a480e97cf5bdc00"
+ "tableSha256": "ccef522f4e501537ea8d7e61bf07d574297ef1c7b52c7ae5f252bead72e378ef"
 }

@@ -587,7 +587,7 @@ final class TapMatrix {
                 } else if let pattern = step["tapHeld"] as? String {
                     // The same key twice, the second time while its first command runs (QA-223): Hearth gives a command
                     // up after 10 s, and no read of the card fits in that, so the second tap goes to the first one's point.
-                    guard let fault = tapHeld(pattern, service: step["service"] as? String ?? "", in: frame) else { continue }
+                    guard let fault = tapHeld(pattern, service: step["service"] as? String ?? "", refusal: step["refusal"] as? String ?? "", in: frame) else { continue }
                     lastAmbiguity = fault
                     return false
                 } else if step["mark"] as? Bool == true {
@@ -683,8 +683,10 @@ final class TapMatrix {
 
     /// Seconds a command is surely still running, counted from its send: Hearth waits 10 s for an answer (HaClient).
     static let heldFor = 9.0
-    /// By then a second command that waited for the first one would have been sent too.
-    static let heldOver = 13.0
+    /// Seconds watched after the second tap: a second command that waited for the first one would have been sent by then.
+    static let heldOver = 22.0
+    /// The app's refusal follows the tap that caused it: XCUITest can come back from a tap just before the app logs it.
+    static let refusedWithin = 2.0
 
     /// Whether the second tap can be judged (pure, self-tested); nil when it can. `tapping` is just before the tap and
     /// `tapped` when XCUITest came back from it: a key that was still live acts between the two, so only what the home
@@ -701,9 +703,33 @@ final class TapMatrix {
         return tapped - sent > heldFor ? String(format: "NOT JUDGED, too late: the second tap came %.1f s after the send, not within %.0f s", tapped - sent, heldFor) : nil
     }
 
+    /// Whether the app itself turned the second tap down (pure, self-tested), by its own log since the case began: the
+    /// refusal exactly once, after the second tap began and at most 2 s after it ended. No log, or a refusal logged when
+    /// the first command may have been over, is no verdict on the app. The line says "refused, nothing sent", not why.
+    static func refusal(_ lines: [(t: Double, text: String)]?, text: String, sent: Double, tapping: Double, tapped: Double) -> (fault: String?, refused: Bool) {
+        guard let lines, !text.isEmpty else { return ("NOT JUDGED: the app's own log can't be read", false) }
+        let at = lines.filter { $0.text == text }.map(\.t)
+        guard at.count == 1, let t = at.first, t >= tapping, t <= tapped + refusedWithin else { return (nil, false) }
+        return t - sent > heldFor ? (String(format: "NOT JUDGED: the app refused %.1f s after the send; the first command may have been over", t - sent), false) : (nil, true)
+    }
+
+    /// The second tap's verdict (pure, self-tested): exactly the one command declared, nothing else sent or opened, the
+    /// card's own count unmoved (the key took the tap), and the app's refusal.
+    static func secondTap(log: StubLog, expect: [String: Any], was: Int, taken: Int, refused: Bool) -> Bool {
+        log.matches(expect) && log.opens.isEmpty && was >= 0 && taken == was && refused
+    }
+
+    /// What the app logged in the thermostat's action category since `since`; nil when it can't be read to its end.
+    private func appLog(since: Double) -> [(t: Double, text: String)]? {
+        guard let rows = stubGet("/_stub/app-log?category=ClimateAction&since=\(since)")?["lines"] as? [[String: Any]] else { return nil }
+        let lines = rows.compactMap { r in (r["t"] as? Double).flatMap { t in (r["text"] as? String).map { (t: t, text: $0) } } }
+        return lines.count == rows.count ? lines : nil
+    }
+
     /// Taps the key, sees its command in the home's log, and taps the same point again; nil when both are made in time.
-    /// The case's `expect` then asks for one command in all, and `flowBlankTaps` for exactly one more tap caught.
-    private func tapHeld(_ pattern: String, service: String, in frame: CGRect) -> String? {
+    /// The case's `expect` then asks for one command in all, and `secondTap` for the app's refusal and an unmoved count.
+    private func tapHeld(_ pattern: String, service: String, refusal: String, in frame: CGRect) -> String? {
+        let began = Date().timeIntervalSince1970
         let hits = labels(in: frame).filter { $0.isButton && $0.label.range(of: pattern, options: .regularExpression) != nil }
         guard hits.count == 1, let hit = hits.first, hit.hittable else { return "NOT TAPPED: \(hits.count) keys match /\(pattern)/, or it is covered" }
         let at = CGPoint(x: hit.frame.midX, y: hit.frame.midY)
@@ -716,18 +742,23 @@ final class TapMatrix {
         var sent = sends().first
         while sent == nil, Date() < until { Thread.sleep(forTimeInterval: 0.2); sent = sends().first }
         guard let sent else { return Self.heldFault(sends: [], others: [], tapping: 0, tapped: 0) }
-        // The card has 3 s from the send to draw its keys greyed.
+        // 3 s after the send, still well inside the 10 s: iOS redraws no widget while its action runs, so the key looks live.
         Thread.sleep(forTimeInterval: max(0, sent + 3 - Date().timeIntervalSince1970))
-        flowBlankTaps = blankTaps()   // just before the second tap, so the one more is its own
+        flowBlankTaps = blankTaps()   // just before the second tap: it must stay as it is
         guard let before = flowBlankTaps, before != -1 else { return "NOT TAPPED: the catcher's count can't be read" }
         let tapping = Date().timeIntervalSince1970
         tap(at)
         let tapped = Date().timeIntervalSince1970
-        heldTimes = (sent, tapping, tapped)
-        Thread.sleep(forTimeInterval: max(0, sent + Self.heldOver - Date().timeIntervalSince1970))
+        heldTimes = (sent, tapping, tapped, false)
+        Thread.sleep(forTimeInterval: max(0, tapped + Self.heldOver - Date().timeIntervalSince1970))
         let log = stubLog(since: caseSeq)
         guard log.readable else { return "NOT JUDGED: the home's log can't be read" }
-        return Self.heldFault(sends: times(log, sends: true), others: times(log, sends: false), tapping: tapping, tapped: tapped)
+        let sent2 = times(log, sends: true)
+        if let fault = Self.heldFault(sends: sent2, others: times(log, sends: false), tapping: tapping, tapped: tapped) { return fault }
+        if sent2.count > 1 { return nil }   // two commands: a failure, whatever the app's log says
+        let answer = Self.refusal(appLog(since: began), text: refusal, sent: sent, tapping: tapping, tapped: tapped)
+        heldTimes = (sent, tapping, tapped, answer.refused)
+        return answer.fault
     }
 
     // MARK: - Discovery: every drawn text and blank point, and every button no explicit case taps
@@ -972,8 +1003,9 @@ final class TapMatrix {
     /// The catcher's count just before a flow's tap beside a live key (`tapTextNear`); nil: no such tap in this
     /// case, or a build without a catcher.
     private var flowBlankTaps: Int?
-    /// When the first command was sent, and just before and after the second tap (`tapHeld`), all on this Mac's clock.
-    private var heldTimes: (sent: Double, tapping: Double, tapped: Double)?
+    /// When the first command was sent, and just before and after the second tap (`tapHeld`), all on this Mac's clock;
+    /// and whether the app's log shows it refused that tap.
+    private var heldTimes: (sent: Double, tapping: Double, tapped: Double, refused: Bool)?
     /// The log's place just before a flow's tap on a text of a card at rest: no read may follow it. Nil: the flow's own
     /// command still runs, or its step has just opened, so a read may be theirs (cases.py `reads_not_judged`).
     private var flowReadsFrom: Int?
@@ -1626,11 +1658,11 @@ final class TapMatrix {
                 pass = pass && front == "springboard" && log.opens.isEmpty && log.matches(expect) && Self.afterSend(counts, then: then)
                 stepDetail += " then drawn=\(Self.describeCounts(counts))"
             }
-            if let held = heldTimes {   // the second tap: caught by the card, not taken by a key
+            if let held = heldTimes {   // the second tap: taken by the key, refused by the app
                 let was = flowBlankTaps ?? -1, taken = blankTaps() ?? -1
-                pass = pass && was >= 0 && taken == was + 1
-                stepDetail = String(format: " first command sent at %.2f, second tap from %.2f to %.2f (%.1f to %.1f s later), taken by the catcher: %d → %d; whether the key looked greyed isn't read",
-                                    held.sent, held.tapping, held.tapped, held.tapping - held.sent, held.tapped - held.sent, was, taken)
+                pass = pass && Self.secondTap(log: log, expect: expect, was: was, taken: taken, refused: held.refused)
+                stepDetail = String(format: " first command sent at %.2f, second tap from %.2f to %.2f (%.1f to %.1f s later), refused in the app's log: %@, taken by the catcher: %d → %d",
+                                    held.sent, held.tapping, held.tapped, held.tapping - held.sent, held.tapped - held.sent, held.refused ? "once" : "no", was, taken)
             }
         case "opensApp", "exception":
             let want = expect["screen"] as? String ?? ""
