@@ -15,6 +15,12 @@ enum GoodnightShared {
         },
         remove: { HouseNotify.remove(id: GoodnightAlert.disarmID) })
 
+    /// The garages Goodnight closes have a notification of their own until they are read shut (QA-302). As Goodnight's,
+    /// it comes with Safety alerts off too.
+    static let garageAlert = GoodnightGarageAlert(
+        show: { await HouseNotify.replace(id: GoodnightGarageAlert.id, title: $0.title, body: $0.body, after: $1) },
+        remove: { HouseNotify.remove(id: GoodnightGarageAlert.id) })
+
     /// Whether it has: as the card's other alerts, only with Safety alerts on.
     private static var disarmHasItsOwn: Bool { HouseFeaturesStore.safetyEnabled }
 
@@ -38,6 +44,23 @@ enum GoodnightShared {
         let reading = context.readings[config.entityId]
         if let store { await alert.settle(by: reading, home: config.baseUrl, store: store) }
         if let disarmStore { await disarmAlert.settle(by: reading, home: config.baseUrl, store: disarmStore) }
+        await settleGarages(context.readings, config)
+    }
+
+    private static func settleGarages(_ known: [String: HaStateReading], _ config: HaConfig) async {
+        guard let store else { return }
+        var readings = known
+        let client = HaClient(config)
+        for id in store.garagesToRead(besides: known) {
+            // Not read now, it stays as it is until the next time.
+            if let json = try? await client.stateJson(id) { readings[id] = HaStateReading(entityID: id, json: json, checkedAt: .now) }
+        }
+        await garageAlert.settle(by: readings, home: config.baseUrl, store: store)
+    }
+
+    /// The person's own command to a garage has its own answer and notice.
+    static func garageSuperseded(_ entityID: String, home: String) async {
+        if let store { await garageAlert.superseded(entityID, home: home, store: store) }
     }
 
     /// The card's Disarm, with what it does about an Arm of Hearth's own.
@@ -59,6 +82,6 @@ enum GoodnightShared {
 
     /// When the Alarm widget should read again to settle it. nil: nothing waits, or its time has passed.
     static func readAt(now: Date = .now) -> Date? {
-        [store, disarmStore].compactMap { (try? $0?.check())?.readAt }.filter { $0 > now }.min()
+        ([store, disarmStore].compactMap { (try? $0?.check())?.readAt }.filter { $0 > now } + [store?.garagesReadAt(after: now)].compactMap { $0 }).min()
     }
 }

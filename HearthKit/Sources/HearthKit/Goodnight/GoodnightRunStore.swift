@@ -17,7 +17,7 @@ public struct GoodnightRunStore: Sendable {
     /// Longer than any one request (10 s) with its retry.
     static let silentAfter: TimeInterval = 30
 
-    private struct Run: Codable {
+    struct Run: Codable {
         let id: UUID
         var heardAt: Date
         /// The person armed or disarmed from the card meanwhile: this run's Arm is no longer the last word.
@@ -28,13 +28,15 @@ public struct GoodnightRunStore: Sendable {
         var open: [String]?
         var dueAt: Date?
     }
-    private struct Stored: Codable {
+    struct Stored: Codable {
         var run: Run?
         var check: GoodnightArmCheck?
         /// What the last run's notification says it didn't do, but for the alarm.
         var untold: String?
         var untoldAt: Date?
         var endings: [String: Int] = [:]
+        /// The garages still to be read shut (`GoodnightGarageCheck`).
+        var garages: GoodnightGarageCheck?
     }
 
     private let directory: URL
@@ -271,7 +273,7 @@ public struct GoodnightRunStore: Sendable {
 
     /// Reads, changes and writes under the lock. An unreadable file starts over: it holds nothing that
     /// can't be read again from Home Assistant.
-    private func change<T>(_ body: (inout Stored) throws -> T) throws -> T {
+    func change<T>(_ body: (inout Stored) throws -> T) throws -> T {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let descriptor = open(directory.appendingPathComponent("goodnight-run.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }

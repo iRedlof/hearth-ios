@@ -72,8 +72,10 @@ public struct GoodnightResult: Sendable, Equatable {
         public let outcome: GoodnightOutcome
         /// Home Assistant has a name for it; else `name` is made from its id.
         public let hasOwnName: Bool
-        public init(name: String, outcome: GoodnightOutcome, hasOwnName: Bool = false) {
-            self.name = name; self.outcome = outcome; self.hasOwnName = hasOwnName
+        /// A notice of its own tells how it ends (`GoodnightGarageCheck`), so Goodnight's leaves it out.
+        public let watched: Bool
+        public init(name: String, outcome: GoodnightOutcome, hasOwnName: Bool = false, watched: Bool = false) {
+            self.name = name; self.outcome = outcome; self.hasOwnName = hasOwnName; self.watched = watched
         }
     }
 
@@ -154,10 +156,13 @@ public struct GoodnightResult: Sendable, Equatable {
     }
     private var isLeftArmed: Bool { if case .leftArmed = alarm { true } else { false } }
 
-    /// For the notification: what a door didn't do, with the lights beside it. nil: every door is as asked.
+    /// For the notification: what a door didn't do, with the lights beside it. nil: every door is as asked, or has
+    /// a notice of its own.
     var untold: String? {
-        garagesClosed && locked ? nil : otherNotes(inNotice: true).joined(separator: " ")
+        garages.allSatisfy { $0.outcome == .done || $0.watched } && locked ? nil : otherNotes(inNotice: true).joined(separator: " ")
     }
+    /// What `untold` says is only that a garage was still closing: that is no failure.
+    var untoldIsClosing: Bool { garagesDidntFail && locked }
 
     private static let didntFinish = "Goodnight didn't finish."
     static let arming = "Alarm is arming."
@@ -173,6 +178,7 @@ public struct GoodnightResult: Sendable, Equatable {
         let several = garages.count > 1
         let closed = inNotice ? "didn't close" : "wasn't closed"
         var lines = garages.compactMap { garage -> String? in
+            if inNotice, garage.watched { return nil }
             let byName = several || (inNotice && garage.hasOwnName)
             return switch garage.outcome {
             case .done: nil

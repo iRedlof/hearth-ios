@@ -313,9 +313,10 @@ struct GoodnightAlertTests {
             #expect(house.paths.isEmpty)
         }
     }
-    /// Paused with its notice on the way to iOS, and replaced: the newer run gets its own back, also from an old run's end.
-    @Test(arguments: [false, true]) func aReplacedRunsLateWriteGivesTheNewerRunItsNoticeBack(atItsEnd: Bool) async throws {
-        let (house, phone, once) = (House(), Phone(), Counter())
+    /// Paused with its notice on the way to iOS, and replaced: the newer run gets its own back. `removes` 1: as the last
+    /// step is seen done; 2: at the run's end.
+    @Test(arguments: [0, 1, 2]) func aReplacedRunsLateWriteGivesTheNewerRunItsNoticeBack(removes: Int) async throws {
+        let (house, phone, once, removed) = (House(), Phone(), Counter(), Counter())
         let clock = house.clock()
         @Sendable func replaced() {
             guard once.next() == 1 else { return }
@@ -324,10 +325,10 @@ struct GoodnightAlertTests {
             #expect(try! phone.store.shows(id, open: ["Test Door"], dueAt: clock.now.addingTimeInterval(200), now: clock.now))
         }
         let alert = GoodnightAlert(show: { notice, after in
-            if !atItsEnd, phone.every.count == 1 { replaced() }
+            if removes == 0, phone.every.count == 1 { replaced() }
             await phone.alert.show(notice, after)
         }, remove: {
-            if atItsEnd, house.isArmed { replaced() }
+            if removes > 0, removed.next() == removes { replaced() }
             await phone.alert.remove()
         })
         _ = await alert.covering(clock, home: "home", store: phone.store, steps: ["the garage", "the alarm"]) { await house.run(clock: clock, ours: $0, open: $1) }
@@ -338,10 +339,13 @@ struct GoodnightAlertTests {
 
     /// iOS takes no notice until the Arm has gone: the Arm doesn't wait for it, and the late one never comes over the end's.
     @Test func theArmDoesntWaitForIOSToTakeANotice() async throws {
-        let (house, phone, held) = (House(), Phone(), Counter())
+        let (house, phone, held, shows) = (House(), Phone(), Counter(), Counter())
         house.onItsWay = { if $0.hasSuffix(Self.night) { _ = held.next() } }
         var alert = GoodnightAlert(show: { notice, after in
-            for _ in 0..<2_000 where held.count == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+            if shows.next() == 1 {
+                for _ in 0..<2_000 where held.count == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             await phone.alert.show(notice, after)
         }, remove: { await phone.alert.remove() })
         #expect(alert.scheduleLimit == .seconds(2))
@@ -350,6 +354,7 @@ struct GoodnightAlertTests {
         let answer = await alert.covering(clock, home: "home", store: phone.store, steps: ["the garage", "the alarm"]) { await house.run(clock: clock, ours: $0, open: $1) }
         #expect(answer == "Goodnight completed successfully." && house.isArmed)
         #expect(Date().timeIntervalSince(began) < 5)
+        try await Task.sleep(for: .milliseconds(200))
         #expect(phone.log == [Self.scheduled, "removed"])
     }
     private final class Counter: @unchecked Sendable {
@@ -499,7 +504,7 @@ struct GoodnightAlertTests {
         #expect(start.lowerBound < stamp.lowerBound, "the limits count from the tap, not from after the widgets' stamp")
         #expect(perform.contains("await GoodnightShared.alert.covering(clock, home: haConfig.baseUrl, store: GoodnightShared.store,"))
         #expect(perform.contains("steps: GoodnightRuntime.steps(config: config, haConfig: haConfig)) { ours, open in"))
-        #expect(perform.contains("open: open, willArm:"))
+        #expect(perform.contains("arms: HaConfigStore.store, open: open,\n"))
         #expect(perform.contains("clock: clock, latest: { GoodnightStore.load() }, ours: ours,"))
         #expect(perform.contains(#".result(dialog: "\(answer)")"#))
         let notify = try String(contentsOf: root.appendingPathComponent("Shared/HouseNotify.swift"), encoding: .utf8)
@@ -520,7 +525,7 @@ struct GoodnightAlertTests {
         let card = try #require(source("Shared/AlarmActionRuntime.swift").components(separatedBy: "store.beginAlarmOperation(").last)
         #expect(card.prefix(500).contains("if let disarm { await disarm.began() } else { await GoodnightShared.superseded() }"))
         let tap = try #require(source("Hearth/CpPushCenter.swift").components(separatedBy: "didReceive response: UNNotificationResponse").last)
-        #expect(tap.prefix(500).contains("[GoodnightAlert.id, GoodnightAlert.disarmID].contains(request.identifier) {\n            await MainActor.run { AlarmPageRequest.shared.request = UUID() }"))
+        #expect(tap.prefix(500).contains("[GoodnightAlert.id, GoodnightAlert.disarmID, GoodnightGarageAlert.id].contains(request.identifier) {\n            await MainActor.run { AlarmPageRequest.shared.request = UUID() }"))
         let app = try #require(source("Hearth/HearthApp.swift").components(separatedBy: ".onChange(of: alarmPage.request, initial: true) {").last)
         #expect(app.prefix(450).contains("presentedSheet = .widgetPage(.alarm, UUID())"))
     }

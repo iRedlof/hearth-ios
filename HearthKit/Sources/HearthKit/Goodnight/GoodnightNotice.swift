@@ -24,7 +24,10 @@ extension GoodnightResult {
     /// What to say when nobody saw the answer. nil: every door and the alarm are as asked. The lights
     /// alone never cause it.
     var notice: GoodnightNotice? {
-        if let untold { return GoodnightNotice(title: GoodnightNotice.didntFinish, body: ([untold] + alarmNotes).joined(separator: " ")) }
+        if let untold {
+            return GoodnightNotice(title: untoldIsClosing && armed ? GoodnightAlert.title : GoodnightNotice.didntFinish,
+                                   body: ([untold] + alarmNotes).joined(separator: " "))
+        }
         switch alarm {
         case .done: return tapsLost ? .mayNotHaveFinished : nil
         case .disarmed: return nil          // as the person asked

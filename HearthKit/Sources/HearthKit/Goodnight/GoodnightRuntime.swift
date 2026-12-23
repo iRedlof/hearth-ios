@@ -25,6 +25,7 @@ public struct GoodnightRuntime: Sendable {
     private let commanded: @Sendable (_ entityID: String, _ since: Date) throws -> PersonCommand?
     private let arms: HaStateStore?
     private let open: @Sendable ([String]) async -> Void
+    private let watch: GoodnightGarageWatch
     private let client: HaClient
     private let sleep: @Sendable (TimeInterval) async throws -> Void
 
@@ -37,6 +38,7 @@ public struct GoodnightRuntime: Sendable {
     ///     Goodnight sends that device nothing more. It throws when that can't be told: nothing is sent then.
     ///   - arms: where the Arm is kept while it is on its way, for a Disarm that comes meanwhile.
     ///   - open: told the names of the steps still open each time one is seen done (`steps`).
+    ///   - watch: told of each garage before its Close is sent (`GoodnightGarageCheck`).
     ///   - willArm: called once the run is accepted, before its first command, if it has an alarm step:
     ///     anything else still arming the alarm must stop there.
     ///   - record: keeps a completed run for routine learning.
@@ -49,6 +51,7 @@ public struct GoodnightRuntime: Sendable {
         commanded: @escaping @Sendable (_ entityID: String, _ since: Date) throws -> PersonCommand? = { _, _ in nil },
         arms: HaStateStore? = nil,
         open: @escaping @Sendable ([String]) async -> Void = { _ in },
+        watch: GoodnightGarageWatch = GoodnightGarageWatch(),
         willArm: @Sendable () async -> Void = {},
         client: HaClient? = nil,
         calendar: Calendar = .current,
@@ -56,7 +59,7 @@ public struct GoodnightRuntime: Sendable {
         record: @Sendable (ActionHistoryRecord, Date) -> Void = { ActionHistoryStore.record($0, now: $1) }
     ) async -> GoodnightResult {
         let runtime = GoodnightRuntime(config: config, haConfig: haConfig, clock: clock, latest: latest ?? { config }, ours: ours, commanded: commanded,
-                                       arms: arms, open: open, client: client ?? HaClient(haConfig), sleep: sleep)
+                                       arms: arms, open: open, watch: watch, client: client ?? HaClient(haConfig), sleep: sleep)
         let (result, switched) = await runtime.perform(calendar: calendar, willArm: willArm)
         if result.completed {
             let actionSet = config.actionSet(garageIDs: switched,
@@ -84,9 +87,18 @@ public struct GoodnightRuntime: Sendable {
             told = steps.open
             await open(told)
         }
+        /// A garage that isn't on its way any more is this run's to tell again.
+        func unwatch() async {
+            let over = garages.filter { $0.watched && ![.noAnswer, .closing].contains($0.outcome) }.map(\.id)
+            guard !over.isEmpty else { return }
+            for index in garages.indices where over.contains(garages[index].id) { garages[index].watched = false; steps.watched.remove(garages[index].id) }
+            await tell()
+            for id in over { await watch.ended(id, garages.first { $0.id == id }?.since, clock.now) }
+        }
         for id in plan.covers {
             let step = await closeGarage(id, start)
             if let step { garages.append(step) }
+            if step?.watched == true { steps.watched.insert(id) }
             steps.covers[id] = step.flatMap { $0.untypedOpen ? nil : $0 }.map { ($0.name, $0.hasOwnName, $0.outcome) }
             await tell()
         }
@@ -102,16 +114,20 @@ public struct GoodnightRuntime: Sendable {
         steps.alarm = alarm.outcome
         await tell()
         await confirm(&garages, &lights, &alarm, &doors) { garages, alarm in
+            for garage in garages where garage.outcome == .done && steps.watched.remove(garage.id) != nil {
+                await watch.ended(garage.id, garage.since, clock.now)
+            }
             for garage in garages where !garage.untypedOpen { steps.covers[garage.id] = (garage.name, garage.hasOwnName, garage.outcome) }
             steps.alarm = alarm.outcome
             await tell()
         }
+        await unwatch()
         if let mode = plan.armMode { await readAfterDisarm(&alarm, mode, start) }
         steps.alarm = alarm.outcome
         await tell()
         let openCovers = garages.filter(\.untypedOpen).map(\.name)
         garages = garages.filter { !$0.untypedOpen }
-        return (GoodnightResult(garages: garages.map { .init(name: $0.name, outcome: $0.outcome, hasOwnName: $0.hasOwnName) },
+        return (GoodnightResult(garages: garages.map { .init(name: $0.name, outcome: $0.outcome, hasOwnName: $0.hasOwnName, watched: $0.watched) },
                                 lights: lights.outcome, lock: lock.outcome, alarm: alarm.outcome, arm: alarm.theirs ? nil : alarm.sent,
                                 keptWentOff: lights.wentOff.map(\.name), untoldLights: lights.untold, rememberedLights: lights.remembered,
                                 openCovers: openCovers, doorNotes: doors.notes, tapsLost: tapsLost(plan),
@@ -135,6 +151,8 @@ public struct GoodnightRuntime: Sendable {
         var covers: [String: (name: String, hasOwnName: Bool, outcome: GoodnightOutcome)]
         var lock: GoodnightOutcome
         var alarm: GoodnightOutcome
+        /// These garages have a notice of their own.
+        var watched: Set<String> = []
         let lockName: String
 
         init(_ plan: GoodnightPlan, lockName: String) {
@@ -146,7 +164,7 @@ public struct GoodnightRuntime: Sendable {
         }
 
         var open: [String] {
-            order.compactMap { covers[$0] }.filter { $0.outcome != .done }.map { covers.count > 1 || $0.hasOwnName ? $0.name : "the garage" }
+            order.filter { !watched.contains($0) }.compactMap { covers[$0] }.filter { $0.outcome != .done }.map { covers.count > 1 || $0.hasOwnName ? $0.name : "the garage" }
                 + (lock == .done ? [] : [lockName]) + (alarm == .done ? [] : [GoodnightNotice.alarm])
         }
     }
@@ -242,6 +260,9 @@ public struct GoodnightRuntime: Sendable {
         var accepted = false
         /// As last read after it.
         var shown: String?
+        /// Its end is told by a notice of its own (`GoodnightGarageCheck`).
+        var watched = false
+        var since: Date?
     }
 
     /// Closes one garage, only if a reading made now says it is open. nil: the cover isn't a garage, so
@@ -259,16 +280,27 @@ public struct GoodnightRuntime: Sendable {
         step.preflight(ended: readAt)
         func ended(_ outcome: GoodnightOutcome) -> GarageStep { GarageStep(id: id, name: door.name, hasOwnName: hasOwnName, outcome: outcome) }
         if let left = left(id) { return ended(.left(left)) }
-        if door.state == "closed" { return ended(.done) }
+        if door.state == "closed" {
+            await watch.ended(id, nil, clock.now)       // also for the Goodnight before this one
+            return ended(.done)
+        }
         if ["open", "opening"].contains(door.state), start.secured.contains(id) { return ended(.left(.openedSince)) }
-        if door.state == "closing" { return ended(.noAnswer) }      // on its way: only its end is missing
+        if door.state == "closing" {       // on its way: only its end is missing
+            var garage = ended(.noAnswer)
+            garage.since = clock.now
+            garage.watched = await watch.began(id, garage.since ?? clock.now)
+            return garage
+        }
         guard let command = doorCommand(HaStateReading(entityID: id, json: json, checkedAt: readAt), entityID: id,
                                         action: DoorAction.close.rawValue, now: readAt) else { return ended(.notDone) }
+        let since = clock.now, watched = await watch.began(id, since)
         let sent = await send(step, id: id, device: id) { allowed in
             try await client.callService(domain: command.domain, service: command.service, entityId: id, isAuthorized: allowed)
         }
+        if !sent.ours { await watch.ended(id, since, clock.now) }
         if !sent.ours, let left = left(id) { return ended(.left(left)) }
         var garage = ended(sent.mayHaveArrived ? .noAnswer : .notDone)
+        (garage.watched, garage.since) = (watched && sent.ours, since)
         garage.sent = sent.ours
         garage.accepted = sent == .accepted
         return garage
