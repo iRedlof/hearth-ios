@@ -618,6 +618,8 @@ final class TapMatrix {
                         NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ", "))
                     guard query.firstMatch.waitForExistence(timeout: 6) else { return false }
                     guard tapAppKey(query, name: "'\(label)'") else { return false }
+                } else if let label = step["stripTap"] as? String {
+                    guard tapStripTile(label) else { return false }
                 } else if let label = step["alertTap"] as? String {
                     let alert = hearth.alerts.firstMatch.exists ? hearth.alerts.firstMatch
                         : hearth.sheets.firstMatch.exists ? hearth.sheets.firstMatch : springboard.alerts.firstMatch
@@ -3530,6 +3532,60 @@ final class TapMatrix {
         guard f.midY < clear.minY || f.midY >= clear.maxY else { return nil }
         let most = screen.height * 0.35   // from the middle: the drag stays on the page
         return (key, min(most, max(-most, screen.midY - f.midY)))
+    }
+
+    /// Home's "Your widgets" row scrolls sideways. The one tile of that name in it (pure, self-tested): below the row's
+    /// heading and above the next section, so never the heading's own "Add" or the Connections row "ChargePoint".
+    static func stripTile(_ hits: [AppMatch], heading: CGRect, next: CGRect) -> AppMatch? {
+        let tiles = hits.filter { !$0.isText && $0.frame.minY >= heading.maxY - 1 && $0.frame.maxY <= next.minY + 1 }
+        return tiles.count == 1 ? tiles.first : nil
+    }
+
+    /// How far to drag the row so the tile is wholly on the screen (pure, self-tested); nil: it is.
+    static func stripDrag(_ tile: CGRect, screen: CGRect) -> CGFloat? {
+        guard tile.minX < screen.minX || tile.maxX > screen.maxX else { return nil }
+        let most = screen.width * 0.6
+        return min(most, max(-most, screen.midX - tile.midX))
+    }
+
+    /// Taps one tile of the row, dragged sideways to it as a finger would. It fails, untapped, when the tile isn't there,
+    /// isn't the only one, or can't be brought wholly onto the screen.
+    private func tapStripTile(_ label: String) -> Bool {
+        let name = "the tile '\(label)'"
+        let query = hearth.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ", "))
+        func text(_ words: String) -> CGRect? { hearth.staticTexts.matching(NSPredicate(format: "label ==[c] %@", words)).firstMatch.exists
+            ? hearth.staticTexts.matching(NSPredicate(format: "label ==[c] %@", words)).firstMatch.frame : nil }
+        func tile() -> (el: XCUIElement, match: AppMatch)? {
+            guard let heading = text("Your widgets"), let next = text("Connections") else { return nil }
+            let found = (0..<min(query.count, 12)).compactMap { i -> (el: XCUIElement, match: AppMatch)? in
+                let el = query.element(boundBy: i)
+                return (try? el.snapshot()).map { (el, Self.appMatch($0)) }
+            }
+            guard let one = Self.stripTile(found.map(\.match), heading: heading, next: next) else { return nil }
+            return found.first { $0.match == one }
+        }
+        let until = Date().addingTimeInterval(10)   // ChargePoint's tile waits for Hearth Brain's answer
+        var last = tile()
+        while last == nil, Date() < until { Thread.sleep(forTimeInterval: 0.5); last = tile() }
+        for _ in 0..<12 {
+            guard let at = last else { lastAmbiguity = "NOT IN THE ROW: \(name), once, between 'Your widgets' and 'Connections'"; return false }
+            guard let drag = Self.stripDrag(at.match.frame, screen: springboard.frame) else {
+                // At rest first (two equal reads), then tapped only as the tile just read: a query's element is looked up
+                // again at the tap, and the heading's own "Add" opens the same page.
+                Thread.sleep(forTimeInterval: 0.3)
+                if let again = tile(), !Self.samePlace(again.match, at.match) { last = again; continue }
+                return tapStill(at.el, name: name, was: at.match)
+            }
+            let middle = coordinate(CGPoint(x: springboard.frame.midX - drag / 2, y: at.match.frame.midY))
+            middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: drag, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            Thread.sleep(forTimeInterval: 0.6)
+            last = tile()
+            if let now = last, Self.stripDrag(now.match.frame, screen: springboard.frame) != nil, abs(now.match.frame.midX - at.match.frame.midX) < 5 {
+                lastAmbiguity = "NOT REACHED: \(now.match.described) doesn't come onto the screen"; return false
+            }
+        }
+        lastAmbiguity = "NOT REACHED: \(name) after 12 drags"
+        return false
     }
 
     /// The same key before and after a scroll (pure, self-tested): only its height on the page may change.

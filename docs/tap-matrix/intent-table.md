@@ -410,6 +410,15 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | APP-HOME-GETSTARTED | Home · first run | Get-started steps | only the current step row is tappable (F-104, #297), read as "Step 1 of 1, …"; it opens the HA page / device picks / the how-to | every step had a key until #297 | MISMATCH (QA-103) |
 | APP-HOME-ADD | Home | "+" and the strip's Add tile | AddWidgetGallery | as expected | OK |
 | APP-HOME-STRIP | Home | a strip tile | that widget's page | as expected | OK |
+| APP-HOME-STRIP-LIGHTS | Home · Your widgets | the Lights tile, after a sideways scroll when it's off the screen | the Lights widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-ACTIVITY | Home · Your widgets | the Activity tile, after a sideways scroll when it's off the screen | the Activity widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-CAR | Home · Your widgets | the Car tile, after a sideways scroll when it's off the screen | the Car widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-THERMOSTAT | Home · Your widgets | the Thermostat tile, after a sideways scroll when it's off the screen | the Thermostat widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-QUICK | Home · Your widgets | the Quick actions tile, after a sideways scroll when it's off the screen | the Quick actions widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-FAVOURITES | Home · Your widgets | the Favourites tile, after a sideways scroll when it's off the screen | the Favourites widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-BATTERIES | Home · Your widgets | the Batteries tile, after a sideways scroll when it's off the screen | the Batteries widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-CHARGEPOINT | Home · Your widgets | the ChargePoint tile, after a sideways scroll when it's off the screen | the ChargePoint widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-ADD | Home · Your widgets | the Add tile at the row's end | "Add a widget"; nothing is sent to Home Assistant | as expected | OK |
 | APP-SHEETS | every sheet Hearth presents (`HearthSheet`, wrapped in one Group with its `screen.<kind>` identifier by #286) | open each once | it lands on that sheet: its identifier and its own title drawn | as expected | OK |
 | APP-HOME-CONN | Home · Connections | HA row / ChargePoint row | the HA page / the ChargePoint page | as expected | OK |
 | APP-HOME-EVERYDAY | Home · Every day | Goodnight, Routines, Leave-by, Travel days, Safety alerts | inert (dimmed rows do nothing) until HA is set up (F-105 Q17) | dimmed but tappable | MISMATCH (QA-99) |

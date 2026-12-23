@@ -2314,6 +2314,87 @@
    "today": "as expected"
   },
   {
+   "context": "Home · Your widgets",
+   "expected": "the Lights widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-LIGHTS",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Lights tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the Activity widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-ACTIVITY",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Activity tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the Car widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-CAR",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Car tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the Thermostat widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-THERMOSTAT",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Thermostat tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the Quick actions widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-QUICK",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Quick actions tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the Favourites widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-FAVOURITES",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Favourites tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the Batteries widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-BATTERIES",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Batteries tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the ChargePoint widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-CHARGEPOINT",
+   "section": "8. The app's main screens and sheets",
+   "target": "the ChargePoint tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "\"Add a widget\"; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-ADD",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Add tile at the row's end",
+   "today": "as expected"
+  },
+  {
    "context": "every sheet Hearth presents (`HearthSheet`, wrapped in one Group with its `screen.<kind>` identifier by #286)",
    "expected": "it lands on that sheet: its identifier and its own title drawn",
    "flag": "OK",

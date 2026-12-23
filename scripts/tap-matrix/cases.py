@@ -1170,6 +1170,19 @@ APP_EXTRA = [
      expect("opensApp", screen="chargePointDetails")),
     ("N-SAFETY", A({"push": {"aps": {"alert": {"title": "Garage didn't close", "body": "Tap to check"}, "sound": "default"}}},
                    background=True), expect("opensApp", screen="home")),
+    # The nine tiles beside the Alarm's in "Your widgets". Every widget's page has the same screen id, so each names
+    # words only its own page draws ("Car" alone would also match "Card style"). Nothing sent: every opensApp's rule.
+    # ChargePoint is the stub brain's, never an account.
+    *[(f"APP-HOME-STRIP-{row}", A({"stripTap": tile}), expect("opensApp", screen="widgetPage", title=only)) for row, tile, only in (
+        ("LIGHTS", "Lights", "Hidden lights"),
+        ("ACTIVITY", "Activity", "Real changes only, from the last day."),
+        ("CAR", "Car", "Tap the widget to open the Tesla app."),
+        ("THERMOSTAT", "Thermostat", "Room sensors"),
+        ("QUICK", "Quick actions", "Scripts, "),
+        ("FAVOURITES", "Favourites", "Tiles, "),
+        ("BATTERIES", "Batteries", "Replaceable batteries only"),
+        ("CHARGEPOINT", "ChargePoint", "ChargePoint, "))],
+    ("APP-HOME-STRIP-ADD", A({"stripTap": "Add"}), expect("opensApp", screen="addWidgetGallery", title="Add a widget")),
 ]
 # APP-SHEETS: every HearthSheet case once (HearthApp wraps each in one Group with `screen.<kind>`, #286):
 # its identifier and its own title must be drawn. (Titles read from the views; the debug run confirms.)
@@ -2047,6 +2060,22 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertTrue((drag([at(818)]) ?? 0) < -100, "a key on the home indicator wasn't scrolled away from it")
         XCTAssertNil(drag([at(800)]), "a key on the screen was scrolled before any scroll was needed")
         XCTAssertNil(drag([at(400)], true), "the scroll went on past the key")
+        // "Your widgets": the tile in that row, never the heading's "Add" or the Connections row of the same name.
+        let heading = CGRect(x: 32, y: 200, width: 100, height: 16), below = CGRect(x: 32, y: 460, width: 100, height: 16)
+        func tile(_ x: CGFloat, y: CGFloat = 230, kind: String = "Button") -> TapMatrix.AppMatch {{
+            TapMatrix.AppMatch(kind: kind, label: "Add", frame: CGRect(x: x, y: y, width: 174, height: 200), isText: kind == "Text")
+        }}
+        let small = TapMatrix.AppMatch(kind: "Button", label: "Add", frame: CGRect(x: 320, y: 192, width: 66, height: 32), isText: false)
+        XCTAssertEqual(TapMatrix.stripTile([small, tile(1504)], heading: heading, next: below), tile(1504), "the heading's Add hid the tile")
+        XCTAssertNil(TapMatrix.stripTile([small], heading: heading, next: below), "the heading's Add was taken for the tile")
+        XCTAssertNil(TapMatrix.stripTile([tile(16, y: 490)], heading: heading, next: below), "a Connections row was taken for the tile")
+        XCTAssertNil(TapMatrix.stripTile([tile(16), tile(202)], heading: heading, next: below), "one of two tiles was picked")
+        XCTAssertNil(TapMatrix.stripTile([tile(16, kind: "Text")], heading: heading, next: below), "a text was taken for the tile")
+        XCTAssertNil(TapMatrix.stripDrag(tile(16).frame, screen: phone), "a tile on the screen was dragged")
+        XCTAssertTrue((TapMatrix.stripDrag(tile(1504).frame, screen: phone) ?? 0) < -100, "a tile to the right wasn't dragged to")
+        XCTAssertTrue((TapMatrix.stripDrag(tile(-600).frame, screen: phone) ?? 0) > 100, "a tile to the left wasn't dragged to")
+        XCTAssertTrue(abs(TapMatrix.stripDrag(tile(5000).frame, screen: phone) ?? 999) < phone.width, "the drag leaves the screen")
+        XCTAssertNotNil(TapMatrix.stripDrag(tile(phone.width - 100).frame, screen: phone), "a tile half off the screen was tapped")
         // A row on the home indicator with its own title above it is scrolled to; any other text on the screen stops that.
         let low = TapMatrix.AppMatch(kind: "Button", label: "Card style, Classic", frame: CGRect(x: 16, y: 818, width: 370, height: 62), isText: false, inside: [at(790, kind: "Text")])
         XCTAssertEqual(TapMatrix.toScroll(found: [at(790, kind: "Text")], refused: [low]), [low], "a row's own title stopped the scroll to it")
