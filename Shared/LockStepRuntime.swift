@@ -183,7 +183,7 @@ enum LockStepRuntime {
         case .obsolete:
             record { try store.finishAlarmOperation(expectedScope: scope, operationID: id,
                                                     error: "Update interrupted · Refresh to check") }
-            ended(.unknown)
+            // Its alert stays: the card doesn't say whether it was sent.
         case .rejected:
             record { try store.finishAlarmOperation(expectedScope: scope, operationID: id,
                                                     error: "Action no longer available · Refresh to check") }

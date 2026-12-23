@@ -87,6 +87,19 @@ struct LockSafetyTests {
         #expect(houseSafetyAlertPresentsInForeground(LockSafetyText.alertID))
     }
 
+    @Test("Never sent, and someone else locked it: gone, but only once nothing can be sent")
+    func lockedByHand() async throws {
+        let house = House()
+        _ = try await house.tap()
+        await house.read("locked", at: 149)
+        #expect(house.phone.due != nil)
+        house.phone.pass()
+        for state in ["unlocked", "jammed"] { await house.read(state, at: 151) }
+        #expect(house.phone.showing == "Couldn't confirm Front Door locked" && house.phone.posts == 0)
+        await house.read("locked", at: 200, changed: 190)
+        #expect(house.phone.showing == nil && house.phone.posts == 0)
+    }
+
     @Test("Locked, read after the send, takes it away; read before the send, it doesn't")
     func readings() async throws {
         let house = House(), lock = try await house.tap()
@@ -426,6 +439,9 @@ struct LockSafetyTests {
         let claim = try #require(code.range(of: "try store.claimLockSafetyRetrySend("))
         #expect(moves.upperBound < claim.lowerBound)
         #expect(!code.contains("HouseNotify."))   // only the notifier tells
+        // Interrupted: its alert stays.
+        let interrupted = try #require(code.range(of: "case .obsolete:")), next = try #require(code.range(of: "case .rejected:", range: interrupted.upperBound..<code.endIndex))
+        #expect(!code[interrupted.upperBound..<next.lowerBound].contains("ended("))
         for ending in ["ended(.locked)", "ended(.unknown)", "ended(outcome == .notSent ? .notSent : .unknown)", "ended(.notSent)", "ended(.wontLock,",
                        "ended(locked.value ? .locked : .unknown,", "LockSafety.notifier.replaced()"] { #expect(code.contains(ending), "\(ending)") }
         // The alert is with the system when `schedule` returns, not some time after.

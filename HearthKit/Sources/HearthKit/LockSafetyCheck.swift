@@ -34,10 +34,12 @@ public struct LockSafetyCheck: Codable, Equatable, Sendable {
 
     /// What `reading` says. nil: nothing yet.
     func ending(_ reading: HaStateReading, now: Date) -> LockSafetyEnding? {
-        guard let sentAt, let lastSentAt, reading.checkedAt > sentAt,
+        // Never sent, and past its alert: nothing will be now, so someone else locked it.
+        guard reading.checkedAt > sentAt ?? noticeAt,
               reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
               let door = alarmObservation(reading, entityID: entityID) else { return nil }
         if door.state == LockAction.lock.target { return .locked }
+        guard let lastSentAt else { return nil }
         // By when it was read, never by the time now: a kept reading may be from before the door locked. The step or its
         // repeat may still run, or Home Assistant may not have it yet.
         guard reading.checkedAt >= lastSentAt.addingTimeInterval(LockSafetyText.failedAfter), over || reading.checkedAt >= noticeAt else { return nil }

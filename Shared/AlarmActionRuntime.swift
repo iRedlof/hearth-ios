@@ -147,7 +147,7 @@ enum AlarmActionRuntime {
                 await disarm?.ended(confirmed: false)
                 _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id,
                     error: "Update interrupted · Refresh to check")
-                ArmSafety.notifier.firstEnded(.unknown, operation, scope: scope, store: store)
+                // Its alert stays, as after a cancel: the card doesn't say whether it was sent.
                 await notify()
             case .refusedUnconfirmed:
                 // HA's 401 and no read that says how it ended (QA-193): it may have started, so "No answer from the

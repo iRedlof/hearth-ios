@@ -74,6 +74,19 @@ struct FirstArmSafetyTests {
         #expect(ArmSafetyText.cantConfirm.body == "Check the alarm.")
     }
 
+    @Test("Never sent, and someone else armed it: gone, but only once nothing can be sent")
+    func armedByHand() async throws {
+        let house = House()
+        _ = try await house.tap()
+        await house.read("armed_away", at: 149)
+        #expect(house.phone.due != nil)
+        house.phone.pass()
+        for state in ["disarmed", "arming", "triggered", "armed_home"] { await house.read(state, at: 151) }
+        #expect(house.phone.showing == "Couldn't confirm the alarm armed" && house.phone.posts == 0)
+        await house.read("armed_away", at: 200, changed: 190)
+        #expect(house.phone.showing == nil && house.phone.posts == 0)
+    }
+
     @Test("Armed, read after the send, takes it away; read before it, it doesn't")
     func readings() async throws {
         let house = House(), arm = try await house.tap()
@@ -285,8 +298,9 @@ struct FirstArmSafetyTests {
         let failed = try #require(code.range(of: "error: message)")), says = try #require(code.range(of: "firstEnded(FirstArmEnding(error),"))
         #expect(failed.upperBound < says.lowerBound)
         #expect(code.contains("if !(error is CancellationError) { ArmSafety.notifier.firstEnded("))
-        for ending in ["firstEnded(.armed,", "firstEnded(.left,", "firstEnded(.notSent,", "firstEnded(FirstArmEnding(error),", "firstEnded(.unknown,"] {
+        for ending in ["firstEnded(.armed,", "firstEnded(.left,", "firstEnded(.notSent,", "firstEnded(FirstArmEnding(error),"] {
             #expect(code.contains(ending), "\(ending)")
         }
+        #expect(!code.contains("firstEnded(.unknown"))   // interrupted: its alert stays
     }
 }

@@ -64,10 +64,14 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
 
     /// What `reading` says. A panel still arming only moves the alert, once, past its exit delay.
     mutating func settle(_ reading: HaStateReading, now: Date) -> ArmCheckResult {
-        guard let since = first == true ? sentAt : startedAt, reading.checkedAt > since, reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
+        // Never sent, and past its alert: nothing will be now, so someone else armed it.
+        let neverSent = first == true && sentAt == nil
+        let since = first == true ? sentAt ?? noticeAt : startedAt
+        guard reading.checkedAt > since, reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
               let target = AlarmAction(rawValue: action)?.target,
               let panel = alarmObservation(reading, entityID: entityID) else { return .waiting }
         let ending = armEnding(panel.state, target: target)
+        if neverSent, ending != .armed { return .waiting }
         switch ending {
         case .armed, .triggered: return .ended(ending)
         case .unknown: return .waiting
