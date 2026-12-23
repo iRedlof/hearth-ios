@@ -16,8 +16,13 @@ public enum CpWidgetBlankTap {
     /// reload (no hint tells one apart) is read within this, not at the next scheduled reload.
     public static let readAgain: TimeInterval = 30
 
-    /// The next read after a blank tap's kept draw at `now`.
-    public static func nextRead(after now: Date) -> Date { now.addingTimeInterval(readAgain) }
+    /// The next read after a blank tap's kept draw at `now`: soon, and never later than the card's own next read (`due`,
+    /// as last asked of WidgetKit), so tap after tap can't put it off. Nil: that read is due already, so read now.
+    public static func nextRead(after now: Date, due: Date?) -> Date? {
+        let soon = now.addingTimeInterval(readAgain)
+        guard let due else { return soon }
+        return due > now ? min(due, soon) : nil
+    }
 
     /// Whether the reload asked at `now` follows the blank tap stamped at `stampedAt`.
     public static func followsTap(stampedAt: Date?, now: Date) -> Bool {

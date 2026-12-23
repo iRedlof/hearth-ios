@@ -80,15 +80,23 @@ struct WidgetKeptTimelineTests {
         #expect(kept.admit(key, now: now.addingTimeInterval(-3600), stamp: "a", as: Int.self) { _ in } == .read)
     }
 
-    @Test("A blank tap's kept redraw keeps the widget's own schedule: a tap on nothing asks for no read of its own")
+    @Test("A blank tap draws the kept timeline until the widget's own read is due, and never puts that read off")
     func scheduleAfterKeptDraw() {
-        #expect(WidgetKeptTimelines.keptReload(scheduled: now.addingTimeInterval(900), now: now) == now.addingTimeInterval(900))
-        #expect(WidgetKeptTimelines.keptReload(scheduled: now.addingTimeInterval(10), now: now) == now.addingTimeInterval(10))
-        // Its own reload was due and WidgetKit folded it into the tap's: read soon, never lost and never at once.
-        for due in [0.0, -60] {
-            #expect(WidgetKeptTimelines.keptReload(scheduled: now.addingTimeInterval(due), now: now)
-                    == now.addingTimeInterval(CpWidgetBlankTap.readAgain))
+        for left in [900.0, 10, 0.1] { #expect(WidgetKeptTimelines.drawsKept(scheduled: now.addingTimeInterval(left), now: now)) }
+        for left in [0.0, -1, -60] { #expect(!WidgetKeptTimelines.drawsKept(scheduled: now.addingTimeInterval(left), now: now)) }
+    }
+
+    @Test("Tap after tap on a card that waits: its read, due in 2 s, comes with the first tap after that")
+    func tapsNeverPutADueReadOff() {
+        let kept = WidgetKeptTimelines(), key = "lights", due = now.addingTimeInterval(2)
+        #expect(kept.admit(key, now: now, stamp: "a", as: Int.self) { _ in } == .read)
+        _ = kept.finish([7], nextReload: due, for: key, at: now, stamp: "a")
+        let reads = stride(from: 0.5, to: 6, by: 1).filter { after in
+            guard let hit = kept.kept(key, unchangedAt: "a", as: Int.self) else { return true }
+            return !WidgetKeptTimelines.drawsKept(scheduled: hit.nextReload, now: now.addingTimeInterval(after))
         }
+        #expect(reads.first == 2.5)
+        #expect(kept.admit(key, now: now.addingTimeInterval(2.5), stamp: "a", as: Int.self) { _ in } == .read)   // and it does read
     }
 
     @Test("Changed while it read: read again within 30 s at most")

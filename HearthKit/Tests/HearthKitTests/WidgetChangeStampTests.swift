@@ -320,7 +320,7 @@ struct WidgetChangeSourceTests {
         let pushed = sources.filter { $0.lines.contains { $0.contains(".pushHandler(") } }.map(\.path)
         #expect(pushed == ["HearthWidgets/CpWidget.swift"])
         let serve = try #require(sources.first { $0.path == "HearthWidgets/WidgetTimelineServe.swift" }).lines.joined(separator: "\n")
-        #expect(serve.contains("policy: .after(WidgetKeptTimelines.keptReload(scheduled: hit.nextReload, now: askedAt))"))
+        #expect(serve.contains("WidgetKeptTimelines.drawsKept(scheduled: hit.nextReload, now: askedAt) {"))
     }
 
     @Test("Only WidgetReloads reloads a Hearth widget: the change is stamped before the reload")

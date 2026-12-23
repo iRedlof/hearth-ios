@@ -61,16 +61,19 @@ struct CpProvider: TimelineProvider {
         Task {
             let confirm = await CpProvider.confirmTimeline()
             if let drawn = confirm.drawn {
+                CpWidgetBlankTapStore.nextReadAt = drawn.reload
                 completion(drawn.timeline)
                 CpPhoneLog.drawn(askedAt: askedAt, state: CpPhoneDiagnosticWords.stateKind(nil, confirm: true),
                                  nextReload: drawn.reload, closing: confirm.closing)
                 return
             }
-            if afterBlankTap, let kept = CpCardSource.keptEntry(now: .now) {
+            if afterBlankTap, let kept = CpCardSource.keptEntry(now: .now),
+               let next = CpWidgetBlankTap.nextRead(after: .now, due: CpWidgetBlankTapStore.nextReadAt) {
                 // The kept card again, with no ChargePoint or brain read. The next reload comes soon
                 // (`CpWidgetBlankTap.nextRead`): a brain push WidgetKit folded into this reload is
                 // read then, never lost to the stray tap (#284 review).
-                let reload = min(CpProvider.nextReload(), CpWidgetBlankTap.nextRead(after: .now))
+                let reload = min(CpProvider.nextReload(), next)
+                CpWidgetBlankTapStore.nextReadAt = reload
                 let entries = [CpEntry(date: .now, snap: kept.snap,
                                        running: CpProvider.runningCommand(at: .now), stage: kept.stage)]
                     + CpProvider.laterEntries()
@@ -89,6 +92,7 @@ struct CpProvider: TimelineProvider {
                                                         backoff: CpBrainModeCache.currentProbeBackoff,
                                                         nextReload: CpProvider.nextReload())
                 : CpProvider.nextReload()
+            CpWidgetBlankTapStore.nextReadAt = reload
             completion(Timeline(entries: entries, policy: .after(reload)))
             // After the timeline is handed over, never before: the draw's diagnostics. The app
             // uploads them (foreground, background refresh); the extension, killed at about
