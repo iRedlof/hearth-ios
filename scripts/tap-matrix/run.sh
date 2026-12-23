@@ -315,7 +315,7 @@ heavy() {   # heavy <who> <command…>
   done
 }
 if [ -n "$part" ]; then
-  bash scripts/tap-matrix/fetch_ci_build.sh "$part" "$sha" "$work/run" "$dd" || { log "run $part's build can't be used"; exit 1; }
+  bash scripts/tap-matrix/fetch_ci_build.sh "$part" "$sha" "$work/run" "$dd" "$runs_root/$short/build-$part" || { log "run $part's build can't be used"; exit 1; }
   python3 -I scripts/tap-matrix/ci_part.py ready --plan "$work/run/plan.json" --part "$mine" --dir "$parts_so_far" || { log "$mine can't start"; exit 1; }
   # A repeat's reasons are written now, before its Simulator and its first tap.
   python3 -I scripts/tap-matrix/ci_part.py repeat --part "$mine" --dir "$parts_so_far" --attempt "$attempt" || { log "$mine can't be repeated"; exit 1; }

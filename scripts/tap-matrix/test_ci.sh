@@ -603,6 +603,32 @@ import sys
 s = open(sys.argv[1]).read(); at = [s.index(w) for w in ("fetch_ci_build.sh \"$part\"", 'ci_part.py ready --plan "$work/run/plan.json" --part "$mine" --dir "$parts_so_far" || {', "\npart_note\n", "\nsession=1 ")]
 sys.exit(at != sorted(at))
 PY
+# The build is downloaded once and kept; every check on its files is made for every part (fetch_ci_build.sh, on a stand-in gh and judges).
+f="$t/fetch"; mkdir -p "$f/tool" "$f/bin" "$f/art/plan" "$f/art/identity" "$f/art/products" "$f/in"; cp "$here/fetch_ci_build.sh" "$f/tool/"; fsha="$(printf 'b%.0s' $(seq 1 40))"
+echo '{"sha":"'"$fsha"'"}' > "$f/art/plan/plan.json"; echo '{}' > "$f/art/identity/build.json"; echo "Xcode X" | tee "$f/art/identity/toolchain.txt" > "$f/art/identity/run-toolchain.txt"
+echo app > "$f/in/app"; tar -C "$f/in" -cf "$f/art/products/products.tar" app; shasum -a 256 "$f/art/products/products.tar" | cut -d' ' -f1 > "$f/art/identity/products.sha256"
+echo 'print("Xcode X")' > "$f/tool/toolchain.py"; : > "$f/tool/release_xcode.py"
+printf 'import os, sys\nif sys.argv[1] == "products": print("judged"); sys.exit(os.path.exists(os.environ["BAD"]))\n' > "$f/tool/ci_part.py"
+cat > "$f/bin/gh" <<'SH'
+#!/bin/bash
+[ -z "${OFFLINE:-}" ] || { echo "no network" >&2; exit 1; }
+echo "$*" >> "$GH_LOG"
+case "$*" in
+  "repo view"*) echo o/r ;;
+  *artifacts*) printf 'tapmatrix-%s-a1\n' plan identity products ;;
+  api*) echo ".github/workflows/tap-matrix-sim.yml $FSHA" ;;
+  "run download"*) while [ $# -gt 0 ]; do case "$1" in --name) n="$2" ;; --dir) d="$2" ;; esac; shift; done; n="${n#tapmatrix-}"; mkdir -p "$d"; cp "$ART/${n%-a1}/"* "$d/" ;;
+esac
+SH
+chmod +x "$f/bin/gh"; k=0
+fetched() { k=$((k + 1)); BAD="$f/bad" GH_LOG="$f/gh.log" ART="$f/art" FSHA="$fsha" PATH="$f/bin:$PATH" bash "$f/tool/fetch_ci_build.sh" 77 "$fsha" "$f/out$k" "$f/dd$k" "$f/kept" > "$f/log" 2>&1; }
+: > "$f/bad"; ! fetched && [ ! -e "$f/kept" ] && ok "the Mac's build: one that fails its check isn't kept" || fail "a refused build was kept: $(cat "$f/log")"; rm "$f/bad"
+fetched && [ -f "$f/dd$k/app" ] && [ -f "$f/kept/tar/products.tar" ] && ok "the Mac's build: downloaded, checked and kept" || fail "no build kept: $(cat "$f/log")"
+n="$(wc -l < "$f/gh.log")"; OFFLINE=1 fetched && [ -f "$f/dd$k/app" ] && [ -f "$f/out$k/plan.json" ] && grep -q "^judged" "$f/log" && grep -q "kept here" "$f/log" && [ "$n" = "$(wc -l < "$f/gh.log")" ] \
+  && ok "the Mac's build: the next part takes the kept one without a network, and checks it again" || fail "the kept build: $(cat "$f/log")"
+: > "$f/bad"; ! OFFLINE=1 fetched && ok "the Mac's build: a kept one that fails its check is refused" || fail "a bad kept build was used"; rm "$f/bad"
+echo x >> "$f/kept/tar/products.tar"; ! OFFLINE=1 fetched && grep -q "aren't the build job's tar" "$f/log" && ok "the Mac's build: a kept tar that changed is refused" || fail "a changed tar was used: $(cat "$f/log")"
+grep -q 'fetch_ci_build.sh "$part" "$sha" "$work/run" "$dd" "$runs_root/$short/build-$part" ||' "$here/run.sh" && ok "the Mac's build: kept by run and commit, outside the parts' folders" || fail "run.sh keeps the build elsewhere"
 # All of them, one after another (mac_parts.sh), on a stand-in run.sh: what each start of part k leaves, in $PLAY.
 cp "$here/mac_parts.sh" scripts/tap-matrix/; cat > scripts/tap-matrix/run.sh <<'SH'
 #!/bin/bash
