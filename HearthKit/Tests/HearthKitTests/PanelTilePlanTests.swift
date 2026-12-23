@@ -570,7 +570,40 @@ struct PanelTilePlanTests {
         let tile = try String(contentsOf: root.appendingPathComponent("Shared/Panels/BeaconPanelTile.swift"), encoding: .utf8)
         #expect(tile.contains("panelOnOffGlyph(tile.icon, on: tile.lit)"), "on and off without a state line")
         #expect(tile.contains("nameToken.font(scale: textScale * planned.nameScale)"), "a smaller name is drawn smaller")
-        #expect(tile.contains("panelGlyphPointSize(designed: designed") && tile.contains(".font(.system(size: actionGlyphSize"))
-        #expect(tile.components(separatedBy: ".frame(width: PanelMetrics.tileDiskSize * growth").count == 3, "both glyphs")
+        let measurer = try String(contentsOf: root.appendingPathComponent("Shared/Panels/PanelTextMeasurer.swift"), encoding: .utf8)
+        #expect(measurer.contains("panelGlyphPointSize(designed: designed, box: box") && tile.contains(".font(.system(size: actionGlyphSize")
+            && tile.contains("PanelActionGlyph(tile.icon, growth: growth).size"))
+        #expect(tile.contains(".frame(width: PanelMetrics.tileDiskSize * growth") && tile.contains(".frame(width: planned.glyphWidth ?? PanelMetrics.tileDiskSize * growth"), "both glyphs")
+        // An action's state line has the room its own glyph leaves, and the view never cuts it.
+        #expect(view.contains("if shape == .chip { tileMeasure.action = measure.actionMeasure(growth: growth) }"))
+        let reading = tile.components(separatedBy: "var readingText: some View").last ?? ""
+        #expect(reading.contains(".fixedSize(horizontal: true, vertical: false)"))
+    }
+
+    /// Quick actions: "Last: 10:05 AM" has the room its own glyph leaves. A line that fits exactly is drawn whole, one
+    /// 0.1 pt wider is left out whole, and a message never takes that room.
+    @Test func anActionsStateLineFitsBesideItsOwnGlyphOrIsLeftOut() throws {
+        func plan(_ line: CGFloat, glyph: CGFloat, says message: Bool = false) throws -> (PanelTilePlan, PanelPlannedTile) {
+            var measure = Self.measure
+            measure.action = PanelActionMeasure(glyphWidth: { _ in glyph }, line: { _, _ in line })
+            let tiles = ["Fan", "Lamp", "Desk", "Vacuum"].enumerated().map {
+                PanelTile(id: "script.\($0)", name: $1, reading: "Last: 10:05 AM", icon: "power", lit: true, live: true, turnOn: true,
+                          showsTap: message)
+            }
+            let plan = panelTilePlan(tiles, grids: PanelSize.medium.tileGrids, size: CGSize(width: 181, height: 80), geometry: Self.geometry,
+                                     measure: measure, readingScales: [1], keepsRows: false, hyphens: Self.hyphens)
+            return (plan, try #require(plan.tiles.first))
+        }
+        // 87.5 wide, 8 of margin each side, 4 between glyph and line.
+        for (glyph, room) in [(CGFloat(11), CGFloat(56.5)), (14, 53.5), (19, 53.5)] {
+            let (page, whole) = try plan(room + 0.5, glyph: glyph)
+            #expect(page.columnWidth == 87.5 && page.tiles.count == 4 && !whole.stacked)
+            #expect(whole.reading == "Last: 10:05 AM" && whole.glyphWidth == min(glyph, 14))
+            let (_, wide) = try plan(room + 0.6, glyph: glyph)
+            #expect(wide.reading.isEmpty && wide.nameLines == ["Fan"])
+            #expect(page.spokenLabel(wide).contains("Last: 10:05 AM"))
+        }
+        let (_, message) = try plan(1, glyph: 11, says: true)
+        #expect(message.reading.isEmpty && message.glyphWidth == nil && message.nameLines.joined().contains("Last"))
     }
 }

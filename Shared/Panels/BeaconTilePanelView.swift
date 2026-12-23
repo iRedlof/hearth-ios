@@ -62,7 +62,9 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
     /// The card's body in `size`, planned in one place (`PanelTileCard`), measured as drawn.
     private func drawing(_ size: CGSize) -> PanelTileCard.Drawing {
         let measure = measure
-        return PanelTileCard(panel: panel, size: panelSize, body: size, geometry: geometry, measure: measure.tileMeasure,
+        var tileMeasure = measure.tileMeasure
+        if shape == .chip { tileMeasure.action = measure.actionMeasure(growth: growth) }
+        return PanelTileCard(panel: panel, size: panelSize, body: size, geometry: geometry, measure: tileMeasure,
                              readingScales: PanelMetrics.readingScales, sectionGap: PanelMetrics.sectionGap,
                              countShown: canCount(width: size.width),
                              footerHeight: { footerHeight($0, step: $1, width: size.width, measure: measure, key: $2) }).drawing()

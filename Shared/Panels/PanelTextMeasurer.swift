@@ -62,6 +62,13 @@ struct PanelTextMeasurer {
         uiFont(token, weight: .regular, scale: scale).pointSize.rounded(.up)
     }
 
+    /// An action tile's own glyph and its state line, measured exactly (`PanelActionMeasure`).
+    func actionMeasure(growth: CGFloat) -> PanelActionMeasure {
+        let measurer = self
+        return PanelActionMeasure(glyphWidth: { PanelActionGlyph($0, growth: growth).width },
+                                  line: { PanelCoreText.exactWidth($0, font: measurer.ctFont(.caption, weight: .regular, scale: $1)) })
+    }
+
     /// One line's height of a token as drawn (ascender + descender + leading), at `scale`.
     func lineHeight(token: HearthFont, weight: Font.Weight, scale: CGFloat = 1) -> CGFloat {
         uiFont(token, weight: weight, scale: scale).lineHeight.rounded(.up)
@@ -111,6 +118,24 @@ struct PanelTextMeasurer {
             let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicType))
             return UIFontMetrics(forTextStyle: UIFont.TextStyle(token.textStyle)).scaledFont(for: base, compatibleWith: traits)
         }
+    }
+}
+
+/// An action's bare glyph at its designed size, or smaller when it is wider than the box the plan
+/// allows it ("tv.fill" draws 19 pt wide, the box is 14): its size, and its width as drawn.
+struct PanelActionGlyph {
+    let size: CGFloat
+    let width: CGFloat
+
+    init(_ icon: String, growth: CGFloat) {
+        let designed = PanelMetrics.tileActionGlyphSize * growth
+        let box = PanelMetrics.tileDiskSize * growth
+        func drawn(_ size: CGFloat) -> CGFloat {
+            UIImage(systemName: icon,
+                    withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .semibold))?.size.width ?? 0
+        }
+        size = panelGlyphPointSize(designed: designed, box: box, width: drawn)
+        width = drawn(size)
     }
 }
 

@@ -69,7 +69,7 @@ struct BeaconPanelTile: View {
         } else {
             Image(systemName: tile.icon).font(.system(size: actionGlyphSize, weight: .semibold))
                 .foregroundStyle(ink.opacity(tile.live ? 1 : PanelMetrics.dimGlyphOpacity))
-                .frame(width: PanelMetrics.tileDiskSize * growth, height: PanelMetrics.tileDiskSize * growth,
+                .frame(width: planned.glyphWidth ?? PanelMetrics.tileDiskSize * growth, height: PanelMetrics.tileDiskSize * growth,
                        alignment: .leading)
         }
     }
@@ -80,16 +80,8 @@ struct BeaconPanelTile: View {
         return panelOnOffGlyph(tile.icon, on: tile.lit) { UIImage(systemName: $0) != nil }
     }
 
-    /// An action's glyph at its designed size, or smaller when it is wider than the box the plan
-    /// allows it ("tv.fill" draws 19 pt wide, the box is 14).
-    private var actionGlyphSize: CGFloat {
-        let designed = PanelMetrics.tileActionGlyphSize * growth
-        let box = PanelMetrics.tileDiskSize * growth
-        return panelGlyphPointSize(designed: designed, box: box) { size in
-            UIImage(systemName: tile.icon,
-                    withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .semibold))?.size.width ?? 0
-        }
-    }
+    /// An action's glyph at its designed size, or smaller to fit its box.
+    private var actionGlyphSize: CGFloat { PanelActionGlyph(tile.icon, growth: growth).size }
 
     /// The planned lines, already broken, at the name's own size: one text in its planned height.
     private var nameText: some View {
@@ -104,6 +96,8 @@ struct BeaconPanelTile: View {
         if !planned.reading.isEmpty {
             Text(planned.reading).font(HearthFont.caption.font(scale: textScale * planned.readingScale))
                 .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
+                // The plan measured it to fit: drawn at its own width, so never "…".
+                .fixedSize(horizontal: true, vertical: false)
                 .frame(height: planned.readingHeight, alignment: .leading)
         }
     }

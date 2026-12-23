@@ -7,11 +7,13 @@ import Foundation
 /// (QA-116, F-108: measured equals drawn). Shared by the widget's measurer (`PanelTextMeasurer`,
 /// with its Dynamic Type fonts) and the fit-audit tests (with the bundled Roboto Flex).
 public enum PanelCoreText {
-    /// One line's width in `font`.
-    public static func width(_ text: String, font: CTFont) -> CGFloat {
+    /// One line's width in `font`, in whole points.
+    public static func width(_ text: String, font: CTFont) -> CGFloat { exactWidth(text, font: font).rounded(.up) }
+
+    /// One line's width in `font`, not rounded.
+    public static func exactWidth(_ text: String, font: CTFont) -> CGFloat {
         guard !text.isEmpty else { return 0 }
-        let line = CTLineCreateWithAttributedString(attributed(text, font: font))
-        return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)).rounded(.up)
+        return CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(attributed(text, font: font)), nil, nil, nil))
     }
 
     /// `lines` drawn as one text in `font` (one line each): its height, the tallest line counted,

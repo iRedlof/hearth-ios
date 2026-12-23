@@ -101,6 +101,22 @@ public struct PanelTileGeometry: Sendable, Equatable {
     }
 }
 
+/// What an action tile (Quick actions) draws beside its state line, measured exactly: its bare glyph is often narrower
+/// than its box, and a narrow one leaves the room "Last: 10:05 AM" needs. Messages keep the box (`panelActionMeasure`).
+public struct PanelActionMeasure: Sendable {
+    /// A drawn line can be this much wider than measured (whole pixels).
+    static let spare: CGFloat = 0.5
+    /// How far a line may run into the tile's side margin (8 pt) before it is left out. The view never cuts it.
+    static let overhang: CGFloat = 1
+    /// An icon's width as drawn.
+    public let glyphWidth: @Sendable (String) -> CGFloat
+    /// A state line's width at a scale, not rounded.
+    public let line: @Sendable (String, CGFloat) -> CGFloat
+    public init(glyphWidth: @escaping @Sendable (String) -> CGFloat, line: @escaping @Sendable (String, CGFloat) -> CGFloat) {
+        self.glyphWidth = glyphWidth; self.line = line
+    }
+}
+
 /// The text as drawn: widths and heights of the actual strings in the fonts the tile uses.
 public struct PanelTileMeasure: Sendable {
     /// One line of a name: its width in a font.
@@ -113,6 +129,8 @@ public struct PanelTileMeasure: Sendable {
     public let readingHeight: @Sendable (String, CGFloat) -> CGFloat
     /// "+N more".
     public let moreLineHeight: CGFloat
+    /// Set for tiles with a bare glyph; nil: every glyph fills its box (a switch's disk).
+    public var action: PanelActionMeasure?
 
     public init(name: @escaping @Sendable (String, PanelTileNameFont) -> CGFloat,
                 nameHeight: @escaping @Sendable ([String], PanelTileNameFont) -> CGFloat,
@@ -151,6 +169,8 @@ public struct PanelPlannedTile: Sendable, Equatable {
     public let height: CGFloat
     /// A message that would go under the 9 pt floor in the designed side margins has smaller ones. Its place is the same.
     public var tightSides = false
+    /// The glyph's width where the state line beside it was given the rest; nil: its whole box.
+    public var glyphWidth: CGFloat?
     /// The margin beside the tile's text, where `designed` is the usual one.
     public func sidePadding(_ designed: CGFloat) -> CGFloat { tightSides ? designed * 5 / 8 : designed }
 
@@ -506,8 +526,10 @@ private func panelTilePlan(_ plan: PanelTilePlan, saying tiles: [PanelTile], pag
         row.map { planned -> PanelPlannedTile in
             guard let tile = real[planned.tile.id] else { return planned }
             if let line = line(planned, tile, tile.showsTap ? scales : scales.filter { $0 <= shared }) {
-                return planned.saying(tile, reading: line.text, scale: line.scale,
-                                      height: line.text.isEmpty ? 0 : page.measure.readingHeight(line.text, line.scale))
+                var said = planned.saying(tile, reading: line.text, scale: line.scale,
+                                          height: line.text.isEmpty ? 0 : page.measure.readingHeight(line.text, line.scale))
+                if let action = panelActionMeasure(said, tile, page) { said.glyphWidth = min(action.glyphWidth(tile.icon), page.geometry.glyph) }
+                return said
             }
             return panelMessageInNamesPlace(planned, saying: tile, step: plan.nameStep, cell: cell(planned), page: page)
                 ?? planned.saying(tile, reading: "", scale: shared, height: 0)
@@ -575,6 +597,12 @@ private extension PanelPlannedTile {
     }
 }
 
+/// The exact measure for a state line beside an action's glyph. nil: another place, a switch, or a message, which
+/// goes to the name's larger place rather than being squeezed in here.
+private func panelActionMeasure(_ planned: PanelPlannedTile, _ tile: PanelTile, _ page: PanelPageInput) -> PanelActionMeasure? {
+    planned.stacked || planned.besideGlyph || !tile.messageLines.isEmpty ? nil : page.measure.action
+}
+
 /// `tile`'s state line where its place draws it: the largest of `scales` at which its shortest form fits,
 /// and the most complete form that fits there. nil: none does (or this place has no state line).
 private func panelStateLine(_ planned: PanelPlannedTile, saying tile: PanelTile, scales: [CGFloat], cell: PanelCell,
@@ -582,12 +610,17 @@ private func panelStateLine(_ planned: PanelPlannedTile, saying tile: PanelTile,
     let lines = tile.readingLines, g = page.geometry
     guard !planned.besideGlyph else { return tile.messageLines.isEmpty ? ("", 1) : nil }
     guard let shortest = lines.last, !shortest.isEmpty else { return ("", scales.first ?? 1) }
-    let slot = planned.stacked ? cell.inner : cell.inner - g.glyph - g.glyphGap
+    let action = panelActionMeasure(planned, tile, page)
+    let slot = planned.stacked ? cell.inner : cell.inner - g.glyphGap
+        - (action.map { min($0.glyphWidth(tile.icon), g.glyph) - PanelActionMeasure.overhang } ?? g.glyph)
+    func width(_ text: String, _ scale: CGFloat) -> CGFloat {
+        action.map { $0.line(text, scale) + PanelActionMeasure.spare } ?? page.measure.reading(text, scale)
+    }
     let room = planned.stacked
         ? cell.height - 2 * g.verticalPadding - g.glyph - g.glyphBottomGap - 2 * g.lineGap - planned.nameHeight
         : cell.height - 2 * g.verticalPadding - g.lineGap - planned.nameHeight
     func fits(_ text: String, _ scale: CGFloat) -> Bool {
-        page.measure.reading(text, scale) <= slot && page.measure.readingHeight(text, scale) <= room
+        width(text, scale) <= slot && page.measure.readingHeight(text, scale) <= room
     }
     guard let scale = scales.first(where: { fits(shortest, $0) }) else { return nil }
     return (lines.first { fits($0, scale) } ?? shortest, scale)

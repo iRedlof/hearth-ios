@@ -36,20 +36,44 @@ struct PanelTilePlanCoreTextTests {
     /// `measure`, each string measured once per font.
     static func keptMeasure(_ textScale: CGFloat = 1) -> PanelTileMeasure {
         let real = measure(textScale), kept = Kept<CGFloat>()
-        return PanelTileMeasure(
+        var measure = PanelTileMeasure(
             name: { text, font in kept.value("n\(font)\(text)") { real.name(text, font) } },
             nameHeight: { lines, font in kept.value("h\(font)\(lines)") { real.nameHeight(lines, font) } },
             reading: { text, scale in kept.value("r\(scale)\(text)") { real.reading(text, scale) } },
             readingHeight: { text, scale in kept.value("s\(scale)\(text)") { real.readingHeight(text, scale) } },
             moreLineHeight: real.moreLineHeight)
+        measure.action = real.action.map { action in
+            PanelActionMeasure(glyphWidth: action.glyphWidth, line: { text, scale in kept.value("a\(scale)\(text)") { action.line(text, scale) } })
+        }
+        return measure
+    }
+
+    /// A font's size as the app draws it: Dynamic Type rounds to whole points (10.45 to 10, 8.25 to 8).
+    static func drawnSize(_ size: CGFloat) -> CGFloat { size.rounded() }
+
+    /// The state line's font as drawn.
+    static func caption(_ scale: CGFloat, textScale: CGFloat = 1) -> CTFont {
+        PanelCoreText.robotoFlex(size: drawnSize(11 * textScale * scale), weight: 0)
+    }
+
+    /// Quick's glyphs at 12 pt semibold, as UIKit draws them.
+    static let glyphWidths: [String: CGFloat] = ["play.fill": 11, "lightbulb.fill": 11.5, "fan.fill": 16, "tv.fill": 18.5,
+                                                 "sparkles": 13.5, "power": 14.5, "thermometer.medium": 10]
+
+    /// `measure` for Quick actions, whose glyphs are bare.
+    static func actionMeasure() -> PanelTileMeasure {
+        var measure = keptMeasure()
+        measure.action = PanelActionMeasure(glyphWidth: { min(glyphWidths[$0] ?? 14, 14) },
+                                            line: { PanelCoreText.exactWidth($0, font: caption($1)) })
+        return measure
     }
 
     /// The tile's fonts at `textScale` (the AX sizes are about twice the designed size).
     static func measure(_ textScale: CGFloat = 1) -> PanelTileMeasure {
         let name: @Sendable (PanelTileNameFont) -> CTFont = {
-            PanelCoreText.robotoFlex(size: ($0.step == .full ? 12 : 11) * $0.scale * textScale, weight: 0.4)
+            PanelCoreText.robotoFlex(size: drawnSize(($0.step == .full ? 12 : 11) * $0.scale * textScale), weight: 0.4)
         }
-        let caption: @Sendable (CGFloat) -> CTFont = { PanelCoreText.robotoFlex(size: 11 * textScale * $0, weight: 0) }
+        let caption: @Sendable (CGFloat) -> CTFont = { Self.caption($0, textScale: textScale) }
         return PanelTileMeasure(
             name: { PanelCoreText.width($0, font: name($1)) + 1 },
             nameHeight: { PanelCoreText.height($0, font: name($1)) },
@@ -176,7 +200,7 @@ struct PanelTilePlanCoreTextTests {
                                                        2: [(158, 95), (181, 109), (187, 112), (204, 99)]]
         let shown: [String: [CGFloat: [Int]]] = [
             "Bathroom": [1: [4, 4, 4, 4], 1.3: [4, 4, 4, 4], 2: [2, 2, 2, 2]],
-            "Dehumidifier": [1: [4, 4, 4, 4], 1.3: [2, 2, 4, 4], 2: [1, 2, 2, 2]],
+            "Dehumidifier": [1: [4, 4, 4, 4], 1.3: [2, 2, 2, 4], 2: [1, 2, 2, 2]],
             "Wohnzimmerbeleuchtung": [1: [3, 4, 4, 4], 1.3: [1, 3, 3, 4], 2: [1, 1, 1, 1]],
         ]
         for (name, scales) in shown {
@@ -188,37 +212,49 @@ struct PanelTilePlanCoreTextTests {
         }
     }
 
-    /// Which tiles draw when their script last ran, name by name, with four actions at normal text (known loss, the
-    /// coordinator's choice, 2026-12-22). 364 always does; 329 and 338 leave it off a name on two lines where the time
-    /// has no room beside the glyph. Drawn whole or not at all; VoiceOver always says it.
+    /// Which tiles draw when their script last ran, name by name, with four actions at normal text. Known loss, the
+    /// coordinator's choice (2026-12-22): on 329 a two-digit hour has no room beside a wide glyph (fan, TV), where it was
+    /// cut before. Drawn whole or not at all, never less than before #304; VoiceOver always says it.
     @Test func whichTilesShowWhenAScriptLastRan() {
         let short = "Last: 9:05 PM", long = ["Last: 10:05 AM", "Last: 11:11 AM", "Last: 12:58 PM"]
-        let coffee = ["Coffee maker", "Bedroom fan", "Corner lamp", "Guest mode"]
-        let morning = ["Good morning", "Good night", "Leaving home", "Arriving home"]
-        let movie = ["Movie time", "Good night", "All lights off", "Clean floor"]
-        // Names, then for the 329, 338 and 364 cards the tiles that show a short time, and a long one.
-        let table: [(names: [String], short: [[String]], long: [[String]])] = [
-            (coffee, [["Guest mode"], coffee, coffee], [["Guest mode"], ["Corner lamp", "Guest mode"], coffee]),
-            (morning, [["Good night"], morning, morning], [["Good night"], ["Good night"], morning]),
-            (movie, [movie, movie, movie], [movie, movie, movie]),
+        // Names, and those that leave a long time out on the 329 card.
+        let table: [(names: [String], leavesOut: [String])] = [
+            (["Coffee maker", "Bedroom fan", "Corner lamp", "Guest mode"], ["Bedroom fan"]),
+            (["Good morning", "Good night", "Leaving home", "Arriving home"], []),
+            (["Movie time", "Good night", "All lights off", "Clean floor"], []),
+            (["Bedroom fan on", "Living room TV", "Bedroom lamp off", "Leaving home"], ["Bedroom fan on", "Living room TV"]),
         ]
         let bodies: [(card: Int, width: CGFloat, height: CGFloat)] = [(329, 181, 109), (338, 187, 112), (364, 204, 124)]
         for row in table {
-            for (index, body) in bodies.enumerated() {
-                for (line, expected) in [(short, row.short[index])] + long.map({ ($0, row.long[index]) }) {
+            for body in bodies {
+                for line in [short] + long {
                     let plan = Self.lastRunPlan(row.names, line, body.width, body.height)
                     let label: Comment = "\(line) on \(body.card)"
+                    let out = body.card == 329 && line != short ? row.leavesOut : []
                     #expect(plan.tiles.map(\.tile.name) == row.names, label)
-                    #expect(plan.tiles.filter { !$0.reading.isEmpty }.map(\.tile.name) == expected, label)
+                    #expect(plan.tiles.filter { !$0.reading.isEmpty }.map(\.tile.name) == row.names.filter { !out.contains($0) }, label)
                     for drawn in plan.tiles {
                         #expect(drawn.reading.isEmpty || drawn.reading == line, label)
                         #expect(plan.spokenLabel(drawn).contains(line), label)
+                        Self.expectWholeWhereItWas(drawn, line, inner: plan.columnWidth - 16, label)
                     }
                     Self.expectDrawnAsMeasured(plan)
                 }
             }
             #expect(Self.lastRunPlan(row.names, short, 158, 95).tiles.count == row.names.count, "\(row.names) at 292")
         }
+    }
+
+    /// The line as drawn ends inside the tile (8 pt of side margin, at most 1 used), and a tile that had room for the
+    /// whole line at its smallest size beside its full-size glyph, as drawn before #304, shows it.
+    private static func expectWholeWhereItWas(_ drawn: PanelPlannedTile, _ line: String, inner: CGFloat, _ label: Comment) {
+        let glyph = glyphWidths[drawn.tile.icon] ?? 14
+        func width(_ scale: CGFloat) -> CGFloat { PanelCoreText.exactWidth(line, font: caption(scale)) }
+        if !drawn.reading.isEmpty, !drawn.stacked {
+            #expect((drawn.glyphWidth ?? 14) >= min(glyph, 14), label)
+            #expect((drawn.glyphWidth ?? 14) + 4 + width(drawn.readingScale) <= inner + 1, label)
+        }
+        if width(0.75) <= inner - glyph - 4 { #expect(drawn.reading == line, "\(drawn.name): \(label)") }
     }
 
     /// Other sets of actions keep "Last: 9:05 PM" on every tile of the three larger cards; on 292 four tiles go before it.
@@ -233,8 +269,10 @@ struct PanelTilePlanCoreTextTests {
     }
 
     private static func lastRunPlan(_ names: [String], _ line: String, _ width: CGFloat, _ height: CGFloat) -> PanelTilePlan {
-        panelTilePlan(names.enumerated().map { T.tile($1, reading: line, id: "script.\($0)") }, grids: PanelSize.medium.tileGrids,
-                      size: CGSize(width: width, height: height), geometry: T.geometry, measure: measure(), readingScales: scales,
+        panelTilePlan(names.enumerated().map {
+            PanelTile(id: "script.\($0)", name: $1, reading: line, icon: quickActionIcon($1), lit: true, live: true, turnOn: true)
+        }, grids: PanelSize.medium.tileGrids,
+                      size: CGSize(width: width, height: height), geometry: T.geometry, measure: actionMeasure(), readingScales: scales,
                       keepsRows: false, hyphens: hyphens)
     }
 
@@ -256,7 +294,7 @@ struct PanelTilePlanCoreTextTests {
                         continue
                     }
                     #expect(card.frames(plan) == card.frames(calm), label)
-                    #expect(!drawn.reading.isEmpty || plan.nameStep.points * drawn.nameScale >= 9, label)
+                    #expect(!drawn.reading.isEmpty || Self.drawnSize(plan.nameStep.points * drawn.nameScale) >= 9, label)
                     #expect(drawn.tightSides == narrowest, label)
                     if narrowest { #expect(drawn.nameLines == ["Not confirmed"] && drawn.stacked, label) }
                     #expect(plan.tiles.filter { $0.tile.id != "t\(index)" }.allSatisfy { !$0.tightSides }, label)
