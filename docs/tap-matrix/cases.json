@@ -49156,7 +49156,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 4.7
         }
        }
@@ -49195,7 +49196,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 8.7
         }
        }
@@ -49246,7 +49248,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -49296,7 +49299,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -49347,7 +49351,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -49413,7 +49418,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -49459,7 +49465,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -49510,7 +49517,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "line",
+         "place": "seconds",
+         "shows": "stop",
          "up": 10.9
         }
        }
@@ -49561,7 +49569,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "line",
+         "place": "seconds",
+         "shows": "stop",
          "up": 10.9
         }
        }
@@ -49616,7 +49625,8 @@
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 4.7
         }
        }
@@ -49655,7 +49665,8 @@
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 8.7
         }
        }
@@ -49706,7 +49717,8 @@
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -49756,7 +49768,8 @@
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -49807,7 +49820,8 @@
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -49884,7 +49898,8 @@
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -49930,7 +49945,8 @@
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -49981,7 +49997,8 @@
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
-         "shows": "line",
+         "place": "seconds",
+         "shows": "stop",
          "up": 10.9
         }
        }
@@ -50032,7 +50049,8 @@
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
-         "shows": "line",
+         "place": "seconds",
+         "shows": "stop",
          "up": 10.9
         }
        }
@@ -50102,7 +50120,8 @@
          "caught": true,
          "match": "^Unlock Front Door$",
          "over": "Garage$",
-         "shows": "line",
+         "place": "seconds",
+         "shows": "locking",
          "up": 8.7
         }
        }
@@ -50136,7 +50155,8 @@
          "caught": true,
          "match": "^Unlock Front Door$",
          "over": "Garage$",
-         "shows": "ring",
+         "place": "ring",
+         "shows": "locking",
          "up": 21.9
         }
        }
@@ -50195,7 +50215,8 @@
          "caught": true,
          "match": "^Lock Front Door$",
          "over": "Garage$",
-         "shows": "line",
+         "place": "seconds",
+         "shows": "locking",
          "up": 8.7
         }
        }
@@ -50229,7 +50250,8 @@
          "caught": true,
          "match": "^Lock Front Door$",
          "over": "Garage$",
-         "shows": "ring",
+         "place": "ring",
+         "shows": "locking",
          "up": 21.9
         }
        }
@@ -50395,7 +50417,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -50443,7 +50466,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -50491,7 +50515,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -50556,7 +50581,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -50604,7 +50630,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -50652,7 +50679,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -50717,7 +50745,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "line",
+         "place": "seconds",
+         "shows": "stop",
          "up": 10.9
         }
        }
@@ -50765,7 +50794,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "line",
+         "place": "seconds",
+         "shows": "stop",
          "up": 10.9
         }
        }
@@ -50813,7 +50843,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "line",
+         "place": "seconds",
+         "shows": "stop",
          "up": 10.9
         }
        }
@@ -50859,7 +50890,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -50888,7 +50920,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -50917,7 +50950,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -50963,7 +50997,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -50992,7 +51027,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -51021,7 +51057,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -51067,7 +51104,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "line",
+         "place": "seconds",
+         "shows": "stop",
          "up": 10.9
         }
        }
@@ -51096,7 +51134,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "line",
+         "place": "seconds",
+         "shows": "stop",
          "up": 10.9
         }
        }
@@ -51125,7 +51164,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "line",
+         "place": "seconds",
+         "shows": "stop",
          "up": 10.9
         }
        }
@@ -51171,7 +51211,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -51200,7 +51241,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -51229,7 +51271,8 @@
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
-         "shows": "bar",
+         "place": "bottom edge",
+         "shows": "stop",
          "up": 6.7
         }
        }
@@ -51280,7 +51323,7 @@
        },
        {
         "tapInside": {
-         "beside": "bar",
+         "beside": "stop",
          "key": "Stop Garage"
         }
        }
@@ -51314,7 +51357,7 @@
        },
        {
         "tapInside": {
-         "beside": "bar",
+         "beside": "stop",
          "key": "Stop Garage",
          "side": "above"
         }
@@ -51349,7 +51392,7 @@
        },
        {
         "tapInside": {
-         "beside": "bar",
+         "beside": "stop",
          "key": "Stop Garage",
          "side": "below"
         }
@@ -51384,7 +51427,7 @@
        },
        {
         "tapInside": {
-         "beside": "bar",
+         "beside": "stop",
          "key": "Stop Garage",
          "side": "left"
         }
@@ -51435,7 +51478,7 @@
        },
        {
         "tapInside": {
-         "beside": "bar",
+         "beside": "stop",
          "key": "Stop Garage",
          "side": "right"
         }
@@ -51474,7 +51517,7 @@
           0.28,
           0.98
          ],
-         "beside": "bar",
+         "beside": "stop",
          "key": "Stop Garage"
         }
        }
@@ -51512,7 +51555,7 @@
           0.22,
           0.53
          ],
-         "beside": "bar",
+         "beside": "stop",
          "key": "Stop Garage"
         }
        }
@@ -51543,7 +51586,7 @@
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_home"
      },
-     "id": "near:Alarm:ArmByBar#0",
+     "id": "near:Alarm:ArmTopEdge#0",
      "row": "W-NEAR-EDGE",
      "target": {
       "kind": "flow",
@@ -51562,7 +51605,7 @@
        },
        {
         "tapInside": {
-         "beside": "bar",
+         "beside": "stop",
          "key": "Arm home",
          "side": "above"
         }
@@ -51578,7 +51621,7 @@
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_away"
      },
-     "id": "near:Alarm:ArmByBar#1",
+     "id": "near:Alarm:ArmTopEdge#1",
      "row": "W-NEAR-EDGE",
      "target": {
       "kind": "flow",
@@ -51597,7 +51640,7 @@
        },
        {
         "tapInside": {
-         "beside": "bar",
+         "beside": "stop",
          "key": "Arm away",
          "side": "above"
         }
@@ -51606,8 +51649,8 @@
      }
     }
    ],
-   "id": "near:Alarm:ArmByBar",
-   "method": "testNearAlarmArmByBar",
+   "id": "near:Alarm:ArmTopEdge",
+   "method": "testNearAlarmArmTopEdge",
    "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
@@ -51629,7 +51672,7 @@
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
-     "id": "near:AlarmArmed:DisarmByBar#0",
+     "id": "near:AlarmArmed:DisarmTopEdge#0",
      "row": "W-NEAR-EDGE",
      "target": {
       "kind": "flow",
@@ -51648,7 +51691,7 @@
        },
        {
         "tapInside": {
-         "beside": "bar",
+         "beside": "stop",
          "key": "Disarm, Disarm",
          "side": "above"
         }
@@ -51657,8 +51700,8 @@
      }
     }
    ],
-   "id": "near:AlarmArmed:DisarmByBar",
-   "method": "testNearAlarmArmedDisarmByBar",
+   "id": "near:AlarmArmed:DisarmTopEdge",
+   "method": "testNearAlarmArmedDisarmTopEdge",
    "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
@@ -52086,6 +52129,1397 @@
     "^Batteries$",
     "^Check again$"
    ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:Alarm:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:Alarm:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:Alarm:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:Alarm:StampWaits",
+   "method": "testNearStampWaits0",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:AlarmArmed:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "haPatch": {
+          "alarm_control_panel.home_alarm": {
+           "state": "armed_away"
+          },
+          "cover.garage_door": {
+           "state": "open"
+          },
+          "lock.front_door": {
+           "state": "unlocked"
+          }
+         },
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:AlarmArmed:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "haPatch": {
+          "alarm_control_panel.home_alarm": {
+           "state": "armed_away"
+          },
+          "cover.garage_door": {
+           "state": "open"
+          },
+          "lock.front_door": {
+           "state": "unlocked"
+          }
+         },
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:AlarmArmed:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "haPatch": {
+          "alarm_control_panel.home_alarm": {
+           "state": "armed_away"
+          },
+          "cover.garage_door": {
+           "state": "open"
+          },
+          "lock.front_door": {
+           "state": "unlocked"
+          }
+         },
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:AlarmArmed:StampWaits",
+   "method": "testNearStampWaits0",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_away"
+     },
+     "cover.garage_door": {
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Disarm$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ThermoMedium:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ThermoMedium:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ThermoMedium:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ThermoMedium:StampWaits",
+   "method": "testNearStampWaits1",
+   "ownRead": "^/api/states/climate\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "marker": "Hallway"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Raise heat setpoint, now "
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:LightsMedium:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:LightsMedium:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:LightsMedium:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:LightsMedium:StampWaits",
+   "method": "testNearStampWaits1",
+   "ownRead": "^/api/template .*states\\.light",
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:LightsLarge:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:LightsLarge:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:LightsLarge:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:LightsLarge:StampWaits",
+   "method": "testNearStampWaits2",
+   "ownRead": "^/api/template .*states\\.light",
+   "seed": {
+    "family": "large",
+    "gallery": "Lights",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:FavouritesMedium:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:FavouritesMedium:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:FavouritesMedium:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:FavouritesMedium:StampWaits",
+   "method": "testNearStampWaits2",
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Favourites",
+    "marker": "Coffee"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Favourites$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:FavouritesLarge:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:FavouritesLarge:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:FavouritesLarge:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:FavouritesLarge:StampWaits",
+   "method": "testNearStampWaits3",
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
+   "seed": {
+    "family": "large",
+    "gallery": "Favourites",
+    "marker": "Coffee"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Favourites$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:QuickMedium:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:QuickMedium:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:QuickMedium:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:QuickMedium:StampWaits",
+   "method": "testNearStampWaits3",
+   "ownRead": "^/api/states/script\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Quick",
+    "marker": "Movie"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Quick actions$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:CarMedium:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:CarMedium:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:CarMedium:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:CarMedium:StampWaits",
+   "method": "testNearStampWaits4",
+   "seed": {
+    "family": "medium",
+    "gallery": "Car",
+    "marker": "Stargate"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Open Tesla$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ActivityMedium:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ActivityMedium:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ActivityMedium:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ActivityMedium:StampWaits",
+   "method": "testNearStampWaits4",
+   "seed": {
+    "family": "medium",
+    "gallery": "Activity",
+    "marker": "Activity"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Activity$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ActivityLarge:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ActivityLarge:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ActivityLarge:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ActivityLarge:StampWaits",
+   "method": "testNearStampWaits5",
+   "seed": {
+    "family": "large",
+    "gallery": "Activity",
+    "marker": "Activity"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Activity$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:BatteriesMedium:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:BatteriesMedium:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:BatteriesMedium:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:BatteriesMedium:StampWaits",
+   "method": "testNearStampWaits5",
+   "seed": {
+    "family": "medium",
+    "gallery": "Batteries",
+    "marker": "Batteries"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Batteries$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ChargePoint-04-offer:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "04-offer",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ChargePoint-04-offer:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "04-offer",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ChargePoint-04-offer:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "04-offer",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-04-offer:StampWaits",
+   "method": "testNearStampWaits6",
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ChargePoint-B-idle:StampWaits#0",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1.5,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ChargePoint-B-idle:StampWaits#1",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 3,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ChargePoint-B-idle:StampWaits#2",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 4,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-B-idle:StampWaits",
+   "method": "testNearStampWaits6",
+   "seed": {
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
   },
   {
    "cases": [
@@ -54761,5 +56195,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "8304b7b13a598c42cf6a024e1de23b834be0d4c5f7b6efa61d4f9f9d4013ef2a"
+ "tableSha256": "73a16d27f9a4ce148f359675f31d26849ab45bcd362e6f51ae5805fed7276813"
 }

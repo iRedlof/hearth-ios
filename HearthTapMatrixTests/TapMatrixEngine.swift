@@ -638,7 +638,7 @@ final class TapMatrix {
                         guard let was = Self.countBefore(blankTaps()) else { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
                         waitingBlankTaps = was
                     }
-                    // What moves leaks at a moment, not at random (3 to 4 and 11 to 12 s after the command, 2026-12-23), so its first tap
+                    // What moved leaked at a moment, not at random (3 to 4 and 11 to 12 s after the command, 2026-12-23), so its first tap
                     // comes exactly at `after`: the picture before it is taken in the second before.
                     let early = wait["shows"] != nil ? 1.0 : 0
                     Thread.sleep(until: next.addingTimeInterval(-early))
@@ -650,24 +650,27 @@ final class TapMatrix {
                         let points = stride(from: lines[0].frame.minX + 1, through: lines[0].frame.maxX - 1, by: 6).map { CGPoint(x: $0, y: lines[0].frame.maxY - 0.7) }
                         for p in points { tap(p); Thread.sleep(forTimeInterval: 0.35) }
                         waitingTaps = points.count
-                        guard moves("line", along: points, in: frame, picture: "last") else { lastAmbiguity = "NOT PROVEN: no line drawn after the taps"; return false }
+                        guard underWay("line", in: frame, picture: "last") else { lastAmbiguity = "NOT PROVEN: the rail says no step after the taps"; return false }
                         continue
                     }
                     if let over = wait["over"] as? String, let up = wait["up"] as? Double, let across = wait["across"] as? [Double] {
-                        // Points on what lies `up` over another key (the garage's moving bar), each `across` from that key's left.
+                        // Points `up` over another key (the garage row's bottom edge), each `across` from that key's left.
                         let below = items.filter { $0.isButton && $0.label.range(of: over, options: .regularExpression) != nil }
                         guard below.count == 1 else { lastAmbiguity = "\(below.count) keys match /\(over)/ on the card"; return false }
                         let points = across.map { CGPoint(x: below[0].frame.minX + $0, y: below[0].frame.minY - up) }, shows = wait["shows"] as? String ?? "?"
-                        // What moves must be drawn before the first tap and after the last, or the taps prove nothing.
-                        guard moves(shows, along: points, in: frame, picture: "first") else { lastAmbiguity = "NOT PROVEN: no \(shows) drawn before the taps"; return false }
+                        // The row must say that its command runs before the first tap and after the last, or the taps prove nothing.
+                        guard underWay(shows, in: frame, picture: "first") else { lastAmbiguity = "NOT PROVEN: the row doesn't say its command runs (\(shows)) before the taps"; return false }
                         Thread.sleep(until: next)
                         for p in points { tap(p); Thread.sleep(forTimeInterval: 0.35) }
                         waitingTaps = points.count
-                        guard moves(shows, along: points, in: frame, picture: "last") else { lastAmbiguity = "NOT PROVEN: no \(shows) drawn after the taps"; return false }
+                        guard underWay(shows, in: frame, picture: "last") else { lastAmbiguity = "NOT PROVEN: the row doesn't say its command runs (\(shows)) after the taps"; return false }
                         continue
                     }
                     waitingTaps = 1
                     tap(texts.map { CGPoint(x: $0[0].frame.midX, y: $0[0].frame.maxY - NearPoints.inset) } ?? side.flatMap { NearPoints.edges(key: key, sides: [$0], centre: false, inset: wait["inside"] as? Double ?? 1).first?.at } ?? middle)
+                    if wait["held"] as? Bool == true, stubGet("/_stub/held")?["held"] as? Bool != true {   // asked after the tap: it was held during it
+                        lastAmbiguity = "NOT PROVEN: the reload was answered before the tap on the stamp"; return false
+                    }
                 } else if let tile = step["tapTile"] as? [String: Any] {
                     if let fault = tapTile(tile, in: frame) { lastAmbiguity = fault; return false }
                 } else if let inside = step["tapInside"] as? [String: Any] {
@@ -681,9 +684,8 @@ final class TapMatrix {
                         }
                         area = planned
                     }
-                    if let shows = inside["beside"] as? String {   // the key beside what moves: that must be drawn now
-                        let y = area.maxY - 0.7, bar = [CGPoint(x: frame.minX + 150, y: frame.minY + 117.6), CGPoint(x: frame.minX + 200, y: frame.minY + 117.6)]
-                        guard moves(shows, along: bar, in: frame, picture: "key") else { lastAmbiguity = "NOT PROVEN: no \(shows) drawn beside \(label), whose area ends at \(y)"; return false }
+                    if let shows = inside["beside"] as? String {   // the key beside a command under way: the row must say so now
+                        guard underWay(shows, in: frame, picture: "key") else { lastAmbiguity = "NOT PROVEN: the row beside \(label) doesn't say its command runs (\(shows))"; return false }
                     }
                     let side = (inside["side"] as? String).flatMap(NearPoints.Side.init(rawValue:))
                     if let at = inside["at"] as? [Double], at.count == 2 {
@@ -1233,27 +1235,17 @@ final class TapMatrix {
         return nil
     }
 
-    /// Whether the garage's moving "bar" is drawn through `points` (its colour differs from the row's 5 pt above it), or a
-    /// step's "line" or a pressed key's "ring" (their words, by live query). The picture is kept as evidence.
-    private func moves(_ what: String, along points: [CGPoint], in frame: CGRect, picture name: String) -> Bool {
-        let shot = XCUIScreen.main.screenshot()
-        do { try shot.pngRepresentation.write(to: Render.outputDir.appendingPathComponent("tapmatrix__moving__\(Self.slug(currentCase ?? "case"))__\(name).png")) }
-        catch { NSLog("TAPMATRIX %@", "the picture of what moves wasn't saved: \(error)"); return false }
-        guard what == "bar" else {
-            guard let scope = scopeFor(frame) else { return false }
-            let words = what == "ring" ? "label ENDSWITH 'ing…'" : "label CONTAINS 'Waiting for' OR label CONTAINS 'Confirming' OR label CONTAINS ' garage…' OR label CONTAINS ' front door…'"
-            return scope.staticTexts.matching(NSPredicate(format: words)).count > 0
-        }
-        guard let image = shot.image.cgImage, !points.isEmpty else { return false }
-        let scale = shot.image.scale, card = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale).integral
-        guard let crop = image.cropping(to: card),
-              let pic = Self.picture(crop, scale: scale, origin: CGPoint(x: card.minX / scale, y: card.minY / scale), countdowns: [], working: []) else { return false }
-        func colour(_ p: CGPoint) -> [Int] {
-            let x = min(max(Int((p.x - frame.minX) * scale), 0), pic.width - 1), y = min(max(Int((p.y - frame.minY) * scale), 0), pic.height - 1)
-            return (0..<3).map { Int(pic.pixels[(y * pic.width + x) * 4 + $0]) }
-        }
-        return points.map { CGPoint(x: $0.x, y: frame.minY + 117.6) }.allSatisfy { p in   // the bar's middle, also for a tap just over or under it
-            zip(colour(p), colour(CGPoint(x: p.x, y: p.y - 5))).map { abs($0 - $1) }.reduce(0, +) >= 12
+    /// Whether the row says, by live query, that its command runs: the Stop key ("stop"), the pressed key's word ("locking") or the
+    /// one-door rail's words ("line"). Never by what moves: no bar and no seconds are drawn there (2026-12-23). The picture is kept as evidence.
+    private func underWay(_ what: String, in frame: CGRect, picture name: String) -> Bool {
+        do { try XCUIScreen.main.screenshot().pngRepresentation.write(to: Render.outputDir.appendingPathComponent("tapmatrix__moving__\(Self.slug(currentCase ?? "case"))__\(name).png")) }
+        catch { NSLog("TAPMATRIX %@", "the picture of the row wasn't saved: \(error)"); return false }
+        guard let scope = scopeFor(frame) else { return false }
+        switch what {
+        case "stop": return scope.buttons.matching(NSPredicate(format: "label == 'Stop Garage'")).count == 1
+        case "locking": return scope.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'ocking…'")).count > 0
+        case "line": return scope.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Waiting for' OR label CONTAINS 'Confirming' OR label CONTAINS ' front door…'")).count > 0
+        default: return false
         }
     }
 

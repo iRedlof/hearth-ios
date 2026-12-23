@@ -13,7 +13,7 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
   snapshot (`<data>/stages/<id>.json`, its times moved to now); `command` answers 202 with the request
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
 - Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost][, "after": {command: stage id}][, "ha": 401]
-  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang|late|late-fail][, "home": "big"][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>]} or {"probe": <http code>} (the brain
+  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang|late|late-fail][, "home": "big"][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>][, "readHold": <seconds from the next read until any read is answered>]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
   [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
 
@@ -36,7 +36,7 @@ SETTINGS = {"acceptMode": "rightAway", "watchOnly": True, "historyDays": 30,
 CHARGERS = [{"deviceId": 14, "name": "HBR7-14", "level": "P1", "ports": 1, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": False, "shared": None},
             {"deviceId": 15, "name": "HBR7-15", "level": "P1", "ports": 2, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": True, "shared": None}]
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "home": None}
+         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldUntil": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "home": None}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
 TARGETED = ("accept", "snooze", "rejoin", "still", "done")   # CpBrainCommandRequest.targetedWords
@@ -130,6 +130,16 @@ def current_snapshot():
         body.update(settings=settings, account={"hint": "r•••@example.com", "paused": False, "idle": False},
                     run={"active": waitlist.get("kind") == "inLine", "auto": (phone.get("display") or {}).get("autoOn") is True})
     return body
+
+
+def hold_read():
+    """`readHold`: from the first read after the stage post, no read is answered for that long; the ones after it as ever."""
+    with LOCK:
+        if STATE["readHold"]:
+            STATE["heldUntil"], STATE["readHold"] = time.time() + STATE["readHold"], 0
+        left = STATE["heldUntil"] - time.time()
+    if left > 0:
+        time.sleep(left)
 
 
 def save_settings(change):
@@ -520,7 +530,7 @@ class Handler(BaseHTTPRequestHandler):
         p = u.path
         raw, parsed = self.body() if method in ("POST", "PUT") else (b"", None)
         if p.startswith("/_stub/"):
-            if p in ("/_stub/log", "/_stub/probe"):   # the question itself isn't a request that is missing
+            if p in ("/_stub/log", "/_stub/probe", "/_stub/held"):   # the question itself isn't a request that is missing
                 arrived(self.client_address)
             self.control(method, p, u, parsed)
             return arrived(self.client_address)
@@ -534,6 +544,8 @@ class Handler(BaseHTTPRequestHandler):
             if ha_code == 401 and p == "/auth/token":
                 return self.reply(400, {"error": "invalid_grant"})
             return self.reply(ha_code, {"message": f"tap-matrix stub HA {ha_code}"})
+        if method == "GET" and p.startswith("/api/") or p == "/api/template":
+            hold_read()
         ha = DATA["ha"]
         if p == "/api/":
             return self.reply(200, {"message": "API running."})
@@ -628,6 +640,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200, {})
 
     def control(self, method, p, u, parsed):
+        if p == "/_stub/held":   # whether a read waits for its answer now: a tap "while the reload waits" is one only then
+            with LOCK:
+                return self.reply(200, {"held": time.time() < STATE["heldUntil"]})
         if p == "/_stub/log":
             since = int((parse_qs(u.query).get("since") or ["0"])[0])
             with LOCK:
@@ -671,6 +686,8 @@ class Handler(BaseHTTPRequestHandler):
                 STATE["serviceMode"] = parsed.get("serviceMode") if parsed.get("serviceMode") in ("ok", "fail", "refuse", "hang", "late", "late-fail") else "ok"
                 wait = parsed.get("confirmAfter")
                 STATE["confirmAfter"] = wait if isinstance(wait, (int, float)) and 0 < wait <= 60 else 0
+                hold = parsed.get("readHold")
+                STATE["readHold"], STATE["heldUntil"] = hold if isinstance(hold, (int, float)) and 0 < hold <= 20 else 0, 0
                 STATE["posts"] += 1
                 STATE["home"] = parsed.get("home")
                 STATE["after"] = parsed.get("after") if isinstance(parsed.get("after"), dict) else {}

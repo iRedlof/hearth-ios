@@ -25,10 +25,11 @@ NEAR_USUAL = {"testNearAlarmArmed", "testNearAlarmMoving", "testNearAlarmOneDoor
               "testNearAlarmArmedEdges1", "testNearAlarmMovingEdges0", "testNearAlarmOneDoorEdges0", "testNearAlarmOneDoorUnlockedEdges0",
               "testNearFavouritesLargeEdges0", "testNearFavouritesMediumEdges0", "testNearLightsLargeEdges0", "testNearLightsMediumEdges0",
               "testNearQuickMediumEdges0", "testNearThermoMediumEdges0", "testNearThermoSmallEdges0",
-              # What moves, waits or ticks beside a key: five cases at most, a case's taps on it 0.35 s apart.
+              # A command or a reload under way beside a key: five cases at most, a case's taps on it 0.35 s apart.
               "testNearAlarmGarageRuns", "testNearAlarmGarageRunsP2", "testNearAlarmArmedGarageRuns", "testNearAlarmArmedGarageRunsP2",
               "testNearAlarmLockRuns", "testNearAlarmArmedLockRuns", "testNearAlarmOneDoorRailRuns", "testNearAlarmOneDoorUnlockedRailRuns",
-              "testNearAlarmStop", "testNearAlarmStop2", "testNearAlarmArmByBar", "testNearAlarmArmedDisarmByBar"}
+              "testNearAlarmStop", "testNearAlarmStop2", "testNearAlarmArmTopEdge", "testNearAlarmArmedDisarmTopEdge",
+              *(f"testNearStampWaits{i}" for i in range(7))}   # six cases, each a reload held 6 s
 
 
 def seconds(groups, method):

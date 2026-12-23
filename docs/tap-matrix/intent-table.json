@@ -2143,12 +2143,12 @@
    "today": "the same; else iOS opens Hearth"
   },
   {
-   "context": "every widget and size with a \"Checked\" stamp",
+   "context": "every widget and size with a \"Checked\" stamp, at rest and while its own reload waits",
    "expected": "no-op",
    "flag": "NEW (QA-177; passes with #290)",
    "id": "W-NEAR-STAMP",
    "section": "6e. Beside a key (QA-177)",
-   "target": "\"Checked\" and its time, at the point closest to each key or tile within 20 pt",
+   "target": "\"Checked\" and its time, at the point closest to each key or tile within 20 pt; while the reload waits, the middle of the time's lower edge",
    "today": "on the medium Lights a tap on the time, 11.8 pt above \"Porch\", sent `light.turn_off` 3 of 3; 4, 8 and 12 pt above too, 16 and 20 pt opened Hearth (probe on b5de2d82, 2026-12-22)"
   },
   {
@@ -2171,12 +2171,12 @@
   },
   {
    "context": "Alarm · while Hearth's own garage or front door command runs, disarmed and armed",
-   "expected": "no-op: only the first command is ever sent",
+   "expected": "no-op: only the first command is ever sent, no app opens",
    "flag": "NEW (QA-177; passes with #290)",
    "id": "W-NEAR-MOVING",
    "section": "6e. Beside a key (QA-177)",
-   "target": "the garage's moving bar, the line that ticks and the ring in the pressed key, about every 3 to 8 pt",
-   "today": "on #290 before its fix a tap on the bar or the line armed the home (2026-12-23)"
+   "target": "the garage row's bottom edge, the place under each door's words where its running seconds were, and the ring in the pressed Lock or Unlock key, about every 3 to 8 pt",
+   "today": "while a bar and seconds moved there, a tap on them armed the home (2026-12-23); both are gone"
   },
   {
    "context": "every widget and size · each key and tile that sends",

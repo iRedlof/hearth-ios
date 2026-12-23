@@ -609,6 +609,12 @@ with tempfile.TemporaryDirectory() as d:
         except urllib.error.HTTPError as e: return e.code
     assert (code("refuse"), code("fail"), code("ok"), code("nonsense")) == (400, 500, 200, 200)
     stub.SERVICE_LATE_S, began = 0.3, time.time(); assert (code("late"), code("late-fail"), code("ok")) == (200, 500, 200) and time.time() - began >= 0.6, "a late service answers late, then as asked"
+    # A held reload: nothing is answered from the first read on, for that long; then as ever, and a new stage ends it.
+    held = lambda: call("/_stub/held")[1]["held"]
+    call("/_stub/stage", {"id": "s", "readHold": 1}); assert not held(), "it starts with the first read"
+    began = time.time(); t = threading.Thread(target=lambda: call("/api/states")); t.start(); time.sleep(0.4); assert held(); t.join(); assert 0.9 < time.time() - began < 4 and not held()
+    began = time.time(); call("/api/states"); assert time.time() - began < 0.8, "only once"
+    for bad in (-1, 21, "6", None): call("/_stub/stage", {"id": "s", "readHold": bad}); assert stub.STATE["readHold"] == 0, bad
     line = lambda t, m: json.dumps({"timestamp": f"2026-12-22 13:50:{t:02d}.500000-0800", "eventMessage": m})
     at = 1797976235.0   # 13:50:35 there
     lines = ["Filtering the log data", line(30, "tile tap sends nothing: used"), line(36, "tile tap sends nothing: used"), line(37, "tile command done"), "", '{"count": 3}']
@@ -987,22 +993,37 @@ j = fn("judge"); assert "if let was = waitingBlankTaps {" in j and "waitingBlank
 pend = fn("perform"); pend = pend[pend.index('step["tapPending"]'):pend.index('step["waitDrawn"]')]
 assert pend.index("Self.countBefore(blankTaps())") < pend.index("waitingBlankTaps = was; waitingTaps = 1") < pend.index("guard Date() < until else") < pend.index("tile.tap()")
 assert eng.count("Self.countBefore(blankTaps())") == 4 and "waitingBlankTaps = blankTaps()" not in eng and "waitingBlankTaps = nil; waitingTaps = 1;" in eng
-# What moves (2026-12-23): the bar every 3 pt up to Stop's area, the line, both locks; pictured before and after; one command only.
+# The garage's and the doors' rows while a command runs (2026-12-23): the bottom edge every 3 pt up to Stop's area, where the seconds were, both locks; one command only.
+# Nothing there may look for what moved: no bar and no seconds are drawn any more.
 runs = lambda m: [c for n in (m, m + "P2", m + "P3") if n in byMethod for c in byMethod[n]["cases"]]
-xs = lambda m, shows: sorted({x for c in runs(m) for t in [c["target"]["steps"][0]["tapWaiting"]] if t.get("shows") == shows and (shows != "bar" or t["up"] == 6.7) for x in t["across"]})
+xs = lambda m, place: sorted({x for c in runs(m) for t in [c["target"]["steps"][0]["tapWaiting"]] if t.get("place") == place and (place != "bottom edge" or t["up"] == 6.7) for x in t["across"]})
 for m, command in (("testNearAlarmGarageRuns", "cover.open_cover"), ("testNearAlarmArmedGarageRuns", "cover.close_cover")):
-    assert set(range(1, 134, 3)) <= set(xs(m, "bar")) and max(xs(m, "bar")) < 136 and len(xs(m, "line")) >= 20, (m, xs(m, "bar"))
+    assert set(range(1, 134, 3)) <= set(xs(m, "bottom edge")) and max(xs(m, "bottom edge")) < 136 and len(xs(m, "seconds")) >= 20, (m, xs(m, "bottom edge"))
     assert {c["expect"]["service"] for c in byMethod[m]["cases"]} == {command} and not byMethod[m].get("proofOnly"), m
-    assert {t["up"] for c in runs(m) for t in [c["target"]["steps"][0]["tapWaiting"]] if t["shows"] == "bar"} == {4.7, 6.7, 8.7}, m
-    bars = [t["across"] for c in runs(m) for t in [c["target"]["steps"][0]["tapWaiting"]] if t["shows"] == "bar" and t["up"] == 6.7]
-    assert all(b[::-1] in bars for b in bars[:4]) and max(c["target"]["steps"][0]["tapWaiting"]["after"] for c in runs(m)) > 30, "each place at two moments, and to the bar's end"
+    assert {t["up"] for c in runs(m) for t in [c["target"]["steps"][0]["tapWaiting"]] if t["place"] == "bottom edge"} == {4.7, 6.7, 8.7}, m
+    bars = [t["across"] for c in runs(m) for t in [c["target"]["steps"][0]["tapWaiting"]] if t["place"] == "bottom edge" and t["up"] == 6.7]
+    assert all(b[::-1] in bars for b in bars[:4]) and max(c["target"]["steps"][0]["tapWaiting"]["after"] for c in runs(m)) > 30, "each place at two moments, and again at 31 s"
+    assert {t["shows"] for c in runs(m) for t in [c["target"]["steps"][0]["tapWaiting"]]} == {"stop"}, m
 for m, command in (("testNearAlarmLockRuns", "lock.unlock"), ("testNearAlarmArmedLockRuns", "lock.lock")):
-    assert xs(m, "line") and xs(m, "ring") and {c["expect"]["service"] for c in byMethod[m]["cases"]} == {command} and not byMethod[m].get("proofOnly"), m
+    assert xs(m, "seconds") and xs(m, "ring") and {c["target"]["steps"][0]["tapWaiting"]["shows"] for c in runs(m)} == {"locking"} and {c["expect"]["service"] for c in byMethod[m]["cases"]} == {command} and not byMethod[m].get("proofOnly"), m
 assert all(c["expect"]["exact"] and c["expect"]["count"] == 1 for g in near for c in g["cases"] if c["row"] == "W-NEAR-MOVING")
 stop = byMethod["testNearAlarmStop"]["cases"] + byMethod["testNearAlarmStop2"]["cases"]
 assert len(stop) == 7 and {c["expect"]["service"] for c in stop} == {"cover.stop_cover"} and {c["target"]["steps"][-1]["tapInside"].get("side") for c in stop} == {None, "above", "below", "left", "right"}
-assert eng.count("NOT PROVEN: no \\(shows) drawn") == 3, "taps count only when what moves was drawn"
-print("ok   QA-177: what moves is tapped densely while it is drawn, and the keys beside it keep their edges")
+assert eng.count("guard underWay(") == 4 and eng.count("NOT PROVEN: the ra") + eng.count("NOT PROVEN: the row") == 4, "taps count only while the row says that its command runs"
+state = eng[eng.index("private func underWay("):eng.index("private struct NearTap {")]; assert "label == 'Stop Garage'" in state and "moves(" not in eng and not re.search(r"pixel|colour|[0-9]+ s", state), "known by the row's words or its Stop key"
+edge = [c for m in ("testNearAlarmArmTopEdge", "testNearAlarmArmedDisarmTopEdge") for c in byMethod[m]["cases"]]
+assert [(c["target"]["steps"][-1]["tapInside"], c["expect"]["service"], c["expect"]["count"]) for c in edge] == [({"key": k, "beside": "stop", "side": "above"}, "alarm_control_panel." + s, 1) for k, s in (("Arm home", "alarm_arm_home"), ("Arm away", "alarm_arm_away"), ("Disarm, Disarm", "alarm_disarm"))]
+print("ok   QA-177: the places of the old bar and seconds are tapped densely while the command runs, and the keys beside them keep their edges")
+# The stamp while its card's own reload waits, on every card that prints one: held by the stub, and proven held after the tap.
+waits = [g for g in near if g["id"].endswith(":StampWaits")]; assert not any(g.get("proofOnly") for g in waits)
+stamped = {sid for sid, st in cases.NEAR.items() if any(r.get("row") == "W-NEAR-STAMP" for r in st["rules"])}
+assert {g["id"].split(":")[1] for g in waits} == (stamped | {"AlarmArmed"}) | {"ChargePoint-04-offer", "ChargePoint-B-idle"} and stamped >= {"Alarm", "LightsMedium", "BatteriesMedium"}, stamped
+for g in waits:
+    steps = [c["target"]["steps"] for c in g["cases"]]
+    assert [s[1]["tapWaiting"]["after"] for s in steps] == [1.5, 3, 4] and all(s[0]["stub"]["readHold"] == 6 and s[1]["tapWaiting"]["held"] and s[1]["tapWaiting"]["caught"] for s in steps) and {c["expect"]["outcome"] for c in g["cases"]} == {"reads"}, g["id"]
+    assert all(s[0]["stub"].get("haPatch") == g["seed"].get("haPatch") and s[0]["stub"]["id"] == g["seed"].get("stage", "B-idle") for s in steps), "the card stays the one it was"
+assert eng.index('wait["held"] as? Bool == true') < eng.index("NOT PROVEN: the reload was answered before the tap on the stamp")
+print("ok   QA-177: every card's stamp is tapped while its reload waits")
 # On main a key takes taps where it is drawn, never in the area planned for the fix; on the fix no rule may say so.
 assert all(r.get("drawn") for m in once for r in byMethod[m]["near"]) and {g["method"] for g in near for r in g.get("near", []) if r.get("drawn")} == set(once)
 print("ok   QA-177: every card's texts are tapped along their sides, and main's points are measured from the keys as drawn")

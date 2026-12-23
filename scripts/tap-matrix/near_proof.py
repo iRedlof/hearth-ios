@@ -71,7 +71,7 @@ def faces():
     """The wrong unlock of 2026-12-23: the exact spots first, what waits, the keys beside the catcher, then every card's texts."""
     spots = [f"testNear{sid}Spots" for sid in cases.NEAR if cases.spots(sid)]
     return (["testNearAlarmSpots", "testNearAlarmHeld"] + [f"testNear{sid}{name}" + (f"P{part // 5 + 1}" if part else "") for (sid, name), items in cases.NEAR_MOVING.items() for part in range(0, len(items), 5)] +
-            ["testNearAlarmStop", "testNearAlarmStop2", "testNearAlarmArmByBar", "testNearAlarmArmedDisarmByBar"] + [m for m in spots if m != "testNearAlarmSpots"] +
+            ["testNearAlarmStop", "testNearAlarmStop2", "testNearAlarmArmTopEdge", "testNearAlarmArmedDisarmTopEdge"] + [m for m in spots if m != "testNearAlarmSpots"] +
             [*[f"testNearLights{family}{what}" for family in ("Medium", "Large") for what in ("Waiting", "Answered", "Late", "LateTapped")], "testNearChargePointQuestionIdle", "testNearChargePointQuestionPlace",
              "testNearChargePointInside", "testNearRefreshInside"] + [f"testNear{sid}Faces" for sid in cases.NEAR] + ["testNearChargePointFaces"])
 
