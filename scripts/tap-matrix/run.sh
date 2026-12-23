@@ -40,8 +40,11 @@ waited() {   # waited <command…>: runs it to its end, or until a stop
 }
 descendants() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; descendants "$c"; done; }   # each before its own
 stop_tree() { stop_pids "$1" $(descendants "$1"); }   # it and everything under it
-stop_pids() {   # stop_pids <pid…>, each before what it started, so none starts a next command: asked first; what is left after 20 s is killed
-  local all="$*" p i left
+# stop_pids <pid…>, each before what it started, so none starts a next command: asked first; what is left after 20 s is killed.
+# It returns when they are gone: KILL itself returns sooner. After 10 s more it gives up (1), with those still there in $left.
+left=""
+stop_pids() {
+  local all="$*" p i
   for p in $all; do kill -TERM "$p" 2>/dev/null || true; done
   for i in $(seq 1 40); do
     left=""; for p in $all; do ! kill -0 "$p" 2>/dev/null || left="$left $p"; done
@@ -49,6 +52,12 @@ stop_pids() {   # stop_pids <pid…>, each before what it started, so none start
     sleep 0.5
   done
   for p in $left; do kill -KILL "$p" 2>/dev/null || true; done
+  for i in $(seq 1 100); do
+    left=""; for p in $all; do ! kill -0 "$p" 2>/dev/null || left="$left $p"; done
+    [ -n "$left" ] || return 0
+    sleep 0.1
+  done
+  return 1
 }
 is_lockf() { case "$(ps -o comm= -p "$1" 2>/dev/null)" in lockf|*/lockf|flock|*/flock) return 0 ;; esac; return 1; }
 # Everything the running child does, but not the lockf processes nor the shell each holds its lock for: ending
@@ -164,7 +173,8 @@ keep_ledger() {
   python3 -I scripts/tap-matrix/ci_part.py local --dir "$ledger" --expected "$work/expected-methods.txt" --sha "$sha" --started "$started" $([ ! -f "$evidence/VOID.txt" ] || echo --void)
 }
 finish() {
-  [ -z "$timer" ] || stop_tree "$timer"; timer=""
+  [ -z "$timer" ] || stop_tree "$timer" || log "the time limit's timer is still there:$left"
+  timer=""
   [ "$session" = 0 ] || bash scripts/tap-matrix/sim_session.sh teardown; session=0
   keep_ledger
   # Before part.json there was no Simulator, so nothing was tapped: that was no attempt at the part.
@@ -172,20 +182,45 @@ finish() {
 }
 # A stop: the running step with everything under it, then the Simulator, then the locks. No later step starts.
 # While $stopping exists, the shell under lockf keeps the locks and starts nothing.
+# A step that can't be ended may still use the Simulator: that is left in place, and the locks stay taken until the step is gone.
 stopping="$work/stopping"
+hold_lock() {   # hold_lock <stopping> <run's pid>: what the shell under lockf does before it lets go. $stopping names a step that couldn't be ended
+  local p busy
+  while [ -e "$1" ]; do
+    busy=""; ! kill -0 "$2" 2>/dev/null || busy=1
+    for p in $(cat "$1" 2>/dev/null); do case "$(ps -o stat= -p "$p" 2>/dev/null)" in ""|Z*) ;; *) busy=1 ;; esac; done   # Z: dead already
+    [ -n "$busy" ] || return 0
+    sleep 0.2
+  done
+}
+export -f hold_lock
+stop_failed() {   # stop_failed <pid…>
+  local who
+  log "STOP FAILED: still there 10 s after they were killed:"
+  ps -o pid=,ppid=,stat=,args= -p "$(echo "$*" | tr -s ' ' ,)" 2>/dev/null | cut -c1-200 || true
+  for who in xcodebuild sim-03; do
+    ! grep -q "^tap-matrix.*$short" "/tmp/hearth-locks/$who.who" 2>/dev/null || echo "tap-matrix $short: held by a step that couldn't be ended ($*)" > "/tmp/hearth-locks/$who.who"
+  done
+}
 stopped() {
   trap '' TERM INT; trap - EXIT
+  local i who stuck=""
   log "stopped${minutes:+ (limit: $minutes minutes)}: ending the running step"
   : > "$stopping"
-  [ -z "$child" ] || end_step "$child"
+  [ -z "$child" ] || end_step "$child" || stuck="$left"
   # What the step already wrote is kept (it isn't a result: a method cut short has none).
   mkdir -p "$evidence/logs"; cp "$work"/runner-*.jsonl "$work"/test-*.log "$evidence/logs/" 2>/dev/null || true
+  if [ -n "$stuck" ]; then
+    echo "$stuck" > "$stopping"; stop_failed $stuck; session=0
+    finish || log "stopped: the rest of the clean-up failed"
+    log "its Simulator (tapmatrix-$run_id) and its stub are left in place; its locks stay taken until those processes are gone"
+    exit 1
+  fi
   finish || log "stopped: the clean-up failed"
   rm -f "$stopping"
-  local i who
   if [ -n "$child" ]; then
     for i in $(seq 1 20); do kill -0 "$child" 2>/dev/null || break; sleep 0.5; done   # the lock's shell ends, then lockf
-    ! kill -0 "$child" 2>/dev/null || stop_tree "$child"
+    ! kill -0 "$child" 2>/dev/null || stop_tree "$child" || { stop_failed $left; exit 1; }
   fi
   for who in xcodebuild sim-03; do   # a killed shell can't write that it let go
     if grep -q "^tap-matrix.*$short" "/tmp/hearth-locks/$who.who" 2>/dev/null; then echo "free (tap-matrix $short stopped $(date +%H:%M:%S))" > "/tmp/hearth-locks/$who.who"; fi
@@ -245,7 +280,7 @@ heavy() {   # heavy <who> <command…>
       [ ! -e "$stopping" ] || exit 143
       echo "$0 (held $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
       "$@"; rc=$?
-      while [ -e "$stopping" ] && kill -0 "$run" 2>/dev/null; do sleep 0.2; done   # a stop: until the Simulator is deleted
+      hold_lock "$stopping" "$run"   # a stop: until the Simulator is deleted
       echo "free ($0 released $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
       [ $rc -eq 75 ] && rc=1   # never mistaken for "the sim lock was busy"
       exit $rc' "$who" "$stopping" $$ "$@"
@@ -266,7 +301,7 @@ waited lockf -k /tmp/hearth-locks/xcodebuild.lock bash -c "
   taskpolicy -b xcodebuild build-for-testing -project Hearth.xcodeproj -scheme HearthTapMatrix \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath '$dd' \
     -skipMacroValidation -skipPackagePluginValidation > '$work/build.log' 2>&1
-  rc=\$?; while [ -e '$stopping' ] && kill -0 $$ 2>/dev/null; do sleep 0.2; done; echo \"free (tap-matrix $short released \$(date +%H:%M:%S))\" > /tmp/hearth-locks/xcodebuild.who; exit \$rc" || true   # the log says whether it built
+  rc=\$?; hold_lock '$stopping' $$; echo \"free (tap-matrix $short released \$(date +%H:%M:%S))\" > /tmp/hearth-locks/xcodebuild.who; exit \$rc" || true   # the log says whether it built
 same_toolchain "after the build"   # first: a swap mid-build looks like a build failure
 grep -q "TEST BUILD SUCCEEDED" "$work/build.log" || { grep -E "error:" "$work/build.log" | head -20; log "build failed"; exit 1; }
 # C1: the products say which commit (and tree) they were built from; a record needs them to match.

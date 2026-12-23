@@ -272,6 +272,7 @@ stop_suite() {   # stop_suite <run.sh>: the number of failed checks
     fi
     expect "... its processes are gone" none_left
     expect "... in order: the step gone, the Simulator deleted, then the locks free" [ ! -s "$t/early" ]
+    [ -z "${VERBOSE:-}" ] || [ ! -s "$t/early" ] || sed 's/^/     /' "$t/early"   # which of them was early
     expect "... and both are free now" both_free
     expect "... no later step ran" not called "method testSelfLockJudge"
     expect "... no record" not called RECORD
@@ -293,6 +294,27 @@ full_limited() {   # its own cap, for a limit that does nothing
   ! kill -0 "$p" 2>/dev/null || { echo "STILL RUNNING"; kill -KILL "$p"; }
   wait "$p"; rc=$?; cat "$t/out"; return $rc
 }
+# A killed step is waited for until it is gone (2026-12-22: under load the Simulator's deletion began before it was). Here
+# the killed process stays 2 s, until its parent collects it. stop_pids is run.sh's own, only its 20 s of asking cut to 1.
+waits_for_the_killed() {   # waits_for_the_killed <run.sh>
+sed -n '/^stop_pids() {/,/^}/p' "$1" | sed 's/seq 1 40/seq 1 2/' > "$t/stop_pids"; grep -q "KILL" "$t/stop_pids" || return 1
+  python3 -I - "$t/stop_pids" <<'PY'
+import signal, subprocess, sys, time
+step = subprocess.Popen(["bash", "-c", "trap '' TERM; echo up; while :; do sleep 0.2; done"], stdout=subprocess.PIPE)
+step.stdout.readline()
+stop = subprocess.Popen(["bash", "-c", '. "$1"; stop_pids "$2"', "_", sys.argv[1], str(step.pid)])
+time.sleep(3.5)   # asked for 1 s, then killed: dead by now, but not collected
+early = stop.poll() is not None
+killed = step.wait(5) == -signal.SIGKILL
+stop.wait(15)
+sys.exit(0 if killed and not early else 1)
+PY
+}
+waits_for_the_killed "$here/run.sh" || { echo "FAIL a killed step is waited for until it is gone"; exit 1; }
+echo "ok   a killed step is waited for until it is gone"
+sed 's/seq 1 100/seq 1 0/' "$here/run.sh" > "$t/no-wait.sh"; ! cmp -s "$here/run.sh" "$t/no-wait.sh" || { echo "FAIL the mutant changed nothing"; exit 1; }
+! waits_for_the_killed "$t/no-wait.sh" || { echo "FAIL mutant not caught: a killed step isn't waited for"; exit 1; }
+echo "ok   mutant caught: a killed step isn't waited for"
 VERBOSE=1 stop_suite "$here/run.sh"; real=$?
 [ "$real" = 0 ] || { echo "run tree: $real stop checks failed on the real run.sh"; exit 1; }
 suite() { stop_suite "$1"; }   # each mutant answers to the one stop it breaks (each is a whole run)
@@ -308,6 +330,35 @@ STOP_CASE="TERM|method testSelfEvidence|"
 mutant "a stop doesn't tear down" '  finish || log "stopped: the clean-up failed"' ':'
 STOP_CASE="limit|method testSelfEvidence|"
 mutant "the time limit does nothing" 'sleep $((minutes * 60)); kill -TERM $$' 'sleep $((minutes * 60)); :'
+# A step that can't be ended: run.sh's KILL does nothing here, as with a process the system can't end. It says so and ends as
+# failed; the Simulator stays, and the locks stay taken until the step is gone.
+stuck_suite() {   # stuck_suite <run.sh>: the number of failed checks
+  local p rc i; fails=0
+  sed 's/for p in \$left; do kill -KILL "\$p" 2>\/dev\/null || true; done/:/' "$1" > "$t/unkillable.sh"; ! cmp -s "$1" "$t/unkillable.sh" || return 99
+  full_setup "$t/unkillable.sh"; real_lock
+  env T="$t" PATH="$bin:$PATH" DEAF=1 HANG_AT="method testSelfEvidence" bash scripts/tap-matrix/run.sh --no-record --keep > "$t/out" 2>&1 & p=$!
+  for i in $(seq 1 240); do [ "$(cat "$t/hangs" 2>/dev/null | wc -l)" -ge 2 ] && break; sleep 0.25; done
+  kill -TERM "$p"; wait "$p"; rc=$?
+  expect "a step that can't be ended: the run ends as failed" [ "$rc" = 1 ]
+  expect "... and says so" grep -q "STOP FAILED: still there" "$t/out"
+  expect "... never that nothing is left" not grep -q "nothing of this run is left running" "$t/out"
+  expect "... the Simulator is left in place" not called teardown
+  expect "... no later step ran" not called "method testSelfLockJudge"
+  sleep 1
+  expect "... the build lock stays taken" not lock_free "$locks/xcodebuild.lock"
+  expect "... the Simulator's too" not lock_free "$locks/sim-03.lock"
+  expect "... and their notes say why" bash -c "grep -q 'be ended' '$locks/xcodebuild.who' && grep -q 'be ended' '$locks/sim-03.who'"
+  for p in $(cat "$t/hangs"); do kill -KILL "$p" 2>/dev/null; done
+  for i in $(seq 1 100); do both_free && let_go method && break; sleep 0.1; done
+  expect "... once the step is gone both are free, and say so" bash -c "grep -q '^free' '$locks/xcodebuild.who' && grep -q '^free' '$locks/sim-03.who'"
+  expect "... really free" both_free
+  sed -n 's/^TAPMATRIX-DIR //p' "$t/out" >> "$made"; cd "$here"; return $fails
+}
+VERBOSE=1 stuck_suite "$here/run.sh"; real=$?
+[ "$real" = 0 ] || { echo "run tree: $real checks of a step that can't be ended failed on the real run.sh"; exit 1; }
+suite() { stuck_suite "$1"; }
+mutant "the Simulator is deleted under a step that can't be ended" '|| stuck="$left"' '|| true'
+mutant "the locks go though the step is still there" 'echo "$stuck" > "$stopping"' ':'
 # A stop while it only waits for the lock: it leaves at once, and the lock stays with who has it.
 STOP_CASE=""; full_setup "$here/run.sh"; real_lock; VERBOSE=1; fails=0
 "$bin/lockf" -k "$locks/xcodebuild.lock" sleep 60 & holder=$!
