@@ -360,7 +360,7 @@ taps the harness couldn't judge is only listed, those taps by name. One with a f
 still going, stops the release. For the first two a written reason can answer, in `releases/ios/<sha>.reasons.json`
 beside the signed record, in the same PR:
 `{"<run id>": {"attempt": 1, "failed": ["exactly what the gate names"], "reason": "why it isn't the app", "reviewer": "who"}}`.
-A record-only commit holds those two files and nothing else. This Mac's own runs aren't on GitHub: `run.sh` keeps each
+A record-only commit holds those two files, and the release conditions' proof (§5.2), and nothing else. This Mac's own runs aren't on GitHub: `run.sh` keeps each
 in a folder of its own, and a part takes that list along. A record made on GitHub alone says "local runs not listed".
 A void run (its Xcode was swapped under it) is never a pass, and what it had found before the swap is a failure like any other.
 What this can't see: a run deleted on GitHub before the record was made; the runs of another commit with the same content
@@ -406,7 +406,11 @@ It is written only by `run.sh`, and **never overwritten** (atomic `ln`, like the
 This mirrors the brain's `ha/releases/<version>.json` and `promotion-gate.yml` pattern.
 
 - **Delivery.** The record for commit X lands through a record-only PR, so main becomes X → Y, where Y
-  adds only `releases/ios/X.json`, and `releases/ios/X.reasons.json` where an earlier run needs a reason (§4.1).
+  adds only `releases/ios/X.json`, `releases/ios/X.reasons.json` where an earlier run needs a reason (§4.1), and
+  `releases/ios/X.conditions.json` where X has `docs/tap-matrix/release-conditions.json`: cases the record doesn't hold, each
+  proven once on the record's own build. The proof carries the stand-in home's raw log; the gate counts and times
+  the commands in it itself (`conditions.py`) and refuses without them. It is made on our own Mac, GitHub attests nothing of it,
+  and the summary says so.
 - **The gate.** A new first step in the `test` job of `.github/workflows/ios-release.yml`, named
   "Tap-matrix pass record", runs `scripts/tap-matrix/check-record.sh "$GITHUB_SHA"`. It finds the record
   R whose `sha` is either `GITHUB_SHA` itself, or an ancestor X with `git diff --name-only X

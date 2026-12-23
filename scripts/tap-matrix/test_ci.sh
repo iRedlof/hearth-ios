@@ -147,7 +147,7 @@ refuses "zero shards are refused" "must be 1.." -- --shards 0
 # 2. A shard, in chunks, on stand-ins for the Simulator and the products (the real script, in a throwaway repo).
 r="$t/repo"; mkdir -p "$r/docs/tap-matrix" "$r/scripts/tap-matrix"
 cp "$here/record.py" "$here/symptoms.py" "$here/tile_times.py" "$here/ci_assemble.py" "$here/ci_plan.py" "$here/ci_part.py" "$here/ci_provenance.py" "$here/ci_runs.py" "$here/release_xcode.py" "$here/ci_shard.sh" \
-   "$here/publish_part.sh" "$here/build_identity.py" "$here/repeats.py" "$r/scripts/tap-matrix/"
+   "$here/publish_part.sh" "$here/build_identity.py" "$here/repeats.py" "$here/fullrun.py" "$r/scripts/tap-matrix/"
 cat > "$r/scripts/tap-matrix/sim_session.sh" <<'SH'
 #!/bin/bash
 # What the shard asked for, in $SEEN; mB finds something, $DROP is stopped half way.
@@ -184,6 +184,24 @@ mkdir -p "$d/Hearth.app/PlugIns/HearthWidgets.appex" "$d/HearthTapMatrixTests.xc
 echo app > "$d/Hearth.app/Hearth"; echo widgets > "$d/Hearth.app/PlugIns/HearthWidgets.appex/HearthWidgets"; echo tests > "$d/HearthTapMatrixTests.xctest/HearthTapMatrixTests"
 touch "$p/HearthTapMatrix_x.xctestrun"; printf '{"sha":"%s","tree":"%s"}\n' "$S" "$T" > "$t/dd/tapmatrix-built-from.json"
 python3 -I scripts/tap-matrix/build_identity.py --dd "$t/dd" --out "$t/identity/build.json" >/dev/null; cp "$t/identity/build.json" "$t/build.json"
+# One rule for what a full run makes: the planner's, run.sh's own picker and vanished.py's, on the real list and with one group made a probe or a repeat.
+python3 -I - "$here" <<'PY' && ok "the planner, run.sh and the check that nothing vanished agree on what a full run makes" || fail "they don't agree on what a full run makes"
+import json, os, re, subprocess, sys, tempfile
+sys.path.insert(0, sys.argv[1]); import ci_plan, vanished
+docs = sys.argv[1] + "/../../docs/tap-matrix/"; d = json.load(open(docs + "cases.json")); runsh = open(sys.argv[1] + "/run.sh").read()
+pick = re.search(r"-c '((?:(?!').)*proofOnly(?:(?!').)*)' docs/tap-matrix/cases.json", runsh, re.S)[1]
+def three(d):
+    with tempfile.TemporaryDirectory() as t:
+        json.dump(d, open(t + "/c.json", "w"))
+        a = subprocess.run([sys.executable, "-I", "-c", pick, t + "/c.json", "", "", docs + "scopes.json"], capture_output=True, text=True, check=True).stdout.split()
+    ids = {k[0] for k in vanished.tapped(d)}
+    return set(a), set(ci_plan.select_methods(d, "", {}, "")), {g["method"] for g in d["groups"] if g["id"] in ids}
+a, b, c = three(d); assert a == b == c and a, (a ^ b, b ^ c)
+solo = [m for m in sorted(a) if sum(g["method"] == m for g in d["groups"]) == 1][0]
+for change in ({"surface": "probe"}, {"proofOnly": True}):
+    e = {"groups": [dict(g, **change) if g["method"] == solo else g for g in d["groups"]]}
+    x, y, z = three(e); assert x == y == z == a - {solo}, (solo, change)
+PY
 # A Debug build's code is in <name>.debug.dylib; the executable is only its starter (review, 2026-12-23).
 hash_() { python3 -I scripts/tap-matrix/build_identity.py --dd "$t/dbg" --out "$t/dbg.json" >/dev/null && python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$t/dbg.json" "$1"; }
 b="$t/dbg/Build/Products/Debug-iphonesimulator/Hearth.app"; w="$b/PlugIns/HearthWidgets.appex"; mkdir -p "$w"

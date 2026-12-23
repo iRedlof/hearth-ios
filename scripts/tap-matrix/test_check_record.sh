@@ -5,7 +5,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 t="$(mktemp -d)"; o="$(mktemp -d)"; trap 'rm -rf "$t" "$o"' EXIT
 # The gate as it is, with this test's own symptom rule in place of the real rows' (symptoms.py itself is tested in test_cases.sh).
-gate="$o/gate/scripts/tap-matrix"; mkdir -p "$gate"; cp "$here"/{check_record,record,release_xcode,scope_pins,symptoms,tile_times,toolchain,vanished}.py "$gate/"
+gate="$o/gate/scripts/tap-matrix"; mkdir -p "$gate"; cp "$here"/{check_record,record,release_xcode,scope_pins,symptoms,tile_times,toolchain,vanished,conditions,fullrun}.py "$gate/"
 cat >> "$gate/symptoms.py" <<'P'
 APPROVAL = "TF-1"
 RULES = {"R-1": [dict(HOME, groups=["g"], target="key A")]}
@@ -210,7 +210,7 @@ approve 's["pinned"] = {"mixed.swift": scope_pins.pin(".", "HEAD", "mixed.swift"
 git add -A; git commit -qm pin; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xp="$x"
 rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-pin-ok)" "pinned: a changed mixed file with exactly its approved content is accepted"
 # Mutant: without `f not in pinned` the path check refuses the pinned file, so this test must catch it.
-sed 's/if f and f not in pinned and not any/if f and not any/' "$gate/check_record.py" > "$o/mut.py"; cp "$gate"/{record,release_xcode,scope_pins,symptoms,tile_times,vanished}.py "$o/"
+sed 's/if f and f not in pinned and not any/if f and not any/' "$gate/check_record.py" > "$o/mut.py"; cp "$gate"/{record,release_xcode,scope_pins,symptoms,tile_times,vanished,conditions,fullrun}.py "$o/"
 grep -q 'if f and not any' "$o/mut.py" || { echo "FAIL the mutant wasn't made"; exit 1; }
 x="$xp"; reset; rec "releases/ios/$x.json" "$SC" "$AP"; ym="$(commit_rec sc-pin-mut)"
 if python3 -I "$o/mut.py" "$ym" --repo "$t" --pr-proof > /dev/null 2>&1; then echo "FAIL mutant (pinned files not exempt from the path check) not caught"; exit 1
@@ -288,7 +288,7 @@ expect_why 1 "$BRK_SHA" "a deleted approval, then a new digest, is refused" "was
 brk "undigested" 'import json; d = json.load(open("docs/tap-matrix/scopes.json")); del d["s"]["approval"]["definitionDigest"]; json.dump(d, open("docs/tap-matrix/scopes.json", "w"))'
 expect_why 1 "$BRK_SHA" "an undigested approval, then a new digest, is refused" "was broken in"
 # Mutant: a break treated as a reset must be caught by the case above.
-mkdir -p "$o/mutb"; cp "$gate"/{check_record,record,release_xcode,symptoms,tile_times,vanished}.py "$o/mutb/"
+mkdir -p "$o/mutb"; cp "$gate"/{check_record,record,release_xcode,symptoms,tile_times,vanished,conditions,fullrun}.py "$o/mutb/"
 python3 -I - "$here/scope_pins.py" "$o/mutb/scope_pins.py" <<'PY'
 import sys; s = open(sys.argv[1]).read(); old = "            if prev_digest:\n                broken = broken or commit\n            continue"
 assert old in s; open(sys.argv[2], "w").write(s.replace(old, "            prev_digest, prev_entries, broken = None, [], None\n            continue"))
@@ -314,7 +314,7 @@ done
 x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" "$SC" "$AP"; REUSE="$(commit_rec sc-reuse-entry)"
 expect_why 1 "$REUSE" "a re-digest that reuses an earlier reconfirmation (none added in its commit) is refused" "with no reconfirmation added"
-mkdir -p "$o/mutr"; cp "$gate"/{check_record,record,release_xcode,symptoms,tile_times,vanished}.py "$o/mutr/"
+mkdir -p "$o/mutr"; cp "$gate"/{check_record,record,release_xcode,symptoms,tile_times,vanished,conditions,fullrun}.py "$o/mutr/"
 sed 's/ and e not in prev_entries for e in entries)/ for e in entries)/' "$here/scope_pins.py" > "$o/mutr/scope_pins.py"
 [ "$(grep -c 'e not in prev_entries' "$o/mutr/scope_pins.py")" = 0 ] || { echo "FAIL the mutant wasn't made"; exit 1; }
 if python3 -I "$o/mutr/check_record.py" "$REUSE" --repo "$t" --pr-proof > /dev/null 2>&1; then echo "ok   mutant caught: dropping 'e not in prev_entries' (it would pass the record)"
@@ -443,8 +443,9 @@ PY
 later() {   # later <expression>: the first release and its record, then a commit with the changed list and a record of its own
   reset; with_cases "pass"; git add -A; git commit -qm first; first="$(git rev-parse HEAD)"
   (x="$first"; tree="$(git rev-parse "$first^{tree}")"; rec "releases/ios/$first.json" "${2:-pass}"); git add -A; git commit -qm "first record"
-  [ -z "${3:-}" ] || printf '%s' "$3" > docs/tap-matrix/removed.json
-  with_cases "$1"; echo "$RANDOM$RANDOM" >> app.swift; git add -A; git commit -qm next; next="$(git rev-parse HEAD)"
+  [ -z "${3:-}" ] || printf '%s' "${3//FIRST/$first}" > docs/tap-matrix/removed.json
+  eval "${4:-true}"
+  mkdir -p releases/ios; with_cases "$1"; echo "$RANDOM$RANDOM" >> app.swift; git add -A; git commit -qm next; next="$(git rev-parse HEAD)"
   (x="$next"; tree="$(git rev-parse "$next^{tree}")"; rec "releases/ios/$next.json"); commit_rec "next record"
 }
 expect 0 "$(later pass)" "nothing vanished: the same list passes"
@@ -457,21 +458,138 @@ expect_why 1 "$(later 'g["near:c"]["near"] = []')" "a near-key rule is gone" "ne
 expect_why 1 "$(later 'g["near:c"]["proofOnly"] = True')" "a group only the proof runs still make" "near:c: R-1 had 1 near entry, now 0"
 expect 0 "$(later 'd["groups"].pop()')" "a proof-only group was never part of the full run"
 expect 0 "$(later 'd["groups"].pop(0)' 'r["result"]="failed"')" "a failed record is no measure"
-gone='{"group":"ws:a","how":"case","row":"R-1","left":1,"why":"the key is gone from the app","by":"reviewer","date":"2026-12-23"}'
+gone='{"group":"ws:a","how":"case","row":"R-1","left":1,"record":"FIRST","why":"the key is gone from the app","by":"reviewer","date":"2026-12-23"}'
 expect 0 "$(later 'g["ws:a"]["cases"].pop(0)' pass "[$gone]")" "an end written down with who, when and why passes"
 expect_why 1 "$(later 'del g["ws:a"]["cases"][0:2]' pass "[$gone]")" "written down for one case, two are gone" "ws:a: R-1 had 2 case entries, now 0"
 expect_why 1 "$(later 'g["ws:a"]["cases"].pop(0)' pass "[${gone/reviewer/ }]")" "an end nobody allowed" "entry 1 doesn't say by"
 expect_why 1 "$(later 'g["ws:a"]["cases"].pop(0)' pass "[${gone/\"left\":1/\"left\":true}]")" "an end that doesn't say how many are left" "entry 1 doesn't say left"
+expect_why 1 "$(later 'g["ws:a"]["cases"].pop(0)' pass "[${gone/FIRST/an earlier one}]")" "an end that doesn't say against which record" "entry 1 doesn't say record"
+expect_why 1 "$(later 'g["ws:a"]["cases"].pop(0)' pass "[${gone/FIRST/$x}]")" "an end written against an older record doesn't hold for a later one" "ws:a: R-1 had 2 case entries, now 1"
+expect_why 1 "$(later 'g["ws:a"]["cases"].pop(0)' pass "" 'git rm -q "releases/ios/$first.json"; git commit -qm "the earlier record is gone"')" "the earlier record was deleted" "ws:a: R-1 had 2 case entries, now 1"
+expect_why 1 "$(later 'g["ws:a"]["cases"].pop(0)' pass "" 'sed -i.bak "s/\"result\": \"passed\", \"harness\"/\"result\": \"failed\", \"harness\"/" "releases/ios/$first.json"; rm releases/ios/*.bak; ! git diff --quiet; git add -A; git commit -qm "the earlier record is changed"')" \
+  "the earlier record was changed to a failed one" "ws:a: R-1 had 2 case entries, now 1"
+expect_why 1 "$(later 'g["ws:a"]["surface"] = "probe"')" "a group turned into a probe, which no full run makes" "ws:a: R-1 had 2 case entries, now 0"
+whole="$(later pass)"; git clone -q --depth 1 "file://$t" "$o/shallow" --branch "$(git rev-parse --abbrev-ref HEAD)" 2>/dev/null || true
+if python3 -I - "$gate" "$o/shallow" "$t" "$whole" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import check_record as c, subprocess
+head = subprocess.run(["git", "-C", sys.argv[2], "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+sys.exit(not (c.record_history(sys.argv[2], head) is None and c.record_history(sys.argv[3], sys.argv[4])))
+PY
+then echo "ok   a history that isn't all here is refused, a whole one is read"; else echo "FAIL a shallow history was taken for a whole one"; exit 1; fi
 python3 -I - "$gate" <<'PY'
 import sys; sys.path.insert(0, sys.argv[1]); import vanished as v
 doc = {"groups": [{"id": "g", "cases": [{"row": "R-1"}]}]}
+say = {"why": "w", "by": "b", "date": "d", "record": "a" * 40}
 assert v.vanished(doc, doc, ["R-1", "R-9"], ["R-1"], []) == ["row R-9 left the table"]
-assert v.vanished(doc, doc, ["R-1", "R-9"], ["R-1"], [{"row": "R-9", "why": "w", "by": "b", "date": "d"}]) == []
-assert v.vanished({"groups": []}, doc, [], [], []) != [] and v.ended_faults({}) and v.ended_faults(["x"])
+assert v.vanished(doc, doc, ["R-1", "R-9"], ["R-1"], [dict(say, row="R-9")]) == []
+assert v.vanished({"groups": []}, doc, [], [], []) != [] and v.ended_faults({}) and v.ended_faults(["x"]) and not v.ended_faults([dict(say, row="R-9")])
+never = lambda a, b: False
 files = {(None, "docs/tap-matrix/cases.json"): '{"groups": []}', (None, "docs/tap-matrix/intent-table.json"): '{"rows": []}'}
-faults, _ = v.refusals(lambda c, p: files.get((c, p)), {"a" * 40: {"result": "passed"}}, []); assert faults and "can't be read" in faults[0], faults
-assert v.refusals(lambda c, p: None, {"a" * 40: {"result": "passed"}}, ["a" * 40]) == ([], "Nothing may vanish: no earlier full record to compare with; this record's case list is the first.")
-assert v.refusals(lambda c, p: None, {"a" * 40: {"result": "passed", "scope": "x"}}, [])[0] == [], "a scoped record is no full list"
+faults, _ = v.refusals(lambda c, p: files.get((c, p)), {"a" * 40: {"result": "passed"}}, [], never); assert faults and "can't be read" in faults[0], faults
+assert v.refusals(lambda c, p: None, {"a" * 40: {"result": "passed"}}, ["a" * 40], never) == ([], "Nothing may vanish: no earlier full record to compare with; this record's case list is the first.")
+assert v.refusals(lambda c, p: None, {"a" * 40: {"result": "passed", "scope": "x"}}, [], never)[0] == [], "a scoped record is no full list"
+# How far an entry reaches: less of it is as good as gone, more of it is fine.
+def loses(old, new, group={}, was={}, how="near"):
+    wrap = lambda r, g: {"groups": [dict({"id": "g", "cases": []}, **({"discover": {"rules": r}} if how == "discover" else {how: r}), **g)]}
+    return bool(v.vanished(wrap([dict(e, row="R") for e in old], was), wrap([dict(e, row="R") for e in new], group), [], [], []))
+sweep = {"mode": "sweep", "keys": "^A$", "sides": ["above", "below"], "distances": [2, 7]}
+assert not loses([sweep], [sweep]) and not loses([sweep], [dict(sweep, distances=[2, 4, 7], sides=["above", "below", "left"])])
+assert loses([sweep], [dict(sweep, distances=[7])]) and loses([sweep], [dict(sweep, sides=["above"])]) and loses([sweep], [dict(sweep, keys="^B$")])
+assert loses([{k: x for k, x in sweep.items() if k != "sides"}], [sweep]), "no sides named is all four"
+edges = {"mode": "edges", "keys": "^A$", "centre": True}
+assert loses([edges], [dict(edges, centre=False)]) and not loses([dict(edges, centre=False)], [edges])
+read = {"mode": "reading", "keys": ".", "reading": ".", "places": ["above", "beside"], "links": False, "within": 20, "least": 1}
+assert loses([read], [dict(read, places=["beside"])]) and loses([read], [dict(read, within=10)]) and loses([read], [dict(read, reading="^x$")]) and loses([read], [dict(read, least=0)])
+assert not loses([read], [dict(read, links=True, within=25, least=2)])
+assert loses([sweep, dict(sweep, distances=[7])], [sweep]) and not loses([dict(sweep, distances=[7]), sweep], [sweep, dict(sweep, distances=[7, 9])]), "each needs one of its own"
+found = {"match": "^A$", "type": "button"}
+assert loses([found], [dict(found, match="^A1$")], how="discover") and loses([found], [found], {"onlyKeys": ["A"]}, how="discover") and not loses([found], [found], {}, {"onlyKeys": ["A"]}, how="discover")
+assert loses([found], [found], {"gated": [{"target": "^b$"}]}, how="discover") and not loses([found], [found], {}, {"gated": [{"target": "^b$"}]}, how="discover")
+flow = lambda *steps: {"target": {"kind": "flow", "steps": list(steps)}}
+assert loses([flow({"tapTwice": "A"})], [flow({"tap": "A"})], how="cases") and loses([flow({"tap": "A"}, {"wait": 1}, {"tap": "B"})], [flow({"tap": "A"})], how="cases")
+assert not loses([flow({"tap": "A"})], [flow({"tap": "A"}, {"tap": "B"})], how="cases") and loses([{"target": {"kind": "key"}}], [{"target": {"kind": "none"}}], how="cases")
+print("ok   fewer sides, distances, places, keys or taps are as good as gone; more are fine")
 print("ok   a row that left the table, an earlier list that can't be read, and the first record")
 PY
+# What a release waits for besides its record: named in the commit, proven on the record's own build. The gate counts and times the commands
+# itself, in the raw log of the stand-in home; nothing typed counts.
+# waiting <change to the proof, or none> [change to the conditions `c`] [command on the tree of the conditions' commit]: the record's commit
+# (its parent has the cases and is what the proof's tests come from), then the record with the proof.
+waiting() {
+  reset
+  echo '{"groups":[{"id":"s","cases":[{"row":"S-ARM","expect":{"outcome":"noop"},"target":{}},{"row":"S-DISARM","expect":{"outcome":"noop"},"target":{}}]}]}' > docs/tap-matrix/cases.json
+  mkdir -p Hearth; echo app > Hearth/App.swift; runner="$(commit_rec runner)"
+  python3 -I - "${2:-pass}" <<'PY'
+import json, sys
+json.dump({"groups": [{"id": "g", "cases": [{"row": "R-1", "expect": {"outcome": "noop"}, "target": {}}]}],
+           "notAutomated": {"R-3": {"why": "w", "substitute": True, "approval": {"by": "glimpse-82", "date": "2026-12-20", "ruling": "approved"}}}}, open("docs/tap-matrix/cases.json", "w"))
+c = [{"row": "S-ARM", "what": "an Arm twice", "service": "alarm/arm", "times": 2, "secondAfter": [20, 100], "watch": 95, "by": "b", "date": "2026-12-23", "ruling": "r"},
+     {"row": "S-DISARM", "what": "a Disarm once", "service": "alarm/disarm", "times": 1, "secondAfter": None, "watch": 95, "by": "b", "date": "2026-12-23", "ruling": "r"}]
+exec(sys.argv[1]); json.dump({"conditions": c}, open("docs/tap-matrix/release-conditions.json", "w"))
+PY
+  eval "${3:-true}"
+  c="$(commit_rec conditions)"; mkdir -p releases/ios
+  rec "releases/ios/$c.json" "r['sha']=r['build']['builtFrom']='$c'; r['build']['tree']='$(git rev-parse "$c^{tree}")'"
+  [ "$1" = none ] || python3 -I - "$c" "$h64" "$runner" "$1" <<'PY'
+import json, sys
+x, h, runner = sys.argv[1:4]
+post = lambda t, s: {"kind": "request", "method": "POST", "path": "/api/services/" + s, "body": {}, "t": t}
+control = lambda t: {"kind": "control", "stage": "B-idle", "t": t}
+probe = lambda t: {"kind": "probe", "id": "p", "t": t}
+log = [control(900.0), {"kind": "request", "method": "POST", "path": "/api/b/phone/command", "body": {"command": "checkPlugs"}, "t": 950.0},
+       post(1001.0, "alarm/arm"), post(1023.5, "alarm/arm"), probe(1060.0), probe(1100.5), control(1900.0), post(2000.5, "alarm/disarm"), probe(2100.5)]
+results = [{"row": "S-ARM", "result": "passed", "at": 1101.0}, {"row": "S-DISARM", "result": "passed", "at": 2101.0}]
+number = True
+p = {"sha": x, "app": h, "widgets": h, "runner": runner, "readBy": "reviewer", "readOn": "2026-12-23"}
+exec(sys.argv[4])
+if number:
+    log.sort(key=lambda e: e["t"])
+    for i, e in enumerate(log): e["seq"] = i + 1
+if "drop" in p: del log[p.pop("drop")]
+p.setdefault("log", "".join(json.dumps(e) + "\n" for e in log)); p.setdefault("results", "".join(json.dumps(r) + "\n" for r in results))
+json.dump({k: v for k, v in p.items() if v is not None}, open(f"releases/ios/{x}.conditions.json", "w"))
+PY
+  commit_rec "record and proof"
+}
+expect 0 "$(waiting pass)" "both conditions proven on the record's build: accepted, the proof beside the record"
+for said in "proven separately on the same build" "made on our own Mac and is NOT attested by GitHub; reviewer read its raw log" "^- S-ARM: an Arm twice$" "^- S-DISARM: a Disarm once$"; do
+  grep -q "$said" "$o/summary.md" || { echo "FAIL the summary doesn't say: $said"; cat "$o/summary.md"; exit 1; }
+done; echo "ok   and the summary names both rows, proven separately, on our own Mac, not attested"
+expect_why 1 "$(waiting none)" "a condition without any proof" "release condition S-DISARM: there is no proof that it passed"
+refused() { expect_why 1 "$(waiting "$1" "${4:-pass}" "${5:-true}")" "$2" "$3"; }
+refused 'p["log"] = None' "no raw log" "raw log is missing"
+refused 'p["log"] = "{cut"' "a raw log that can't be read" "raw log is missing or can't be read"
+refused 'p["results"] = None' "no raw results" "raw results are missing"
+refused 'p.update(log=None, results=None, rows={"S-ARM": {"result": "passed", "sent": 2}, "S-DISARM": {"result": "passed", "sent": 1}})' "typed-in counts instead of the log" "raw log is missing"
+refused 'log.insert(4, post(1060.0, "alarm/arm"))' "three Arms" "alarm/arm was sent 3 times, not exactly 2"
+refused 'log.insert(4, post(1060.0, "alarm/arm")); p["drop"] = 4' "three Arms, one line taken out of the log" "the home's raw log has a gap"
+refused 'log.append(post(2500.0, "alarm/arm"))' "a third Arm long after the watch" "alarm/arm was sent 3 times"
+refused 'del log[3]' "one Arm" "alarm/arm was sent 1 times, not exactly 2"
+refused 'log[3]["t"] = 1020.0' "the second Arm too early" "the second alarm/arm came 19 s after the first"
+refused 'log[3]["t"] = 1102.0; log.append(probe(1103.0))' "the second Arm too late" "the second alarm/arm came 101 s after the first"
+refused 'log.append(post(2030.0, "alarm/disarm"))' "two Disarms" "alarm/disarm was sent 2 times, not exactly 1"
+refused 'log.append(post(2030.0, "lock/unlock"))' "another command in the run" "sent lock/unlock too"
+refused 'log[1]["body"]["command"] = "startCharging"' "a ChargePoint command in the run" "sent phone/command startCharging too"
+refused 'log[8]["t"] = 2090.0' "not watched long enough" "S-DISARM: the home wasn't watched for 95 s"
+refused 'log.append(control(2050.0))' "the home changed under the watch" "the home was changed while it was watched"
+refused 'number = False; [e.update(seq=i + 1) for i, e in enumerate(log)]; log[4]["t"] = 1.0' "a log out of order" "isn't in order"
+refused 'results[1]["result"] = "failed"' "a failed case" "isn't a pass (S-DISARM: failed)"
+refused 'results.pop()' "a case without its result" "S-DISARM: there is no proof that it passed"
+refused 'results.append(dict(results[0]))' "a case with two results" "not one pass"
+refused 'results[0]["at"] = 5000.0' "a result from another time" "wasn't written right after the watch"
+refused 'p["sha"] = "c" * 40' "a proof for another commit" "proof is for cccccccccccc"
+refused 'p["app"] = "b" * 64' "a proof on another app" "proven on another build (its app"
+refused 'del p["widgets"]' "a proof that doesn't say which widgets" "proven on another build (its widgets"
+refused 'p["readBy"] = " "' "nobody read it" "who read the raw log and when"
+own="aren't from an earlier commit of the record's own history"
+refused 'p["runner"] = "main"' "no commit for the tests" "$own"
+refused 'p["runner"] = "b" * 40' "tests from a commit that isn't there" "$own"
+refused 'p["runner"] = x' "tests from the record's own commit, which has none" "$own"
+refused pass "tests whose app is another" "whose app isn't the record's" pass 'echo other > Hearth/App.swift'
+refused "p['runner'] = '$x'" "tests from a commit without the cases" "has no case for it"
+refused pass "a condition that doesn't say who ruled it" "a condition doesn't say its row" 'c[0]["by"] = ""'
+refused pass "two commands without the second one's times" "a second command needs its earliest" 'c[0]["secondAfter"] = None'
+refused pass "the same row twice" "names a row or a command twice" 'c[1] = c[0]'
+refused pass "an empty list" "release-conditions.json can't be read" 'c.clear()'
+git checkout -q "$x"
 echo "check_record: all gate tests passed"

@@ -24,7 +24,7 @@ import argparse, json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True   # the checkout stays exactly the commit
-import repeats  # noqa: E402
+import fullrun, repeats  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -43,7 +43,7 @@ def select_methods(cases, scope_name, scopes, only):
     """run.sh's selection, line for line: unique methods in group order (a probe, or a proof's repeat, only by name), by scope, then by --only."""
     seen, named = [], [m for m in only.split(",") if m]
     for g in cases["groups"]:
-        if (g["surface"] == "probe" or g.get("proofOnly")) and g["method"] not in named:
+        if not fullrun.in_full_run(g) and g["method"] not in named:
             continue
         if g["method"] not in seen:
             seen.append(g["method"])
