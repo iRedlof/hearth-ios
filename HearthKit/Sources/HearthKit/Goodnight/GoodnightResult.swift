@@ -14,7 +14,9 @@ public enum GoodnightOutcome: Sendable, Equatable {
     case noAnswer
     /// The garage's last reading said closing: neither done nor failed.
     case closing
-    /// Home Assistant took the garage's Close, and its last reading says open.
+    /// Home Assistant took the garage's Close, and its last reading says open, too early to say that it didn't close.
+    case stillOpen
+    /// The same, as long after the Close as the card waits.
     case didntClose
     /// The alarm took this run's Arm and was still in its exit delay at the end.
     case arming
@@ -138,6 +140,7 @@ public struct GoodnightResult: Sendable, Equatable {
             case .unread: "Couldn't read \(several ? garage.name : "the garage"), so it wasn't closed."
             case .noAnswer: "No answer from \(several ? garage.name : "the garage")."
             case .closing: "\(several ? garage.name : "The garage") was still closing. Check that it shut."
+            case .stillOpen: "\(several ? garage.name : "The garage") was still open. Check that it shut."
             case .didntClose: several ? "\(garage.name) didn't close." : GarageSafetyText.didntClose + "."
             case .left(let left): left.sentence(several ? garage.name : "the garage")
             case .notDone, .partly, .arming, .armedOther, .leftArmed, .leftBusy: "\(several ? garage.name : "Garage") wasn't closed."
@@ -147,7 +150,7 @@ public struct GoodnightResult: Sendable, Equatable {
         case .done: break
         case .partly: lines.append("Some lights weren't turned off.")
         case .noAnswer: lines.append("No answer from the lights.")
-        case .notDone, .unread, .closing, .didntClose, .arming, .armedOther, .left, .leftArmed, .leftBusy: lines.append("Lights weren't turned off.")
+        case .notDone, .unread, .closing, .stillOpen, .didntClose, .arming, .armedOther, .left, .leftArmed, .leftBusy: lines.append("Lights weren't turned off.")
         }
         if !untoldLights.isEmpty {
             lines.append("Couldn't tell for \(untoldLights.count) light\(untoldLights.count == 1 ? "" : "s").")
@@ -168,7 +171,7 @@ public struct GoodnightResult: Sendable, Equatable {
         case .armedOther(let line), .leftArmed(let line), .leftBusy(let line): [line]
         case .left(let left): [left.sentence()]
         case .noAnswer: ["Couldn't confirm the alarm armed."]
-        case .notDone, .partly, .unread, .closing, .didntClose: [Self.notArmed]
+        case .notDone, .partly, .unread, .closing, .stillOpen, .didntClose: [Self.notArmed]
         }
     }
 

@@ -54,6 +54,8 @@ final class GoodnightHouse: @unchecked Sendable {
     var ignored: Set<String> = []
     /// What a light becomes when it is switched off, if not `off`.
     var offAs: [String: String] = [:]
+    /// false: the run is cancelled in its next wait.
+    var wakes: @Sendable () -> Bool = { true }
     /// The whole `/api/states` reply, in place of the house's.
     var statesReply: String?
 
@@ -133,6 +135,7 @@ final class GoodnightHouse: @unchecked Sendable {
         return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, arms: arms, willArm: willArm, client: client,
                                           calendar: calendar, sleep: {
                                               while self.lock.withLock({ self.held }) { try await Task.sleep(for: .milliseconds(1)) }
+                                              guard self.wakes() else { throw CancellationError() }
                                               self.pass($0)
                                           },
                                           record: { record, _ in self.lock.withLock { self._record = record } })
