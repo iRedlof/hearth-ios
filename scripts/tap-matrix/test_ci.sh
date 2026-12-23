@@ -84,6 +84,20 @@ refuses "a recorded run with --only is refused (clean runs only)" "a recorded ru
 refuses "a scope with no owner approval is refused" "has no owner approval" -- --shards 4 --scope no-such-scope
 refuses "--only naming no method is refused" "names no method" -- --shards 4 --only testNoSuchMethod
 refuses "a Mac part on a surface that doesn't exist is refused" "names no surface" -- --shards 4 --mac-surfaces cp-lokc
+refuses "... or on a method that doesn't exist" "no method of this run: testLiveActivity99" -- --shards 4 --mac-surfaces cp-widget,testLiveActivity99
+refuses "... or a self-test, which the Mac runs anyway" "no method of this run: testSelfWorking" -- --shards 4 --mac-surfaces cp-widget,testSelfWorking
+# One method of a surface stays on the Mac while the rest of it is on GitHub: still each method in exactly one place.
+python3 -I "$here/ci_plan.py" --sha "$sha" --shards 4 --mac-surfaces cp-widget,cp-island,cp-compact,widget,app,testLiveActivity01 --out "$t/plan3.json" >/dev/null 2>&1
+python3 -I - "$t/plan3.json" "$real/docs/tap-matrix/cases.json" <<'PY' || fail "a method named for the Mac isn't there, or a method isn't in exactly one place"
+import collections, json, sys
+p, cases = (json.load(open(f)) for f in sys.argv[1:])
+hosted = [m for s in p["shards"] for m in s["methods"]]; mac = [m for x in p["mac"]["parts"] for m in x["methods"]]
+lock = {g["method"] for g in cases["groups"] if g["surface"] == "cp-lock"}; seen = collections.Counter(hosted + mac)
+assert p["mac"]["named"] == ["testLiveActivity01"] and "cp-lock" not in p["mac"]["surfaces"]
+assert "testLiveActivity01" in mac and lock - {"testLiveActivity01"} <= set(hosted), "the wrong place"
+assert set(seen) == set(p["methods"]) and set(seen.values()) == {1} and sorted(mac) == sorted(p["mac"]["methods"])
+PY
+ok "one method can stay on the Mac while the rest of its surface is on GitHub, each in exactly one place"
 refuses "a short sha is refused" "full 40-hex" -- --shards 4 --sha abc
 refuses "zero shards are refused" "must be 1.." -- --shards 0
 
@@ -446,6 +460,7 @@ n=$(grep -cx "$k" "$PLAYED"); how="$(sed -n "s/^$k\.$n //p" <<< "$PLAY")"; [ "$h
 d="$TAPMATRIX_PARTS_ROOT/$(git rev-parse HEAD | cut -c1-10)/part-${2%:*}/mac-$k/attempt-$n"; mkdir -p "$d"; : > "$d/results.jsonl"; : > "$d/methods.jsonl"
 case "$how" in
 stop) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; exit 143 ;;
+stuck) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; echo "STOP FAILED: still there"; exit 1 ;;
 broken) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; echo '{"method": "m", "row": "R", "group": "g", "result": "failed", "detail": "sent [b]"}' > "$d/results.jsonl"; exit 143 ;;
 red) echo '{"finished": true, "done": 1, "methods": ["m"]}' > "$d/part.json"; exit 1 ;;
 *) echo '{"finished": true, "done": 1, "methods": ["m"]}' > "$d/part.json" ;;
@@ -464,6 +479,7 @@ all_ 1 "1" "no repeat clears: R in g" "a part stopped after a failure is not rep
 all_ 1 "1 1 1" "was stopped 3 times" "three stops of a part are enough" "1.1 stop
 1.2 stop
 1.3 stop"
+all_ 1 "1" "couldn't be stopped cleanly" "nothing runs beside a step that couldn't be ended" "1.1 stuck"
 all_ 1 "1" "didn't start" "a part that made no attempt isn't tried for ever" "1.1 none"
 GB=11; export GB; rm -f "$t/played"; if PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays2" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1; then fail "it started on a full disk"; fi; unset GB
 grep -q "stopped: disk, 11 GB" "$t/all.txt" && [ ! -f "$t/played" ] && ok "mac_parts: too little room on the Mac's own disk stops it" || fail "disk: $(cat "$t/all.txt")"

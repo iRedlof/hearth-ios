@@ -348,7 +348,7 @@ def main():
           "shardsRunId": str(args.run_id), "shardsRunAttempt": str(args.run_attempt),
           "repository": args.repository, "workflow": WORKFLOW, "shardCount": n,
           "shards": [listed[f"shard-{k}"] for k in range(1, n + 1)],
-          "mac": dict(commit=args.mac_commit, surfaces=mac["surfaces"], otherRuns=mac_runs, parts=[e for nm, e in listed.items() if nm.startswith("mac-")]) if mac else None,
+          "mac": dict(commit=args.mac_commit, surfaces=mac["surfaces"], named=mac.get("named", []), otherRuns=mac_runs, parts=[e for nm, e in listed.items() if nm.startswith("mac-")]) if mac else None,
           "otherRuns": other_runs, "localRuns": "listed with the Mac's part" if mac else "local runs not listed",
           "failures": sorted(set(failed)),
           "faults": [{"group": "*", "target": "ci", "detail": f} for f in faults]}

@@ -28,6 +28,8 @@ while [ -z "$of" ] || [ "$k" -le "$of" ]; do
   say "part $k (${now}): starts"
   bash scripts/tap-matrix/run.sh --part "$run:$k" > "$log" 2>&1 & child=$!
   wait "$child"; rc=$?; child=""; cat "$log"
+  # Its step, its Simulator and its stub may still be there: another attempt would run beside them.
+  if grep -q "STOP FAILED" "$log"; then say "part $k couldn't be stopped cleanly: end what it left (its log names it), then start this again"; exit 1; fi
   if grep -q "ci_part: mac-$k is not in the plan" "$log"; then [ -z "$of" ] && [ "$k" -gt 1 ] && { say "all $((k - 1)) parts are done"; break; }; exit 1; fi
   after="$(state "$k")"
   [ "$after" != "$now" ] || { say "part $k didn't start (exit $rc)"; exit 1; }   # no attempt was made: the log says why

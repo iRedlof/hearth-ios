@@ -299,7 +299,7 @@ a recorded run is refused there. **No release counts on a Mac run's own record**
 takes one only with `--pr-proof`, as one PR's own proof, and the release workflow refuses that option. To move the release to another Xcode, change `ios-release.yml` and the pin together.
 
 **A run**
-1. Dispatch the workflow at the commit, with `record`, `shards` and `mac` (the Mac's surfaces: `cp-lock,cp-island,cp-compact`).
+1. Dispatch the workflow at the commit, with `record`, `shards` and `mac` (what the Mac runs: surfaces, `cp-lock,cp-island,cp-compact`, or single methods, `testLiveActivity01`).
    - **plan** picks run.sh's methods (`test_ci.sh` proves they are the same) and gives each to exactly one part. The
      Mac's share also gets the self-tests: it is the same build, so they hold for every part.
    - **build** makes the one build, bound to the commit and hashed.

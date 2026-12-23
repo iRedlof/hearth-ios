@@ -51,7 +51,7 @@ on:
         type: number
         default: 8
       mac:
-        description: "Surfaces the shared Mac runs, comma-separated (cp-lock,cp-island,cp-compact); empty: none"
+        description: "What the shared Mac runs: surfaces, or single test methods, comma-separated (cp-widget,testLiveActivity01); empty: none"
         type: string
         default: ""
       join:

@@ -11,12 +11,12 @@ runners; a method it doesn't name costs DEFAULT_SECONDS), longest first onto the
 A recorded (gating) run is a clean run: --only refuses, as in run.sh. A scope needs its owner
 approval (text and id) in scopes.json.
 
---mac-surfaces cp-lock,cp-island,…: the methods whose every group is on one of these surfaces, and the
+--mac-surfaces cp-lock,testLiveActivity01,…: the methods whose every group is on one of these surfaces, those named, and the
 self-tests, go to one more part, the Mac's (`run.sh --part <run id>`), which tests this run's own
 products there; the shards get the rest. The record is then written by a joining run (tap-matrix-sim.yml
 with `join`), never by the run that planned it.
 
-Usage: ci_plan.py --sha SHA --shards N [--scope NAME] [--only m1,m2] [--mac-surfaces s1,s2] [--record] --out plan.json
+Usage: ci_plan.py --sha SHA --shards N [--scope NAME] [--only m1,m2] [--mac-surfaces surface|method,…] [--record] --out plan.json
 Prints the GitHub matrix (JSON list of shard indices) on stdout. Standard library only.
 """
 import argparse, json, os, sys
@@ -32,10 +32,10 @@ MAC_START_LESS = 300         # shard-weights.json is hosted: its restart and sta
 
 
 def select_methods(cases, scope_name, scopes, only):
-    """run.sh's selection, line for line: unique methods in group order (a probe only by name), by scope, then by --only."""
+    """run.sh's selection, line for line: unique methods in group order (a probe, or a proof's repeat, only by name), by scope, then by --only."""
     seen, named = [], [m for m in only.split(",") if m]
     for g in cases["groups"]:
-        if g["surface"] == "probe" and g["method"] not in named:
+        if (g["surface"] == "probe" or g.get("proofOnly")) and g["method"] not in named:
             continue
         if g["method"] not in seen:
             seen.append(g["method"])
@@ -47,12 +47,12 @@ def select_methods(cases, scope_name, scopes, only):
     return [m for m in named if m in seen] if named else seen   # --only keeps its own order
 
 
-def mac_methods(cases, methods, surfaces):
-    """The methods that go to the Mac: every one of their groups is on one of `surfaces`."""
+def mac_methods(cases, methods, surfaces, named=()):
+    """The methods that go to the Mac: every one of their groups is on one of `surfaces`, or it is in `named`."""
     on = {}
     for g in cases["groups"]:
         on.setdefault(g["method"], set()).add(g["surface"])
-    return [m for m in methods if m in on and on[m] <= set(surfaces)]
+    return [m for m in methods if m in on and (on[m] <= set(surfaces) or m in named)]
 
 
 def split(methods, n, weights, first=0.0):
@@ -106,13 +106,15 @@ def main():
     if not 1 <= a.shards <= MAX_SHARDS:
         print(f"ci_plan: --shards must be 1..{MAX_SHARDS}"); return 2
     weights = json.load(open(a.weights, encoding="utf-8")).get("seconds", {}) if os.path.exists(a.weights) else {}
-    mac, surfaces = None, [s for s in a.mac_surfaces.split(",") if s]
-    if surfaces:
+    mac, asked = None, [s for s in a.mac_surfaces.split(",") if s]
+    if asked:
+        named = [s for s in asked if s in methods and s not in SELF_TESTS]   # one method, wherever the rest of its surface runs
+        surfaces = [s for s in asked if s not in named]
         unknown = set(surfaces) - {g["surface"] for g in cases["groups"]}
         if unknown:
-            print(f"ci_plan: --mac-surfaces names no surface: {', '.join(sorted(unknown))}"); return 2
-        there = mac_methods(cases, methods, surfaces)
-        mac = {"surfaces": surfaces, "methods": SELF_TESTS + there}
+            print(f"ci_plan: --mac-surfaces names no surface and no method of this run: {', '.join(sorted(unknown))}"); return 2
+        there = mac_methods(cases, methods, surfaces, named)
+        mac = {"surfaces": surfaces, "named": named, "methods": SELF_TESTS + there}
         if not there or len(mac["methods"]) == len(methods):
             print("ci_plan: --mac-surfaces leaves the Mac or the shards nothing to run"); return 2
         mac["parts"] = mac_parts(there, weights)
