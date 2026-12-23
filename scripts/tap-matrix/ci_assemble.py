@@ -354,7 +354,8 @@ def main():
           "faults": [{"group": "*", "target": "ci", "detail": f} for f in faults]}
     json.dump(ci, open(os.path.join(args.out, "ci.json"), "w"), indent=1, sort_keys=True)
     json.dump({"xcode": xcode, "buildXcode": args.build_toolchain.split(", CoreSimulator")[0], "runtime": runtime, "device": device}, open(os.path.join(args.out, "meta.json"), "w"))
-    print(f"assemble: {n} shards{f" and {len(mac['parts'])} parts of the Mac's" if mac else ''}, {len(results)} results, {len(statuses)} method statuses, {len(faults)} faults")
+    macs = f" and {len(mac['parts'])} parts of the Mac's" if mac else ""
+    print(f"assemble: {n} shards{macs}, {len(results)} results, {len(statuses)} method statuses, {len(faults)} faults")
     for f in faults:
         print(f"  fault: {f}")
     return 0

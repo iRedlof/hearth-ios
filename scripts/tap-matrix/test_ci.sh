@@ -17,6 +17,16 @@ t="${TEST_CI_DIR:-$(mktemp -d)}"; trap '[ -n "${TEST_CI_DIR:-}" ] || rm -rf "$t"
 ok() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; exit 1; }
 
+# 0. Every script here parses on the system's own python3 (3.9 on a Mac): the release gate runs check_record.py, and all it
+# imports, with whichever python3 the machine has.
+if [ -x /usr/bin/python3 ]; then
+  for f in "$here"/*.py; do
+    /usr/bin/python3 -I -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$f" 2> "$t/parse" \
+      || fail "$(basename "$f") doesn't parse on /usr/bin/python3 ($(/usr/bin/python3 -V 2>&1)): $(tail -1 "$t/parse")"
+  done
+  ok "every script parses on /usr/bin/python3 ($(/usr/bin/python3 -V 2>&1))"
+fi
+
 # 1. The plan: run.sh's own selection (the python it runs, cut from run.sh) against ci_plan.py's.
 python3 -I - "$here/run.sh" "$t/runsh_select.py" <<'PY'
 import re, sys
