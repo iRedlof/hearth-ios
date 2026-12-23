@@ -2483,6 +2483,15 @@
    "section": "8. The app's main screens and sheets",
    "target": "body tap",
    "today": "Hearth opens"
+  },
+  {
+   "context": "Goodnight's notice (it may not have finished, or what it didn't do; #336)",
+   "expected": "opens app at the Alarm page, which reads the alarm, the front door, the garage and the chosen doors again. When only lights weren't done, that page doesn't show them.",
+   "flag": "OK (new 2026-12-23, not yet seen by the owner)",
+   "id": "N-GOODNIGHT",
+   "section": "8. The app's main screens and sheets",
+   "target": "body tap",
+   "today": "the Alarm page (`AlarmPageRequest`)"
   }
  ]
 }
