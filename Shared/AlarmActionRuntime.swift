@@ -35,6 +35,12 @@ enum AlarmActionRuntime {
         let disarm = action == AlarmAction.disarm.rawValue ? GoodnightShared.disarm(store, home: config.baseUrl) : nil
         if let disarm { await disarm.began() } else { await GoodnightShared.superseded() }
         await notify()
+        // "Couldn't confirm" is with iOS before anything is sent, so an Arm that iOS ends is still told (QA-233).
+        // It never holds the Arm up for long, and never stops it.
+        let checked = LockedFlag()
+        await waitAtMost(ArmSafetyText.scheduleLimit) {
+            if await ArmSafety.notifier.first(operation, scope: scope, store: store) { checked.set() }
+        }
         let client = HaClient(config)
         let panel = LockedState()   // what the panel read last, and whether it ever moved: then an Arm is never sent again
         let isCurrent: @Sendable () -> Bool = {
@@ -103,6 +109,10 @@ enum AlarmActionRuntime {
                 observe: { reading in
                     panel.saw(alarmObservation(reading, entityID: entityID)?.state)
                     disarm?.saw(reading)
+                    // Its exit delay may move the alert.
+                    await waitAtMost(ArmSafetyText.scheduleLimit) {
+                        await ArmSafety.notifier.settle(reading, scope: scope, store: store)
+                    }
                     guard let accepted = try store.observeAlarmOperation(expectedScope: scope,
                             operationID: operation.id, reading: reading),
                           accepted.alarmRevision == started.alarmRevision else { return }
@@ -113,6 +123,7 @@ enum AlarmActionRuntime {
             case .confirmed:
                 await disarm?.ended(confirmed: true)
                 _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id, error: nil)
+                ArmSafety.notifier.firstEnded(.armed, operation, scope: scope, store: store)
                 await notify()
 
                 // Record action history (Routines learning hook).
@@ -136,6 +147,7 @@ enum AlarmActionRuntime {
                 await disarm?.ended(confirmed: false)
                 _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id,
                     error: "Update interrupted · Refresh to check")
+                // Its alert stays, as after a cancel: the card doesn't say whether it was sent.
                 await notify()
             case .refusedUnconfirmed:
                 // HA's 401 and no read that says how it ended (QA-193): it may have started, so "No answer from the
@@ -146,6 +158,7 @@ enum AlarmActionRuntime {
                 throw HaError("Couldn't confirm · Refresh to check")
             case .refusedLeft(let state):
                 _ = try store.finishArmLeft(expectedScope: scope, operationID: operation.id, state: state)
+                ArmSafety.notifier.firstEnded(.left, operation, scope: scope, store: store)
                 await notify()
             case .rejected, .unconfirmed:
                 // Rejected: nothing was sent. An alarm that is going off, or that someone else armed, isn't a failed Arm.
@@ -153,6 +166,7 @@ enum AlarmActionRuntime {
                     switch armNeverSent(panel.last) {
                     case .left(let state):
                         _ = try store.finishArmLeft(expectedScope: scope, operationID: operation.id, state: state)
+                        ArmSafety.notifier.firstEnded(.left, operation, scope: scope, store: store)
                         await notify()
                         return
                     case .notSent: throw WidgetNotSent()
@@ -170,7 +184,7 @@ enum AlarmActionRuntime {
                 let uncertain = HaConfigStore.context()?.alarmOperation.map { $0.id == operation.id && $0.sendUncertain == true } ?? false
                 if alarmSafetyRetryApplies(outcome, action: action, sendUncertain: uncertain,
                                            enabled: HouseFeaturesStore.safetyEnabled),
-                   await ArmSafety.notifier.begin(operation, sent: outcome == .unconfirmed, scope: scope, store: store) {
+                   await ArmSafety.notifier.begin(operation, sent: outcome == .unconfirmed, scope: scope, store: store, first: checked.value) {
                     let awake = CpProcessAwake(reason: "Arm safety retry"), started = panel.moved
                     let retry = Task {
                         await safetyRetry(operation, moved: started, scope: scope, config: config, client: client, store: store)
@@ -184,11 +198,14 @@ enum AlarmActionRuntime {
             // Its dispatch deadline stopped it before it was sent: "Arm wasn't sent · Check again".
             await disarm?.ended(confirmed: false)
             _ = try store.finishAlarmNotSent(expectedScope: scope, operationID: operation.id)
+            ArmSafety.notifier.firstEnded(.notSent, operation, scope: scope, store: store)
             await notify()
         } catch {
             await disarm?.ended(confirmed: false)
             let message = error is CancellationError ? "Update interrupted · Refresh to check" : friendlyError(error)
             _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id, error: message)
+            // Interrupted, the card may not show it any more: its alert stays.
+            if !(error is CancellationError) { ArmSafety.notifier.firstEnded(FirstArmEnding(error), operation, scope: scope, store: store) }
             await notify()
             throw HaError(message)
         }

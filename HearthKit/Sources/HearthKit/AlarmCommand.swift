@@ -125,14 +125,17 @@ public func executeAlarmAction(entityID: String, action: String,
     }
     var shown = isArmOn(state.state)
     for _ in 0..<max(0, confirmationAttempts) {
-        try Task.checkCancellation()
-        guard isCurrent() else { return .obsolete }
-        try await wait()
-        try Task.checkCancellation()
+        // After a refusal a cancel is no answer: the command may have worked, so it isn't offered again.
+        do {
+            try Task.checkCancellation()
+            guard isCurrent() else { return .obsolete }
+            try await wait()
+            try Task.checkCancellation()
+        } catch where refused { return .refusedUnconfirmed }
         guard isCurrent() else { return .obsolete }
         let settled = lateArm?.mayLand() != true
         let reading: HaStateReading
-        do { reading = try await read() } catch where refused && !(error is CancellationError) { return .refusedUnconfirmed }
+        do { reading = try await read() } catch where refused { return .refusedUnconfirmed }
         guard isCurrent() else { return .obsolete }
         guard let observed = alarmObservation(reading, entityID: entityID) else { throw HaError("Couldn't read the selected device") }
         try await observe(reading)
