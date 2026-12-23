@@ -322,6 +322,14 @@ with tempfile.TemporaryDirectory() as d:
     call("/_stub/stage", {"id": "s", "confirmAfter": 0.5}); call("/api/services/light/turn_off", {"entity_id": "light.a"}); call("/_stub/stage", {"id": "s"})
     time.sleep(0.9); assert state("light.a") == "on", "an earlier stage's tap changed this one"
     call("/api/services/light/turn_off", {"entity_id": "light.a"}); assert state("light.a") == "off", "the delay outlived its stage"
+    # A delay the stub can't keep is refused: turned into "at once" it made a light that should never answer answer at once.
+    for g in json.load(open("docs/tap-matrix/cases.json"))["groups"]:
+        if (wait := g["seed"].get("confirmAfter")) is not None:
+            assert call("/_stub/stage", {"id": "s", "confirmAfter": wait})[0] == 200 and stub.STATE["confirmAfter"] == wait, (g["id"], wait)
+    for wait in (-1, 0, "5", True, stub.LONGEST_CONFIRM + 1):
+        try: call("/_stub/stage", {"id": "s", "confirmAfter": wait}); raise AssertionError(f"accepted a delay of {wait!r}")
+        except urllib.error.HTTPError as e: assert e.code == 400, wait
+    call("/_stub/stage", {"id": "s"}); assert stub.STATE["confirmAfter"] == 0
     # slow: it runs, then goes through; "after": the brain is then in that stage, once the command it names is done, and only then.
     def now_stage(): return call(phone + "snapshot")[1].get("which")
     def until(ok):
