@@ -310,6 +310,22 @@ struct PanelTileCardTests {
         }
     }
 
+    @Test("Covered twice, a message has only its time in sight counted (QA-279)")
+    func coveredTwice() {
+        for (rig, id) in covered() {
+            let t = Self.t, run = failedRun(id, t), under = failing(rig), shown = tileRunEndingShownFor
+            func at(_ seconds: TimeInterval) -> Date { t.addingTimeInterval(seconds) }
+            // In sight for 10 s, then 5 s, then from 700 s on.
+            let steps = [(rig.panel(), at(-60)), (under, at(10)), (rig.panel(), at(400)), (under, at(405)), (rig.panel(), at(700))]
+            func says(_ date: Date) -> Bool {
+                drawing(rig, steps, runs: [id: run], at: date).drawing.body.plan.tiles.contains { $0.tile.id == id && $0.tile.showsTap }
+            }
+            #expect(says(at(700)) && says(at(700 + shown - 16)) && !says(at(700 + shown - 15)), "\(rig.label)")
+            let history = steps.reduce(TileCardHistory()) { $0.drawing(TileCardDrawn($1.0), at: $1.1) }
+            #expect(history.redrawDates([run.ended], after: at(700)).contains(at(700 + shown - 15)), "drawn again when it passes")
+        }
+    }
+
     @Test("A message that had passed before the notice came stays gone, and a newer reading or tap settles a kept one")
     func settledMessagesGo() {
         for (rig, id) in covered() {

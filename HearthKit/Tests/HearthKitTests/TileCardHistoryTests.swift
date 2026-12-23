@@ -33,7 +33,7 @@ struct TileCardHistoryTests {
         let store = TileCardHistoryStore(storage: Memory())
         _ = store.draw(panel(Self.error), slot: slot, now: t) { true }
         let gone = t.addingTimeInterval(60), after = store.draw(panel(), slot: slot, now: gone) { true }, ends = gone.addingTimeInterval(tileMovedHoldsFor)
-        #expect(after.aimedAt(gone).map { after.steps[$0].drawn.notice != nil } == [true])
+        #expect(after.aimedAt(gone).map { after.steps[$0].drawn.cover != nil } == [true])
         #expect(after.redrawDates([], after: gone) == [ends])
         #expect(after.aimedAt(ends.addingTimeInterval(-0.1)).count == 1 && after.aimedAt(ends).isEmpty)
         let soon = gone.addingTimeInterval(1), redrawn = store.draw(panel(), slot: slot, now: soon) { true }
@@ -60,7 +60,7 @@ struct TileCardHistoryTests {
         let key = TileCardDrawn(panel("Home Assistant signed out: sign in again in Hearth"))
         let day = t.addingTimeInterval(86_400)
         let chain = TileCardHistory().drawing(calm, at: t).drawing(notice, at: t.addingTimeInterval(1)).drawing(key, at: t.addingTimeInterval(10)).drawing(calm, at: day)
-        #expect(chain.steps.map(\.drawn) == [notice, key, calm], "the message clock stood still from the first of them")
+        #expect(chain.steps.map(\.drawn) == [calm, notice, key, calm], "a message has been in sight for 1 s in all")
         #expect(chain.drawing(calm, at: day.addingTimeInterval(tileRunEndingShownFor)).steps.map(\.drawn) == [calm])
         let many = (0..<40).reduce(TileCardHistory()) { $0.drawing($1.isMultiple(of: 2) ? notice : key, at: t.addingTimeInterval(Double($1))) }
         #expect(many.steps.count == TileCardHistory.keepAtMost)

@@ -32,7 +32,13 @@ public struct TileCardDrawn: Codable, Equatable, Sendable {
                   hasKey: panel.fix != nil, wholeBody: panel.prompt != nil)
     }
 
-    var covers: Bool { notice != nil || hasKey || wholeBody }
+    struct Cover: Equatable {
+        let notice: String?
+        let hasKey: Bool
+        let wholeBody: Bool
+    }
+    /// What stood over its tiles; nil: nothing.
+    var cover: Cover? { notice != nil || hasKey || wholeBody ? Cover(notice: notice, hasKey: hasKey, wholeBody: wholeBody) : nil }
     /// Its tiles, for their places.
     var tiles: [PanelTile] {
         names.map { PanelTile(id: $0.id, name: $0.name, reading: "", icon: "", lit: false, live: true, turnOn: false, tieBreaker: $0.tie) }
@@ -48,6 +54,8 @@ public struct TileCardHistory: Codable, Equatable, Sendable {
     private(set) var steps: [Step] = []
     /// Bounds the record; a card changes far less often than this in the time a step is kept.
     static let keepAtMost = 8
+    /// Different covers a card had within one message's time: the notice, with its key, and a prompt.
+    static let coversCombined = 3
 
     init() {}
 
@@ -68,13 +76,23 @@ public struct TileCardHistory: Codable, Equatable, Sendable {
 
     func end(of index: Int) -> Date { index + 1 < steps.count ? steps[index + 1].from : .distantFuture }
 
-    /// The first step still needed: one that ended while a message it covered may still be shown, with all the
-    /// covered steps before it (a message's time stands still through them).
+    /// The first step still needed: what a message was covered by counts until the card has been without a
+    /// cover for as long as a message is shown.
     private func firstNeeded(at now: Date) -> Int {
-        let kept = max(tileMovedHoldsFor, tileRunEndingShownFor)
-        var first = steps.indices.first { end(of: $0).timeIntervalSince(now) > -kept } ?? 0
-        while first > 0, steps[first].drawn.covers, steps[first - 1].drawn.covers { first -= 1 }
-        return first
+        var visible: TimeInterval = 0
+        for index in steps.indices.reversed() {
+            if steps[index].drawn.cover == nil { visible += min(end(of: index), now).timeIntervalSince(steps[index].from) }
+            if visible >= tileRunEndingShownFor { return index }
+        }
+        return 0
+    }
+
+    /// How long between `start` and `now` the steps `covers` accepts were drawn.
+    func time(from start: Date, to now: Date, where covers: (Int) -> Bool) -> TimeInterval {
+        steps.indices.reduce(0) { total, index in
+            let time = min(end(of: index), now).timeIntervalSince(max(steps[index].from, start))
+            return time > 0 && steps[index].drawn.cover != nil && covers(index) ? total + time : total
+        }
     }
 
     /// The steps whose tiles may still be aimed at, at `date`.
@@ -85,21 +103,25 @@ public struct TileCardHistory: Codable, Equatable, Sendable {
     /// When the card must be drawn again though nothing new was read: a tile takes its taps again, or a message
     /// that was covered has had its time. `endings`: when the runs its tiles show ended.
     public func redrawDates(_ endings: [Date], after now: Date) -> [Date] {
-        let ends = steps.indices.dropLast().map { end(of: $0) }
-        var dates = ends.map { $0.addingTimeInterval(tileMovedHoldsFor) }
-        for (index, end) in ends.enumerated() where steps[index].drawn.covers {
-            for since in steps[...index].filter(\.drawn.covers).map(\.from) {
-                dates += endings.compactMap { tileMessageLeft($0, coveredFrom: since).map(end.addingTimeInterval) }
+        var dates = steps.indices.dropLast().map { end(of: $0).addingTimeInterval(tileMovedHoldsFor) }
+        // Which covers reached a tile depends on its place, so every combination of the latest few has its date.
+        let covers = steps.reversed().compactMap(\.drawn.cover).reduce(into: [TileCardDrawn.Cover]()) { if !$0.contains($1) { $0.append($1) } }
+        let reached = covers.prefix(Self.coversCombined).reduce([[TileCardDrawn.Cover]]()) { sets, cover in sets + sets.map { $0 + [cover] } + [[cover]] }
+        for set in reached where !(steps.last?.drawn.cover.map(set.contains) ?? false) {
+            dates += endings.compactMap { ended in
+                let covered = time(from: ended, to: now) { steps[$0].drawn.cover.map(set.contains) ?? false }
+                return tileMessageLeft(ended, at: now, covered: covered).map(now.addingTimeInterval)
             }
         }
         return Set(dates).filter { $0 > now }.sorted()
     }
 }
 
-/// How much of its time on screen a message that began at `ended` had left when it was covered; nil: none.
-func tileMessageLeft(_ ended: Date, coveredFrom since: Date) -> TimeInterval? {
-    let left = tileRunEndingShownFor - max(0, since.timeIntervalSince(ended))
-    return left > 0 ? left : nil
+/// How much longer a message that began at `ended` is shown, after `covered` seconds under something; nil: its
+/// time is over. A moment's rounding never adds a drawing with nothing after it.
+func tileMessageLeft(_ ended: Date, at now: Date, covered: TimeInterval) -> TimeInterval? {
+    let left = tileRunEndingShownFor - (now.timeIntervalSince(ended) - covered)
+    return left > 0.001 ? left : nil
 }
 
 /// Each widget size's history, in one App Group file: a timeline is made in whatever process WidgetKit starts.

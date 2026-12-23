@@ -50,8 +50,8 @@ public struct PanelTileCard {
             return tile.with(kept.look)
         }
         let covered = panel.tiles.compactMap { tile -> String? in
-            guard !shown.contains(tile.id), let since = past.coveredSince(tile.id, through: past.history.steps.count - 1) else { return nil }
-            let left = tile.kept.map { tileMessageLeft($0.ended, coveredFrom: since) != nil } ?? false
+            guard !shown.contains(tile.id), past.coversNow(tile.id) else { return nil }
+            let left = tile.kept.map { past.stillHas($0, id: tile.id, at: panel.drawnAt) } ?? false
             let says = left ? tile.kept.map { tile.with($0.look) } ?? tile : tile
             return says.showsTap ? says.accessibilityLabel : nil
         }
@@ -107,24 +107,15 @@ private final class Past {
 
     private func covers(_ index: Int, _ id: String) -> Bool {
         let drawn = history.steps[index].drawn
-        return drawn.covers && drawn.names.contains { $0.id == id } && frames(index)[id] == nil
+        return drawn.cover != nil && drawn.names.contains { $0.id == id } && frames(index)[id] == nil
     }
 
-    /// Since when tile `id` has been covered without a break up to step `index`; nil: it wasn't covered then.
-    func coveredSince(_ id: String, through index: Int) -> Date? {
-        var since: Date?
-        for step in history.steps.indices.prefix(index + 1).reversed() {
-            guard covers(step, id) else { break }
-            since = history.steps[step].from
-        }
-        return since
-    }
+    /// Whether what stands over the card now covers tile `id`.
+    func coversNow(_ id: String) -> Bool { history.steps.indices.last.map { covers($0, id) } ?? false }
 
-    /// Whether `kept` still has time on screen at `date`: its time stood still while its tile was covered.
+    /// Whether `kept` still has time on screen at `date`: its time stands still whenever its tile is covered.
     func stillHas(_ kept: PanelKeptMessage, id: String, at date: Date) -> Bool {
-        guard let last = history.steps.indices.dropLast().last(where: { covers($0, id) }), let since = coveredSince(id, through: last),
-              let left = tileMessageLeft(kept.ended, coveredFrom: since) else { return false }
-        return date < max(history.end(of: last), kept.ended).addingTimeInterval(left)
+        tileMessageLeft(kept.ended, at: date, covered: history.time(from: kept.ended, to: date) { covers($0, id) }) != nil
     }
 }
 
