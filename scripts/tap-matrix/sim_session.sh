@@ -35,6 +35,13 @@ print("\n".join(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for
 # Hearth's App Group on the running Simulator: its folder, or nothing.
 app_group() { xcrun simctl get_app_container "$udid" com.rohit.hearth groups 2>/dev/null | awk -F'\t' '$1=="group.com.rohit.hearth"{print $2}'; }
 
+# This run's Simulator's state as simctl tells it ("Shutdown", "Booted", ...); nothing when it can't be read.
+sim_state() {
+  xcrun simctl list devices -j 2>/dev/null | python3 -I -c '
+import json, sys
+print(next((d["state"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["udid"] == sys.argv[1]), ""))' "$udid" 2>/dev/null
+}
+
 # A case that locked the tiles' record (stub_server.py, lock_tile_record) and never got to free it, as in a stopped run: a folder
 # without write permission can't be deleted with the Simulator.
 free_tiles() {
@@ -105,6 +112,9 @@ method)
   # Its App Group's folder is told only while it runs. It is the same one after the restart.
   group="$(app_group)"; [ -n "$group" ] || { xcrun simctl boot "$udid" >/dev/null 2>&1; xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1; group="$(app_group)"; }
   xcrun simctl shutdown "$udid" >/dev/null 2>&1
+  # A running one could put the old value back over the switch set now: only a stopped one is touched (30 s to get there).
+  for _ in $(seq 1 15); do state="$(sim_state)"; [ "$state" != Shutdown ] || break; sleep 2; done
+  [ "$state" = Shutdown ] || { log "  $m: NOT STARTED: the Simulator didn't shut down (it says: ${state:-nothing})"; exit 1; }
   said="$(python3 -I "$here/safety_alerts.py" "$cases_path" "$m" "$group" 2>&1)" || { log "  $m: NOT STARTED: $said"; exit 1; }
   [ -z "$said" ] || log "  $m: $said"
   xcrun simctl boot "$udid" >/dev/null 2>&1

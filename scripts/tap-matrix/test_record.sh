@@ -209,7 +209,18 @@ rec --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" --out "$t/out2.
 # line by line against the log. sim_session.sh itself runs here, with a stub Simulator and a stub xcodebuild
 # that plays the harness: $PLAY/log is its output, $PLAY/file its result file, $PLAY/rc its exit.
 s="$t/session"; bin="$s/bin"; play="$s/play"; mkdir -p "$bin" "$play" "$s/ev" "$s/w"; export PLAY="$play"
-printf '#!/bin/bash\ncase "$*" in *"list devices"*) echo "{\\"devices\\":{\\"iOS\\":[{\\"udid\\":\\"U-1\\",\\"name\\":\\"tapmatrix-r1\\",\\"state\\":\\"Booted\\",\\"isAvailable\\":true}]}}" ;; *get_app_container*groups*) printf "group.com.rohit.hearth\\t%%s\\n" "$PLAY/group" ;; esac\nexit 0\n' > "$bin/xcrun"; mkdir -p "$play/group"
+# A Simulator that stops and starts as it is told ($PLAY/state), or stays as it is ($STUCK).
+cat > "$bin/xcrun" <<'X'
+#!/bin/bash
+case "$*" in
+  *"list devices"*) echo "{\"devices\":{\"iOS\":[{\"udid\":\"U-1\",\"name\":\"tapmatrix-r1\",\"state\":\"$(cat "$PLAY/state")\",\"isAvailable\":true}]}}" ;;
+  *get_app_container*groups*) printf 'group.com.rohit.hearth\t%s\n' "$PLAY/group" ;;
+  "simctl shutdown "*) [ -n "${STUCK:-}" ] || echo Shutdown > "$PLAY/state" ;;
+  "simctl boot "*) echo Booted > "$PLAY/state" ;;
+esac
+exit 0
+X
+echo Booted > "$play/state"; mkdir -p "$play/group"
 printf '#!/bin/bash\ncat "$PLAY/log"\n[ -f "$PLAY/file" ] && cp "$PLAY/file" "$TEST_RUNNER_TAPMATRIX_RESULTS"\nexit "$(cat "$PLAY/rc")"\n' > "$bin/xcodebuild"
 printf '#!/bin/bash\n[ "$1" = -b ] && shift\nexec "$@"\n' > "$bin/taskpolicy"; printf '#!/bin/bash\n/bin/sleep 0.1\n' > "$bin/sleep"; printf '#!/bin/bash\n' > "$bin/sync"   # the session's 5 s poll and disk sync
 printf '#!/bin/bash\necho "{}"\n' > "$bin/plutil"
@@ -294,6 +305,11 @@ python3 -I "$s/play.py" "$play" fine; session testW
 [ "$code" = 0 ] && grep -q "Safety alerts off for this method, left on by an earlier one" <<<"$out" && python3 -I -c 'import plistlib, sys; assert plistlib.load(open(sys.argv[1], "rb")) == {"widget.blankTaps": 7}' "$switch" \
   && echo "ok   Safety alerts left on by an earlier method are off again, nothing else is touched, and the log says so" || { echo "FAIL safety alerts: $code $out"; exit 1; }
 session testW; [ "$code" = 0 ] && ! grep -q "Safety alerts" <<<"$out" && echo "ok   (control) off already: nothing said" || { echo "FAIL safety alerts, off: $code $out"; exit 1; }
+python3 -I -c 'import plistlib, sys; plistlib.dump({"houseFeatures.safetyEnabled": True}, open(sys.argv[1], "wb"))' "$switch"; cp "$switch" "$t/switch.was"
+rm -f "$s/w/test-testW.log"; STUCK=1 session testW
+[ "$code" = 1 ] && grep -q "NOT STARTED: the Simulator didn't shut down (it says: Booted)" <<<"$out" && cmp -s "$switch" "$t/switch.was" && [ ! -s "$s/w/methods.jsonl" ] && [ ! -e "$s/w/test-testW.log" ] \
+  && echo "ok   a Simulator that stays up: its settings aren't touched and the method isn't started" || { echo "FAIL safety alerts, still up: $code $out"; exit 1; }
+session testW; [ "$code" = 0 ] && grep -q "left on by an earlier one" <<<"$out" && echo "ok   (control) the same one, once it stops" || { echo "FAIL safety alerts, control: $code $out"; exit 1; }
 rm -f "$s/w/test-testW.log"; mv "$play/group" "$play/gone"; session testW; mv "$play/gone" "$play/group"
 [ "$code" = 1 ] && grep -q "NOT STARTED: Safety alerts couldn't be set" <<<"$out" && [ ! -s "$s/w/methods.jsonl" ] && [ ! -s "$s/r.jsonl" ] && [ ! -e "$s/w/test-testW.log" ] \
   && echo "ok   the switch can't be set: the method isn't started, and has no result" || { echo "FAIL safety alerts, no folder: $code $out"; exit 1; }
