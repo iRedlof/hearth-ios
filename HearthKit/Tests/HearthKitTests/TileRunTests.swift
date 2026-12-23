@@ -217,6 +217,34 @@ struct TileRunTests {
         #expect(drawn(store, made: next, at: next).readings.first == "Running…")
     }
 
+    @Test("\"Not confirmed\" drawn ahead at the bound rests 3 s, whether or not its call had left (QA-270)", arguments: [0.1, 0.5])
+    func restsAtTheBoundDrawnAhead(_ made: TimeInterval) async throws {
+        let store = self.store(), calls = FakeCalls(), read = t.addingTimeInterval(made)
+        let run = try #require(try store.tap(id: script, turnOn: true, shown: "", now: t).run)
+        if made > 0.3 { _ = try store.claimDispatch(run, preflightEnded: t.addingTimeInterval(0.3), monotonicAge: 0.3, now: t.addingTimeInterval(0.3)) }
+        let ahead = store.runs(of: [script], drawnIn: "quick|1", at: read)
+        if made < 0.3 { _ = try store.claimDispatch(run, preflightEnded: t.addingTimeInterval(0.3), monotonicAge: 0.3, now: t.addingTimeInterval(0.3)) }
+        try store.finish(run, .unconfirmed, now: t.addingTimeInterval(20))
+        for (after, sent) in [(25.0, 0), (27.9, 0), (28.0, 1)] {
+            let now = t.addingTimeInterval(after), look = tileRunLook(ahead[script], on: nil, now: now, readAt: read)
+            #expect(look.readings == ["Not confirmed"])
+            try await tap(store, script, shown: look.token, calls: calls, at: now)
+            #expect(calls.count == sent, "\(after) s after the tap")
+        }
+        #expect(tileRunRedrawDates(ahead, after: read).prefix(2) == [t.addingTimeInterval(25), t.addingTimeInterval(28)])
+    }
+
+    @Test("An end first drawn late still rests, and a redraw never cuts its rest short (QA-270)", arguments: [27, 119.0])
+    func restsWhenFirstDrawnLate(_ late: TimeInterval) async throws {
+        let store = self.store(), calls = FakeCalls()
+        try await tap(store, script, shown: "", calls: calls, at: t, readTook: 5)
+        let made = t.addingTimeInterval(5 + late), again = made.addingTimeInterval(1.5)
+        #expect(drawn(store, made: made, at: made).readings.first == "Running…")
+        _ = try store.tap(id: plug, turnOn: true, shown: "", now: again)
+        #expect(drawn(store, made: again, at: again).readings.first == "Running…")
+        #expect(drawn(store, made: again, at: made.addingTimeInterval(3)).readings.isEmpty)
+    }
+
     @Test("A first drawing that can't be recorded still rests (QA-270)")
     func restsWithoutARecord() async throws {
         let storage = FullStorage(), store = self.store(storage), calls = FakeCalls()
@@ -237,7 +265,7 @@ struct TileRunTests {
         let soon = t.addingTimeInterval(7)
         #expect(run(script, .done).endIsNews(soon) && run(script, .unconfirmed).endIsNews(soon))
         for other in [run(script, .notSent), run(script, nil), run(plug, .done), run(plug, .unconfirmed)] { #expect(!other.endIsNews(soon)) }
-        #expect(!run(script, .done).endIsNews(t.addingTimeInterval(5 + tileRunBound)), "opened later: live at once")
+        #expect(!run(script, .done).endIsNews(t.addingTimeInterval(5 + 120)), "opened later: live at once")
         #expect(!run(script, .done).endIsNews(t.addingTimeInterval(-60)), "a clock moved back")
         var back = run(script, .done)
         back.restsUntil = t.addingTimeInterval(3600)
@@ -251,7 +279,7 @@ struct TileRunTests {
         _ = store.runs(of: [script], drawnIn: "quick|1", at: t.addingTimeInterval(7))
         #expect(store.runs()[script]?.endDrawn == ["quick|1": t.addingTimeInterval(7)])
         #expect(store.runs()[script]?.restsUntil == nil)
-        _ = try store.tap(id: plug, turnOn: true, shown: "", now: t.addingTimeInterval(60))
+        _ = try store.tap(id: plug, turnOn: true, shown: "", now: t.addingTimeInterval(180))
         #expect(store.runs()[script]?.ending == .done)
         #expect(store.runs()[script]?.endDrawn == nil)
     }
@@ -456,7 +484,7 @@ struct TileRunTests {
         let store = self.store()
         let begun = try #require(try store.tap(id: script, turnOn: true, shown: "", now: t).run)
         let bound = t.addingTimeInterval(tileRunBound), gone = bound.addingTimeInterval(tileRunEndingShownFor)
-        #expect(tileRunRedrawDates(store.runs(), after: t) == [bound, gone])
+        #expect(tileRunRedrawDates(store.runs(), after: t) == [bound, bound.addingTimeInterval(3), gone])
         #expect(tileRunNextRead(store.runs(), now: t, normal: gone) == t.addingTimeInterval(tileRunReadBackAfter))
         #expect(tileRunNextRead(store.runs(), now: bound, normal: gone) == gone)
         // Never claimed, read once it can't be: not sent. Drawn ahead while it still could be: not known.
@@ -480,12 +508,16 @@ struct TileRunTests {
 
     @Test("A tile drawn ahead as not confirmed, tapped once the run is known not sent")
     func drawnAheadThenKnown() throws {
-        let now = t.addingTimeInterval(tileRunBound + 1)
+        let early = t.addingTimeInterval(tileRunBound + 1), now = t.addingTimeInterval(tileRunBound + 3)
         for (id, decision) in [(script, TileTapDecision.start), (plug, .used)] {
             let store = self.store()
             _ = try store.tap(id: id, turnOn: true, shown: "", now: t)
             let ahead = tileRunLook(store.runs()[id], on: false, now: now, readAt: t)
             #expect(ahead.readings == (id == script ? ["Not confirmed"] : ["No answer · Check again", "No answer · Check", "No answer"]))
+            // The script's key rests 3 s from the bound (QA-270); drawn as not sent, it can be tried again at once.
+            let resting = tileRunLook(store.runs()[id], on: false, now: early, readAt: t).token
+            #expect(try store.tap(id: id, turnOn: true, shown: resting, now: early).decision == .used)
+            #expect(tileTapDecision(shown: try token(store, id, on: false, now: early), last: store.runs()[id], now: early) == .start)
             // The switch's key only checks: the redraw says "Not sent".
             #expect(try store.tap(id: id, turnOn: true, shown: ahead.token, now: now).decision == decision)
         }

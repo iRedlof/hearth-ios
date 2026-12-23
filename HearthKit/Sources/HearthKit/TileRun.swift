@@ -61,6 +61,8 @@ public let tileScriptRepeatAfter: TimeInterval = 3
 /// The widget reads every tile again before it draws the end, so a drawing that first shows it also rests
 /// `tileScriptRepeatAfter`, counted once per widget and size: later drawings don't start it again.
 public let tileScriptRestAfterEnd: TimeInterval = 1
+/// How long after a script's end a drawing may be the first to show it: well past several reads that time out.
+let tileScriptEndIsNewsFor: TimeInterval = 120
 
 public enum TileRunPhase: String, Sendable, Equatable {
     case idle, running, notSent, unconfirmed
@@ -101,18 +103,27 @@ extension TileRun {
         return age >= -widgetDispatchSkewTolerance && age < tileScriptRestAfterEnd
     }
 
-    /// Whether the drawing this was read for still rests at `now`.
+    /// Whether the drawing this was read for still rests at `now`. One read before the run ended turns to "Not
+    /// confirmed" at the bound, by an entry drawn ahead: its key was "Running…" until then, so it rests as well.
     func rests(_ now: Date) -> Bool {
+        if isScript, ending == nil {
+            let past = now.timeIntervalSince(startedAt) - tileRunBound
+            return past >= 0 && past < tileScriptRepeatAfter
+        }
         guard let left = restsUntil?.timeIntervalSince(now) else { return false }
         return left > 0 && left <= tileScriptRepeatAfter + widgetDispatchSkewTolerance
     }
 
-    /// Whether a drawing made at `now` may be the first to show that this script's run ended. Later than the
-    /// longest a tile reads "Running…", its key was live before.
+    /// Whether a drawing made at `now` may be the first to show that this script's run ended.
     func endIsNews(_ now: Date) -> Bool {
         guard isScript, ending == .done || ending == .unconfirmed, let endedAt else { return false }
         let age = now.timeIntervalSince(endedAt)
-        return age >= -widgetDispatchSkewTolerance && age < tileRunBound
+        return age >= -widgetDispatchSkewTolerance && age < tileScriptEndIsNewsFor
+    }
+
+    /// Whether its first drawings still matter at `now`: one may yet be the first, or still rests.
+    func endDrawnCounts(_ now: Date) -> Bool {
+        endIsNews(now) || (endDrawn ?? [:]).values.contains { now < $0.addingTimeInterval(tileScriptRepeatAfter) }
     }
 
     /// Whether a new tap at `now` may not start: a call may be in flight, or its script just ran or may have.
@@ -133,6 +144,7 @@ extension TileRun {
         case nil:
             let bound = startedAt.addingTimeInterval(tileRunBound)
             dates = [bound, bound.addingTimeInterval(tileRunEndingShownFor)]
+                + (isScript ? [bound.addingTimeInterval(tileScriptRepeatAfter)] : [])
         }
         return dates.filter { $0 > now }
     }
@@ -214,7 +226,7 @@ func tileRunLook(_ run: TileRun?, on: Bool?, now: Date, readAt: Date? = nil) -> 
     var phase = run.phase(now: now, readAt: readAt)
     if phase == .unconfirmed || phase == .notSent, !run.isScript, on == run.turnOn { phase = .idle }
     // A resting key says what it says; its tap is one made while the script ran.
-    let token = TileTapToken(run: run, phase: run.rests(now) ? .running : phase).encoded
+    let token = TileTapToken(run: run, phase: phase != .notSent && run.rests(now) ? .running : phase).encoded
     let readings: [String] = switch phase {
     case .idle: []
     case .running: run.isScript ? TileRunCopy.running : [run.turnOn ? TileRunCopy.turningOn : TileRunCopy.turningOff]
@@ -288,7 +300,7 @@ public struct TileRunStore: Sendable {
     /// rests too but starts nothing.
     public func runs(of ids: [String], drawnIn place: String?, at now: Date) -> [String: TileRun] {
         runs().filter { ids.contains($0.key) }.mapValues { run in
-            guard run.endIsNews(now) else { return run }
+            guard run.endIsNews(now) || place.flatMap({ run.endDrawn?[$0] }) != nil else { return run }
             var drawn = run
             drawn.restsUntil = firstDrawn(run, in: place, at: now).addingTimeInterval(tileScriptRepeatAfter)
             return drawn
@@ -392,7 +404,7 @@ public struct TileRunStore: Sendable {
             guard let next = body(last) else { return nil }
             wrote = true
             let merged = all.merging([key: next]) { _, new in new }.mapValues { run in
-                guard run.endDrawn != nil, !run.endIsNews(now) else { return run }
+                guard run.endDrawn != nil, !run.endDrawnCounts(now) else { return run }
                 var old = run
                 old.endDrawn = nil
                 return old
