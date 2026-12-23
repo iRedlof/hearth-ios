@@ -356,7 +356,7 @@ final class TapMatrix {
 
     private func runCase(_ c: [String: Any], gid: String, frame: () -> CGRect, base: String, reseed: () -> Void) {
         currentCase = c["id"] as? String   // every runner's cases answer by id (re-review I-3: the CP card's did not)
-        proofWords = []; proofBefore = nil   // a widget case never inherits an app case's proofs
+        alertNote = nil; proofWords = []; proofBefore = nil   // a widget case never inherits an app case's proofs
         let row = c["row"] as? String ?? "?"
         let target = c["target"] as? [String: Any] ?? [:]
         var expect = c["expect"] as? [String: Any] ?? [:]
@@ -496,6 +496,23 @@ final class TapMatrix {
                     if let from = step["gapFrom"] as? String { doubleTapMarks = Self.markGap(written: appSaid(category: words[0], words: from, since: since), starts: at) }
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
+                } else if let whole = step["waitSinceTap"] as? Double {
+                    Thread.sleep(forTimeInterval: max(0, whole - Date().timeIntervalSince(tappedAt)))
+                } else if let title = step["alertSaid"] as? String {
+                    // Hearth's own notification, read from its banner, not tapped. Written down whether it came: iOS shows none without
+                    // permission. `never`: a title that must not come instead.
+                    let limit = step["lookFor"] as? Double ?? 60, never = step["never"] as? String ?? ""
+                    let banner = { (words: String) in self.springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+                    alertNote = " ALERT NOT READ: no banner '\(title)' in \(Int(limit)) s"
+                    while Date().timeIntervalSince(tappedAt) < limit {
+                        if !never.isEmpty, banner(never).exists { lastAmbiguity = "WRONG ALERT: '\(never)'"; return false }
+                        if banner(title).exists {
+                            alertNote = String(format: " alert '%@' seen %.0f s after the tap", title, Date().timeIntervalSince(tappedAt))
+                            Render.shot("tapmatrix__alert__\(Self.slug(title))", group: "tap-matrix", reached: title, shows: alertNote ?? "", source: "SpringBoard")
+                            break
+                        }
+                        Thread.sleep(forTimeInterval: 0.5)
+                    }
                 } else if let service = step["readAfter"] as? String {
                     // The widget has read Home Assistant again since its late answer (`serviceLate`): the drawing on its way is the
                     // first one that knows of the end. Not read in 12 s: the case fails, untapped.
@@ -1435,6 +1452,7 @@ final class TapMatrix {
         out["widgetRechecks"] = log.entries.filter(StubLog.isWidgetRecheck).count
         out["minutes"] = log.commands.compactMap { $0.1 }
         if !log.services.isEmpty { out["calls"] = log.calls }
+        if log.services.count > 1 { out["times"] = log.serviceTimes }
         if !log.commands.isEmpty { out["chargers"] = log.chargers }
         return out
     }
@@ -1533,7 +1551,7 @@ final class TapMatrix {
         let outcome = expect["outcome"] as? String ?? "noop"
         titleMiss = nil
         var stepDetail = ""
-        defer { stepBefore = nil; keysBefore = nil; sigBefore = nil; blindTap = nil; doubleTapGap = nil; doubleTapMarks = nil; rehostFault = nil; pictureBefore = nil; openStep = nil }   // measured before each tap, used by this judge only
+        defer { stepBefore = nil; keysBefore = nil; sigBefore = nil; blindTap = nil; doubleTapGap = nil; doubleTapMarks = nil; alertNote = nil; rehostFault = nil; pictureBefore = nil; openStep = nil }   // measured before each tap, used by this judge only
         let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? Self.sendWait) : 4
         var front = "springboard"
         let judgeStart = Date()
@@ -1773,6 +1791,11 @@ final class TapMatrix {
             pass = noSheet && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty && cardStays
         case "sends":
             pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
+            if expect["secondAfter"] != nil {
+                let times = log.serviceTimes
+                if let why = StubLog.spacingFault(expect, times: times) { pass = false; stepDetail += " " + why }
+                else { stepDetail += String(format: " the second send came %.1f s after the first", times[1] - times[0]) }
+            }
             if expect["turns"] as? Bool == true {
                 if let turn = tile?.turn { stepDetail += Self.tileNote(turn) }
                 if pass, tile?.turn?.seconds == nil { pass = false; titleMiss = tile?.miss ?? "TILE: its new state was never looked for" }
@@ -1836,7 +1859,7 @@ final class TapMatrix {
         if sealed != nil { pass = false }
         let fault = readFaults.first ?? rehostFault ?? Self.harnessFault(sealed, last)
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent)\(Self.lateNote(sent, last.commands.map { $0.0 } + last.services)) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
-            + stepDetail + Self.gapNote(doubleTapGap) + (doubleTapMarks ?? "")
+            + stepDetail + Self.gapNote(doubleTapGap) + (doubleTapMarks ?? "") + (alertNote ?? "")
             + (blindTap.map { " the second tap was blind at the base's '\($0)' key slot (step not yet in AX)" } ?? "")
             + (rehostFault.map { " RE-HOST FAULT: \($0)" } ?? "") + (titleMiss.map { " " + $0 } ?? "")
             + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))") + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
@@ -2106,6 +2129,11 @@ final class TapMatrix {
             keys[tap.replacingOccurrences(of: "^Try again[:,] ", with: "", options: .regularExpression)]
         }
         if let service = expect["service"] as? String, !leavesOperation([service]).isEmpty, !out.contains(service) { out.append(service) }
+        // The one case whose command Hearth itself sends again (W-ALARM-SAFETY-ARM, #333): exactly as often as it says. The table's
+        // tests let no other case have `secondAfter`.
+        if expect["secondAfter"] != nil, let service = expect["service"] as? String, let count = expect["count"] as? Int {
+            while out.filter({ $0 == service }).count < count { out.append(service) }
+        }
         return out
     }
 
@@ -3253,6 +3281,8 @@ final class TapMatrix {
     private var doubleTapGap: TimeInterval?
     /// And how that fell between Hearth's own marks (QA-252), in words.
     private var doubleTapMarks: String?
+    /// What `alertSaid` read of Hearth's notification after the last tap.
+    private var alertNote: String?
     /// Labels the last re-host read drew on two lines (recorded: coordinator, 2026-12-22, the Snooze keys).
     private var lastWrapped: [String] = []
 
@@ -4643,6 +4673,14 @@ final class TapMatrix {
         /// When each service call reached the stub (its own clock, which is this Mac's).
         var serviceTimes: [Double] {
             entries.filter { $0["method"] as? String == "POST" && ($0["path"] as? String)?.hasPrefix("/api/services/") == true }.compactMap { $0["t"] as? Double }
+        }
+        /// Whether the second of exactly two calls came as long after the first as the case says ([at least, at most], in seconds, by the
+        /// stub's clock): the fault, or nil (pure, self-tested).
+        static func spacingFault(_ expect: [String: Any], times: [Double]) -> String? {
+            guard let window = expect["secondAfter"] as? [Double] else { return nil }
+            guard window.count == 2, times.count == 2 else { return "SECOND SEND: \(times.count) calls, not two" }
+            let gap = times[1] - times[0]
+            return gap >= window[0] && gap <= window[1] ? nil : String(format: "SECOND SEND: %.1f s after the first, not %.0f to %.0f s", gap, window[0], window[1])
         }
         /// What each service call carried, in the order of `services`.
         var bodies: [[String: Any]] {

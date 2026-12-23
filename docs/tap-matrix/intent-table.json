@@ -1684,6 +1684,24 @@
    "today": "`WidgetRefreshIntent`"
   },
   {
+   "context": "Alarm · disarmed, Safety alerts on, the panel never confirms",
+   "expected": "acts in place: sends `alarm_arm_home` exactly twice. The second comes from Hearth itself, 20 to 100 s after the first, and never a third. Then the card offers \"Try again: Arm home\". Watched until 100 s after the tap: Hearth looks ten times, 2 s apart, before it sends again; it may send until 90 s after the tap, and a request gives up after 10 s. The notification \"Home alarm won't arm (Home)\" is written down when it's seen, not yet judged; \"Couldn't confirm the alarm armed\" instead of it fails",
+   "flag": "NEW (coordinator, 2026-12-23; not yet seen by the owner)",
+   "id": "W-ALARM-SAFETY-ARM",
+   "section": "6b. Widget-specific controls",
+   "target": "Arm home, tapped once",
+   "today": "`AlarmControlIntent`, then `runArmSafetyRetry` (#333)"
+  },
+  {
+   "context": "Alarm · armed, Safety alerts on, the panel never confirms",
+   "expected": "acts in place: sends `alarm_disarm` exactly once; a Disarm is never sent again by itself. Then the card offers \"Try again: Disarm\". Watched until 100 s after the tap, as long as an Arm could still be sent again (W-ALARM-SAFETY-ARM)",
+   "flag": "NEW (coordinator, 2026-12-23; not yet seen by the owner)",
+   "id": "W-ALARM-SAFETY-DISARM",
+   "section": "6b. Widget-specific controls",
+   "target": "Disarm, tapped once",
+   "today": "`AlarmGatedIntent`; #333 sends only an Arm again"
+  },
+  {
    "context": "Alarm · no door chosen",
    "expected": "opens app at the Alarm widget page (setup)",
    "flag": "OK",

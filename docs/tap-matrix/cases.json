@@ -24447,6 +24447,102 @@
    "cases": [
     {
      "expect": {
+      "count": 2,
+      "entity": "alarm_control_panel.home_alarm",
+      "outcome": "sends",
+      "secondAfter": [
+       20,
+       100
+      ],
+      "service": "alarm_control_panel.alarm_arm_home",
+      "then": [
+       "Try again: Arm home"
+      ]
+     },
+     "id": "ws:alarm-safety-arm#0",
+     "row": "W-ALARM-SAFETY-ARM",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Arm home"
+       },
+       {
+        "alertSaid": "Home alarm won't arm (Home)",
+        "lookFor": 70,
+        "never": "Couldn't confirm the alarm armed"
+       },
+       {
+        "waitSinceTap": 100
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-safety-arm",
+   "method": "testWidgetSafetyAlerts",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door",
+    "safetyAlerts": true
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "alarm_control_panel.home_alarm",
+      "outcome": "sends",
+      "service": "alarm_control_panel.alarm_disarm",
+      "then": [
+       "Try again: Disarm"
+      ]
+     },
+     "id": "ws:alarm-safety-disarm#0",
+     "row": "W-ALARM-SAFETY-DISARM",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Disarm"
+       },
+       {
+        "waitSinceTap": 100
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-safety-disarm",
+   "method": "testWidgetSafetyAlerts",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_home"
+     }
+    },
+    "marker": "Front door",
+    "safetyAlerts": true
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "outcome": "opensApp",
       "screen": "reconnect"
      },
@@ -48716,5 +48812,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "5e3365f8449c4af4b5a821d5f872aa1075e47e3a3840b8deb36e9c071206d306"
+ "tableSha256": "7829a1ba5c4d79579a65048b7437690e582eebb2decd467f9cb83f4a8efc6b59"
 }
