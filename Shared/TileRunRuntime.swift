@@ -22,10 +22,11 @@ enum TileRunRuntime {
             name: TileRunStore.recordName, maximumBytes: TileRunStore.maximumBytes), scope: scope, unwritten: unwritten)
     }
 
-    /// The last taps on the entities a widget shows, whichever widget they were made on.
-    static func runs(of ids: [String]) -> [String: TileRun] {
+    /// The last taps on the entities a widget shows, whichever widget they were made on, as a
+    /// drawing made at `now` shows them. `family` nil: a snapshot (`TileRunStore.runs(of:drawnIn:at:)`).
+    static func runs(of ids: [String], kind: String, family: WidgetFamily?, at now: Date) -> [String: TileRun] {
         guard let scope = HaConfigStore.context()?.scope, let store = store(scope: scope) else { return [:] }
-        return store.runs().filter { ids.contains($0.key) }
+        return store.runs(of: ids, drawnIn: family.map { "\(kind)|\($0.rawValue)" }, at: now)
     }
 
     /// The widgets that show `id`: a script chosen on both draws one run on both.

@@ -201,16 +201,19 @@ struct QuickProvider: TimelineProvider {
         nonisolated(unsafe) let completion = completion
         Task {
             let snap = await Self.fetch()
-            completion(QuickEntry(date: .now, snap: snap.drawing(TileRunRuntime.runs(of: snap.keys.map(\.id)), at: .now)))
+            let now = Date()
+            let runs = TileRunRuntime.runs(of: snap.keys.map(\.id), kind: TileRunRuntime.quickKind, family: nil, at: now)
+            completion(QuickEntry(date: now, snap: snap.drawing(runs, at: now)))
         }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuickEntry>) -> Void) {
         nonisolated(unsafe) let completion = completion
+        let family = context.family
         Task {
             let snap = await QuickProvider.fetch()
             // Read after the entities: a run that ended meanwhile is drawn ended.
-            let runs = TileRunRuntime.runs(of: snap.keys.map(\.id))
             let now = Date()
+            let runs = TileRunRuntime.runs(of: snap.keys.map(\.id), kind: TileRunRuntime.quickKind, family: family, at: now)
             let entries = ([now] + tileRunRedrawDates(runs, after: now)).map {
                 QuickEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now))
             }
@@ -251,16 +254,19 @@ struct FavouritesProvider: TimelineProvider {
         nonisolated(unsafe) let completion = completion
         Task {
             let snap = await Self.fetch()
-            completion(FavouritesEntry(date: .now, snap: snap.drawing(TileRunRuntime.runs(of: snap.items.map(\.id)), at: .now)))
+            let now = Date()
+            let runs = TileRunRuntime.runs(of: snap.items.map(\.id), kind: TileRunRuntime.favouritesKind, family: nil, at: now)
+            completion(FavouritesEntry(date: now, snap: snap.drawing(runs, at: now)))
         }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<FavouritesEntry>) -> Void) {
         nonisolated(unsafe) let completion = completion
+        let family = context.family
         Task {
             let snap = await FavouritesProvider.fetch()
             // Read after the entities: a run that ended meanwhile is drawn ended.
-            let runs = TileRunRuntime.runs(of: snap.items.map(\.id))
             let now = Date()
+            let runs = TileRunRuntime.runs(of: snap.items.map(\.id), kind: TileRunRuntime.favouritesKind, family: family, at: now)
             let entries = ([now] + tileRunRedrawDates(runs, after: now)).map {
                 FavouritesEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now))
             }
