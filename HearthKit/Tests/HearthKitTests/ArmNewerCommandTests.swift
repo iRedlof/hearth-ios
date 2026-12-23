@@ -138,6 +138,21 @@ struct ArmNewerCommandTests {
         }
     }
 
+    @Test("An Arm the retry sends counts as sent from then on, also if the first one never left")
+    func countsAsSent() async throws {
+        let house = House(), arm = try house.failedArm(sent: false)
+        #expect(try await Self.send(arm, house) == 1)
+        #expect(try house.store.snapshot().armCheck?.sent == true)
+    }
+
+    @Test("Its time runs out while the checks read their files: it isn't sent, and isn't kept")
+    func lateDuringTheChecks() async throws {
+        let house = House(), arm = try house.failedArm(), asked = Seen()
+        #expect(try await Self.send(arm, house, inTime: { asked.add(""); return asked.lines.count == 1 }) == 0)
+        #expect(asked.lines.count == 2)
+        #expect(try house.store.hearthArm(Self.panel) == nil)
+    }
+
     @Test("Too late, or another account's: it isn't sent, isn't kept, and isn't told as sent")
     func notAllowed() async throws {
         let late = House(), arm = try late.failedArm(sent: false)
