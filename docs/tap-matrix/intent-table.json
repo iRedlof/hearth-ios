@@ -623,7 +623,7 @@
   },
   {
    "context": "Rejoin step open: Not yet / Rejoin",
-   "expected": "closes the step / sends `unsnooze`",
+   "expected": "closes the step / sends `rejoin`",
    "flag": "GAP",
    "id": "CPW-X-REJOIN-STEP",
    "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
@@ -1235,7 +1235,7 @@
   },
   {
    "context": "19-snoozed",
-   "expected": "opens in-card step \"Tap Rejoin again to go back in line\" (F-85), then sends `unsnooze`",
+   "expected": "opens in-card step \"Tap Rejoin again to go back in line\" (F-85), then sends `rejoin`",
    "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "LA-19-REJOIN",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",

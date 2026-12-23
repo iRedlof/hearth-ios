@@ -128,7 +128,7 @@ The Stage column for all of these rows is: ALL run stages (01–28, 02-in-line-l
 | CPW-X-PROMPTUP-OPEN | Not charging / unplugged past the deadline (F-86c) | Open app (only key) | opens ChargePoint app | `cpAskingElapsedKeys` | GAP |
 | CPW-X-LATEDONE | Keep charging / I'm done tapped just past the deadline (F-86c) | that key | not sent: "… wasn't sent · Check again", then a refresh. No app. | runtime | GAP |
 | CPW-X-STOP-STEP | Stop step open: Not yet / Stop | each | closes the step / sends `stop` | intents | GAP (= CPW-23-STOPANS) |
-| CPW-X-REJOIN-STEP | Rejoin step open: Not yet / Rejoin | each | closes the step / sends `unsnooze` | intents | GAP |
+| CPW-X-REJOIN-STEP | Rejoin step open: Not yet / Rejoin | each | closes the step / sends `rejoin` | intents | GAP |
 | CPW-X-STALE-KEYS | Brain unreachable, the last card kept (stale + dot) | any key | the same as the live stage, but the runtime refuses a tap on a changed card: an in-place "not sent" message. Never the app. | `CpBrainNotice.checkFailed` | GAP |
 | CPW-X-PENDING-LEAVE | In line, pending (before the waitlist opens; lineKind pending, hollow tracker) | Leave | opens in-widget step "Leave the waitlist?" | confirm | GAP |
 
@@ -207,7 +207,7 @@ There is no ↻ on the Live Activity.
 | LA-16-NOTYET / -10 / -30 / -60 | 16-snooze-asks | the same | closes / sends `snooze` 10/30/60 | same | OK |
 | LA-17-NOTYET / -LEAVE | 17-leave-asks | the same | closes / sends `leave` | same | OK |
 | LA-18-OPEN / -LEAVE | 18-offer-time-up | Open app / Leave | opens ChargePoint app / opens in-card step Leave | Link / liveAsk | OK |
-| LA-19-REJOIN | 19-snoozed | Rejoin | opens in-card step "Tap Rejoin again to go back in line" (F-85), then sends `unsnooze` | `.openHearth` → **opens Hearth at CP details** | OK (fixed on main: QA-109, #288; expected to pass) |
+| LA-19-REJOIN | 19-snoozed | Rejoin | opens in-card step "Tap Rejoin again to go back in line" (F-85), then sends `rejoin` | `.openHearth` → **opens Hearth at CP details** | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-19-LEAVE | 19-snoozed | Leave | opens in-card step Leave | liveAsk | OK |
 | LA-20-OPEN / -SNOOZE | 20-on-hold | Open app / Snooze | opens ChargePoint app / opens in-card step Snooze | Link / liveAsk | OK |
 | LA-21-KEEP | 21-not-charging, 22-unplugged | Keep charging | acts in place: sends `still` at once (F-105 Q6). Never the app. | `.openHearth` → **opens Hearth** | OK (fixed on main: QA-109, #288; expected to pass) |

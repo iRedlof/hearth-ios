@@ -247,7 +247,9 @@ assert all(g["seed"]["marker"] != "Home Alarm" for g in groups if g["surface"] =
 for sid, keys in cases.LA_STAGE_KEYS.items():
     assert [k["label"] for k in seeds["la:" + sid]["gated"]] == keys, sid
     for key in seeds["la:" + sid]["gated"]: assert any(c["row"] == key["row"] and c["target"].get("label") == key["label"] for c in seeds["la:" + sid]["cases"]), (sid, key)
-assert [c["row"] for c in seeds["la:08-offer-snoozes-unknown"]["cases"]] == ["LA-08-SECOND", "LA-04-ACCEPT", "LA-07-LEAVE"]
+assert [c["row"] for c in seeds["la:08-offer-snoozes-unknown"]["cases"]] == ["LA-08-SECOND", "LA-04-ACCEPT"]
+# F-105 Q5 (QA-104): an unknown snooze count draws Snooze, never Leave, on all three cards.
+for card in ("cpw", "la", "di"): assert {c["target"].get("label") for c in seeds[card + ":08-offer-snoozes-unknown"]["cases"]} == {"Accept now", "Snooze"}, card
 try: cases.lock_keys("la:x", ["Accept now", "Leave"], [("R", k("Leave"), {})]); raise AssertionError("an untapped key")
 except SystemExit: pass
 for w in cases.STAMPED: assert [key for key in seeds["w:" + w]["gated"] if key["row"] == "W-ALL-STAMP" and key["texts"] == ["Checked", "Checking"]], w
@@ -450,6 +452,14 @@ with tempfile.TemporaryDirectory() as d:
     def sent(): return [e["body"]["command"] for e in call("/_stub/log?since=0")[1]["entries"] if e.get("method") == "POST" and e["path"].endswith("/phone/command")]
     def accept(rid): assert call(phone + "command", {"command": "accept", "requestId": rid}) == (202, {"requestId": rid})
     def rows(): return [(r["id"], r["outcome"]) for r in call(phone + "snapshot")[1]["requests"]]
+    # Signed out: the renewal is refused in Home Assistant's own words, which Hearth's rule must know (haRefusedSignIn).
+    def refused(path):
+        try: call(path); raise AssertionError(path)
+        except urllib.error.HTTPError as e: return e.code, json.load(e)
+    call("/_stub/stage", {"id": "s", "ha": 401}); code_, body_ = refused("/auth/token")
+    rule = source("HearthCore/Sources/HearthCore/HaClient.swift"); rule = rule[rule.index("func haRefusedSignIn("):]
+    assert code_ == 400 and f'"{body_["error"]}"' in rule[rule.index("case 400, 401:"):].split("\n")[0] and refused("/api/states")[0] == 401
+    call("/_stub/stage", {"id": "s", "ha": 503}); assert refused("/auth/token")[0] == 503
     call("/_stub/stage", {"id": "s", "commandMode": "lost"}); assert stub.STATE["commandMode"] == "lost"; accept("a"); accept("a")
     assert rows() == [] and sent() == ["accept", "accept"], sent()
     accept("b"); assert rows() == [] and sent() == ["accept"] * 3 + ["accept (a new request id)"], sent()
@@ -647,7 +657,13 @@ sends = set(words_re.findall(r'"(\w+)"', own)) | set(words_re.findall(r'word: "(
 used = {c["expect"]["command"] for g in seeds.values() for c in g["cases"] if c["expect"].get("command")} | \
        {w for g in seeds.values() for c in g["cases"] for s in (c["target"].get("steps") or []) for w in s.get("sent") or [] if "." not in w}
 assert {"accept", "rejoin", "joinAuto", "checkPlugs"} <= sends and "unsnooze" not in sends and used <= sends, ("a case waits for a word the phone never sends", used - sends)
-print("ok   every command a case waits for is a word the phone sends")
+kinds = source("brain/Sources/BrainCore/API/CommandQueue.swift"); kinds = kinds[kinds.index("enum BrainCommandKind"):]; kinds = kinds[:kinds.index("public var action")]
+takes = {w for line in words_re.findall(r"^    case (.+)$", kinds, words_re.M) for w in line.split(", ")}
+assert {"accept", "rejoin", "joinAuto"} <= takes and used <= takes, ("a case waits for a word the brain doesn't take", used - takes)
+said = {(r["id"], w) for r in json.load(open("docs/tap-matrix/intent-table.json"))["rows"] if r["id"].startswith(("CPW-", "CPB-", "LA-", "DI-"))
+        for w in words_re.findall(r"sends `(\w+)`", r["expected"])}
+assert ("LA-19-REJOIN", "rejoin") in said and {w for _, w in said} <= sends & takes, ("a row names a word that is never sent", sorted(x for x in said if x[1] not in sends & takes))
+print("ok   every command a case waits for, or a row names, is a word the phone sends and the brain takes")
 assert {k[1] for k in answers if k[0] == "cpb"} == {"join", "joinAuto", "autoOff", "autoOn"}
 modes = {}
 for gid, g in seeds.items():
