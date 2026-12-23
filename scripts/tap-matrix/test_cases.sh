@@ -862,7 +862,7 @@ for o in ("busy", "opensApp", "sends"): assert cannot_pass([{"id": "g", "cases":
 assert "liveTextLabels(in: frame()).contains(word)" in covered and "changed && workingText == nil" in judge
 # What moves in each working case, and where the app draws it: its own rings, sizes and words.
 moving = {(g["id"], c["row"]): c["expect"]["moving"] for g in groups for c in g["cases"] if c["expect"].get("moving")}
-assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []}, ("near:ChargePoint-04-offer:RingSpots", "CPW-13-WORKING"): {"ring": True, "line": []},
+assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []}, ("near:ChargePoint-04-offer:RingSpots", "CPW-13-WORKING"): {"ring": True, "line": []}, ("near:ChargePoint-21-not-charging:KeepRing", "CPW-ALL-WORKING"): {"ring": True, "line": []},
                   ("ws:lock-held", "W-ALL-WORKING"): {"ring": False, "line": ["Locking front door…", "Waiting for the lock…"]},
                   **{(f"cpw:{sid}:slow:{command}", "CPW-ALL-WORKING"): {"ring": True, "line": []} for sid, _, _, command, *_ in cases.CPW_COMMANDS}}, moving
 # Every command names itself while it runs and once it failed: a case that lets any command's words through hides a mix-up (QA-209).
@@ -1076,14 +1076,19 @@ near_text = eng[eng.index('step["tapTextNear"]'):eng.index('step["tapSpot"]')]; 
 print("ok   QA-177: every card's stamp is tapped while its reload waits")
 # ChargePoint's moving and waiting parts: proof runs only; an open question is proven open before the tap, and stays.
 spots = [g for g in near if any("tapSpot" in s for c in g["cases"] for s in c["target"].get("steps", []))]
-assert {g["method"] for g in spots} == {"testNearChargePoint" + n for n in ("ClockSpots", "IslandLeave", "IslandAccept", "IslandTapAgain", "IslandKeep")}
+assert {g["method"] for g in spots} == {"testNearChargePoint" + n for n in ("ClockSpots", "ClockAsks", "ClockLeave", "ClockRejoin", "ClockDone", "ClockUnplugged", "IslandLeave", "IslandAccept", "IslandTapAgain", "IslandKeep",
+                                                                          "IslandSnooze", "IslandRejoin", "IslandDone", "IslandUnplugged")}
 assert all(c["expect"]["outcome"] == "busy" and c["expect"]["all"] and "tapSpot" in c["target"]["steps"][-1] for g in spots for c in g["cases"])
-assert all([s["tapSpot"]["along"] for c in g["cases"] for s in c["target"]["steps"][-1:] if "over" in s["tapSpot"]] == [0.2, 0.5, 0.8] for g in spots if g["surface"] == "cp-island")
+assert all([s["tapSpot"]["along"] for c in g["cases"] for s in c["target"]["steps"][-1:] if "over" in s["tapSpot"]] == ([0.5] * 3 if g["method"].endswith("Snooze") else [0.2, 0.5, 0.8]) for g in spots if g["surface"] == "cp-island")
+onClock = [c for g in spots if g["surface"] == "cp-widget" for c in g["cases"]]
+assert len(onClock) == 14 and all(c["target"]["steps"][-1]["tapSpot"] == {"card": [78, 85], "clock": True} for c in onClock), "a widget's clock is tapped on the clock, or not at all"
+asks = [c for c in onClock if "stepOpen" in c["target"]["steps"][-2]]
+assert len(asks) == 10 and all(set(c["expect"]["all"]) <= set(c["target"]["steps"][-2]["stepOpen"]) and "Not yet" in c["expect"]["all"] for c in asks), "a question is proven open before the tap on its clock, and stays"
 spot = eng[eng.index('step["tapSpot"]'):eng.index('step["tapWaiting"]')]; assert spot.index("lies on the key") < spot.index("flowBlankTaps = was") < spot.index("tap(at)") and "if catcher != nil" in spot
-more = {n: byMethod["testNearChargePoint" + n] for n in ("QuestionFailed", "QuestionTitle", "QuestionWaits", "RingSpots")}
+more = {n: byMethod["testNearChargePoint" + n] for n in ("QuestionFailed", "QuestionTitle", "QuestionWaits", "RingSpots", "KeepRing")}
 assert all(g.get("proofOnly") for g in [*spots, *more.values()])
 last = {n: [c["target"]["steps"][-1] for c in g["cases"]] for n, g in more.items()}
-assert [s["above"]["pt"] for s in last["QuestionFailed"]] == [1, 2, 5] and all(s["nearestTo"] == "Auto-run" for s in last["QuestionTitle"]) and all(s["leftOf"] == 11.5 for s in last["RingSpots"])
+assert [s["above"]["pt"] for s in last["QuestionFailed"]] == [1, 2, 5] and all(s["nearestTo"] == "Auto-run" for s in last["QuestionTitle"]) and all(s["leftOf"] == 11.5 for s in last["RingSpots"] + last["KeepRing"])
 assert all("stepOpen" in c["target"]["steps"][-2] and c["expect"]["outcome"] == "noop" for n in ("QuestionFailed", "QuestionTitle") for c in more[n]["cases"])
 assert [c["expect"] for c in more["QuestionWaits"]["cases"]] == [{"outcome": "sends", "command": "joinAuto", "count": 1, "exact": True}] * 2
 # One command alone doesn't show where a second tap landed: the verdict on a send wants the catcher's one more as well.

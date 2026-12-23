@@ -49740,7 +49740,8 @@
          "card": [
           78,
           85
-         ]
+         ],
+         "clock": true
         }
        }
       ]
@@ -49766,7 +49767,8 @@
          "card": [
           78,
           85
-         ]
+         ],
+         "clock": true
         }
        }
       ]
@@ -49777,6 +49779,539 @@
    "method": "testNearChargePointClockSpots",
    "proofOnly": true,
    "seed": {
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:ClockAsks#0",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "stepOpen": [
+         "Tap Accept now again to confirm",
+         "Not yet",
+         "Accept now"
+        ]
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ],
+         "clock": true
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:ClockAsks#1",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "stepOpen": [
+         "Tap Accept now again to confirm",
+         "Not yet",
+         "Accept now"
+        ]
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ],
+         "clock": true
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "10 min"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:ClockAsks#2",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "stepOpen": [
+         "Snooze for how long?",
+         "Not yet",
+         "10 min"
+        ]
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ],
+         "clock": true
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "10 min"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:ClockAsks#3",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "stepOpen": [
+         "Snooze for how long?",
+         "Not yet",
+         "10 min"
+        ]
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ],
+         "clock": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-04-offer:ClockAsks",
+   "method": "testNearChargePointClockAsks",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-07-offer-no-snoozes:ClockLeave#0",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "stepOpen": [
+         "Tap Leave again to give up your place",
+         "Not yet",
+         "Leave"
+        ]
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ],
+         "clock": true
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-07-offer-no-snoozes:ClockLeave#1",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "stepOpen": [
+         "Tap Leave again to give up your place",
+         "Not yet",
+         "Leave"
+        ]
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ],
+         "clock": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-07-offer-no-snoozes:ClockLeave",
+   "method": "testNearChargePointClockLeave",
+   "proofOnly": true,
+   "seed": {
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Rejoin"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-19-snoozed:ClockRejoin#0",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "stepOpen": [
+         "Tap Rejoin again to go back in line",
+         "Not yet",
+         "Rejoin"
+        ]
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ],
+         "clock": true
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Rejoin"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-19-snoozed:ClockRejoin#1",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "stepOpen": [
+         "Tap Rejoin again to go back in line",
+         "Not yet",
+         "Rejoin"
+        ]
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ],
+         "clock": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-19-snoozed:ClockRejoin",
+   "method": "testNearChargePointClockRejoin",
+   "proofOnly": true,
+   "seed": {
+    "stage": "19-snoozed"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "I'm done"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-21-not-charging:ClockDone#0",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "stepOpen": [
+         "Not yet",
+         "I'm done"
+        ]
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ],
+         "clock": true
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "I'm done"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-21-not-charging:ClockDone#1",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "stepOpen": [
+         "Not yet",
+         "I'm done"
+        ]
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ],
+         "clock": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-21-not-charging:ClockDone",
+   "method": "testNearChargePointClockDone",
+   "proofOnly": true,
+   "seed": {
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-22-unplugged:ClockUnplugged#0",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ],
+         "clock": true
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-22-unplugged:ClockUnplugged#1",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ],
+         "clock": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-22-unplugged:ClockUnplugged",
+   "method": "testNearChargePointClockUnplugged",
+   "proofOnly": true,
+   "seed": {
+    "stage": "22-unplugged"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "moving": {
+       "line": [],
+       "ring": true
+      },
+      "outcome": "noop"
+     },
+     "id": "near:ChargePoint-21-not-charging:KeepRing#0",
+     "row": "CPW-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Keep charging"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "still"
+        ]
+       },
+       {
+        "leftOf": 11.5,
+        "tapText": "^(Working|Keeping on)…$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "moving": {
+       "line": [],
+       "ring": true
+      },
+      "outcome": "noop"
+     },
+     "id": "near:ChargePoint-21-not-charging:KeepRing#1",
+     "row": "CPW-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Keep charging"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "still"
+        ]
+       },
+       {
+        "leftOf": 11.5,
+        "tapText": "^(Working|Keeping on)…$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-21-not-charging:KeepRing",
+   "method": "testNearChargePointKeepRing",
+   "proofOnly": true,
+   "seed": {
+    "commandMode": "slow",
     "stage": "21-not-charging"
    },
    "surface": "cp-widget"
@@ -50090,6 +50625,432 @@
    "proofOnly": true,
    "seed": {
     "stage": "04-offer"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "10 min",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandSnooze#0",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "10 min",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "10 min",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandSnooze#1",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "30 min",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "10 min",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandSnooze#2",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "60 min",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-04-offer:IslandSnooze",
+   "method": "testNearChargePointIslandSnooze",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Rejoin",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-19-snoozed:IslandRejoin#0",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.2,
+         "over": "Rejoin",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Rejoin",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-19-snoozed:IslandRejoin#1",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "Rejoin",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Rejoin",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-19-snoozed:IslandRejoin#2",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.8,
+         "over": "Rejoin",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-19-snoozed:IslandRejoin",
+   "method": "testNearChargePointIslandRejoin",
+   "proofOnly": true,
+   "seed": {
+    "stage": "19-snoozed"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "I'm done",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-21-not-charging:IslandDone#0",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.2,
+         "over": "I'm done",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "I'm done",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-21-not-charging:IslandDone#1",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "I'm done",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "I'm done",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-21-not-charging:IslandDone#2",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.8,
+         "over": "I'm done",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-21-not-charging:IslandDone",
+   "method": "testNearChargePointIslandDone",
+   "proofOnly": true,
+   "seed": {
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-22-unplugged:IslandUnplugged#0",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.2,
+         "over": "Keep charging",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-22-unplugged:IslandUnplugged#1",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "Keep charging",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-22-unplugged:IslandUnplugged#2",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.8,
+         "over": "Keep charging",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-22-unplugged:IslandUnplugged#3",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "digit": true
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-22-unplugged:IslandUnplugged#4",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "digit": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-22-unplugged:IslandUnplugged",
+   "method": "testNearChargePointIslandUnplugged",
+   "proofOnly": true,
+   "seed": {
+    "stage": "22-unplugged"
    },
    "surface": "cp-island"
   },

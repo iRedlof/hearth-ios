@@ -1167,6 +1167,9 @@ NEAR_QUESTIONS = {"B-idle": question("Join", "Join the waitlist?", ["Auto-run", 
 # opens nothing, and an open question stays. Proof runs only. SPOT: a point of the card ("card", pt from its corner), `up` pt over a key's upper
 # edge at `along` of its width ("over"), or the countdown's last digit, 1 pt inside its lower edge ("digit").
 SPOT = lambda **at: {"tapSpot": at}
+ON_CLOCK = SPOT(card=[78, 85], clock=True)   # the rail countdown's last digit: the engine taps only if its frame is there
+def clock_asks(key, answer, *words):   # twice (a1d5375's rule for a clock): on the open question, which stays
+    return [("CPW-ALL-RAIL", flow(TAP(key), STEP_OPEN(*words, "Not yet", answer), ON_CLOCK), expect("busy", all=["Not yet", answer]))] * 2
 CP_JOIN_OPEN = [TAP("Join"), STEP_OPEN("Join the waitlist?", "Auto-run", "Cancel", "Join")]
 CP_SPOTS = {
             # Above Try again once the join failed, as `question` above its keys. The step closes by itself: then the case fails.
@@ -1182,7 +1185,16 @@ CP_SPOTS = {
                  expect("sends", command="joinAuto", count=1, exact=True))],
             # The ring before "Accepting…": 13 pt wide, 5 pt from the word.
             ("04-offer", "RingSpots", "slow"): [("CPW-13-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(3), SENT("accept"), {"tapText": RUNS_AS("accept"), "leftOf": 11.5}), working(ring=True))] * 2,
-            ("21-not-charging", "ClockSpots", None): [("CPW-ALL-RAIL", flow(WAIT(5), SPOT(card=[78, 85])), expect("busy", all=["Keep charging"]))] * 2}
+            ("21-not-charging", "ClockSpots", None): [("CPW-ALL-RAIL", flow(WAIT(5), ON_CLOCK), expect("busy", all=["Keep charging"]))] * 2,
+            # The countdown beside every other key that sends: the open questions, and "unplugged", where Keep charging sends at once.
+            ("04-offer", "ClockAsks", None): clock_asks("Accept now", "Accept now", "Tap Accept now again to confirm") + clock_asks("Snooze", "10 min", "Snooze for how long?"),
+            ("07-offer-no-snoozes", "ClockLeave", None): clock_asks("Leave", "Leave", "Tap Leave again to give up your place"),
+            ("19-snoozed", "ClockRejoin", None): clock_asks("Rejoin", "Rejoin", "Tap Rejoin again to go back in line"),
+            ("21-not-charging", "ClockDone", None): clock_asks("I'm done", "I'm done"),
+            ("22-unplugged", "ClockUnplugged", None): [("CPW-ALL-RAIL", flow(WAIT(5), ON_CLOCK), expect("busy", all=["Keep charging"]))] * 2,
+            # The ring beside Keep charging's own word while it runs. The widget says "Working…", the Live Activity "Keeping on…" (reported
+            # 2026-12-23, not decided), so either is taken here: the tap is what is judged.
+            ("21-not-charging", "KeepRing", "slow"): [("CPW-ALL-WORKING", flow(TAP("Keep charging"), WAIT(3), SENT("still"), {"tapText": "^(Working|Keeping on)…$", "leftOf": 11.5}), working(ring=True))] * 2}
 # The island's bar is 3 pt high: its middle is 25.5 pt over the keys (the line and two gaps between them), 21.5 with "Tap again" in the line's place.
 ALONG = (0.2, 0.5, 0.8)
 def bar_spots(before, key, up, still):
@@ -1190,6 +1202,11 @@ def bar_spots(before, key, up, still):
 ISLAND_SPOTS = {("07-offer-no-snoozes", "Leave"): bar_spots([TAP("Leave"), WAIT(5)], "Leave", 25.5, ["Leave", "Not yet"]),
                 ("04-offer", "Accept"): bar_spots([TAP("Accept now"), WAIT(5)], "Accept now", 25.5, ["Accept now", "Not yet"]),
                 ("04-offer", "TapAgain"): bar_spots([TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze"), WAIT(5)], "Accept now", 21.5, ["Accept now", "Not yet"]),
+                # Each length of the snooze has its own key under the bar: over the middle of each.
+                ("04-offer", "Snooze"): [("DI-X-ALL-TEXT", flow(TAP("Snooze"), WAIT(5), SPOT(over=k, up=25.5, along=0.5)), expect("busy", all=["10 min", "Not yet"])) for k in ("10 min", "30 min", "60 min")],
+                ("19-snoozed", "Rejoin"): bar_spots([TAP("Rejoin"), WAIT(5)], "Rejoin", 25.5, ["Rejoin", "Not yet"]),
+                ("21-not-charging", "Done"): bar_spots([TAP("I'm done"), WAIT(5)], "I'm done", 25.5, ["I'm done", "Not yet"]),
+                ("22-unplugged", "Unplugged"): bar_spots([WAIT(5)], "Keep charging", 25.5, ["Keep charging"]) + [("DI-X-ALL-TEXT", flow(WAIT(5), SPOT(digit=True)), expect("busy", all=["Keep charging"]))] * 2,
                 ("21-not-charging", "Keep"): bar_spots([WAIT(5)], "Keep charging", 25.5, ["Keep charging"]) + [("DI-X-ALL-TEXT", flow(WAIT(5), SPOT(digit=True)), expect("busy", all=["Keep charging"]))] * 2}
 # A waiting Lights tile is no key, and it stands 6 pt from its neighbours: a tap in its middle or by an edge sends nothing more.
 TILE = lambda **o: flow({"tapTile": dict({"name": "Kitchen"}, **o)})

@@ -5807,9 +5807,19 @@ final class TapMatrixTests: XCTestCase {
     func testNearChargePointQuestionWaits() throws { try run("testNearChargePointQuestionWaits") }
     func testNearChargePointRingSpots() throws { try run("testNearChargePointRingSpots") }
     func testNearChargePointClockSpots() throws { try run("testNearChargePointClockSpots") }
+    func testNearChargePointClockAsks() throws { try run("testNearChargePointClockAsks") }
+    func testNearChargePointClockLeave() throws { try run("testNearChargePointClockLeave") }
+    func testNearChargePointClockRejoin() throws { try run("testNearChargePointClockRejoin") }
+    func testNearChargePointClockDone() throws { try run("testNearChargePointClockDone") }
+    func testNearChargePointClockUnplugged() throws { try run("testNearChargePointClockUnplugged") }
+    func testNearChargePointKeepRing() throws { try run("testNearChargePointKeepRing") }
     func testNearChargePointIslandLeave() throws { try run("testNearChargePointIslandLeave") }
     func testNearChargePointIslandAccept() throws { try run("testNearChargePointIslandAccept") }
     func testNearChargePointIslandTapAgain() throws { try run("testNearChargePointIslandTapAgain") }
+    func testNearChargePointIslandSnooze() throws { try run("testNearChargePointIslandSnooze") }
+    func testNearChargePointIslandRejoin() throws { try run("testNearChargePointIslandRejoin") }
+    func testNearChargePointIslandDone() throws { try run("testNearChargePointIslandDone") }
+    func testNearChargePointIslandUnplugged() throws { try run("testNearChargePointIslandUnplugged") }
     func testNearChargePointIslandKeep() throws { try run("testNearChargePointIslandKeep") }
     func testNearAlarmGarageRuns() throws { try run("testNearAlarmGarageRuns") }
     func testNearAlarmGarageRunsP2() throws { try run("testNearAlarmGarageRunsP2") }

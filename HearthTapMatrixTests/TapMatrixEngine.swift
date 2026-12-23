@@ -652,7 +652,15 @@ final class TapMatrix {
                 } else if let spot = step["tapSpot"] as? [String: Any] {
                     // A point on what moves or waits near a key (ChargePoint): given from the card's corner, over a key, or on the countdown's last digit.
                     let items = labels(in: frame), at: CGPoint
-                    if let p = spot["card"] as? [Double], p.count == 2 { at = CGPoint(x: frame.minX + p[0], y: frame.minY + p[1]) }
+                    if let p = spot["card"] as? [Double], p.count == 2 {
+                        at = CGPoint(x: frame.minX + p[0], y: frame.minY + p[1])
+                        if spot["clock"] as? Bool == true {   // the point is only worth a tap on the running countdown itself
+                            let clocks = items.filter { !$0.isButton && Self.isCountdown($0.label) }
+                            guard clocks.count == 1, clocks[0].frame.contains(at) else {
+                                lastAmbiguity = "NOT TAPPED: \(at) isn't on the one countdown: \(clocks.map { "'\($0.label)' \($0.frame)" })"; return false
+                            }
+                        }
+                    }
                     else if let over = spot["over"] as? String, let up = spot["up"] as? Double, let along = spot["along"] as? Double {
                         let keys = items.filter { $0.isButton && $0.label == over }
                         guard keys.count == 1 else { lastAmbiguity = "\(keys.count) keys '\(over)' are drawn"; return false }
