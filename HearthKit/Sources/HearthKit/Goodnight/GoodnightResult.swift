@@ -12,6 +12,12 @@ public enum GoodnightOutcome: Sendable, Equatable {
     case unread
     /// Sent, but not confirmed.
     case noAnswer
+    /// The garage's last reading said closing: neither done nor failed.
+    case closing
+    /// Home Assistant took the garage's Close, and its last reading says open, too early to say that it didn't close.
+    case stillOpen
+    /// The same, as long after the Close as the card waits.
+    case didntClose
     /// The alarm took this run's Arm and was still in its exit delay at the end.
     case arming
     /// The alarm took this run's Arm and ended otherwise; the sentence says how.
@@ -99,10 +105,13 @@ public struct GoodnightResult: Sendable, Equatable {
     public var summary: String {
         ([headline].compactMap { $0 } + otherNotes + alarmNotes).joined(separator: " ")
     }
-    /// nil: neither finished nor failed, as only an exit delay is left, or some lights can't be told.
+    /// No garage failed; one may still be closing.
+    private var garagesDidntFail: Bool { garages.allSatisfy { [.done, .closing].contains($0.outcome) } }
+    /// nil: neither finished nor failed, as only an exit delay or a closing garage is left, or some lights can't be told.
     private var headline: String? {
-        let steps = garagesClosed && lights == .done && locked
-        if steps, alarm == .arming || (!untoldLights.isEmpty && (armed || isLeftArmed)) { return nil }
+        let steps = garagesDidntFail && lights == .done && locked
+        let open = !garagesClosed || !untoldLights.isEmpty
+        if steps, alarm == .arming || (open && (armed || isLeftArmed)) { return nil }
         return finished ? "Goodnight completed successfully." : Self.didntFinish
     }
     private var isLeftArmed: Bool { if case .leftArmed = alarm { true } else { false } }
@@ -110,7 +119,7 @@ public struct GoodnightResult: Sendable, Equatable {
     /// What it didn't do but for the alarm. nil: nothing.
     var untold: String? {
         guard !otherNotes.isEmpty else { return nil }
-        let failed = !(garagesClosed && lights == .done && locked)
+        let failed = !(garagesDidntFail && lights == .done && locked)
         return ((failed ? [Self.didntFinish] : []) + otherNotes).joined(separator: " ")
     }
 
@@ -130,6 +139,9 @@ public struct GoodnightResult: Sendable, Equatable {
             case .done: nil
             case .unread: "Couldn't read \(several ? garage.name : "the garage"), so it wasn't closed."
             case .noAnswer: "No answer from \(several ? garage.name : "the garage")."
+            case .closing: "\(several ? garage.name : "The garage") was still closing. Check that it shut."
+            case .stillOpen: "\(several ? garage.name : "The garage") was still open. Check that it shut."
+            case .didntClose: several ? "\(garage.name) didn't close." : GarageSafetyText.didntClose + "."
             case .left(let left): left.sentence(several ? garage.name : "the garage")
             case .notDone, .partly, .arming, .armedOther, .leftArmed, .leftBusy: "\(several ? garage.name : "Garage") wasn't closed."
             }
@@ -138,7 +150,7 @@ public struct GoodnightResult: Sendable, Equatable {
         case .done: break
         case .partly: lines.append("Some lights weren't turned off.")
         case .noAnswer: lines.append("No answer from the lights.")
-        case .notDone, .unread, .arming, .armedOther, .left, .leftArmed, .leftBusy: lines.append("Lights weren't turned off.")
+        case .notDone, .unread, .closing, .stillOpen, .didntClose, .arming, .armedOther, .left, .leftArmed, .leftBusy: lines.append("Lights weren't turned off.")
         }
         if !untoldLights.isEmpty {
             lines.append("Couldn't tell for \(untoldLights.count) light\(untoldLights.count == 1 ? "" : "s").")
@@ -159,7 +171,7 @@ public struct GoodnightResult: Sendable, Equatable {
         case .armedOther(let line), .leftArmed(let line), .leftBusy(let line): [line]
         case .left(let left): [left.sentence()]
         case .noAnswer: ["Couldn't confirm the alarm armed."]
-        case .notDone, .partly, .unread: [Self.notArmed]
+        case .notDone, .partly, .unread, .closing, .stillOpen, .didntClose: [Self.notArmed]
         }
     }
 
