@@ -1080,8 +1080,8 @@ expect "... all three" [ "$(cat "$LOCKS"/{portal,sim-03,xcodebuild}.who | grep -
 expect "... really held" bash -c '! python3 -I -c "import fcntl, sys; fcntl.flock(open(sys.argv[1]), fcntl.LOCK_EX | fcntl.LOCK_NB)" "$1" 2>/dev/null' _ "$LOCKS/portal.lock"
 free_locks
 expect "... and takes its name off when it lets go" [ -z "$(cat "$LOCKS"/{portal,sim-03,xcodebuild}.who)" ]
-hold_refused() { # hold_refused <locks folder>: it stops by itself, saying REFUSED
-    ! HEARTH_LOCKS_DIR="$1" python3 -I "$E2E_DIR/hold-mac.py" >"$WORK/hold-mac" 2>&1 && grep -q REFUSED "$WORK/hold-mac"
+hold_refused() { # hold_refused <locks folder>: it stops by itself within 10 s, saying REFUSED
+    ! HEARTH_LOCKS_DIR="$1" perl -e 'alarm 10; exec @ARGV' python3 -I "$E2E_DIR/hold-mac.py" >"$WORK/hold-mac" 2>&1 && grep -q REFUSED "$WORK/hold-mac"
 }
 echo "not to be touched" >"$WORK/elsewhere"
 mv "$LOCKS/portal.who" "$LOCKS/portal.was"
