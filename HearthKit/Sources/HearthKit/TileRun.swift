@@ -27,6 +27,12 @@ public struct TileRun: Codable, Equatable, Sendable {
     public var sentAt: Date?
     public var ending: Ending?
     public var endedAt: Date?
+    /// When each widget and size first drew that a script's run ended: `tileScriptRepeatAfter` counts from there.
+    var endDrawn: [String: Date]?
+    /// Until when the drawing this copy was read for keeps its script resting; never stored.
+    var restsUntil: Date?
+
+    private enum CodingKeys: String, CodingKey { case id, opID, turnOn, startedAt, sentAt, ending, endedAt, endDrawn }
 
     public init(id: String, opID: String, turnOn: Bool, startedAt: Date, sentAt: Date? = nil,
                 ending: Ending? = nil, endedAt: Date? = nil) {
@@ -50,6 +56,13 @@ public let tileRunEndingShownFor: TimeInterval = CpBrainCommandFeedback.failureS
 /// between the two still runs it once. "Running…" stays up that long. Switches have no such wait: each
 /// tap asks for a state.
 public let tileScriptRepeatAfter: TimeInterval = 3
+/// How soon after its last run ended a script may start again (QA-270): when Home Assistant answers late, the
+/// tile is redrawn under a finger already on its way, and a second run could undo the first (a garage pulse).
+/// The widget reads every tile again before it draws the end, so a drawing that first shows it also rests
+/// `tileScriptRepeatAfter`, counted once per widget and size: later drawings don't start it again.
+public let tileScriptRestAfterEnd: TimeInterval = 1
+/// How long after a script's end a drawing may be the first to show it: well past several reads that time out.
+let tileScriptEndIsNewsFor: TimeInterval = 120
 
 public enum TileRunPhase: String, Sendable, Equatable {
     case idle, running, notSent, unconfirmed
@@ -62,7 +75,7 @@ extension TileRun {
         let since = now.timeIntervalSince(endedAt ?? startedAt)
         guard since >= -widgetDispatchSkewTolerance else { return .idle }
         switch ending {
-        case .done?: return isScript && startedRecently(now) ? .running : .idle
+        case .done?: return isScript && (ranRecently(now) || rests(now)) ? .running : .idle
         case .notSent?: return since < tileRunEndingShownFor ? .notSent : .idle
         case .unconfirmed?: return since < tileRunEndingShownFor ? .unconfirmed : .idle
         case nil:
@@ -81,9 +94,41 @@ extension TileRun {
         return age >= -widgetDispatchSkewTolerance && age < tileScriptRepeatAfter
     }
 
+    /// Whether `now` is too soon after its tap, or after its end, for its script to start again. One iOS
+    /// stopped once sent ended at its bound.
+    func ranRecently(_ now: Date) -> Bool {
+        guard !startedRecently(now) else { return true }
+        guard let end = endedAt ?? (ending == nil && sentAt != nil ? startedAt.addingTimeInterval(tileRunBound) : nil) else { return false }
+        let age = now.timeIntervalSince(end)
+        return age >= -widgetDispatchSkewTolerance && age < tileScriptRestAfterEnd
+    }
+
+    /// Whether the drawing this was read for still rests at `now`. One read before the run ended turns to "Not
+    /// confirmed" at the bound, by an entry drawn ahead: its key was "Running…" until then, so it rests as well.
+    func rests(_ now: Date) -> Bool {
+        if isScript, ending == nil {
+            let past = now.timeIntervalSince(startedAt) - tileRunBound
+            return past >= 0 && past < tileScriptRepeatAfter
+        }
+        guard let left = restsUntil?.timeIntervalSince(now) else { return false }
+        return left > 0 && left <= tileScriptRepeatAfter + widgetDispatchSkewTolerance
+    }
+
+    /// Whether a drawing made at `now` may be the first to show that this script's run ended.
+    func endIsNews(_ now: Date) -> Bool {
+        guard isScript, ending == .done || ending == .unconfirmed, let endedAt else { return false }
+        let age = now.timeIntervalSince(endedAt)
+        return age >= -widgetDispatchSkewTolerance && age < tileScriptEndIsNewsFor
+    }
+
+    /// Whether its first drawings still matter at `now`: one may yet be the first, or still rests.
+    func endDrawnCounts(_ now: Date) -> Bool {
+        endIsNews(now) || (endDrawn ?? [:]).values.contains { now < $0.addingTimeInterval(tileScriptRepeatAfter) }
+    }
+
     /// Whether a new tap at `now` may not start: a call may be in flight, or its script just ran or may have.
     func holds(_ now: Date) -> Bool {
-        phase(now: now) == .running || (isScript && ending != .notSent && startedRecently(now))
+        phase(now: now) == .running || (isScript && ending != .notSent && ranRecently(now))
     }
 
     /// When the tile next reads differently with nothing new read: each is a timeline entry, so a
@@ -91,11 +136,15 @@ extension TileRun {
     public func redrawDates(after now: Date) -> [Date] {
         let dates: [Date]
         switch ending {
-        case .done?: dates = isScript ? [startedAt.addingTimeInterval(tileScriptRepeatAfter)] : []
-        case .notSent?, .unconfirmed?: dates = [(endedAt ?? startedAt).addingTimeInterval(tileRunEndingShownFor)]
+        case .done?:
+            let rested = max(startedAt.addingTimeInterval(tileScriptRepeatAfter), (endedAt ?? startedAt).addingTimeInterval(tileScriptRestAfterEnd))
+            dates = isScript ? [max(rested, restsUntil ?? rested)] : []
+        case .notSent?, .unconfirmed?:
+            dates = [(endedAt ?? startedAt).addingTimeInterval(tileRunEndingShownFor)] + (restsUntil.map { [$0] } ?? [])
         case nil:
             let bound = startedAt.addingTimeInterval(tileRunBound)
             dates = [bound, bound.addingTimeInterval(tileRunEndingShownFor)]
+                + (isScript ? [bound.addingTimeInterval(tileScriptRepeatAfter)] : [])
         }
         return dates.filter { $0 > now }
     }
@@ -176,7 +225,8 @@ func tileRunLook(_ run: TileRun?, on: Bool?, now: Date, readAt: Date? = nil) -> 
     guard let run else { return .untouched }
     var phase = run.phase(now: now, readAt: readAt)
     if phase == .unconfirmed || phase == .notSent, !run.isScript, on == run.turnOn { phase = .idle }
-    let token = TileTapToken(run: run, phase: phase).encoded
+    // A resting key says what it says; its tap is one made while the script ran.
+    let token = TileTapToken(run: run, phase: phase != .notSent && run.rests(now) ? .running : phase).encoded
     let readings: [String] = switch phase {
     case .idle: []
     case .running: run.isScript ? TileRunCopy.running : [run.turnOn ? TileRunCopy.turningOn : TileRunCopy.turningOff]
@@ -245,6 +295,34 @@ public struct TileRunStore: Sendable {
         return Dictionary(mine.values.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
+    /// The runs of `ids` as a drawing made at `now` shows them: a script whose end it is the first to show rests
+    /// `tileScriptRepeatAfter` from then (QA-270). `place`: the widget and size drawn; nil: a snapshot, which
+    /// rests too but starts nothing.
+    public func runs(of ids: [String], drawnIn place: String?, at now: Date) -> [String: TileRun] {
+        runs().filter { ids.contains($0.key) }.mapValues { run in
+            guard run.endIsNews(now) || place.flatMap({ run.endDrawn?[$0] }) != nil else { return run }
+            var drawn = run
+            drawn.restsUntil = firstDrawn(run, in: place, at: now).addingTimeInterval(tileScriptRepeatAfter)
+            return drawn
+        }
+    }
+
+    /// When `place` first drew the end of `run`: now, if it hasn't yet or that can't be recorded.
+    private func firstDrawn(_ run: TileRun, in place: String?, at now: Date) -> Date {
+        guard let place else { return now }
+        if let first = run.endDrawn?[place] { return first }
+        do {
+            try change(run.id, now: now) { last in
+                guard var last, last.opID == run.opID else { return nil }
+                last.endDrawn = (last.endDrawn ?? [:]).merging([place: now]) { first, _ in first }
+                return last
+            }
+        } catch {
+            Self.logger.error("tile run's first drawing not recorded: \(error.localizedDescription, privacy: .public)")
+        }
+        return now
+    }
+
     /// An unwritten tap counts only if the stored run would have let it start: else it was a double tap.
     private static func latest(stored: TileRun, unwritten: TileRun) -> TileRun {
         if unwritten.opID == stored.opID { return unwritten }
@@ -258,7 +336,7 @@ public struct TileRunStore: Sendable {
         var decision = TileTapDecision.used
         var started: TileRun?
         do {
-            try change(id) { last in
+            try change(id, now: now) { last in
                 decision = tileTapDecision(shown: shown, last: last, now: now)
                 switch decision {
                 case .used: return nil
@@ -290,7 +368,7 @@ public struct TileRunStore: Sendable {
     public func claimDispatch(_ run: TileRun, preflightEnded: Date, monotonicAge: TimeInterval,
                               now: Date) throws -> WidgetDispatchClaim {
         var claim = WidgetDispatchClaim.notCurrent
-        try change(run.id) { last in
+        try change(run.id, now: now) { last in
             guard var last, last.opID == run.opID, last.ending == nil, last.sentAt == nil else { return nil }
             if let expiry = widgetDispatchExpiry(tap: last.startedAt, preflightEnded: preflightEnded, now: now,
                                                  monotonicAge: monotonicAge) {
@@ -306,7 +384,7 @@ public struct TileRunStore: Sendable {
 
     public func finish(_ run: TileRun, _ ending: TileRun.Ending, now: Date) throws {
         do {
-            try change(run.id) { last in
+            try change(run.id, now: now) { last in
                 guard var last, last.opID == run.opID else { return nil }
                 last.ending = ending
                 last.endedAt = now
@@ -321,14 +399,19 @@ public struct TileRunStore: Sendable {
         }
     }
 
-    private func change(_ id: String, _ body: (TileRun?) -> TileRun?) throws {
+    private func change(_ id: String, now: Date, _ body: (TileRun?) -> TileRun?) throws {
         var wrote = false
         try storage.update { data in
             let all = Self.decode(data), key = key(id), kept = unwritten.all[key]
             let last = all[key].map { stored in kept.map { Self.latest(stored: stored, unwritten: $0) } ?? stored } ?? kept
             guard let next = body(last) else { return nil }
             wrote = true
-            let merged = all.merging([key: next]) { _, new in new }
+            let merged = all.merging([key: next]) { _, new in new }.mapValues { run in
+                guard run.endDrawn != nil, !run.endDrawnCounts(now) else { return run }
+                var old = run
+                old.endDrawn = nil
+                return old
+            }
             let newest = merged.sorted { $0.value.startedAt > $1.value.startedAt }.prefix(Self.keepAtMost)
             return try JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) }))
         }
