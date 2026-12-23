@@ -1076,6 +1076,8 @@ final class TapMatrix {
         var sent = 0, times: [Double] = []
         repeat {
             let before = left.count
+            guard sent == 0 || labels(in: frame).contains(where: { $0.isButton && $0.label.hasPrefix(back) && $0.frame.contains(middle) })
+            else { return "NOT TAPPED: \(name) isn't where it was before its next opening" }
             tap(middle); sent += 1
             let tapped = Date()
             func passed() -> TimeInterval { Date().timeIntervalSince(tapped) }
@@ -1097,7 +1099,12 @@ final class TapMatrix {
             tileOpenings = (sent, times)
             guard passed() <= limit else { return String(format: "\(name) was no key again for %.1f s, %.0f are allowed", passed(), limit) }
         } while !left.isEmpty
-        if tile["again"] as? Bool == true { tap(middle); sent += 1; tileOpenings = (sent, times) }
+        if tile["again"] as? Bool == true {
+            // Where it stands now: the lit lights come first, so an answered light leaves its place and another light takes it.
+            let now = labels(in: frame).filter { $0.isButton && $0.label.hasPrefix(back) }
+            guard now.count == 1 else { return "NOT TAPPED: \(now.count) keys named \(back) on the card" }
+            tap(CGPoint(x: now[0].frame.midX, y: now[0].frame.midY)); sent += 1; tileOpenings = (sent, times)
+        }
         return nil
     }
 
