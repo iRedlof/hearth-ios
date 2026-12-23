@@ -69,7 +69,7 @@ PY
 python3 -I "$here/ci_plan.py" --sha "$sha" --shards 8 --mac-surfaces cp-lock,cp-island,cp-compact --out "$t/plan2.json" >/dev/null 2>&1
 cmp -s "$t/plan.json" "$t/plan2.json" && ok "the same commit is always split the same way" || fail "two plans of one commit differ"
 n="$(python3 -I "$here/ci_plan.py" --sha "$sha" --shards 40 --only testApp,testDeepLinks --out "$t/plan.json" 2>/dev/null)"
-[ "$n" = "[1, 2, 3, 4, 5, 6, 7, 8, 9]" ] && ok "no more shards than methods" || fail "shards beyond the methods: $n"
+[ "$n" = "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]" ] && ok "no more shards than methods" || fail "shards beyond the methods: $n"
 python3 -I - "$here" <<'PY' && ok "shards are balanced by weight, longest first" || fail "the split isn't balanced"
 import sys; sys.path.insert(0, sys.argv[1]); import ci_plan
 parts, loads = ci_plan.split(["a", "b", "c", "d", "e"], 2, {"a": 50, "b": 40, "c": 30, "d": 20, "e": 10})
@@ -143,8 +143,8 @@ chunks_() { local c; for c in 1 2 3; do bash scripts/tap-matrix/ci_shard.sh chun
 finished() { python3 -I -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["finished"], p["done"], p["part"], p["runtime"])' "$t/s1/part.json"; }
 shards=1; plan_; : > "$SEEN"; rm -rf "$t/s1"
 chunks_ || { cat "$t/chunk.txt"; fail "a shard with a red tap failed its job: it would be run again"; }
-[ "$(finished)" = "True 11 1 iOS 27.0 (24A434)" ] && ok "a shard that ran is finished and passes its job, a red tap in it or not" || fail "the finished shard: $(finished)"
-[ "$(grep '^method' "$SEEN" | sort | uniq -c | awk '$1 != 1' | wc -l | tr -d ' ') $(grep -c '^method' "$SEEN") $(grep -c '^setup' "$SEEN")" = "0 11 1" ] \
+[ "$(finished)" = "True $(($(wc -w <<<"$SELF") + 4)) 1 iOS 27.0 (24A434)" ] && ok "a shard that ran is finished and passes its job, a red tap in it or not" || fail "the finished shard: $(finished)"
+[ "$(grep '^method' "$SEEN" | sort | uniq -c | awk '$1 != 1' | wc -l | tr -d ' ') $(grep -c '^method' "$SEEN") $(grep -c '^setup' "$SEEN")" = "0 $(($(wc -w <<<"$SELF") + 4)) 1" ] \
   && ok "each method runs once over the chunks, on one Simulator" || fail "the chunks: $(cat "$SEEN")"
 rm -rf "$t/s1"
 if DROP=mC chunks_; then fail "a shard stopped half way passed its job"; fi

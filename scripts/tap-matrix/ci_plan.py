@@ -28,7 +28,7 @@ import repeats  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 SELF_TESTS = ["testSelfResolver", "testSelfEvidence", "testSelfLockJudge", "testSelfCardJudge", "testSelfStubLog", "testSelfScreenText",
-              "testSelfWorking"]
+              "testSelfWorking", "testSelfNear"]
 DEFAULT_SECONDS = 600   # about the measured hosted median (shard-weights.json)
 MAX_SHARDS = 40
 MAC_PART_SECONDS = 45 * 60   # how long a part of the Mac's is meant to be: sizes the plan, stops nothing
