@@ -853,9 +853,7 @@ def test_promoting_needs_the_script_the_two_parts_ran(
 
 
 @pytest.mark.parametrize("part", ["PART_A_", "PART_B_"])
-def test_a_two_part_record_needs_both_readable_lists(
-    repo: Path, fake_bin: Path, part: str
-) -> None:
+def test_a_two_part_record_needs_both_readable_lists(repo: Path, fake_bin: Path, part: str) -> None:
     commit_record(repo, "0.3.0", two_parts("0.3.0", head(repo)))
     commit_production(repo, "0.3.0")
     script = repo / E2E_SCRIPT

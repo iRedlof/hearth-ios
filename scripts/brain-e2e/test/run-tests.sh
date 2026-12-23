@@ -805,6 +805,7 @@ part_b() { # part_b <scenario> <leave seconds> <profile seconds>: B after a good
     expect "$name: one join" [ "$(count_requests '.body.command == "join"')" -eq 1 ]
     expect "$name: not in line, watch-only on, Auto never on" \
         fake_is '(.inLine | not) and .watchOnly and (.auto | not) and .violations == 0'
+    # shellcheck disable=SC2016 # jq's variables
     expect "$name: the plain leave, if any, is sent by 17 s" \
         jq -se '([.[] | select(.body.command == "join")][0].t) as $j
             | [.[] | select(.body.command == "leave" and .body.target == null) | .t - $j] | all(. <= 17)' "$REQUEST_LOG"
@@ -849,6 +850,7 @@ expect "B: only a plug check before the join, and nothing between the join and t
     [ "$(commands_sent)" = '["checkPlugs","watchOnlyOff","join","leave","watchOnlyOn"]' ]
 expect "B: one leave, naming its target" [ "$(leave_targets | jq -c '[length, .[0] != null]')" = '[1,true]' ]
 RECORD="$CASE_DIR/releases/0.3.0.json"
+# shellcheck disable=SC2016 # jq's variables
 expect "B: the record names both parts and their data" jq -e --arg c "$PART_COMMIT" \
     --arg a "$(shasum -a 256 "$(parts_state)/a.json" | cut -d' ' -f1)" '
     (keys == ["imageDigest","parts","runAt","runner","sandboxE2E","scriptCommit","version"]) and .scriptCommit == $c
@@ -867,6 +869,7 @@ two_part_gate() {
     git -C "$gate" init -q && git -C "$gate" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t
     jq --arg c "$(git -C "$gate" rev-parse HEAD)" --argjson back "$1" '.scriptCommit = $c | .parts |= map(.scriptCommit = $c)
         | .parts[0].joinSentAt |= (fromdateiso8601 + $back | todateiso8601)' "$WORK/two-parts.json" >"$gate/ha/releases/0.3.0.json"
+    # shellcheck disable=SC2016 # the fake curl's own variables
     printf '#!/usr/bin/env bash\ncase "${*: -1}" in\n*/token*) echo "{\\"token\\":\\"t\\"}" ;;\n*) printf "docker-content-digest: %%s\\r\\n\\r\\n" "$FAKE_DIGEST" ;;\nesac\n' >"$gate/bin/curl"
     chmod +x "$gate/bin/curl"
     set +e
