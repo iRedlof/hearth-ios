@@ -3127,6 +3127,20 @@ final class TapMatrixTests: XCTestCase {{
             XCTAssertEqual(Set(flat).count, flat.count, "a point twice"); XCTAssertTrue(flat.allSatisfy {{ $0 < n }} && all.allSatisfy {{ [4, 5].contains($0.count) }}, "\\(n): \\(all)")
             XCTAssertTrue(n - flat.count <= 3, "\\(n) points, \\(flat.count) in groups"); XCTAssertTrue(all.allSatisfy {{ g in zip(g, g.dropFirst()).allSatisfy {{ abs($0 - $1) > all.count }} }}, "neighbours follow each other: \\(all)")
         }}
+        // TRIAL: a line in the log about places, told from the labels and their frames alone.
+        let word = {{ (label: String, x: CGFloat) in TapMatrix.Item(label: label, isButton: false, frame: CGRect(x: x, y: 10, width: 30, height: 12)) }}
+        XCTAssertEqual(TapMatrix.movedPlaces([word("a", 10), word("b", 50)], [word("a", 10), word("b", 50)])?.moved, 0)
+        let moved = TapMatrix.movedPlaces([word("a", 10), word("b", 50)], [word("a", 10), word("b", 50.5)])
+        XCTAssertEqual(moved?.moved, 1); XCTAssertEqual(moved?.worst ?? 0, 0.5, accuracy: 0.001)
+        let mark = {{ (label: String, on: Bool, x: CGFloat) in TapMatrix.Mark(label: label, type: 9, enabled: on, frame: CGRect(x: x, y: 0, width: 9, height: 9)) }}
+        XCTAssertNil(TapMatrix.marksDiffer([mark("a", true, 1)], [mark("a", true, 1)]))
+        for (why, b) in [("label", [mark("b", true, 1)]), ("enabled", [mark("a", false, 1)]), ("frame", [mark("a", true, 1.5)]), ("count", []), ("kind", [TapMatrix.Mark(label: "a", type: 48, enabled: true, frame: CGRect(x: 1, y: 0, width: 9, height: 9))])] {{
+            XCTAssertNotNil(TapMatrix.marksDiffer([mark("a", true, 1)], b), why) }}
+        XCTAssertNotNil(TapMatrix.marksDiffer([], []), "an unread card is never the same")
+        XCTAssertEqual(TapMatrix.stampTime([word("Checked", 100), word("6:35 AM", 20), word("6:13 PM", 102)])?.minX, 102)
+        XCTAssertNil(TapMatrix.stampTime([word("6:35 AM", 20)])); XCTAssertNil(TapMatrix.stampTime([word("Checked", 100)]))
+        for other in [[word("a", 10)], [word("a", 10), word("c", 50)], []] {{ XCTAssertNil(TapMatrix.movedPlaces([word("a", 10), word("b", 50)], other)) }}
+        XCTAssertNil(TapMatrix.movedPlaces([], []), "no labels say nothing")
         func grey(_ v: UInt8, on: UInt8 = 40) -> TapMatrix.CardPicture {{ .init(width: 2, height: 1, scale: 1, pixels: [v, v, v, 255, on, on, on, 255], countdowns: []) }}
         XCTAssertEqual(TapMatrix.contrast(grey(240)), 200); XCTAssertNil(TapMatrix.contrast(nil))
         XCTAssertNil(TapMatrix.restFault(grey(240), grey(240), word: 200, wordAtRest: 200)); XCTAssertNil(TapMatrix.restFault(grey(240), grey(240), word: nil, wordAtRest: nil))

@@ -1156,6 +1156,8 @@ assert "if pressing, emptyMade, sweepHasKey { return pressForRead(due: due, need
 assert "if pressing, sweepHasKey, !now { return }" in fn("awaitCatcherRead") and "awaitCatcherRead(now: true)" in fn("endSweep") and "if item.isButton { awaitCatcherRead(now: true) }" in fn("discover")
 g = eng.split("private func tapGroup(_ own", 1)[1].split("\n    }\n", 1)[0]; order = ["waitFirst(", "ensureBase(", "expectCaught(&expect", "rehost(frame())", "caseStart()", "blankTaps()", "clearOfRead(due: due", "tap(k == 2", "groupPicture(f, clocks: clocks, name: \"group\\(number)-\\(k + 1)\")", "stubLog(since: seq)", "wrongCommand(", "groupFault(wrong: wrong"]
 assert [g.index(x) for x in order] == sorted(g.index(x) for x in order) and g.count("record(") == 2 and "pass: why == nil" in g, "a group is measured before its first tap and judged after its last"
+n = eng.split("private func notePlaces(", 1)[1].split("\n    }\n", 1)[0]
+assert "guard !config.trial.isEmpty, sweep != nil else { return }" in n and "record(" not in n and eng.count("notePlaces(") == 2 and eng.count("placesBefore") == 4, "the places are only told in the log, and only in a trial"
 assert 'config.trial.contains("groups") && sweep != nil && catcher == "chargePoint"' in eng and eng.count("groupsOnce()") == 3, "groups only on ChargePoint's sweeps, only in a trial"
 assert 'practiceCases(env["TAPMATRIX_TRIAL"]) ?? []' in eng and "!config.trial.isEmpty { entry[\"practice\"]" in eng, "a trial's results say so, and record.py refuses them"
 print("ok   TRIAL: Check again may bring the card's next read, off by default and for no record")

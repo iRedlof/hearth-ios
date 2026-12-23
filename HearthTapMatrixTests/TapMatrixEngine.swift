@@ -1112,6 +1112,7 @@ final class TapMatrix {
                 record(gid: gid, row: row, target: name, pass: false, detail: "OVERLAY: \(overlay)"); continue
             }
             let now = labels(in: frame())
+            notePlaces(now, card: frame())
             var resolved = Self.resolve(item.label, button: item.isButton, in: now, nth: nth)
             // A twin is named by its index only while the card draws exactly as many (else: not drawn once).
             if nth != nil, now.filter({ $0.label == item.label && $0.isButton == item.isButton }).count != of { resolved = .none }
@@ -1793,7 +1794,7 @@ final class TapMatrix {
     private var pressing: Bool { config.trial.contains("press") && sweep != nil && catcher == "chargePoint" && currentMarker != "placeholder" }
 
     private func startSweep(gid: String, rules: [[String: Any]]) {
-        sweep = (gid, rules); emptyMade = false; emptyTaps = 0; pressed = false; presses = 0; sweepHasKey = false; singleTaps = []; groupReads = 0; otherFaults = 0
+        sweep = (gid, rules); emptyMade = false; emptyTaps = 0; pressed = false; presses = 0; sweepHasKey = false; singleTaps = []; groupReads = 0; otherFaults = 0; placesBefore = nil
         if grouping { NSLog("TAPMATRIX TRIAL: %@ with far empty points in groups, for no record", gid) }
         guard pressing, let card = cardCache else { return }
         sweepHasKey = labels(in: card).filter { $0.isButton && $0.label == "Check again" }.count == 1
@@ -1852,6 +1853,61 @@ final class TapMatrix {
         let px = CGRect(x: rect.minX * k, y: rect.minY * k, width: rect.width * k, height: rect.height * k).integral
         guard let crop = image.cgImage?.cropping(to: px) else { return nil }
         return Self.picture(crop, scale: k, origin: CGPoint(x: px.minX / k, y: px.minY / k), countdowns: [], working: [])
+    }
+    /// TRIAL, a line in the log and nothing else: do the same picture, labels, frame and snapshot mean the same places as at the text tap
+    /// before? It comes before the last quiet and due-time check, reads only, and says its own seconds, to be taken off the tap's time.
+    struct Mark: Equatable { let label: String, type: UInt, enabled: Bool, frame: CGRect }
+    private var placesBefore: (items: [Item], card: CGRect, marks: [Mark], picture: CardPicture?, bare: CardPicture?)?
+    private func notePlaces(_ now: [Item], card: CGRect) {
+        guard !config.trial.isEmpty, sweep != nil else { return }
+        let started = Date(), stamp = Self.stampTime(now), shot = XCUIScreen.main.screenshot().image, k = shot.scale
+        let px = CGRect(x: card.minX * k, y: card.minY * k, width: card.width * k, height: card.height * k).integral, origin = CGPoint(x: px.minX / k, y: px.minY / k)
+        let crop = shot.cgImage?.cropping(to: px)
+        let picture = crop.flatMap { Self.picture($0, scale: k, origin: origin, countdowns: [], working: []) }
+        let bare = stamp.flatMap { s in crop.flatMap { Self.picture($0, scale: k, origin: origin, countdowns: [s], working: []) } }
+        var marks: [Mark] = []
+        if let root = scopeFor(card).flatMap({ try? $0.snapshot() }) { Self.marks(root, into: &marks) }
+        if let was = placesBefore {
+            let said = { (why: String?) in why.map { "not the same (\($0))" } ?? "same" }
+            NSLog("TAPMATRIX-PLACES %@: picture %@; without the stamp's time %@; labels %@; frame %@; snapshot %@; measured places: %@; the checks took %.1f s", sweep?.gid ?? "?",
+                  said(Self.pictureDiffers(before: was.picture, after: picture)), said(Self.pictureDiffers(before: was.bare, after: bare)), Self.sameLabels(was.items, now) ? "same" : "not the same",
+                  Self.sameFrame(was.card, card) ? "same" : "not the same", said(Self.marksDiffer(was.marks, marks)),
+                  Self.movedPlaces(was.items, now).map { String(format: "%d of %d moved, the worst by %.1f pt", $0.moved, now.count, $0.worst) } ?? "not comparable", Date().timeIntervalSince(started))
+        } else { NSLog("TAPMATRIX-PLACES %@: the first of this card; the checks took %.1f s", sweep?.gid ?? "?", Date().timeIntervalSince(started)) }
+        placesBefore = (now, card, marks, picture, bare)
+    }
+
+    /// The time under "Checked", by its place: the nearest time to that word (pure, self-tested); nil: no such word or no time.
+    static func stampTime(_ items: [Item]) -> CGRect? {
+        guard let word = items.first(where: { !$0.isButton && $0.label.hasPrefix("Checked") }) else { return nil }
+        if word.label.contains(":") { return word.frame }
+        return items.filter { !$0.isButton && $0.label.range(of: "^[0-9]{1,2}:[0-9]{2}", options: .regularExpression) != nil }
+            .min { hypot($0.frame.midX - word.frame.midX, $0.frame.midY - word.frame.midY) < hypot($1.frame.midX - word.frame.midX, $1.frame.midY - word.frame.midY) }?.frame
+    }
+
+    private static func marks(_ s: XCUIElementSnapshot, into out: inout [Mark]) {
+        if !s.label.isEmpty { out.append(Mark(label: s.label, type: s.elementType.rawValue, enabled: s.isEnabled, frame: s.frame)) }
+        for c in s.children { marks(c, into: &out) }
+    }
+
+    /// The first thing two snapshots of a card don't share (pure, self-tested); nil: the same labels, kinds, enabled flags and frames.
+    static func marksDiffer(_ a: [Mark], _ b: [Mark]) -> String? {
+        guard !a.isEmpty, a.count == b.count else { return "\(a.count) elements before, \(b.count) after" }
+        for (x, y) in zip(a, b) {
+            guard x.label == y.label, x.type == y.type else { return "'\(x.label)' became '\(y.label)'" }
+            guard x.enabled == y.enabled else { return "'\(x.label)' enabled \(x.enabled) → \(y.enabled)" }
+            guard x.frame == y.frame else { return "'\(x.label)' at another frame" }
+        }
+        return nil
+    }
+
+    static func sameLabels(_ a: [Item], _ b: [Item]) -> Bool { !a.isEmpty && a.count == b.count && zip(a, b).allSatisfy { $0 == $1 } }
+
+    /// How many of the same labels are drawn at another place, and the largest difference of an edge (pure, self-tested); nil: not the same labels in the same order.
+    static func movedPlaces(_ a: [Item], _ b: [Item]) -> (moved: Int, worst: CGFloat)? {
+        guard sameLabels(a, b) else { return nil }
+        let by = zip(a, b).map { x, y in [x.frame.minX - y.frame.minX, x.frame.minY - y.frame.minY, x.frame.maxX - y.frame.maxX, x.frame.maxY - y.frame.maxY].map(abs).max() ?? 0 }
+        return (by.filter { $0 > 0 }.count, by.max() ?? 0)
     }
     private func checkedWord(_ card: CGRect) -> CGRect? { labels(in: card).first { !$0.isButton && $0.label.hasPrefix("Checked") }?.frame }
 
