@@ -161,7 +161,7 @@ if [ -n "${TAPMATRIX_ONLY_CASES+set}" ]; then
 fi
 # TRIAL ONLY: a faster way of tapping empty points, tried on named methods. Refused above in a recorded run and a part, like every override.
 if [ -n "${TAPMATRIX_TRIAL+set}" ]; then
-  case "$TAPMATRIX_TRIAL" in press) ;; *) echo "run.sh: TAPMATRIX_TRIAL is press, not '$TAPMATRIX_TRIAL'"; exit 2;; esac
+  case "$TAPMATRIX_TRIAL" in press|groups|press,groups|groups,planted|press,groups,planted) ;; *) echo "run.sh: TAPMATRIX_TRIAL is press, groups or both, and groups may have ,planted; not '$TAPMATRIX_TRIAL'"; exit 2;; esac
   [ -n "$only" ] || { echo "run.sh: TAPMATRIX_TRIAL goes with --only and its methods"; exit 2; }
 fi
 # A Gate needs a Simulator to itself (another card's widget would read while it taps). Each call makes one: a Gate is the only method it names.

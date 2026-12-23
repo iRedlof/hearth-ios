@@ -66,6 +66,10 @@ suite() {   # suite <run.sh>: the number of failed checks
     env -u TAPMATRIX_EVIDENCE_ROOT TAPMATRIX_TRIAL=press bash scripts/tap-matrix/run.sh --part 77:1
   check "... and a recorded run with it empty" 2 "a recorded run is a clean run.*TAPMATRIX_TRIAL" REACHED-GUARD -- \
     env -u TAPMATRIX_EVIDENCE_ROOT TAPMATRIX_TRIAL= bash scripts/tap-matrix/run.sh
+  for way in "" fast planted press,planted; do
+    check "a try with the trial '$way' is refused" 2 "TAPMATRIX_TRIAL is press" REACHED-GUARD -- env TAPMATRIX_TRIAL="$way" bash scripts/tap-matrix/run.sh --no-record --only testCpWidget00A
+  done
+  check "a try that names no method is refused" 2 "TAPMATRIX_TRIAL goes with --only" REACHED-GUARD -- env TAPMATRIX_TRIAL=press,groups bash scripts/tap-matrix/run.sh --no-record
   check "TAPMATRIX_FRESH set by hand is refused" 2 "can't be set by hand" REACHED-GUARD -- \
     env TAPMATRIX_FRESH=x TAPMATRIX_RUN=test-1 TAPMATRIX_SHA="$(git rev-parse HEAD)" TAPMATRIX_ORIGIN="$t/r" bash scripts/tap-matrix/run.sh --no-record
   # A genuine nonce (as the outer run writes it) but the wrong commit: the SHA check must refuse.

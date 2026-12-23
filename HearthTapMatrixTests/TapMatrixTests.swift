@@ -4987,6 +4987,27 @@ final class TapMatrixTests: XCTestCase {
         for (why, got) in [("the old due time taken as new", press(new: 117)), ("a due time that never came", press(new: nil)), ("a late second read", press(reads: [(101, true), (104, false)])), ("a due time from before the last read", press(new: 102)),
                            ("the catcher took it", press(taken: 5)), ("the count unread", press(taken: -1)), ("no count", press(was: nil)), ("no read", press(reads: [])), ("a read after 10.2 s", press(reads: [(110.2, true)], asked: 114, now: 115)),
                            ("the card's own read", press(reads: [(102, false)], old: 101)), ("a send", press(quiet: false)), ("due again too soon", press(new: 136)), ("a read before the press", press(reads: [(99, true)]))] { XCTAssertNotNil(got, "\(why) passed") }
+        // TRIAL: five empty taps in a row, at 100, 102, 104, 106 and 108. Every one must be the catcher's, and nothing else may happen.
+        func group(wrong: String? = nil, onHome: Bool = true, readable: Bool = true, changed: [String?] = [nil, nil, nil, nil, nil], same: Bool = true, reads: Int = 0, was: Int? = 4, taken: Int? = 9,
+                   times: [Double] = [100, 102, 104, 106, 108], ended: Double = 109, due: Double? = 365) -> String? {
+            TapMatrix.groupFault(wrong: wrong, onHome: onHome, readable: readable, changed: changed, same: same, reads: reads, was: was, taken: taken, times: times, taps: 5, ended: ended, due: due)
+        }
+        XCTAssertNil(group())
+        for (why, got) in [("one tap missing from the count", group(taken: 8)), ("one too many", group(taken: 10)), ("no count", group(taken: nil)), ("a command in the middle", group(wrong: "WRONG COMMAND: leave")), ("an app", group(onHome: false)),
+                           ("a picture that changes and changes back", group(changed: [nil, nil, "12 pixels", nil, nil])), ("a read inside", group(reads: 1)), ("other keys at the end", group(same: false)), ("an unread log", group(readable: false)),
+                           ("a tap that wasn't made", group(times: [100, 102, 104, 106])), ("a picture that wasn't taken", group(changed: [nil, nil, nil, nil])), ("two taps too close", group(times: [100, 102, 103.4, 106, 108])),
+                           ("a group too long", group(ended: 120.1)), ("the card's read due inside", group(due: 130)), ("no due time", group(due: nil))] { XCTAssertNotNil(got, "\(why) passed") }
+        XCTAssertTrue(group(reads: 1)?.contains("READ IN THE GROUP") == true)
+        let key = CGRect(x: 100, y: 100, width: 50, height: 20)
+        for p in [CGPoint(x: 80, y: 110), CGPoint(x: 170, y: 110), CGPoint(x: 125, y: 80), CGPoint(x: 164.2, y: 134.2)] { XCTAssertTrue(TapMatrix.apart(p, from: [key], by: 20), "\(p)") }
+        for p in [CGPoint(x: 81, y: 110), CGPoint(x: 125, y: 139), CGPoint(x: 164, y: 134), CGPoint(x: 125, y: 110)] { XCTAssertFalse(TapMatrix.apart(p, from: [key], by: 20), "\(p) is too near") }
+        for label in ["Checked", "Checking…", "7:24 PM", "26:50", "By 4:47 PM", "Accepting…"] { XCTAssertTrue(TapMatrix.canMove(label), label) }
+        for label in ["Harbor Garage", "0/12", "43 chargers", "In line"] { XCTAssertFalse(TapMatrix.canMove(label), label) }
+        for n in 0...40 {
+            let all = TapMatrix.groups(of: n), flat = all.flatMap { $0 }
+            XCTAssertEqual(Set(flat).count, flat.count, "a point twice"); XCTAssertTrue(flat.allSatisfy { $0 < n } && all.allSatisfy { [4, 5].contains($0.count) }, "\(n): \(all)")
+            XCTAssertTrue(n - flat.count <= 3, "\(n) points, \(flat.count) in groups"); XCTAssertTrue(all.allSatisfy { g in zip(g, g.dropFirst()).allSatisfy { abs($0 - $1) > all.count } }, "neighbours follow each other: \(all)")
+        }
         func grey(_ v: UInt8, on: UInt8 = 40) -> TapMatrix.CardPicture { .init(width: 2, height: 1, scale: 1, pixels: [v, v, v, 255, on, on, on, 255], countdowns: []) }
         XCTAssertEqual(TapMatrix.contrast(grey(240)), 200); XCTAssertNil(TapMatrix.contrast(nil))
         XCTAssertNil(TapMatrix.restFault(grey(240), grey(240), word: 200, wordAtRest: 200)); XCTAssertNil(TapMatrix.restFault(grey(240), grey(240), word: nil, wordAtRest: nil))

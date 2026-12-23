@@ -19,7 +19,8 @@ final class TapMatrix {
         /// PRACTICE ONLY (practice_cases.py): the cases a ChargePoint sweep's method taps, its sweep left out. Nil: every method runs whole.
         let onlyCases: Set<String>?
         /// TRIAL ONLY (`TAPMATRIX_TRIAL`): "press": in a ChargePoint sweep a judged tap on "Check again" brings the card's next read, instead of
-        /// waiting for it. Empty: off, as in every counted run.
+        /// waiting for it. "groups": empty points far from every key and from all that moves are tapped five in a row; "planted": one of the first
+        /// group's taps goes to a key, and the group must fail. Empty: off, as in every counted run.
         let trial: Set<String>
 
         static func load() -> Config? {
@@ -1063,7 +1064,29 @@ final class TapMatrix {
             if twins.count > 1 { targets += twins.enumerated().map { ($0.element, $0.offset, twins.count) } }
             else { targets.append((item, nil, 1)) }
         }
+        // TRIAL: once the first empty tap is made, the far ones in groups; a failed group's points are tapped alone as well, only to find the fault.
+        let blankRow = rules.first { $0["blank"] as? Bool == true }?["row"] as? String
+        var grouped: [String: Bool] = [:], groupsMade = false
+        func groupsOnce() {
+            guard grouping, emptyMade, !groupsMade else { return }
+            groupsMade = true
+            var far: [GroupPoint] = []
+            for (item, nth, _) in targets where !item.isButton && nth == nil {
+                guard let rule = rules.first(where: { matches($0, item: item, zone: item.frame.midX < railEdge ? "rail" : "body") }), let row = rule["row"] as? String,
+                      (rule["expect"] as? [String: Any])?.keys.sorted() == ["outcome"], (rule["expect"] as? [String: Any])?["outcome"] as? String == "noop",
+                      !Self.skips(row, inScope: inScope, outOfScope: outOfScope), !groupedAlready(row: row, label: item.label) else { continue }
+                far.append(GroupPoint(id: "t:" + item.label, row: row, target: "text \(item.label) (covered point)", at: CGPoint(x: item.frame.midX, y: item.frame.midY), item: item))
+            }
+            if let blankRow, !Self.skips(blankRow, inScope: inScope, outOfScope: outOfScope) {
+                for (i, p) in blankPoints(in: f, items: items).enumerated() {
+                    far.append(GroupPoint(id: "blank:\(i)", row: blankRow, target: "blank \(i) (\(Int(p.x - f.minX)),\(Int(p.y - f.minY)))", at: p, item: nil))
+                }
+            }
+            grouped = tapGroups(far, items: items, card: f, gid: gid, frame: frame, base: base, reseed: reseed)
+        }
         for (item, nth, of) in targets {
+            groupsOnce()
+            if !item.isButton, nth == nil, grouped["t:" + item.label] == true { continue }
             let name = item.label + (nth.map { " (\($0 + 1) of \(of))" } ?? "")
             let zone = item.frame.midX < railEdge ? "rail" : "body"
             if item.isButton { awaitCatcherRead(now: true) }   // no key is judged while the read of an empty tap before it is still to come
@@ -1147,7 +1170,8 @@ final class TapMatrix {
                 keysBefore = nil; sigBefore = nil; pictureBefore = nil; rehostFault = nil
                 continue
             }
-            judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + name + (coveredPoint ? " (covered point)" : ""),
+            if !item.isButton { singleTaps.insert("\(row) \(item.label)") }
+            judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + name + (coveredPoint ? " (covered point)" : "") + (!item.isButton && grouped["t:" + item.label] == false ? ", alone after its failed group" : ""),
                   expect: expect, seq: seq, before: before, frame: frame)
             restore(gid: gid, frame: frame, base: base, reseed: reseed)
         }
@@ -1198,6 +1222,8 @@ final class TapMatrix {
         }
         if let blank = rules.first(where: { $0["blank"] as? Bool == true }) {
             for (i, p) in blankPoints(in: f, items: items).enumerated() {
+                groupsOnce()
+                if grouped["blank:\(i)"] == true { continue }
                 if skipped(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i)") { continue }
                 if let why = waitFirst(blank["expect"] as? [String: Any] ?? [:], reseed: reseed) {
                     record(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i)", pass: false, detail: "HARNESS FAULT: \(why)"); continue
@@ -1208,7 +1234,7 @@ final class TapMatrix {
                            detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
                 }
                 operations = []   // a point expects no command
-                let target = "blank \(i) (\(Int(p.x - f.minX)),\(Int(p.y - f.minY)))"
+                let target = "blank \(i) (\(Int(p.x - f.minX)),\(Int(p.y - f.minY)))" + (grouped["blank:\(i)"] == false ? ", alone after its failed group" : "")
                 var expect = blank["expect"] as? [String: Any] ?? ["outcome": "noop"]
                 if let why = expectCaught(&expect, waited: waited, reseed: reseed, measured: {
                     self.ensureBase(frame: frame, base: base, reseed: reseed) && Self.sameFrame(frame(), f) && Self.stillBlank(p, in: self.labels(in: frame()))
@@ -1767,7 +1793,8 @@ final class TapMatrix {
     private var pressing: Bool { config.trial.contains("press") && sweep != nil && catcher == "chargePoint" && currentMarker != "placeholder" }
 
     private func startSweep(gid: String, rules: [[String: Any]]) {
-        sweep = (gid, rules); emptyMade = false; emptyTaps = 0; pressed = false; presses = 0; sweepHasKey = false
+        sweep = (gid, rules); emptyMade = false; emptyTaps = 0; pressed = false; presses = 0; sweepHasKey = false; singleTaps = []; groupReads = 0; otherFaults = 0
+        if grouping { NSLog("TAPMATRIX TRIAL: %@ with far empty points in groups, for no record", gid) }
         guard pressing, let card = cardCache else { return }
         sweepHasKey = labels(in: card).filter { $0.isButton && $0.label == "Check again" }.count == 1
         NSLog("TAPMATRIX TRIAL: %@ with a press before an empty tap whose card is due, for no record", gid)
@@ -1827,6 +1854,147 @@ final class TapMatrix {
         return Self.picture(crop, scale: k, origin: CGPoint(x: px.minX / k, y: px.minY / k), countdowns: [], working: [])
     }
     private func checkedWord(_ card: CGRect) -> CGRect? { labels(in: card).first { !$0.isButton && $0.label.hasPrefix("Checked") }?.frame }
+
+    // MARK: - TRIAL: empty points in groups (off in every counted run)
+
+    private struct GroupPoint { let id: String, row: String, target: String, at: CGPoint, item: Item? }
+    private var grouping: Bool { config.trial.contains("groups") && sweep != nil && catcher == "chargePoint" && currentMarker != "placeholder" }
+    /// The texts this sweep has tapped alone, and how many of its groups failed because something was read inside them, and how many otherwise (a planted fault not counted).
+    private var singleTaps: Set<String> = [], groupReads = 0, otherFaults = 0
+    private func groupedAlready(row: String, label: String) -> Bool { singleTaps.contains("\(row) \(label)") }
+
+    static let groupFar: CGFloat = 20, groupPace = 2.0, groupPaceLeast = 1.5, groupLongest = 20.0
+
+    /// At least `by` points from every rectangle (pure, self-tested).
+    static func apart(_ p: CGPoint, from rects: [CGRect], by: CGFloat) -> Bool {
+        rects.allSatisfy { r in hypot(max(r.minX - p.x, 0, p.x - r.maxX), max(r.minY - p.y, 0, p.y - r.maxY)) >= by }
+    }
+
+    /// What moves or can wait on the card, by its words: the stamp, every time or countdown, and all that runs ("…") (pure, self-tested).
+    static func canMove(_ label: String) -> Bool {
+        label.hasPrefix("Checked") || label.hasPrefix("Checking") || label.hasSuffix("…") || label.range(of: "[0-9]:[0-9][0-9]", options: .regularExpression) != nil
+    }
+
+    /// `n` points, sorted from left to right, in groups of 5 or 4 and each in an order where no two neighbours follow each other; what
+    /// doesn't fill a group of 4 stays alone (pure, self-tested).
+    static func groups(of n: Int) -> [[Int]] {
+        guard n >= 4 else { return [] }
+        let count = (1...max(1, n / 4)).max { min(n, $0 * 5) < min(n, $1 * 5) } ?? 1, used = min(n, count * 5)
+        return (0..<count).map { g in
+            let own = Array(stride(from: g, to: used, by: count))
+            return (own.count == 5 ? [0, 2, 4, 1, 3] : [1, 3, 0, 2]).map { own[$0] }
+        }
+    }
+
+    /// Why a group of empty taps fails (pure, self-tested); nil: every tap was the catcher's, nothing was sent, opened or read, and the card
+    /// never changed. `changed`: each tap's own picture against the one before the group. `times`: each tap's own.
+    static func groupFault(wrong: String?, onHome: Bool, readable: Bool, changed: [String?], same: Bool, reads: Int, was: Int?, taken: Int?, times: [Double], taps: Int,
+                           ended: Double, due: Double?) -> String? {
+        if let wrong { return wrong }
+        guard onHome else { return "an app came to the front" }
+        guard readable else { return "the log can't be read" }
+        if let k = changed.firstIndex(where: { $0 != nil }) { return "the card changed after tap \(k + 1): \((changed[k]) ?? "")" }
+        guard same else { return "the card's keys or texts changed" }
+        guard reads == 0 else { return "READ IN THE GROUP: \(reads)" }
+        guard times.count == taps, changed.count == taps else { return "\(times.count) taps and \(changed.count) pictures for \(taps) points" }
+        guard let was, let taken, was >= 0, taken == was + taps else { return "the catcher took \((taken ?? -1) - (was ?? 0)) of \(taps) taps: \(was ?? -1) → \(taken ?? -1)" }
+        guard zip(times, times.dropFirst()).allSatisfy({ $1 - $0 >= groupPaceLeast }) else { return "two taps came less than \(groupPaceLeast) s apart" }
+        guard let first = times.first, ended - first <= groupLongest else { return "the group took longer than \(Int(groupLongest)) s" }
+        guard let due, due > first + cardReadAhead else { return "the card's own read was due within \(Int(cardReadAhead)) s of the first tap" }
+        return nil
+    }
+
+    /// The far ones of `points`, tapped in groups. For each point tapped so: whether its group passed; a point not named is tapped alone as ever.
+    private func tapGroups(_ points: [GroupPoint], items: [Item], card f: CGRect, gid: String, frame: () -> CGRect, base: String, reseed: () -> Void) -> [String: Bool] {
+        let buttons = items.filter(\.isButton)
+        guard let areas = Self.touchAreas(buttons, items: items, card: f) else { return [:] }
+        let near = areas + items.filter { Self.canMove($0.label) }.map(\.frame)
+        let far = points.filter { p in f.contains(p.at) && Self.apart(p.at, from: near, by: Self.groupFar) && p.item.map { !Self.canMove($0.label) } ?? true }
+            .sorted { ($0.at.x, $0.at.y) < ($1.at.x, $1.at.y) }
+        let groups = Self.groups(of: far.count)
+        NSLog("TAPMATRIX-GROUPS %@: %d empty points left, %d of them far from every key and all that moves, %d in %d groups", gid, points.count, far.count, groups.map(\.count).reduce(0, +), groups.count)
+        var out: [String: Bool] = [:]
+        for (n, order) in groups.enumerated() {
+            guard groupReads < 2 else { NSLog("TAPMATRIX-GROUPS %@: STOPPED, two groups had a read in them", gid); break }
+            // Any other fault: no further group on this card; its points are tapped alone.
+            guard otherFaults == 0 else { NSLog("TAPMATRIX-GROUPS %@: no further group after a failed one", gid); break }
+            let own = order.map { far[$0] }
+            guard let passed = tapGroup(own, number: n + 1, buttons: buttons, card: f, gid: gid, frame: frame, base: base, reseed: reseed) else { continue }
+            own.forEach { out[$0.id] = passed }
+        }
+        return out
+    }
+
+    /// One group; nil: it wasn't tapped, and its points are tapped alone.
+    private func tapGroup(_ own: [GroupPoint], number: Int, buttons: [Item], card f: CGRect, gid: String, frame: () -> CGRect, base: String, reseed: () -> Void) -> Bool? {
+        var expect: [String: Any] = ["outcome": "noop"]
+        func notMade(_ why: String) -> Bool? { NSLog("TAPMATRIX-GROUP %@ %d NOT MADE: %@", gid, number, why); return nil }
+        if let why = waitFirst(expect, reseed: reseed) { return notMade(why) }
+        let waited = heldLast
+        guard ensureBase(frame: frame, base: base, reseed: reseed) else { return notMade(baseFault ?? "base not shown") }
+        if let overlay = systemOverlay() { return notMade("OVERLAY: \(overlay)") }
+        operations = []
+        if let why = expectCaught(&expect, waited: waited, reseed: reseed, measured: {
+            let now = self.labels(in: frame())
+            return self.ensureBase(frame: frame, base: base, reseed: reseed) && Self.sameFrame(frame(), f) && Self.stillThere(buttons, in: now)
+                && own.allSatisfy { p in p.item.map { Self.stillThere([$0], in: now) } ?? Self.stillBlank(p.at, in: now) }
+        }) { return notMade(why) }
+        rehost(frame()); if let fault = rehostFault { rehostFault = nil; return notMade(fault) }
+        let keys = liveKeys(in: frame()), sig = cardSignature(frame()), clocks = countdownFrames(frame()), seq = caseStart(), was = blankTaps()
+        guard sig != nil, let clocks, let first = groupPicture(f, clocks: clocks, name: "group\(number)-0") else { return notMade("the card or its picture can't be read") }
+        guard case .at(let due) = cardRead(), Self.clearOfRead(due: due, now: Date().timeIntervalSince1970, needs: Self.cardReadAhead) else { return notMade("the card's own read is due within 30 s") }
+        let planted = config.trial.contains("planted") && number == 1 ? buttons.first { $0.label != "Check again" } : nil
+        if let planted { NSLog("TAPMATRIX-PLANTED %@: tap 3 of group 1 goes to the key '%@'", gid, planted.label) }
+        var times: [Double] = [], changed: [String?] = [], front = "springboard", begun: Date?
+        for (k, p) in own.enumerated() {
+            if let begun { Thread.sleep(until: max(begun.addingTimeInterval(Self.groupPace * Double(k)), lastTap.addingTimeInterval(Self.groupPaceLeast + 0.1))) }
+            tap(k == 2 ? planted.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) } ?? p.at : p.at)
+            if begun == nil { begun = lastTap }
+            times.append(lastTap.timeIntervalSince1970)
+            Thread.sleep(forTimeInterval: 0.3)
+            changed.append(Self.pictureDiffers(before: first, after: groupPicture(f, clocks: clocks, name: "group\(number)-\(k + 1)")))
+            front = frontmost()
+            if front != "springboard" { break }
+        }
+        let ended = Date().timeIntervalSince1970
+        // As long as every empty tap is listened to; the card's own read comes about 30 s after the first tap, later than this.
+        while Date().timeIntervalSince1970 < (times.last ?? ended) + 5.2, front == "springboard" { Thread.sleep(forTimeInterval: 0.3); front = frontmost() }
+        let log = stubLog(since: seq), taken = blankTaps()
+        let same = front == "springboard" && keys == liveKeys(in: frame()) && sig == cardSignature(frame())
+        if front == "springboard" { rehost(frame()) }
+        let after = front == "springboard" ? Self.pictureDiffers(before: first, after: groupPicture(f, clocks: clocks, name: "group\(number)-end")) : nil
+        if let after, changed.allSatisfy({ $0 == nil }), !changed.isEmpty { changed[changed.count - 1] = "at the end: \(after)" }
+        let wrong = Self.wrongCommand(expect: expect, steps: [], tiles: nil, log: log)
+        let fault = Self.groupFault(wrong: wrong, onHome: front == "springboard", readable: log.readable, changed: changed, same: same && rehostFault == nil, reads: log.reads, was: was, taken: taken,
+                                    times: times, taps: own.count, ended: ended, due: due)
+        rehostFault = nil
+        let target = "group \(number) of \(own.count) empty points"
+        let closed = verdictFault(gid: gid, row: "DISCOVERY", target: target, outcome: "noop", expect: expect, front: front, judged: log, last: log, seq: seq)
+        let why = fault ?? closed
+        if let why, planted == nil { if why.contains("READ IN THE GROUP") { groupReads += 1 } else { otherFaults += 1 } }
+        emptyMade = true; emptyTaps += times.count
+        if let begun { catcherRead = (seq, begun) }   // the read that is due comes 30 s after the first of them
+        let said = "count \(was ?? -1) → \(taken ?? -1), reads \(log.reads), front \(front), tapped at " + times.map { String(format: "+%.1f", $0 - (times.first ?? 0)) }.joined(separator: " ")
+            + String(format: ", due %.0f s after the first", (due ?? 0) - (times.first ?? 0)) + (planted.map { ", PLANTED: tap 3 on '\($0.label)'" } ?? "")
+        NSLog("TAPMATRIX-GROUP %@ %d %@: %@", gid, number, why.map { "FAILED: " + $0 } ?? "passed", said)
+        record(gid: gid, row: "DISCOVERY", target: target, pass: why == nil, detail: (why.map { "\($0); " } ?? "") + said, outcome: "noop", facts: facts(tapped: true, front: front, screen: nil, log: log, fault: why))
+        for (k, p) in own.enumerated() {
+            record(gid: gid, row: p.row, target: p.target, pass: why == nil, detail: "in group \(number), position \(k + 1) at (\(Int(p.at.x - f.minX)),\(Int(p.at.y - f.minY))); " + (why.map { "its group failed: \($0); " } ?? "") + said,
+                   outcome: "noop", facts: facts(tapped: k < times.count, front: front, screen: nil, log: log, fault: why))
+        }
+        restore(gid: gid, frame: frame, base: base, reseed: reseed)
+        return why == nil
+    }
+
+    /// The card now, kept as evidence, with the countdowns' places left out of a comparison.
+    private func groupPicture(_ card: CGRect, clocks: [CGRect], name: String) -> CardPicture? {
+        let shot = XCUIScreen.main.screenshot(), image = shot.image, k = image.scale
+        do { try shot.pngRepresentation.write(to: Render.outputDir.appendingPathComponent("tapmatrix__\(Self.slug(sweep?.gid ?? "sweep"))__\(name).png")) }
+        catch { NSLog("TAPMATRIX %@", "a group's picture wasn't saved: \(error)"); return nil }
+        let px = CGRect(x: card.minX * k, y: card.minY * k, width: card.width * k, height: card.height * k).integral
+        guard let crop = image.cgImage?.cropping(to: px) else { return nil }
+        return Self.picture(crop, scale: k, origin: CGPoint(x: px.minX / k, y: px.minY / k), countdowns: clocks, working: [])
+    }
 
     /// The one press before an empty tap: judged as the key it is, with its own row. The fault, or nil; no second try, and Hearth is never
     /// opened to save it. Everything about the card is measured again by the caller.

@@ -104,7 +104,7 @@ assert disc.count("if skipped(gid: gid") == 3 and disc.index("if item.isButton, 
 assert disc.index("identityMissing") < disc.index("if skipped(gid: gid") and disc.index('row: "AMBIGUOUS"') < disc.index("if skipped(gid: gid")
 print("ok   scope: an unmapped, twice-drawn or wrong-widget control is reported before anything can be skipped")
 for f in ("runCase", "runApp"): assert fn(f).count("if skipped(gid: gid, row: row, target: describe(target))") == 1, f
-assert eng.count("Self.skips(") == 1 and 'result: "outOfScope", detail: "outOfScope, not tapped"' in fn("skipped")
+assert eng.count("Self.skips(") == 3 and eng.count("!Self.skips(") == 2 and 'result: "outOfScope", detail: "outOfScope, not tapped"' in fn("skipped")
 print("ok   scope: one decision, by row id; a skipped row is written as not tapped, never as passed")
 for f in ("runCase", "discover"):
     b = fn(f); assert b.index("judge(gid:") < b.index("restore(gid:"), f
@@ -1143,7 +1143,7 @@ w = fn("clearOfPlannedReads"); assert w.index("case .missed(let why): return") <
 assert w.index("PlannedReads.ownDue(") < w.index("launches + 1 + Self.nearLaunchReserve <= Render.maxLaunchesPerTest") < w.index("heldLast = true") < w.index("readAgain(reseed)") < w.index("PlannedReads.hold("), w
 again = fn("readAgain"); assert again.index("listenAfterTheLast(); caseStart()") < again.index("        reseed()\n") < again.index("PlannedReads.isOwn($0, ownRead)") < again.index('return "NOT TAPPED, not run:') and again.count("return nil }") == 1, again
 # After a wait every caller proves again what its point was measured from, or nothing is tapped.
-assert engine_.count("expectCaught(&expect") - 1 == engine_.count("measured: {") == 5 and engine_.count("again: true, reseed: reseed, measured: measured)") == 1 and engine_.count("waited: waited") == 2 and engine_.count("waitFirst(") == 5, "a caller that taps a point from before the wait"
+assert engine_.count("expectCaught(&expect") - 1 == engine_.count("measured: {") == 6 and engine_.count("again: true, reseed: reseed, measured: measured)") == 1 and engine_.count("waited: waited") == 3 and engine_.count("waitFirst(") == 6, "a caller that taps a point from before the wait"
 quick, batteries = [re.search(rf'kind: "com.rohit.hearth.{k}".*?addingTimeInterval\((\d+) \* 60\)', open("HearthWidgets/HearthWidgetBundle.swift", encoding="utf-8").read(), re.S)[1] for k in ("quick", "battery")]
 assert (quick, batteries) == ("60", "60") and "{%- set ns = namespace(skip=[], l=[]) -%}" == re.search(r'BATTERY_TEMPLATE = """\n(.*)\n', open("HearthKit/Sources/HearthKit/Battery.swift", encoding="utf-8").read())[1], "a card reads at another pace than PlannedReads says"
 c = fn("expectCaught"); assert c.index("clearOfPlannedReads(") < c.index("if waited || heldLast || cardWaited, !measured() { return") < c.index("blankTaps()") and 'expect["noReads"] = true; expect["blankTaps"] = taken' in c
@@ -1154,6 +1154,9 @@ assert c.index("let taken = blankTaps()") < c.index("case .at(let due) = cardRea
 trial = fn("pressForRead"); assert "reseed" not in trial and "launch(" not in trial and trial.count("tap(CGPoint(") == 1 and trial.index("guard !pressed else") < trial.index("pressed = true") < trial.index("quietLog()") < trial.index("tap(CGPoint(") < trial.index("Self.pressFault(") < trial.index("verdictFault(") < trial.index("record(gid: gid, row: row") < trial.index("rehost(card)") < trial.index("Self.restFault(")
 assert "if pressing, emptyMade, sweepHasKey { return pressForRead(due: due, needs: needs) }" in fn("clearOfCardRead") and 'config.trial.contains("press") && sweep != nil' in eng and eng.count("pressForRead(") == 2
 assert "if pressing, sweepHasKey, !now { return }" in fn("awaitCatcherRead") and "awaitCatcherRead(now: true)" in fn("endSweep") and "if item.isButton { awaitCatcherRead(now: true) }" in fn("discover")
+g = eng.split("private func tapGroup(_ own", 1)[1].split("\n    }\n", 1)[0]; order = ["waitFirst(", "ensureBase(", "expectCaught(&expect", "rehost(frame())", "caseStart()", "blankTaps()", "clearOfRead(due: due", "tap(k == 2", "groupPicture(f, clocks: clocks, name: \"group\\(number)-\\(k + 1)\")", "stubLog(since: seq)", "wrongCommand(", "groupFault(wrong: wrong"]
+assert [g.index(x) for x in order] == sorted(g.index(x) for x in order) and g.count("record(") == 2 and "pass: why == nil" in g, "a group is measured before its first tap and judged after its last"
+assert 'config.trial.contains("groups") && sweep != nil && catcher == "chargePoint"' in eng and eng.count("groupsOnce()") == 3, "groups only on ChargePoint's sweeps, only in a trial"
 assert 'practiceCases(env["TAPMATRIX_TRIAL"]) ?? []' in eng and "!config.trial.isEmpty { entry[\"practice\"]" in eng, "a trial's results say so, and record.py refuses them"
 print("ok   TRIAL: Check again may bring the card's next read, off by default and for no record")
 own = fn("clearOfCardRead"); assert own.index("Self.clearOfRead(due: due, now: now, needs: needs) else { return nil }") < own.index("heldLast = true") < own.index("redrawn(until: max(due, now)") < own.index("launches + 1 + Self.nearLaunchReserve <= Render.maxLaunchesPerTest") < own.index("listenAfterTheLast(); caseStart(); reseed()") and own.count("return nil }") == 2, own
@@ -1232,7 +1235,8 @@ p = fn("perform"); assert p.index("flowBlankTaps = blankTaps()") < p.index("Near
 print("ok   QA-177: the catcher's count is a number, 0 before the first, and never a guess")
 # Off a key on a Home Screen card, every tap needs the catcher's own proof: the edges, the blank points and the texts alike.
 d = fn("discover"); assert d.count("expectCaught(&expect,") == 3, "an edge, blank or text tap isn't proven to have landed"
-for part in (d[d.index('"edge"'):d.index('"blank"] as? Bool')], d[d.index('"blank"] as? Bool'):]):
+d = d[d.index('"edge"'):]   # past the groups of a trial, which name the blank row too
+for part in (d[:d.index('"blank"] as? Bool')], d[d.index('"blank"] as? Bool'):]):
     assert part.index("expectCaught(&expect,") < part.index("caseStart()") < part.index("tap(p)") < part.index("expect: expect"), "the log is quiet and the count read before the tap, and judged after it"
 assert "expectCaught(&expect," in fn("nearTap") and "Self.caught(" in fn("judge")
 assert 'catcher = "chargePoint"' in fn("runCard") and 'catcher = "widget"' in fn("runWidget"), "each card's own catcher is counted"
