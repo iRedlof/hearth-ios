@@ -938,6 +938,8 @@ for n in ("near", "nearTap"): assert fn(n)
 t = fn("nearTap"); order = ["clearOfPlannedReads(", "quietLog()", "sameFrame(", "expectCaught(&expect)", "caseStart()", "tap(CGPoint"]
 assert [t.index(x) for x in order] == sorted(t.index(x) for x in order), "the key's place, the quiet log and the catcher's count are read before the tap"
 w = fn("clearOfPlannedReads"); assert w.index("case .missed(let why): return") < w.index("case .go:") < w.index("guard quietLog() else { return") < w.index("== .go { return nil }") and w.count("return nil }") == 1, "a tap goes ahead without its quiet moment"
+quick, batteries = [re.search(rf'kind: "com.rohit.hearth.{k}".*?addingTimeInterval\((\d+) \* 60\)', open("HearthWidgets/HearthWidgetBundle.swift", encoding="utf-8").read(), re.S)[1] for k in ("quick", "battery")]
+assert (quick, batteries) == ("60", "60") and "{%- set ns = namespace(skip=[], l=[]) -%}" == re.search(r'BATTERY_TEMPLATE = """\n(.*)\n', open("HearthKit/Sources/HearthKit/Battery.swift", encoding="utf-8").read())[1], "a card reads at another pace than PlannedReads says"
 c = fn("expectCaught"); assert c.index("clearOfPlannedReads(") < c.index("blankTaps()") and 'expect["noReads"] = true; expect["blankTaps"] = taken' in c
 j = fn("judge"); assert 'pass = pass && Self.caught(reads: after.reads, noReads: noReads, was: landed?.0, now: landed?.1)\n        case "reads"' in j
 print("ok   QA-177: an edge tap needs its own key's command; a no-op beside a key reads nothing and lands on the catcher")

@@ -4808,6 +4808,13 @@ final class TapMatrixTests: XCTestCase {
         // Another card's read is waited for too, but one that never comes (iOS leaves a card alone that isn't drawn) stops nothing after its limit.
         let two = [r(1970, light), r(2712, climate)]
         XCTAssertEqual(held(two, at: 2850), "wait"); XCTAssertEqual(held(two, at: 3120), "go"); XCTAssertEqual(held(two, at: 3120, own: "states\\.light"), "missed"); XCTAssertEqual(held(two, at: 3120, own: ""), "missed")
+        XCTAssertGreaterThan(P.tapTakes, 41.4, "the longest tap measured doesn't fit")
+        // Quick and Batteries read once an hour.
+        let script = "/api/states/script.goodnight", batteries = "/api/template {%- set ns = namespace(skip=[], l=[]) -%}\n{%- for i in"
+        for slow in [script, batteries] {
+            XCTAssertEqual(held([r(1808, slow)], at: 3500, own: ""), "go", slow); XCTAssertEqual(held([r(1808, slow)], at: 5380, own: ""), "wait", slow); XCTAssertEqual(held([r(1808, slow)], at: 5648, own: ""), "missed", slow)
+            XCTAssertNotNil(P.between([r(1808, slow), r(3000, slow)], from: 1, tapped: 2990).unplanned, "an hourly card's read after 20 min was planned"); XCTAssertNil(P.between([r(1808, slow), r(5410, slow)], from: 1, tapped: 5400).unplanned)
+        }
         // Hearth's launch makes them all read again. What a key reads for its own command alone is no plan.
         XCTAssertEqual(held([r(100, climate), r(900, climate)], at: 990, launched: 890), "go"); XCTAssertEqual(held([r(100, climate)], at: 990, launched: 890), "go")
         XCTAssertEqual(held([r(100, nil), r(100.2, "/api/states/light.kitchen")], at: 1000, own: ""), "go"); XCTAssertEqual(held([r(50, climate), r(100, nil), r(101, climate)], at: 980), "wait")
