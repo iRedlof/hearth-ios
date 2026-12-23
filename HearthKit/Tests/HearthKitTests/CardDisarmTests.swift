@@ -107,9 +107,10 @@ struct CardDisarmTests {
     }
 
     /// The panel alone, with its commands taking `exit` to arm.
-    private static func phone(_ exit: TimeInterval = 0, lost: Bool = false) -> Phone {
+    private static func phone(_ exit: TimeInterval = 0, lost: Bool = false, signedIn: Bool = false) -> Phone {
         let house = House([(id: House.panel, state: "disarmed", more: #","supported_features":7"#)])
         house.exitDelay = exit
+        house.signedIn = signedIn
         if lost { house.status = [armPath: 504] }
         return Phone(house)
     }
@@ -319,8 +320,8 @@ struct CardDisarmTests {
 
     /// It worked, was answered 401, and nothing can be read after it: the reading from before the Disarm says
     /// nothing about it (QA-193).
-    @Test(arguments: [401, 400]) func aDisarmAnswered401ThatNothingCanConfirm(status: Int) async {
-        let phone = Self.phone()
+    @Test(arguments: [401, 400], [false, true]) func aDisarmAnswered401ThatNothingCanConfirm(status: Int, signedIn: Bool) async {
+        let phone = Self.phone(signedIn: signedIn)
         _ = await phone.goodnight()
         phone.house.status = [Self.disarmPath: status]
         phone.house.onItsWay = {
@@ -535,14 +536,17 @@ struct CardDisarmTests {
         #expect(phone.house.services() == [Self.arm, Self.disarm])
     }
 
-    /// Every step answered 401 goes once, and a reading settles it, with a pasted token as with a sign-in.
+    /// Every step answered 401 goes once, and a reading settles it, with a pasted token as with a
+    /// sign-in, also one that can't be renewed just then.
     @Test(arguments: [("cover/close_cover", House.garage, "closed", "No answer from the garage."), ("lock/lock", House.door, "locked", "No answer from the lock."),
                       ("light/turn_off", "light.test_lamp", "off", "Lights weren't turned off."),
-                      ("alarm_control_panel/alarm_arm_night", House.panel, "armed_night", "Couldn't confirm the alarm armed.")], [false, true])
-    func aStepAnswered401IsRead(step: (service: String, id: String, done: String, words: String), signedIn: Bool) async {
+                      ("alarm_control_panel/alarm_arm_night", House.panel, "armed_night", "Couldn't confirm the alarm armed.")], [(false, true), (true, true), (true, false)])
+    func aStepAnswered401IsRead(step: (service: String, id: String, done: String, words: String), signIn: (signedIn: Bool, renews: Bool)) async {
+        let signedIn = signIn.signedIn
         for works in [true, false] {
             let house = House(House.usual.filter { $0.id != "light.test_spot" }), path = "/api/services/" + step.service
             house.signedIn = signedIn
+            house.renewalUnavailable = !signIn.renews
             house.status = [path: 401]
             if works { house.onItsWay = { if $0 == path { house.set(step.id, step.done) } } }
             let result = await house.run()
