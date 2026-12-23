@@ -3,7 +3,8 @@
 # (The plan fixed the parts before the first tap; run.sh --part <run id>:<k> runs one. The count is the plan's; without it
 # this goes on until the plan has no further part.)
 #
-# A part that ran to its end is never run again, whatever it found. One that was stopped is repeated whole, unless
+# A part that ran to its end is run again only when all that failed in it is on repeats.py's closed list, at most twice, with
+# the reasons written first. One that was stopped is repeated whole, unless
 # something in it had failed: a repeat can't clear that (ci_assemble.py, rule 7), so nothing more is run. After three stopped
 # attempts of a part, or below 12 GB on this Mac's own disk, it stops too. Every attempt stays in its folder.
 # Then: publish_part.sh <run id>.
@@ -14,7 +15,7 @@ repo="$(git rev-parse --show-toplevel)"; cd "$repo" || exit 1; sha="$(git rev-pa
 root="${TAPMATRIX_PARTS_ROOT:-/Volumes/xHome/Github/hearth-task-artifacts/tap-matrix/runs}/${sha:0:10}/part-$run"
 say() { echo "[mac_parts $(date +%H:%M:%S)] $*"; }
 trap '[ -z "$child" ] || kill -TERM "$child" 2>/dev/null; [ -z "$child" ] || wait "$child"; say "stopped"; exit 143' TERM INT
-state() { python3 -I scripts/tap-matrix/ci_part.py state --dir "$root" --part "mac-$1"; }   # finished, new, stopped N, or failed: why
+state() { python3 -I scripts/tap-matrix/ci_part.py state --dir "$root" --part "mac-$1"; }   # finished, new, stopped N, repeat N: why, or failed: why
 log="$(mktemp)"; k=1; found=0
 while [ -z "$of" ] || [ "$k" -le "$of" ]; do
   now="$(state "$k")" || { say "part $k's attempts can't be read"; exit 1; }

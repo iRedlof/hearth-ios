@@ -15,7 +15,7 @@ as a harness fault, so the record fails. The rules:
     (release_xcode.py), which may be another one than ran them: the record names both.
  6. A part is finished when each of its methods has an exit status. Exactly one attempt of each part is finished,
     and it is the last: a missing part, a cancelled one and one finished twice are faults. An attempt that was
-    dropped or stopped may be run again, alone.
+    dropped or stopped may be run again, alone. One exception, for the Mac's parts only: repeats.py's closed list.
  7. A failure is never repeated away. Whatever failed in an attempt that was then stopped is a fault, whatever the next
     attempt found (`stopped_faults` says which signs are a failure, and which only a stop). What a stopped attempt
     passed is not used. GitHub's own list of every attempt's jobs says which attempts ran, not the uploads: an attempt
@@ -36,7 +36,7 @@ Writes OUT/results.jsonl, methods.jsonl, expected-methods.txt, mode.json, ci.jso
 import argparse, collections, glob, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ci_part, ci_provenance, release_xcode  # noqa: E402
+import ci_part, ci_provenance, release_xcode, repeats  # noqa: E402
 
 WORKFLOW = ".github/workflows/tap-matrix-sim.yml"
 NAME = re.compile(r"((?:shard|mac)-\d+)-a(\d+)(?:-c(\d+))?")
@@ -217,25 +217,31 @@ def read_part(d):
         return None
 
 
-def finished_attempt(label, methods, attempts, faults):
-    """Rules 6 and 7: the one attempt that counts (its directory, part.json, number), or None."""
+def finished_attempt(label, methods, attempts, faults, again=False):
+    """Rules 6 and 7: the one attempt that counts (its directory, part.json, number), or None. `again`: a part of the
+    Mac's, which repeats.py may allow to be repeated."""
     seen, done = [], []
     for number, d in sorted(attempts.items()):
         part = read_part(d)
         ok = bool(part and part.get("finished") is True)
         failed = [r for r in read_jsonl(os.path.join(d, "results.jsonl")) if r.get("result") == "failed"] if ok else stopped_faults(d, part, methods)
         seen.append({"attempt": number, "uploaded": d is not None, "finished": ok, "methodsDone": (part or {}).get("done", 0), "failed": len(failed)})
+        if again:
+            before = (done[-1][2], done[-1][0], done[-1][1]) if done else None
+            faults += [f"{label}: {why}" for why in repeats.attempt_faults(before, number, d)]
+            note = repeats.read(d) if d else None
+            seen[-1]["repeats"], seen[-1]["why"] = (note or {}).get("repeats"), (note or {}).get("reasons") or []
         if ok:
             done.append((d, part, number))
         else:
             faults += [f"{label}: attempt {number} was stopped after a failure, which stays: {why}" for why in failed]
     if not done:
         faults.append(f"{label}: no finished attempt ({'nothing was uploaded' if not any(s['uploaded'] for s in seen) else 'it was dropped, stopped or cancelled'})")
-    elif len(done) > 1:
-        faults.append(f"{label}: finished in attempts {[n for _, _, n in done]}: a finished part is never run again")
-    elif done[0][2] != max(attempts):
-        faults.append(f"{label}: attempt {done[0][2]} finished, and it was run again after that")
-    return (done[0] if len(done) == 1 else None), seen
+    elif len(done) > 1 + (repeats.LIMIT if again else 0):
+        faults.append(f"{label}: finished in attempts {[n for _, _, n in done]}: {f'at most {repeats.LIMIT} repeats' if again else 'a finished part is never run again'}")
+    elif done[-1][2] != max(attempts):
+        faults.append(f"{label}: attempt {done[-1][2]} finished, and it was run again after that")
+    return (done[-1] if done and (again or len(done) == 1) else None), seen
 
 
 def part_checks(label, name, part, number, methods, plan, build, tree, run_id, faults):
@@ -270,6 +276,8 @@ def main():
         given.update({f"mac-{p['index']}": p["methods"] for p in mac.get("parts") or []})
         if [p.get("index") for p in mac.get("parts") or []] != list(range(1, len(mac.get("parts") or []) + 1)) or not mac.get("parts"):
             faults.append("the plan's parts for the Mac aren't numbered from 1 without a gap")
+        if mac.get("repeats") != repeats.LIMIT:
+            faults.append(f"the plan allows {mac.get('repeats')} repeats of a part, not {repeats.LIMIT}")
     held = collections.Counter(m for ms in given.values() for m in ms)
     if sorted(held) != sorted(plan["methods"]) or set(held.values()) != {1} or len(plan["shards"]) != n:
         faults.append("the plan's parts don't hold every method exactly once")
@@ -302,7 +310,7 @@ def main():
             attempts = {number: last_of(chunks) for number, chunks in here.get(name, {}).items()}
             if sorted(attempts) != list(range(1, len(attempts) + 1)):
                 faults.append(f"{label}: attempts {sorted(attempts)} were handed over: one is missing")
-        chosen, entry["attempts"] = finished_attempt(label, methods, attempts, faults)
+        chosen, entry["attempts"] = finished_attempt(label, methods, attempts, faults, again=not k)
         listed[name] = entry
         failed += [s["what"] for d in attempts.values() for s in failure_signs(d, read_part(d), methods)]
         if not chosen:

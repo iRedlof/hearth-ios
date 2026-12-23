@@ -104,7 +104,7 @@ refuses "zero shards are refused" "must be 1.." -- --shards 0
 # 2. A shard, in chunks, on stand-ins for the Simulator and the products (the real script, in a throwaway repo).
 r="$t/repo"; mkdir -p "$r/docs/tap-matrix" "$r/scripts/tap-matrix"
 cp "$here/record.py" "$here/symptoms.py" "$here/tile_times.py" "$here/ci_assemble.py" "$here/ci_plan.py" "$here/ci_part.py" "$here/ci_provenance.py" "$here/ci_runs.py" "$here/release_xcode.py" "$here/ci_shard.sh" \
-   "$here/publish_part.sh" "$here/build_identity.py" "$r/scripts/tap-matrix/"
+   "$here/publish_part.sh" "$here/build_identity.py" "$here/repeats.py" "$r/scripts/tap-matrix/"
 cat > "$r/scripts/tap-matrix/sim_session.sh" <<'SH'
 #!/bin/bash
 # What the shard asked for, in $SEEN; mB finds something, $DROP is stopped half way.
@@ -126,7 +126,7 @@ cat > docs/tap-matrix/cases.json <<'J'
 {"groups":[{"id":"ga","surface":"s","method":"mA","discover":{"rules":[{"row":"R-A"}]},"cases":[{"id":"ga#0","row":"R-A"}]},
  {"id":"gb","surface":"s","method":"mB","cases":[{"id":"gb#0","row":"R-B"}]},
  {"id":"gc","surface":"s","method":"mC","cases":[{"id":"gc#0","row":"R-C"}]},
- {"id":"gl","surface":"lock","method":"mL","cases":[{"id":"gl#0","row":"R-L"}]}],"notAutomated":{}}
+ {"id":"gl","surface":"lock","method":"mL","cases":[{"id":"gl#0","row":"R-L","target":{"steps":[{"tap":"a"},{"mark":true,"sent":["light.turn_on"]},{"tap":"b"}]},"expect":{"service":"lock.lock"}}]}],"notAutomated":{}}
 J
 git add -A; git commit -qm base; S="$(git rev-parse HEAD)"; T="$(git rev-parse "$S^{tree}")"
 part_of_mac=""; by_run=""; shards=2
@@ -190,6 +190,20 @@ def again(name):
         ran[int(base.split("-")[1])].append(2)
     up[new] = copy.deepcopy(up[name]); up[new]["part"]["attempt"] = 2
     return up[new]
+def missed(name="mac-2-a1", sent=("light.turn_on",), opens=(), detail="TIMING: 'b' was ready 1.4 s after the tap before it, its limit is 1 s: not tapped"):
+    """The part's one case missed its window: its result, its method's exit status, and when."""
+    u = up[name]; r = next(r for r in u["results"] if r.get("case")); m = next(m for m in u["methods"] if m["method"] == r["method"])
+    r.update(result="failed", detail=detail, facts={"sent": list(sent), "opens": list(opens), "tapped": False}); m["rc"] = 65
+    return u
+def repeat(n=1, base="mac-2", written=None, **note):
+    """Attempt n+1 after the finished attempt n: whole, clean, with the reasons the code writes."""
+    before = up[f"{base}-a{n}"]; u = up[f"{base}-a{n + 1}"] = copy.deepcopy(clean[base])
+    u["part"].update(attempt=n + 1, startedAt=f"2026-12-22T0{n + 2}:41:00Z", endedAt=f"2026-12-22T0{n + 2}:55:00Z")
+    for r in u["results"]: r["at"] = 1797900000 + n * 3600 + 3600 * 3
+    why = sorted(f"{r.get('case')} {r['row']}: missed window ({r['detail'][:100]})" for r in before["results"] if r["result"] == "failed")
+    u["repeat"] = dict({"repeats": n, "reasons": why, "writtenAt": written or f"2026-12-22T0{n + 2}:41:00Z"}, **note)
+    return u
+clean = {n[:-3]: copy.deepcopy(u) for n, u in up.items() if n.startswith("mac-")}
 def stop(name, keep=0):
     u = up[name]; u["part"]["finished"] = False; u["methods"] = u["methods"][:keep]; u["part"]["done"] = keep
     u["results"] = [r for r in u["results"] if r["method"] in {m["method"] for m in u["methods"]}]
@@ -227,6 +241,8 @@ for name, v in up.items():
     d = f"{t}/parts/{name}"; os.makedirs(d)
     if v.get("part") is not None:
         json.dump(v["part"], open(f"{d}/part.json", "w"))
+    if v.get("repeat") is not None:
+        json.dump(v["repeat"], open(f"{d}/repeat.json", "w"))
     for f in ("results", "methods"):   # None: the file isn't there; text: as it is
         if v[f] is not None:
             open(f"{d}/{f}.jsonl", "w").write(v[f] if isinstance(v[f], str) else "".join(json.dumps(x) + "\n" for x in v[f]))
@@ -340,8 +356,40 @@ part_of_mac=1; plan_; by_run=78
 rules "GitHub and the Mac"
 [ "$(python3 -I -c 'import json,sys; print([p["methods"] for p in json.load(open(sys.argv[1]))["mac"]["parts"]] == [sys.argv[2].split(), ["mL"]])' "$t/plan.json" "$SELF")" = True ] || fail "the fixture's Mac doesn't have two parts"
 case_ failed "one of the Mac's parts missing" "the Mac's part 2/2: no finished attempt" 'del up["mac-2-a1"]'
-case_ failed "one of the Mac's parts finished twice" "a finished part is never run again" 'again("mac-2-a1")'
+case_ failed "one of the Mac's parts finished twice" "attempt 2 repeats attempt 1, which had finished: nothing in it failed" 'again("mac-2-a1")'
 case_ passed "one of the Mac's parts stopped and then finished counts" - 'again("mac-1-a1"); stop("mac-1-a1", 2)'
+# A finished part of the Mac's, repeated by the closed list (repeats.py), and each way to break that.
+case_ passed "a missed window in a finished part, repeated clean with its reason" "gl#0 R-L: missed window" 'missed(); repeat()'
+case_ passed "... and repeated twice" '"repeats": 2' 'missed(); repeat(); missed("mac-2-a2"); repeat(2)'
+case_ passed "... with a stopped attempt between" - 'missed(); repeat(); up["mac-2-a3"]=copy.deepcopy(up["mac-2-a2"]); up["mac-2-a3"]["part"]["attempt"]=3; stop("mac-2-a2")'
+case_ passed "a card that wasn't placed, repeated clean" - 'missed(detail="the card isn'"'"'t on the Home Screen"); r=up["mac-2-a1"]["results"][0]; del r["facts"]; repeat(); up["mac-2-a2"]["repeat"]["reasons"]=["gl#0 R-L: card not placed (the card isn'"'"'t on the Home Screen)"]'
+case_ failed "one repeat too many" "at most 2 repeats" 'missed(); repeat(); missed("mac-2-a2"); repeat(2); missed("mac-2-a3"); repeat(3)'
+case_ failed "a repeat that missed its window too, and no further one" '"result": "failed"' 'missed(); repeat(); missed("mac-2-a2")'
+case_ failed "a repeat without a reason" "without a written reason" 'missed(); del repeat()["repeat"]'
+case_ failed "a repeat whose reason isn't what the part found" "isn't what attempt 1 found" 'missed(); repeat(reasons=["the Mac was busy"])'
+case_ failed "a repeat of a part in which nothing failed" "nothing in it failed" 'repeat()'
+case_ failed "a reason written after the repeat's first result" "wasn't written between" 'missed(); repeat(written="2026-12-23T00:00:00Z")'
+case_ failed "a reason written before the part had ended" "wasn't written between" 'missed(); repeat(written="2026-12-22T02:00:00Z")'
+case_ failed "a reason with no finished attempt before it" "no finished attempt is before it" 'missed(); repeat(); stop("mac-2-a1")'
+for why in "target not found on the card; it draws []" "HARNESS FAULT: the stage's base isn't on screen after a re-seed" "OVERLAY: an alert; no tap judged under it" \
+  "AMBIGUOUS: 2 buttons" "LATE: sent or opened after the verdict's read" "CRASH: Hearth came forward, then left" "SETUP: before the judged tap: sent [lock.unlock]" "something new" \
+  "front=springboard TIMING: said later" "the widget isn't on the Home Screen (texts drawn: [\"Hearth\", \"Home\"])"; do
+  case_ failed "not on the list, so never repeated: ${why:0:46}" "which had finished: R-L in gl is a failure" "missed(detail=$(python3 -I -c 'import sys; print(repr(sys.argv[1]))' "$why")); repeat()"
+done
+case_ failed "a missed window beside a wrong command" "is a failure (TIMING" 'missed(sent=["light.turn_on", "lock.unlock"]); repeat()'
+case_ failed "... or the right command once too often" "is a failure (TIMING" 'missed(sent=["light.turn_on", "light.turn_on"]); repeat()'
+case_ failed "... or something opened" "is a failure (TIMING" 'missed(opens=["hearth://home"]); repeat()'
+case_ failed "... or a silent connection beside a wrong command" "is a failure (TIMING" 'missed(sent=["lock.unlock"])["results"][0]["facts"]["fault"]="LOG FAULT: a connection brought no request"; repeat()'
+case_ failed "... or a case nobody knows" "is a failure (TIMING" 'missed()["results"][0]["case"]="gl#9"; repeat()'
+case_ failed "one missed window and one real failure in the same part" "which had finished: R-L in gl is a failure (front=" \
+  'u=missed(); u["results"].append(dict(u["results"][0], case=None, n=2, detail="front=hearth screen=home sent=[]")); repeat()'
+case_ failed "a missed window and a watchdog stop" "stopped by the watchdog" 'missed()["methods"][0]["watchdog"]=True; repeat()'
+case_ failed "a missed window and a method that ended by a signal" "ended with exit 143" 'u=missed(); u["methods"][0]["rc"]=143; u["methods"].append(dict(u["methods"][0], rc=0)); repeat()'
+case_ failed "a missed window and results that were lost" "faults in its results" 'u=missed(); u["methods"][0].update(rc=0, faults=1); repeat()'
+case_ failed "a failed self-test is never repeated away" "attempt 1, which had finished: testSelf" 'up["mac-1-a1"]["methods"][0]["rc"]=65; repeat(base="mac-1", reasons=[])'
+case_ failed "a hosted shard is never repeated, whatever it missed" "a finished part is never run again" \
+  'missed(one); again(one); up[one.replace("-a1","-a2")]["repeat"]={"repeats": 1, "reasons": ["x"], "writtenAt": "2026-12-22T03:00:00Z"}'
+case_ passed "one of the Mac's parts stopped and then finished counts, after all that" - 'again("mac-1-a1"); stop("mac-1-a1", 2)'
 grep -q '"methodsDone": 2' "$t/rec.json" && ok "GitHub and the Mac: ... and its stopped attempt is listed" || fail "the stopped attempt isn't listed"
 case_ failed "a stopped part of the Mac's and nothing after it" "the Mac's part 1/2: no finished attempt" 'stop("mac-1-a1", 2)'
 case_ failed "a failed tap in a stopped part of the Mac's, repeated clean" "the Mac's part 2/2: attempt 1 was stopped after a failure" \
@@ -356,6 +404,7 @@ cp "$t/plan.json" "$t/plan.good"
 edit_plan() { python3 -I -c 'import json,sys; p=json.load(open(sys.argv[1])); q=p["mac"]["parts"]; exec(sys.argv[2]); json.dump(p,open(sys.argv[1],"w"))' "$t/plan.json" "$1"; }
 edit_plan 'q[0]["methods"].append("mL")'; case_ failed "a method in two of the Mac's parts" "don't hold every method exactly once" ""; cp "$t/plan.good" "$t/plan.json"
 edit_plan 'q[1]["methods"]=[]'; case_ failed "a method in none of the Mac's parts" "don't hold every method exactly once" ""; cp "$t/plan.good" "$t/plan.json"
+edit_plan 'p["mac"]["repeats"]=3'; case_ failed "a plan that allows more repeats" "the plan allows 3 repeats of a part, not 2" ""; cp "$t/plan.good" "$t/plan.json"
 edit_plan 'q[1]["index"]=3'; case_ failed "the Mac's parts numbered with a gap" "aren't numbered from 1 without a gap" ""; cp "$t/plan.good" "$t/plan.json"
 case_ failed "the Mac's part that doesn't say what else the Mac ran" "doesn't say what else the Mac ran" 'history=None'
 case_ passed "the Mac's other runs are named in the record" '"runId": "mac-local-1"' 'history=[{"runId": "mac-local-1", "attempt": 1, "result": "failed", "failures": ["R-A in ga"], "methods": 3}]'
@@ -447,6 +496,27 @@ ran_ mac-1/attempt-1 false "$self_ok"; ready mac-1 - "a stopped one may be repea
 ran_ mac-1/attempt-2 true "${self_ok/\"rc\": 0/\"rc\": 65}"; ready mac-2 "self-tests didn't all pass (${SELF%% *})" "a failed self-test stops the rest"; ready mac-1 "already run to its end" "a finished one is never repeated, whatever it found"
 ran_ mac-1/attempt-2 true "$(sed 1d <<< "$self_ok")"; ready mac-2 "self-tests didn't all pass (${SELF%% *})" "a self-test that left no exit status stops the rest"
 ran_ mac-1/attempt-2 true "$self_ok"; ready mac-2 - "the others start once the self-tests passed"
+# A finished part with only a missed window in it (repeats.py) is run again, before any other, with its reasons written first.
+ran_ mac-2/attempt-1 true '{"method": "mL", "rc": 65, "watchdog": false, "faults": 0}'
+miss='{"method": "mL", "group": "gl", "case": "gl#0", "row": "R-L", "result": "failed", "detail": "TIMING: late", "facts": {"sent": [], "opens": []}}'
+printf '%s\n' "$miss" > "$t/ready/mac-2/attempt-1/results.jsonl"; ready mac-2 - "a finished one that only missed a window may be repeated"
+state_() { python3 -I scripts/tap-matrix/ci_part.py state --part "$1" --dir "$t/ready"; }
+[ "$(state_ mac-2)" = "repeat 1: gl#0 R-L: missed window (TIMING: late)" ] && ok "the Mac's parts: ... and its state says why" || fail "the state: $(state_ mac-2)"
+mkdir -p "$t/ready/mac-2/attempt-2"; python3 -I scripts/tap-matrix/ci_part.py repeat --part mac-2 --dir "$t/ready" --attempt 2
+python3 -I -c 'import json,sys; n=json.load(open(sys.argv[1])); sys.exit(0 if (n["repeats"], n["reasons"]) == (1, ["gl#0 R-L: missed window (TIMING: late)"]) and n["writtenAt"].endswith("Z") else 1)' "$t/ready/mac-2/attempt-2/repeat.json" \
+  && ok "the Mac's parts: ... and the reasons are written into the new attempt" || fail "repeat.json"
+for n in 2 3; do ran_ mac-2/attempt-$n true '{"method": "mL", "rc": 65, "watchdog": false, "faults": 0}'; printf '%s\n' "$miss" > "$t/ready/mac-2/attempt-$n/results.jsonl"; done
+ready mac-2 "it was repeated 2 times already" "two repeats are the most"; [ "$(state_ mac-2)" = finished ] || fail "after two repeats: $(state_ mac-2)"
+rm -rf "$t/ready/mac-2/attempt-2" "$t/ready/mac-2/attempt-3"; printf '%s\n' "${miss/TIMING: late/target not found}" >> "$t/ready/mac-2/attempt-1/results.jsonl"
+ready mac-2 "R-L in gl is a failure (target not found)" "a real failure beside the missed window: never repeated"
+if python3 -I scripts/tap-matrix/ci_part.py repeat --part mac-2 --dir "$t/ready" --attempt 2 2>/dev/null; then fail "a reason was written for a part that can't be repeated"; fi
+printf '%s\n' "$miss" > "$t/ready/mac-1/attempt-2/results.jsonl"; sed -i.bak '1s/^/{"method": "mL", "rc": 65, "watchdog": false, "faults": 0}\n/' "$t/ready/mac-1/attempt-2/methods.jsonl"
+ready mac-2 "is a failure" "still refused"; rm -rf "$t/ready/mac-2"; ready mac-2 "mac-1 is to be repeated first" "a first part that is to be repeated comes before the others"
+python3 -I - "$here/run.sh" <<'PY' && ok "the Mac's parts: a repeat's reasons are written before its Simulator" || fail "run.sh writes the reasons too late"
+import sys
+s = open(sys.argv[1]).read(); at = [s.index(w) for w in ("ci_part.py ready --plan", 'ci_part.py repeat --part "$mine" --dir "$parts_so_far" --attempt "$attempt" || {', "\npart_note\n", "\nsession=1 ")]
+sys.exit(at != sorted(at))
+PY
 python3 -I - "$here/run.sh" <<'PY' && ok "the Mac's parts: run.sh asks after it has the plan, before its attempt counts and before its Simulator" || fail "run.sh doesn't ask"
 import sys
 s = open(sys.argv[1]).read(); at = [s.index(w) for w in ("fetch_ci_build.sh \"$part\"", 'ci_part.py ready --plan "$work/run/plan.json" --part "$mine" --dir "$parts_so_far" || {', "\npart_note\n", "\nsession=1 ")]
@@ -462,6 +532,8 @@ case "$how" in
 stop) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; exit 143 ;;
 stuck) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; echo "STOP FAILED: still there"; exit 1 ;;
 broken) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; echo '{"method": "m", "row": "R", "group": "g", "result": "failed", "detail": "sent [b]"}' > "$d/results.jsonl"; exit 143 ;;
+missed) echo '{"finished": true, "done": 1, "methods": ["mL"]}' > "$d/part.json"; echo '{"method": "mL", "rc": 65, "watchdog": false, "faults": 0}' > "$d/methods.jsonl"
+  echo '{"method": "mL", "row": "R-L", "group": "gl", "case": "gl#0", "result": "failed", "detail": "TIMING: late", "facts": {"sent": [], "opens": []}}' > "$d/results.jsonl"; exit 1 ;;
 red) echo '{"finished": true, "done": 1, "methods": ["m"]}' > "$d/part.json"; exit 1 ;;
 *) echo '{"finished": true, "done": 1, "methods": ["m"]}' > "$d/part.json" ;;
 esac
@@ -480,6 +552,14 @@ all_ 1 "1 1 1" "was stopped 3 times" "three stops of a part are enough" "1.1 sto
 1.2 stop
 1.3 stop"
 all_ 1 "1" "couldn't be stopped cleanly" "nothing runs beside a step that couldn't be ended" "1.1 stuck"
+all_ 0 "1 2 2 3" "part 2 (repeat 1: gl#0 R-L: missed window" "a finished part that only missed a window is repeated whole, at once" "2.1 missed"
+all_ 0 "1 1 1 2 3" "found failures" "... at most twice, then it stays failed and the others still run" "1.1 missed
+1.2 missed
+1.3 missed"
+all_ 0 "1 1 1 2 3" "part 1 (repeat 1, stopped 1: " "... also after a repeat that was stopped" "1.1 missed
+1.2 stop"
+all_ 1 "1 1" "no repeat clears: R in g" "... but not once a stopped repeat had found a failure" "1.1 missed
+1.2 broken"
 all_ 1 "1" "didn't start" "a part that made no attempt isn't tried for ever" "1.1 none"
 GB=11; export GB; rm -f "$t/played"; if PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays2" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1; then fail "it started on a full disk"; fi; unset GB
 grep -q "stopped: disk, 11 GB" "$t/all.txt" && [ ! -f "$t/played" ] && ok "mac_parts: too little room on the Mac's own disk stops it" || fail "disk: $(cat "$t/all.txt")"
@@ -686,6 +766,8 @@ gate 1 "a joined record whose shards' run is on another commit is refused" "its 
 gate 1 "a joined record whose shards' run failed is refused" "its shards' run concluded 'failure'" "$joined"'; run["conclusion"]="failure"'
 gate 1 "a joined record whose build failed is refused" "its build job didn't pass" "$joined"'; jobs[1]["conclusion"]="failure"'
 gate 1 "a joined record with a cancelled shard is refused" "shard 2/2: its job concluded 'cancelled'" "$joined"'; jobs[3]["conclusion"]="cancelled"'
+edit "$whole"'; r["ci"]["mac"]["parts"][1]["attempts"]=[{"attempt": 1, "finished": True}, {"attempt": 2, "finished": True, "repeats": 1, "why": ["gl#0 R-L: missed window (TIMING: late)"]}]'
+gate 0 "a repeated part is named in the gate's summary, with its reasons" "^- the Mac's part 2: attempt 2 repeated attempt 1: gl#0 R-L: missed window (TIMING: late)" "$joined"
 edit "$whole"'; r["ci"]["mac"]["otherRuns"]=[{"runId": "mac-local-1", "attempt": 1, "result": "failed", "failures": ["R-A in ga"], "methods": 1}]'
 gate 1 "a failed run of the Mac's own needs a reason too" "run mac-local-1 attempt 1 at this commit: failed (R-A in ga), with no written reason" "$joined"
 Y="$Y0"

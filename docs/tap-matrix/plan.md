@@ -308,7 +308,7 @@ takes one only with `--pr-proof`, as one PR's own proof, and the release workflo
    commit. The plan has cut the Mac's share into parts of about 45 minutes, before the first tap; each is a
    `run.sh --part <run id>:<k>` of its own, which downloads that build, never makes one, and makes its own Simulator. The
    self-tests are in the first part, and no other starts until they passed. A part that was stopped is repeated whole and none
-   of its passes count; one that ran to its end is never run again, whatever it found. 45 minutes is how the plan sizes a
+   of its passes count; one that ran to its end is run again only by the closed list below. 45 minutes is how the plan sizes a
    part: nothing stops one at that time. Then `publish_part.sh <run id>` hands every attempt of every part over, on one branch.
 3. Dispatch the workflow again at the same commit, with `join` (the first run) and `mac_part` (the commit
    publish_part.sh printed). It joins the parts, writes the record and signs it.
@@ -323,9 +323,18 @@ No rule there judges a tap: that stays the harness's and `record.py`'s, over all
 record. So "Re-run failed jobs" repeats only what GitHub dropped or somebody stopped, and the finished shards are kept.
 A failure in a stopped attempt stays, whatever the next attempt finds: a failed tap (also in the method that was cut
 short), a method that exited with an error, a watchdog stop, a missing or broken file. Only a clean stop can be run
-again, and both attempts are kept. A finished part run again fails the record. Which attempts ran comes from GitHub's own
+again, and both attempts are kept. A finished part run again fails the record,
+except by the rule below. Which attempts ran comes from GitHub's own
 list of jobs, not from what was uploaded: a chunk that ended without its upload fails the record. The one thing that
 can't be known: what a machine that died found since its last upload.
+
+**Repeating a finished part of the Mac's** (`repeats.py`; never a hosted shard). Only when everything that failed in it is one
+of these, where the harness never got to judge the case: a tap window that was missed (`TIMING`), a test home that wasn't
+set, a card that wasn't on the Home Screen. The code decides, from the stored results. A key that isn't there, a card that
+doesn't come back to its base, an alert, a late command, a crash, a self-test, or anything new is a failure, and one failure
+stops the repeat. So does a listed row that sent or opened something its case doesn't declare. The part is repeated whole, at
+most twice, and the reasons are written before its first tap (`repeat.json`). The joining run works them out again. The
+record keeps every attempt, and the gate's summary names each repeat and its reasons.
 
 **A machine that isn't usable.** Some of GitHub's Macs never settle once a Simulator is booted (actions/runner-images#15553).
 `machine_check.sh` is each shard's first step: one Simulator, the load each minute for up to 10 minutes. If the load isn't

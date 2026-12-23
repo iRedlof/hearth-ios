@@ -3,7 +3,7 @@
 #
 #   scripts/tap-matrix/publish_part.sh <run id> [--dry-run]
 #
-# Commits every attempt of every part (part.json, results.jsonl, methods.jsonl, and what each
+# Commits every attempt of every part (part.json, results.jsonl, methods.jsonl, a repeat's reasons, and what each
 # method wrote as it went, runner-<method>.jsonl; no log, no picture) to a branch of its
 # own, tap-matrix-part/<run id>, with no parent and nothing else in it but mac-history.json (this Mac's other runs of
 # the commit, by result: ci_runs.py), and prints the commit the joining run reads.
@@ -19,7 +19,7 @@ t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
 export GIT_INDEX_FILE="$t/index"
 for d in "$root"/mac-*/attempt-*; do
   n="${d##*/attempt-}"; k="${d%/attempt-*}"; k="${k##*/}"
-  for f in part.json results.jsonl methods.jsonl $(cd "$d" && ls logs/runner-*.jsonl 2>/dev/null); do
+  for f in part.json results.jsonl methods.jsonl repeat.json $(cd "$d" && ls logs/runner-*.jsonl 2>/dev/null); do
     [ -f "$d/$f" ] || continue   # one that is missing is the joining run's to say
     if grep -qE '/Users/|/Volumes/|/private/' "$d/$f"; then echo "publish_part: $d/$f names a path of this Mac: not published"; exit 1; fi
     git update-index --add --cacheinfo "100644,$(git hash-object -w "$d/$f"),$k-a$n/${f#logs/}"

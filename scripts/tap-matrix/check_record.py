@@ -81,12 +81,15 @@ def hosts(rec):
     parts = [(s.get("job"), s) for s in ci.get("shards") or []] + [(f"the Mac's part {p.get('index')}", p) for p in (ci.get("mac") or {}).get("parts") or []]
     again = [f"{name}: attempt {last}" for name, s in parts if (last := max([a.get("attempt") or 0 for a in s.get("attempts") or []], default=0)) > 1]
     mac = ci.get("mac")
+    repeated = [f"- {name}: attempt {a.get('attempt')} repeated attempt {a['repeats']}: {'; '.join(a.get('why') or ['no reason'])}"
+                for name, s in parts for a in s.get("attempts") or [] if a.get("repeats")]
     on = {place: (rec.get("ranOn") or {}).get(place) or {} for place in ("github", "mac")}
     said = {place: f"{v.get('cases')} of {(rec.get('cases') or {}).get('total')} cases ran on {name} ({', '.join(v.get('surfaces') or [])})"
             for (place, v), name in zip(on.items(), ("GitHub", "the Mac"))}
     return [(f"A Mac run on GitHub's build: {said['github']}; {said['mac']}, on its own word" if mac else f"A run on GitHub: {said['github']}")
             + f". {ci.get('shardCount')} GitHub shard(s)" + (f" and {len(mac.get('parts') or [])} part(s) of the Mac's" if mac else "")
-            + f", all on one build, with {rec.get('xcode')}, {rec.get('runtime')}.", built] + (["Stopped and run again: " + "; ".join(again) + "."] if again else [])
+            + f", all on one build, with {rec.get('xcode')}, {rec.get('runtime')}.", built] + (["Run again: " + "; ".join(again) + "."] if again else []) \
+        + (["Repeated after it had finished, because a case could not be judged:", *repeated] if repeated else [])
 
 
 def summary(sha, x, rec, overrides, runs):

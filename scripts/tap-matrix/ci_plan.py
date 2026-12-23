@@ -21,6 +21,10 @@ Prints the GitHub matrix (JSON list of shard indices) on stdout. Standard librar
 """
 import argparse, json, os, sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True   # the checkout stays exactly the commit
+import repeats  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 SELF_TESTS = ["testSelfResolver", "testSelfEvidence", "testSelfLockJudge", "testSelfCardJudge", "testSelfStubLog", "testSelfScreenText",
@@ -117,7 +121,7 @@ def main():
         mac = {"surfaces": surfaces, "named": named, "methods": SELF_TESTS + there}
         if not there or len(mac["methods"]) == len(methods):
             print("ci_plan: --mac-surfaces leaves the Mac or the shards nothing to run"); return 2
-        mac["parts"] = mac_parts(there, weights)
+        mac["parts"], mac["repeats"] = mac_parts(there, weights), repeats.LIMIT
     hosted = [m for m in methods if not mac or m not in mac["methods"]]
     n = min(a.shards, len(hosted))
     parts, loads = split(hosted, n, weights)
