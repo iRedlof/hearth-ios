@@ -166,7 +166,7 @@ struct WidgetNoOpenSourceTests {
         let label = try #require(freshness.range(of: "private var refreshLabel: some View {"))
         let end = try #require(freshness[label.upperBound...].range(of: "\n    }\n"))
         #expect(!freshness[label.upperBound..<end.lowerBound].contains(".invalidatableContent(") && !freshness[label.upperBound..<end.lowerBound].contains(".waitingLook"))
-        #expect(freshness[..<label.lowerBound].contains(".waitingLook("), "the stamp keeps the waiting look")
+        #expect(!(try Self.code("Shared/BeaconFreshness.swift")).contains(".waitingLook"), "nor does the stamp (QA-370)")
         // For every widget, never only ChargePoint's (#284 made it ChargePoint-only; restored here).
         #expect(!freshness.contains(".invalidatableContent(isChargePoint)") && !freshness.contains("isChargePoint"))
         // And the ↻ is a real Button target on every widget: the ring is its label.
