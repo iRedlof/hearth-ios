@@ -12,7 +12,7 @@ enum AlarmLiveSnapshot {
         guard let context = try? HaConfigStore.alarmContext(now: now) else { return storageUnavailable(now: now) }
         if let store = HaConfigStore.store {
             GarageCloseSafety.postOwedAlert(store: store, scope: context.scope)
-            if let config = context.config { LockConfirmSafety.settle(store: store, scope: context.scope, name: lockName(config)) }
+            if let config = context.config { await LockSafety.notifier.settle(context.readings[config.lockId], scope: context.scope, store: store) }
         }
         // While one of the card's own commands is in flight, only that command's validated replies
         // update the card; an ordinary refresh waits for it (the Doors card did the same).
@@ -29,8 +29,8 @@ enum AlarmLiveSnapshot {
                   context.config.flatMap(garageSelectedID) == merged.config.flatMap(garageSelectedID) else {
                 return cached(now: now, error: "Configuration changed · Refresh to check")
             }
-            // A Lock's deferred "Can't confirm", decided by this fresh reading if it answers.
-            if let config = merged.config { LockConfirmSafety.settle(store: store, scope: merged.scope, name: lockName(config)) }
+            // A Lock's or an Arm's owed alert, decided by this fresh reading if it answers.
+            if let config = merged.config { await LockSafety.notifier.settle(merged.readings[config.lockId], scope: merged.scope, store: store) }
             if let config = merged.config { await ArmSafety.notifier.settle(merged.readings[config.entityId], scope: merged.scope, store: store) }
             await GoodnightShared.settle(merged)
             return alarmStoredSnapshot(closeFollowUp(HaConfigStore.context() ?? merged, now: now), now: now)

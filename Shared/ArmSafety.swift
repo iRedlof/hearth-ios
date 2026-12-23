@@ -22,7 +22,10 @@ enum ArmSafety {
 
     /// Safety alerts were switched off: what they have scheduled goes, for the alarm, the lock and the garage.
     static func switchedOff() {
-        if let store = HaConfigStore.store, let scope = HaConfigStore.context()?.scope { notifier.switchedOff(scope: scope, store: store) }
+        if let store = HaConfigStore.store, let scope = HaConfigStore.context()?.scope {
+            notifier.switchedOff(scope: scope, store: store)
+            LockSafety.notifier.switchedOff(scope: scope, store: store)
+        }
         Task { await HouseNotify.cancelAll(where: goesWithSafetyAlerts) }
     }
 }

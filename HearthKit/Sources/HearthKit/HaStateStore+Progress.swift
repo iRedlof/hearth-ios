@@ -12,6 +12,8 @@ struct HaCommandState {
     var alarmRevision: String
     var collectionReads: [String: String]
     var armCheck: ArmSafetyCheck?
+    var lockCheck: LockSafetyCheck?
+    var toldFailures: [String: ToldFailure]?
 
     /// Keeps a validated reply as the entity's reading, unless a newer one is already kept.
     mutating func keep(_ reading: HaStateReading) {
@@ -239,18 +241,19 @@ extension HaStateStore {
             else { return (false, .late(nil)) }
             operation.dispatchedAt = now
             state.alarmOperation = operation
+            // With the claim itself: a command that may have left never owes an alert no reading can settle.
+            if state.lockCheck?.operationID == operationID { state.lockCheck?.sends(now: now) }
+            if state.armCheck?.operationID == operationID { state.armCheck?.leaves(now: now) }
             return (true, .claimed)
         }.value
     }
 
-    /// The lock step's send may have reached HA: no Safety retry may follow it, and a Lock's
-    /// "Can't confirm" notice is deferred to its bound (`lockConfirmFollowUp`).
+    /// The lock step's send may have reached HA: no Safety retry may follow it.
     public func markLockSendUncertain(expectedScope: String, operationID: String) throws {
         _ = try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   operation.pending else { return (false, false) }
             operation.sendUncertain = true
-            operation.confirmFollowUpUntil = lockConfirmFollowUpAt(operation)
             state.alarmOperation = operation
             return (true, true)
         }
@@ -340,21 +343,6 @@ extension HaStateStore {
             state.alarmRevision = UUID().uuidString
             return (true, true)
         }
-    }
-
-    /// Decides a Lock's deferred "Can't confirm" once, from a reading after its send: the one
-    /// caller that applied it gets the snapshot (so a notice is posted, or cancelled, once).
-    public func settleLockConfirmFollowUp(expectedScope: String, operationID: String,
-                                          reading: HaStateReading?) throws -> (HaStoreSnapshot, LockConfirmFollowUp)? {
-        let result = try transactCommands { state -> (changed: Bool, value: LockConfirmFollowUp?) in
-            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
-                  let decision = lockConfirmFollowUp(operation, reading: reading), decision != .waiting
-            else { return (false, nil) }
-            operation.confirmFollowUpDone = true
-            state.alarmOperation = operation
-            return (true, decision)
-        }
-        return result.value.map { (result.snapshot, $0) }
     }
 
     /// A widget reload's read-only check of a pending lock step (see `settleGarageStep`).

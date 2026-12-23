@@ -35,10 +35,8 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     /// An Arm that changed nothing, as the panel was going off or armed another way (someone else's): the state it
     /// was left in. The card says so for as long as it reads that.
     public var left: String?
-    /// A Lock whose send's delivery was unknown and that no read after it answered: its "Can't
-    /// confirm" notice waits until then (`lockConfirmFollowUp`); done once a reading decided it.
-    public var confirmFollowUpUntil: Date?
-    public var confirmFollowUpDone: Bool?
+    /// Something else speaks for it, such as Goodnight's notice: it owes no safety alert any more.
+    var alertOver: Bool?
     public var pending: Bool { error == nil }
     public init(entityID: String, action: String, startedAt: Date, id: String = UUID().uuidString,
                 error: String? = nil) {

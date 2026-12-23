@@ -116,7 +116,7 @@ struct ArmFollowUpTests {
 
     @Test("Only Safety alerts' own go with the switch: never Goodnight's or another feature's")
     func whichGo() {
-        for id in [ArmSafetyText.alertID, LockSafetyText.cantConfirmID("a"), GarageSafetyText.unconfirmedPrefix + "a"] { #expect(goesWithSafetyAlerts(id)) }
+        for id in [ArmSafetyText.alertID, LockSafetyText.alertID, GarageSafetyText.unconfirmedPrefix + "a"] { #expect(goesWithSafetyAlerts(id)) }
         for id in [GoodnightAlert.id, "leaveby-1", "travel-1"] { #expect(!goesWithSafetyAlerts(id)) }
     }
 
@@ -229,12 +229,33 @@ struct ArmFollowUpTests {
         #expect(sends.lines == ["alarm_disarm"] && read.lines.count == reads)
     }
 
-    @Test("Cancelled while it reads after a 401: an Arm that may have worked isn't offered again")
-    func cancelled401() async throws {
-        let sends = Seen()
-        let result = try await executeAlarmAction(entityID: Self.panel, action: "armHome", isCurrent: { true }, read: { Self.reading("disarmed") },
-            send: { sends.add($0.service); throw HaError(HaClientText.notSent, code: 401) }, wait: { throw CancellationError() })
+    /// Before its next reading, also once it was seen arming.
+    @Test("Cancelled while it reads after a 401: an Arm that may have worked isn't offered again", arguments: ["disarmed", "arming"], [false, true])
+    func cancelled401(_ after: String, _ inTheRead: Bool) async throws {
+        let sends = Seen(), read = Seen()
+        let result = try await executeAlarmAction(entityID: Self.panel, action: "armHome", isCurrent: { true }, read: {
+            guard !sends.lines.isEmpty else { return Self.reading("disarmed") }
+            if inTheRead, !read.lines.isEmpty { throw CancellationError() }
+            read.add("")
+            return Self.reading(after)
+        }, send: { sends.add($0.service); throw HaError(HaClientText.notSent, code: 401) }, wait: { if !inTheRead { throw CancellationError() } })
         #expect(result == .refusedUnconfirmed && sends.lines == ["alarm_arm_home"])
+    }
+
+    /// Accepted: the words then rest on one reading, taken after the 401.
+    @Test("A Disarm read as still on once, and then cancelled or not readable: Didn't disarm", arguments: [true, false])
+    func disarmReadOnce401(_ cancelled: Bool) async {
+        let sends = Seen(), read = Seen()
+        do {
+            _ = try await executeAlarmAction(entityID: Self.panel, action: "disarm", isCurrent: { true }, read: {
+                guard !sends.lines.isEmpty else { return Self.reading("armed_home") }
+                read.add("")
+                if read.lines.count > 1 { throw URLError(.timedOut) }
+                return Self.reading("armed_home")
+            }, send: { sends.add($0.service); throw HaError(HaClientText.notSent, code: 401) }, wait: { if cancelled { throw CancellationError() } })
+            Issue.record("it must not end as confirmed")
+        } catch { #expect((error as? HaError)?.message == "Didn't disarm", "\(error)") }
+        #expect(sends.lines == ["alarm_disarm"] && read.lines.count == (cancelled ? 1 : 3))
     }
 
     @Test("A Disarm answered 401 while signed in: still on after three readings, and those are told, never \"wasn't sent\"", arguments: ["armed_home", "triggered"])
