@@ -14,6 +14,7 @@ import HearthKit
 ///   the stub (`POST /_stub/event`), so "opens ChargePoint app" is proven on a Simulator that has
 ///   no ChargePoint app.
 /// - `-tapMatrixRoutine`, `-tapMatrixDays`: settings lent to one case (`lendSettings`).
+/// - `-tapMatrixFourthTile systemMedium`: three favourites, then the fourth without a reload (`addFourthTile`).
 /// - `-tapMatrixExport`: writes the stub's data to Documents/tap-matrix/: each card stage's brain
 ///   snapshot (`stages/<id>.json`, the phone view exactly as the stage catalog's) and the demo
 ///   house's Home Assistant answers (`ha.json`).
@@ -27,6 +28,7 @@ enum TapMatrixSeams {
     static let signedOutFlag = "-tapMatrixSignedOut"
     static let signInAfterFlag = "-tapMatrixSignInAfter"
     static let exportFlag = "-tapMatrixExport"
+    static let fourthTileFlag = "-tapMatrixFourthTile"
     static let routineFlag = "-tapMatrixRoutine"
     static let daysFlag = "-tapMatrixDays"
     private static let stubKey = "tapMatrix.stub"
@@ -88,6 +90,8 @@ enum TapMatrixSeams {
             config.garageId = ""
             config.doorIdsJson = #"["binary_sensor.back_door","binary_sensor.patio_door"]"#
         }
+        let fourthTile = arguments.firstIndex(of: fourthTileFlag).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
+        if fourthTile != nil { config.favouriteIdsJson = DemoHouseCatalog.json(Array(DemoHouseCatalog.favouriteIDs.prefix(3))) }
         do {
             try HaConfigStore.save(config)
             defaults?.set(config.baseUrl, forKey: stubKey)
@@ -96,6 +100,7 @@ enum TapMatrixSeams {
         }
         WidgetReloads.all(.app)
         noteScope()
+        if let fourthTile { addFourthTile(size: fourthTile, launched: Date()) }
         // APP-HOME-TOAST: HA needs sign-in at launch, then is signed in again N s later (as a finished
         // web sign-in leaves it), while Home is showing.
         if let i = arguments.firstIndex(of: signInAfterFlag), i + 1 < arguments.count, let delay = Double(arguments[i + 1]) {
@@ -111,6 +116,33 @@ enum TapMatrixSeams {
         #else
         NSLog("[TapMatrix] seams run on the Simulator only")
         #endif
+    }
+
+    /// W-TILE-MOVED: once the Favourites card of `size` has drawn three tiles for over 3 s, the fourth is a favourite again, and nothing
+    /// reloads the card: its next read, a tap on ↻, draws a tile that has just come back. The stub is told when. Only while Hearth is in front.
+    private static func addFourthTile(size: String, launched: Date) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            // The launch's own reload reads the three picks first: the card's record alone can be from before it.
+            guard Date().timeIntervalSince(launched) > 5, tilesDrawn(size: size).map({ $0.count == 3 && Date().timeIntervalSince($0.from) > 3.5 }) == true,
+                  let scope = HaConfigStore.context()?.scope else {
+                if Date().timeIntervalSince(launched) < 40 { addFourthTile(size: size, launched: launched) }
+                return
+            }
+            do {
+                _ = try HaConfigStore.editConfig(expectedScope: scope) { $0.favouriteIdsJson = DemoHouseCatalog.json(DemoHouseCatalog.favouriteIDs) }
+                note(["kind": "picks", "favourites": "\(HaConfigStore.load()?.favouriteIds.count ?? 0)"])
+            } catch { NSLog("[TapMatrix] the fourth favourite wasn't added: \(error)") }
+        }
+    }
+
+    /// How many tiles the Favourites card of `size` drew last, and since when (its App Group record, `TileCardHistoryStore`).
+    private static func tilesDrawn(size: String) -> (count: Int, from: Date)? {
+        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: HaConfigStore.appGroup),
+              let data = try? Data(contentsOf: container.appendingPathComponent("Library/Application Support/TileRuns/tile-cards.json")),   // not there yet: asked again
+              let all = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let last = ((all["com.rohit.hearth.favourites|\(size)"] as? [String: Any])?["steps"] as? [[String: Any]])?.last,
+              let names = (last["drawn"] as? [String: Any])?["names"] as? [Any], let from = last["from"] as? Double else { return nil }
+        return (names.count, Date(timeIntervalSinceReferenceDate: from))
     }
 
     /// APP-SWITCH-ROUTINES-* and -COMMUTE-DAYS / -LASTDAY: what such a case changes on this phone is only lent. `-tapMatrixRoutine`

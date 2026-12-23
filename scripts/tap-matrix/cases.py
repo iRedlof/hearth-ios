@@ -72,6 +72,12 @@ def flow(*steps):
     return {"kind": "flow", "steps": list(steps)}
 
 
+def MOVED(tile, beside, sides, rounds, ids, waits):
+    """A tile that takes no tap, in `rounds` of points in it, between live ones (TapMatrixEngine `judgeMoved`). `waits`: it has just come back and
+    takes none for 3 s; then the same tap runs it. `sides`: which of them must be drawn at which side of it. `ids`: each tile's device."""
+    return {"kind": "moved", "tile": tile, "beside": beside, "sides": sides, "rounds": rounds, "ids": ids, "waits": waits}
+
+
 def OVERDUE(x, y, own, category, kept, **waiting):
     """An empty part (x, y of the card) tapped twice, the first time once the card's own read is overdue (TapMatrixEngine `overdue`). `own`: that
     read's request; `category`, `kept`: the app's log line for a tap that only drew the kept card; `key`, `sent`: what makes Lights wait."""
@@ -1461,7 +1467,7 @@ def off_key_rows(groups):
         for c in g.get("cases", []):
             if c["expect"].get("outcome", "noop") != "noop": continue
             t = c["target"]; last = (t.get("steps") or [{}])[-1]
-            how = "atRest" if last.get("atRest") else "text" if "tapText" in last else "point" if t["kind"] in ("point", "overdue") else "key"
+            how = "atRest" if last.get("atRest") else "text" if "tapText" in last else "point" if t["kind"] in ("point", "overdue", "moved") else "key"
             yield c["row"], g["surface"], how
 
 
@@ -1791,6 +1797,16 @@ def cases():
     add_group("ws:lights-overdue", "testOverdueLights", "widget", {"gallery": "Lights", "family": "medium", "marker": "Kitchen", "confirmAfter": 20},
               [("W-ALL-BLANK", OVERDUE(0.5, 0.02, "states\\.light", "WidgetTimeline", "after a blank tap, the kept timeline", key="Bedroom, Off", sent="light.turn_on"), expect("noop"))],
               extra={"tellApart": WIDGETS["Lights"]["identity"]})
+    # #304: Guest mode, beside Corner lamp and under Bedroom fan. Few taps a round, as iOS's drawing uses up part of the 3 s; one round taps twice.
+    at, sides = dict(zip(DEMO_FAVOURITES, FAV_IDS)), {"left": "Corner lamp", "top": "Bedroom fan"}
+    for size in ("medium", "large"):
+        card = {"gallery": "Favourites", "family": size, "marker": "Coffee"}
+        add_group(f"ws:fav-moved-{size}", f"testTileMoved{size.capitalize()}", "widget", dict(card, args=["-tapMatrixFourthTile", "system" + size.capitalize()]),
+                  [("W-TILE-MOVED", MOVED("Guest mode", DEMO_FAVOURITES[:3], sides, [["middle"], ["left", "left-high"], ["top", "top-left"], ["right", "bottom"], ["middle", "middle"]], at, True), expect("noop"))],
+                  extra={"tellApart": WIDGETS["Favourites"]["identity"]})
+        add_group(f"ws:fav-unavailable-{size}", f"testTileUnavailable{size.capitalize()}", "widget", dict(card, haPatch={at["Guest mode"]: {"state": "unavailable"}}),
+                  [("W-TILE-UNAVAIL", MOVED("Guest mode", DEMO_FAVOURITES[:3], sides, [["middle", "left", "left-high", "top", "top-left", "right", "bottom"]], at, False), expect("noop"))],
+                  extra={"tellApart": WIDGETS["Favourites"]["identity"]})
     add_group("cpw:overdue", "testOverdueChargePoint", "cp-widget", {"stage": "B-idle"},
               [("CPW-ALL-BLANK", OVERDUE(0.5, 0.02, "/phone/snapshot", "CpTimeline", "after a blank tap, the kept card"), expect("noop"))])
     for sid, extra, items in SAFETY_STATES:   # a method of their own: Safety alerts are on for all of it (safety_alerts.py)
@@ -2893,6 +2909,21 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: nil), "a count that vanished passed")
         XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: nil, now: nil), "a build with no catcher: a read still fails")
         XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: nil, now: nil))
+        // A round of taps on a tile that takes none until 103, between live ones.
+        func round(_ taps: [(Double, Double)] = [(100, 101)], end: Double? = 103, live: Bool = true, sent: [(String, Double)] = [], caught: Int = 1, back: Double? = 103.4) -> TapMatrix.Round {{
+            TapMatrix.round(taps: taps.map {{ (began: $0.0, ended: $0.1) }}, end: end, live: live, sent: sent.map {{ (entity: $0.0, at: $0.1) }}, own: "a.own", caught: caught, back: back)
+        }}
+        XCTAssertEqual(round(), .held); XCTAssertEqual(round([(100, 101), (101, 102)], caught: 2), .held); XCTAssertEqual(round(end: nil, back: nil), .held, "a tile that never takes a tap")
+        for (why, got) in [("late", round([(100, 103.1)])), ("late, and it ran", round([(100, 103.1)], sent: [("a.own", 103.2)])), ("a neighbour not live", round(live: false)), ("a card with no history", round(end: 0))] {{
+            if case .lost = got {{}} else {{ XCTFail("\\(why): \\(got)") }}
+        }}
+        for (why, got) in [("a neighbour ran", round(sent: [("b.other", 101)])), ("a neighbour ran on a late tap", round([(100, 109)], sent: [("b.other", 109)])), ("a neighbour ran on a card that doesn't count", round(end: 0, live: false, sent: [("b.other", 101)])),
+                           ("it ran in its wait", round(sent: [("a.own", 101)])), ("it ran in its wait, a second tap was late", round([(100, 101), (102, 103.1)], sent: [("a.own", 102)], caught: 1)), ("it ran later, for a tap in its wait", round(sent: [("a.own", 104)])), ("no catcher took it", round(caught: 0)), ("one of two taps", round([(100, 101), (101, 102)])), ("never a key again", round(back: nil)),
+                           ("a key before its time", round(back: 102.1)), ("no tap", round([], caught: 0)), ("an unavailable tile ran", round(end: nil, sent: [("a.own", 101)], back: nil))] {{
+            if case .fail = got {{}} else {{ XCTFail("\\(why): \\(got)") }}
+        }}
+        let tile = CGRect(x: 100, y: 100, width: 80, height: 40), grid = ["L": CGRect(x: 10, y: 100, width: 80, height: 40), "T": CGRect(x: 100, y: 50, width: 80, height: 40), "far": CGRect(x: 10, y: 50, width: 80, height: 40)]
+        XCTAssertEqual(TapMatrix.besides(tile, grid), ["left": "L", "top": "T"]); XCTAssertEqual(TapMatrix.besides(tile, ["B": CGRect(x: 100, y: 150, width: 80, height: 40), "R": CGRect(x: 190, y: 100, width: 80, height: 40)]), ["bottom": "B", "right": "R"])
         // Two taps on nothing, the first on an overdue card (tapped from 100 to 101): one read, from the first; the second draws the kept card.
         func two(_ reads: [Double], kept: Int? = 1, caught: Int = 2) -> TapMatrix.Overdue {{ TapMatrix.overdue(reads: reads, tapping: 100, tapped: 101, kept: kept, caught: caught) }}
         XCTAssertEqual(two([101.4]), .pass); XCTAssertEqual(two([100.8]), .pass)

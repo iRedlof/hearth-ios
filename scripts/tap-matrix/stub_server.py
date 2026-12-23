@@ -318,6 +318,28 @@ def settle(row, mode):
                 STATE["snapshot"] = json.load(open(os.path.join(DATA["dir"], "stages", f"{then}.json")))
 
 
+def tile_dirs():
+    """Where the tiles' records are, in the App Group of the run's own Simulator."""
+    got = subprocess.run(["xcrun", "simctl", "get_app_container", DATA["udid"], "com.rohit.hearth", "groups"], capture_output=True, text=True, timeout=20)
+    dirs = [os.path.join(line.split("\t", 1)[1].strip(), "Library/Application Support/TileRuns") for line in got.stdout.splitlines() if "\t" in line]
+    return [d for d in dirs if os.path.isdir(d)]
+
+
+def tile_card(size):
+    """What the Favourites card of `size` drew last (#304, TileCardHistoryStore): since when, in Unix time, its tiles, and how many the step
+    before had. {"error"} when that can't be read: then no tap's time can be judged."""
+    try:
+        dirs = tile_dirs() if DATA.get("udid") else []
+        if len(dirs) != 1:
+            return {"error": f"{len(dirs)} tile records found, not one"}
+        with open(os.path.join(dirs[0], "tile-cards.json"), encoding="utf-8") as f:
+            steps = json.load(f)[f"com.rohit.hearth.favourites|{size}"]["steps"]
+        return {"from": steps[-1]["from"] + 978307200, "tiles": [n["id"] for n in steps[-1]["drawn"]["names"]],   # Swift counts from 2001
+                "before": len(steps[-2]["drawn"]["names"]) if len(steps) > 1 else 0}
+    except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.TimeoutExpired) as error:
+        return {"error": f"{type(error).__name__}: {error}"[:200]}
+
+
 def lock_tile_record(locked):
     """The tiles' own record (#307, TileRunRuntime) can't be written while `locked`; every other stage post frees it. The run's
     own Simulator only. Why it couldn't be done, or None."""
@@ -325,9 +347,7 @@ def lock_tile_record(locked):
         return None
     if not DATA.get("udid"):
         return "no Simulator to lock the tile record in"
-    got = subprocess.run(["xcrun", "simctl", "get_app_container", DATA["udid"], "com.rohit.hearth", "groups"], capture_output=True, text=True)
-    dirs = [os.path.join(line.split("\t", 1)[1].strip(), "Library/Application Support/TileRuns") for line in got.stdout.splitlines() if "\t" in line]
-    dirs = [d for d in dirs if os.path.isdir(d)]
+    dirs = tile_dirs()
     if len(dirs) != 1:
         return f"{len(dirs)} tile records found, not one"
     os.chmod(dirs[0], 0o500 if locked else 0o700)
@@ -619,6 +639,8 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/_stub/blank-taps":
             return self.reply(200, {kind: blank_taps(key) if kind in DATA["catchers"] else None
                                     for kind, key in (("widget", "widget.blankTaps"), ("chargePoint", "cp.widget.blankTaps"))})
+        if p == "/_stub/tile-card":
+            return self.reply(200, tile_card(parse_qs(u.query).get("size", [""])[0]))
         if p == "/_stub/card-due":
             if method == "POST":   # ChargePoint's card made overdue: its next read was due so many seconds ago
                 return self.reply(200, {"ok": True}) if set_card_due(time.time() - float((parsed or {}).get("ago", 60))) else self.reply(500, {"error": "not set"})

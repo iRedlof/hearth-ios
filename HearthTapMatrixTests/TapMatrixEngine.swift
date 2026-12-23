@@ -398,6 +398,7 @@ final class TapMatrix {
         }
         markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; tileOpenings = nil; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil; busyKeys = nil
+        if target["kind"] as? String == "moved" { return judgeMoved(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame) }
         if target["kind"] as? String == "overdue" { return judgeOverdue(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame, reseed: reseed) }
         moving = (expect["moving"] as? [String: Any]).map(Moving.init)
         guard perform(target, frame: f) else {
@@ -1774,6 +1775,189 @@ final class TapMatrix {
         fault("NOT TAPPED, not run: iOS read the card before it was overdue in all 4 attempts")
     }
 
+    // MARK: - A tile that takes no tap between live ones (#304)
+
+    /// The seed of the widget group that runs, for a judge that opens Hearth in its own way.
+    private var placedSeed: [String: Any] = [:]
+
+    /// One round of taps on a tile that takes none (pure, self-tested). `taps`: when each began and ended; `end`: when the tile may be a key again
+    /// (nil: it never is, 0: not known); `live`: its neighbours were keys; `sent`: the entities commanded and when; `caught`: how many taps
+    /// the catcher took; `back`: when the tile was first seen as a key. A neighbour's command, or its own before `end`, is a failure whatever
+    /// else was off: only a round with neither can be lost and made again.
+    enum Round: Equatable { case held, lost(String), fail(String) }
+    static func round(taps: [(began: Double, ended: Double)], end: Double?, live: Bool, sent: [(entity: String, at: Double)], own: String, caught: Int, back: Double?) -> Round {
+        let others = sent.map(\.entity).filter { $0 != own }
+        guard others.isEmpty else { return .fail("ANOTHER DEVICE RAN: \(others)") }
+        guard !taps.isEmpty else { return .fail("no tap was made") }
+        if let first = sent.map(\.at).min(), first < end ?? .infinity { return .fail("IT RAN while it takes no tap") }
+        // Seen by polling and drawn by iOS: later than its time, never before it.
+        if let end, let back, back < end - 0.3 { return .fail(String(format: "A KEY AGAIN %.1f s before its time", end - back)) }
+        if !live { return .lost("its neighbours weren't all live") }
+        if let end, let late = taps.map(\.ended).max(), late > end { return .lost(String(format: "a tap ended %.1f s after the wait", late - end)) }
+        guard sent.isEmpty else { return .fail("IT RAN though every tap was in its wait") }
+        guard caught == taps.count else { return .fail("LANDING NOT SEEN: the catcher took \(caught) of \(taps.count) taps") }
+        return end != nil && back == nil ? .fail("NO KEY AGAIN within 40 s") : .held
+    }
+
+    /// The tiles of `others` that share a side with `r`, as they are drawn (pure, self-tested).
+    static func besides(_ r: CGRect, _ others: [String: CGRect]) -> [String: String] {
+        var sides: [String: String] = [:]
+        for (name, o) in others {
+            let level = min(r.maxY, o.maxY) - max(r.minY, o.minY) > r.height / 2, over = min(r.maxX, o.maxX) - max(r.minX, o.minX) > r.width / 2
+            if level { sides[o.midX < r.midX ? "left" : "right"] = name } else if over { sides[o.midY < r.midY ? "top" : "bottom"] = name }
+        }
+        return sides
+    }
+
+    /// Where a round taps, in the tile: just inside its edges, `inset` as every edge tap.
+    static func tilePoint(_ name: String, in r: CGRect) -> CGPoint? {
+        let i = NearPoints.inset
+        switch name {
+        case "middle": return CGPoint(x: r.midX, y: r.midY)
+        case "left": return CGPoint(x: r.minX + i, y: r.midY)
+        case "right": return CGPoint(x: r.maxX - i, y: r.midY)
+        case "top": return CGPoint(x: r.midX, y: r.minY + i)
+        case "bottom": return CGPoint(x: r.midX, y: r.maxY - i)
+        case "left-high": return CGPoint(x: r.minX + i, y: r.minY + r.height / 4)
+        case "top-left": return CGPoint(x: r.minX + r.width / 4, y: r.minY + i)
+        default: return nil
+        }
+    }
+
+    /// Hearth opened with three favourites, the fourth added while it is in front (`-tapMatrixFourthTile`), then the Home Screen. False: not added.
+    private func threeThenFour() -> Bool {
+        guard postStage(placedSeed) else { return false }
+        let seq = stubSeq()
+        let app = launch(["-tapMatrixStub", config.stub.absoluteString] + (placedSeed["args"] as? [String] ?? []), appearance: .dark, demoHouse: false)
+        answerHearthPermissions(wait: 0)
+        let until = Date().addingTimeInterval(45)
+        var added = false
+        while !added, Date() < until {
+            Thread.sleep(forTimeInterval: 0.5)
+            added = stubLog(since: seq).entries.contains { ($0["event"] as? [String: Any])?["favourites"] as? String == "4" }
+        }
+        app.terminate()
+        answerHearthPermissions(wait: 1.5)
+        home()
+        return added
+    }
+
+    /// The tile `made["tile"]` while it takes no tap, in rounds (review of #304, a86612): each round's few taps, then the controls, the same tap on
+    /// the tile (when it is a key again) and one on each neighbour, which must each run that device alone.
+    /// - `waits`: it has just come back, and waits 3 s from its card's timeline (`tile-cards`). A tap after them counts for nothing, but a neighbour's
+    ///   command is always a failure. At most four tries a round.
+    /// - otherwise it takes no tap at all ("Unavailable"): one round, no hurry.
+    private func judgeMoved(_ made: [String: Any], gid: String, row: String, expect: [String: Any], seq: Int, frame: () -> CGRect) {
+        let target = describe(made), outcome = "noop", tile = made["tile"] as? String ?? "?", beside = made["beside"] as? [String] ?? [], waits = made["waits"] as? Bool == true
+        let rounds = made["rounds"] as? [[String]] ?? [], ids = made["ids"] as? [String: String] ?? [:], size = widgetFamily == "large" ? "systemLarge" : "systemMedium"
+        var notes: [String] = []   // every round, the lost ones too
+        func fault(_ why: String) { record(gid: gid, row: row, target: target, pass: false, detail: "HARNESS FAULT: \(why)" + (notes.isEmpty ? "" : " (\(notes.joined(separator: "; ")))")) }
+        guard let own = ids[tile], let sides = made["sides"] as? [String: String], !sides.isEmpty, !beside.isEmpty, beside.allSatisfy({ ids[$0] != nil }), !rounds.isEmpty else { return fault("the case names no device") }
+        let named = { (name: String) in NSPredicate(format: "label BEGINSWITH %@", name + ", ") }
+        var seq = seq, failed: String?, known: CGRect?
+        rounds: for (n, points) in rounds.enumerated() {
+            var tries = 0
+            while true {
+                guard tries < 4, !waits || launches < Render.maxLaunchesPerTest else { return fault("NOT PROVEN, not run: round \(n + 1) of \(rounds.count) after \(tries) tries") }
+                tries += 1
+                if waits {
+                    guard threeThenFour() else { return fault("NOT TAPPED: the fourth favourite wasn't added") }
+                    if findWidget(marker: currentMarker ?? "") != nil { rebaselineHome() }
+                }
+                let f = frame()
+                guard let scope = scopeFor(f) else { return fault("NOT TAPPED: the card isn't found") }
+                let any = scope.descendants(matching: .any).matching(named(tile)), keyed = scope.buttons.matching(named(tile))
+                let lit = scope.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: beside.map(named)))
+                if waits, any.count > 0 { notes.append("round \(n + 1): the tile was there before ↻"); continue }
+                guard quietLog() else { return fault("NOT TAPPED: the card's own reads didn't end in 45 s") }
+                guard let was = Self.countBefore(blankTaps()) else { return fault("NOT TAPPED: the catcher's count can't be read") }
+                seq = mark(since: seq, step: ["sent": ["checkPlugs"]])   // Hearth's own look at the plugs as it opened
+                if let setupFault { return fault(setupFault) }
+                if waits {
+                    guard let again = button("Check again", in: f, nth: 0), again.tap() else { return fault("NOT TAPPED: no ↻") }
+                }
+                let asked = Date()
+                while any.count == 0, Date().timeIntervalSince(asked) < 20 { Thread.sleep(forTimeInterval: 0.05) }
+                guard any.count > 0 else { return fault("NOT TAPPED: the tile wasn't drawn within 20 s of ↻") }
+                // Its place is the same each time it comes back, so only the first round asks for it.
+                let r = known ?? any.firstMatch.frame; known = r
+                var back: Double? = keyed.count > 0 ? Date().timeIntervalSince1970 : nil
+                let picture = XCUIScreen.main.screenshot()   // the tile in its place, just before the taps; written once they are made
+                var taps: [(began: Double, ended: Double)] = []
+                for name in points {
+                    guard let p = Self.tilePoint(name, in: r) else { return fault("no point '\(name)'") }
+                    let began = Date().timeIntervalSince1970
+                    tap(p)
+                    taps.append((began, Date().timeIntervalSince1970))
+                    guard !waits else { continue }
+                    // No hurry here: each tap's own count and commands are read before the next, so a wrong one has its point.
+                    Thread.sleep(forTimeInterval: Self.sendWait)
+                    let took = (blankTaps() ?? -1) - was, ran = stubLog(since: seq).calls
+                    notes.append("\(name) (\(Int(p.x)), \(Int(p.y))): caught \(took - taps.count + 1), sent \(ran)")
+                    if took != taps.count || !ran.isEmpty { break }
+                }
+                let live = lit.count == beside.count
+                do { try picture.pngRepresentation.write(to: Render.outputDir.appendingPathComponent("tapmatrix__\(Self.slug(gid))__round-\(n + 1)-\(tries).png")) }
+                catch { return fault("the picture before the taps wasn't saved: \(error)") }
+                while waits, back == nil, Date().timeIntervalSince(asked) < 40 { if keyed.count > 0 { back = Date().timeIntervalSince1970 } else { Thread.sleep(forTimeInterval: 0.1) } }
+                // Watched as long after the last tap as every other tap that must send nothing.
+                Thread.sleep(forTimeInterval: max(0, Self.lastListen(longest: 0) - (Date().timeIntervalSince1970 - (taps.last?.ended ?? 0))))
+                guard quietLog() else { return fault("the log wasn't quiet 45 s after the taps") }
+                var end: Double?
+                if waits {
+                    let card = stubGet("/_stub/tile-card?size=\(size)")
+                    guard let from = card?["from"] as? Double else { return fault("the card's record can't be read: \(card?["error"] as? String ?? "no answer")") }
+                    end = from + 3
+                    if card?["before"] as? Int != beside.count + 1 || (card?["tiles"] as? [String])?.last != own { end = 0 }   // every tile may have waited: no tap counts
+                }
+                let log = stubLog(since: seq), front = frontmost(), caught = (blankTaps() ?? -1) - was
+                let sent = zip(log.calls, log.serviceTimes).map { (entity: $0["entity"] as? String ?? "?", at: $1) }
+                guard log.readable else { return fault("the stub's log couldn't be read") }
+                var said = Self.round(taps: taps, end: end, live: live, sent: sent, own: own, caught: caught, back: back)
+                if front != "springboard" || !log.opens.isEmpty { said = .fail("Hearth or a link was opened: front=\(front) opens=\(log.opens)") }
+                let left = end.map { e in taps.map { String(format: "%.1f", e - $0.ended) } } ?? []
+                let line = "round \(n + 1) \(points) try \(tries): \(said), sent \(log.calls), caught \(caught), s left after each tap \(left)" + (back.flatMap { b in end.map { String(format: ", a key again %.1f s after its time", b - $0) } } ?? "")
+                NSLog("TAPMATRIX-MOVED %@ %@", gid, line); notes.append(line)
+                if case .fail(let why) = said { failed = why; break rounds }
+                seq = mark(since: seq, step: ["sent": ["checkPlugs"] + log.services])   // judged just now, each by its device
+                if let setupFault { return fault(setupFault) }
+                if case .lost = said { continue }
+                // Its place and its neighbours, from the frames drawn now: a point beside another tile would prove nothing about these.
+                let drawn = Dictionary(uniqueKeysWithValues: beside.map { ($0, scope.descendants(matching: .any).matching(named($0)).firstMatch.frame) }), now = any.firstMatch.frame
+                guard abs(now.minX - r.minX) < 1, abs(now.minY - r.minY) < 1, abs(now.width - r.width) < 1, abs(now.height - r.height) < 1 else { return fault("the tile is at \(now), tapped at \(r)") }
+                guard Self.besides(r, drawn) == sides else { return fault("beside the tile: \(Self.besides(r, drawn)), not \(sides)") }
+                // The controls: the same tap, now on a key; and one on each neighbour.
+                for name in (waits ? [tile] : []) + beside {
+                    let key = scope.buttons.matching(named(name)), ready = Date().addingTimeInterval(15)
+                    // The command before may have made this tile grow: then it waits its own 3 s first.
+                    while key.count != 1, Date() < ready { Thread.sleep(forTimeInterval: 0.3) }
+                    guard key.count == 1, let id = ids[name] else { return fault("CONTROL: \(key.count) keys named \(name)") }
+                    let label = key.firstMatch.label, box = key.firstMatch.frame
+                    guard let p = Self.tilePoint(name == tile ? points.last ?? "middle" : "middle", in: box) else { return fault("CONTROL: no point") }
+                    tap(p)
+                    let until = Date().addingTimeInterval(Self.sendWait)
+                    var ran = stubLog(since: seq)
+                    while ran.services.isEmpty, Date() < until { Thread.sleep(forTimeInterval: 0.3); ran = stubLog(since: seq) }
+                    Thread.sleep(forTimeInterval: 3)
+                    guard quietLog() else { return fault("CONTROL: the log wasn't quiet") }
+                    ran = stubLog(since: seq)
+                    let want = String(id.prefix { $0 != "." }) + (label.hasPrefix(name + ", On") ? ".turn_off" : ".turn_on")
+                    guard ran.services == [want], ran.calls.first?["entity"] as? String == id else { failed = "CONTROL: a tap on '\(label)' sent \(ran.calls), not \(want) for \(id)"; break rounds }
+                    seq = mark(since: seq, step: ["sent": ["checkPlugs", want]])
+                    if let setupFault { return fault(setupFault) }
+                }
+                notes.append("controls ran")
+                break
+            }
+        }
+        let log = stubLog(since: seq), front = frontmost(), onHome = cardShowing(), last = provenLog(since: seq)
+        let sealed = failed == nil ? verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect, front: front, judged: log, last: last, seq: seq) : nil
+        let pass = failed == nil && sealed == nil && front == "springboard" && onHome && log.services.isEmpty && log.opens.isEmpty
+        let detail = (failed ?? "every round held") + " (\(notes.joined(separator: "; ")))" + (sealed.map { " \($0)" } ?? "")
+        record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome, facts: facts(tapped: true, front: front, screen: nil, log: last, fault: Self.harnessFault(sealed, last)))
+        if !pass { Render.shot("tapmatrix__\(gid)__\(row)__moved", group: "tap-matrix", reached: "\(gid) \(target)", shows: detail, source: "SpringBoard") }
+    }
+
     // MARK: - Judging
 
     /// When the Home Screen was last seen in front (before the tap, then at each look): an app came forward after it.
@@ -2885,6 +3069,7 @@ final class TapMatrix {
         if let ha = seed["ha"] as? Int { widgetSeed["ha"] = ha }
         for k in ["haPatch", "serviceMode", "confirmAfter", "home", "args"] { if let v = seed[k] { widgetSeed[k] = v } }
         guard seedStage(widgetSeed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stub not seeded") }
+        placedSeed = widgetSeed
         home()
         widgetAt = nil; widgetFault = nil
         widgetIdentity = group["identity"] as? [String] ?? []; tellApart = group["tellApart"] as? [String] ?? []
@@ -5446,6 +5631,7 @@ final class TapMatrix {
         case "url": "url \(target["url"] as? String ?? "")"
         case "point": "point \(target["x"] ?? 0),\(target["y"] ?? 0)"
         case "overdue": "an empty part, twice, of an overdue card"
+        case "moved": "tile \(target["tile"] as? String ?? "") while it takes no tap, its middle and edges, between live ones"
         default: target["kind"] as? String ?? "?"
         }
     }

@@ -2008,6 +2008,15 @@
    "today": "`TileRunRuntime` (#307)"
   },
   {
+   "context": "Quick / Favourites · a tile that moved, grew or came back, its first 3 s",
+   "expected": "no-op: nothing is sent, by it or by a tile beside, above or below it; after the 3 s the same tap runs it. Tapped on Favourites, medium and large; Quick draws its tiles with the same view",
+   "flag": "OK",
+   "id": "W-TILE-MOVED",
+   "section": "6b. Widget-specific controls",
+   "target": "that tile, its middle and edges",
+   "today": "the widget's catcher over the tile (#304)"
+  },
+  {
    "context": "Favourites, Quick · unreachable",
    "expected": "no-op",
    "flag": "MISMATCH (QA-94)",

@@ -258,11 +258,11 @@ for f in ("judge", "judgeLock", "judgeApp", "judgeOverdue"):   # every verdict t
     assert "pass = true" not in b[b.index("verdictFault("):] and "pass = " not in b[b.index("if sealed != nil { pass = false }") + 34:].replace("pass: pass", ""), f
 b = fun("verdictFault"); assert all(x in b for x in ("return setupFault ??", "?? Self.crashFault(", "?? Self.sealFault(", "?? Self.undeclared(", "judgedTap = JudgedTap("))
 judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
-assert sorted(judges) == ["judge", "judgeApp", "judgeLock", "judgeOverdue"], judges
+assert sorted(judges) == ["judge", "judgeApp", "judgeLock", "judgeMoved", "judgeOverdue"], judges
 passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
 assert passes == ['"DISCOVERY"', '"DISCOVERY"', '"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
-assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 7 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
-print("ok   evidence: the four judges, and only they, pass a tap, each by the one rule for what it may send")
+assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 10 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
+print("ok   evidence: the five judges, and only they, pass a tap, each by the one rule for what it may send")
 # Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
 # method's first case, an alarm reset and the probes, which judge nothing.
 starts = {n: fun(n).count("caseStart()") for n in ("runCase", "discover", "runLiveActivity", "runApp", "runDeepLinks", "finish")}
@@ -1102,6 +1102,31 @@ for c in two:
     category, words = c["target"]["said"]; swift = source("HearthWidgets/CpWidget.swift" if category == "CpTimeline" else "HearthWidgets/WidgetTimelineServe.swift")
     assert f'category: "{category}")' in swift and words in swift and c["expect"] == {"outcome": "noop"}, "the app no longer says when a tap drew the kept card"
 print("ok   #290: an overdue card reads once for a tap on nothing, and not for the next one")
+# A tile that takes no tap between live ones (#304): its judge, the card's record it goes by, and the app's own words and numbers.
+b = fun("judgeMoved")
+assert b.index("last = provenLog(since: seq)") < b.index("verdictFault(") < b.index("let pass = failed == nil && sealed == nil &&") < b.rindex("record(gid:") and b.count("pass = ") == 1, "a round can pass without the one rule"
+assert b.index("quietLog()") < b.index("blankTaps())") < b.index('button("Check again"') < b.index("any.count == 0") < b.index("XCUIScreen.main.screenshot()") < b.index("tap(p)") < b.index("tile-card?size=") < b.index("Self.round(taps:") < b.index("Self.besides(r, drawn) == sides") < b.index("// The controls"), "a round's order"
+assert "end = from + 3" in b and "public let tileMovedHoldsFor: TimeInterval = 3\n" in source("HearthKit/Sources/HearthKit/Panels/TileCardHistory.swift"), "the wait isn't the app's"
+with tempfile.TemporaryDirectory() as g:
+    home = os.path.join(g, "Library/Application Support/TileRuns"); os.makedirs(home)
+    def card(text, size="systemMedium"):
+        with open(os.path.join(home, "tile-cards.json"), "w") as f: f.write(text)
+        real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: Answer(0, f"group.com.rohit.hearth\t{g}\n")
+        try: return stub.tile_card(size)
+        finally: stub.subprocess.run = real
+    step = lambda n, t: {"from": t, "drawn": {"names": [{"id": f"light.{i}"} for i in range(n)]}}
+    kept = lambda *steps: json.dumps({"com.rohit.hearth.favourites|systemMedium": {"steps": list(steps)}})
+    assert card(kept(step(3, 10), step(4, 20.5))) == {"from": 978307220.5, "tiles": [f"light.{i}" for i in range(4)], "before": 3}, "Swift's clock starts in 2001"
+    assert card(kept(step(4, 5)))["before"] == 0
+    for odd in ("", "{}", kept(), "[]"): assert "error" in card(odd), odd
+    assert "error" in card(kept(step(4, 5)), "systemLarge")
+moved = {c["id"]: c for g in json.load(open("docs/tap-matrix/cases.json"))["groups"] for c in g["cases"] if c["target"]["kind"] == "moved"}
+assert sorted(moved) == [f"ws:fav-{k}-{s}#0" for k in ("moved", "unavailable") for s in ("large", "medium")] and all(c["expect"] == {"outcome": "noop"} for c in moved.values()), sorted(moved)
+for i, c in moved.items():
+    t = c["target"]; points = {p for r in t["rounds"] for p in r}
+    assert points == {"middle", "left", "left-high", "top", "top-left", "right", "bottom"} and t["waits"] == ("moved" in i) and len(t["beside"]) == 3 and set(t["ids"]) == {t["tile"], *t["beside"]}, i
+    assert not t["waits"] or ["middle", "middle"] in t["rounds"] and max(map(len, t["rounds"])) == 2, i
+print("ok   #304: a waiting or unavailable tile between live ones, its record, its order and its controls")
 session = open(sys.argv[1] + "/sim_session.sh").read(); block = session[session.index("\nstub)"):session.index("\nmethod)")]
 assert block.index("/_stub/blank-taps") < block.index("no tap could be proven"), "a run whose count can't be read must stop at its start"
 check = re.search(r"python3 -I -c '(import json, sys\nc = .*?)'", block, re.S).group(1)
