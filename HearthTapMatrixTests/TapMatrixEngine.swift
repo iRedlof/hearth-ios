@@ -4511,7 +4511,11 @@ final class TapMatrix {
 
     /// The card's keys at its base and a step's own keys, each counted by live query.
     func liveKeys(in frame: CGRect) -> [String: Int] {
-        Dictionary(uniqueKeysWithValues: Set(caseBaseKeys).union(Self.stepButtonWords).map { ($0, liveCount($0, button: true, in: frame)) })
+        // The card is looked up once for this read and never kept for another: a read after a tap finds it anew.
+        let card = scope == nil ? nil : scopeFor(frame)
+        return Dictionary(uniqueKeysWithValues: Set(caseBaseKeys).union(Self.stepButtonWords).map { word in
+            (word, scope == nil ? liveCount(word, button: true, in: frame) : card.map { Self.count(word, button: true, on: $0) } ?? -1)
+        })
     }
 
     /// A no-op left the card's keys as they were (pure, self-tested): read before and after, both real
@@ -4700,7 +4704,11 @@ final class TapMatrix {
         guard let scope = scopeFor(frame) else { return -1 }
         // Exact: a step's words and keys never tick, and a MATCHES count blocked 12 s with the Snooze step up
         // (rerun F, "[0-9]+ min"), where exact counts took 0.2 s.
-        return (button ? scope.buttons : scope.staticTexts).matching(NSPredicate(format: "label == %@", label)).count
+        return Self.count(label, button: button, on: scope)
+    }
+
+    private static func count(_ label: String, button: Bool, on card: XCUIElement) -> Int {
+        (button ? card.buttons : card.staticTexts).matching(NSPredicate(format: "label == %@", label)).count
     }
 
     /// Which of `words` the card draws now, by query counts: a step's "Not yet"/"Cancel" and the stage's
