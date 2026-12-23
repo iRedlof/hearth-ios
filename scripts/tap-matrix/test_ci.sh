@@ -95,6 +95,19 @@ import json, sys
 parts = [q["methods"] for q in json.load(open(sys.argv[1]))["mac"]["parts"]]
 sys.exit(0 if parts[-2:] == [["testNearAlarmGate"], ["testNearLightsLargeGate"]] and not any("Gate" in m for q in parts[:-2] for m in q) and sum(map(len, parts)) == 8 + 4 else 1)
 PY
+# The practice switch: only ChargePoint's sweeps, only cases that are there, none forgotten; never on GitHub.
+python3 -I - "$here" <<'PY' && ok "the practice switch takes named cases of ChargePoint's sweeps, and nothing else" || fail "practice_cases.py"
+import json, sys
+sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
+from practice_cases import fault
+g = json.load(open(sys.argv[1] + "/../../docs/tap-matrix/cases.json"))["groups"]; a, b = "cpw:04-offer#0", "cpw:19-snoozed#1"; of = {c["id"]: x["method"] for x in g for c in x.get("cases", [])}
+assert fault(g, [of[a], of[b]], [a, b]) is None and fault(g, [of[a]], [a]) is None
+other = next(x["id"] for y in g if y["surface"] == "widget" for x in y.get("cases", []))
+for ms, ids, why in (([], [a], "--only"), ([of[a]], [], "no case"), ([of[a]], [a, a], "twice"), ([of[a], "testDeepLinks"], [a], "runs whole"), ([of[a]], [a, "cpw:04-offer#99"], "is no case"),
+                     ([of[a]], [a, other], "is no case"), ([of[a]], [a, b], "doesn't name"), ([of[a], of[b]], [a], "no case of")):
+    assert why in (fault(g, ms, ids) or ""), (ms, ids, fault(g, ms, ids))
+PY
+out="$(TAPMATRIX_ONLY_CASES="cpw:04-offer#0" bash "$here/ci_shard.sh" 2>&1)"; [ $? = 2 ] && grep -q "practice on the Mac only" <<<"$out" && ok "a shard on GitHub refuses the practice switch" || fail "a shard took the practice switch: $out"
 # run-first.json: the order of the Mac's parts, and nothing else.
 echo '{"methods": ["testWidgetState22", "testNearAlarmGate", "testDeepLinks", "testCpWidgetStale00"]}' > "$t/first.json"; echo '{"methods": ["testNoSuchMethod"]}' > "$t/first-gone.json"
 python3 -I "$here/ci_plan.py" --sha "$sha" --shards 1 --mac-surfaces widget,cp-widget,app,app-ask --first "$t/first.json" --out "$t/first-plan.json" >/dev/null 2>&1

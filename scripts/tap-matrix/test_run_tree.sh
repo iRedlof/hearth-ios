@@ -52,6 +52,13 @@ suite() {   # suite <run.sh>: the number of failed checks
   # The outer run's own tree check happens before anything else, whatever the mode.
   check "a recorded run with an override (the evidence root) is refused" 2 "a recorded run is a clean run" REACHED-GUARD -- \
     bash scripts/tap-matrix/run.sh
+  # The practice switch (practice_cases.py): neither a record nor a part of one starts with it, by its own name.
+  check "a recorded run with the practice switch is refused" 2 "a recorded run is a clean run.*TAPMATRIX_ONLY_CASES" REACHED-GUARD -- \
+    env -u TAPMATRIX_EVIDENCE_ROOT TAPMATRIX_ONLY_CASES="cpw:04-offer#0" bash scripts/tap-matrix/run.sh
+  check "... and a part of a run" 2 "a part of a run is clean.*TAPMATRIX_ONLY_CASES" REACHED-GUARD -- \
+    env -u TAPMATRIX_EVIDENCE_ROOT TAPMATRIX_ONLY_CASES="cpw:04-offer#0" bash scripts/tap-matrix/run.sh --part 77:1
+  check "... and a recorded run with it empty" 2 "a recorded run is a clean run.*TAPMATRIX_ONLY_CASES" REACHED-GUARD -- \
+    env -u TAPMATRIX_EVIDENCE_ROOT TAPMATRIX_ONLY_CASES= bash scripts/tap-matrix/run.sh
   check "TAPMATRIX_FRESH set by hand is refused" 2 "can't be set by hand" REACHED-GUARD -- \
     env TAPMATRIX_FRESH=x TAPMATRIX_RUN=test-1 TAPMATRIX_SHA="$(git rev-parse HEAD)" TAPMATRIX_ORIGIN="$t/r" bash scripts/tap-matrix/run.sh --no-record
   # A genuine nonce (as the outer run writes it) but the wrong commit: the SHA check must refuse.
@@ -77,6 +84,7 @@ PY
   [ "$n" -gt 0 ] && echo "ok   mutant caught ($n checks fail): $1" || { echo "FAIL mutant NOT caught: $1"; exit 1; }
 }
 mutant "the evidence root not an override" 'TAPMATRIX_ONLY|TAPMATRIX_EVIDENCE_ROOT)' 'TAPMATRIX_ONLY)'
+mutant "the practice switch not an override" 'STUB_DELAY|TAPMATRIX_ONLY|' 'STUB_DELAY|'
 mutant "the caller's untracked files ignored" 'git status --porcelain --untracked-files=all)" ] && ! printf' 'git status --porcelain --untracked-files=no)" ] && ! printf'
 mutant "no cd into the fresh tree" '{ cd "$src" && TAPMATRIX_FRESH' '{ TAPMATRIX_FRESH'
 mutant "no SHA check" '[ "$sha" = "$TAPMATRIX_SHA" ] ||' 'true ||'

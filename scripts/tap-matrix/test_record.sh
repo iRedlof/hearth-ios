@@ -57,6 +57,8 @@ res failed;  check "failed knownFailing"   "a known bug bound to a scope approva
 # The verdict tests below run with no open bug: only what each breaks may fail them.
 echo '{"rows":[{"id":"R-OK","flag":"OK"},{"id":"R-BUG","flag":"OK"}]}' > docs/tap-matrix/intent-table.json
 res passed;  check "failed passed"   "review 3: a run with --only fails the record" "$t/dirty.json"
+res passed; sed -i.bak '1s/"result"/"practice":"named cases only, no sweep","result"/' "$t/r.jsonl"; check "failed passed" "one result of a practice run (named cases only) fails the record, though the run says it was clean"
+res passed;  check "passed passed" "... and without it the same results pass"
 printf '{"builtFrom":"%s","tree":"%s","app":"%s","widgets":"%s","testBundle":"%s"}\n' "$(printf 'b%.0s' $(seq 1 40))" "$tree" "$h" "$h" "$h" > "$t/build.json"
 res passed;  check "failed passed"   "C1: a build from another commit fails the record"
 # Review C2: a crashed, stopped or partial method never passes.

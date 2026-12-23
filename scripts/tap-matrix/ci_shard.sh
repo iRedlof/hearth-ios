@@ -19,6 +19,8 @@
 # A method whose machine doesn't get calm after its restart (settle.sh) is NOT RUN, and ends the shard: only a stop.
 # Writes <out>/results.jsonl, methods.jsonl, timings.jsonl, settle.jsonl and part.json after every method; evidence in <out>/evidence-<c>.
 set -euo pipefail
+# Practice only (practice_cases.py): never on GitHub, whose results can count.
+[ -z "${TAPMATRIX_ONLY_CASES+set}" ] || { echo "ci_shard: TAPMATRIX_ONLY_CASES is for practice on the Mac only"; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"; repo="$(cd "$here/../.." && pwd)"; cd "$repo"
 if [ "$1" = end ]; then
   out="$2"; [ -f "$out/session.env" ] || exit 0   # no Simulator was asked for

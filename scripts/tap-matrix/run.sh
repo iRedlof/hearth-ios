@@ -155,6 +155,10 @@ if bad := [m for m in sys.argv[2].split(",") if m in single or m.startswith("tes
     docs/tap-matrix/cases.json "$only" || exit 2
   build_lock=xcodebuild-b; sim_lock=sim-04
 fi
+# PRACTICE ONLY: named cases of ChargePoint's sweeps, without the sweeps. An override, so a recorded run and a part have refused it above.
+if [ -n "${TAPMATRIX_ONLY_CASES+set}" ]; then
+  python3 -I scripts/tap-matrix/practice_cases.py docs/tap-matrix/cases.json "$only" "$TAPMATRIX_ONLY_CASES" || exit 2
+fi
 # A Gate needs a Simulator to itself (another card's widget would read while it taps). Each call makes one: a Gate is the only method it names.
 [ -z "$only" ] || python3 -I -c '
 import json, sys

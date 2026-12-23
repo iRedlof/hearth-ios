@@ -4727,6 +4727,11 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertEqual(only.reads, 0, "the plug re-check alone counted as a read")
         XCTAssertEqual(only.commands.map { $0.0 }, ["checkPlugs"], "the plug re-check wasn't counted as a send")
         XCTAssertTrue(only.commandsBesidesRecheck.isEmpty, "the re-check wasn't the one send a read allows")
+        // The practice switch: off, every case is tapped; on, only those named.
+        XCTAssertNil(TapMatrix.Config.practiceCases(nil)); XCTAssertNil(TapMatrix.Config.practiceCases(""), "an empty switch left cases out")
+        XCTAssertEqual(TapMatrix.Config.practiceCases("a#0,b#1"), ["a#0", "b#1"])
+        XCTAssertTrue(TapMatrix.practises(["id": "a#0"], only: nil)); XCTAssertTrue(TapMatrix.practises([:], only: nil), "with the switch off a case was left out")
+        XCTAssertTrue(TapMatrix.practises(["id": "a#0"], only: ["a#0"])); XCTAssertFalse(TapMatrix.practises(["id": "a#1"], only: ["a#0"]), "a case nobody named was tapped")
         // "Check again": judged by its own window alone; what comes later is written down, and stays a failure.
         func asked(_ e: [String: Any], _ t: Double, by agent: String) -> [String: Any] { e.merging(["t": t, "headers": ["User-Agent": agent]]) { $1 } }
         let app = "Hearth/1 CFNetwork", widget = "HearthWidgets/1 CFNetwork"

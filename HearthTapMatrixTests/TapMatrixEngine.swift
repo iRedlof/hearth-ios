@@ -16,6 +16,8 @@ final class TapMatrix {
         /// A scoped run's rows (scope_rows.py); nil: a full run, which taps everything.
         let scopeRows: URL?
         let apps: URL?
+        /// PRACTICE ONLY (practice_cases.py): the cases a ChargePoint sweep's method taps, its sweep left out. Nil: every method runs whole.
+        let onlyCases: Set<String>?
 
         static func load() -> Config? {
             let env = ProcessInfo.processInfo.environment
@@ -23,7 +25,13 @@ final class TapMatrix {
                   let cases = env["TAPMATRIX_CASES"].map(URL.init(fileURLWithPath:)) else { return nil }
             return Config(stub: stub, cases: cases, results: env["TAPMATRIX_RESULTS"].map(URL.init(fileURLWithPath:)),
                           scopeRows: env["TAPMATRIX_SCOPE_ROWS"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) },
-                          apps: env["TAPMATRIX_APPS"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) })
+                          apps: env["TAPMATRIX_APPS"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) },
+                          onlyCases: practiceCases(env["TAPMATRIX_ONLY_CASES"]))
+        }
+
+        /// Pure, self-tested: not set or empty means no switch at all.
+        static func practiceCases(_ text: String?) -> Set<String>? {
+            text.flatMap { $0.isEmpty ? nil : Set($0.split(separator: ",").map(String.init)) }
         }
     }
 
@@ -251,9 +259,11 @@ final class TapMatrix {
             if let target = c["target"] as? [String: Any], target["kind"] as? String == "key", let l = target["label"] as? String {
                 explicitLabels.insert(l)
             }
+            guard Self.practises(c, only: config.onlyCases) else { continue }
             runCase(c, gid: gid, frame: { self.cardCache ?? frame }, base: base, reseed: { self.seedStage(seed); self.home() })
         }
-        if let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
+        if config.onlyCases != nil { NSLog("TAPMATRIX PRACTICE: %@ without its sweep, for no record", gid) }
+        if config.onlyCases == nil, let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
             discover(rules: rules, gid: gid, frame: { self.cardCache ?? frame }, base: base, skip: explicitLabels,
                      reseed: { self.seedStage(seed); self.home() })
         }
@@ -263,6 +273,9 @@ final class TapMatrix {
         }
         cardRelocate = nil
     }
+
+    /// Whether a case is tapped: every one, unless practice named some (pure, self-tested).
+    static func practises(_ c: [String: Any], only: Set<String>?) -> Bool { only.map { $0.contains(c["id"] as? String ?? "") } ?? true }
 
     static var placedThisMethod = false
 
@@ -5653,6 +5666,7 @@ final class TapMatrix {
                                     "outcome": outcome, "detail": detail, "at": Date().timeIntervalSince1970]
         if let id = currentCase, row != "*", row != "RESET" { entry["case"] = id; currentCase = nil }
         if let facts { entry["facts"] = facts }
+        if config.onlyCases != nil { entry["practice"] = "named cases only, no sweep" }   // record.py refuses it
         written += 1
         entry["n"] = written
         if result == "failed" { failed += 1 }

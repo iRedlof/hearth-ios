@@ -178,7 +178,7 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   nice=(taskpolicy -b); [ "${GITHUB_ACTIONS:-}" = true ] && nice=()
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
   TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" TEST_RUNNER_TAPMATRIX_SCOPE_ROWS="${TAPMATRIX_SCOPE_ROWS:-}" \
-  TEST_RUNNER_TAPMATRIX_APPS="$work/apps.json" \
+  TEST_RUNNER_TAPMATRIX_APPS="$work/apps.json" TEST_RUNNER_TAPMATRIX_ONLY_CASES="${TAPMATRIX_ONLY_CASES:-}" \
   ${nice[@]+"${nice[@]}"} xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
     -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$evidence/$m.xcresult" \
     -collect-test-diagnostics never \

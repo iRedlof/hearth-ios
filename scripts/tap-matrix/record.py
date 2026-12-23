@@ -204,6 +204,9 @@ def main():
         else:
             by_row[r["row"]].append(r)
     harness += completeness(args, cases, everything, in_scope)
+    practised = sum(1 for r in everything if "practice" in r)
+    if practised:   # practice_cases.py: a run that left its sweeps out, whatever else it says of itself
+        harness.append({"group": "*", "target": "practice", "detail": f"PRACTICE: {practised} results of a run that tapped only named cases"})
     # A hosted, sharded run (ci_assemble.py): its integrity faults (a failed or missing shard, a shard
     # on other products or another commit, a method reported twice) fail the run like any harness fault.
     ci = json.load(open(args.ci, encoding="utf-8")) if args.ci else None
