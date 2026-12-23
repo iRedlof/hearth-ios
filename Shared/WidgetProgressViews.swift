@@ -122,6 +122,17 @@ func alarmDoorKeyWord(_ full: String, short: String, rowWidth: CGFloat, layout: 
     return status <= room ? full : short
 }
 
+/// F-106: a door or garage row's fix key: "Sign in", or "Open Settings" where the row keeps room
+/// for its shortest status line beside it, else its short form "Settings" (as Check again's "Check").
+func alarmFixWord(_ fix: PanelAction, rowWidth: CGFloat, layout: AlarmDoorRowsLayout, shortestStatus: String) -> String {
+    guard fix == .openSettings else { return fix.label }
+    return alarmDoorKeyWord(fix.label, short: alarmFixShortWord(fix), rowWidth: rowWidth, layout: layout,
+                            shortestStatus: shortestStatus)
+}
+
+/// A row fix key's short form: "Settings" for Open Settings; Sign in is already short.
+func alarmFixShortWord(_ fix: PanelAction) -> String { fix == .openSettings ? "Settings" : fix.label }
+
 /// The pressed key's moving ring: it fills from the tap to the step's deadline.
 struct WidgetProgressRing: View {
     let range: ClosedRange<Date>

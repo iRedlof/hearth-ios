@@ -24,7 +24,7 @@ public func lockSafetyRetry(action: String, outcome: WidgetHeldOutcome, enabled:
 
 /// Lock only, Safety alerts on, and a definite failure of the card's step.
 public func lockSafetyRetryApplies(action: String, outcome: WidgetHeldOutcome, enabled: Bool) -> Bool {
-    enabled && action == LockAction.lock.rawValue && [.refused, .wrongEnd, .jammed].contains(outcome)
+    enabled && action == LockAction.lock.rawValue && outcome.isDefiniteFailure
 }
 
 private struct ClosureActionExecutor: ActionExecutor {

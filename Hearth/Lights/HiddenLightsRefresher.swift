@@ -96,7 +96,7 @@ enum HiddenLightsRefresher {
                 stored.hiddenLightsJson = encodeLightVisibility(next)
             }
             stamp(now)
-            WidgetCenter.shared.reloadTimelines(ofKind: LightsPageStore.widgetKind)
+            WidgetReloads.changed(kind: LightsPageStore.widgetKind)
             let counts = hiddenLightsCounts(saved.lightVisibility, lightIds: lights.map(\.id))
             logger.info("Hidden lights: recorded a pass, hidden=\(counts.hidden, privacy: .public) suggested=\(counts.suggested, privacy: .public)")
             return HiddenLightsLoad(lights: lights, config: saved, suggestions: suggestions, failure: nil)

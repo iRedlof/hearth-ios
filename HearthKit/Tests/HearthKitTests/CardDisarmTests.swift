@@ -1,0 +1,921 @@
+import Foundation
+import Testing
+@testable import HearthCore
+@testable import HearthKit
+
+/// The card's Disarm wins over a Goodnight's Arm in fact (QA-206): whenever it is tapped, the alarm ends
+/// disarmed, or the person gets one notification. Real store, run file, Goodnight and card steps.
+@Suite("The card's Disarm and Goodnight's Arm (QA-206)")
+struct CardDisarmTests {
+    typealias House = GoodnightHouse
+    private static let arm = "alarm_control_panel/alarm_arm_night", disarm = "alarm_control_panel/alarm_disarm"
+    private static let armPath = "/api/services/" + arm, disarmPath = "/api/services/" + disarm
+
+    private final class Phone: @unchecked Sendable {
+        let house: House, ha: HaConfig, store: HaStateStore, runs: GoodnightRunStore
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("disarm-" + UUID().uuidString)
+        private let lock = NSLock()
+        private var all: [String] = []
+        private var _looks = 0
+        private var card: Task<AlarmActionResult?, Never>?
+
+        init(_ house: House, garage: String? = nil) {
+            self.house = house
+            ha = house.haConfig(garage: garage, lock: "")
+            store = HaStateStore(directory: folder, initialConfig: ha, initialScope: "scope")
+            runs = GoodnightRunStore(directory: folder)
+        }
+        deinit { try? FileManager.default.removeItem(at: folder) }
+
+        var log: [String] { lock.withLock { all } }
+        /// The notification as it stands: shown, or still to come. nil: none.
+        var notice: String? { log.last.flatMap { $0 == "removed" ? nil : $0 } }
+        /// How often the card looked whether the Arm had ended.
+        var looks: Int { lock.withLock { _looks } }
+        private func add(_ line: String) { lock.withLock { all.append(line) } }
+        var alert: GoodnightAlert {
+            GoodnightAlert(show: { self.add("\($1 == nil ? "now" : "later"): \($0.title) / \($0.body)") }, remove: { self.add("removed") })
+        }
+
+        func goodnight() async -> String {
+            let clock = house.clock()
+            return await alert.covering(clock, home: "home", store: runs) { ours in
+                await self.house.run(ha: self.ha, clock: clock, ours: ours, commanded: { try self.store.personCommand($0, since: $1) }, arms: self.store)
+            }
+        }
+
+        /// As `AlarmActionRuntime` does it. nil: it ended with an error.
+        func disarm() async -> AlarmActionResult? {
+            let now: @Sendable () -> Date = { self.house.clock().now }
+            house.hold(true)
+            defer { house.hold(false) }
+            let client = house.client(ha), panel = House.panel
+            let revision = try! store.snapshot().alarmRevision
+            let clock = house.clock().step()
+            let operation = try! store.beginAlarmOperation(expectedScope: "scope", expectedRevision: revision, entityID: panel,
+                                                           action: "disarm", now: now())!.alarmOperation!
+            let disarm = CardDisarm(store: store, alert: alert, runs: runs, home: "home", now: now, sleep: {
+                self.lock.withLock { self._looks += 1 }
+                self.house.pass($0)
+                try await Task.sleep(for: .milliseconds(3))      // the Goodnight beside it gets its turn
+            })
+            await disarm.began()
+            do {
+                let late = try await disarm.lateArm(panel)
+                let result = try await executeAlarmAction(entityID: panel, action: "disarm", isCurrent: { true },
+                    read: { HaStateReading(entityID: panel, json: try await client.stateJson(panel), checkedAt: now()) },
+                    send: { command in
+                        let preflight = now()
+                        guard clock.claimed(try self.store.claimLockStepDispatch(expectedScope: "scope", operationID: operation.id, now: now(),
+                                preflightEnded: preflight, monotonicAge: clock.monotonicAge), preflight: preflight, id: operation.id) == .claimed
+                        else { throw WidgetNotSent() }
+                        try await widgetSendClassifying({
+                            do {
+                                try await client.callService(domain: command.domain, service: command.service, entityId: command.entityID,
+                                                             isAuthorized: { clock.inTime(id: operation.id) })
+                            } catch where clock.expiredAtBoundary { throw WidgetNotSent() } catch {
+                                disarm.failed(error)
+                                throw error
+                            }
+                        }, unknown: {})
+                        disarm.sent()
+                        self.house.hold(false)
+                    },
+                    observe: {
+                        disarm.saw($0)
+                        let kept = try self.store.observeAlarmOperation(expectedScope: "scope", operationID: operation.id, reading: $0)
+                        #expect(kept != nil, "still this card's")
+                    },
+                    wait: { self.house.pass(2) }, lateArm: late)
+                await disarm.ended(confirmed: result == .confirmed)
+                return result
+            } catch {
+                await disarm.ended(confirmed: false)
+                return nil
+            }
+        }
+
+        func tap() { lock.withLock { card = Task { await self.disarm() } } }
+        /// Until the card has looked `times` times, or a while if it never does.
+        func waits(_ times: Int) async {
+            for _ in 0..<2_000 where looks < times { try? await Task.sleep(for: .milliseconds(1)) }
+            #expect(looks >= times, "the card waits for the Arm")
+        }
+        func tapped() async -> AlarmActionResult? { await lock.withLock { card }?.value }
+        func settle() async { await alert.settle(by: house.alarmReading, home: "home", store: runs, now: house.clock().now) }
+        var state: String? { AlarmState.fromJson(house.alarmReading.json)?.state }
+    }
+
+    /// The panel alone, with its commands taking `exit` to arm.
+    private static func phone(_ exit: TimeInterval = 0, lost: Bool = false, signedIn: Bool = false) -> Phone {
+        let house = House([(id: House.panel, state: "disarmed", more: #","supported_features":7"#)])
+        house.exitDelay = exit
+        house.signedIn = signedIn
+        if lost { house.status = [armPath: 504] }
+        return Phone(house)
+    }
+
+    /// Tapped at each point up to the Arm's own request: the Arm never leaves, and the Disarm is as always.
+    @Test func beforeTheArmLeavesItNeverDoes() async {
+        for at in 0..<5 {
+            let phone = Self.phone()
+            phone.house.before = {
+                guard $0 == at else { return }
+                let done = DispatchSemaphore(value: 0)
+                Thread.detachNewThread { Task { #expect(await phone.disarm() == .confirmed); done.signal() } }
+                done.wait()
+            }
+            let answer = await phone.goodnight()
+            // Request 4 is the first reading after the Arm. This Goodnight never saw it on, so "disarmed" may be
+            // from before the Arm for all it knows; the card saw it on.
+            #expect(phone.house.services() == (at < 4 ? [] : [Self.arm, Self.disarm]), "at \(at)")
+            #expect(answer == (at < 4 ? "Goodnight didn't finish. You disarmed the alarm, so Goodnight didn't arm it."
+                                      : "Goodnight didn't finish. Couldn't confirm the alarm armed."))
+            #expect(phone.state == "disarmed" && phone.notice == nil)
+        }
+    }
+
+    /// While the request is on its way: the card waits for its end, then disarms.
+    @Test(arguments: [0.0, 60], [false, true]) func duringTheArmsRequest(exit: TimeInterval, lost: Bool) async throws {
+        let phone = Self.phone(exit, lost: lost)
+        phone.house.onItsWay = { path in
+            guard path == Self.armPath else { return }
+            phone.tap()
+            await phone.waits(3)
+            #expect(phone.house.services() == [Self.arm], "it waits")
+        }
+        _ = await phone.goodnight()
+        #expect(await phone.tapped() == .confirmed)
+        #expect(phone.house.services() == [Self.arm, Self.disarm])
+        #expect(phone.state == "disarmed")
+        phone.house.pass(200)
+        await phone.settle()
+        #expect(phone.state == "disarmed" && phone.notice == nil)
+        #expect(try phone.runs.check() == nil)
+    }
+
+    // MARK: - Every order
+
+    enum Tap: String, CaseIterable { case onItsWay, afterTheReply, afterTheRun, afterAKilledRun }
+
+    /// One Arm, one Disarm tapped after it left, and every order of the rest: its reply comes or is lost, the
+    /// panel shows it at once, 3 s or 40 s later, with an exit delay or not, and the run goes on, is over or was
+    /// ended by iOS. The alarm ends disarmed, or one notification says it didn't, and there is one from the
+    /// moment both the card and the run are over.
+    @Test(arguments: Tap.allCases, [false, true]) func everyOrderEndsDisarmedOrTold(tap: Tap, lost: Bool) async throws {
+        for (behind, exit) in [(0.0, 0.0), (0, 60), (3, 0), (3, 60), (40, 0), (40, 60)] {
+            let phone = Self.phone(exit, lost: lost), house = phone.house, name = Comment(rawValue: "\(tap) lost \(lost) behind \(behind) exit \(exit)")
+            house.armLands = behind
+            switch tap {
+            case .onItsWay:
+                house.onItsWay = { path in
+                    guard path == Self.armPath else { return }
+                    phone.tap()
+                    await phone.waits(3)
+                }
+            case .afterTheReply:
+                house.before = {
+                    guard $0 == 4 else { return }
+                    let done = DispatchSemaphore(value: 0)
+                    Thread.detachNewThread { Task { _ = await phone.disarm(); done.signal() } }
+                    done.wait()
+                }
+            case .afterTheRun, .afterAKilledRun: break
+            }
+            if tap == .afterAKilledRun {
+                // It scheduled its notice and sent its Arm; the rest never ran.
+                _ = try phone.runs.begin(now: House.tap)
+                await phone.alert.show(GoodnightNotice(body: GoodnightAlert.mayNotHaveFinished), GoodnightAlert.delay)
+                #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
+                try? await house.client(phone.ha).callService(domain: "alarm_control_panel", service: "alarm_arm_night", entityId: House.panel)
+                house.pass(12)
+            } else {
+                let answer = await phone.goodnight()
+                #expect(tap == .afterTheRun || !answer.contains("completed"), name)
+            }
+            if tap == .onItsWay { _ = await phone.tapped() }
+            if tap == .afterTheRun || tap == .afterAKilledRun { _ = await phone.disarm() }
+            #expect(house.services() == [Self.arm, Self.disarm], name)
+            #expect(!house.isArmed || phone.notice != nil, name)
+            if let at = try phone.runs.check()?.readAt { house.pass(max(0, at.timeIntervalSince(house.clock().now)) + 1) }
+            await phone.settle()
+            #expect(!house.isArmed || phone.notice != nil, name)
+            house.pass(200)
+            await phone.settle()
+            #expect(house.services() == [Self.arm, Self.disarm], name)
+            if tap == .afterAKilledRun {
+                #expect(phone.notice == "later: Goodnight / " + GoodnightAlert.mayNotHaveFinished, name)
+            } else if phone.state == "disarmed" {
+                #expect(phone.notice == nil, name)
+            } else {
+                #expect(behind > 0 && phone.notice?.hasPrefix("now: The alarm is still ") == true, name)
+            }
+        }
+    }
+
+    /// The panel is behind. Shown while the card reads: that is told. Later: the notification waits, as "disarmed"
+    /// may still be from before the Arm, until a reading more than 60 s after it decides.
+    @Test(arguments: [false, true]) func aPanelThatIsBehindConfirmsNothing(lost: Bool) async throws {
+        for (behind, ends) in [(3.0, "armed"), (40, "armed"), (40, "disarmed")] {
+            let phone = Self.phone(lost: lost)
+            phone.house.armLands = behind
+            phone.house.before = {
+                guard $0 == 4 else { return }
+                let done = DispatchSemaphore(value: 0)
+                Thread.detachNewThread { Task { #expect(await phone.disarm() == .unconfirmed); done.signal() } }
+                done.wait()
+            }
+            #expect(await phone.goodnight() == "Goodnight didn't finish. " + (behind == 3 ? "The alarm is still armed." : "Couldn't confirm the alarm armed."))
+            #expect(phone.house.record == nil)
+            let armed = "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm."
+            #expect(phone.notice == (behind == 3 ? armed : "later: Couldn't confirm the alarm is disarmed / Check the alarm."))
+            guard behind == 40 else { continue }
+            if ends == "disarmed" { phone.house.set(House.panel, "disarmed") }     // the Arm never got there
+            let check = try #require(try phone.runs.check())
+            #expect(check.readAt > check.sentAt.addingTimeInterval(60))
+            phone.house.pass(5)
+            if ends == "disarmed" {
+                await phone.settle()
+                #expect(phone.notice?.hasPrefix("later: ") == true, "too early to tell")
+            }
+            phone.house.pass(check.readAt.timeIntervalSince(phone.house.clock().now) + 1)
+            await phone.settle()
+            #expect(phone.notice == (ends == "armed" ? armed : nil))
+        }
+    }
+
+    /// The run is over, and its notification told of the door: the Disarm's takes its place, and gives it back.
+    @Test func whatTheRunToldIsntLost() async throws {
+        let phone = Self.phone()
+        let id = try #require(try phone.runs.begin(now: House.tap)).id
+        #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
+        _ = try phone.runs.end(id, check: nil, untold: "Goodnight didn't finish. Door wasn't locked.", confirmed: true, now: House.tap)
+        phone.house.set(House.panel, "armed_night")
+        phone.house.pass(12)
+        #expect(await phone.disarm() == .confirmed)
+        #expect(phone.log == ["later: Couldn't confirm the alarm is disarmed / Check the alarm. Goodnight didn't finish. Door wasn't locked.",
+                              "now: Goodnight / Goodnight didn't finish. Door wasn't locked."])
+    }
+
+    /// One tap, one Disarm (F-63), whatever the panel shows after it, and none after a pause: paused before it
+    /// goes, it never does; after it, someone's own Arm stands.
+    @Test(arguments: ["armed_night", "arming", "armed_home", "armed_away"], [0.0, 60])
+    func aDisarmIsNeverSentAgain(state: String, pause: TimeInterval) async throws {
+        for beforeIt in [false, true] {
+            let phone = Self.phone()
+            #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
+            try phone.store.endHearthArm("a", .unknown)
+            let read = "/api/states/" + House.panel
+            let once = Once()
+            phone.house.onItsWay = {
+                guard $0 == (beforeIt ? read : Self.disarmPath), once.first() else { return }
+                phone.house.set(House.panel, state)
+                phone.house.pass(pause)
+            }
+            _ = await phone.disarm()
+            #expect(phone.house.services() == (beforeIt && pause > 0 ? [] : [Self.disarm]))
+            if !beforeIt || pause > 0 { #expect(phone.state == state) }
+        }
+    }
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func first() -> Bool { lock.withLock { defer { done = true }; return !done } }
+    }
+
+    /// Goodnight saw it arming, and then the card disarmed it: that reading is no Arm that came later.
+    @Test func anArmSeenBeforeTheDisarmIsOver() async throws {
+        let phone = Self.phone(60)
+        phone.house.before = {
+            guard $0 == 5 else { return }        // its second reading after the Arm
+            let done = DispatchSemaphore(value: 0)
+            Thread.detachNewThread { Task { #expect(await phone.disarm() == .confirmed); done.signal() } }
+            done.wait()
+        }
+        #expect(await phone.goodnight() == "Goodnight didn't finish. The alarm isn't armed.")
+        #expect(phone.state == "disarmed" && phone.notice == nil)
+        #expect(try phone.runs.check() == nil)
+    }
+
+    /// Sent, and nothing can be read after it: what it read before says nothing about how it ended.
+    @Test func aDisarmNothingReadableConfirmsSaysSo() async {
+        let phone = Self.phone(60)
+        _ = await phone.goodnight()
+        phone.house.onItsWay = { if $0 == Self.disarmPath { phone.house.status = ["/api/states/" + House.panel: 502] } }
+        #expect(await phone.disarm() == nil)
+        #expect(phone.notice == "later: Couldn't confirm the alarm is disarmed / Check the alarm.")
+    }
+
+    /// Its own reply is lost: the readings after it decide, and it isn't sent again.
+    @Test(arguments: [false, true]) func aDisarmWithoutAReplyIsRead(works: Bool) async {
+        let phone = Self.phone()
+        _ = await phone.goodnight()
+        phone.house.status = [Self.disarmPath: 504]
+        // It got there, or it never did.
+        phone.house.onItsWay = { if $0 == Self.disarmPath { phone.house.set(House.panel, works ? "disarmed" : "armed_night") } }
+        #expect(await phone.disarm() == (works ? .confirmed : .unconfirmed))
+        #expect(phone.house.services() == [Self.arm, Self.disarm])
+        #expect(phone.notice == (works ? nil : "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm."))
+    }
+
+    /// It worked, was answered 401, and nothing can be read after it: the reading from before the Disarm says
+    /// nothing about it (QA-193).
+    @Test(arguments: [401, 400], [false, true]) func aDisarmAnswered401ThatNothingCanConfirm(status: Int, signedIn: Bool) async {
+        let phone = Self.phone(signedIn: signedIn)
+        _ = await phone.goodnight()
+        phone.house.status = [Self.disarmPath: status]
+        phone.house.onItsWay = {
+            guard $0 == Self.disarmPath else { return }
+            phone.house.set(House.panel, status == 401 ? "disarmed" : "armed_night")
+            phone.house.status = ["/api/states/" + House.panel: 502]
+        }
+        #expect(await phone.disarm() != .confirmed)
+        #expect(phone.house.services() == [Self.arm, Self.disarm], "sent once")
+        // Any other 4xx is a refusal: it is on, as last read.
+        #expect(phone.notice == (status == 401 ? "later: Couldn't confirm the alarm is disarmed / Check the alarm."
+            : "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm."))
+    }
+
+    /// In the exit delay, with the run over: the Disarm is as always, and Goodnight's notice goes with it.
+    @Test func duringTheExitDelay() async throws {
+        let phone = Self.phone(60)
+        #expect(await phone.goodnight() == "Alarm is arming.")
+        #expect(phone.notice == "later: Goodnight / Couldn't confirm the alarm armed · Check again")
+        #expect(await phone.disarm() == .confirmed)
+        #expect(phone.house.services() == [Self.arm, Self.disarm] && phone.looks == 0)
+        phone.house.pass(200)
+        #expect(phone.state == "disarmed" && phone.notice == nil)
+        #expect(try phone.runs.check() == nil)
+    }
+
+    /// The panel doesn't take the Disarm: one notification that says how it reads.
+    @Test(arguments: [("armed_night", "The alarm is still armed / Your Disarm didn't go through. Check the alarm."),
+                      ("arming", "The alarm is still arming / Your Disarm didn't go through. Check the alarm."),
+                      ("triggered", "The alarm is going off / Your Disarm didn't go through."),
+                      ("unavailable", "Couldn't confirm the alarm is disarmed / Check the alarm.")])
+    func aDisarmThatFailsIsToldOnce(state: String, words: String) async throws {
+        let phone = Self.phone(60)
+        phone.house.status = [Self.disarmPath: 400]
+        phone.house.onItsWay = { path in
+            guard path == Self.armPath else { return }
+            phone.tap()
+            await phone.waits(3)
+            phone.house.set(House.panel, state)
+        }
+        _ = await phone.goodnight()
+        #expect(await phone.tapped() == .unconfirmed)
+        let disarms = phone.house.services().filter { $0 == Self.disarm }.count
+        #expect(disarms == 1)
+        #expect(phone.house.services().filter { $0 == Self.arm }.count == 1)
+        phone.house.pass(100)
+        #expect(phone.notice?.hasSuffix(": " + words) == true, "\(phone.log)")
+        // One found off later was disarmed after all.
+        guard state == "unavailable", try phone.runs.check() != nil else { return }
+        phone.house.set(House.panel, "disarmed")
+        await phone.settle()
+        #expect(phone.notice == nil)
+    }
+
+    /// iOS ends the card before it can say how it went: the notification was already with the system, and a
+    /// later reading decides it. One from before the Disarm went proves nothing.
+    @Test(arguments: [("disarmed", nil), ("armed_night", "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm.")])
+    func aCardEndedMidwayIsStillTold(ends: String, notice: String?) async throws {
+        let phone = Self.phone(60)
+        _ = await phone.goodnight()
+        await phone.alert.disarmBegan(store: phone.runs, now: phone.house.clock().now)
+        let waiting = "later: Couldn't confirm the alarm is disarmed / Check the alarm."
+        #expect(phone.notice == waiting)
+        phone.house.set(House.panel, "disarmed")
+        await phone.settle()
+        #expect(phone.notice == waiting, "nothing was sent yet")
+        phone.house.set(House.panel, ends)
+        await phone.settle()
+        #expect(phone.notice == waiting)
+        phone.house.pass(120)
+        await phone.settle()
+        #expect(phone.notice == notice)
+        #expect(try phone.runs.check() == nil)
+        #expect(try phone.runs.endings().allSatisfy { $0.value == 0 })
+    }
+
+    /// The run ends while the card's Disarm is still going: its notification is there before the run is over.
+    @Test func aRunThatEndsDuringTheDisarmLeavesTheNotice() async throws {
+        for exit in [0.0, 60] {
+            let phone = Self.phone(exit)
+            let clock = phone.house.clock()
+            _ = await phone.alert.covering(clock, home: "home", store: phone.runs) { ours in
+                let result = await phone.house.run(ha: phone.ha, clock: clock, ours: ours, arms: phone.store)
+                await phone.alert.disarmBegan(store: phone.runs, now: clock.now)
+                return result
+            }
+            #expect(phone.notice == "later: Couldn't confirm the alarm is disarmed / Check the alarm.")
+            #expect(phone.log.count == 2, "never taken away in between")
+            await phone.alert.disarmEnded(.off(clock.now), metArm: true, store: phone.runs, now: clock.now)
+            #expect(phone.notice == nil)
+        }
+    }
+
+    // MARK: - No Arm on its way
+
+    private func requests(_ phone: Phone) async -> [String] {
+        let before = phone.house.paths.count
+        #expect(await phone.disarm() == .confirmed)
+        #expect(phone.looks == 0 && phone.log.isEmpty)
+        return Array(phone.house.paths.dropFirst(before))
+    }
+
+    /// As before Goodnight had any part in it: off already, one reading; armed, one Disarm and one reading.
+    @Test func withoutAGoodnightItIsAsAlways() async {
+        let read = "/api/states/" + House.panel
+        #expect(await requests(Self.phone()) == [read])
+        let armed = Self.phone()
+        armed.house.set(House.panel, "armed_away")
+        #expect(await requests(armed) == [read, Self.disarmPath, read])
+        let refused = Self.phone()
+        refused.house.set(House.panel, "armed_away")
+        refused.house.status = [Self.disarmPath: 400]
+        #expect(await refused.disarm() == nil && refused.log.isEmpty)
+        #expect(refused.house.services() == [Self.disarm])
+    }
+
+    /// From 60 s on, or with the clock moved back, an Arm no longer changes anything.
+    @Test(arguments: [60.0, 3_600, -5, -86_400]) func anOldRecordIsIgnored(age: TimeInterval) async throws {
+        let phone = Self.phone()
+        #expect(try phone.store.claimHearthArm("old", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap.addingTimeInterval(-age)))
+        #expect(await requests(phone) == ["/api/states/" + House.panel])
+    }
+
+    /// Home Assistant refused the Arm: it can't arm the panel any more.
+    @Test func aRefusedArmChangesNothing() async throws {
+        let phone = Self.phone()
+        #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
+        try phone.store.endHearthArm("a", .refused)
+        #expect(await requests(phone) == ["/api/states/" + House.panel])
+    }
+
+    /// The same when the card was already waiting for it.
+    @Test func anArmRefusedWhileTheCardWaitsChangesNothing() async {
+        let phone = Self.phone()
+        phone.house.status = [Self.armPath: 400]
+        phone.house.onItsWay = { path in
+            guard path == Self.armPath else { return }
+            phone.tap()
+            await phone.waits(3)
+        }
+        _ = await phone.goodnight()
+        #expect(await phone.tapped() == .confirmed)
+        #expect(!phone.house.paths.contains(Self.disarmPath))
+        #expect(phone.state == "disarmed" && phone.notice == nil)
+    }
+
+    /// Read off, then on, then off within the 60 s: the Arm has been there, so it is over.
+    @Test func anArmShownAfterTheDisarmAndThenOffIsOver() async throws {
+        let states = Readings(["disarmed", "arming", "disarmed", "armed_night"])
+        let result = try await executeAlarmAction(entityID: House.panel, action: "disarm", isCurrent: { true }, read: {
+            HaStateReading(entityID: House.panel, json: #"{"entity_id":"\#(House.panel)","state":"\#(states.next())"}"#, checkedAt: House.tap)
+        }, send: { _ in }, wait: {}, lateArm: LateArm(mayLand: { true }))
+        #expect(result == .confirmed && states.left == 1)
+    }
+    private final class Readings: @unchecked Sendable {
+        private let lock = NSLock()
+        private var states: [String]
+        init(_ states: [String]) { self.states = states }
+        func next() -> String { lock.withLock { states.count > 1 ? states.removeFirst() : states[0] } }
+        var left: Int { lock.withLock { states.count } }
+    }
+
+    /// Left by a run iOS ended: it holds nothing up after 10 s, and still counts until its 60 s are over.
+    @Test(arguments: [10.0, 59]) func anArmOfAKilledRunStillCounts(age: TimeInterval) async throws {
+        let phone = Self.phone()
+        #expect(try phone.store.claimHearthArm("old", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap.addingTimeInterval(-age)))
+        #expect(await phone.disarm() == (age == 59 ? .confirmed : .unconfirmed))
+        #expect(phone.looks == 0 && phone.house.services() == [Self.disarm])
+        #expect(phone.notice == (age == 59 ? nil : "later: Couldn't confirm the alarm is disarmed / Check the alarm."))
+    }
+
+    /// Its end is never written: the Disarm goes 10 s after the Arm left, also if the clock is set back a little. Set back an
+    /// hour, no tap's age can be told and nothing may be sent (F-61): then it's told, and never called disarmed.
+    @Test(arguments: [(1.0, 0.0), (1, -3_600), (0, -1)]) func anArmThatNeverEndsIsNotWaitedForLonger(age: TimeInterval, jump: TimeInterval) async throws {
+        let phone = Self.phone()
+        #expect(try phone.store.claimHearthArm("lost", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap.addingTimeInterval(-age)))
+        phone.tap()
+        await phone.waits(5)
+        phone.house.pass(wall: jump, continuous: 0)
+        let result = await phone.tapped()
+        #expect(phone.looks <= 40)
+        guard jump > -3_600 else {
+            #expect(result == nil && phone.house.services().isEmpty)
+            #expect(phone.notice == "later: Couldn't confirm the alarm is disarmed / Check the alarm.")
+            return
+        }
+        #expect(result == .unconfirmed)
+        #expect(phone.house.services() == [Self.disarm], "sent though it reads disarmed")
+        #expect(try #require(phone.house.commands.first).at <= 10.5)
+    }
+
+    // MARK: - A 401 (QA-193)
+
+    /// The Arm was answered 401: it may have begun, so it can still land. The Disarm is sent, once, and an early
+    /// "disarmed" confirms nothing.
+    @Test(arguments: [false, true]) func anArmAnswered401MayStillLand(lands: Bool) async throws {
+        let phone = Self.phone()
+        phone.house.status = [Self.armPath: 401]
+        phone.house.before = {
+            guard $0 == 4 else { return }
+            let done = DispatchSemaphore(value: 0)
+            Thread.detachNewThread { Task { #expect(await phone.disarm() == .unconfirmed); done.signal() } }
+            done.wait()
+        }
+        #expect(await phone.goodnight() == "Goodnight didn't finish. Couldn't confirm the alarm armed.")
+        #expect(phone.house.services() == [Self.arm, Self.disarm])
+        #expect(phone.notice == "later: Couldn't confirm the alarm is disarmed / Check the alarm.")
+        if lands { phone.house.set(House.panel, "armed_night") }
+        phone.house.pass(100)
+        await phone.settle()
+        #expect(phone.notice == (lands ? "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm." : nil))
+        #expect(phone.house.services() == [Self.arm, Self.disarm])
+    }
+
+    /// Every step answered 401 goes once, and a reading settles it, with a pasted token as with a
+    /// sign-in, also one that can't be renewed just then.
+    @Test(arguments: [("cover/close_cover", House.garage, "closed", "No answer from the garage."), ("lock/lock", House.door, "locked", "No answer from the lock."),
+                      ("light/turn_off", "light.test_lamp", "off", "Lights weren't turned off."),
+                      ("alarm_control_panel/alarm_arm_night", House.panel, "armed_night", "Couldn't confirm the alarm armed.")], [(false, true), (true, true), (true, false)])
+    func aStepAnswered401IsRead(step: (service: String, id: String, done: String, words: String), signIn: (signedIn: Bool, renews: Bool)) async {
+        let signedIn = signIn.signedIn
+        for works in [true, false] {
+            let house = House(House.usual.filter { $0.id != "light.test_spot" }), path = "/api/services/" + step.service
+            house.signedIn = signedIn
+            house.renewalUnavailable = !signIn.renews
+            house.status = [path: 401]
+            if works { house.onItsWay = { if $0 == path { house.set(step.id, step.done) } } }
+            let result = await house.run()
+            #expect(house.paths.filter { $0 == path }.count == 1)
+            #expect(result.summary == (works ? "Goodnight completed successfully." : "Goodnight didn't finish. " + step.words))
+        }
+        // A sign-in that is really refused still says so.
+        let house = House()
+        house.signedIn = signedIn
+        house.renewalRefused = true
+        house.status = ["/api/states/" + House.panel: 401]
+        await #expect { try await house.client(house.haConfig()).stateJson(House.panel) } throws: {
+            ($0 as? HaError)?.message == (signedIn ? "Signed out: sign in again" : "Sign-in rejected: check the token")
+        }
+    }
+
+    /// The card's Disarm lands just after Goodnight's last look: it looks again.
+    @Test func aDisarmStillOnItsWayIsWaitedFor() async {
+        final class Taps: @unchecked Sendable { var reads = 0 }
+        let house = House([(id: House.panel, state: "armed_home", more: #","supported_features":7"#)]), taps = Taps()
+        house.onItsWay = {
+            guard $0 == "/api/states/" + House.panel else { return }
+            taps.reads += 1
+            if taps.reads == 2 { house.set(House.panel, "disarmed") }
+        }
+        let result = await house.run(ha: house.haConfig(garage: nil, lock: ""),
+                                     commanded: { _, _ in taps.reads > 0 ? PersonCommand(action: "disarm", at: House.tap) : nil })
+        #expect(result.summary == "Goodnight didn't finish. The alarm isn't armed.")
+        #expect(taps.reads == 3 && house.services().isEmpty)
+    }
+
+    /// The last looks tell nothing. Off when the run began and nothing sent: the Disarm is the reason, as always.
+    /// Going off a moment ago is not going off now.
+    @Test(arguments: [("disarmed", 0, "You disarmed the alarm, so Goodnight didn't arm it."),
+                      ("triggered", 2, "Couldn't confirm the alarm armed.")])
+    func anAlarmThatCantBeReadAnyMore(start: String, reads: Int, words: String) async {
+        final class Count: @unchecked Sendable { var reads = 0 }
+        let house = House([(id: House.panel, state: start, more: #","supported_features":7"#)]), count = Count()
+        let read = "/api/states/" + House.panel
+        if reads == 0 { house.status = [read: 502] }
+        house.onItsWay = {
+            guard $0 == read else { return }
+            count.reads += 1
+            if count.reads == reads { house.status = [read: 502] }
+        }
+        let result = await house.run(ha: house.haConfig(garage: nil, lock: ""),
+                                     commanded: { _, _ in reads == 0 || count.reads > 0 ? PersonCommand(action: "disarm", at: House.tap) : nil })
+        #expect(result.summary == "Goodnight didn't finish. " + words)
+        #expect(count.reads == reads + (reads == 0 ? 3 : 2) && house.services().isEmpty)
+    }
+
+    /// Its own Arm, read on, then off after the person's Disarm: off is the answer, also when nothing can be read after it.
+    @Test func offIsKeptWhenNothingCanBeReadAfterIt() async {
+        final class Count: @unchecked Sendable { var reads = 0 }
+        let house = House([(id: House.panel, state: "disarmed", more: #","supported_features":7"#)]), count = Count()
+        house.exitDelay = 60
+        let read = "/api/states/" + House.panel
+        house.onItsWay = {
+            guard $0 == read, house.services() == [Self.arm] else { return }
+            count.reads += 1
+            if count.reads == 1 { house.set(House.panel, "disarmed") }      // it answered "arming"
+            if count.reads == 2 { house.status = [read: 502] }
+        }
+        let result = await house.run(ha: house.haConfig(garage: nil, lock: ""),
+                                     commanded: { _, _ in count.reads > 0 ? PersonCommand(action: "disarm", at: House.tap) : nil })
+        #expect(result.summary == "Goodnight didn't finish. The alarm isn't armed.")
+        #expect(count.reads > 2 && house.services() == [Self.arm])
+    }
+
+    /// Arming from the person's own Arm, which has its own answer, until they tap Disarm and it fails: that is told.
+    @Test(arguments: [false, true]) func aDisarmAfterTheirOwnArmIsTold(disarms: Bool) async {
+        let house = House([(id: House.panel, state: "arming", more: #","supported_features":7"#)])
+        let result = await house.run(ha: house.haConfig(garage: nil, lock: ""), commanded: { _, since in
+            if disarms, house.elapsed > 2 { return PersonCommand(action: "disarm", at: House.tap.addingTimeInterval(2)) }
+            let theirs = House.tap.addingTimeInterval(-20)
+            return since <= theirs ? PersonCommand(action: "arm_night", at: theirs) : nil
+        })
+        #expect((result.arm != nil) == disarms)
+        #expect(house.services().isEmpty)
+    }
+
+    // MARK: - The whole table
+
+    enum Start: String, CaseIterable { case disarmed, arming, armed_home, armed_away, armed_night, triggered, unavailable }
+    enum When: String, CaseIterable { case beforeTheArm, atTheArm, aLaterStep, afterTheRun }
+    enum Ends: String, CaseIterable { case works, fails, a401, noAnswer }
+
+    /// The alarm at the start | when Disarm is tapped | how it ends | Goodnight's answer | the notification | Disarms sent.
+    /// `NOT DONE:` stands for "Goodnight didn't finish."; the garage stays open until the tap, so there is a
+    /// later step to wait for.
+    /// `a401`: Home Assistant answers the Disarm 401 and the panel stays as it was.
+    /// Not in it, as they can't happen: a Disarm of an alarm that is off isn't sent before Goodnight's Arm, so it
+    /// neither fails nor stays without an answer; nor is one sent to an alarm that can't be read.
+    /// After the run, Goodnight's answer is from before the tap, and a failed Disarm of an alarm Hearth didn't
+    /// arm has only the card's words (QA-224).
+    private static let table = """
+        disarmed | beforeTheArm | works | NOT DONE: You disarmed the alarm, so Goodnight didn't arm it. | - | 0
+        disarmed | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
+        disarmed | atTheArm | fails | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        disarmed | atTheArm | a401 | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        disarmed | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        disarmed | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
+        disarmed | aLaterStep | fails | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        disarmed | aLaterStep | a401 | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        disarmed | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        disarmed | afterTheRun | works | Goodnight completed successfully. | - | 1
+        disarmed | afterTheRun | fails | Goodnight completed successfully. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        disarmed | afterTheRun | a401 | Goodnight completed successfully. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        disarmed | afterTheRun | noAnswer | Goodnight completed successfully. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+
+        arming | beforeTheArm | works | NOT DONE: You disarmed the alarm, so Goodnight didn't arm it. | - | 1
+        arming | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
+        arming | beforeTheArm | a401 | NOT DONE: The alarm was already arming. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        arming | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        arming | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
+        arming | atTheArm | fails | NOT DONE: The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
+        arming | atTheArm | a401 | NOT DONE: The alarm was already arming. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        arming | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        arming | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
+        arming | aLaterStep | fails | NOT DONE: The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
+        arming | aLaterStep | a401 | NOT DONE: The alarm was already arming. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        arming | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        arming | afterTheRun | works | NOT DONE: The alarm was already arming. | - | 1
+        arming | afterTheRun | fails | NOT DONE: The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
+        arming | afterTheRun | a401 | NOT DONE: The alarm was already arming. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        arming | afterTheRun | noAnswer | NOT DONE: The alarm was already arming. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+
+        armed_home | beforeTheArm | works | NOT DONE: You disarmed the alarm, so Goodnight didn't arm it. | - | 1
+        armed_home | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm is armed Home, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        armed_home | beforeTheArm | a401 | NOT DONE: The alarm is armed Home, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_home | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_home | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
+        armed_home | atTheArm | fails | NOT DONE: The alarm is armed Home, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        armed_home | atTheArm | a401 | NOT DONE: The alarm is armed Home, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_home | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_home | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
+        armed_home | aLaterStep | fails | NOT DONE: The alarm is armed Home, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        armed_home | aLaterStep | a401 | NOT DONE: The alarm is armed Home, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_home | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_home | afterTheRun | works | Goodnight completed successfully. The alarm was already armed Home, so it wasn't changed to Night. | - | 1
+        armed_home | afterTheRun | fails | Goodnight completed successfully. The alarm was already armed Home, so it wasn't changed to Night. | - | 1
+        armed_home | afterTheRun | a401 | Goodnight completed successfully. The alarm was already armed Home, so it wasn't changed to Night. | - | 1
+        armed_home | afterTheRun | noAnswer | Goodnight completed successfully. The alarm was already armed Home, so it wasn't changed to Night. | - | 1
+
+        armed_away | beforeTheArm | works | NOT DONE: You disarmed the alarm, so Goodnight didn't arm it. | - | 1
+        armed_away | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm is armed Away, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        armed_away | beforeTheArm | a401 | NOT DONE: The alarm is armed Away, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_away | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_away | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
+        armed_away | atTheArm | fails | NOT DONE: The alarm is armed Away, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        armed_away | atTheArm | a401 | NOT DONE: The alarm is armed Away, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_away | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_away | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
+        armed_away | aLaterStep | fails | NOT DONE: The alarm is armed Away, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        armed_away | aLaterStep | a401 | NOT DONE: The alarm is armed Away, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_away | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_away | afterTheRun | works | Goodnight completed successfully. The alarm was already armed Away, so it wasn't changed to Night. | - | 1
+        armed_away | afterTheRun | fails | Goodnight completed successfully. The alarm was already armed Away, so it wasn't changed to Night. | - | 1
+        armed_away | afterTheRun | a401 | Goodnight completed successfully. The alarm was already armed Away, so it wasn't changed to Night. | - | 1
+        armed_away | afterTheRun | noAnswer | Goodnight completed successfully. The alarm was already armed Away, so it wasn't changed to Night. | - | 1
+
+        armed_night | beforeTheArm | works | NOT DONE: You disarmed the alarm, so Goodnight didn't arm it. | - | 1
+        armed_night | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        armed_night | beforeTheArm | a401 | NOT DONE: The alarm is still armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_night | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_night | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
+        armed_night | atTheArm | fails | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        armed_night | atTheArm | a401 | NOT DONE: The alarm is still armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_night | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_night | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
+        armed_night | aLaterStep | fails | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
+        armed_night | aLaterStep | a401 | NOT DONE: The alarm is still armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_night | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_night | afterTheRun | works | Goodnight completed successfully. | - | 1
+        armed_night | afterTheRun | fails | Goodnight completed successfully. | - | 1
+        armed_night | afterTheRun | a401 | Goodnight completed successfully. | - | 1
+        armed_night | afterTheRun | noAnswer | Goodnight completed successfully. | - | 1
+
+        triggered | beforeTheArm | works | NOT DONE: You disarmed the alarm, so Goodnight didn't arm it. | - | 1
+        triggered | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm is going off, so Goodnight didn't change it. | now: The alarm is going off / Your Disarm didn't go through. | 1
+        triggered | beforeTheArm | a401 | NOT DONE: The alarm is going off, so Goodnight didn't change it. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        triggered | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        triggered | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
+        triggered | atTheArm | fails | NOT DONE: The alarm is going off, so Goodnight didn't change it. | now: The alarm is going off / Your Disarm didn't go through. | 1
+        triggered | atTheArm | a401 | NOT DONE: The alarm is going off, so Goodnight didn't change it. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        triggered | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        triggered | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
+        triggered | aLaterStep | fails | NOT DONE: The alarm is going off, so Goodnight didn't change it. | now: The alarm is going off / Your Disarm didn't go through. | 1
+        triggered | aLaterStep | a401 | NOT DONE: The alarm is going off, so Goodnight didn't change it. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        triggered | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        triggered | afterTheRun | works | NOT DONE: The alarm is going off, so Goodnight didn't change it. | - | 1
+        triggered | afterTheRun | fails | NOT DONE: The alarm is going off, so Goodnight didn't change it. | - | 1
+        triggered | afterTheRun | a401 | NOT DONE: The alarm is going off, so Goodnight didn't change it. | - | 1
+        triggered | afterTheRun | noAnswer | NOT DONE: The alarm is going off, so Goodnight didn't change it. | - | 1
+
+        unavailable | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 0
+        unavailable | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 0
+        unavailable | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 0
+        unavailable | afterTheRun | noAnswer | NOT DONE: Alarm wasn't armed. | - | 0
+        """
+
+    @Test func theTableIsWhole() {
+        let rows = Self.table.split(separator: "\n").map { $0.components(separatedBy: " | ") }
+        #expect(rows.count == 97 && Set(rows.map { $0[0...2].joined() }).count == 97)
+    }
+
+    @Test(arguments: Start.allCases) func everyTapEveryEnd(of start: Start) async throws {
+        for row in Self.table.split(separator: "\n").map({ $0.components(separatedBy: " | ") }) where row[0] == start.rawValue {
+            let when = try #require(When(rawValue: row[1])), ends = try #require(Ends(rawValue: row[2]))
+            let (answer, phone, sent, recorded) = try await Self.cell(start, when, ends), notice = phone.notice
+            let name = Comment(rawValue: row[0...2].joined(separator: " "))
+            #expect(answer == row[3].replacingOccurrences(of: "NOT DONE:", with: "Goodnight didn't finish."), name)
+            #expect(notice ?? "-" == row[4], name)
+            #expect(sent == Int(row[5]), name)
+            #expect(recorded == (answer == "Goodnight completed successfully."), name)
+            // A 401 may come after it worked, so only the next reading says that it didn't.
+            guard ends == .a401, row[4].hasPrefix("later") else { continue }
+            phone.house.pass(100)
+            await phone.settle()
+            #expect(phone.notice?.hasPrefix("now: The alarm is ") == true && phone.notice?.contains("Your Disarm didn't go through.") == true, name)
+            #expect(phone.house.services().filter { $0 == Self.disarm }.count == 1, name)
+        }
+    }
+
+    private static func cell(_ start: Start, _ when: When, _ ends: Ends) async throws -> (String, Phone, Int, Bool) {
+        let house = House([(id: House.panel, state: start.rawValue, more: #","supported_features":7"#),
+                           (id: House.garage, state: "open", more: #","device_class":"garage""#)])
+        if when != .afterTheRun { house.ignored = [House.garage] }      // something to wait for
+        let phone = Phone(house, garage: House.garage), once = Once(), read = "/api/states/" + House.panel
+        @Sendable func disarm() async {
+            if ends == .fails { house.ignored = [House.garage, House.panel] }
+            if ends == .a401 { house.status = [Self.disarmPath: 401] }
+            _ = await phone.disarm()
+            house.set(House.garage, "closed")
+        }
+        house.onItsWay = { path in
+            if path == Self.disarmPath, ends == .noAnswer { house.status = [read: 502] }
+            let now = switch when {
+            case .beforeTheArm: path == "/api/states/" + House.garage
+            case .atTheArm: path == (start == .disarmed ? Self.armPath : read)
+            case .aLaterStep: path == "/api/states" && house.paths.contains(read)
+            case .afterTheRun: false
+            }
+            guard now, once.first() else { return }
+            // While the Arm is on its way the card waits for it.
+            if when == .atTheArm, start == .disarmed {
+                if ends == .fails { house.ignored = [House.garage, House.panel] }
+                if ends == .a401 { house.status = [Self.disarmPath: 401] }
+                phone.tap()
+                await phone.waits(3)
+                house.set(House.garage, "closed")
+            } else { await disarm() }
+        }
+        let answer = await phone.goodnight()
+        _ = await phone.tapped()
+        if when == .afterTheRun { await disarm() }
+        return (answer, phone, house.services().filter { $0 == Self.disarm }.count, house.record != nil)
+    }
+
+    /// More than 60 s after the Arm, "disarmed" still says nothing from before the Disarm went.
+    @Test func aReadingFromBeforeTheDisarmProvesNothing() {
+        let t = House.tap
+        func reading(_ at: TimeInterval) -> HaStateReading {
+            HaStateReading(entityID: House.panel, json: #"{"entity_id":"\#(House.panel)","state":"disarmed"}"#, checkedAt: t.addingTimeInterval(at))
+        }
+        let check = GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: t), home: "home", untold: nil, now: t)
+            .disarming(.sent(t.addingTimeInterval(80)), now: t.addingTimeInterval(70))
+        #expect(check.settled(by: reading(75), home: "home", now: t.addingTimeInterval(90)) == .waiting)
+        #expect(check.settled(by: reading(81), home: "home", now: t.addingTimeInterval(90)) == .disarmed)
+    }
+
+    /// A panel with a short exit delay: the reading before the notification still comes after the 60 s.
+    @Test func theNotificationWaitsUntilAReadingCanTell() {
+        let t = House.tap
+        let arm = GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: t, exitDelay: 10)
+        let check = GoodnightArmCheck(arm, home: "home", untold: nil, now: t).disarming(.asked, now: t)
+        #expect(check.readAt > t.addingTimeInterval(60) && check.noticeAt == t.addingTimeInterval(90))
+    }
+
+    /// The run itself saw it on after the card had confirmed the Disarm: that is told. Seen on before, it's over.
+    @Test func onAgainAfterAConfirmedDisarmIsTold() throws {
+        let t = House.tap
+        for (seen, ends) in [(8.0, GoodnightRunStore.End.stillOn("armed_night")), (3, .dropped)] {
+            let runs = Self.phone().runs
+            let id = try #require(try runs.begin(now: t)).id
+            _ = try runs.disarmBegan(now: t.addingTimeInterval(2))
+            _ = try runs.disarmEnded(.off(t.addingTimeInterval(5)))
+            let arm = GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: t), home: "home", untold: nil, now: t)
+            #expect(try runs.end(id, check: nil, arm: arm, seenOn: .init(state: "armed_night", at: t.addingTimeInterval(seen)),
+                                 confirmed: false, now: t.addingTimeInterval(9)) == ends)
+        }
+    }
+
+    // MARK: - The record
+
+    /// A record this version can't read, such as from before a field was added: the store still opens and the
+    /// alarm can be disarmed. Taps that can't be read stop Goodnight's own commands, not the person's.
+    @Test(arguments: ["hearthArm", "personCommands"]) func anUnreadableRecordLeavesTheAlarmWorking(record: String) async throws {
+        let phone = Self.phone()
+        phone.house.set(House.panel, "armed_away")
+        #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
+        let file = phone.folder.appendingPathComponent("ha-state.json")
+        var stored = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        if record == "hearthArm" {
+            var arm = try #require(stored[record] as? [String: Any])
+            #expect(arm.removeValue(forKey: "target") != nil)
+            stored[record] = arm
+        } else {
+            stored[record] = [House.panel: ["action": "disarm"]]
+        }
+        try JSONSerialization.data(withJSONObject: stored).write(to: file)
+
+        #expect(try phone.store.snapshot().config == phone.ha)
+        if record == "hearthArm" {
+            #expect(try phone.store.hearthArm(House.panel) == nil)
+        } else {
+            let runBegan = Date().addingTimeInterval(-60)      // when it was lost is the real time
+            for _ in 0..<2 {
+                #expect(throws: (any Error).self) { try phone.store.personCommand(House.panel, since: runBegan) }
+                #expect(throws: (any Error).self) {
+                    try phone.store.claimHearthArm("b", entityID: House.panel, target: "armed_night", since: runBegan, now: runBegan)
+                }
+                try phone.store.endHearthArm("a", .accepted)      // written once: still not taken for "no taps"
+            }
+            #expect(try phone.store.personCommand(House.panel, since: Date().addingTimeInterval(60)) == nil, "a later run isn't held up")
+        }
+        #expect(await phone.disarm() == .confirmed)
+        #expect(phone.state == "disarmed" && phone.house.services() == [Self.disarm])
+        #expect(try phone.store.personCommand(House.panel, since: House.tap)?.action == "disarm")
+    }
+
+
+    @Test func theArmAndTheTapSeeEachOther() throws {
+        let phone = Self.phone(), t = House.tap, panel = House.panel
+        #expect(try phone.store.claimHearthArm("a", entityID: panel, target: "armed_night", since: t, now: t))
+        #expect(try phone.store.hearthArm(panel)?.ending == nil && phone.store.hearthArm("alarm_control_panel.other") == nil)
+        try phone.store.endHearthArm("b", .accepted)
+        #expect(try phone.store.hearthArm(panel)?.ending == nil, "another Arm's end")
+        try phone.store.endHearthArm("a", .unknown)
+        #expect(try phone.store.hearthArm(panel)?.ending == .unknown)
+        try phone.store.endHearthArm("a", nil)
+        #expect(try phone.store.hearthArm(panel) == nil)
+        _ = try phone.store.beginAlarmOperation(expectedScope: "scope", expectedRevision: phone.store.snapshot().alarmRevision,
+                                                entityID: panel, action: "disarm", now: t)
+        #expect(try !phone.store.claimHearthArm("c", entityID: panel, target: "armed_night", since: t, now: t))
+        #expect(try phone.store.hearthArm(panel) == nil)
+        #expect(try phone.store.claimHearthArm("d", entityID: panel, target: "armed_night", since: t.addingTimeInterval(1), now: t))
+        _ = try phone.store.saveConfig(HaConfig(baseUrl: "https://other.invalid", token: "inert", entityId: panel, lockId: ""))
+        #expect(try phone.store.hearthArm(panel) == nil, "another home")
+    }
+
+    @Test func theCardIsWired() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("Shared/AlarmActionRuntime.swift"), encoding: .utf8)
+        let perform = try #require(source.components(separatedBy: "store.beginAlarmOperation(").last)
+        func at(_ text: String) throws -> String.Index { try #require(perform.range(of: text), "\(text)").lowerBound }
+        #expect(try at("await disarm.began()") < at("await notify()"))
+        #expect(try at("await notify()") < at("try await disarm?.lateArm(entityID)"), "the card says so before it waits")
+        let card = try #require(perform.components(separatedBy: "private static func safetyRetry(").first)
+        #expect(card.components(separatedBy: "client.callService(").count == 2, "one Disarm")
+        #expect(try at("if disarm?.readsDisarmed == true {") < at("throw HaError(outcome == .rejected"))
+        #expect(try at("unknown: {") < at("disarm?.sent()"))
+        #expect(perform.contains("if left.value { disarm?.failed(error) }\n                            throw error"), "only a request that left")
+        #expect(try at("disarm?.sent()") < at("disarm?.saw(reading)"))
+        #expect(perform.contains("lateArm: lateArm)"))
+        #expect(perform.contains("case .confirmed:\n                await disarm?.ended(confirmed: true)"))
+        #expect(perform.components(separatedBy: "await disarm?.ended(confirmed: false)").count == 4, "each other ending")
+        let shared = try String(contentsOf: root.appendingPathComponent("Shared/GoodnightShared.swift"), encoding: .utf8)
+        #expect(shared.contains("title: $0.title, body: $0.body, after: $1)"))
+    }
+}

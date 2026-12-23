@@ -4,6 +4,8 @@ import Foundation
 public enum HomeRoute: Sendable, Equatable {
     case widget(HomeWidgetKind)
     case homeAssistant
+    /// Home Assistant's sign-in itself (the reconnect sheet), never its settings page (QA-96).
+    case signIn
     case chargePoint
     case addWidget
     /// Card-style editor. `nil` = the global (all-widgets) style; a kind = that widget's override.

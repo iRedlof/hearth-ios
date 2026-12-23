@@ -263,7 +263,7 @@ extension HaStateStore {
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   !operation.pending, operation.stepAction == .lock, !alarmRetryActive(operation, now: now),
                   operation.sendUncertain != true,
-                  [.refused, .wrongEnd, .jammed].contains(operation.outcome) else { return (false, false) }
+                  operation.outcome?.isDefiniteFailure == true else { return (false, false) }
             operation.retrying = true
             operation.retryAliveAt = now
             state.alarmOperation = operation
@@ -278,6 +278,11 @@ extension HaStateStore {
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   alarmRetryActive(operation, now: now) else { return (false, false) }
             operation.retryAliveAt = now   // a sign of life: its call is about to be in flight
+            // From here it may have been sent, even if this process dies: "wasn't sent" goes.
+            if operation.outcome == .refusedNotSent || operation.outcome == .refusedUnconfirmed {
+                operation.outcome = .refused
+                operation.error = widgetHeldLine(.lock, .refused).forms[0]
+            }
             state.alarmOperation = operation
             return (true, true)
         }.value
@@ -369,7 +374,7 @@ func garageCloseEnding(_ operation: inout DoorOperation, outcome: WidgetHeldOutc
     guard operation.stepAction == .garageClose, let outcome else { return }
     switch outcome {
     case .noAnswer: operation.followUpUntil = now.addingTimeInterval(garageCloseFollowUpFor)
-    case .wrongEnd, .refused: operation.closeAlertDue = true
+    case .wrongEnd, .refused, .refusedNotSent, .refusedUnconfirmed: operation.closeAlertDue = true
     case .jammed, .stillMoving, .notSent: break
     }
 }

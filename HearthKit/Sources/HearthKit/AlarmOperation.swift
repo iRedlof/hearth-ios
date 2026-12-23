@@ -129,7 +129,7 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
        operation.recheckAt.map({ reading.checkedAt >= $0 }) == true
         || observed.lastChanged.map({ $0 > (operation.heldSince ?? operation.endedAt ?? .distantFuture) }) == true {
         // Never sent: after the re-read (or a change from HA) the card's normal keys come back.
-        if outcome == .notSent {
+        if outcome.saysNotSent {
             var cleared = snapshot
             cleared.operation = nil
             return cleared

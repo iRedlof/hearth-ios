@@ -29,7 +29,7 @@ enum ThermostatCompactSettingsStore {
     /// Saves the choice, then redraws the Thermostat widget with it.
     static func save(_ choice: CompactWeatherChoice) throws {
         defaults.set(try JSONEncoder().encode(choice), forKey: weatherKey)
-        WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
+        WidgetReloads.changed(kind: widgetKind)
     }
 
     /// The outside weather for the saved choice, or nil. Never throws: a failure is logged and the
