@@ -86,7 +86,7 @@ public struct GoodnightRuntime: Sendable {
         for id in plan.covers {
             let step = await closeGarage(id, start)
             if let step { garages.append(step) }
-            steps.covers[id] = step.map { ($0.name, $0.hasOwnName, $0.outcome) }
+            steps.covers[id] = step.flatMap { $0.untypedOpen ? nil : $0 }.map { ($0.name, $0.hasOwnName, $0.outcome) }
             await tell()
         }
         var lights = await turnOffLights()
@@ -97,16 +97,19 @@ public struct GoodnightRuntime: Sendable {
         steps.alarm = alarm.outcome
         await tell()
         await confirm(&garages, &lights, &alarm) { garages, alarm in
-            for garage in garages { steps.covers[garage.id] = (garage.name, garage.hasOwnName, garage.outcome) }
+            for garage in garages where !garage.untypedOpen { steps.covers[garage.id] = (garage.name, garage.hasOwnName, garage.outcome) }
             steps.alarm = alarm.outcome
             await tell()
         }
         if let mode = plan.armMode { await readAfterDisarm(&alarm, mode, start) }
         steps.alarm = alarm.outcome
         await tell()
+        let openCovers = garages.filter(\.untypedOpen).map(\.name)
+        garages = garages.filter { !$0.untypedOpen }
         return (GoodnightResult(garages: garages.map { .init(name: $0.name, outcome: $0.outcome, hasOwnName: $0.hasOwnName) },
                                 lights: lights.outcome, lock: lock.outcome, alarm: alarm.outcome, arm: alarm.theirs ? nil : alarm.sent,
                                 keptWentOff: lights.wentOff.map(\.name), untoldLights: lights.untold, rememberedLights: lights.remembered,
+                                openCovers: openCovers, tapsLost: tapsLost(plan),
                                 lockName: lockName), garages.map(\.id) + lights.ids)
     }
 
@@ -151,6 +154,13 @@ public struct GoodnightRuntime: Sendable {
     /// can't be read isn't one: `send` then stops the step.
     private func left(_ entityID: String) -> GoodnightLeft? {
         (try? commanded(entityID, clock.startedAt)).flatMap { $0 }.flatMap(GoodnightLeft.init)
+    }
+
+    /// The person's commands during this run can't be read.
+    private func tapsLost(_ plan: GoodnightPlan) -> Bool {
+        let devices = plan.covers + [plan.lockId, plan.armMode == nil ? nil : haConfig.entityId].compactMap { $0 }
+        do { for id in devices { _ = try commanded(id, clock.startedAt) } } catch { return true }
+        return false
     }
 
     private func notStarted(_ plan: GoodnightPlan) -> GoodnightResult {
@@ -205,6 +215,8 @@ public struct GoodnightRuntime: Sendable {
         var hasOwnName = false
         /// `noAnswer` until a later reading finds it closed.
         var outcome: GoodnightOutcome
+        /// Not a garage as far as Home Assistant says, and open: only named.
+        var untypedOpen = false
         /// This run's Close may have arrived, so nobody can say it was left alone.
         var sent = false
         /// As last read after it.
@@ -245,14 +257,20 @@ public struct GoodnightRuntime: Sendable {
         return ((row?["attributes"] as? [String: Any])?["friendly_name"] as? String)?.isEmpty == false
     }
 
-    /// A picked cover Home Assistant gives no type, as an unavailable one: it may be a garage, so it is named
-    /// unless it is closed. nil: one of another type.
+    /// A picked cover Home Assistant gives no type: it may be a garage, so it is named if it is open, and
+    /// a step not done if it can't be read. nil: closed, or one of another type.
     private static func untyped(_ id: String, _ json: String) -> GarageStep? {
         let row = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
         let attributes = row?["attributes"] as? [String: Any]
-        guard attributes?["device_class"] as? String == nil, row?["state"] as? String != "closed" else { return nil }
+        guard attributes?["device_class"] as? String == nil else { return nil }
         // Always by name: "the garage" is another one.
-        return GarageStep(id: id, name: attributes?["friendly_name"] as? String ?? doorFallbackName(id), hasOwnName: true, outcome: .unread)
+        var step = GarageStep(id: id, name: attributes?["friendly_name"] as? String ?? doorFallbackName(id), hasOwnName: true, outcome: .unread)
+        switch row?["state"] as? String {
+        case "closed", "closing": return nil
+        case "open", "opening": (step.outcome, step.untypedOpen) = (.done, true)
+        default: break
+        }
+        return step
     }
 
     /// The garage picked in Hearth is one even if Home Assistant doesn't call it a garage or gate: it
@@ -583,9 +601,9 @@ public struct GoodnightRuntime: Sendable {
         }
         switch (alarm.outcome, last.outcome) {
         case (.left, .armedOther(GoodnightResult.isNotArmed)): return       // off, and nothing was sent
-        case (.left, .noAnswer) where start.panelOff: return
         case (_, .noAnswer) where last.shown == "triggered" && alarm.sent == nil:
             last.outcome = GoodnightResult.alarmLeft("triggered", wanted: mode) ?? .noAnswer
+        case (.left, .noAnswer) where start.panelOff: return
         default: break
         }
         alarm = last

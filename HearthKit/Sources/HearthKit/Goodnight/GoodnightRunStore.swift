@@ -70,8 +70,8 @@ public struct GoodnightRunStore: Sendable {
         case waits(GoodnightArmCheck?)
         /// The check given no longer applies.
         case dropped
-        /// The card's Disarm after this run's Arm failed: the alarm's state.
-        case stillOn(String)
+        /// The card's Disarm after this run's Arm failed: told now, and kept until the alarm is read off.
+        case stillOn(GoodnightArmCheck)
     }
 
     /// Ends run `id` and keeps `check`, or `arm` if the person's Disarm of this run's Arm is still going.
@@ -88,9 +88,16 @@ public struct GoodnightRunStore: Sendable {
             if run.superseded { return .dropped }
             guard let disarm = run.disarm else { stored.check = check; return .waits(check) }
             guard let arm = check ?? arm else { return .dropped }      // no Arm went: nothing to undo
+            func stillOn(_ disarm: GoodnightDisarm) -> End {
+                let told = arm.stillOn(disarm, now: now)
+                stored.check = told
+                return .stillOn(told)
+            }
             switch disarm {
-            case .on(let state): return .stillOn(state)
-            case .off(let at): return seenOn.flatMap { $0.at > at ? .stillOn($0.state) : nil } ?? .dropped
+            case .on: return stillOn(disarm)
+            case .off(let at):
+                guard let seenOn, seenOn.at > at else { return .dropped }
+                return stillOn(.on(seenOn.state, before: nil, at: seenOn.at))
             case .asked, .sent:
                 stored.check = arm.disarming(disarm, now: now)
                 return .waits(stored.check)
@@ -126,20 +133,23 @@ public struct GoodnightRunStore: Sendable {
     }
 
     /// The Disarm's request ended.
-    func disarmSent(now: Date) throws {
+    func disarmSent(before: String?, now: Date) throws {
         try change { stored in
-            if stored.run?.disarm == .asked { stored.run?.disarm = .sent(now) }
-            if stored.check?.disarm == .asked { stored.check?.disarm = .sent(now) }
+            if stored.run?.disarm == .asked { stored.run?.disarm = .sent(now, before: before) }
+            if stored.check?.disarm == .asked { stored.check?.disarm = .sent(now, before: before) }
         }
     }
 
     /// How the Disarm ended; nil: nothing readable says. `running`: that Goodnight's end tells it. `check`: the one that ended with it.
     func disarmEnded(_ end: GoodnightDisarm?) throws -> (running: Bool, check: GoodnightArmCheck?, waits: Bool) {
         try change { stored in
-            let kept = stored.check?.disarm == nil ? nil : stored.check
+            var kept = stored.check?.disarm == nil ? nil : stored.check
             if let end {
                 if stored.run?.disarm != nil { stored.run?.disarm = end }
-                if kept != nil { stored.check = nil }
+                if case .on(_, _, let at) = end {
+                    kept = kept?.stillOn(end, now: at)
+                    if kept != nil { stored.check = kept }
+                } else if kept != nil { stored.check = nil }
             }
             return (stored.run?.disarm != nil, kept, end == nil && kept != nil)
         }
@@ -174,9 +184,12 @@ public struct GoodnightRunStore: Sendable {
                 stored.check = nil
                 return nil
             }
-            let check = Self.countShown(kept, &stored, now: now)
+            var check = Self.countShown(kept, &stored, now: now)
             let settled = check.settled(by: reading, home: home, now: now)
-            stored.check = settled == .waiting ? check : nil
+            if case .stillOn(let state) = settled, let reading {
+                check = check.stillOn(.on(state, before: check.disarm?.before, at: reading.checkedAt), now: now)
+                stored.check = check
+            } else { stored.check = settled == .waiting ? check : nil }
             switch settled {
             case .waiting: return nil
             case .armed: Self.count(check.shown ? .shownThenArmed : .removedByRead, &stored)

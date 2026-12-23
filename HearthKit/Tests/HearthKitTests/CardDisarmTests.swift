@@ -130,7 +130,7 @@ struct CardDisarmTests {
             // from before the Arm for all it knows; the card saw it on.
             #expect(phone.house.services() == (at < 4 ? [] : [Self.arm, Self.disarm]), "at \(at)")
             #expect(answer == (at < 4 ? "Goodnight didn't finish. You disarmed the alarm, so Goodnight didn't arm it."
-                                      : "Goodnight didn't finish. Couldn't confirm the alarm armed."))
+                                      : "You disarmed the alarm."))
             #expect(phone.state == "disarmed" && phone.notice == nil)
         }
     }
@@ -185,7 +185,7 @@ struct CardDisarmTests {
             if tap == .afterAKilledRun {
                 // It scheduled its notice and sent its Arm; the rest never ran.
                 _ = try phone.runs.begin(now: House.tap)
-                await phone.alert.show(GoodnightNotice(body: GoodnightAlert.mayNotHaveFinished), GoodnightAlert.delay)
+                await phone.alert.show(GoodnightNotice.mayNotHaveFinished, GoodnightAlert.delay)
                 #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
                 try? await house.client(phone.ha).callService(domain: "alarm_control_panel", service: "alarm_arm_night", entityId: House.panel)
                 house.pass(12)
@@ -204,7 +204,7 @@ struct CardDisarmTests {
             await phone.settle()
             #expect(house.services() == [Self.arm, Self.disarm], name)
             if tap == .afterAKilledRun {
-                #expect(phone.notice == "later: Goodnight / " + GoodnightAlert.mayNotHaveFinished, name)
+                #expect(phone.notice == "later: Goodnight may not have finished / Check the doors and the alarm.", name)
             } else if phone.state == "disarmed" {
                 #expect(phone.notice == nil, name)
             } else {
@@ -249,12 +249,12 @@ struct CardDisarmTests {
         let phone = Self.phone()
         let id = try #require(try phone.runs.begin(now: House.tap)).id
         #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
-        _ = try phone.runs.end(id, check: nil, untold: "Goodnight didn't finish. Door wasn't locked.", confirmed: true, now: House.tap)
+        _ = try phone.runs.end(id, check: nil, untold: "Door wasn't locked.", confirmed: true, now: House.tap)
         phone.house.set(House.panel, "armed_night")
         phone.house.pass(12)
         #expect(await phone.disarm() == .confirmed)
-        #expect(phone.log == ["later: Couldn't confirm the alarm is disarmed / Check the alarm. Goodnight didn't finish. Door wasn't locked.",
-                              "now: Goodnight / Goodnight didn't finish. Door wasn't locked."])
+        #expect(phone.log == ["later: Couldn't confirm the alarm is disarmed / Check the alarm. Door wasn't locked.",
+                              "now: Goodnight didn't finish / Door wasn't locked."])
     }
 
     /// One tap, one Disarm (F-63), whatever the panel shows after it, and none after a pause: paused before it
@@ -292,7 +292,7 @@ struct CardDisarmTests {
             Thread.detachNewThread { Task { #expect(await phone.disarm() == .confirmed); done.signal() } }
             done.wait()
         }
-        #expect(await phone.goodnight() == "Goodnight didn't finish. The alarm isn't armed.")
+        #expect(await phone.goodnight() == "You disarmed the alarm.")
         #expect(phone.state == "disarmed" && phone.notice == nil)
         #expect(try phone.runs.check() == nil)
     }
@@ -340,7 +340,7 @@ struct CardDisarmTests {
     @Test func duringTheExitDelay() async throws {
         let phone = Self.phone(60)
         #expect(await phone.goodnight() == "Alarm is arming.")
-        #expect(phone.notice == "later: Goodnight / Couldn't confirm the alarm armed · Check again")
+        #expect(phone.notice == "later: Couldn't confirm the alarm armed / Check the alarm.")
         #expect(await phone.disarm() == .confirmed)
         #expect(phone.house.services() == [Self.arm, Self.disarm] && phone.looks == 0)
         phone.house.pass(200)
@@ -394,6 +394,11 @@ struct CardDisarmTests {
         phone.house.pass(120)
         await phone.settle()
         #expect(phone.notice == notice)
+        #expect(try (phone.runs.check() == nil) == (ends == "disarmed"), "still on, it is watched until it is off")
+        phone.house.set(House.panel, "disarmed")
+        phone.house.pass(1)
+        await phone.settle()
+        #expect(phone.notice == nil)
         #expect(try phone.runs.check() == nil)
         #expect(try phone.runs.endings().allSatisfy { $0.value == 0 })
     }
@@ -410,7 +415,7 @@ struct CardDisarmTests {
             }
             #expect(phone.notice == "later: Couldn't confirm the alarm is disarmed / Check the alarm.")
             #expect(phone.log.count == 2, "never taken away in between")
-            await phone.alert.disarmEnded(.off(clock.now), metArm: true, store: phone.runs, now: clock.now)
+            await phone.alert.disarmEnded(.off(clock.now), after: nil, store: phone.runs, now: clock.now)
             #expect(phone.notice == nil)
         }
     }
@@ -511,6 +516,76 @@ struct CardDisarmTests {
         #expect(result == .unconfirmed)
         #expect(phone.house.services() == [Self.disarm], "sent though it reads disarmed")
         #expect(try #require(phone.house.commands.first).at <= 10.5)
+    }
+
+    // MARK: - After it was told
+
+    /// "The alarm is still armed" goes once a later reading finds the alarm off, told by the card, by the run's
+    /// end or by a reading. One from before it was told proves nothing.
+    @Test(arguments: [When.aLaterStep, .afterTheRun]) func aLaterReadingTakesStillArmedAway(when: When) async throws {
+        let phone = try await Self.told(when)
+        #expect(phone.notice?.hasPrefix("now: The alarm is still armed / ") == true)
+        let told = phone.log.count
+        await phone.settle()
+        phone.house.pass(700)
+        await phone.settle()
+        #expect(phone.log.count == told, "still on: said once")
+        var early = phone.house.alarmReading
+        early = HaStateReading(entityID: early.entityID, json: early.json.replacingOccurrences(of: "armed_night", with: "disarmed"), checkedAt: House.tap)
+        await phone.alert.settle(by: early, home: "home", store: phone.runs, now: phone.house.clock().now)
+        #expect(phone.log.count == told)
+        phone.house.set(House.panel, "disarmed")
+        await phone.settle()
+        #expect(phone.log.dropFirst(told) == ["removed"])
+        #expect(try phone.runs.check() == nil)
+    }
+
+    /// A Disarm that failed, told.
+    private static func told(_ when: When) async throws -> Phone {
+        let house = House([(id: House.panel, state: "disarmed", more: #","supported_features":7"#),
+                           (id: House.garage, state: "open", more: #","device_class":"garage""#)])
+        if when != .afterTheRun { house.ignored = [House.garage] }
+        let phone = Phone(house, garage: House.garage), once = Once()
+        house.onItsWay = {
+            guard when != .afterTheRun, $0 == "/api/states", house.services().contains(Self.arm), once.first() else { return }
+            house.ignored = [House.garage, House.panel]
+            _ = await phone.disarm()
+            house.set(House.garage, "closed")
+        }
+        _ = await phone.goodnight()
+        if when == .afterTheRun { house.ignored = [House.panel]; _ = await phone.disarm() }
+        return phone
+    }
+
+    /// Armed another way than Goodnight's Arm and than before the Disarm: someone armed it since, so the Disarm
+    /// isn't said to have failed.
+    @Test(arguments: [("armed_away", "The alarm is armed / Check the alarm."),
+                      ("armed_night", "The alarm is still armed / Your Disarm didn't go through. Check the alarm."),
+                      ("arming", "The alarm is still arming / Your Disarm didn't go through. Check the alarm."),
+                      ("triggered", "The alarm is going off / Your Disarm didn't go through.")])
+    func someoneElsesArmIsNotAFailedDisarm(state: String, words: String) async throws {
+        let phone = Self.phone()
+        #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
+        try phone.store.endHearthArm("a", .accepted)
+        phone.house.onItsWay = { if $0 == Self.disarmPath { phone.house.set(House.panel, state) } }
+        #expect(await phone.disarm() == .unconfirmed)
+        #expect(phone.notice == "now: " + words)
+        // Away already before the Disarm: that is what it didn't change.
+        let on = GoodnightDisarm.on("armed_away", before: "armed_away", at: House.tap)
+        #expect(on.notice(target: "armed_night").title == "The alarm is still armed")
+    }
+
+    /// Goodnight itself never saw it on, and the card did: what the card confirmed is the answer.
+    @Test func whatTheCardConfirmedIsTheAnswer() async {
+        let phone = Self.phone()
+        phone.house.before = {
+            guard $0 == 4 else { return }
+            let done = DispatchSemaphore(value: 0)
+            Thread.detachNewThread { Task { #expect(await phone.disarm() == .confirmed); done.signal() } }
+            done.wait()
+        }
+        #expect(await phone.goodnight() == "You disarmed the alarm.")
+        #expect(phone.notice == nil && phone.house.record == nil)
     }
 
     // MARK: - A 401 (QA-193)
@@ -628,6 +703,16 @@ struct CardDisarmTests {
         #expect(house.services().isEmpty)
     }
 
+    /// Off when the run began and disarmed by the person; then someone else arms it and it goes off: that is said.
+    @Test func anAlarmGoingOffAfterTheirDisarmIsSaid() async {
+        let house = House([(id: House.panel, state: "disarmed", more: #","supported_features":7"#)])
+        house.before = { if $0 == 1 { house.set(House.panel, "triggered") } }      // after the run's first reading
+        let result = await house.run(ha: house.haConfig(garage: nil, lock: ""),
+                                     commanded: { _, _ in PersonCommand(action: "disarm", at: House.tap) })
+        #expect(result.summary == "Goodnight didn't finish. The alarm is going off, so Goodnight didn't change it.")
+        #expect(house.services().isEmpty)
+    }
+
     // MARK: - The whole table
 
     enum Start: String, CaseIterable { case disarmed, arming, armed_home, armed_away, armed_night, triggered, unavailable }
@@ -644,11 +729,11 @@ struct CardDisarmTests {
     /// arm has only the card's words (QA-224).
     private static let table = """
         disarmed | beforeTheArm | works | NOT DONE: You disarmed the alarm, so Goodnight didn't arm it. | - | 0
-        disarmed | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
+        disarmed | atTheArm | works | You disarmed the alarm. | - | 1
         disarmed | atTheArm | fails | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         disarmed | atTheArm | a401 | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         disarmed | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
-        disarmed | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
+        disarmed | aLaterStep | works | You disarmed the alarm. | - | 1
         disarmed | aLaterStep | fails | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         disarmed | aLaterStep | a401 | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         disarmed | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
@@ -661,11 +746,11 @@ struct CardDisarmTests {
         arming | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
         arming | beforeTheArm | a401 | NOT DONE: The alarm was already arming. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         arming | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
-        arming | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
+        arming | atTheArm | works | You disarmed the alarm. | - | 1
         arming | atTheArm | fails | NOT DONE: The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
         arming | atTheArm | a401 | NOT DONE: The alarm was already arming. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         arming | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
-        arming | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
+        arming | aLaterStep | works | You disarmed the alarm. | - | 1
         arming | aLaterStep | fails | NOT DONE: The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
         arming | aLaterStep | a401 | NOT DONE: The alarm was already arming. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         arming | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
@@ -678,11 +763,11 @@ struct CardDisarmTests {
         armed_home | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm is armed Home, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_home | beforeTheArm | a401 | NOT DONE: The alarm is armed Home, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_home | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
-        armed_home | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
+        armed_home | atTheArm | works | You disarmed the alarm. | - | 1
         armed_home | atTheArm | fails | NOT DONE: The alarm is armed Home, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_home | atTheArm | a401 | NOT DONE: The alarm is armed Home, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_home | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
-        armed_home | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
+        armed_home | aLaterStep | works | You disarmed the alarm. | - | 1
         armed_home | aLaterStep | fails | NOT DONE: The alarm is armed Home, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_home | aLaterStep | a401 | NOT DONE: The alarm is armed Home, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_home | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
@@ -695,11 +780,11 @@ struct CardDisarmTests {
         armed_away | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm is armed Away, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_away | beforeTheArm | a401 | NOT DONE: The alarm is armed Away, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_away | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
-        armed_away | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
+        armed_away | atTheArm | works | You disarmed the alarm. | - | 1
         armed_away | atTheArm | fails | NOT DONE: The alarm is armed Away, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_away | atTheArm | a401 | NOT DONE: The alarm is armed Away, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_away | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
-        armed_away | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
+        armed_away | aLaterStep | works | You disarmed the alarm. | - | 1
         armed_away | aLaterStep | fails | NOT DONE: The alarm is armed Away, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_away | aLaterStep | a401 | NOT DONE: The alarm is armed Away, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_away | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
@@ -712,11 +797,11 @@ struct CardDisarmTests {
         armed_night | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_night | beforeTheArm | a401 | NOT DONE: The alarm is still armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_night | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
-        armed_night | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
+        armed_night | atTheArm | works | You disarmed the alarm. | - | 1
         armed_night | atTheArm | fails | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_night | atTheArm | a401 | NOT DONE: The alarm is still armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_night | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
-        armed_night | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
+        armed_night | aLaterStep | works | You disarmed the alarm. | - | 1
         armed_night | aLaterStep | fails | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_night | aLaterStep | a401 | NOT DONE: The alarm is still armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_night | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
@@ -729,11 +814,11 @@ struct CardDisarmTests {
         triggered | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm is going off, so Goodnight didn't change it. | now: The alarm is going off / Your Disarm didn't go through. | 1
         triggered | beforeTheArm | a401 | NOT DONE: The alarm is going off, so Goodnight didn't change it. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         triggered | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
-        triggered | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
+        triggered | atTheArm | works | You disarmed the alarm. | - | 1
         triggered | atTheArm | fails | NOT DONE: The alarm is going off, so Goodnight didn't change it. | now: The alarm is going off / Your Disarm didn't go through. | 1
         triggered | atTheArm | a401 | NOT DONE: The alarm is going off, so Goodnight didn't change it. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         triggered | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
-        triggered | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
+        triggered | aLaterStep | works | You disarmed the alarm. | - | 1
         triggered | aLaterStep | fails | NOT DONE: The alarm is going off, so Goodnight didn't change it. | now: The alarm is going off / Your Disarm didn't go through. | 1
         triggered | aLaterStep | a401 | NOT DONE: The alarm is going off, so Goodnight didn't change it. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         triggered | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
@@ -813,7 +898,7 @@ struct CardDisarmTests {
             HaStateReading(entityID: House.panel, json: #"{"entity_id":"\#(House.panel)","state":"disarmed"}"#, checkedAt: t.addingTimeInterval(at))
         }
         let check = GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: t), home: "home", untold: nil, now: t)
-            .disarming(.sent(t.addingTimeInterval(80)), now: t.addingTimeInterval(70))
+            .disarming(.sent(t.addingTimeInterval(80), before: nil), now: t.addingTimeInterval(70))
         #expect(check.settled(by: reading(75), home: "home", now: t.addingTimeInterval(90)) == .waiting)
         #expect(check.settled(by: reading(81), home: "home", now: t.addingTimeInterval(90)) == .disarmed)
     }
@@ -829,14 +914,18 @@ struct CardDisarmTests {
     /// The run itself saw it on after the card had confirmed the Disarm: that is told. Seen on before, it's over.
     @Test func onAgainAfterAConfirmedDisarmIsTold() throws {
         let t = House.tap
-        for (seen, ends) in [(8.0, GoodnightRunStore.End.stillOn("armed_night")), (3, .dropped)] {
+        for (seen, ends) in [(8.0, "armed_night"), (3, nil)] as [(Double, String?)] {
             let runs = Self.phone().runs
             let id = try #require(try runs.begin(now: t)).id
             _ = try runs.disarmBegan(now: t.addingTimeInterval(2))
             _ = try runs.disarmEnded(.off(t.addingTimeInterval(5)))
             let arm = GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: t), home: "home", untold: nil, now: t)
-            #expect(try runs.end(id, check: nil, arm: arm, seenOn: .init(state: "armed_night", at: t.addingTimeInterval(seen)),
-                                 confirmed: false, now: t.addingTimeInterval(9)) == ends)
+            let end = try runs.end(id, check: nil, arm: arm, seenOn: .init(state: "armed_night", at: t.addingTimeInterval(seen)),
+                                   confirmed: false, now: t.addingTimeInterval(9))
+            if ends == nil { #expect(end == .dropped) } else {
+                guard case .stillOn(let check) = end else { Issue.record("not told"); continue }
+                #expect(check.notice().title == "The alarm is still armed")
+            }
         }
     }
 

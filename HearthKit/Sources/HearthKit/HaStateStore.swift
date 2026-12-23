@@ -183,7 +183,7 @@ public struct HaStateStore: Sendable {
             personCommandsLostAt = try? values.decodeIfPresent(Date.self, forKey: .personCommandsLostAt)
             do { personCommands = try values.decodeIfPresent([String: PersonCommand].self, forKey: .personCommands) } catch {
                 personCommands = nil
-                personCommandsLostAt = Date()
+                personCommandsLostAt = .distantFuture       // `read` knows better
             }
             hearthArm = try? values.decodeIfPresent(HearthArm.self, forKey: .hearthArm)
             // A deterministic legacy value remains stable across processes and is persisted on the next mutation.
@@ -927,10 +927,14 @@ public struct HaStateStore: Sendable {
         var stored = try JSONDecoder().decode(Stored.self, from: Data(contentsOf: file))
         guard stored.version == 1 else { throw CocoaError(.fileReadCorruptFile) }
         // Only a missing legacy key migrates. Persist under the same lock before exporting an origin.
-        if stored.thermostatSelectionRevision == nil {
-            stored.thermostatSelectionRevision = UUID().uuidString
-            try write(stored)
+        let migrates = stored.thermostatSelectionRevision == nil
+        if migrates { stored.thermostatSelectionRevision = UUID().uuidString }
+        // No tap in it can be newer than the file. Kept, so a run that starts after that isn't held up.
+        let lost = stored.personCommandsLostAt == .distantFuture
+        if lost {
+            stored.personCommandsLostAt = try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date ?? Date()
         }
+        if migrates || lost { try write(stored) }
         return stored
     }
     #if DEBUG

@@ -108,7 +108,7 @@ struct GoodnightAlertTests {
         let check = try #require(try phone.store.check())
         #expect(check.noticeAt == check.sentAt.addingTimeInterval(after))
         let left = Int(check.noticeAt.timeIntervalSince(house.clock().now).rounded())
-        #expect(phone.log == [Self.scheduled, "in \(left): Couldn't confirm the alarm armed · Check again"])
+        #expect(phone.log == [Self.scheduled, "in \(left): Couldn't confirm the alarm armed. Check the alarm."])
         #expect(check.readAt < check.noticeAt)
     }
 
@@ -116,7 +116,7 @@ struct GoodnightAlertTests {
         let (house, phone) = (House([House.cover(House.garage, "opening")] + House.secure), Phone())
         house.exitDelay = 60
         #expect(await phone.goodnight(house) == "Goodnight didn't finish. Garage wasn't closed. Alarm is arming.")
-        #expect(phone.log.last?.hasSuffix(": Couldn't confirm the alarm armed · Check again") == true, "the answer told the rest")
+        #expect(phone.log.last?.hasSuffix(": Couldn't confirm the alarm armed. Check the alarm.") == true, "the answer told the rest")
     }
 
     // MARK: - A later reading
@@ -184,7 +184,7 @@ struct GoodnightAlertTests {
         house.exitDelay = 60
         house.before = { if $0 == 0 { house.pass(70) } }
         _ = await phone.goodnight(house)
-        #expect(phone.log.last?.hasSuffix(": Goodnight didn't finish. Test garage didn't close. Couldn't confirm the alarm armed · Check again") == true)
+        #expect(phone.log.last?.hasSuffix(": Goodnight didn't finish. Test garage didn't close. Couldn't confirm the alarm armed.") == true)
         house.pass(60)
         await phone.read(house)
         #expect(phone.log.last == "now: Goodnight didn't finish. Test garage didn't close.")
@@ -297,7 +297,7 @@ struct GoodnightAlertTests {
         let check = GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: House.tap), home: "home",
                                       untold: nil, now: House.tap)
         for (ends, watching, last) in [(false, false, Self.scheduled), (true, false, "removed"),
-                                       (true, true, "in 89: Couldn't confirm the alarm armed · Check again")] {
+                                       (true, true, "in 89: Couldn't confirm the alarm armed. Check the alarm.")] {
             let (house, phone, calls) = (House(), Phone(), Counter())
             let clock = house.clock()
             let alert = GoodnightAlert(show: { notice, after in
@@ -360,7 +360,7 @@ struct GoodnightAlertTests {
         #expect(await phone.goodnight(house, ha: Self.alarmOnly(house)) == "Goodnight didn't finish. The alarm was already arming.")
         #expect(!house.services().contains(Self.night))
         #expect(try phone.store.check() != nil)
-        #expect(phone.log.last?.hasSuffix(": Couldn't confirm the alarm armed · Check again") == true)
+        #expect(phone.log.last?.hasSuffix(": Couldn't confirm the alarm armed. Check the alarm.") == true)
         house.set(House.panel, ends)
         house.pass(5)
         await phone.read(house)

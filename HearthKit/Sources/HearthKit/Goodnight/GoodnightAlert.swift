@@ -52,12 +52,13 @@ public struct GoodnightAlert: Sendable {
         guard standing() != false else { return Self.alreadyRunning }
         await showOpen(steps, clock)
         guard standing() != false else { await handBack(store, clock); return Self.alreadyRunning }
-        let result = await body({ standing() == true }, { open in
+        let ended = await body({ standing() == true }, { open in
             guard standing() == true else { return }
             await showOpen(open, clock)
             if standing() == false { await handBack(store, clock) }
         })
-        guard standing() != false else { return result.summary }     // the notification is the newer run's now
+        guard standing() != false else { return ended.summary }     // the notification is the newer run's now
+        let result = disarmed(ended, id, store)
         let seen = clock.within(Self.seenWithin) && !Task.isCancelled
         let untold = seen ? nil : result.untold
         var check = [.arming, .alreadyArming].contains(result.alarm) ? result.arm.map { GoodnightArmCheck($0, home: home, untold: untold, now: clock.now) } : nil
@@ -82,13 +83,29 @@ public struct GoodnightAlert: Sendable {
                 switch try store.end(id, check: check, arm: arm, seenOn: result.arm?.seenOn, untold: untold,
                                      confirmed: result.arm != nil && result.armed, now: clock.now) {
                 case .dropped: if let check { await withdraw(check) }
-                case .stillOn(let state): if let arm { await show(arm.notice(disarm: state), nil) }
+                case .stillOn(let check): await tell(check, store)
                 // Disarmed in the last moment: the notice says the other thing.
                 case .waits(let kept): if let kept, kept != check { await show(kept.notice(), kept.noticeAt.timeIntervalSince(clock.now)) }
                 }
             } catch { Self.log(error) }
         }
         return result.summary
+    }
+
+    /// `result`, with the person's Disarm if the card has confirmed it.
+    private func disarmed(_ result: GoodnightResult, _ id: UUID?, _ store: GoodnightRunStore?) -> GoodnightResult {
+        guard let store, let id else { return result }
+        do { if case .off(let at) = try store.disarm(during: id) { return result.disarmed(at: at) } } catch { Self.log(error) }
+        return result
+    }
+
+    /// Says now that the alarm is still on. A reading that finds it off just then takes it away again.
+    private func tell(_ check: GoodnightArmCheck, _ store: GoodnightRunStore) async {
+        await show(check.notice(), nil)
+        do {
+            let (running, now) = try store.current()
+            if !running, now == nil { await withdraw(check) }
+        } catch { Self.log(error) }
     }
 
     /// The notice for a run iOS ends, due just after nothing more can be sent.
@@ -115,7 +132,7 @@ public struct GoodnightAlert: Sendable {
             guard let (check, settled) = try store.settle(by: reading, home: home, now: now) else { return }
             switch settled {
             case .notArmed(let words): await show(check.notice(notArmed: words), nil)
-            case .stillOn(let state): await show(check.notice(disarm: state), nil)
+            case .stillOn: await tell(check, store)
             case .armed, .disarmed, .waiting: await withdraw(check)
             }
         } catch { Self.log(error) }
@@ -137,19 +154,19 @@ public struct GoodnightAlert: Sendable {
         } catch { Self.log(error) }
     }
 
-    func disarmSent(store: GoodnightRunStore, now: Date) {
-        do { try store.disarmSent(now: now) } catch { Self.log(error) }
+    func disarmSent(before: String?, store: GoodnightRunStore, now: Date) {
+        do { try store.disarmSent(before: before, now: now) } catch { Self.log(error) }
     }
 
-    /// `end` nil: nothing readable says. `metArm`: it came after an Arm of Hearth's own, so its failure is told even with no check waiting.
-    func disarmEnded(_ end: GoodnightDisarm?, metArm: Bool, store: GoodnightRunStore?, now: Date) async {
+    /// `end` nil: nothing readable says. `arm`: the Arm of Hearth's own it came after; its failure is then told
+    /// even with no check waiting.
+    func disarmEnded(_ end: GoodnightDisarm?, after arm: HearthArm?, store: GoodnightRunStore?, now: Date) async {
         var (running, check, waits) = (false, GoodnightArmCheck?.none, false)
         if let store { do { (running, check, waits) = try store.disarmEnded(end) } catch { Self.log(error) } }
         if running || waits { return }      // told by that run's end, or by the notice already waiting
         if case .off = end { if let check { await withdraw(check) }; return }
-        guard metArm || check != nil else { return }
-        let state: String? = if case .on(let state) = end { state } else { nil }
-        await show(check?.notice(disarm: state) ?? GoodnightDisarm.notice(state), nil)
+        if let check, let store { return await tell(check, store) }
+        if let arm { await show((end ?? .asked).notice(target: arm.target), nil) }
     }
 
     /// An Arm from the card began: it has its own answer, so Goodnight stops watching its Arm.

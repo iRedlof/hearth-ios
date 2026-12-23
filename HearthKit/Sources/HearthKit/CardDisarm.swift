@@ -15,7 +15,10 @@ public final class CardDisarm: @unchecked Sendable {
     private let sleep: @Sendable (TimeInterval) async throws -> Void
     private let lock = NSLock()
     private var last: String?
-    private var metArm = false
+    /// As last read before it went.
+    private var first: String?
+    private var gone = false
+    private var metArm: HearthArm?
 
     /// - Parameter home: the Home Assistant address, as Goodnight's check keeps it.
     public init(store: HaStateStore, alert: GoodnightAlert, runs: GoodnightRunStore?, home: String,
@@ -38,7 +41,7 @@ public final class CardDisarm: @unchecked Sendable {
         }
         // One it waited for counts whatever the clock says now.
         guard let arm = kept(entityID), arm.mayLand(now: now()) || (looks < most && arm.ending != .refused) else { return nil }
-        lock.withLock { metArm = true }
+        lock.withLock { metArm = arm }
         if let runs { await alert.disarmFollows(arm, home: home, store: runs, now: now()) }
         return LateArm(mayLand: { [now] in arm.mayLand(now: now()) })
     }
@@ -49,13 +52,16 @@ public final class CardDisarm: @unchecked Sendable {
 
     public func saw(_ reading: HaStateReading) {
         let state = alarmObservation(reading, entityID: reading.entityID)?.state
-        lock.withLock { last = state }
+        lock.withLock {
+            last = state
+            if !gone { first = state }
+        }
     }
 
     /// Its request ended: only a reading from now on says how it went.
     public func sent() {
-        lock.withLock { last = nil }
-        if let runs { alert.disarmSent(store: runs, now: now()) }
+        let before = lock.withLock { last = nil; gone = true; return first }
+        if let runs { alert.disarmSent(before: before, store: runs, now: now()) }
     }
 
     /// Its request left and failed. After a 401 it may have worked, so the reading from before it says nothing now.
@@ -65,9 +71,10 @@ public final class CardDisarm: @unchecked Sendable {
     public var readsDisarmed: Bool { lock.withLock { last == AlarmAction.disarm.target } }
 
     public func ended(confirmed: Bool) async {
-        let (last, metArm) = lock.withLock { (self.last, self.metArm) }
-        let end: GoodnightDisarm? = confirmed ? .off(now()) : last.flatMap { GoodnightDisarm.isOn($0) ? .on($0) : nil }
-        await alert.disarmEnded(end, metArm: metArm, store: runs, now: now())
+        let (last, before, arm) = lock.withLock { (self.last, self.first, self.metArm) }
+        let end: GoodnightDisarm? = confirmed ? .off(now())
+            : last.flatMap { GoodnightDisarm.isOn($0) ? .on($0, before: before, at: now()) : nil }
+        await alert.disarmEnded(end, after: arm, store: runs, now: now())
     }
 }
 

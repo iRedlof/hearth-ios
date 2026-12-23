@@ -26,20 +26,27 @@ extension GoodnightResult {
     var notice: GoodnightNotice? {
         if let untold { return GoodnightNotice(title: GoodnightNotice.didntFinish, body: ([untold] + alarmNotes).joined(separator: " ")) }
         switch alarm {
-        case .done: return nil
+        case .done: return tapsLost ? .mayNotHaveFinished : nil
+        case .disarmed: return nil          // as the person asked
         case .notDone, .partly, .unread:
             // Nothing says why, so where to look.
             return GoodnightNotice(title: GoodnightNotice.didntArm, body: "Check the alarm.")
         case .armedOther(let line): return .later(line)
         case .left, .leftArmed, .leftBusy:
             return GoodnightNotice(title: GoodnightNotice.didntArm, body: alarmNotes.joined(separator: " "))
-        case .arming, .noAnswer:
+        case .noAnswer: return .unconfirmed
+        case .arming:
             return GoodnightNotice(title: GoodnightNotice.didntFinish, body: alarmNotes.joined(separator: " "))
         }
     }
 }
 
 extension GoodnightNotice {
+    /// Nothing says whether the Arm worked.
+    static let unconfirmed = GoodnightNotice(title: GoodnightArmCheck.words, body: "Check the alarm.")
+    /// Everything reads as asked, but what the person tapped meanwhile was lost.
+    static let mayNotHaveFinished = GoodnightNotice(title: "Goodnight may not have finished", body: "Check the doors and the alarm.")
+
     /// A reading found the alarm not as asked: off, or in another mode.
     static func later(_ line: String) -> GoodnightNotice {
         GoodnightNotice(title: line == GoodnightResult.isNotArmed ? didntArm : didntFinish, body: line)

@@ -103,9 +103,9 @@ struct GoodnightNoticeTests {
     }
 
     @Test func anUnconfirmedArmAndOneInAnotherModeDidntFinish() async {
-        for (ends, body) in [("armed_away", "The alarm is armed Away, not Night."), ("disarmed", "Couldn't confirm the alarm armed.")] {
+        for (ends, title, body) in [("armed_away", Self.finish, "The alarm is armed Away, not Night."), ("disarmed", "Couldn't confirm the alarm armed", "Check the alarm.")] {
             let house = House(); house.endsAs = ends
-            #expect(await Self.goodnight(house, seen: false).all.last == GoodnightNotice(title: Self.finish, body: body))
+            #expect(await Self.goodnight(house, seen: false).all.last == GoodnightNotice(title: title, body: body))
         }
     }
 

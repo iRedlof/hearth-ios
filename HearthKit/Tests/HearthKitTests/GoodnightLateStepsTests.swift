@@ -245,16 +245,38 @@ struct GoodnightLateStepsTests {
 
     // MARK: - Which covers are garages
 
-    /// A cover picked in Doors that Home Assistant gives no type, as when it is unavailable: Hearth can't tell
-    /// whether it is a garage, and says so unless it is closed.
+    /// A picked cover Home Assistant gives no type may be a garage. One that can't be read is a step not done, an
+    /// open one is only named, and a closed one is as asked. One of another type is nobody's garage.
     @Test func aPickedCoverWithoutATypeIsNamed() async {
-        for (state, more, told) in [("unavailable", "", true), ("unknown", "", true), ("open", "", true), ("closed", "", false),
-                                    ("open", #","device_class":"blind""#, false), ("unavailable", #","device_class":"blind""#, false)] {
+        let unread = "Goodnight didn't finish. Couldn't read Test Side, so it wasn't closed.", open = "Test Side is open. Goodnight doesn't close it."
+        for (state, more, words) in [("unavailable", "", unread), ("unknown", "", unread), ("open", "", open), ("opening", "", open), ("closed", "", nil),
+                                     ("closing", "", nil), ("open", #","device_class":"blind""#, nil), ("unavailable", #","device_class":"blind""#, nil)] as [(String, String, String?)] {
             let house = House([(id: House.garage, state: "closed", more: #","device_class":"garage""#), (id: "cover.test_side", state: state, more: more)] + House.secure)
-            let summary = await house.run(ha: house.haConfig(doors: [House.garage, "cover.test_side"])).summary
-            #expect(summary == (told ? "Goodnight didn't finish. Couldn't read Test Side, so it wasn't closed." : "Goodnight completed successfully."), "\(state) \(more)")
+            let result = await house.run(ha: house.haConfig(doors: [House.garage, "cover.test_side"]))
+            #expect(result.summary == words ?? "Goodnight completed successfully.", "\(state) \(more)")
+            #expect((result.notice == nil) == (words != unread), "an open one has no notification of its own")
+            #expect((house.record == nil) == (words == unread))
             #expect(!house.services().contains("cover/close_cover"))
         }
+        // Beside a step that failed it is named too, and never in the notification.
+        let house = House([(id: House.garage, state: "unavailable", more: ""), (id: "cover.test_side", state: "open", more: "")] + House.secure)
+        let result = await house.run(ha: house.haConfig(doors: [House.garage, "cover.test_side"]))
+        #expect(result.summary == "Goodnight didn't finish. Couldn't read the garage, so it wasn't closed. " + open)
+        #expect(result.notice?.body.contains("Test Side") == false)
+    }
+
+    /// What the person tapped can't be read: nothing says it all ended as they asked.
+    @Test func lostTapsAreNeverCompleted() async {
+        struct Lost: Error {}
+        let house = House([House.cover(House.garage, "closed")] + House.secure)
+        house.set(House.panel, "armed_night")
+        house.set(House.door, "locked")
+        let result = await house.run(commanded: { _, _ in throw Lost() })
+        #expect(result.summary == "Goodnight may not have finished. Check the doors and the alarm.")
+        #expect(result.notice == .mayNotHaveFinished)
+        #expect(!result.completed && !result.finished && house.record == nil)
+        let failed = await House().run(commanded: { _, _ in throw Lost() })
+        #expect(failed.summary.hasPrefix("Goodnight didn't finish. "), "a step that wasn't done is said as always")
     }
 
     /// The garage picked in Hearth is closed whatever Home Assistant calls it. Any other cover it doesn't
