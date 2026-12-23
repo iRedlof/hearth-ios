@@ -266,7 +266,8 @@ extension AlarmSnapshot {
 
     private var houseDetailLines: [String]? {
         if operationFailed, let operation, operation.sendUncertain != true, operation.notSent != true, operation.left == nil,
-           AlarmAction(rawValue: operation.action)?.isArm == true, let doors = house?.openDoorsLine {
+           AlarmAction(rawValue: operation.action)?.isArm == true, let doors = house?.openDoorsLine,
+           let opened = house?.openDoorsSince, opened <= operation.endedAt ?? operation.startedAt {
             return [alarmFailureWord(operation.action), doors]
         }
         return houseTriggerLine.map { [$0] }

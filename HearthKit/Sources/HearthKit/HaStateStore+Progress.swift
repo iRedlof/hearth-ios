@@ -376,8 +376,8 @@ extension HaStateStore {
 func garageCloseEnding(_ operation: inout DoorOperation, outcome: WidgetHeldOutcome?, now: Date) {
     guard operation.stepAction == .garageClose, let outcome else { return }
     switch outcome {
-    case .noAnswer: operation.followUpUntil = now.addingTimeInterval(garageCloseFollowUpFor)
-    case .wrongEnd, .refused, .refusedNotSent, .refusedUnconfirmed: operation.closeAlertDue = true
+    case .noAnswer, .refusedUnconfirmed: operation.followUpUntil = now.addingTimeInterval(garageCloseFollowUpFor)
+    case .wrongEnd, .refused, .refusedNotSent: operation.closeAlertDue = true
     case .jammed, .stillMoving, .notSent: break
     }
 }

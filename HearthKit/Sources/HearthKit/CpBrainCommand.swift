@@ -148,7 +148,6 @@ public enum CpBrainCommandText {
 
     static func finalLine(_ error: Error) -> String? {
         guard let ha = error as? HaError else { return nil }
-        if haRefusedThoughSignedIn(ha) { return ha.message }   // it never reached the brain
         guard finalLines.contains(ha.message) else { return nil }
         return ha.message
     }
@@ -322,7 +321,7 @@ public enum CpBrainCommandRun {
     }
 
     /// The command's POST: nil when the brain took it, or gave no answer at all (a lost 202 may
-    /// still have reached it, so its row is looked for); else the final result. An answer that says
+    /// still have reached it, so its row is looked for; so may a 401 with the sign-in good); else the final result. An answer that says
     /// there is no brain to ask is final.
     private static func post(_ request: CpBrainCommandRequest, target: HaBrainTarget?, requestId: String,
                              calls: CpBrainCommandCalls) async -> CpBrainCommandResult? {

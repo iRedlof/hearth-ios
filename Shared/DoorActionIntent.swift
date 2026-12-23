@@ -258,15 +258,10 @@ enum DoorActionRuntime {
         case .notSent:
             record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: "Couldn't confirm · Refresh to check") }
         case .refusedNotSent where isStep:
-            // HA's 401 with the sign-in good (QA-193): "Close wasn't sent", and a Close's alert is owed.
+            // HA's 401, and the door hasn't changed (QA-193): "Close wasn't sent", and a Close's alert is owed.
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .refusedNotSent, heldSince: heldSince) }
         case .refusedNotSent:
             record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: HaClientText.notSent) }
-        case .refusedUnconfirmed where isStep:
-            // The same 401, and the read told nothing: "No answer from the garage", and a Close's alert is owed.
-            record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .refusedUnconfirmed, heldSince: heldSince) }
-        case .refusedUnconfirmed:
-            record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: "Couldn't confirm · Refresh to check") }
         case .didntClose:
             // Open, stopped or going up at the window: a definite failure; its alert is owed.
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .wrongEnd, heldSince: heldSince) }

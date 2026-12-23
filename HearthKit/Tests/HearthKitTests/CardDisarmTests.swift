@@ -17,6 +17,7 @@ struct CardDisarmTests {
         private let lock = NSLock()
         private var all: [String] = []
         private var _looks = 0
+        private var beforeSend: (@Sendable () async -> Void)?
         private var card: Task<AlarmActionResult?, Never>?
 
         init(_ house: House, garage: String? = nil) {
@@ -65,6 +66,7 @@ struct CardDisarmTests {
                 let result = try await executeAlarmAction(entityID: panel, action: "disarm", isCurrent: { true },
                     read: { HaStateReading(entityID: panel, json: try await client.stateJson(panel), checkedAt: now()) },
                     send: { command in
+                        await self.lock.withLock { self.beforeSend }?()
                         let preflight = now()
                         guard clock.claimed(try self.store.claimLockStepDispatch(expectedScope: "scope", operationID: operation.id, now: now(),
                                 preflightEnded: preflight, monotonicAge: clock.monotonicAge), preflight: preflight, id: operation.id) == .claimed
@@ -95,6 +97,15 @@ struct CardDisarmTests {
             }
         }
 
+        /// The Disarm leaves only once Goodnight has read the panel after its Arm: the order the table is for (QA-305).
+        func lookFirst() {
+            lock.withLock {
+                beforeSend = {
+                    for _ in 0..<5_000 where !self.house.readAfterArm { try? await Task.sleep(for: .milliseconds(1)) }
+                    #expect(self.house.readAfterArm, "Goodnight reads after its Arm")
+                }
+            }
+        }
         func tap() { lock.withLock { card = Task { await self.disarm() } } }
         /// Until the card has looked `times` times, or a while if it never does.
         func waits(_ times: Int) async {
@@ -804,6 +815,7 @@ struct CardDisarmTests {
             guard now, once.first() else { return }
             // While the Arm is on its way the card waits for it.
             if when == .atTheArm, start == .disarmed {
+                phone.lookFirst()
                 if ends == .fails { house.ignored = [House.garage, House.panel] }
                 if ends == .a401 { house.status = [Self.disarmPath: 401] }
                 phone.tap()

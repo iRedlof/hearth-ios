@@ -263,6 +263,19 @@ import Testing
         #expect(await run(.action("accept")!, calls: calls) == .failed(copy))
     }
 
+    /// A 401 with the sign-in good doesn't say the brain never got it (QA-292): its row tells, and it is never sent again.
+    @Test(arguments: [HaClientText.notSent, HaClientText.unavailable])
+    func a401IsReadBeforeAnythingIsSaid(message: String) async {
+        let refused = HaError(message, code: 401)
+        let done = FakeBrain(reply: .failure(refused), polls: [outcome("running"), outcome("finished")])
+        #expect(await run(.action("accept")!, calls: done) == .done)
+        let failed = FakeBrain(reply: .failure(refused), polls: [outcome("failed", note: nil)])
+        #expect(await run(.action("accept")!, calls: failed) == .failed(CpBrainCommandText.notDone))
+        let unseen = FakeBrain(reply: .failure(refused), polls: [])
+        #expect(await run(.action("accept")!, calls: unseen) == .failed(CpBrainCommandText.timeout))
+        for calls in [done, failed, unseen] { #expect(await calls.sent.count == 1) }
+    }
+
     @Test func noCopyHasACodeOrATruncation() {
         let lines = [CpBrainCommandText.watchOnly, CpBrainCommandText.noLocation, CpBrainCommandText.tooMany,
                      CpBrainCommandText.offerChanged, CpBrainCommandText.timeout, CpBrainCommandText.notDone,

@@ -17,12 +17,9 @@ public enum GarageStepResult: Equatable, Sendable {
     case noAnswer
     /// Its dispatch deadline passed before it was sent, so it never was (F-62): "Open wasn't sent".
     case notSent
-    /// Home Assistant answered 401 while the sign-in is good, and the door hasn't moved (QA-193): "Open wasn't
+    /// Home Assistant answered 401, and the door hasn't moved (QA-193): "Open wasn't
     /// sent", and for a Close's alert a refusal like any other.
     case refusedNotSent
-    /// The same 401, and the read after it told nothing: "No answer from the garage", and for a Close's alert a
-    /// refusal like any other.
-    case refusedUnconfirmed
     /// A Close whose final read at the window's end found the door open (or stopped, or
     /// unchanged): a definite failure, "Garage didn't close", with Try again (roadmap "Garage
     /// Close at the 60 s window"). An Open never ends this way: it keeps its own no answer.
@@ -96,7 +93,8 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
                 if let reading { try await observe(reading) }
                 return .confirmed
             case .unchanged: return .refusedNotSent
-            case .unknown: return .refusedUnconfirmed
+            // Nothing says how it ended: no answer, and a Close's follow-up reads on.
+            case .unknown: return .noAnswer
             case .moving:
                 if let reading { try await observe(reading) }   // then read on, as after any send
             }
