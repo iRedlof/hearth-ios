@@ -41,6 +41,13 @@ enum CpWidgetBlankTapStore {
     static var liveCount: Int { defaults?.integer(forKey: liveCountKey) ?? 0 }
     static func countLiveTap() { defaults.map { $0.set($0.integer(forKey: liveCountKey) + 1, forKey: liveCountKey) } }
 
+    /// When the card's next read was last asked for, by any draw: a blank tap's kept draw asks for none later.
+    private static let dueKey = "cp.widget.nextReadAt"
+    static var nextReadAt: Date? {
+        get { defaults?.object(forKey: dueKey).map { _ in Date(timeIntervalSince1970: defaults?.double(forKey: dueKey) ?? 0) } }
+        set { defaults?.set(newValue?.timeIntervalSince1970, forKey: dueKey) }
+    }
+
     /// Whether the reload asked at `now` follows a blank tap; the stamp is spent either way, so one
     /// tap spares one read.
     static func spend(now: Date) -> Bool {

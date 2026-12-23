@@ -90,8 +90,23 @@ struct CpWidgetTapTargetsTests {
 
     @Test("After a blank tap's kept draw the card is read again soon, so a folded-in push is never lost")
     func blankTapReadsAgainSoon() {
-        #expect(CpWidgetBlankTap.nextRead(after: Self.now) == Self.now.addingTimeInterval(CpWidgetBlankTap.readAgain))
+        let soon = Self.now.addingTimeInterval(CpWidgetBlankTap.readAgain)
+        #expect(CpWidgetBlankTap.nextRead(after: Self.now, due: nil) == soon)
+        #expect(CpWidgetBlankTap.nextRead(after: Self.now, due: Self.now.addingTimeInterval(900)) == soon)
         #expect(CpWidgetBlankTap.readAgain <= 60)
+    }
+
+    @Test("Tap after tap never puts the card's next read off: it stays where it was asked for, and once due it is read")
+    func blankTapsNeverPutTheReadOff() {
+        var due: Date? = Self.now.addingTimeInterval(900)
+        var reads: [TimeInterval] = []
+        for after in stride(from: 0.0, through: 90, by: 10) {
+            due = CpWidgetBlankTap.nextRead(after: Self.now.addingTimeInterval(after), due: due)
+            if due == nil { reads.append(after); due = Self.now.addingTimeInterval(after + 900) }   // the read asks for its own next
+        }
+        #expect(reads == [30, 70])   // 30 s after the first tap, then 30 s after the first one that followed that read
+        #expect(CpWidgetBlankTap.nextRead(after: Self.now, due: Self.now) == nil)
+        #expect(CpWidgetBlankTap.nextRead(after: Self.now, due: Self.now.addingTimeInterval(-60)) == nil)
     }
 
     @Test("A card without a key target draws its keys off: drawn, never a tap that opens the app")
@@ -201,7 +216,10 @@ struct CpWidgetTapSourceTests {
         let read = try #require(body.range(of: "await CpProvider.fetchReporting()"))
         #expect(spend.lowerBound < kept.lowerBound && kept.lowerBound < read.lowerBound)
         // Its next reload is soon: a push folded into the blank tap's reload is read then.
-        #expect(body[kept.lowerBound..<read.lowerBound].contains("CpWidgetBlankTap.nextRead(after: .now)"))
+        #expect(body[kept.lowerBound..<read.lowerBound].contains("CpWidgetBlankTap.nextRead(after: .now, due: CpWidgetBlankTapStore.nextReadAt)"))
+        // Every draw notes when it asked for the next read, or a tap would hold it to an old one.
+        #expect(body.components(separatedBy: "completion(Timeline(").count - 1 == 2)
+        #expect(body.components(separatedBy: "CpWidgetBlankTapStore.nextReadAt = ").count - 1 == 3)
     }
 
     /// The text of the first `Button(intent: <intent>…) {` label in `source`, to its closing brace.
