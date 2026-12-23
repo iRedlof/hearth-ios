@@ -608,6 +608,16 @@ final class TapMatrix {
                     if let above = step["above"] as? [String: Any] {   // the text reaches down to a key: `pt` above that key
                         guard let name = above["key"] as? String, let pt = above["pt"] as? Double, let key = waitLiveButton(name, in: frame, timeout: 4) else { return false }
                         tap(CGPoint(x: key.frame.midX, y: key.frame.minY - pt))
+                    } else if let name = step["nearestTo"] as? String {   // the text's own point nearest that key
+                        guard let key = waitLiveButton(name, in: frame, timeout: 4) else { return false }
+                        let text = el.frame
+                        let at = NearPoints.nearest(in: text, to: key.frame)
+                        NSLog("TAPMATRIX-SPOT %@", "\(at) of '\(label)' \(text), nearest to '\(name)' \(key.frame) in \(frame)")
+                        tap(at)
+                    } else if let left = step["leftOf"] as? Double {   // the ring drawn before a working word: no label of its own
+                        let text = el.frame
+                        NSLog("TAPMATRIX-SPOT %@", "\(left) pt left of '\(label)' \(text) in \(frame)")
+                        tap(CGPoint(x: text.minX - left, y: text.midY))
                     } else {
                         guard el.tap() else { return false }
                     }
@@ -623,6 +633,26 @@ final class TapMatrix {
                     flowBlankTaps = blankTaps()
                     if flowBlankTaps == -1 { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
                     tap(NearPoints.nearest(in: hits[0].frame, to: keys[0].frame))
+                } else if let spot = step["tapSpot"] as? [String: Any] {
+                    // A point on what moves or waits near a key (ChargePoint): given from the card's corner, over a key, or on the countdown's last digit.
+                    let items = labels(in: frame), at: CGPoint
+                    if let p = spot["card"] as? [Double], p.count == 2 { at = CGPoint(x: frame.minX + p[0], y: frame.minY + p[1]) }
+                    else if let over = spot["over"] as? String, let up = spot["up"] as? Double, let along = spot["along"] as? Double {
+                        let keys = items.filter { $0.isButton && $0.label == over }
+                        guard keys.count == 1 else { lastAmbiguity = "\(keys.count) keys '\(over)' are drawn"; return false }
+                        at = CGPoint(x: keys[0].frame.minX + keys[0].frame.width * along, y: keys[0].frame.minY - up)
+                    } else if spot["digit"] as? Bool == true {
+                        let clocks = items.filter { !$0.isButton && Self.isCountdown($0.label) }
+                        guard clocks.count == 1 else { lastAmbiguity = "\(clocks.count) countdowns are drawn"; return false }
+                        at = CGPoint(x: clocks[0].frame.minX + 71, y: clocks[0].frame.maxY - 1)   // "28:07" in 30 pt is 80 wide; its own frame can be wider
+                    } else { lastAmbiguity = "no such spot: \(spot)"; return false }
+                    if let key = items.first(where: { $0.isButton && $0.frame.contains(at) }) { lastAmbiguity = "the spot \(at) lies on the key '\(key.label)'"; return false }
+                    if catcher != nil {   // the widget's catcher has a count (the verdict wants exactly one more); the island's and the Lock Screen's have none
+                        guard let was = blankTaps(), was >= 0 else { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
+                        flowBlankTaps = was
+                    }
+                    NSLog("TAPMATRIX-SPOT %@", "\(at) of \(frame), \(spot)")
+                    tap(at)
                 } else if let wait = step["tapWaiting"] as? [String: Any] {
                     // An element's middle, then a point `inside` its `side` while its command waits: it may be no key by then,
                     // and no read of the card fits in that, so both points come from the read before.
@@ -649,7 +679,7 @@ final class TapMatrix {
                         // A ticking line where it is drawn now (the rail's): along its lower edge every 6 pt.
                         let lines = labels(in: frame).filter { !$0.isButton && $0.label.range(of: along, options: .regularExpression) != nil }
                         guard lines.count == 1 else { lastAmbiguity = "NOT PROVEN: \(lines.count) lines match /\(along)/ while its command runs"; return false }
-                        let points = stride(from: lines[0].frame.minX + 1, through: lines[0].frame.maxX - 1, by: 6).map { CGPoint(x: $0, y: lines[0].frame.maxY - 0.7) }
+                        let points = stride(from: lines[0].frame.minX + 1, through: lines[0].frame.maxX - 1, by: wait["every"] as? Double ?? 6).map { CGPoint(x: $0, y: lines[0].frame.maxY - 0.7) }
                         for p in points { tap(p); Thread.sleep(forTimeInterval: 0.35) }
                         waitingTaps = points.count
                         guard underWay("line", in: frame, picture: "last") else { lastAmbiguity = "NOT PROVEN: the rail says no step after the taps"; return false }
@@ -2383,6 +2413,11 @@ final class TapMatrix {
                 pass = pass && Self.allCaught(was: was, taken: taken, taps: waitingTaps)
                 stepDetail = " the \(waitingTaps) taps while it waited taken by the catcher: \(was) → \(taken)"
             }
+            if let was = flowBlankTaps, heldTimes == nil {   // a tap beside a live key while the first one's answer waits: one command alone doesn't show it landed on none
+                let taken = blankTaps() ?? -1
+                pass = pass && Self.allCaught(was: was, taken: taken, taps: 1)
+                stepDetail = " taken by the catcher: \(was) → \(taken)"
+            }
             if let tile = tileOpenings {
                 stepDetail += " \(tile.sent) commands of its own; a key again after " + tile.back.map { String(format: "%.1f", $0) }.joined(separator: ", ") + " s"
             }
@@ -2858,6 +2893,8 @@ final class TapMatrix {
         if seed["dense"] as? Bool == true {   // QA-366: what ticks on this card has no catcher of its own; tapped all over, and so is the strip over its keys
             let clocks = drawnBase.filter { $0.text.range(of: #"[0-9]+:[0-9]{2}"#, options: .regularExpression) != nil && $0.frame.maxY < card.maxY - 38 }
             points = NearPoints.dense(clocks: clocks.map(\.frame), keys: keyRow(card))
+            // The lower edge of the last digit, the clock's point nearest the keys, twice (the clock is "28:07" in 30 pt, the card 349.7 pt wide).
+            points += (1...2).map { ("LA-ALL-TEXT", "the last digit's lower edge, \($0)", CGPoint(x: card.minX + 78, y: card.minY + 85)) }
             Render.shot("tapmatrix__\(gid)__clock", group: "tap-matrix", reached: gid, shows: ScreenText.describe(drawnBase), source: "SpringBoard")
             if clocks.isEmpty { record(gid: gid, row: "LA-ALL-TEXT", target: "the ticking clock", pass: false, detail: "NOT PROVEN: no clock is drawn over the keys (OCR read: \(ScreenText.describe(drawnBase)))") }
         }

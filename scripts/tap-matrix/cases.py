@@ -1163,6 +1163,34 @@ def question(key, title, keys):
 
 
 NEAR_QUESTIONS = {"B-idle": question("Join", "Join the waitlist?", ["Auto-run", "Cancel", "Join"]), "01-joined-no-place": question("Leave", "Tap Leave again to give up your place", ["Not yet", "Leave"])}
+# ChargePoint's moving and waiting parts near a key that sends (ae372f's list, 2026-12-23; repeats as a1d5375 set them). A tap on one sends and
+# opens nothing, and an open question stays. Proof runs only. SPOT: a point of the card ("card", pt from its corner), `up` pt over a key's upper
+# edge at `along` of its width ("over"), or the countdown's last digit, 1 pt inside its lower edge ("digit").
+SPOT = lambda **at: {"tapSpot": at}
+CP_JOIN_OPEN = [TAP("Join"), STEP_OPEN("Join the waitlist?", "Auto-run", "Cancel", "Join")]
+CP_SPOTS = {
+            # Above Try again once the join failed, as `question` above its keys. The step closes by itself: then the case fails.
+            ("B-idle", "QuestionFailed", "fail"): [("CPB-STEP-TEXT", flow(TAP("Join"), WAIT(1.6), TAP("Join"), WAIT(9), {"waitText": FAILED_AS("join")}, WAIT_DRAWN("Try again"), SENT("join"),
+                                                        STEP_OPEN("Couldn't join", "Try again", "Cancel"), {"tapText": FAILED_AS("join"), "above": {"key": "Try again", "pt": pt}}), expect("noop")) for pt in (1, 2, 5)],
+            # The title alone keeps the waiting look (QA-381): its point nearest a key, on the open question and while the answer waits. One
+            # joinAuto alone shows nothing there (a second press is answered "busy"), so the engine wants the catcher's one more too.
+            ("B-idle", "QuestionTitle", None): [("CPB-STEP-TEXT", flow(*CP_JOIN_OPEN, {"tapText": "^Join the waitlist\\?$", "nearestTo": "Auto-run"}), expect("noop"))] * 2,
+            ("B-idle", "QuestionWaits", "slow"): [
+                ("CPB-STEP-TEXT", flow(TAP("Join"), WAIT(1.6), TAP("Auto-run"), WAIT(1.5), NEAR_TEXT("^Join the waitlist\\?$", "^Auto-run$|…$")), expect("sends", command="joinAuto", count=1, exact=True)),
+                # "Confirming with ChargePoint…" with its running seconds (from 10 s after the tap), all along its lower edge.
+                ("CPB-STEP-LOADING", flow(TAP("Join"), WAIT(4), {"tapWaiting": {"match": "^Auto-run$", "after": 14, "caught": True, "along": "^Confirming with ChargePoint…", "every": 12}}),
+                 expect("sends", command="joinAuto", count=1, exact=True))],
+            # The ring before "Accepting…": 13 pt wide, 5 pt from the word.
+            ("04-offer", "RingSpots", "slow"): [("CPW-13-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(3), SENT("accept"), {"tapText": RUNS_AS("accept"), "leftOf": 11.5}), working(ring=True))] * 2,
+            ("21-not-charging", "ClockSpots", None): [("CPW-ALL-RAIL", flow(WAIT(5), SPOT(card=[78, 85])), expect("busy", all=["Keep charging"]))] * 2}
+# The island's bar is 3 pt high: its middle is 25.5 pt over the keys (the line and two gaps between them), 21.5 with "Tap again" in the line's place.
+ALONG = (0.2, 0.5, 0.8)
+def bar_spots(before, key, up, still):
+    return [("DI-X-ALL-TEXT", flow(*before, SPOT(over=key, up=up, along=x)), expect("busy", all=still)) for x in ALONG]
+ISLAND_SPOTS = {("07-offer-no-snoozes", "Leave"): bar_spots([TAP("Leave"), WAIT(5)], "Leave", 25.5, ["Leave", "Not yet"]),
+                ("04-offer", "Accept"): bar_spots([TAP("Accept now"), WAIT(5)], "Accept now", 25.5, ["Accept now", "Not yet"]),
+                ("04-offer", "TapAgain"): bar_spots([TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze"), WAIT(5)], "Accept now", 21.5, ["Accept now", "Not yet"]),
+                ("21-not-charging", "Keep"): bar_spots([WAIT(5)], "Keep charging", 25.5, ["Keep charging"]) + [("DI-X-ALL-TEXT", flow(WAIT(5), SPOT(digit=True)), expect("busy", all=["Keep charging"]))] * 2}
 # A waiting Lights tile is no key, and it stands 6 pt from its neighbours: a tap in its middle or by an edge sends nothing more.
 TILE = lambda **o: flow({"tapTile": dict({"name": "Kitchen"}, **o)})
 LIT_AGAIN, OUT = "Kitchen, On", "Kitchen, Off"   # how its key's label begins
@@ -1184,7 +1212,7 @@ NEAR_HELD = [("W-NEAR-STAMP", flow({"tapWaiting": {"match": "^Open Garage$", "te
 # switched, also at its point nearest that key, at once and a second later (a34adc's first taps on the fix, the same points).
 RELOAD_KEY = "^Check again$"
 READ_HOLD = 6
-NEAREST = {"Alarm": "^Unlock Front Door$", "AlarmArmed": "^Lock Front Door$", "LightsMedium": "^Porch"}
+NEAREST = {"04-offer": RELOAD_KEY, "Alarm": "^Unlock Front Door$", "AlarmArmed": "^Lock Front Door$", "LightsMedium": "^Porch"}
 def stamp_waits(seed, nearest=None):
     held = STUB(readHold=READ_HOLD, **({"id": seed["stage"]} if "stage" in seed else {}), **({"haPatch": seed["haPatch"]} if "haPatch" in seed else {}))
     taps = [(after, {}) for after in (0.1, 1.5, 4)] + [(after, {"toward": nearest}) for after in (0.1, 1) if nearest]   # s after the tap on ↻ returned
@@ -1218,7 +1246,7 @@ SIDE = list(range(4, 134, 12))                             # 2 pt over and under
 def garage_moving(key, command, below):
     return [moving(key, command, GARAGE, FIRST, below, up, SIDE, "stop", "bottom edge") for up in (4.7, 8.7)] + [moving(key, command, GARAGE, FIRST, below, 6.7, xs, "stop", "bottom edge") for xs in DENSE] + [moving(key, command, GARAGE, LAST, below, 6.7, [128, 56] * 9, "stop", "bottom edge")] + [moving(key, command, GARAGE, FIRST, below, 10.9, xs, "stop", "seconds") for xs in (LINE, LINE[::-1])]
 def lock_moving(key, command):
-    return [moving(key, command, LOCK, 3.5, "Garage$", 8.7, list(range(-127, -8, 8)), "locking", "seconds"), moving(key, command, LOCK, 3, "Garage$", 21.9, [11, 13, 15] * 2, "locking", "before the word")]
+    return [moving(key, command, LOCK, 3.5, "Garage$", 8.7, list(range(-127, -8, 8)), "locking", "seconds"), moving(key, command, LOCK, 3, "Garage$", 21.9, [11, 13, 15] * 2, "locking", "busy word"), moving(key, command, LOCK, 3, "Garage$", 21.9, [-28, -22, -17] * 2, "locking", "before the word")]
 def rail_moving(key, command):   # one door: the rail itself says how the step goes
     return [("W-NEAR-MOVING", flow({"tapWaiting": {"match": key, "after": 3.5, "caught": True, "along": "Waiting for|Confirming| front door…$"}}),
              expect("sends", service=command, entity=LOCK, count=1, exact=True))]
@@ -1866,6 +1894,10 @@ def cases():
     for sid, items in NEAR_QUESTIONS.items():
         add_group(f"near:ChargePoint-{sid}:Question", f"testNearChargePointQuestion{sid.split('-')[-1].title()}", "cp-widget", {"stage": sid}, items, extra={"proofOnly": True})
     add_group("near:ChargePoint-B-idle:Inside", "testNearChargePointInside", "cp-widget", {"stage": "B-idle"}, NEAR_INSIDE, extra={"proofOnly": True})
+    for (sid, name, mode), items in CP_SPOTS.items():
+        add_group(f"near:ChargePoint-{sid}:{name}", f"testNearChargePoint{name}", "cp-widget", dict({"stage": sid}, **({"commandMode": mode} if mode else {})), items, extra={"proofOnly": True})
+    for (sid, name), items in ISLAND_SPOTS.items():
+        add_group(f"near:ChargePoint-{sid}:Island{name}", f"testNearChargePointIsland{name}", "cp-island", {"stage": sid}, items, extra={"proofOnly": True})
     for (sid, name), items in {**NEAR_MOVING, ("Alarm", "Stop"): NEAR_STOP[:4], ("Alarm", "Stop2"): NEAR_STOP[4:], ("Alarm", "ArmTopEdge"): NEAR_ARM_TOP_EDGE, ("AlarmArmed", "DisarmTopEdge"): NEAR_DISARM_TOP_EDGE}.items():
         for part in range(0, len(items), 5):   # a send costs two of a method's twelve launches
             add_group(f"near:{sid}:{name}" + (f"P{part // 5 + 1}" if part else ""), f"testNear{sid}{name}" + (f"P{part // 5 + 1}" if part else ""), "widget", NEAR[sid]["seed"], items[part:part + 5], extra=dict({"tellApart": NEAR[sid]["identity"]}, **({"proofOnly": True} if name.startswith(("Again", "Single")) else {})))

@@ -49126,6 +49126,903 @@
    "cases": [
     {
      "expect": {
+      "outcome": "noop"
+     },
+     "id": "near:ChargePoint-B-idle:QuestionFailed#0",
+     "row": "CPB-STEP-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "^Couldn't join$"
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "join"
+        ]
+       },
+       {
+        "stepOpen": [
+         "Couldn't join",
+         "Try again",
+         "Cancel"
+        ]
+       },
+       {
+        "above": {
+         "key": "Try again",
+         "pt": 1
+        },
+        "tapText": "^Couldn't join$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "near:ChargePoint-B-idle:QuestionFailed#1",
+     "row": "CPB-STEP-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "^Couldn't join$"
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "join"
+        ]
+       },
+       {
+        "stepOpen": [
+         "Couldn't join",
+         "Try again",
+         "Cancel"
+        ]
+       },
+       {
+        "above": {
+         "key": "Try again",
+         "pt": 2
+        },
+        "tapText": "^Couldn't join$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "near:ChargePoint-B-idle:QuestionFailed#2",
+     "row": "CPB-STEP-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "^Couldn't join$"
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "join"
+        ]
+       },
+       {
+        "stepOpen": [
+         "Couldn't join",
+         "Try again",
+         "Cancel"
+        ]
+       },
+       {
+        "above": {
+         "key": "Try again",
+         "pt": 5
+        },
+        "tapText": "^Couldn't join$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-B-idle:QuestionFailed",
+   "method": "testNearChargePointQuestionFailed",
+   "proofOnly": true,
+   "seed": {
+    "commandMode": "fail",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "near:ChargePoint-B-idle:QuestionTitle#0",
+     "row": "CPB-STEP-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "stepOpen": [
+         "Join the waitlist?",
+         "Auto-run",
+         "Cancel",
+         "Join"
+        ]
+       },
+       {
+        "nearestTo": "Auto-run",
+        "tapText": "^Join the waitlist\\?$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "near:ChargePoint-B-idle:QuestionTitle#1",
+     "row": "CPB-STEP-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "stepOpen": [
+         "Join the waitlist?",
+         "Auto-run",
+         "Cancel",
+         "Join"
+        ]
+       },
+       {
+        "nearestTo": "Auto-run",
+        "tapText": "^Join the waitlist\\?$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-B-idle:QuestionTitle",
+   "method": "testNearChargePointQuestionTitle",
+   "proofOnly": true,
+   "seed": {
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "joinAuto",
+      "count": 1,
+      "exact": true,
+      "outcome": "sends"
+     },
+     "id": "near:ChargePoint-B-idle:QuestionWaits#0",
+     "row": "CPB-STEP-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Auto-run"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "tapTextNear": [
+         "^Join the waitlist\\?$",
+         "^Auto-run$|…$"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "joinAuto",
+      "count": 1,
+      "exact": true,
+      "outcome": "sends"
+     },
+     "id": "near:ChargePoint-B-idle:QuestionWaits#1",
+     "row": "CPB-STEP-LOADING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 4
+       },
+       {
+        "tapWaiting": {
+         "after": 14,
+         "along": "^Confirming with ChargePoint…",
+         "caught": true,
+         "every": 12,
+         "match": "^Auto-run$"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-B-idle:QuestionWaits",
+   "method": "testNearChargePointQuestionWaits",
+   "proofOnly": true,
+   "seed": {
+    "commandMode": "slow",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "moving": {
+       "line": [],
+       "ring": true
+      },
+      "outcome": "noop"
+     },
+     "id": "near:ChargePoint-04-offer:RingSpots#0",
+     "row": "CPW-13-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
+       },
+       {
+        "leftOf": 11.5,
+        "tapText": "^Accepting…$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "moving": {
+       "line": [],
+       "ring": true
+      },
+      "outcome": "noop"
+     },
+     "id": "near:ChargePoint-04-offer:RingSpots#1",
+     "row": "CPW-13-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
+       },
+       {
+        "leftOf": 11.5,
+        "tapText": "^Accepting…$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-04-offer:RingSpots",
+   "method": "testNearChargePointRingSpots",
+   "proofOnly": true,
+   "seed": {
+    "commandMode": "slow",
+    "stage": "04-offer"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-21-not-charging:ClockSpots#0",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-21-not-charging:ClockSpots#1",
+     "row": "CPW-ALL-RAIL",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "card": [
+          78,
+          85
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-21-not-charging:ClockSpots",
+   "method": "testNearChargePointClockSpots",
+   "proofOnly": true,
+   "seed": {
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Leave",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-07-offer-no-snoozes:IslandLeave#0",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.2,
+         "over": "Leave",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Leave",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-07-offer-no-snoozes:IslandLeave#1",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "Leave",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Leave",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-07-offer-no-snoozes:IslandLeave#2",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.8,
+         "over": "Leave",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-07-offer-no-snoozes:IslandLeave",
+   "method": "testNearChargePointIslandLeave",
+   "proofOnly": true,
+   "seed": {
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandAccept#0",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.2,
+         "over": "Accept now",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandAccept#1",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "Accept now",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandAccept#2",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.8,
+         "over": "Accept now",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-04-offer:IslandAccept",
+   "method": "testNearChargePointIslandAccept",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandTapAgain#0",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 0.15
+       },
+       {
+        "tapWhere": "Snooze"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.2,
+         "over": "Accept now",
+         "up": 21.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandTapAgain#1",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 0.15
+       },
+       {
+        "tapWhere": "Snooze"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "Accept now",
+         "up": 21.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Not yet"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandTapAgain#2",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 0.15
+       },
+       {
+        "tapWhere": "Snooze"
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.8,
+         "over": "Accept now",
+         "up": 21.5
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-04-offer:IslandTapAgain",
+   "method": "testNearChargePointIslandTapAgain",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-21-not-charging:IslandKeep#0",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.2,
+         "over": "Keep charging",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-21-not-charging:IslandKeep#1",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "Keep charging",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-21-not-charging:IslandKeep#2",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "along": 0.8,
+         "over": "Keep charging",
+         "up": 25.5
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-21-not-charging:IslandKeep#3",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "digit": true
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Keep charging"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-21-not-charging:IslandKeep#4",
+     "row": "DI-X-ALL-TEXT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "digit": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-21-not-charging:IslandKeep",
+   "method": "testNearChargePointIslandKeep",
+   "proofOnly": true,
+   "seed": {
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "count": 1,
       "entity": "cover.garage_door",
       "exact": true,
@@ -50163,6 +51060,41 @@
          "caught": true,
          "match": "^Unlock Front Door$",
          "over": "Garage$",
+         "place": "busy word",
+         "shows": "locking",
+         "up": 21.9
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "lock.front_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "lock.unlock"
+     },
+     "id": "near:Alarm:LockRuns#2",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          -28,
+          -22,
+          -17,
+          -28,
+          -22,
+          -17
+         ],
+         "after": 3,
+         "caught": true,
+         "match": "^Unlock Front Door$",
+         "over": "Garage$",
          "place": "before the word",
          "shows": "locking",
          "up": 21.9
@@ -50253,6 +51185,41 @@
           11,
           13,
           15
+         ],
+         "after": 3,
+         "caught": true,
+         "match": "^Lock Front Door$",
+         "over": "Garage$",
+         "place": "busy word",
+         "shows": "locking",
+         "up": 21.9
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "lock.front_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "lock.lock"
+     },
+     "id": "near:AlarmArmed:LockRuns#2",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          -28,
+          -22,
+          -17,
+          -28,
+          -22,
+          -17
          ],
          "after": 3,
          "caught": true,
@@ -53812,6 +54779,62 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ChargePoint-04-offer:StampWaits#3",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "04-offer",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 0.1,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$",
+         "toward": "^Check again$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:ChargePoint-04-offer:StampWaits#4",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "04-offer",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$",
+         "toward": "^Check again$"
+        }
+       }
+      ]
+     }
     }
    ],
    "id": "near:ChargePoint-04-offer:StampWaits",
@@ -56586,5 +57609,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "09d74fc4d7a1d2f89253f5de1f1968e7139bf4f7f0e2fd1ce13f3503a653e47e"
+ "tableSha256": "484800d2b0e5ea19f756a8290ff4b5fdacca087d7c621dea0c3a9515d4bf18af"
 }

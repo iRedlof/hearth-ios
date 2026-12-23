@@ -2175,7 +2175,7 @@
    "flag": "NEW (QA-177; passes with #290)",
    "id": "W-NEAR-MOVING",
    "section": "6e. Beside a key (QA-177)",
-   "target": "the garage row's bottom edge, the place under each door's words where its running seconds were, and the place before the word \"Locking…\" or \"Unlocking…\" where its ring was, and the word \"Opening…\" or \"Closing…\" of a garage that can't stop, about every 3 to 8 pt",
+   "target": "the garage row's bottom edge, the place under each door's words where its running seconds were, the word \"Locking…\" or \"Unlocking…\" and the place before it where its ring was, and the word \"Opening…\" or \"Closing…\" of a garage that can't stop, about every 3 to 8 pt",
    "today": "while a bar and seconds moved there, a tap on them armed the home (2026-12-23); bar, seconds and that ring are gone"
   },
   {

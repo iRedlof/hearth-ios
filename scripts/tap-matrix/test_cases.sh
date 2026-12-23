@@ -349,7 +349,7 @@ for gid, g in seeds.items():
             if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
             if "alertSaid" in s: assert set(s) == {"alertSaid", "lookFor", "never"} and "tap" in steps[i - 1], ("a notification is looked for right after the tap it is about", gid, c["row"]); s = {"alertSaid": s["alertSaid"]}
             if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
-            kind = set(s) - {"sent"} - ({"above"} if "tapText" in s and g["surface"] == "cp-widget" else set()) - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar", "notifies", "asks", "to"} if "settingTap" in s else set()) - ({"is"} if "settingRead" in s else set())   # each beside the step it qualifies
+            kind = set(s) - {"sent"} - ({"above", "nearestTo", "leftOf"} if "tapText" in s and g["surface"] == "cp-widget" else set()) - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar", "notifies", "asks", "to"} if "settingTap" in s else set()) - ({"is"} if "settingRead" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 # A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges by one function, and only once
@@ -851,7 +851,7 @@ for o in ("busy", "opensApp", "sends"): assert cannot_pass([{"id": "g", "cases":
 assert "liveTextLabels(in: frame()).contains(word)" in covered and "changed && workingText == nil" in judge
 # What moves in each working case, and where the app draws it: its own rings, sizes and words.
 moving = {(g["id"], c["row"]): c["expect"]["moving"] for g in groups for c in g["cases"] if c["expect"].get("moving")}
-assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []},
+assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []}, ("near:ChargePoint-04-offer:RingSpots", "CPW-13-WORKING"): {"ring": True, "line": []},
                   ("ws:lock-held", "W-ALL-WORKING"): {"ring": False, "line": ["Locking front door…", "Waiting for the lock…"]},
                   **{(f"cpw:{sid}:slow:{command}", "CPW-ALL-WORKING"): {"ring": True, "line": []} for sid, _, _, command, *_ in cases.CPW_COMMANDS}}, moving
 # Every command names itself while it runs and once it failed: a case that lets any command's words through hides a mix-up (QA-209).
@@ -1005,7 +1005,7 @@ for m, command in (("testNearAlarmGarageRuns", "cover.open_cover"), ("testNearAl
     assert all(b[::-1] in bars for b in bars[:4]) and max(c["target"]["steps"][0]["tapWaiting"]["after"] for c in runs(m)) > 30, "each place at two moments, and again at 31 s"
     assert {t["shows"] for c in runs(m) for t in [c["target"]["steps"][0]["tapWaiting"]]} == {"stop"}, m
 for m, command in (("testNearAlarmLockRuns", "lock.unlock"), ("testNearAlarmArmedLockRuns", "lock.lock")):
-    assert xs(m, "seconds") and xs(m, "before the word") and {c["target"]["steps"][0]["tapWaiting"]["shows"] for c in runs(m)} == {"locking"} and {c["expect"]["service"] for c in byMethod[m]["cases"]} == {command} and not byMethod[m].get("proofOnly"), m
+    assert xs(m, "seconds") and xs(m, "busy word") and max(xs(m, "before the word")) < -13 and {c["target"]["steps"][0]["tapWaiting"]["shows"] for c in runs(m)} == {"locking"} and {c["expect"]["service"] for c in byMethod[m]["cases"]} == {command} and not byMethod[m].get("proofOnly"), m
 assert all(c["expect"]["exact"] and c["expect"]["count"] == 1 for g in near for c in g["cases"] if c["row"] == "W-NEAR-MOVING")
 stop = byMethod["testNearAlarmStop"]["cases"] + byMethod["testNearAlarmStop2"]["cases"]
 assert len(stop) == 7 and {c["expect"]["service"] for c in stop} == {"cover.stop_cover"} and {c["target"]["steps"][-1]["tapInside"].get("side") for c in stop} == {None, "above", "below", "left", "right"}
@@ -1024,12 +1024,28 @@ stamped = {sid for sid, st in cases.NEAR.items() if any(r.get("row") == "W-NEAR-
 assert {g["id"].split(":")[1] for g in waits} == (stamped | {"AlarmArmed"}) | {"ChargePoint-04-offer", "ChargePoint-B-idle"} and stamped >= {"Alarm", "LightsMedium", "BatteriesMedium"}, stamped
 for g in waits:
     steps = [c["target"]["steps"] for c in g["cases"]]
-    sid = g["id"].split(":")[1]; toward = {"Alarm": "^Unlock Front Door$", "AlarmArmed": "^Lock Front Door$", "LightsMedium": "^Porch"}.get(sid)
+    sid = g["id"].split(":")[1]; toward = {"Alarm": "^Unlock Front Door$", "AlarmArmed": "^Lock Front Door$", "LightsMedium": "^Porch", "ChargePoint-04-offer": "^Check again$"}.get(sid)
     assert [(s[1]["tapWaiting"]["after"], s[1]["tapWaiting"].get("toward")) for s in steps] == [(0.1, None), (1.5, None), (4, None)] + ([(0.1, toward), (1, toward)] if toward else [])
     assert all(s[0]["stub"]["readHold"] == 6 and s[1]["tapWaiting"]["held"] and s[1]["tapWaiting"]["caught"] for s in steps) and {c["expect"]["outcome"] for c in g["cases"]} == {"reads"}, g["id"]
     assert all(s[0]["stub"].get("haPatch") == g["seed"].get("haPatch") and s[0]["stub"]["id"] == g["seed"].get("stage", "B-idle") for s in steps), "the card stays the one it was"
 assert eng.index('wait["held"] as? Bool == true') < eng.index("NOT PROVEN: the reload was answered before the tap on the stamp")
 print("ok   QA-177: every card's stamp is tapped while its reload waits")
+# ChargePoint's moving and waiting parts: proof runs only; an open question is proven open before the tap, and stays.
+spots = [g for g in near if any("tapSpot" in s for c in g["cases"] for s in c["target"].get("steps", []))]
+assert {g["method"] for g in spots} == {"testNearChargePoint" + n for n in ("ClockSpots", "IslandLeave", "IslandAccept", "IslandTapAgain", "IslandKeep")}
+assert all(c["expect"]["outcome"] == "busy" and c["expect"]["all"] and "tapSpot" in c["target"]["steps"][-1] for g in spots for c in g["cases"])
+assert all([s["tapSpot"]["along"] for c in g["cases"] for s in c["target"]["steps"][-1:] if "over" in s["tapSpot"]] == [0.2, 0.5, 0.8] for g in spots if g["surface"] == "cp-island")
+spot = eng[eng.index('step["tapSpot"]'):eng.index('step["tapWaiting"]')]; assert spot.index("lies on the key") < spot.index("flowBlankTaps = was") < spot.index("tap(at)") and "if catcher != nil" in spot
+more = {n: byMethod["testNearChargePoint" + n] for n in ("QuestionFailed", "QuestionTitle", "QuestionWaits", "RingSpots")}
+assert all(g.get("proofOnly") for g in [*spots, *more.values()])
+last = {n: [c["target"]["steps"][-1] for c in g["cases"]] for n, g in more.items()}
+assert [s["above"]["pt"] for s in last["QuestionFailed"]] == [1, 2, 5] and all(s["nearestTo"] == "Auto-run" for s in last["QuestionTitle"]) and all(s["leftOf"] == 11.5 for s in last["RingSpots"])
+assert all("stepOpen" in c["target"]["steps"][-2] and c["expect"]["outcome"] == "noop" for n in ("QuestionFailed", "QuestionTitle") for c in more[n]["cases"])
+assert [c["expect"] for c in more["QuestionWaits"]["cases"]] == [{"outcome": "sends", "command": "joinAuto", "count": 1, "exact": True}] * 2
+# One command alone doesn't show where a second tap landed: the verdict on a send wants the catcher's one more as well.
+sends = eng[eng.index('case "sends":\n            let want = tileOpenings'):eng.index('case "opensApp", "exception":')]
+assert "if let was = flowBlankTaps, heldTimes == nil {" in sends and "pass = pass && Self.allCaught(was: was, taken: taken, taps: 1)" in sends
+print("ok   ChargePoint: the places near its keys that move or wait, on the widget and the island, with the count where there is one")
 # On main a key takes taps where it is drawn, never in the area planned for the fix; on the fix no rule may say so.
 assert all(r.get("drawn") for m in once for r in byMethod[m]["near"]) and {g["method"] for g in near for r in g.get("near", []) if r.get("drawn")} == set(once)
 print("ok   QA-177: every card's texts are tapped along their sides, and main's points are measured from the keys as drawn")

@@ -5686,6 +5686,15 @@ final class TapMatrixTests: XCTestCase {
     func testNearChargePointQuestionIdle() throws { try run("testNearChargePointQuestionIdle") }
     func testNearChargePointQuestionPlace() throws { try run("testNearChargePointQuestionPlace") }
     func testNearChargePointInside() throws { try run("testNearChargePointInside") }
+    func testNearChargePointQuestionFailed() throws { try run("testNearChargePointQuestionFailed") }
+    func testNearChargePointQuestionTitle() throws { try run("testNearChargePointQuestionTitle") }
+    func testNearChargePointQuestionWaits() throws { try run("testNearChargePointQuestionWaits") }
+    func testNearChargePointRingSpots() throws { try run("testNearChargePointRingSpots") }
+    func testNearChargePointClockSpots() throws { try run("testNearChargePointClockSpots") }
+    func testNearChargePointIslandLeave() throws { try run("testNearChargePointIslandLeave") }
+    func testNearChargePointIslandAccept() throws { try run("testNearChargePointIslandAccept") }
+    func testNearChargePointIslandTapAgain() throws { try run("testNearChargePointIslandTapAgain") }
+    func testNearChargePointIslandKeep() throws { try run("testNearChargePointIslandKeep") }
     func testNearAlarmGarageRuns() throws { try run("testNearAlarmGarageRuns") }
     func testNearAlarmGarageRunsP2() throws { try run("testNearAlarmGarageRunsP2") }
     func testNearAlarmArmedGarageRuns() throws { try run("testNearAlarmArmedGarageRuns") }
