@@ -4808,6 +4808,10 @@ final class TapMatrixTests: XCTestCase {
         // Another card's read is waited for too, but one that never comes (iOS leaves a card alone that isn't drawn) stops nothing after its limit.
         let two = [r(1970, light), r(2712, climate)]
         XCTAssertEqual(held(two, at: 2850), "wait"); XCTAssertEqual(held(two, at: 3120), "go"); XCTAssertEqual(held(two, at: 3120, own: "states\\.light"), "missed"); XCTAssertEqual(held(two, at: 3120, own: ""), "missed")
+        // The card's own read, once it is nearly due, isn't waited for: Hearth is opened. Another card's never opens it.
+        func opens(_ reads: [P.Read], at now: Double, own: String = own, launched: Double = 0) -> Bool { P.ownDue(P.last(reads, since: launched), own: own, now: now, needs: P.tapTakes) }
+        XCTAssertFalse(opens(one, at: 2647)); XCTAssertTrue(opens(one, at: 2648)); XCTAssertTrue(opens(one, at: 5000)); XCTAssertFalse(opens([r(1808, light)], at: 5000), "opened for another card's read")
+        XCTAssertFalse(opens([r(1808, climate), r(2660, climate)], at: 2670, launched: 2655), "opened again right after it"); XCTAssertFalse(opens([], at: 5000))
         XCTAssertGreaterThan(P.tapTakes, 41.4, "the longest tap measured doesn't fit")
         // Quick and Batteries read once an hour.
         let script = "/api/states/script.goodnight", batteries = "/api/template {%- set ns = namespace(skip=[], l=[]) -%}\n{%- for i in"
@@ -4815,6 +4819,12 @@ final class TapMatrixTests: XCTestCase {
             XCTAssertEqual(held([r(1808, slow)], at: 3500, own: ""), "go", slow); XCTAssertEqual(held([r(1808, slow)], at: 5380, own: ""), "wait", slow); XCTAssertEqual(held([r(1808, slow)], at: 5648, own: ""), "missed", slow)
             XCTAssertNotNil(P.between([r(1808, slow), r(3000, slow)], from: 1, tapped: 2990).unplanned, "an hourly card's read after 20 min was planned"); XCTAssertNil(P.between([r(1808, slow), r(5410, slow)], from: 1, tapped: 5400).unplanned)
         }
+        // Measured again after a wait: the keys and texts a point was worked out from, each where it was.
+        let key = TapMatrix.Item(label: "Porch, On", isButton: true, frame: CGRect(x: 20, y: 200, width: 60, height: 40)), text = TapMatrix.Item(label: "2 on", isButton: false, frame: CGRect(x: 20, y: 160, width: 40, height: 16))
+        func moved(_ i: TapMatrix.Item, _ dy: CGFloat, _ label: String? = nil) -> TapMatrix.Item { TapMatrix.Item(label: label ?? i.label, isButton: i.isButton, frame: i.frame.offsetBy(dx: 0, dy: dy)) }
+        XCTAssertTrue(TapMatrix.stillThere([key, text], in: [text, key])); XCTAssertFalse(TapMatrix.stillThere([key], in: [moved(key, 6), text]), "a key that moved"); XCTAssertFalse(TapMatrix.stillThere([key], in: [moved(key, 0, "Porch, Off")]))
+        XCTAssertFalse(TapMatrix.stillThere([key, text], in: [key]), "a text that went"); XCTAssertFalse(TapMatrix.stillThere([], in: []), "an unread card"); XCTAssertTrue(TapMatrix.stillThere([moved(text, 0, "")], in: [text]), "a clock")
+        XCTAssertTrue(TapMatrix.stillBlank(CGPoint(x: 150, y: 220), in: [key, text])); XCTAssertFalse(TapMatrix.stillBlank(CGPoint(x: 85, y: 220), in: [key, text])); XCTAssertFalse(TapMatrix.stillBlank(CGPoint(x: 150, y: 220), in: []))
         // Hearth's launch makes them all read again. What a key reads for its own command alone is no plan.
         XCTAssertEqual(held([r(100, climate), r(900, climate)], at: 990, launched: 890), "go"); XCTAssertEqual(held([r(100, climate)], at: 990, launched: 890), "go")
         XCTAssertEqual(held([r(100, nil), r(100.2, "/api/states/light.kitchen")], at: 1000, own: ""), "go"); XCTAssertEqual(held([r(50, climate), r(100, nil), r(101, climate)], at: 980), "wait")

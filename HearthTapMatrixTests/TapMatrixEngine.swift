@@ -364,6 +364,9 @@ final class TapMatrix {
         operations = Self.operations(of: target, expect: expect, keys: operationKeys)
         currentStepWords = expect["outcome"] as? String == "step" ? expect["all"] as? [String] : nil
         stepBefore = nil; keysBefore = nil; rehostFault = nil
+        if target["kind"] as? String == "point", let why = waitFirst(expect, reseed: reseed) {
+            return record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: \(why)")
+        }
         guard ensureBase(frame: frame, base: base, reseed: reseed) else {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: \(baseFault ?? "base not shown")")
         }
@@ -372,7 +375,7 @@ final class TapMatrix {
         // answer key where the next case's key had been (rerun 1: an "Accept now" answered by "Snooze").
         readCache = nil
         if !base.isEmpty { settle(frame()) }
-        if target["kind"] as? String == "point", expect["outcome"] as? String ?? "noop" == "noop", let why = expectCaught(&expect) {
+        if target["kind"] as? String == "point", expect["outcome"] as? String ?? "noop" == "noop", let why = expectCaught(&expect, reseed: reseed, measured: { self.ensureBase(frame: frame, base: base, reseed: reseed) }) {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: \(why)")
         }
         let f = frame()
@@ -879,6 +882,9 @@ final class TapMatrix {
             }
             let row = rule["row"] as? String ?? "?"
             if skipped(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + name) { continue }
+            if !item.isButton, let why = waitFirst(rule["expect"] as? [String: Any] ?? [:], reseed: reseed) {
+                record(gid: gid, row: row, target: name, pass: false, detail: "HARNESS FAULT: \(why)"); continue
+            }
             guard ensureBase(frame: frame, base: base, reseed: reseed) else {
                 record(gid: gid, row: row, target: name, pass: false, detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
             }
@@ -929,7 +935,9 @@ final class TapMatrix {
                 }
                 expect["coveredPoint"] = true
             }
-            if !item.isButton, expect["outcome"] as? String ?? "noop" == "noop", let why = expectCaught(&expect) {
+            if !item.isButton, expect["outcome"] as? String ?? "noop" == "noop", let why = expectCaught(&expect, reseed: reseed, measured: {
+                self.ensureBase(frame: frame, base: base, reseed: reseed) && Self.stillThere([Item(label: clock == nil ? item.label : "", isButton: false, frame: f)], in: self.labels(in: frame()))
+            }) {
                 record(gid: gid, row: row, target: name, pass: false, detail: "HARNESS FAULT: \(why)"); continue
             }
             let before = (expect["outcome"] as? String ?? "noop") == "noop" ? freshBodyHash(frame()) : bodyHash(frame()), seq = caseStart()
@@ -968,6 +976,10 @@ final class TapMatrix {
             // Every point, no cap (review I9): a card with 5 keys has up to 20.
             for (name, p) in points {
                 if skipped(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)") { continue }
+                if let why = waitFirst(edge["expect"] as? [String: Any] ?? [:], reseed: reseed) {
+                    record(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)", pass: false, detail: "HARNESS FAULT: \(why)"); continue
+                }
+                let waited = heldLast
                 guard ensureBase(frame: frame, base: base, reseed: reseed) else {
                     record(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)", pass: false,
                            detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
@@ -975,7 +987,9 @@ final class TapMatrix {
                 operations = []   // a point expects no command
                 var expect = edge["expect"] as? [String: Any] ?? ["outcome": "noop"]
                 expect["nearest"] = Self.nearestKeys(to: p, buttons, areas: areas)
-                if let why = expectCaught(&expect) {
+                if let why = expectCaught(&expect, waited: waited, reseed: reseed, measured: {
+                    self.ensureBase(frame: frame, base: base, reseed: reseed) && Self.stillThere(buttons, in: self.labels(in: frame()))
+                }) {
                     record(gid: gid, row: edge["row"] as? String ?? "?", target: "edge 3 pt \(name)", pass: false, detail: "HARNESS FAULT: \(why)"); continue
                 }
                 let before = freshBodyHash(frame()), seq = caseStart()   // edges and blank points are no-ops
@@ -988,6 +1002,10 @@ final class TapMatrix {
         if let blank = rules.first(where: { $0["blank"] as? Bool == true }) {
             for (i, p) in blankPoints(in: f, items: items).enumerated() {
                 if skipped(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i)") { continue }
+                if let why = waitFirst(blank["expect"] as? [String: Any] ?? [:], reseed: reseed) {
+                    record(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i)", pass: false, detail: "HARNESS FAULT: \(why)"); continue
+                }
+                let waited = heldLast
                 guard ensureBase(frame: frame, base: base, reseed: reseed) else {
                     record(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i)", pass: false,
                            detail: "HARNESS FAULT: \(baseFault ?? "base not shown")"); continue
@@ -995,7 +1013,9 @@ final class TapMatrix {
                 operations = []   // a point expects no command
                 let target = "blank \(i) (\(Int(p.x - f.minX)),\(Int(p.y - f.minY)))"
                 var expect = blank["expect"] as? [String: Any] ?? ["outcome": "noop"]
-                if let why = expectCaught(&expect) {
+                if let why = expectCaught(&expect, waited: waited, reseed: reseed, measured: {
+                    self.ensureBase(frame: frame, base: base, reseed: reseed) && Self.sameFrame(frame(), f) && Self.stillBlank(p, in: self.labels(in: frame()))
+                }) {
                     record(gid: gid, row: blank["row"] as? String ?? "?", target: target, pass: false, detail: "HARNESS FAULT: \(why)"); continue
                 }
                 let before = freshBodyHash(frame()), seq = caseStart()   // edges and blank points are no-ops
@@ -1211,8 +1231,10 @@ final class TapMatrix {
     }
 
     /// Before a tap that may cause no read: waits while a widget's planned read is due, then until the log is quiet. The fault, or nil.
-    /// `watch`: how long the tap is watched beyond the usual.
-    private func clearOfPlannedReads(watch: TimeInterval = 0) -> String? {
+    /// `watch`: how long the tap is watched beyond the usual. When it is the card's own read that is due, Hearth is opened once instead
+    /// (`reseed`), while the method has launches to spare: iOS may leave a card unread that is being tapped. After any wait `heldLast` is
+    /// true, and whatever was measured before it has to be measured again.
+    private func clearOfPlannedReads(watch: TimeInterval = 0, reseed: () -> Void) -> String? {
         heldLast = false
         guard catcher == "widget" else { return quietLog() ? nil : "NOT TAPPED: the card's own reads didn't end in 45 s" }
         let began = Date()
@@ -1225,8 +1247,14 @@ final class TapMatrix {
         }
         while true {
             guard takeReads() else { return "NOT TAPPED: the stub's log couldn't be read" }
+            if PlannedReads.ownDue(PlannedReads.last(planned.reads, since: launchedAt), own: ownRead, now: Date().timeIntervalSince1970, needs: PlannedReads.tapTakes + watch),
+               launches + 1 + Self.nearLaunchReserve <= Render.maxLaunchesPerTest {
+                heldLast = true; due = "the card's own read was due, and Hearth was opened for it"
+                if let why = readAgain(reseed) { return why }
+                continue
+            }
             switch PlannedReads.hold(PlannedReads.last(planned.reads, since: launchedAt), own: ownRead, now: Date().timeIntervalSince1970, needs: PlannedReads.tapTakes + watch) {
-            case .missed(let why): return "NOT TAPPED, not run: the card's planned read didn't come in \(Int(PlannedReads.limit)) s more than its 15 min: \(why)"
+            case .missed(let why): return "NOT TAPPED, not run: the card's planned read didn't come in \(Int(PlannedReads.limit)) s more than its own time: \(why)"
             case .wait(let why):
                 if !heldLast { heldLast = true; due = why; NSLog("TAPMATRIX-HOLD starts: %@", why) }
                 Thread.sleep(forTimeInterval: 2)
@@ -1239,11 +1267,35 @@ final class TapMatrix {
         }
     }
 
+    /// The last tap is listened to in full and its verdict closed, then Hearth is opened: every widget reads again, and nothing is due for
+    /// another while. The fault, or nil.
+    private func readAgain(_ reseed: () -> Void) -> String? {
+        listenAfterTheLast(); caseStart()
+        reseed()
+        let until = Date().addingTimeInterval(40)
+        while Date() < until {
+            guard takeReads() else { return "NOT TAPPED: the stub's log couldn't be read" }
+            if PlannedReads.last(planned.reads, since: launchedAt).keys.contains(where: { PlannedReads.isOwn($0, ownRead) }) { return nil }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        return "NOT TAPPED, not run: the card didn't read in 40 s after Hearth was opened"
+    }
+
+    /// The same wait before a no-op's card is even looked at, so that hardly any falls between measuring it and the tap.
+    private func waitFirst(_ expect: [String: Any], reseed: () -> Void) -> String? {
+        heldLast = false
+        guard catcher == "widget", expect["outcome"] as? String ?? "noop" == "noop" else { return nil }
+        return clearOfPlannedReads(watch: PlannedReads.ahead + (expect["quietFor"] as? Double ?? 0), reseed: reseed)
+    }
+
     /// Before a tap that must reach no key of a Home Screen card (beside a key, a blank point, a text): its log is quiet
     /// and its catcher's count is known, and `expect` then asks for no read and exactly one more taken. The fault, or nil.
-    private func expectCaught(_ expect: inout [String: Any]) -> String? {
+    /// `measured`: whether the card still is as the point was worked out from, asked after a wait here, or before (`waited`).
+    private func expectCaught(_ expect: inout [String: Any], waited: Bool = false, reseed: () -> Void, measured: () -> Bool) -> String? {
         guard catcher != nil else { return nil }
-        if let why = clearOfPlannedReads(watch: expect["quietFor"] as? Double ?? 0) { return why }
+        if let why = clearOfPlannedReads(watch: expect["quietFor"] as? Double ?? 0, reseed: reseed) { return why }
+        if waited || heldLast, !measured() { return "NOT TAPPED: after the wait for a planned read the card isn't as it was measured before it" }
+        guard quietLog() else { return "NOT TAPPED: the card's own reads didn't end in 45 s" }   // measuring again can have opened Hearth
         let taken = blankTaps()
         if taken == -1 { return "NOT TAPPED: the catcher's count can't be read" }
         expect["noReads"] = true; expect["blankTaps"] = taken
@@ -1297,7 +1349,8 @@ final class TapMatrix {
         if let overlay = systemOverlay() { return fault("OVERLAY: \(overlay)") }
         let noop = t.expect["outcome"] as? String == "noop"
         if noop {   // held here, before anything is measured
-            if let why = clearOfPlannedReads(watch: t.expect["quietFor"] as? Double ?? 0) { return fault(why) }
+            if let why = clearOfPlannedReads(watch: PlannedReads.ahead + (t.expect["quietFor"] as? Double ?? 0), reseed: reseed) { return fault(why) }
+            if heldLast, !ensureBase(frame: frame, base: base, reseed: reseed) { return fault(baseFault ?? "base not shown") }
         } else {
             guard quietLog() else { return fault("NOT TAPPED: the card's own reads didn't end in 45 s") }
         }
@@ -1317,8 +1370,7 @@ final class TapMatrix {
         operations = [t.expect["service"] as? String].compactMap { $0 }
         var expect = t.expect
         if noop {
-            if let why = expectCaught(&expect) { return fault(why) }
-            if heldLast, !inPlace(frame()) { return fault("NOT TAPPED: '\(t.key.label)' moved while the tap was held") }
+            if let why = expectCaught(&expect, reseed: reseed, measured: { self.ensureBase(frame: frame, base: base, reseed: reseed) && inPlace(frame()) }) { return fault(why) }
         }
         let before = noop ? freshBodyHash(frame()) : bodyHash(frame())
         if noop { keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame()) }
@@ -1327,6 +1379,14 @@ final class TapMatrix {
         judge(gid: gid, row: t.row, target: t.target, expect: expect, seq: seq, before: before, frame: frame)
         restore(gid: gid, frame: frame, base: base, reseed: reseed)
     }
+
+    /// Every one of `items` is drawn where it was, and says the same ("": whatever it says, a clock). An unread card has none. Pure, self-tested.
+    static func stillThere(_ items: [Item], in now: [Item]) -> Bool {
+        !now.isEmpty && items.allSatisfy { i in now.contains { $0.isButton == i.isButton && (i.label.isEmpty || $0.label == i.label) && sameFrame($0.frame, i.frame) } }
+    }
+
+    /// Nothing the card draws is at `p`, or within the 8 pt `blankPoints` keeps. An unread card proves nothing. Pure, self-tested.
+    static func stillBlank(_ p: CGPoint, in now: [Item]) -> Bool { !now.isEmpty && !now.contains { $0.frame.insetBy(dx: -8, dy: -8).contains(p) } }
 
     static func sameFrame(_ a: CGRect, _ b: CGRect) -> Bool {
         abs(a.minX - b.minX) <= 1 && abs(a.minY - b.minY) <= 1 && abs(a.width - b.width) <= 1 && abs(a.height - b.height) <= 1

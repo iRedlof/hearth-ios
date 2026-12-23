@@ -16,6 +16,7 @@ struct PlannedReads {
     /// From the hold's end to the last look at the log: the pictures before the tap, 5.2 s of watching, the pictures after it. The longest of
     /// 135 taps took 41.4 s (2026-12-22, the review of 2868f7f3).
     static let tapTakes = 60.0
+    static let ahead = 20.0       // a wait before the card is measured also leaves time for measuring it
 
     private(set) var reads: [Read] = []
     private(set) var end = 0      // the log's place up to which they are known
@@ -51,6 +52,11 @@ struct PlannedReads {
     }
 
     static func isOwn(_ asked: String, _ own: String) -> Bool { own.isEmpty || asked.range(of: own, options: .regularExpression) != nil }
+
+    /// Whether the card's own read is due, or nearly: then Hearth is opened once, which makes every widget read, instead of waiting for iOS.
+    static func ownDue(_ last: [String: Double], own: String, now: Double, needs: Double) -> Bool {
+        last.contains { isOwn($0.key, own) && now + needs >= $0.value + every($0.key) }
+    }
 
     enum Hold: Equatable { case go, wait(String), missed(String) }
 

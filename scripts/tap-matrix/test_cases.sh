@@ -840,7 +840,7 @@ def together(only): return subprocess.run([sys.executable, "-I", "-c", rule_, do
 assert "needs a Simulator to itself" in together("testNearAlarmGate,testNearLightsLargeGate") and "needs a Simulator to itself" in together("testApp,testNearAlarmGate") and together("testNearAlarmGate") == together("testApp,testNearAlarm") == ""
 assert {g["ownRead"] for g in near if g["seed"].get("gallery") == "Home Alarm"} == {"^/api/states/alarm_control_panel\\."}
 engine_ = open(sys.argv[1] + "/../../HearthTapMatrixTests/TapMatrixEngine.swift", encoding="utf-8").read(); hold = engine_[engine_.index("private func nearTap("):]; hold = hold[:hold.index("\n    }\n")]
-assert hold.index("clearOfPlannedReads(") < hold.index("func inPlace(") < hold.index("expectCaught(&expect)") < hold.index("freshBodyHash(") < hold.index("caseStart()") < hold.index("        tap("), "something measured before the hold is used after it"
+assert hold.index("clearOfPlannedReads(") < hold.index("func inPlace(") < hold.index("expectCaught(&expect,") < hold.index("freshBodyHash(") < hold.index("caseStart()") < hold.index("        tap("), "something measured before the hold is used after it"
 assert engine_.count("PlannedReads.hold(") == 2 and "PlannedReads" not in engine_[engine_.index("    private func judge(gid"):engine_.index("    private func restore(gid")], "a verdict asks about the plan"
 print("ok   gate: a Gate runs alone, its taps wait before anything is measured, and no verdict asks about the plan")
 print("ok   QA-177: run.sh leaves the proof's repeats out of a full run and all of them out of any scope; --only runs one")
@@ -935,12 +935,17 @@ for sid, st in cases.NEAR.items():
         assert all(c["entity"].count(".") == 1 for c in e["calls"]), sid
         if "set_temperature" in e["service"]: assert sorted(c["step"] for c in e["calls"]) == [-1.0, 1.0], sid
 for n in ("near", "nearTap"): assert fn(n)
-t = fn("nearTap"); order = ["clearOfPlannedReads(", "quietLog()", "sameFrame(", "expectCaught(&expect)", "caseStart()", "tap(CGPoint"]
+t = fn("nearTap"); order = ["clearOfPlannedReads(", "quietLog()", "sameFrame(", "expectCaught(&expect,", "caseStart()", "tap(CGPoint"]
 assert [t.index(x) for x in order] == sorted(t.index(x) for x in order), "the key's place, the quiet log and the catcher's count are read before the tap"
 w = fn("clearOfPlannedReads"); assert w.index("case .missed(let why): return") < w.index("case .go:") < w.index("guard quietLog() else { return") < w.index("== .go { return nil }") and w.count("return nil }") == 1, "a tap goes ahead without its quiet moment"
+# The card's own read is fetched by opening Hearth, within the method's launches; the last tap is judged to its end first, and the read has to come.
+assert w.index("PlannedReads.ownDue(") < w.index("launches + 1 + Self.nearLaunchReserve <= Render.maxLaunchesPerTest") < w.index("heldLast = true") < w.index("readAgain(reseed)") < w.index("PlannedReads.hold("), w
+again = fn("readAgain"); assert again.index("listenAfterTheLast(); caseStart()") < again.index("        reseed()\n") < again.index("PlannedReads.isOwn($0, ownRead)") < again.index('return "NOT TAPPED, not run:') and again.count("return nil }") == 1, again
+# After a wait every caller proves again what its point was measured from, or nothing is tapped.
+assert engine_.count("expectCaught(&expect") == engine_.count("measured: {") == 5 and engine_.count("waited: waited") == 2 and engine_.count("waitFirst(") == 5, "a caller that taps a point from before the wait"
 quick, batteries = [re.search(rf'kind: "com.rohit.hearth.{k}".*?addingTimeInterval\((\d+) \* 60\)', open("HearthWidgets/HearthWidgetBundle.swift", encoding="utf-8").read(), re.S)[1] for k in ("quick", "battery")]
 assert (quick, batteries) == ("60", "60") and "{%- set ns = namespace(skip=[], l=[]) -%}" == re.search(r'BATTERY_TEMPLATE = """\n(.*)\n', open("HearthKit/Sources/HearthKit/Battery.swift", encoding="utf-8").read())[1], "a card reads at another pace than PlannedReads says"
-c = fn("expectCaught"); assert c.index("clearOfPlannedReads(") < c.index("blankTaps()") and 'expect["noReads"] = true; expect["blankTaps"] = taken' in c
+c = fn("expectCaught"); assert c.index("clearOfPlannedReads(") < c.index("if waited || heldLast, !measured() { return") < c.index("blankTaps()") and 'expect["noReads"] = true; expect["blankTaps"] = taken' in c
 j = fn("judge"); assert 'pass = pass && Self.caught(reads: after.reads, noReads: noReads, was: landed?.0, now: landed?.1)\n        case "reads"' in j
 print("ok   QA-177: an edge tap needs its own key's command; a no-op beside a key reads nothing and lands on the catcher")
 import importlib.util
@@ -965,10 +970,10 @@ assert not readable('{"widget": "not read: x"}', ",widget") and not readable('{"
 p = fn("perform"); assert p.index("flowBlankTaps = blankTaps()") < p.index("NearPoints.nearest(in: hits[0].frame") and "taken != was + 1 { pass = false }" in fn("judge") and "flowBlankTaps = nil" in fn("runCase")
 print("ok   QA-177: the catcher's count is a number, 0 before the first, and never a guess")
 # Off a key on a Home Screen card, every tap needs the catcher's own proof: the edges, the blank points and the texts alike.
-d = fn("discover"); assert d.count("expectCaught(&expect)") == 3, "an edge, blank or text tap isn't proven to have landed"
+d = fn("discover"); assert d.count("expectCaught(&expect,") == 3, "an edge, blank or text tap isn't proven to have landed"
 for part in (d[d.index('"edge"'):d.index('"blank"] as? Bool')], d[d.index('"blank"] as? Bool'):]):
-    assert part.index("expectCaught(&expect)") < part.index("caseStart()") < part.index("tap(p)") < part.index("expect: expect"), "the log is quiet and the count read before the tap, and judged after it"
-assert "expectCaught(&expect)" in fn("nearTap") and "Self.caught(" in fn("judge")
+    assert part.index("expectCaught(&expect,") < part.index("caseStart()") < part.index("tap(p)") < part.index("expect: expect"), "the log is quiet and the count read before the tap, and judged after it"
+assert "expectCaught(&expect," in fn("nearTap") and "Self.caught(" in fn("judge")
 assert 'catcher = "chargePoint"' in fn("runCard") and 'catcher = "widget"' in fn("runWidget"), "each card's own catcher is counted"
 left, reads = cases.not_proven_landed(groups), cases.reads_not_judged(groups)
 assert {"LA-ALL-EDGE", "LA-ALL-BLANK", "LA-ALL-INERT", "DI-X-ALL-BLANK", "DI-X-INLINE", "DI-X-CHARGING", "DI-X-WORKING"} <= set(left), left
@@ -1018,7 +1023,7 @@ assert greyed == {"ws:thermo-choices": 1, "ws:lights-unavailable": 2, "ws:thermo
 rest = {r for r, s, how in cases.off_key_rows(groups) if how == "atRest"}
 assert rest == {"W-LIGHTS-UNAVAIL", "W-THERMO-FAILED", "W-THERMO-LITKEY", "W-TILE-UNAVAIL", "W-ALL-DISABLED"}, rest
 doc = json.load(open(docs + "cases.json")); assert doc["notProvenLanded"] == left and doc["readsNotJudged"] == reads
-r = fn("runCase"); assert r.index("expectCaught(&expect)") < r.index("caseStart()") < r.index("perform(target"), "a point's count is read before its tap"
+r = fn("runCase"); assert r.index("expectCaught(&expect,") < r.index("caseStart()") < r.index("perform(target"), "a point's count is read before its tap"
 t = p[p.index('step["tapText"] as? String'):p.index('step["tapTextNear"]')]
 assert t.index("quietLog()") < t.index("flowBlankTaps = blankTaps()") < t.index("flowReadsFrom = quietAt") < t.index("el.tap()"), "a text's count is read before its tap"
 assert 'expect["blankTaps"] as? Int ?? flowBlankTaps' in j and "flowReadsFrom != nil" in j and 'catcher = "chargePoint"' in fn("runPlaceholder")
