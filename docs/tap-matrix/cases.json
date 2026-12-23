@@ -21471,6 +21471,175 @@
     {
      "expect": {
       "outcome": "opensApp",
+      "screen": "widgetPage",
+      "title": "Hidden lights"
+     },
+     "id": "app:9#0",
+     "row": "APP-HOME-STRIP-LIGHTS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stripTap": "Lights"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage",
+      "title": "Real changes only, from the last day."
+     },
+     "id": "app:9#1",
+     "row": "APP-HOME-STRIP-ACTIVITY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stripTap": "Activity"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage",
+      "title": "Tap the widget to open the Tesla app."
+     },
+     "id": "app:9#2",
+     "row": "APP-HOME-STRIP-CAR",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stripTap": "Car"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage",
+      "title": "Room sensors"
+     },
+     "id": "app:9#3",
+     "row": "APP-HOME-STRIP-THERMOSTAT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stripTap": "Thermostat"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage",
+      "title": "Scripts, "
+     },
+     "id": "app:9#4",
+     "row": "APP-HOME-STRIP-QUICK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stripTap": "Quick actions"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage",
+      "title": "Tiles, "
+     },
+     "id": "app:9#5",
+     "row": "APP-HOME-STRIP-FAVOURITES",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stripTap": "Favourites"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:9",
+   "method": "testAppScreens09",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage",
+      "title": "Replaceable batteries only"
+     },
+     "id": "app:10#0",
+     "row": "APP-HOME-STRIP-BATTERIES",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stripTap": "Batteries"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "widgetPage",
+      "title": "ChargePoint, "
+     },
+     "id": "app:10#1",
+     "row": "APP-HOME-STRIP-CHARGEPOINT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stripTap": "ChargePoint"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "addWidgetGallery",
+      "title": "Add a widget"
+     },
+     "id": "app:10#2",
+     "row": "APP-HOME-STRIP-ADD",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stripTap": "Add"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:10",
+   "method": "testAppScreens10",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
       "screen": "homeAssistantPage",
       "title": "Home Assistant"
      },
@@ -22215,5 +22384,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "157991f6750c41aa237cfe5b0c68f804fec5a50303e6f1e5fe350b02ab8111b2"
+ "tableSha256": "df207eced184bea9c50b78bfc98748dc944db941cb180510b3681ffbd6b8ccf0"
 }

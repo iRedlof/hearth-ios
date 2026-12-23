@@ -309,8 +309,15 @@ MADE = {"3 AM", "HBR7-14", "Step 1 of 1"}   # put together as the app runs: a ti
 for gid, g in seeds.items():
     for c in g["cases"]:
         for s in c["target"].get("steps") or []:
-            for label in (s.get("appTap"), s.get("appSwitch")):
+            for label in (s.get("appTap"), s.get("appSwitch"), s.get("stripTap")):
                 assert not label or label in MADE or f'"{label}"' in words, ("no source has this label", gid, c["row"], label)
+# Every tile of "Your widgets" once, and the words that prove its page are the app's own, never what another tile's case proves.
+strip = {c["target"]["steps"][0]["stripTap"]: c["expect"] for g in seeds.values() for c in g["cases"] if "stripTap" in (c["target"].get("steps") or [{}])[0]}
+kinds = open("HearthKit/Sources/HearthKit/Home/HomeWidgetInventory.swift", encoding="utf-8").read().split("var displayName")[1].split("\n    }\n")[0]
+assert set(strip) == set(__import__("re").findall(r'"([^"]+)"', kinds)) - {"Alarm"} | {"Add"}, ("a widget has no tile case", set(strip))
+for tile, want in strip.items(): assert want["title"].rstrip(", ") in words, (tile, want)
+titles_ = [w["title"] for w in strip.values()]
+assert not [(a, b) for a in titles_ for b in titles_ if a is not b and a.startswith(b)], "two tiles share their proof"
 print("ok   every label the cases tap in the app is one of its own words")
 print("ok   a key's word is tapped again only once its step is seen drawn (the early taps: then 'Tap again')")
 # The Lock Screen's words are the drawn ones, from the app's own source (testLiveActivity12, 2026-12-22: it looked for the spoken one).

@@ -3683,6 +3683,22 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertTrue((drag([at(818)]) ?? 0) < -100, "a key on the home indicator wasn't scrolled away from it")
         XCTAssertNil(drag([at(800)]), "a key on the screen was scrolled before any scroll was needed")
         XCTAssertNil(drag([at(400)], true), "the scroll went on past the key")
+        // "Your widgets": the tile in that row, never the heading's "Add" or the Connections row of the same name.
+        let heading = CGRect(x: 32, y: 200, width: 100, height: 16), below = CGRect(x: 32, y: 460, width: 100, height: 16)
+        func tile(_ x: CGFloat, y: CGFloat = 230, kind: String = "Button") -> TapMatrix.AppMatch {
+            TapMatrix.AppMatch(kind: kind, label: "Add", frame: CGRect(x: x, y: y, width: 174, height: 200), isText: kind == "Text")
+        }
+        let small = TapMatrix.AppMatch(kind: "Button", label: "Add", frame: CGRect(x: 320, y: 192, width: 66, height: 32), isText: false)
+        XCTAssertEqual(TapMatrix.stripTile([small, tile(1504)], heading: heading, next: below), tile(1504), "the heading's Add hid the tile")
+        XCTAssertNil(TapMatrix.stripTile([small], heading: heading, next: below), "the heading's Add was taken for the tile")
+        XCTAssertNil(TapMatrix.stripTile([tile(16, y: 490)], heading: heading, next: below), "a Connections row was taken for the tile")
+        XCTAssertNil(TapMatrix.stripTile([tile(16), tile(202)], heading: heading, next: below), "one of two tiles was picked")
+        XCTAssertNil(TapMatrix.stripTile([tile(16, kind: "Text")], heading: heading, next: below), "a text was taken for the tile")
+        XCTAssertNil(TapMatrix.stripDrag(tile(16).frame, screen: phone), "a tile on the screen was dragged")
+        XCTAssertTrue((TapMatrix.stripDrag(tile(1504).frame, screen: phone) ?? 0) < -100, "a tile to the right wasn't dragged to")
+        XCTAssertTrue((TapMatrix.stripDrag(tile(-600).frame, screen: phone) ?? 0) > 100, "a tile to the left wasn't dragged to")
+        XCTAssertTrue(abs(TapMatrix.stripDrag(tile(5000).frame, screen: phone) ?? 999) < phone.width, "the drag leaves the screen")
+        XCTAssertNotNil(TapMatrix.stripDrag(tile(phone.width - 100).frame, screen: phone), "a tile half off the screen was tapped")
         // A row on the home indicator with its own title above it is scrolled to; any other text on the screen stops that.
         let low = TapMatrix.AppMatch(kind: "Button", label: "Card style, Classic", frame: CGRect(x: 16, y: 818, width: 370, height: 62), isText: false, inside: [at(790, kind: "Text")])
         XCTAssertEqual(TapMatrix.toScroll(found: [at(790, kind: "Text")], refused: [low]), [low], "a row's own title stopped the scroll to it")
@@ -4170,6 +4186,8 @@ final class TapMatrixTests: XCTestCase {
     func testAppScreens06() throws { try run("testAppScreens06") }
     func testAppScreens07() throws { try run("testAppScreens07") }
     func testAppScreens08() throws { try run("testAppScreens08") }
+    func testAppScreens09() throws { try run("testAppScreens09") }
+    func testAppScreens10() throws { try run("testAppScreens10") }
     func testAppSheets00() throws { try run("testAppSheets00") }
     func testAppSheets01() throws { try run("testAppSheets01") }
     func testAppSheets02() throws { try run("testAppSheets02") }
