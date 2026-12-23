@@ -158,23 +158,43 @@ def save_settings(change):
     return None
 
 
-def blank_taps(key):
+def blank_taps(key, method=None):
     """How often a card's catcher was tapped. 0 before the first; an error's text when it can't be read."""
-    said = app_group_value(key)
+    said = app_group_value(key, method)
     if said is None:
         return 0
     return int(said) if said.isdigit() else said if said.startswith(("not read:", "no App Group:")) else f"not a count: {said[:80]}"
 
 
-def app_group_value(key):
+GROUP = {"of": None, "path": None}   # the App Group's folder, kept for the test method that asked: the next one can find the app installed anew
+
+
+def app_group_value(key, method=None):
     """One value in the app's App Group, as text, read through the Simulator's own `defaults`, so it is never a stale file. None: there is no
-    such key; "not read: …" or "no App Group: …" when it can't be read."""
+    such key; "not read: …" or "no App Group: …" when it can't be read. `method`: the asking method's own mark; its folder is looked up once.
+    Only a value that was read is taken from a kept folder: anything else, "no such key" too, is asked again where the app is now."""
+    of = (DATA.get("udid"), method)
+    with LOCK:
+        kept = GROUP["path"] if method and GROUP["of"] == of else None
+    if kept and os.path.isdir(kept):
+        try:
+            out = subprocess.run(["xcrun", "simctl", "spawn", DATA["udid"], "defaults", "read", kept + "/Library/Preferences/group.com.rohit.hearth", key],
+                                 capture_output=True, text=True, timeout=20)
+            if out.returncode == 0:
+                return out.stdout.strip()
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+    with LOCK:
+        GROUP.update(of=None, path=None)
     run = lambda *a: subprocess.run(["xcrun", "simctl", *a], capture_output=True, text=True, timeout=20)
     try:
         group = run("get_app_container", DATA["udid"], "com.rohit.hearth", "group.com.rohit.hearth")
         if group.returncode != 0:
             return f"no App Group: {group.stderr.strip()[:200]}"
         out = run("spawn", DATA["udid"], "defaults", "read", group.stdout.strip() + "/Library/Preferences/group.com.rohit.hearth", key)
+        if method and out.returncode == 0:
+            with LOCK:
+                GROUP.update(of=of, path=group.stdout.strip())
     except (subprocess.TimeoutExpired, OSError, TypeError) as error:
         return f"not read: {error}"
     if out.returncode != 0:
@@ -184,9 +204,9 @@ def app_group_value(key):
     return out.stdout.strip()
 
 
-def card_due(key="cp.widget.nextReadAt"):
+def card_due(key="cp.widget.nextReadAt", method=None):
     """When ChargePoint's widget asked to be read next (seconds since 1970); None: no such key (a build before #290, or nothing drawn yet)."""
-    said = app_group_value(key)
+    said = app_group_value(key, method)
     if said is None or said.startswith(("not read:", "no App Group:")):
         return said
     return float(said) if re.fullmatch(r"\d+(\.\d+)?", said) else f"not a time: {said[:80]}"
@@ -653,15 +673,17 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/_stub/probe" and method == "POST":   # proof, after a case's wait, that the stub was taking requests
             record({"kind": "probe", "id": (parsed or {}).get("id")})
             return self.reply(200, {"ok": True})
-        if p == "/_stub/blank-taps":
-            return self.reply(200, {kind: blank_taps(key) if kind in DATA["catchers"] else None
-                                    for kind, key in (("widget", "widget.blankTaps"), ("chargePoint", "cp.widget.blankTaps"))})
+        if p == "/_stub/blank-taps":   # with "card" only that card's; without, both (the check at a session's start)
+            q = parse_qs(u.query)
+            card, asking = (q.get("card") or [None])[0], (q.get("method") or [None])[0]
+            return self.reply(200, {kind: blank_taps(key, asking) if kind in DATA["catchers"] else None
+                                    for kind, key in (("widget", "widget.blankTaps"), ("chargePoint", "cp.widget.blankTaps")) if card in (None, kind)})
         if p == "/_stub/tile-card":
             return self.reply(200, tile_card(parse_qs(u.query).get("size", [""])[0]))
         if p == "/_stub/card-due":
             if method == "POST":   # ChargePoint's card made overdue: its next read was due so many seconds ago
                 return self.reply(200, {"ok": True}) if set_card_due(time.time() - float((parsed or {}).get("ago", 60))) else self.reply(500, {"error": "not set"})
-            return self.reply(200, {"due": card_due()})
+            return self.reply(200, {"due": card_due(method=(parse_qs(u.query).get("method") or [None])[0])})
         if p == "/_stub/app-log":
             q = parse_qs(u.query)
             return self.reply(200, app_log(q.get("category", [""])[0], float(q.get("since", ["0"])[0])))

@@ -97,6 +97,7 @@ final class TapMatrix {
 
     func run(method: String) {
         defer { finish(method: method) }
+        methodMark = UUID().uuidString
         if let fault = loadApps() {
             record(gid: method, row: "*", target: "the Simulator's apps", pass: false, detail: "HARNESS FAULT: \(fault)"); return
         }
@@ -1714,7 +1715,7 @@ final class TapMatrix {
     private enum CardRead { case at(Double?), unreadable }
     private static let cardReadAhead = 30.0, cardReadAtTap = 5.0
     private func cardRead() -> CardRead {
-        guard let due = stubGet("/_stub/card-due")?["due"] else { return .unreadable }
+        guard let due = stubGet("/_stub/card-due?method=\(methodMark)")?["due"] else { return .unreadable }
         if due is NSNull { return .at(nil) }
         guard let time = due as? Double else { return .unreadable }
         return .at(time)
@@ -2138,9 +2139,11 @@ final class TapMatrix {
 
     /// How many taps the card's catcher has taken (`widget.blankTaps`, #290), read by the stub from the Simulator's
     /// App Group; nil: this build has no catcher. -1: it has, and the count can't be read.
+    /// This method's own mark: under it the stub keeps where the App Group is, and never for the next method.
+    private var methodMark = UUID().uuidString
     private func blankTaps() -> Int? {
         guard let kind = catcher else { return nil }
-        guard let answer = stubGet("/_stub/blank-taps") else { return -1 }
+        guard let answer = stubGet("/_stub/blank-taps?card=\(kind)&method=\(methodMark)") else { return -1 }
         guard let count = answer[kind] as? Int else { return answer[kind] is NSNull ? nil : -1 }
         return count
     }

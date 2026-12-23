@@ -1178,6 +1178,28 @@ assert count(Answer(0, "7\n")) == 7 and count(Answer(1, "", "Error: Could not fi
 assert count(Answer(1, "", "Error: Domain '/g/Library' not found.")) == 0 and count(Answer(1, "", "Could not find key widget.blankTaps in domain /g")) == 0
 assert isinstance(count(Answer(1, "", "Error: Could not find key 'other' in domain '/g'.")), str) and isinstance(count(Answer(1)), str)
 assert isinstance(count(Answer(1, "", "Unable to lookup")), str) and isinstance(count(Answer(0, "x")), str) and isinstance(count(Answer(0, "7"), Answer(2, "", "no device")), str)
+# The App Group's folder is kept for one method: whatever isn't a value read from it is asked again where the app is now.
+import tempfile
+def asks(answers, method, key="cp.widget.blankTaps"):   # what `answers` (by folder) give, and which simctl calls it took
+    calls, real = [], stub.subprocess.run
+    def run(a, **k):
+        calls.append(a[2]); return Answer(0, now[0] + "\n") if a[2] == "get_app_container" else answers[a[6].split("/Library/")[0]]
+    stub.subprocess.run = run
+    try: return stub.blank_taps(key, method), calls
+    finally: stub.subprocess.run = real
+with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two_:
+    now, gone = [one], Answer(1, "", "Error: Domain '/x' not found.")
+    look, read = ["get_app_container", "spawn"], ["spawn"]
+    assert asks({one: Answer(0, "3")}, "A") == (3, look) and asks({one: Answer(0, "4")}, "A") == (4, read), "the folder isn't kept for the method"
+    assert asks({one: Answer(0, "4")}, "B") == (4, look) and asks({one: Answer(0, "4")}, None) == (4, look), "a folder kept for another method, or for a caller that names none"
+    assert asks({one: Answer(0, "4")}, "B") == (4, look), "a caller without a mark leaves no folder behind"
+    now[0] = two_
+    assert asks({one: gone, two_: Answer(0, "9")}, "B") == (9, read + look), "an app installed anew read as 0 taps"
+    assert asks({two_: Answer(1, "", "Unable to lookup")}, "B") == ("not read: Unable to lookup", read + look), "an unreadable count isn't a fault"
+    assert asks({two_: gone}, "B") == (0, look), "a failed read left its folder"
+    stub.DATA["udid"] = "V"; assert asks({two_: Answer(0, "1")}, "B")[1] == look, "another Simulator's folder"; assert asks({two_: Answer(0, "1")}, "B")[1] == read
+    stub.DATA["udid"] = "U"; assert asks({two_: Answer(0, "1")}, "B")[1] == look
+assert not __import__("os").path.isdir(two_) and asks({two_: Answer(0, "1")}, "B")[1] == look, "a folder that is gone is asked"
 def due(answer, group=Answer(0, "/g")):
     real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: group if a[2] == "get_app_container" else answer
     try: return stub.card_due()
