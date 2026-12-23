@@ -5,7 +5,9 @@
 #
 # Since image 20261216.0451 a booted Simulator can keep GitHub's xcode-27 machines at a load of 266 to 596 without ever
 # settling (actions/runner-images#15553). So: one Simulator, booted alone, and the load each minute until it is at the
-# limit or under it twice in a row. The limit is a first value, to be set from the samples: every one is kept, with the
+# limit or under it twice in a row. It is started only once the machine itself is calm by the same rule, or after 10 minutes: a new one
+# is busy with its own start-up, and one whose Simulator started into that went up to 753 (run 51311811961) where one that was calm
+# first came down (run 51334868839). The limit is a first value, to be set from the samples: every one is kept, with the
 # image, in <out dir>/load.jsonl, and ci_shard.sh adds the load after each method to its timings.
 # Exit 0: usable. Exit 3: NOT USABLE, and the shard stops: nothing ran, so it is neither a pass nor a failure of the
 # app's. "Re-run failed jobs" gives it another machine. Every method starts the Simulator again later: this says that
@@ -25,7 +27,14 @@ gone() {   # only the Simulator and the wait this check started
 }
 trap gone EXIT
 now="$(load)"; sample 0 "$now"
+calm() { awk -v a="$1" -v b="$limit" 'BEGIN { exit !(a ~ /^[0-9.]+$/ && a + 0 <= b + 0) }'; }
 say "image ${ImageOS:-?} ${ImageVersion:-?}, $(sysctl -n hw.ncpu) CPUs, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB, load $now before the boot"
+for _ in $(seq 1 10); do   # the look above is the first of the two
+  if calm "$now"; then low=$((low + 1)); else low=0; fi
+  [ "$low" -lt 2 ] || break
+  sleep 60; now="$(load)"; sample 0 "$now"; say "before the boot: load $now"
+done
+low=0
 udid="$(xcrun simctl create "tapmatrix-check-${GITHUB_RUN_ID:-local}" "iPhone 17 Pro" com.apple.CoreSimulator.SimRuntime.iOS-27-0)" || { udid=""; unusable "no Simulator could be made"; }
 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 & boot=$!
 for minute in $(seq 1 "$minutes"); do
@@ -37,7 +46,7 @@ for minute in $(seq 1 "$minutes"); do
   fi
   now="$(load)"; seen="$seen $now"; sample "$minute" "$now"
   say "minute $minute: load $now$([ -n "$booted" ] || echo ', still booting')"
-  if [ -n "$booted" ] && awk -v a="$now" -v b="$limit" 'BEGIN { exit !(a ~ /^[0-9.]+$/ && a + 0 <= b + 0) }'; then low=$((low + 1)); else low=0; fi
+  if [ -n "$booted" ] && calm "$now"; then low=$((low + 1)); else low=0; fi
   [ "$low" -lt 2 ] || { say "usable: at $limit or under twice in a row, after $minute min"; exit 0; }
 done
 unusable "the load didn't settle at $limit in $minutes minutes$([ -n "$booted" ] || echo ', and the Simulator never finished booting') (by the minute:$seen; actions/runner-images#15553)"

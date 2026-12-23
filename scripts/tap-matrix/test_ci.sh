@@ -941,24 +941,28 @@ machine() {   # machine <want exit> <label> <words> <loads, from before the boot
   ok "machine: $2"
 }
 # The stand-in's sleep takes no time, so the loads stay high until the boot has surely been seen.
-machine 0 "one whose load settles is usable" "usable: at 40 or under twice" "5 200 90 40 31.5"
+machine 0 "one whose load settles is usable" "usable: at 40 or under twice" "5 5 200 90 40 31.5"
 grep -q "simctl delete UDID-1" "$m/seen" && ok "machine: ... and its Simulator is deleted" || fail "machine: its Simulator stays"
-[ "$(wc -l < "$m/out/load.jsonl" | tr -d ' ')" = 5 ] && grep -q '"minute":4,"load":"31.5","booted":true,"image":"20261216.0451"' "$m/out/load.jsonl" && ok "machine: every sample is kept, with the image" || fail "machine: samples"
-machine 3 "one that never settles is NOT RUN" "NOT RUN: the load didn't settle at 40 in 5 minutes (by the minute: 266 400 596 300 280" "5 266 400 596 300 280"
+[ "$(wc -l < "$m/out/load.jsonl" | tr -d ' ')" = 6 ] && grep -q '"minute":4,"load":"31.5","booted":true,"image":"20261216.0451"' "$m/out/load.jsonl" && ok "machine: every sample is kept, with the image" || fail "machine: samples"
+machine 3 "one that never settles is NOT RUN" "NOT RUN: the load didn't settle at 40 in 5 minutes (by the minute: 266 400 596 300 280" "5 5 266 400 596 300 280"
 grep -q "simctl delete UDID-1" "$m/seen" && ok "machine: ... and its Simulator is deleted" || fail "machine: its Simulator stays"
-machine 3 "one low sample alone isn't settled" "didn't settle" "5 200 200 30 200 30"
-machine 3 "a load that can't be read isn't a low one" "didn't settle" "5 ? ? ? ? ?"
-machine 3 "a Simulator that doesn't boot" "didn't boot (exit 7" "5 20 20 20 20 20" BOOT=7
-machine 3 "a Simulator that never finishes booting, at any load" "never finished booting" "5 20 20 20 20 20" BOOT=never
-machine 3 "no Simulator can be made" "no Simulator could be made" "5" NO_SIM=1
+machine 3 "one low sample alone isn't settled" "didn't settle" "5 5 200 200 30 200 30"
+machine 3 "a load that can't be read isn't a low one" "didn't settle" "5 5 ? ? ? ? ?"
+machine 3 "a Simulator that doesn't boot" "didn't boot (exit 7" "5 5 20 20 20 20 20" BOOT=7
+machine 3 "a Simulator that never finishes booting, at any load" "never finished booting" "5 5 20 20 20 20 20" BOOT=never
+machine 3 "no Simulator can be made" "no Simulator could be made" "5 5" NO_SIM=1
+machine 0 "its Simulator waits until the machine itself is calm" "usable: at 40 or under twice in a row, after 3 min" "94 58 36 41 21 13 200 30 20"
+[ "$(grep -c '"minute":0' "$m/out/load.jsonl")" = 6 ] && [ "$(grep -c "before the boot: load" "$m/log")" = 5 ] && ok "machine: ... twice in a row, every look kept" || fail "machine: the wait before the boot"
+machine 0 "one that isn't calm before the boot is tried after 10 more looks" "usable: at 40" "90 90 90 90 90 90 90 90 90 90 90 200 30 20"
+[ "$(grep -c '"minute":0' "$m/out/load.jsonl")" = 11 ] && ok "machine: ... and no later" || fail "machine: the longest wait before the boot"
 python3 -I - "$real/.github/workflows/tap-matrix-sim.yml" "$real/scripts/tap-matrix/machine_check.sh" <<'PY' && ok "machine: the shard runs it before its first chunk, and nothing lets it go on after a failure" || fail "machine: the workflow"
 import re, sys
 shard = re.search(r"\n  shard:\n(.*?)\n  assemble:\n", open(sys.argv[1]).read(), re.S).group(1)
 steps = shard.split("\n      - ")
 at = [i for i, s in enumerate(steps) if "machine_check.sh" in s]; first = [i for i, s in enumerate(steps) if s.startswith("name: Chunk 1\n")]
 chunks = [s for s in steps if "tap-matrix-chunk" in s]
-step = steps[at[0]] + "\n" if at else ""   # 25 looks, the limit left at the script's own 40; Spotlight off here, never in the script (it runs on a Mac in these tests)
-if 'machine_check.sh "$RUNNER_TEMP/machine" 25\n' not in step or "mdutil -a -i off" not in step or "mdutil" in open(sys.argv[2]).read() or 'limit="${3:-40}"' not in open(sys.argv[2]).read(): sys.exit(1)
+step = steps[at[0]] + "\n" if at else ""   # 40 looks, the limit left at the script's own 40; Spotlight off here, never in the script (it runs on a Mac in these tests)
+if 'machine_check.sh "$RUNNER_TEMP/machine" 40\n' not in step or "mdutil -a -i off" not in step or "mdutil" in open(sys.argv[2]).read() or 'limit="${3:-40}"' not in open(sys.argv[2]).read(): sys.exit(1)
 sys.exit(not (len(at) == len(first) == 1 and at < first and "continue-on-error" not in shard and len(chunks) == 6 and not any("if:" in s for s in chunks)))
 PY
 # settle.sh: the same rule before each method, on the same stand-ins.
@@ -976,7 +980,7 @@ settle 3 "one calm look alone" "NOT calm" "500 30 500 30 500"
 if env PATH="$m/bin:$PATH" M="$m" LOADS="5 5 5 5 5 5" bash "$here/settle.sh" testX "$m/no-folder/s.jsonl" 5 > "$m/log" 2>&1; then got=0; else got=$?; fi
 [ "$got" = 3 ] && grep -q "record can't be written" "$m/log" && ok "settle: a calm machine whose wait can't be recorded doesn't start the method" || fail "settle: no record (exit $got)"
 settle 3 "a load that can't be read isn't calm" "NOT calm" "? ? ? ? ?"
-python3 -I - "$real" <<'PY' && ok "settle: 25 looks at the machine check's own limit, on GitHub's Macs only, and the plan leaves room for them in the job's time" || fail "settle: its numbers"
+python3 -I - "$real" <<'PY' && ok "settle: 40 looks at the machine check's own limit, on GitHub's Macs only, and the plan leaves room for them in the job's time" || fail "settle: its numbers"
 import re, sys
 at = sys.argv[1] + "/scripts/tap-matrix/"; read = lambda f: open(f, encoding="utf-8").read()
 sys.path.insert(0, at); sys.dont_write_bytecode = True
@@ -988,7 +992,7 @@ assert limit(settle) == limit(read(at + "machine_check.sh")) == "40" and "sudo" 
 assert int(re.search(r'looks="\$\{3:-(\d+)\}"', settle)[1]) == ci_plan.SETTLE_MINUTES == int(re.search(r'machine_check.sh "\$RUNNER_TEMP/machine" (\d+)', shard)[1])
 assert int(re.search(r"timeout-minutes: (\d+)", shard)[1]) == ci_plan.JOB_MINUTES
 names = ["testApp", "testAppScreens02", "testAppScreens07", "testWidgetState15"]   # GitHub's part beside the Mac's
-assert ci_plan.longest_minutes(names, 4 * ci_plan.DEFAULT_SECONDS) == 10 + 25 * 5 + 40 < ci_plan.JOB_MINUTES < ci_plan.longest_minutes(names * 3, 12 * 600)
+assert ci_plan.longest_minutes(names, 4 * ci_plan.DEFAULT_SECONDS) == 10 + 40 * 5 + 40 < ci_plan.JOB_MINUTES < ci_plan.longest_minutes(names * 3, 12 * 600)
 assert not any('settle' in line for f in ("run.sh", "mac_parts.sh") for line in read(at + f).splitlines())
 PY
 echo "ci: all tests passed"
