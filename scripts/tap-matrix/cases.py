@@ -3018,6 +3018,11 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNil(TapMatrix.aloneFault(["page 1"])); XCTAssertNotNil(TapMatrix.aloneFault(["page 1", "page 2"]), "a second widget of Hearth's was let in")
         XCTAssertNotNil(TapMatrix.aloneFault([])); XCTAssertNotNil(TapMatrix.aloneFault(nil), "a Home Screen nobody read")
         plannedReadsSelfTest()
+        // A tap while a read waits: the read was held from before that tap until after it.
+        XCTAssertTrue(TapMatrix.heldDuring(["held": true, "since": 99.9], tap: 100)); XCTAssertTrue(TapMatrix.heldDuring(["held": true, "since": 100.0], tap: 100))
+        for answer in [["held": true, "since": 100.1], ["held": false, "since": 99.9], ["held": true], ["held": true, "since": 0.0], nil] as [[String: Any]?] {{
+            XCTAssertFalse(TapMatrix.heldDuring(answer, tap: 100), "\\(answer ?? [:]) passed")
+        }}
         // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
         XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
         XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))

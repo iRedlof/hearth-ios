@@ -632,7 +632,11 @@ final class TapMatrix {
                     }
                     flowBlankTaps = blankTaps()
                     if flowBlankTaps == -1 { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
-                    tap(NearPoints.nearest(in: hits[0].frame, to: keys[0].frame))
+                    let at = NearPoints.nearest(in: hits[0].frame, to: keys[0].frame), sent = stubLog(since: caseSeq).lastCommandTime
+                    tap(at)
+                    // Whether the text still waited: a key that keeps its own word says yes, a running one ("…") says the card had been redrawn.
+                    NSLog("TAPMATRIX-SPOT %@", "\(at) of '\(hits[0].label)' \(hits[0].frame), nearest to '\(keys[0].label)' \(keys[0].frame), "
+                          + (sent.map { String(format: "%.2f s after the command", lastTap.timeIntervalSince1970 - $0) } ?? "no command in the log yet"))
                 } else if let spot = step["tapSpot"] as? [String: Any] {
                     // A point on what moves or waits near a key (ChargePoint): given from the card's corner, over a key, or on the countdown's last digit.
                     let items = labels(in: frame), at: CGPoint
@@ -701,8 +705,10 @@ final class TapMatrix {
                     waitingTaps = 1
                     if let texts, let nearest { tap(NearPoints.nearest(in: texts[0].frame, to: nearest[0].frame)) }   // `toward`: that text's point nearest that key
                     else { tap(texts.map { CGPoint(x: $0[0].frame.midX, y: $0[0].frame.maxY - NearPoints.inset) } ?? side.flatMap { NearPoints.edges(key: key, sides: [$0], centre: false, inset: wait["inside"] as? Double ?? 1).first?.at } ?? middle) }
-                    if wait["held"] as? Bool == true, stubGet("/_stub/held")?["held"] as? Bool != true {   // asked after the tap: it was held during it
-                        lastAmbiguity = "NOT PROVEN: the reload was answered before the tap on the stamp"; return false
+                    if wait["held"] as? Bool == true {   // asked after the tap: held still, and since before it, so held during it
+                        let answer = stubGet("/_stub/held"), at = lastTap.timeIntervalSince1970
+                        NSLog("TAPMATRIX-HELD %@", "tap at \(at), the stub's answer \(answer ?? [:])")
+                        guard Self.heldDuring(answer, tap: at) else { lastAmbiguity = "NOT PROVEN: the reload didn't wait for its answer from before the tap on the stamp until after it"; return false }
                     }
                 } else if let tile = step["tapTile"] as? [String: Any] {
                     if let fault = tapTile(tile, in: frame) { lastAmbiguity = fault; return false }
@@ -1220,6 +1226,11 @@ final class TapMatrix {
 
     /// The catcher's count before a tap that only it can show; nil: unread (-1), or a build without a catcher.
     static func countBefore(_ count: Int?) -> Int? { count == -1 ? nil : count }
+    /// The stub held a read from before the tap until after it (its answer to /_stub/held, asked after the tap; both on this Mac's clock).
+    static func heldDuring(_ answer: [String: Any]?, tap: TimeInterval) -> Bool {
+        guard answer?["held"] as? Bool == true, let since = answer?["since"] as? Double, since > 0 else { return false }
+        return since <= tap
+    }
     /// Every one of `taps` was the catcher's: its count went up by exactly that many.
     static func allCaught(was: Int, taken: Int, taps: Int) -> Bool { taps > 0 && was >= 0 && taken == was + taps }
 
@@ -2293,6 +2304,11 @@ final class TapMatrix {
         case "reads":   // a real re-read; the plug re-check is the only send allowed beside it
             pass = Self.readsPass(front: front, judged: log)
             stepDetail += " " + lateAnswer(log, front: front, seq: seq)
+            if let was = waitingBlankTaps {   // the tap while the read waited: the catcher's, or it hit nothing and proves nothing
+                let taken = blankTaps() ?? -1
+                pass = pass && Self.allCaught(was: was, taken: taken, taps: waitingTaps)
+                stepDetail += " the \(waitingTaps) taps while it waited taken by the catcher: \(was) → \(taken)"
+            }
         case "step":
             // Every word the step draws (its caption and answers), not one of a generic list, in the
             // card's own scope (a "Not yet" on another widget is not this step's), by live query; the
@@ -5259,6 +5275,13 @@ final class TapMatrix {
                       let body = e["body"] as? [String: Any], let c = body["command"] as? String else { return nil }
                 return (c, body["minutes"] as? Int)
             }
+        }
+        /// When the last command or service call came in, on this Mac's clock; nil: none.
+        var lastCommandTime: Double? {
+            entries.last { e in
+                let path = e["path"] as? String ?? ""
+                return e["method"] as? String == "POST" && (path.hasSuffix("/phone/command") || path.hasPrefix("/api/services/"))
+            }?["t"] as? Double
         }
         /// Every command sent, the plug re-check included.
         var commands: [(String, Int?)] { allCommands }

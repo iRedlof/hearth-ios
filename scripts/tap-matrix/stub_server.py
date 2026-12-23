@@ -36,7 +36,7 @@ SETTINGS = {"acceptMode": "rightAway", "watchOnly": True, "historyDays": 30,
 CHARGERS = [{"deviceId": 14, "name": "HBR7-14", "level": "P1", "ports": 1, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": False, "shared": None},
             {"deviceId": 15, "name": "HBR7-15", "level": "P1", "ports": 2, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": True, "shared": None}]
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldUntil": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "home": None}
+         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldFrom": 0, "heldUntil": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "home": None}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
 TARGETED = ("accept", "snooze", "rejoin", "still", "done")   # CpBrainCommandRequest.targetedWords
@@ -136,7 +136,8 @@ def hold_read():
     """`readHold`: from the first read after the stage post, no read is answered for that long; the ones after it as ever."""
     with LOCK:
         if STATE["readHold"]:
-            STATE["heldUntil"], STATE["readHold"] = time.time() + STATE["readHold"], 0
+            now = time.time()
+            STATE["heldFrom"], STATE["heldUntil"], STATE["readHold"] = now, now + STATE["readHold"], 0
         left = STATE["heldUntil"] - time.time()
     if left > 0:
         time.sleep(left)
@@ -640,9 +641,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200, {})
 
     def control(self, method, p, u, parsed):
-        if p == "/_stub/held":   # whether a read waits for its answer now: a tap "while the reload waits" is one only then
+        if p == "/_stub/held":   # whether a read waits for its answer now, and since when: a tap "while the reload waits" is one only then
             with LOCK:
-                return self.reply(200, {"held": time.time() < STATE["heldUntil"]})
+                return self.reply(200, {"held": time.time() < STATE["heldUntil"], "since": STATE["heldFrom"]})
         if p == "/_stub/log":
             since = int((parse_qs(u.query).get("since") or ["0"])[0])
             with LOCK:
@@ -687,7 +688,7 @@ class Handler(BaseHTTPRequestHandler):
                 wait = parsed.get("confirmAfter")
                 STATE["confirmAfter"] = wait if isinstance(wait, (int, float)) and 0 < wait <= 60 else 0
                 hold = parsed.get("readHold")
-                STATE["readHold"], STATE["heldUntil"] = hold if isinstance(hold, (int, float)) and 0 < hold <= 20 else 0, 0
+                STATE["readHold"], STATE["heldFrom"], STATE["heldUntil"] = hold if isinstance(hold, (int, float)) and 0 < hold <= 20 else 0, 0, 0
                 STATE["posts"] += 1
                 STATE["home"] = parsed.get("home")
                 STATE["after"] = parsed.get("after") if isinstance(parsed.get("after"), dict) else {}

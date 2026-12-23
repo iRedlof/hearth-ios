@@ -612,7 +612,7 @@ with tempfile.TemporaryDirectory() as d:
     # A held reload: nothing is answered from the first read on, for that long; then as ever, and a new stage ends it.
     held = lambda: call("/_stub/held")[1]["held"]
     call("/_stub/stage", {"id": "s", "readHold": 1}); assert not held(), "it starts with the first read"
-    began = time.time(); t = threading.Thread(target=lambda: call("/api/states")); t.start(); time.sleep(0.4); assert held(); t.join(); assert 0.9 < time.time() - began < 4 and not held()
+    began = time.time(); t = threading.Thread(target=lambda: call("/api/states")); t.start(); time.sleep(0.4); assert held() and began <= call("/_stub/held")[1]["since"] <= began + 0.4, "since when it is held"; t.join(); assert 0.9 < time.time() - began < 4 and not held()
     began = time.time(); call("/api/states"); assert time.time() - began < 0.8, "only once"
     for bad in (-1, 21, "6", None): call("/_stub/stage", {"id": "s", "readHold": bad}); assert stub.STATE["readHold"] == 0, bad
     line = lambda t, m: json.dumps({"timestamp": f"2026-12-22 13:50:{t:02d}.500000-0800", "eventMessage": m})
@@ -1028,7 +1028,13 @@ for g in waits:
     assert [(s[1]["tapWaiting"]["after"], s[1]["tapWaiting"].get("toward")) for s in steps] == [(0.1, None), (1.5, None), (4, None)] + ([(0.1, toward), (1, toward)] if toward else [])
     assert all(s[0]["stub"]["readHold"] == 6 and s[1]["tapWaiting"]["held"] and s[1]["tapWaiting"]["caught"] for s in steps) and {c["expect"]["outcome"] for c in g["cases"]} == {"reads"}, g["id"]
     assert all(s[0]["stub"].get("haPatch") == g["seed"].get("haPatch") and s[0]["stub"]["id"] == g["seed"].get("stage", "B-idle") for s in steps), "the card stays the one it was"
-assert eng.index('wait["held"] as? Bool == true') < eng.index("NOT PROVEN: the reload was answered before the tap on the stamp")
+assert eng.index('wait["held"] as? Bool == true') < eng.index("Self.heldDuring(answer, tap: at)") < eng.index("NOT PROVEN: the reload didn't wait for its answer")
+# A counted tap is judged under every outcome a case with one may have; else a tap that hit nothing passes.
+verdicts = fn("judge")
+for o in {c["expect"]["outcome"] for g in groups for c in g["cases"] for s in c["target"].get("steps") or [] if isinstance(s.get("tapWaiting"), dict) and s["tapWaiting"].get("caught")} | {"sends", "reads"}:
+    body = verdicts[verdicts.index(f'        case "{o}":'):]; body = body[:body.index("\n        case ", 10)]
+    assert "if let was = waitingBlankTaps {" in body and "pass = pass && Self.allCaught(was: was, taken: taken, taps: waitingTaps)" in body, (o, "the catcher's count isn't judged")
+near_text = eng[eng.index('step["tapTextNear"]'):eng.index('step["tapSpot"]')]; assert "TAPMATRIX-SPOT" in near_text and "lastCommandTime" in near_text and "keys[0].label" in near_text
 print("ok   QA-177: every card's stamp is tapped while its reload waits")
 # ChargePoint's moving and waiting parts: proof runs only; an open question is proven open before the tap, and stays.
 spots = [g for g in near if any("tapSpot" in s for c in g["cases"] for s in c["target"].get("steps", []))]

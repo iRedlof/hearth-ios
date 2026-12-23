@@ -73,7 +73,10 @@ def faces():
     return (["testNearAlarmSpots", "testNearAlarmHeld"] + [f"testNear{sid}{name}" + (f"P{part // 5 + 1}" if part else "") for (sid, name), items in cases.NEAR_MOVING.items() for part in range(0, len(items), 5)] +
             ["testNearAlarmStop", "testNearAlarmStop2", "testNearAlarmArmTopEdge", "testNearAlarmArmedDisarmTopEdge"] + [m for m in spots if m != "testNearAlarmSpots"] +
             [*[f"testNearLights{family}{what}" for family in ("Medium", "Large") for what in ("Waiting", "Answered", "Late", "LateTapped")], "testNearChargePointQuestionIdle", "testNearChargePointQuestionPlace",
-             "testNearChargePointInside", "testNearRefreshInside"] + [f"testNear{sid}Faces" for sid in cases.NEAR] + ["testNearChargePointFaces"])
+             "testNearChargePointInside", "testNearRefreshInside"] + [f"testNear{sid}Faces" for sid in cases.NEAR] + ["testNearChargePointFaces"] +
+            # ChargePoint's moving and waiting parts, the garage that can't stop, and the stamp on every card while its reload waits.
+            [f"testNearChargePoint{name}" for _, name, _ in cases.CP_SPOTS] + [f"testNearChargePointIsland{name}" for _, name in cases.ISLAND_SPOTS] +
+            ["testNearAlarmNoStop", "testNearAlarmArmedNoStop"] + [f"testNearStampWaits{i}" for i in range((len(cases.NEAR_STAMPED + cases.NEAR_STAMPED_CP) + 1) // 2)])
 
 
 def cp_methods(first=1):
