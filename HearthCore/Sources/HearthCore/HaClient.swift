@@ -204,11 +204,12 @@ public struct HaClient: Sendable {
 
     /// One service call on several entities: `POST /api/services/{domain}/{service}` with
     /// `{"entity_id": [...], ...data}` (All lights' All off and brightness).
-    public func callService(domain: String, service: String, entityIds: [String], data: [String: Any] = [:]) async throws {
+    public func callService(domain: String, service: String, entityIds: [String], data: [String: Any] = [:],
+                            isAuthorized: (@Sendable () -> Bool)? = nil) async throws {
         var payload = data
         payload["entity_id"] = entityIds
         let body = try JSONSerialization.data(withJSONObject: payload)
-        _ = try await request("POST", "/api/services/\(domain)/\(service)", body)
+        _ = try await request("POST", "/api/services/\(domain)/\(service)", body, isAuthorized: isAuthorized)
     }
 
     public func allStatesJson() async throws -> String { try await request("GET", "/api/states", nil) }
@@ -235,6 +236,8 @@ public struct HaClient: Sendable {
     private func request(_ method: String, _ path: String, _ body: Data?, isRead: Bool = false,
                          isAuthorized: (@Sendable () -> Bool)? = nil, serviceGate: (any HaServiceGate)? = nil) async throws -> String {
         let (data, code) = try await send(method, path, body, isRead: isRead, isAuthorized: isAuthorized, serviceGate: serviceGate)
+        // Not an HTTP reply: something answered, so the request may have arrived.
+        if code == 0 { throw URLError(.badServerResponse) }
         if code == 404 { throw HaError("Not found: check the entity", code: code) }
         guard (200..<300).contains(code) else {
             throw haUnavailable(code) ?? HaError("Home Assistant replied \(code)", code: code)
