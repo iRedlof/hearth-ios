@@ -14,21 +14,24 @@ struct TileButtonWiringTests {
             .components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
     }
 
-    /// Each button commands only what its own widget was given, and sends nothing itself.
-    @Test(arguments: [("QuickRunIntent", "quickKind", "scriptIds"), ("FavToggleIntent", "favouritesKind", "favouriteIds")])
-    func aButtonGoesThroughTheStep(file: String, kind: String, chosen: String) throws {
+    /// Each button commands only what its own widget was given, says which drawing was tapped (each sends at most
+    /// once), and sends nothing itself.
+    @Test(arguments: [("QuickRunIntent", "(kind: TileRunRuntime.quickKind, id: id, turnOn: true, shown: shown) { $0.scriptIds }"),
+                      ("FavToggleIntent", "(kind: TileRunRuntime.favouritesKind, id: id, turnOn: turnOn, shown: shown) { $0.favouriteIds }")])
+    func aButtonGoesThroughTheStep(file: String, call: String) throws {
         let text = try Self.source(file)
-        let start = try #require(text.range(of: "TileRunRuntime.perform(kind: TileRunRuntime.\(kind), id: id,"))
-        #expect(text[start.upperBound...].prefix { $0 != "\n" }.hasSuffix("{ $0.\(chosen) }"))
+        #expect(text.contains("        TileRunRuntime.perform" + call + "\n"))
         #expect(!text.contains("callService("))
     }
 
-    /// Still chosen at the tap and at every later look, available by a fresh reading, and asked again as the one
-    /// request leaves.
+    /// Still chosen in the same home at the tap and at every later look, available by a fresh reading, let through once
+    /// by the store, and asked again as the one request leaves.
     @Test(arguments: ["let config = context.config, chosen(config).contains(id),",
-                      "return chosen(current).contains(id)",
+                      "guard let now = HaConfigStore.context(), now.scope == scope, haSameConnection(now.config, config),\n",
+                      "                    return chosen(current).contains(id)\n",
                       "await step(run, store: store, client: HaClient(config), isCurrent: isCurrent, clock: clock)",
                       "runTileStep(isCurrent: isCurrent, available: {\n            try favouriteFromState(await client.stateJson(run.id), id: run.id).available\n        }",
+                      "clock.claimed(try store.claimDispatch(run, preflightEnded: preflight,",
                       "inTime: { clock.inTime(id: run.opID) }, send: { mayLeave in",
                       "isAuthorized: mayLeave)"])
     func theStepGetsTheCheck(check: String) throws {
