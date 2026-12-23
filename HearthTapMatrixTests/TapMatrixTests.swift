@@ -4473,6 +4473,10 @@ final class TapMatrixTests: XCTestCase {
         }
         XCTAssertNotNil(TapMatrix.savesFault(log([put(off)]), want: nil), "a setting of the phone's own was sent to the brain"); XCTAssertNotNil(TapMatrix.savesFault(TapMatrix.StubLog(entries: [], readable: false), want: off))
         XCTAssertTrue(TapMatrix.leavesState(log([put(off)])), "a saved setting was left for the next case")
+        // A day switch says nothing is sent: a save after its mark fails the case though it declares no `kept`, and one before the mark its set-up.
+        XCTAssertNotNil(TapMatrix.settingFault(log([put(off)]), expect: ["outcome": "appNoSend"], switched: true), "a day switch saved a setting in the brain"); XCTAssertNil(TapMatrix.settingFault(log([]), expect: ["outcome": "appNoSend"], switched: true))
+        XCTAssertNotNil(TapMatrix.settingFault(log([put(off)]), expect: ["outcome": "appNoSend", "kept": "still"], switched: false)); XCTAssertNil(TapMatrix.settingFault(log([put(off)]), expect: ["outcome": "appSaves", "setting": off, "kept": "changed"], switched: true))
+        XCTAssertNil(TapMatrix.setupSend(log([]), declared: [])); XCTAssertNotNil(TapMatrix.setupSend(log([put(off)]), declared: []), "a set-up step saved a setting in the brain"); XCTAssertNotNil(TapMatrix.setupSend(log([put(off, "credentials", "POST")]), declared: []))
         for (ask, own) in [("“Hearth” Would Like Full Access to Your Calendar", true), ("“Hearth” Would Like to Send You Notifications", false), ("“Maps” Would Like Full Access to Your Calendar", false)] {
             XCTAssertEqual(TapMatrix.calendarAsk.evaluate(with: ["label": ask]), own, ask)
         }
