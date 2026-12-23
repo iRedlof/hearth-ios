@@ -1873,6 +1873,26 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "front": "com.apple.Preferences",
+      "outcome": "appLeaves"
+     },
+     "id": "app:notify-ask#2",
+     "row": "APP-NOTIFY-TURNON",
+     "target": {
+      "args": [
+       "-safetyAlerts"
+      ],
+      "kind": "flow",
+      "probe": 501,
+      "steps": [
+       {
+        "appTap": "Turn on"
+       }
+      ]
+     }
     }
    ],
    "id": "app:notify-ask",
@@ -48705,5 +48725,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "549dc3869d17d3440f510fe59c1a0972c44c1387c7908780d63c119688f63f4e"
+ "tableSha256": "6dde0e3a8a06b49a9804d41e3b6dc142a1145ad9a175a89a471fff8225cbef3d"
 }

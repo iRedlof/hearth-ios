@@ -1578,7 +1578,9 @@ def cases():
     again = switch("Safety alerts", {"settingTap": "Safety alerts", "part": "switch", "to": "Off"}, back=[DONE], again=PAGE("Safety alerts"), **NOTIFY)
     again["steps"][2]["notifies"] = "none"
     OFF = expect("appNoSend", kept="changed", words=["Notifications are off for Hearth"])
-    add_group("app:notify-ask", "testAppNotifyAsk", "app-ask", {}, [("APP-NOTIFY-ASK-REFUSED", refused, OFF), ("APP-NOTIFY-REFUSED", again, OFF)],
+    add_group("app:notify-ask", "testAppNotifyAsk", "app-ask", {}, [("APP-NOTIFY-ASK-REFUSED", refused, OFF), ("APP-NOTIFY-REFUSED", again, OFF),
+               # Last: the switch is on and notifications are refused, so its banner is there. The tap ends where iOS Settings begins.
+               ("APP-NOTIFY-TURNON", A({"appTap": "Turn on"}, **NOTIFY), expect("appLeaves", front="com.apple.Preferences"))],
               extra={"alone": True, "neverAsked": True})
     # ChargePoint widget: one group per stage; two stages per test method (each seed is a launch).
     stages = sorted(set(CP_KEYS) | set(CP_FLOWS))
@@ -2616,6 +2618,10 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(TapMatrix.appNoSendPass(joinOnly), "an in-app change that fired a join passed as sending nothing")
         XCTAssertFalse(TapMatrix.appNoSendPass(only), "an in-app change that fired a re-check passed as sending nothing")
         XCTAssertTrue(TapMatrix.appNoSendPass(readOnly), "a read failed sending nothing")
+        let settings = "com.apple.Preferences"
+        XCTAssertTrue(TapMatrix.leftFor(settings, front: settings, readOnly)); XCTAssertFalse(TapMatrix.leftFor(settings, front: "hearth", readOnly), "a key that did nothing"); XCTAssertFalse(TapMatrix.leftFor(settings, front: "springboard", readOnly), "Hearth ended")
+        XCTAssertFalse(TapMatrix.leftFor(settings, front: "safari", readOnly)); XCTAssertFalse(TapMatrix.leftFor(settings, front: settings, joinOnly), "it sent a join on its way"); XCTAssertFalse(TapMatrix.leftFor(nil, front: settings, readOnly))
+        XCTAssertNotNil(TapMatrix.crashFault(outcome: "appLeaves", front: "hearth", state: .notRunning)); XCTAssertNil(TapMatrix.crashFault(outcome: "appLeaves", front: "hearth", state: .runningBackground))
         // Quick check of 2779bf51: a service call or an open alone breaks every verdict that needs quiet.
         let service: [String: Any] = ["method": "POST", "path": "/api/services/light/turn_on"]
         let opened: [String: Any] = ["kind": "event", "event": ["kind": "open", "url": "chargepoint://", "via": "openFirst"]]

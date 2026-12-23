@@ -2737,6 +2737,15 @@
    "today": "read in the code: as expected"
   },
   {
+   "context": "SafetyAlertsPage",
+   "expected": "iOS Settings comes to the front; nothing is sent, and nothing in Settings is touched (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-NOTIFY-TURNON",
+   "section": "8. The app's main screens and sheets",
+   "target": "the banner's \"Turn on\", notifications refused",
+   "today": "read in the code: as expected"
+  },
+  {
    "context": "AddWidgetGallery",
    "expected": "the widget page / the HA page",
    "flag": "OK",

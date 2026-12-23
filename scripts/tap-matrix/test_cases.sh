@@ -327,7 +327,9 @@ kept = [c for gid, g in seeds.items() for c in g["cases"] if "kept" in c["expect
 assert [(c["row"], c["expect"]["kept"], [min(set(s) - {"part"}) for s in c["target"]["steps"]]) for c in kept] == [
     (r, k, ["mark", "settingTap", "appTap", "wait", "appTap", "settingRead"]) for r, k in (("APP-WIDGETPAGE-SAFETY", "changed"), ("APP-WIDGETPAGE-SAFETY-WORDS", "same"))], kept
 # The one ask for notifications: a Simulator to itself, no brain (its launch would ask), no launch before the case's own, and nobody else answers.
-ask = seeds["app:notify-ask"]; first, then = ask["cases"]
+ask = seeds["app:notify-ask"]; first, then, leave = ask["cases"]
+assert leave["row"] == "APP-NOTIFY-TURNON" and leave["target"]["steps"] == [{"appTap": "Turn on"}] and leave["expect"] == {"outcome": "appLeaves", "front": "com.apple.Preferences"}, leave
+assert [c["id"] for g in seeds.values() for c in g["cases"] if c["expect"].get("outcome") == "appLeaves" or "front" in c["expect"]] == ["app:notify-ask#2"], "an outcome nobody judges"
 assert ask["alone"] is ask["neverAsked"] is True and ask["surface"] == "app-ask" and [g["id"] for g in seeds.values() if g.get("neverAsked") or g["surface"] == "app-ask"] == ["app:notify-ask"], ask
 assert [g["id"] for g in seeds.values() if g["method"] == ask["method"]] == ["app:notify-ask"] and all(c["target"]["probe"] == 501 for c in ask["cases"]), ask
 assert [[s["notifies"] for s in c["target"]["steps"] if "notifies" in s] for c in (first, then)] == [["Don\u2019t Allow"], ["none"]], ask

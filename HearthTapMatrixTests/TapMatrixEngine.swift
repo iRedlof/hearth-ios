@@ -2761,6 +2761,7 @@ final class TapMatrix {
             case "appReads": pass = Self.appReadsPass(log)
             case "appSaves": pass = Self.savesFault(log, want: expect["setting"] as? [String: Any]) == nil && Self.appNoSendPass(log)
             case "appShows": pass = (expect["all"] as? [String] ?? []).allSatisfy(shows)
+            case "appLeaves": pass = Self.leftFor(expect["front"] as? String, front: frontmost(), log)   // to iOS Settings, say: nothing in it is touched
             case "systemAlert":
                 let text = expect["contains"] as? String ?? ""
                 pass = springboard.alerts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists
@@ -3196,6 +3197,8 @@ final class TapMatrix {
     }
 
     /// An in-app change that sends nothing: no brain command at all and no service call.
+    /// Exactly the app the key names came to the front, and Hearth sent nothing. Pure, self-tested.
+    static func leftFor(_ want: String?, front: String, _ log: StubLog) -> Bool { want != nil && front == want && appNoSendPass(log) && log.settingsSent == 0 }
     static func appNoSendPass(_ log: StubLog) -> Bool { log.readable && log.commands.isEmpty && log.services.isEmpty }
 
     /// The live query for a label: exact, or with every run of digits as any digits (pure, self-tested).
@@ -4897,7 +4900,7 @@ final class TapMatrix {
     /// Hearth gone after it came forward: a crash, or it left the front where the case needs it there.
     static func crashFault(outcome: String, front: String, state: XCUIApplication.State) -> String? {
         guard front == "hearth" else { return nil }
-        let mayLeave = ["openAppKey", "opensUrl", "systemAlert"].contains(outcome)   // another app or alert, or Home again
+        let mayLeave = ["openAppKey", "opensUrl", "systemAlert", "appLeaves"].contains(outcome)   // another app or alert, or Home again
         return (mayLeave ? state != .notRunning : state == .runningForeground) ? nil : "CRASH: Hearth came forward, then left (state \(state.rawValue))"
     }
 
