@@ -641,7 +641,7 @@ final class TapMatrix {
                 } else if let label = step["settingTap"] as? String {
                     // A setting tapped on its switch, or on its row's words (`part`): read before and after, by what the switch draws.
                     guard let part = step["part"] as? String, ["switch", "words"].contains(part) else { lastAmbiguity = "no part of the row named"; return false }
-                    guard settingRow(label, then: { self.tapSetting($0, on: part, name: "'\(label)'") }) else { return false }
+                    guard settingRow(label, then: { self.tapSetting($0, on: part, name: "'\(label)'", movesIn: step["movesIn"] as? Double ?? 0, answer: step["calendar"] as? String) }) else { return false }
                 } else if let label = step["settingRead"] as? String {
                     guard settingRow(label, then: { self.readSetting($0, name: "'\(label)'") != nil }) else { return false }
                 } else if let label = step["stripTap"] as? String {
@@ -2577,6 +2577,9 @@ final class TapMatrix {
                 continue
             }
             if (target["steps"] as? [[String: Any]] ?? []).contains(where: { $0["stub"] != nil }) { stubDirty = true }
+            if target["asksCalendar"] as? Bool == true {   // the calendar's permission as on a new phone (notifications have no such reset)
+                hearth.terminate(); hearth.resetAuthorizationStatus(for: .calendar)
+            }
             if target["background"] as? Bool == true {
                 // A notification case: Hearth launched once (its permission asked and allowed), then sent home.
                 _ = launch(["-tapMatrixStub", config.stub.absoluteString], appearance: .dark, demoHouse: false)
@@ -2611,8 +2614,8 @@ final class TapMatrix {
     }
 
     /// A case after which the stub's house or brain isn't the stage's own any more: a service call switches a light, a
-    /// command adds its row (the plug re-check changes nothing). A log that can't be read counts as one (pure, self-tested).
-    static func leavesState(_ log: StubLog) -> Bool { !log.readable || !log.services.isEmpty || !log.commandsBesidesRecheck.isEmpty }
+    /// saved setting stays, a command adds its row (the plug re-check changes nothing). A log that can't be read counts as one (pure, self-tested).
+    static func leavesState(_ log: StubLog) -> Bool { !log.readable || !log.services.isEmpty || !log.commandsBesidesRecheck.isEmpty || log.settingsSent > 0 }
 
     /// An effect inside the app: judged after its window (Hearth is in front throughout).
     private func judgeApp(gid: String, row: String, target: String, expect: [String: Any], seq: Int) {
@@ -2630,6 +2633,7 @@ final class TapMatrix {
                 // resultAny: one of these words must be drawn as the send's feedback (DL-CONFIRM, F-104).
                 pass = log.matches(expect) && ((expect["resultAny"] as? [String]).map { $0.contains(where: shows) } ?? true)
             case "appReads": pass = Self.appReadsPass(log)
+            case "appSaves": pass = Self.savesFault(log, want: expect["setting"] as? [String: Any]) == nil && Self.appNoSendPass(log)
             case "appShows": pass = (expect["all"] as? [String] ?? []).allSatisfy(shows)
             case "systemAlert":
                 let text = expect["contains"] as? String ?? ""
@@ -2639,19 +2643,15 @@ final class TapMatrix {
             if pass { break }
             Thread.sleep(forTimeInterval: 0.5)
         } while Date() < deadline
-        if outcome == "appSends" && pass {   // settle: a duplicate send after the first match fails (review I6)
+        if ["appSends", "appSaves"].contains(outcome) && pass {   // settle: a duplicate send after the first match fails (review I6)
             Thread.sleep(forTimeInterval: 2.5)
             log = stubLog(since: seq)
-            pass = log.opens.isEmpty && log.matches(expect)
+            pass = log.opens.isEmpty && (outcome == "appSaves" ? Self.appNoSendPass(log) : log.matches(expect))
             if expect["noAlert"] as? Bool == true, hearth.alerts.count > 0 { pass = false; stillMiss = " an alert is up: \(hearth.alerts.firstMatch.label)" }
         }
         // Effects that must NOT happen are judged at the end of the window.
         switch outcome {
         case "appNoSend": log = stubLog(since: seq); pass = frontmost() == "hearth" && Self.appNoSendPass(log)
-            if let want = expect["kept"] as? String {   // a setting on this phone: what its switch shows is what was saved
-                if let fault = Self.keptFault(switchDrawn, want: want) { pass = false; stillMiss = " \(fault)" }
-                else { stillMiss = " its switch: \(switchDrawn.map { $0 ? "On" : "Off" })" }
-            }
         case "appAbsent": pass = frontmost() == "hearth" && log.settingsSent == 0 && !(expect["all"] as? [String] ?? []).contains(where: appHasText)   // anywhere, even below the fold
             // `still`: what must be there instead (a closed sheet's page, an open one's field), by label or by value.
             let gone = (expect["still"] as? [String] ?? []).filter { !appHasText($0) && !appHasValue($0) }
@@ -2662,9 +2662,17 @@ final class TapMatrix {
             }
         default: break
         }
-        if outcome == "appSends" || outcome == "appReads" || outcome == "appShows" { pass = pass && frontmost() == "hearth" }
+        if let want = expect["kept"] as? String {   // a setting: what its switch shows is what was saved
+            if let fault = Self.keptFault(switchDrawn, want: want) { pass = false; stillMiss += " \(fault)" }
+            else { stillMiss += " its switch: \(switchDrawn.map { $0 ? "On" : "Off" })" }
+            let missing = (expect["words"] as? [String] ?? []).filter { !appHasText($0) }
+            if !missing.isEmpty { pass = false; stillMiss += " not drawn: \(missing)" }
+        }
+        if ["appSends", "appSaves", "appReads", "appShows"].contains(outcome) { pass = pass && frontmost() == "hearth" }
         // Read again: what was sent is known, and is still what was judged (the plug re-check aside: the app's own).
         let last = provenLog(since: seq)
+        // What a switch saved in the brain, once and nothing else; a setting of this phone's own, or one a command changes, saves none.
+        if expect["kept"] != nil, let fault = Self.savesFault(last, want: expect["setting"] as? [String: Any]) { pass = false; stillMiss += " \(fault)" }
         let sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect, front: "hearth", judged: log, last: last, seq: seq)
         if sealed != nil { pass = false }
         let detail = "front=\(frontmost()) services=\(log.services) commands=\(log.commands.map { $0.0 }) reads=\(log.reads) opens=\(log.opens)"
@@ -3590,11 +3598,12 @@ final class TapMatrix {
     /// tapped (run O: "ChargePoint, 1 plugs free", scrolled off to x 1504, ended the method); none left: the step
     /// fails with why, and the run goes on. A key below or above what the page shows is scrolled to first, as a person does.
     /// `at`: the point of it to tap, else its middle. `then`: what is done with the match, a row's title, instead of tapping it.
-    private func tapAppKey(_ query: XCUIElementQuery, name: String, at: CGVector? = nil, then: ((AppMatch) -> Bool)? = nil, scrolls: Int = 6, sought: AppMatch? = nil) -> Bool {
+    private func tapAppKey(_ query: XCUIElementQuery, name: String, at: CGVector? = nil, then: ((AppMatch) -> Bool)? = nil, scrolls: Int = 6, sought: AppMatch? = nil, only: ((CGRect) -> Bool)? = nil) -> Bool {
         var found: [(el: XCUIElement, match: AppMatch)] = [], refused: [String] = [], refusedKeys: [AppMatch] = []
         for i in 0..<min(query.count, 12) {
             let el = query.element(boundBy: i)
             guard let snap = try? el.snapshot() else { continue }
+            if let only, !only(snap.frame) { continue }
             let match = Self.appMatch(snap)
             if let why = Self.appKeyFault(snap.frame, screen: springboard.frame) { refused.append("\(match.described): \(why)"); refusedKeys.append(match); continue }
             guard liveRead(el)?.1 == true else { refused.append("\(match.described): covered"); refusedKeys.append(match); continue }
@@ -3611,7 +3620,7 @@ final class TapMatrix {
             let middle = hearth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: drag)), withVelocity: .slow, thenHoldForDuration: 0.2)
             Thread.sleep(forTimeInterval: 0.6)
-            return tapAppKey(query, name: name, at: at, then: then, scrolls: scrolls - 1, sought: key)
+            return tapAppKey(query, name: name, at: at, then: then, scrolls: scrolls - 1, sought: key, only: only)
         }
         guard !found.isEmpty else { lastAmbiguity = "NOT TAPPABLE: \(name): \(refused)"; return false }
         guard let key = Self.appKey(found.map(\.match), refused: refusedKeys) else {
@@ -3625,18 +3634,24 @@ final class TapMatrix {
     /// What a setting's switch drew, each time a case read it: before its tap, after it, and once its page was left and opened again.
     private var switchDrawn: [Bool] = []
 
+    /// A row's title, not its page's of the same words ("Leave-by" is both): that one is drawn much bigger. Pure, self-tested.
+    static func isRowTitle(_ frame: CGRect) -> Bool { frame.height > 0 && frame.height < 30 }
+
     /// A setting's row by its title, scrolled to if need be. A row that is one button may have no title of its own.
     private func settingRow(_ label: String, then: @escaping (AppMatch) -> Bool) -> Bool {
         let titles = hearth.staticTexts.matching(NSPredicate(format: "label == %@", label))
-        if titles.firstMatch.waitForExistence(timeout: 6) { return tapAppKey(titles, name: "'\(label)'", then: then) }
+        if titles.firstMatch.waitForExistence(timeout: 6) { return tapAppKey(titles, name: "'\(label)'", then: then, only: Self.isRowTitle) }
         return tapAppKey(hearth.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ", ")), name: "'\(label)'", then: then)
     }
 
     /// The switch as drawn at the right end of the row level with `title`; its state joins `switchDrawn`.
     private func readSetting(_ title: AppMatch, name: String) -> (at: CGPoint, on: Bool)? {
         Thread.sleep(forTimeInterval: 1)   // at rest: it slides for 0.2 s
-        // 16 pt outside the card and 16 inside it, then a 46 pt switch (HearthMetrics). The column is 6 pt right of its middle.
-        let x = springboard.frame.maxX - 16 - 16 - 23, top = title.frame.midY - 44
+        // Where the app says it is (a sheet of part height is inset); else 16 pt outside the card and 16 inside it, then a 46 pt switch
+        // (HearthMetrics). The column is 6 pt right of its middle.
+        let said = [hearth.switches, hearth.buttons].flatMap { q in (0..<min(q.count, 60)).compactMap { try? q.element(boundBy: $0).snapshot().frame } }
+            .filter { Self.isBeside($0, title: title.frame) && abs($0.width - 46) < 1 && abs($0.height - 28) < 1 }
+        let x = said.count == 1 ? said[0].midX : springboard.frame.maxX - 16 - 16 - 23, top = title.frame.midY - 44
         let image = XCUIScreen.main.screenshot().image, scale = image.scale
         let px = CGRect(x: (x + 6) * scale, y: top * scale, width: 1, height: 88 * scale).integral
         guard let crop = image.cgImage?.cropping(to: px), let strip = Self.picture(crop, scale: scale, origin: .zero, countdowns: [], working: []) else {
@@ -3648,12 +3663,34 @@ final class TapMatrix {
         return (CGPoint(x: x, y: top + found.middle), found.on)
     }
 
-    private func tapSetting(_ title: AppMatch, on part: String, name: String) -> Bool {
+    /// `movesIn`: how long the brain, or an answered permission, may take to move it; 0: at once. `answer`: the calendar's ask comes up and gets this.
+    private func tapSetting(_ title: AppMatch, on part: String, name: String, movesIn: Double, answer: String?) -> Bool {
         guard let before = readSetting(title, name: name) else { return false }
         let point = part == "switch" ? before.at : CGPoint(x: title.frame.midX, y: title.frame.midY)
         NSLog("TAPMATRIX %@ tapped on its %@ at %.0f,%.0f; its switch, drawn %@, is at %.0f,%.0f", name, part, point.x, point.y, before.on ? "On" : "Off", before.at.x, before.at.y)
         coordinate(point).tap()
-        return readSetting(title, name: name) != nil
+        if let answer, !answerCalendar(answer) { return false }
+        let tapped = Date(), kept = switchDrawn
+        while true {   // the last look is what counts: a switch that never moves is said by `keptFault`
+            switchDrawn = kept
+            let now = readSetting(title, name: name)
+            if let now, now.on != before.on || Date().timeIntervalSince(tapped) >= movesIn {
+                NSLog("TAPMATRIX %@ drawn %@ %.1f s after its tap", name, now.on ? "On" : "Off", Date().timeIntervalSince(tapped)); return true
+            }
+            if now == nil, Date().timeIntervalSince(tapped) >= movesIn { return false }
+            lastAmbiguity = nil   // drawn as busy meanwhile
+        }
+    }
+
+    /// Hearth's own ask for the calendar, and nothing else, answered as the case says; no such ask fails the step.
+    static let calendarAsk = NSPredicate(format: "label CONTAINS 'Hearth' AND label CONTAINS[c] 'calendar'")
+    private func answerCalendar(_ answer: String) -> Bool {
+        let ask = springboard.alerts.matching(Self.calendarAsk).firstMatch
+        guard ask.waitForExistence(timeout: 8) else { lastAmbiguity = "NOT ASKED: no ask for the calendar came up"; return false }
+        let key = ask.buttons[answer]
+        guard key.exists else { lastAmbiguity = "the calendar's ask has no '\(answer)': \(ask.buttons.allElementsBoundByIndex.map(\.label))"; return false }
+        key.tap()
+        return ask.waitForNonExistence(timeout: 5)
     }
 
     /// A HearthSwitch (28 pt high, dark appearance) in a column of brightnesses 6 pt right of its middle: its middle in points from the
@@ -3668,12 +3705,23 @@ final class TapMatrix {
     }
 
     /// What is wrong with a setting read before its tap, after it, and on the page opened again; nil: what it showed is what was saved.
-    /// `want` "changed": the tap also has to move it; "same": it needn't. Pure, self-tested.
+    /// `want` "changed": the tap also has to move it; "same": it needn't; "still": it mustn't (a switch that is off limits); "off": it stays off (a permission refused). Pure, self-tested.
     static func keptFault(_ drawn: [Bool], want: String) -> String? {
         let said = drawn.map { $0 ? "On" : "Off" }
-        guard drawn.count == 3, ["changed", "same"].contains(want) else { return "NOT KEPT: read \(drawn.count) times (\(said)), not 3" }
+        guard drawn.count == 3, ["changed", "same", "still", "off"].contains(want) else { return "NOT KEPT: read \(drawn.count) times (\(said)), not 3" }
         if want == "changed", drawn[0] == drawn[1] { return "NOT KEPT: the tap didn't move it (\(said[0]))" }
+        if want == "still", drawn[0] != drawn[1] { return "NOT KEPT: the tap moved a switch that can't be used (\(said))" }
+        if want == "off", drawn[1] || drawn[2] { return "NOT KEPT: On without its permission (\(said))" }
         return drawn[1] == drawn[2] ? nil : "NOT KEPT: it was \(said[0]), showed \(said[1]) after the tap, and shows \(said[2]) on the page opened again"
+    }
+
+    /// What is wrong with what was saved in the brain; `want`: the one change, exactly, sent once; nil: none may be sent. Pure, self-tested.
+    static func savesFault(_ log: StubLog, want: [String: Any]?) -> String? {
+        guard log.readable else { return "NOT SAVED: the stub's log couldn't be read" }
+        let sent = log.settingBodies
+        guard sent.count == log.settingsSent, sent.count == (want == nil ? 0 : 1) else { return "NOT SAVED: \(log.settingsSent) saves, \(want == nil ? 0 : 1) meant: \(sent)" }
+        guard let want else { return nil }
+        return NSDictionary(dictionary: sent[0]).isEqual(to: want) ? nil : "NOT SAVED: sent \(sent[0]), meant \(want)"
     }
 
     /// The one switch or menu of the row whose title is `title`.
@@ -4375,6 +4423,10 @@ final class TapMatrix {
                 guard let method = e["method"] as? String, method != "GET", let path = e["path"] as? String else { return false }
                 return path.hasSuffix("/phone/settings") || path.hasSuffix("/phone/credentials")
             }.count
+        }
+        /// What each PUT of the brain's settings carried.
+        var settingBodies: [[String: Any]] {
+            entries.filter { $0["method"] as? String == "PUT" && ($0["path"] as? String)?.hasSuffix("/phone/settings") == true }.map { $0["body"] as? [String: Any] ?? [:] }
         }
         /// When each service call reached the stub (its own clock, which is this Mac's).
         var serviceTimes: [Double] {

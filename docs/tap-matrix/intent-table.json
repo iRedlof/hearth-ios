@@ -2557,6 +2557,141 @@
    "today": "read in the code: as expected"
   },
   {
+   "context": "SafetyAlertsPage",
+   "expected": "it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-SAFETYALERTS",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Safety alerts\" switch, on and off again",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "GoodnightPage",
+   "expected": "it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-GOODNIGHT",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Goodnight key\" switch, both ways",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "CpBrainAccountSection · linked, in line",
+   "expected": "sends `autoOff` / `autoOn` once and nothing else; the page opened again shows what the brain then says (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-CP-AUTO",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Auto-waitlist\" switch, off and on",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "LeaveByPage",
+   "expected": "asks for the calendar, goes on, and stays on when opened again; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-LEAVEBY",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Leave-by\" switch, the calendar allowed; then off",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "LeaveByPage",
+   "expected": "stays off, also when opened again, and says \"Needs calendar access\"; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-LEAVEBY-REFUSED",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Leave-by\" switch, the calendar refused",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "CpBrainAlertsPage · linked",
+   "expected": "saves that one alert in the brain, once and with the right value; the page opened again shows it (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-CP-ALERTS",
+   "section": "8. The app's main screens and sheets",
+   "target": "each of the five alerts' switches",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "AcceptOffersSheet · linked",
+   "expected": "Save sends it to the brain once with the right value; the sheet opened again shows it (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-CP-FULLSPEED",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Full speed only\" switch, then Save",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "CpBrainAccountSection · linked",
+   "expected": "saves it in the brain, once and with the right value; the page opened again shows it (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-CP-AVOIDSHARED",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Avoid shared chargers\" switch",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "MorningCommutePage",
+   "expected": "it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-COMMUTE",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Auto-join on my commute\" switch, both ways",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "MorningCommutePage · Hearth Brain runs ChargePoint",
+   "expected": "off limits: the tap moves and sends nothing (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-COMMUTE-CHECK",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Check before I leave\" switch",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "CommuteDaysPage",
+   "expected": "it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-COMMUTE-DAY",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Friday\" switch, off and on again (one day stands for the seven)",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "RoutinesPage · nothing learned yet",
+   "expected": "it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-ROUTINES",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Learn my routines\" switch, both ways",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "CardStylePage · all cards",
+   "expected": "it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-SMALLPRINT",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Show “Checked” time\" switch, both ways",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "TravelDaysPage",
+   "expected": "asks for the calendar, goes on, and stays on when opened again; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-TRAVEL",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Travel days\" switch, the calendar allowed; then off",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "TravelDaysPage",
+   "expected": "stays off, also when opened again, and says \"Needs calendar access\"; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-TRAVEL-REFUSED",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Travel days\" switch, the calendar refused",
+   "today": "read in the code: as expected"
+  },
+  {
    "context": "AddWidgetGallery",
    "expected": "the widget page / the HA page",
    "flag": "OK",

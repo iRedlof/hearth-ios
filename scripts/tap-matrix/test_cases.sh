@@ -304,7 +304,7 @@ for gid, g in seeds.items():
             if "tapTwice" in s: assert set(s) - {"nth"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
             if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
             if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
-            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part"} if "settingTap" in s else set())   # each beside the step it qualifies
+            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar"} if "settingTap" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 # A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges by one function, and only once
@@ -323,9 +323,27 @@ for host in set(re.findall(r'"([a-z-]+)"', links.split("= [", 1)[1])) & {"thermo
 assert not set(re.findall(r'"([A-Za-z-]+)": \[', links)) & {"reconnect", "homeAssistantPage", "widgetPage"}, "an intent opens these: no link comes"
 print("ok   a page's own link is waited for once the page is there, in both judges; nothing else is")
 # A setting (QA-340): read before and after its tap and on its page opened again, once by its switch and once by its row's words.
-kept = [c for g in seeds.values() for c in g["cases"] if "kept" in c["expect"]]
+kept = [c for gid, g in seeds.items() for c in g["cases"] if "kept" in c["expect"] and not gid.startswith("app:switches:")]
 assert [(c["row"], c["expect"]["kept"], [min(set(s) - {"part"}) for s in c["target"]["steps"]]) for c in kept] == [
     (r, k, ["mark", "settingTap", "appTap", "wait", "appTap", "settingRead"]) for r, k in (("APP-WIDGETPAGE-SAFETY", "changed"), ("APP-WIDGETPAGE-SAFETY-WORDS", "same"))], kept
+# Every switch of Settings the Simulator can reach: tapped on the switch, its page left and opened again. One that stays on this phone goes
+# both ways, so no later widget's card changes; one saved in the brain says exactly what arrives there.
+moved = {}
+for gid, g in seeds.items():
+    if not gid.startswith("app:switches:"): continue
+    assert len(g["cases"]) <= 9, ("a method has 12 launches", gid)
+    for c in g["cases"]:
+        steps, e = c["target"]["steps"], c["expect"]; taps = [s for s in steps if "settingTap" in s]; at = steps.index(taps[0])
+        assert len(taps) == 1 and taps[0]["part"] == "switch" and steps[at - 1] == {"mark": True} and steps[-1] == {"settingRead": taps[0]["settingTap"]} and at < len(steps) - 2, c
+        assert e["kept"] == {"APP-SWITCH-COMMUTE-CHECK": "still"}.get(c["row"], "off" if c["row"].endswith("-REFUSED") else "changed"), c
+        assert set(taps[0]) <= {"settingTap", "part", "movesIn", "calendar"} and taps[0].get("movesIn", 0) <= 12 and all(f'step["{k}"] as?' in engine for k in taps[0]), c
+        assert (e["outcome"] == "appSaves") == ("setting" in e) and ("calendar" in taps[0]) == (c["target"].get("asksCalendar") is True), c
+        moved.setdefault((c["row"], taps[0]["settingTap"]), []).append(e["outcome"])
+assert len({title for _, title in moved}) == 17, sorted(moved)
+once = {k for k, v in moved.items() if len(v) == 1}
+assert {r for r, _ in once} == {"APP-SWITCH-CP-ALERTS", "APP-SWITCH-CP-FULLSPEED", "APP-SWITCH-CP-AVOIDSHARED", "APP-SWITCH-COMMUTE-CHECK", "APP-SWITCH-LEAVEBY-REFUSED", "APP-SWITCH-TRAVEL-REFUSED"}, once
+names = set(re.search(r"alertNames = \[(.*?)\]", saves).group(1).replace('"', "").split(", "))
+assert {n for g in seeds.values() for c in g["cases"] for n in c["expect"].get("setting", {}).get("alerts", {})} == names, "an alert of the brain's has no case"
 assert "switchDrawn = []" in engine[engine.index("    private func runApp("):engine.index("    static func leavesState(")], "a case would judge the case before's switch"
 metrics = open("HearthKit/Sources/HearthKit/Design/HearthMetrics.swift", encoding="utf-8").read()
 for name, points in (("groupInset", 16), ("rowSidePadding", 16), ("switchW", 46), ("switchH", 28), ("switchThumb", 20)): assert f"{name}: CGFloat = {points}\n" in metrics, ("the switch is drawn elsewhere now", name)
@@ -338,7 +356,7 @@ assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !wai
 # A label tapped in the app is one the app's source has ("Goodnight" was tapped where the row says "Goodnight key").
 import glob
 words = "".join(open(f, encoding="utf-8").read() for d in ("Hearth", "HearthKit/Sources", "HearthCore/Sources", "Shared") for f in glob.glob(f"{d}/**/*.swift", recursive=True))
-MADE = {"3 AM", "HBR7-14", "Step 1 of 1"}   # put together as the app runs: a time, the stub's station, a count
+MADE = {"3 AM", "HBR7-14", "Step 1 of 1", "Friday"}   # put together as the app runs: a time, the stub's station, a count, a weekday
 for gid, g in seeds.items():
     for c in g["cases"]:
         for s in c["target"].get("steps") or []:
@@ -402,6 +420,28 @@ with tempfile.TemporaryDirectory() as d:
     call("/_stub/stage", {"id": "s", "commandMode": "lost"}); stub.LOG.clear(); accept("c"); assert sent() == ["accept"], "each case starts anew"
     call("/_stub/stage", {"id": "s", "commandMode": "hang"}); stub.LOG.clear(); accept("a"); accept("b")
     assert rows() == [("a", "running"), ("b", "running")] and sent() == ["accept", "accept"]
+    # A linked account: its settings are there, each change stays, the rest of them too, and the next stage starts anew.
+    def put(body):
+        req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}{phone}settings", data=json.dumps(body).encode(), method="PUT")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r: return r.status
+        except urllib.error.HTTPError as error: return error.code
+    def linked(): return call(phone + "snapshot")[1].get("settings")
+    call("/_stub/stage", {"id": "s"}); assert linked() is None and put({"avoidShared": True}) == 200 and stub.STATE["settings"] == stub.SETTINGS, "an account that isn't linked kept a setting"
+    call("/_stub/stage", {"id": "s", "link": "bound"}); assert linked() == stub.SETTINGS
+    assert put({"alerts": {"offer": False}}) == put({"avoidShared": True}) == put({"acceptMode": "rightAway", "fullSpeedOnly": True}) == 200
+    assert linked() == {**stub.SETTINGS, "avoidShared": True, "fullSpeedOnly": True, "alerts": {**stub.SETTINGS["alerts"], "offer": False}}, linked()
+    kept_ = linked()
+    for bad in ({}, {"alerts": {}}, {"alerts": {"offer": 1}}, {"alerts": {"other": True}}, {"watchOnly": False}, {"avoidShared": "yes"}, {"avoidShared": False, "x": 1}): assert put(bad) == 400 and linked() == kept_, bad
+    call("/_stub/stage", {"id": "s", "link": "bound"}); assert linked() == stub.SETTINGS, "a setting outlived its stage"
+    assert [c["name"] for c in call(phone + "location/stations")[1]["stations"]] == ["HBR7-14", "HBR7-15"]
+    for card_, want in (({"display": {"autoOn": True}, "state": {"waitlist": {"kind": "inLine"}}}, {"active": True, "auto": True}), ({"display": {"autoOn": False}, "state": {"waitlist": {"kind": "inLine"}}}, {"active": True, "auto": False}), ({}, {"active": False, "auto": False})):
+        stub.STATE["snapshot"]["phone"] = card_; assert call(phone + "snapshot")[1]["run"] == want, card_
+    # The app reads each of these: a name it doesn't know would leave the rows out again.
+    reader = source("HearthKit/Sources/HearthKit/CpBrainSnapshotRead.swift")
+    assert set(re.findall(r'settings\["(\w+)"\]', reader)) <= set(stub.SETTINGS), "the app reads a setting the stub doesn't send"
+    stations_ = source("HearthCore/Sources/HearthCore/HaBrainStations.swift")
+    assert set(re.findall(r'object\["(deviceId|name|level|ports|twoPort|excluded|maxPowerKw)"\]', stations_)) <= {*stub.CHARGERS[0], "excluded"}
     # A switched entity reads as it was switched, everywhere the app reads it, until the next stage; nothing else changes.
     lights = [{"entity_id": "light.a", "state": "on", "since": "x"}, {"entity_id": "light.b", "state": "off", "since": "x"}]
     stub.DATA["ha"] = {"states": [{"entity_id": e, "state": v, "attributes": {}} for e, v in (("switch.c", "off"), ("light.a", "on"), ("light.b", "off"), ("lock.d", "unlocked"), ("switch.gone", "unavailable"))],

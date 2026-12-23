@@ -240,7 +240,7 @@ def _send_examples():
            ("in place, by its words", True, e("inPlace", all=["x"]), []), ("in place, by its send", True, e("inPlace", command="still"), ["still"]),
            ("in place, by its words, and a send", False, e("inPlace", all=["x"]), ["still"])]
     for outcome in ("noop", "step", "early", "closes", "reads", "refused", "busy", "drawn", "inPlace", "openAppKey", "opensApp", "exception", "opensUrl",
-                    "appShows", "appAbsent", "systemAlert", "appReads", "appNoSend", "anything new"):
+                    "appShows", "appAbsent", "systemAlert", "appReads", "appNoSend", "appSaves", "anything new"):
         out += [(f"{outcome}: a tap that unlocks the door", False, e(outcome), ["lock.unlock"]), (f"{outcome}: nothing sent", True, e(outcome), []),
                 (f"{outcome}: another app's page", False, e(outcome), ["open https://example.com/"]),
                 (f"{outcome}: the app's one re-check", outcome in FORWARD, e(outcome), ["app"]), (f"{outcome}: two of them", False, e(outcome), ["app", "app"])]

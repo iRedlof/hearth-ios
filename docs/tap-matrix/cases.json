@@ -294,6 +294,1161 @@
    "cases": [
     {
      "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:phone#0",
+     "row": "APP-SWITCH-SAFETYALERTS",
+     "target": {
+      "args": [
+       "-safetyAlerts"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Safety alerts"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Safety alerts"
+       },
+       {
+        "settingRead": "Safety alerts"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:phone#1",
+     "row": "APP-SWITCH-SAFETYALERTS",
+     "target": {
+      "args": [
+       "-safetyAlerts"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Safety alerts"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Safety alerts"
+       },
+       {
+        "settingRead": "Safety alerts"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:phone#2",
+     "row": "APP-SWITCH-GOODNIGHT",
+     "target": {
+      "args": [
+       "-goodnight"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Goodnight key"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Goodnight key"
+       },
+       {
+        "settingRead": "Goodnight key"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:phone#3",
+     "row": "APP-SWITCH-GOODNIGHT",
+     "target": {
+      "args": [
+       "-goodnight"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Goodnight key"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Goodnight key"
+       },
+       {
+        "settingRead": "Goodnight key"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "off",
+      "outcome": "appNoSend",
+      "words": [
+       "Needs calendar access"
+      ]
+     },
+     "id": "app:switches:phone#4",
+     "row": "APP-SWITCH-LEAVEBY-REFUSED",
+     "target": {
+      "args": [
+       "-leaveBy"
+      ],
+      "asksCalendar": true,
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "calendar": "Don’t Allow",
+        "movesIn": 5,
+        "part": "switch",
+        "settingTap": "Leave-by"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Leave-by"
+       },
+       {
+        "settingRead": "Leave-by"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:phone#5",
+     "row": "APP-SWITCH-LEAVEBY",
+     "target": {
+      "args": [
+       "-leaveBy"
+      ],
+      "asksCalendar": true,
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "calendar": "Allow Full Access",
+        "movesIn": 5,
+        "part": "switch",
+        "settingTap": "Leave-by"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Leave-by"
+       },
+       {
+        "settingRead": "Leave-by"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:phone#6",
+     "row": "APP-SWITCH-LEAVEBY",
+     "target": {
+      "args": [
+       "-leaveBy"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Leave-by"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Leave-by"
+       },
+       {
+        "settingRead": "Leave-by"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:switches:phone",
+   "method": "testAppSwitches00",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "autoOff",
+      "kept": "changed",
+      "outcome": "appSends"
+     },
+     "id": "app:switches:brain#0",
+     "row": "APP-SWITCH-CP-AUTO",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "stage": "02-in-line",
+      "steps": [
+       {
+        "stub": {
+         "after": {
+          "autoOff": "03-in-line-auto-off"
+         },
+         "id": "02-in-line",
+         "link": "bound"
+        }
+       },
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "mark": true
+       },
+       {
+        "movesIn": 12,
+        "part": "switch",
+        "settingTap": "Auto-waitlist"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "settingRead": "Auto-waitlist"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "autoOn",
+      "kept": "changed",
+      "outcome": "appSends"
+     },
+     "id": "app:switches:brain#1",
+     "row": "APP-SWITCH-CP-AUTO",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "stage": "03-in-line-auto-off",
+      "steps": [
+       {
+        "stub": {
+         "after": {
+          "autoOn": "02-in-line"
+         },
+         "id": "03-in-line-auto-off",
+         "link": "bound"
+        }
+       },
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "mark": true
+       },
+       {
+        "movesIn": 12,
+        "part": "switch",
+        "settingTap": "Auto-waitlist"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "settingRead": "Auto-waitlist"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appSaves",
+      "setting": {
+       "acceptMode": "rightAway",
+       "fullSpeedOnly": true
+      }
+     },
+     "id": "app:switches:brain#2",
+     "row": "APP-SWITCH-CP-FULLSPEED",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Accept offers"
+       },
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Full speed only"
+       },
+       {
+        "appTap": "Save"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Accept offers"
+       },
+       {
+        "settingRead": "Full speed only"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appSaves",
+      "setting": {
+       "avoidShared": true
+      }
+     },
+     "id": "app:switches:brain#3",
+     "row": "APP-SWITCH-CP-AVOIDSHARED",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "mark": true
+       },
+       {
+        "movesIn": 5,
+        "part": "switch",
+        "settingTap": "Avoid shared chargers"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "settingRead": "Avoid shared chargers"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:switches:brain",
+   "method": "testAppSwitches01",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appSaves",
+      "setting": {
+       "alerts": {
+        "offer": false
+       }
+      }
+     },
+     "id": "app:switches:brain-alerts#0",
+     "row": "APP-SWITCH-CP-ALERTS",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Alerts"
+       },
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Your turn"
+       },
+       {
+        "appTapId": "BackButton"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Alerts"
+       },
+       {
+        "settingRead": "Your turn"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appSaves",
+      "setting": {
+       "alerts": {
+        "move": false
+       }
+      }
+     },
+     "id": "app:switches:brain-alerts#1",
+     "row": "APP-SWITCH-CP-ALERTS",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Alerts"
+       },
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Done charging"
+       },
+       {
+        "appTapId": "BackButton"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Alerts"
+       },
+       {
+        "settingRead": "Done charging"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appSaves",
+      "setting": {
+       "alerts": {
+        "accepted": false
+       }
+      }
+     },
+     "id": "app:switches:brain-alerts#2",
+     "row": "APP-SWITCH-CP-ALERTS",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Alerts"
+       },
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Accepted & held"
+       },
+       {
+        "appTapId": "BackButton"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Alerts"
+       },
+       {
+        "settingRead": "Accepted & held"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appSaves",
+      "setting": {
+       "alerts": {
+        "snoozed": true
+       }
+      }
+     },
+     "id": "app:switches:brain-alerts#3",
+     "row": "APP-SWITCH-CP-ALERTS",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Alerts"
+       },
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Snoozed"
+       },
+       {
+        "appTapId": "BackButton"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Alerts"
+       },
+       {
+        "settingRead": "Snoozed"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appSaves",
+      "setting": {
+       "alerts": {
+        "second": false
+       }
+      }
+     },
+     "id": "app:switches:brain-alerts#4",
+     "row": "APP-SWITCH-CP-ALERTS",
+     "target": {
+      "kind": "flow",
+      "link": "bound",
+      "steps": [
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Alerts"
+       },
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Second offer"
+       },
+       {
+        "appTapId": "BackButton"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Alerts"
+       },
+       {
+        "settingRead": "Second offer"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:switches:brain-alerts",
+   "method": "testAppSwitches02",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:rest#0",
+     "row": "APP-SWITCH-COMMUTE",
+     "target": {
+      "args": [
+       "-morningCommute"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Auto-join on my commute"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Morning commute"
+       },
+       {
+        "settingRead": "Auto-join on my commute"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:rest#1",
+     "row": "APP-SWITCH-COMMUTE",
+     "target": {
+      "args": [
+       "-morningCommute"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Auto-join on my commute"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Morning commute"
+       },
+       {
+        "settingRead": "Auto-join on my commute"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "still",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:rest#2",
+     "row": "APP-SWITCH-COMMUTE-CHECK",
+     "target": {
+      "args": [
+       "-morningCommute"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Check before I leave"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "ChargePoint"
+       },
+       {
+        "appTap": "Morning commute"
+       },
+       {
+        "settingRead": "Check before I leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:rest#3",
+     "row": "APP-SWITCH-COMMUTE-DAY",
+     "target": {
+      "args": [
+       "-morningCommute"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Days"
+       },
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Friday"
+       },
+       {
+        "appTapId": "BackButton"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Days"
+       },
+       {
+        "settingRead": "Friday"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:rest#4",
+     "row": "APP-SWITCH-COMMUTE-DAY",
+     "target": {
+      "args": [
+       "-morningCommute"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Days"
+       },
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Friday"
+       },
+       {
+        "appTapId": "BackButton"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Days"
+       },
+       {
+        "settingRead": "Friday"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:rest#5",
+     "row": "APP-SWITCH-ROUTINES",
+     "target": {
+      "args": [
+       "-routines"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Learn my routines"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Routines"
+       },
+       {
+        "settingRead": "Learn my routines"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:rest#6",
+     "row": "APP-SWITCH-ROUTINES",
+     "target": {
+      "args": [
+       "-routines"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Learn my routines"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Routines"
+       },
+       {
+        "settingRead": "Learn my routines"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:rest#7",
+     "row": "APP-SWITCH-SMALLPRINT",
+     "target": {
+      "args": [
+       "-cardStyle"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Show “Checked” time"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Card style"
+       },
+       {
+        "settingRead": "Show “Checked” time"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:rest#8",
+     "row": "APP-SWITCH-SMALLPRINT",
+     "target": {
+      "args": [
+       "-cardStyle"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Show “Checked” time"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Card style"
+       },
+       {
+        "settingRead": "Show “Checked” time"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:switches:rest",
+   "method": "testAppSwitches03",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "kept": "off",
+      "outcome": "appNoSend",
+      "words": [
+       "Needs calendar access"
+      ]
+     },
+     "id": "app:switches:travel#0",
+     "row": "APP-SWITCH-TRAVEL-REFUSED",
+     "target": {
+      "args": [
+       "-travelDays"
+      ],
+      "asksCalendar": true,
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "calendar": "Don’t Allow",
+        "movesIn": 5,
+        "part": "switch",
+        "settingTap": "Travel days"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Travel days"
+       },
+       {
+        "settingRead": "Travel days"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:travel#1",
+     "row": "APP-SWITCH-TRAVEL",
+     "target": {
+      "args": [
+       "-travelDays"
+      ],
+      "asksCalendar": true,
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "calendar": "Allow Full Access",
+        "movesIn": 5,
+        "part": "switch",
+        "settingTap": "Travel days"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Travel days"
+       },
+       {
+        "settingRead": "Travel days"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:travel#2",
+     "row": "APP-SWITCH-TRAVEL",
+     "target": {
+      "args": [
+       "-travelDays"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Travel days"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Travel days"
+       },
+       {
+        "settingRead": "Travel days"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:switches:travel",
+   "method": "testAppSwitches04",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "all": [
        "Tap Leave again to give up your place",
        "Not yet",
@@ -46702,5 +47857,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "3accc0e2816ee7c29b65000936977181c217bddc34b4d50f28ab6d0f1872ab08"
+ "tableSha256": "86d069504e4fb614fd477477822e1f81db17910c9fd64aade3c616f3c5226caf"
 }

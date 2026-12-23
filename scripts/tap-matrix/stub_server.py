@@ -20,14 +20,22 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
 Every request is logged (Authorization redacted) to memory and to --log as JSONL.
 Standard library only; run with `python3 -I`.
 """
-import argparse, datetime, json, os, re, ssl, subprocess, sys, threading, time
+import argparse, copy, datetime, json, os, re, ssl, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 LOCK = threading.Lock()
 LOG = []
+# What a linked account's snapshot says beside the card (the brain's SnapshotDTO, SettingsSnapshotJSON), and its site's chargers. Without
+# `settings` the app draws none of the account's rows (CpBrainAccountSettings). Every stage post starts from these again.
+SETTINGS = {"acceptMode": "rightAway", "watchOnly": True, "historyDays": 30,
+            "alerts": {"offer": True, "accepted": True, "snoozed": False, "second": True, "move": True},
+            "location": {"id": "loc-00000000fa4e0001", "name": "Harbor Garage"}, "excludedChargers": [], "avoidShared": False, "includeShared": [],
+            "fullSpeedOnly": False, "sharedExcluded": [], "sharedCheckedAt": None, "zeroIncluded": False}
+CHARGERS = [{"deviceId": 14, "name": "HBR7-14", "level": "P1", "ports": 1, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": False, "shared": None},
+            {"deviceId": 15, "name": "HBR7-15", "level": "P1", "ports": 2, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": True, "shared": None}]
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "posts": 0, "link": None, "lost": {}, "home": None}
+         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "home": None}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
 TARGETED = ("accept", "snooze", "rejoin", "still", "done")   # CpBrainCommandRequest.targetedWords
@@ -101,7 +109,7 @@ def load_stage(stage_id):
         # every read moved the offer's startMs each time, so every read was a "changed card" and the
         # widget rightly dropped its open step). Like a real brain, an unchanged state reads the same;
         # only `now` moves, so countdowns count down.
-        STATE.update(stage=stage_id, snapshot=snapshot, exportNow=parse_iso(snapshot["now"]), probe=200, rows=[], lost={},
+        STATE.update(stage=stage_id, snapshot=snapshot, exportNow=parse_iso(snapshot["now"]), probe=200, rows=[], lost={}, settings=copy.deepcopy(SETTINGS),
                      commandMode="ok", ha=200, delta=time.time() - (parse_iso(snapshot["now"]) or time.time()))
     return True
 
@@ -109,13 +117,32 @@ def load_stage(stage_id):
 def current_snapshot():
     with LOCK:
         snap, export_now, rows = STATE["snapshot"], STATE["exportNow"], [dict(r) for r in STATE["rows"]]
-        delta = STATE.get("delta", 0.0)
+        delta, settings = STATE.get("delta", 0.0), copy.deepcopy(STATE["settings"]) if STATE["link"] == "bound" else None
     if snap is None:
         return None
     body = shift(snap, delta, export_now or time.time())
     body["now"] = now_iso()
     body["requests"] = rows
+    if settings is not None:   # the linked account; its run is what the stage's own card says
+        phone = snap.get("phone") or {}
+        waitlist = (phone.get("state") or {}).get("waitlist") or {}
+        body.update(settings=settings, account={"hint": "r•••@example.com", "paused": False, "idle": False},
+                    run={"active": waitlist.get("kind") == "inLine", "auto": (phone.get("display") or {}).get("autoOn") is True})
     return body
+
+
+def save_settings(change):
+    """PUT …/phone/settings as the brain does it: what is named changes, the rest stays, and the next read says so. False: a
+    change this brain wouldn't take (400), and nothing of it is kept."""
+    flags = lambda v: isinstance(v, dict) and v and set(v) <= set(SETTINGS["alerts"]) and all(isinstance(x, bool) for x in v.values())
+    good = {"acceptMode": lambda v: v in ("rightAway", "lastTwoMinutes"), "alerts": flags, "avoidShared": lambda v: isinstance(v, bool),
+            "fullSpeedOnly": lambda v: isinstance(v, bool)}
+    if not isinstance(change, dict) or not change or not all(k in good and good[k](v) for k, v in change.items()):
+        return False
+    with LOCK:
+        now = STATE["settings"]
+        STATE["settings"] = {**now, **change, **({"alerts": {**now["alerts"], **change["alerts"]}} if "alerts" in change else {})}
+    return True
 
 
 def blank_taps(key):
@@ -520,6 +547,18 @@ class Handler(BaseHTTPRequestHandler):
             if snap is None:
                 return self.reply(503, {"error": "no stage"})
             return self.reply(200, snap)
+        with LOCK:
+            linked, settings = STATE["link"] == "bound", copy.deepcopy(STATE["settings"])
+        if linked and endpoint == "settings" and method == "PUT":
+            if not save_settings(parsed):
+                return self.reply(400, {"error": "bad-settings"})
+            with LOCK:
+                settings = copy.deepcopy(STATE["settings"])
+            return self.reply(200, settings)   # the settings now in force, as the brain answers
+        if linked and endpoint == "location/stations" and method == "GET":
+            return self.reply(200, {"location": settings["location"], "checkedAt": now_iso(), "sharedCheckedAt": None, "sharedRead": 0,
+                                    "stations": [dict(c, excluded=c["deviceId"] in settings["excludedChargers"], autoExcluded=False, includedShared=False)
+                                                 for c in CHARGERS]})
         if endpoint == "command" and method == "POST":
             rid = (parsed or {}).get("requestId", "")
             with LOCK:

@@ -1499,6 +1499,50 @@ def cases():
     add_group("app:safety-switch", "testAppSafetySwitch", "app", {},
               [("APP-WIDGETPAGE-SAFETY", SAFETY("switch"), expect("appNoSend", kept="changed")),
                ("APP-WIDGETPAGE-SAFETY-WORDS", SAFETY("words"), expect("appNoSend", kept="same"))])
+    # Every other switch of Settings (the coordinator, 2026-12-22): tapped on the switch, its page left and opened again. Both ways where it
+    # can move, so a method leaves this phone as it found it: a Goodnight key or a hidden small print would change later widgets' cards.
+    def switch(title, *before, back, again=(), part="switch", **opts):
+        """The way to the switch, its tap, the way back out (`back`) and in again (`again`)."""
+        own = {k: opts.pop(k) for k in ("movesIn", "calendar") if k in opts}
+        return A(*before, MARK, dict({"settingTap": title, "part": part}, **own), *back, {"wait": 1}, *again, {"settingRead": title}, **opts)
+    DONE, PAGE = {"appTap": "Done"}, lambda *ways: [{"appTap": w} for w in ways]
+    KEPT = expect("appNoSend", kept="changed")
+    def twice(row, *a, **o): return [(row, switch(*a, **o), KEPT)] * 2
+    def calendar(row, title, again, arg):
+        """A setting that needs the calendar: refused it stays off and says why; allowed it goes on; then off again."""
+        ask = lambda answer: switch(title, back=[DONE], again=PAGE(again), args=[arg], calendar=answer, movesIn=5, asksCalendar=True)
+        return [(row + "-REFUSED", ask("Don\u2019t Allow"), expect("appNoSend", kept="off", words=["Needs calendar access"])),
+                (row, ask("Allow Full Access"), KEPT), (row, switch(title, back=[DONE], again=PAGE(again), args=[arg]), KEPT)]
+    add_group("app:switches:phone", "testAppSwitches00", "app", {},
+              twice("APP-SWITCH-SAFETYALERTS", "Safety alerts", back=[DONE], again=PAGE("Safety alerts"), args=["-safetyAlerts"])
+              + twice("APP-SWITCH-GOODNIGHT", "Goodnight key", back=[DONE], again=PAGE("Goodnight key"), args=["-goodnight"])
+              + calendar("APP-SWITCH-LEAVEBY", "Leave-by", "Leave-by", "-leaveBy"))
+    # The brain's: each change reaches it once, with the right value, and the page opened again says what the brain then says.
+    CP, BACK = PAGE("ChargePoint"), {"appTapId": "BackButton"}
+    def auto(stage, then, command):
+        after = {"stub": {"id": stage, "link": "bound", "after": {command: then}}}
+        return ("APP-SWITCH-CP-AUTO", switch("Auto-waitlist", after, *CP, back=[DONE], again=CP, movesIn=12, stage=stage, link="bound"),
+                expect("appSends", command=command, kept="changed"))
+    def saved(row, title, change, *ways, back, again, **o):
+        return (row, switch(title, *CP, *ways, back=back, again=again, link="bound", **o), expect("appSaves", setting=change, kept="changed"))
+    add_group("app:switches:brain", "testAppSwitches01", "app", {},
+              [auto("02-in-line", "03-in-line-auto-off", "autoOff"), auto("03-in-line-auto-off", "02-in-line", "autoOn"),
+               saved("APP-SWITCH-CP-FULLSPEED", "Full speed only", {"acceptMode": "rightAway", "fullSpeedOnly": True}, *PAGE("Accept offers"),
+                     back=[{"appTap": "Save"}, {"wait": 3}], again=PAGE("Accept offers")),
+               saved("APP-SWITCH-CP-AVOIDSHARED", "Avoid shared chargers", {"avoidShared": True}, back=[DONE], again=CP, movesIn=5)])
+    add_group("app:switches:brain-alerts", "testAppSwitches02", "app", {},
+              [saved("APP-SWITCH-CP-ALERTS", title, {"alerts": {name: on}}, *PAGE("Alerts"), back=[BACK, {"wait": 3}], again=PAGE("Alerts"))
+               for title, name, on in (("Your turn", "offer", False), ("Done charging", "move", False), ("Accepted & held", "accepted", False),
+                                       ("Snoozed", "snoozed", True), ("Second offer", "second", False))])
+    COMMUTE = dict(args=["-morningCommute"])
+    COMMUTE_AGAIN = [*CP, *PAGE("Morning commute")]
+    add_group("app:switches:rest", "testAppSwitches03", "app", {},
+              twice("APP-SWITCH-COMMUTE", "Auto-join on my commute", back=[DONE], again=COMMUTE_AGAIN, **COMMUTE)
+              + [("APP-SWITCH-COMMUTE-CHECK", switch("Check before I leave", back=[DONE], again=COMMUTE_AGAIN, **COMMUTE), expect("appNoSend", kept="still"))]
+              + twice("APP-SWITCH-COMMUTE-DAY", "Friday", *PAGE("Days"), back=[BACK], again=PAGE("Days"), **COMMUTE)
+              + twice("APP-SWITCH-ROUTINES", "Learn my routines", back=[DONE], again=PAGE("Routines"), args=["-routines"])
+              + twice("APP-SWITCH-SMALLPRINT", "Show \u201cChecked\u201d time", back=[DONE], again=PAGE("Card style"), args=["-cardStyle"]))
+    add_group("app:switches:travel", "testAppSwitches04", "app", {}, calendar("APP-SWITCH-TRAVEL", "Travel days", "Travel days", "-travelDays"))
     # ChargePoint widget: one group per stage; two stages per test method (each seed is a launch).
     stages = sorted(set(CP_KEYS) | set(CP_FLOWS))
     for i, sid in enumerate(stages):
@@ -2225,6 +2269,23 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNil(TapMatrix.keptFault([true, false, false], want: "changed")); XCTAssertNil(TapMatrix.keptFault([true, false, false], want: "same")); XCTAssertNil(TapMatrix.keptFault([true, true, true], want: "same"))
         XCTAssertNotNil(TapMatrix.keptFault([true, false, true], want: "changed"), "a switch that moved without saving"); XCTAssertNotNil(TapMatrix.keptFault([true, false, true], want: "same"))
         XCTAssertNotNil(TapMatrix.keptFault([true, true, false], want: "same"), "a setting saved without showing it"); XCTAssertNotNil(TapMatrix.keptFault([true, true, true], want: "changed"), "a dead switch")
+        XCTAssertNil(TapMatrix.keptFault([true, true, true], want: "still")); XCTAssertNotNil(TapMatrix.keptFault([false, true, true], want: "still"), "a switch that is off limits moved")
+        XCTAssertNil(TapMatrix.keptFault([false, false, false], want: "off")); XCTAssertNotNil(TapMatrix.keptFault([false, true, true], want: "off"), "on without its permission")
+        XCTAssertNotNil(TapMatrix.keptFault([false, false, true], want: "off")); XCTAssertNotNil(TapMatrix.keptFault([true, true, true], want: "no such word"))
+        XCTAssertTrue(TapMatrix.isRowTitle(CGRect(x: 82, y: 412, width: 90, height: 22))); XCTAssertFalse(TapMatrix.isRowTitle(CGRect(x: 20, y: 120, width: 180, height: 41)), "the page's own title was taken for its row's")
+        // What a switch saved in the brain: the one change, exactly, once.
+        func put(_ body: [String: Any], _ to: String = "settings", _ method: String = "PUT") -> [String: Any] {{ ["method": method, "path": "/api/hearth_brain/sandbox/phone/" + to, "body": body] }}
+        let off: [String: Any] = ["alerts": ["offer": false]], log = {{ TapMatrix.StubLog(entries: $0) }}
+        XCTAssertNil(TapMatrix.savesFault(log([put(off)]), want: off)); XCTAssertNil(TapMatrix.savesFault(log([]), want: nil)); XCTAssertNil(TapMatrix.savesFault(log([put([:], "settings", "GET")]), want: nil))
+        for (sent, why) in [([], "nothing was saved"), ([put(off), put(off)], "it was saved twice"), ([put(["alerts": ["offer": true]])], "the wrong value"), ([put(["alerts": ["move": false]])], "another alert"),
+                            ([put(["alerts": ["offer": false], "avoidShared": true])], "more than was meant"), ([put(off, "credentials")], "a sign-in"), ([put(off), put([:], "credentials", "DELETE")], "a sign-in beside it")] as [([[String: Any]], String)] {{
+            XCTAssertNotNil(TapMatrix.savesFault(log(sent), want: off), why)
+        }}
+        XCTAssertNotNil(TapMatrix.savesFault(log([put(off)]), want: nil), "a setting of the phone's own was sent to the brain"); XCTAssertNotNil(TapMatrix.savesFault(TapMatrix.StubLog(entries: [], readable: false), want: off))
+        XCTAssertTrue(TapMatrix.leavesState(log([put(off)])), "a saved setting was left for the next case")
+        for (ask, own) in [("“Hearth” Would Like Full Access to Your Calendar", true), ("“Hearth” Would Like to Send You Notifications", false), ("“Maps” Would Like Full Access to Your Calendar", false)] {{
+            XCTAssertEqual(TapMatrix.calendarAsk.evaluate(with: ["label": ask]), own, ask)
+        }}
         XCTAssertNotNil(TapMatrix.keptFault([true, false], want: "same"), "a page not read again"); XCTAssertNotNil(TapMatrix.keptFault([], want: "same"))
         // A row's own control: right of its title and level with it, never the next row's, never a button around the row.
         let rowTitle = CGRect(x: 82, y: 412, width: 90, height: 22)
