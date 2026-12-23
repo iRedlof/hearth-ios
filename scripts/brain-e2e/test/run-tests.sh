@@ -490,8 +490,57 @@ expect "watch-only is back on" watch_only_on
 expect "Auto is off" auto_off
 expect "a failed join writes no record" no_record
 
-expect "a failed join sends no leave (no place in line)" \
-    [ "$(count_requests '.body.command == "leave"')" -eq 0 ]
+echo "- a join that failed, was dropped or went unanswered may hold a place: it is left all the same (review of #324)"
+left_after_a_lost_join() { # left_after_a_lost_join <name>
+    expect "$1: exits 1" rc_is 1
+    expect "$1: one leave is sent" [ "$(leave_targets)" = '[null]' ]
+    expect "$1: ... at once" leave_within 3
+    expect "$1: not in line afterwards" not_in_line
+    expect "$1: ATTENTION says what to do" out_has "ATTENTION: the join isn't known to have finished"
+    expect "$1: watch-only is back on" watch_only_on
+    expect "$1: no record" no_record
+}
+start_fake join-fails
+run_e2e --write-record
+left_after_a_lost_join "a join that took no place"
+start_fake join-lost
+run_e2e --write-record
+left_after_a_lost_join "a join ChargePoint took, its reply lost and its place not shown"
+expect "... and the place was really held" fake_is '.place.joined and .place.left'
+start_fake join-dropped
+run_e2e --write-record
+left_after_a_lost_join "the brain restarted during the join"
+expect "... and the place was really held" fake_is '.place.joined and .place.left'
+start_fake join-unanswered
+run_e2e --write-record
+expect "a join answered 502 but taken: one leave is sent" [ "$(leave_targets)" = '[null]' ]
+expect "... not in line afterwards" not_in_line
+expect "... it exits 1 with watch-only back on" watch_only_on
+start_fake join-lost-blind
+EXTRA_ENV="BRAIN_E2E_LEAVE_BY_SECONDS=5" run_e2e --write-record
+expect "the snapshot can't be read after the join: a leave is sent all the same" [ "$(leave_targets)" = '[null]' ]
+expect "... by the limit" leave_within 5
+expect "... not in line afterwards" not_in_line
+expect "... and ATTENTION, since nothing shows it" out_has "ATTENTION: could not restore the sandbox test account: leave-sent-but-not-confirmed"
+# A leave that fails because ChargePoint can't be read proves nothing, though no place shows.
+unproved_leave() { # unproved_leave <name>
+    expect "$1: exits 1" rc_is 1
+    expect "$1: both leaves are sent" [ "$(leave_targets)" = '[null,null]' ]
+    expect "$1: ATTENTION, in the brain's own words" out_has "still-in-line(the leave ended failed: Couldn't check ChargePoint first; nothing was sent)"
+    expect "$1: it says what to run" out_has "A place may be held even if the dashboard shows none. Run scripts/brain-leave-now.sh now"
+    expect "$1: the place is really still held" fake_is '.inLine and .watchOnly'
+}
+start_fake join-lost-down
+run_e2e --write-record
+unproved_leave "a lost join, and ChargePoint can't be read"
+start_fake join-unseen-down
+run_e2e --write-record
+unproved_leave "a join that finished with no place shown, and ChargePoint can't be read"
+start_fake join-lost-back
+run_e2e --write-record
+expect "ChargePoint can be read again: a second leave goes" [ "$(leave_targets)" = '[null,null]' ]
+expect "... not in line afterwards" not_in_line
+expect "... ATTENTION for the join says how the leave ended" out_has "A leave was sent (it ended finished"
 
 echo "- brain 0.3.12+: a join's row ends before its re-read; the run waits for the place"
 start_fake reread-after
@@ -509,6 +558,7 @@ expect "the clean-up leaves once the join settles" [ "$(count_requests '.body.co
 expect "not in line afterwards" not_in_line
 expect "watch-only is back on" watch_only_on
 expect "a slow join writes no record" no_record
+expect "no ATTENTION: the snapshot shows the slow join finished" out_lacks "ATTENTION"
 start_fake join-stuck
 run_e2e
 expect "a join that never settles fails the run" rc_is 1
@@ -581,7 +631,7 @@ expect "... and the run says so" out_has "this brain takes no target with a leav
 
 echo "- nothing but the sandbox's own role may stop the plain leave (review of #324)"
 # refused-*: the target is refused first. line-*: the run stops before check 9.
-for case in line-502 line-502-once refused-502 refused-502-once refused-hangs refused-role-502; do
+for case in line-502 line-502-once refused-502 refused-502-once refused-hangs refused-role-502 refused-role-hangs; do
     start_fake "$case"
     run_e2e --write-record
     expect "$case: the run fails" [ "$RC" -ne 0 ]
@@ -648,7 +698,8 @@ echo "- out of line within 30 s of the join, with the real limits, at 20 ms, 150
 # 1 s the calls slow down with the join: a Home Assistant that slow before it is not joined on at all.
 SLOW_FROM_JOIN="--delay 1 --delay-from join"
 IN_TIME_CASES="ok target-wrong target-now-offer target-hangs target-400 target-missing no-leave-target offer-after-join
-line-502 refused-502 refused-role-502 leave-ignored-once autoon-fails-then-prod-hold join-takes-9.7 snapshot-hangs"
+line-502 refused-502 refused-role-502 leave-ignored-once autoon-fails-then-prod-hold join-takes-9.7 snapshot-hangs
+join-lost join-dropped"
 
 # timed_run <scenario> <pace words>: one run at the real limits in its own shell; writes $TIMED/<name>.
 timed_run() (
@@ -707,8 +758,11 @@ for pace in "--delay 0.02" "--delay 0.15" "$SLOW_FROM_JOIN" "--delay 1 --delay-f
         [ "$case" = leave-ignored-once ] ||
             expect "$name: the first plain leave, if any, is sent by 17 s" timed_sent '(.plain | length) == 0 or .plain[0] <= 17'
         expect "$name: a target is only named by 12 s" timed_sent '.named | all(. <= 12)'
-        # Out of line, and it says it couldn't see it.
-        [ "$case" = snapshot-hangs ] || expect "$name: nothing left for ATTENTION" out_lacks "ATTENTION"
+        case "$case" in
+            snapshot-hangs) ;; # Out of line, and it says it couldn't see it.
+            join-lost | join-dropped) expect "$name: ATTENTION for the join" out_has "ATTENTION: the join isn't known to have finished" ;;
+            *) expect "$name: nothing left for ATTENTION" out_lacks "ATTENTION" ;;
+        esac
     done
 done
 
@@ -748,7 +802,7 @@ held_place() {
 leave_by_hand() {
     set +e
     OUT="$(env -i PATH="$PATH" HOME="$CASE_DIR" TMPDIR="$CASE_DIR" HEARTH_HA_URL="$FAKE_URL" HEARTH_HA_TOKEN="$FAKE_TOKEN" \
-        BRAIN_LEAVE_NOW_WAIT_SECONDS=6 bash "$LEAVE_NOW" 2>&1)"
+        BRAIN_LEAVE_NOW_WAIT_SECONDS=6 BRAIN_LEAVE_NOW_RETRY_SECONDS=2 bash "$LEAVE_NOW" 2>&1)"
     RC=$?
     set -e
 }
@@ -762,6 +816,7 @@ held_place ok
 leave_by_hand
 expect "it exits 0" rc_is 0
 expect "it says OUT OF LINE" out_has "OUT OF LINE"
+expect "... and to look once in the ChargePoint app" out_has "Look once in the ChargePoint app too"
 expect "Auto off, watch-only off, leave, watch-only on" [ "$(sent_words)" = '["autoOff","watchOnlyOff","leave","watchOnlyOn"]' ]
 expect "the last two looks are 3 s apart" awk -v d="$(last_looks_apart)" 'BEGIN { exit !(d >= 3) }'
 expect "not in line, watch-only on" fake_is '(.inLine | not) and .watchOnly'
@@ -786,6 +841,23 @@ expect "... it says so" out_has "NOT CONFIRMED"
 expect "... with what to do next" out_has "/dashboard/brain-sandbox"
 expect "... never OUT OF LINE" out_lacks "OUT OF LINE,"
 expect "... after 3 leaves, with watch-only on" fake_is '.watchOnly and .inLine'
+held_place join-lost-down
+leave_by_hand
+expect "a lost join, and ChargePoint can't be read: exits 1" rc_is 1
+expect "... STILL UNKNOWN, in the brain's own words" out_has "STILL UNKNOWN: no leave could show whether the place is gone. The last of 3 ended failed: Couldn't check ChargePoint first; nothing was sent"
+expect "... never OUT OF LINE" out_lacks "OUT OF LINE,"
+expect "... with what to do next" out_has "Wait 2 minutes and run this script again"
+expect "... after 3 leaves, 2 s apart here" [ "$(jq -s '[.[] | select(.body.command == "leave") | .t] | length == 3 and .[1] - .[0] >= 2 and .[2] - .[1] >= 2' "$REQUEST_LOG")" = true ]
+expect "... the place is really still held, watch-only on" fake_is '.inLine and .watchOnly'
+held_place join-lost-back
+leave_by_hand
+expect "ChargePoint can be read again: OUT OF LINE after the second leave" rc_is 0
+expect "... two leaves" [ "$(leave_targets)" = '[null,null]' ]
+expect "... really out of line" fake_is '(.inLine | not) and .watchOnly'
+held_place join-fails
+leave_by_hand
+expect "nothing held: the brain's \"Not in line\" is enough" rc_is 0
+expect "... after one leave" [ "$(leave_targets)" = '[null]' ]
 held_place leave-stuck
 leave_by_hand
 expect "a leave that never ends is NOT CONFIRMED" out_has "NOT CONFIRMED: the leave is not known to have ended"
@@ -1001,31 +1073,70 @@ hold_locks "$LOCKS/xcodebuild.lock"
 quiet_run 1
 refused_as_busy "a held build lock" "xcodebuild.lock is held"
 start_fake ok
-echo "tap-matrix, not the trial (held 13:53:49)" >"$LOCKS/xcodebuild.who"
+echo "tap-matrix $HOLDER (held 13:53:49)" >"$LOCKS/xcodebuild.who"
 quiet_run 1
 refused_as_busy "a lock somebody else holds" "xcodebuild.lock is held"
 start_fake ok
-echo "trial (held 15:00:00)" >"$LOCKS/xcodebuild.who"
+echo "trial $HOLDER (held 15:00:00)" >"$LOCKS/xcodebuild.who"
 quiet_run 1
 expect "a lock held for the trial itself doesn't refuse it" rc_is 0
+LET_GO="$HOLDER"
+free_locks
+hold_locks "$LOCKS/xcodebuild.lock"
+for who in "trial $LET_GO (held 15:00:00)" "trial $$ (held 15:00:00)" "trial (held 15:00:00)"; do
+    start_fake ok
+    echo "$who" >"$LOCKS/xcodebuild.who"
+    quiet_run 1
+    name="another's lock under the name of a trial that let go"
+    [ "$who" = "trial $$ (held 15:00:00)" ] && name="... of a process that doesn't have it open"
+    [ "$who" = "trial (held 15:00:00)" ] && name="... of no process"
+    refused_as_busy "$name" "xcodebuild.lock is held"
+done
+mkdir "$WORK/slow"
+printf '#!/bin/sh\nexec sleep 20\n' >"$WORK/slow/lsof"
+chmod +x "$WORK/slow/lsof"
 start_fake ok
-touch -t 202601010000 "$LOCKS/xcodebuild.who"
-quiet_run 1
-refused_as_busy "a trial's name left behind on another's lock" "xcodebuild.lock is held"
+echo "trial $HOLDER (held 15:00:00)" >"$LOCKS/xcodebuild.who"
+SECONDS=0
+PATH="$WORK/slow:$PATH" quiet_run 1
+refused_as_busy "a lock whose holder can't be looked up" "xcodebuild.lock is held"
+expect "... within 15 s" [ "$SECONDS" -lt 15 ]
 free_locks
 start_fake ok
 : >"$LOCKS/portal.lock"
-echo "trial (held 15:00:00)" >"$LOCKS/xcodebuild.who"
 hold_locks "$LOCKS/xcodebuild.lock" "$LOCKS/portal.lock"
+echo "trial $HOLDER (held 15:00:00)" >"$LOCKS/xcodebuild.who"
 quiet_run 1
 free_locks
 refused_as_busy "the trial's own lock and another's" "not quiet: portal.lock is held"
 start_fake ok
-echo "trial (held 15:00:00)" >"$LOCKS/xcodebuild.who"
 hold_locks "$LOCKS/xcodebuild.lock"
+echo "trial $HOLDER (held 15:00:00)" >"$LOCKS/xcodebuild.who"
 quiet_run 10
 free_locks
 refused_as_busy "the trial's own lock at a load of 10" "the load is 10"
+start_fake ok
+HEARTH_LOCKS_DIR="$LOCKS" python3 -I "$E2E_DIR/hold-mac.py" sim-03 >"$WORK/hold-mac" &
+HOLDER=$!
+until grep -q HELD "$WORK/hold-mac"; do sleep 0.1; done
+quiet_run 1
+expect "hold-mac.py holds the locks for the trial" rc_is 0
+expect "... all three" [ "$(cat "$LOCKS"/{portal,sim-03,xcodebuild}.who | grep -c "^trial $HOLDER ")" -eq 3 ]
+# shellcheck disable=SC2016 # its own shell's $1
+expect "... really held" bash -c '! python3 -I -c "import fcntl, sys; fcntl.flock(open(sys.argv[1]), fcntl.LOCK_EX | fcntl.LOCK_NB)" "$1" 2>/dev/null' _ "$LOCKS/portal.lock"
+free_locks
+expect "... and takes its name off when it lets go" [ -z "$(cat "$LOCKS"/{portal,sim-03,xcodebuild}.who)" ]
+hold_refused() { # hold_refused <locks folder>: it stops by itself within 10 s, saying REFUSED
+    ! HEARTH_LOCKS_DIR="$1" perl -e 'alarm 10; exec @ARGV' python3 -I "$E2E_DIR/hold-mac.py" >"$WORK/hold-mac" 2>&1 && grep -q REFUSED "$WORK/hold-mac"
+}
+echo "not to be touched" >"$WORK/elsewhere"
+mv "$LOCKS/portal.who" "$LOCKS/portal.was"
+ln -s "$WORK/elsewhere" "$LOCKS/portal.who"
+expect "a .who that is a link is refused" hold_refused "$LOCKS"
+expect "... and what it links to is untouched" grep -qx "not to be touched" "$WORK/elsewhere"
+mv "$LOCKS/portal.was" "$LOCKS/portal.who"
+ln -s "$LOCKS" "$WORK/linked-locks"
+expect "a locks folder that is a link is refused" hold_refused "$WORK/linked-locks"
 start_fake ok
 : >"$LOCKS/RECORDED"
 quiet_run 1

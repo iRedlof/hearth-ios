@@ -227,7 +227,8 @@ refuse_if_held() {
 # refuse_if_busy: a busy Mac makes every call slower, and in line there are only seconds. Refuses at a
 # load (1 min) of MAX_LOAD or more, while a build lock (flock) is held, and during quiet time (RECORDED).
 # A lock held for this very trial doesn't refuse it: its .who file (xcodebuild.who for xcodebuild.lock)
-# begins with the word "trial" and was written within the last hour, so one left behind doesn't count.
+# says "trial <pid>" (hold-mac.py), and that process is alive with the lock open. A name left behind by a
+# trial that let go never counts, whoever holds the lock now.
 # What can't be read refuses too. Runs before this run is counted and before any call. The tests' fake
 # HA runs on busy machines: there it checks only what BRAIN_E2E_LOAD and BRAIN_E2E_LOCKS_DIR name.
 refuse_if_busy() {
@@ -238,13 +239,21 @@ refuse_if_busy() {
         load="${BRAIN_E2E_LOAD:-}"
     fi
     busy="$("$PYTHON" -I - "$MAX_LOAD" "$locks" "$load" <<'EOF'
-import fcntl, os, pathlib, sys, time
+import fcntl, os, pathlib, shutil, subprocess, sys
 limit, locks, load = float(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
 load = float(load) if load else os.getloadavg()[0]
 why = [f"the load is {load:.0f} (it must be under {limit:.0f})"] if load >= limit else []
 def ours(lock):
     who = lock.with_suffix(".who")
-    return who.exists() and who.read_text().split()[:1] == ["trial"] and time.time() - who.stat().st_mtime < 3600
+    words = who.read_text().split() if who.exists() else []
+    if words[:1] != ["trial"] or not words[1:2] or not words[1].isdigit():
+        return False
+    lsof = shutil.which("lsof") or "/usr/sbin/lsof"
+    try:
+        opened = subprocess.run([lsof, "-t", "-a", "-p", words[1], str(lock)], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return False  # not known to be the trial's, so it is somebody's
+    return words[1] in opened.stdout.split()
 if locks.exists():
     if (locks / "RECORDED").exists():
         why.append("quiet time is on (RECORDED)")

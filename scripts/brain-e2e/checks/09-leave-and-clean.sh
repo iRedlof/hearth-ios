@@ -66,6 +66,7 @@ leave_with_target() {
         ended=1
     else
         wait_request "$REQUEST_ID"
+        leave_proves "$REQUEST_ID" || true
         if [ "$WAIT_OUTCOME" != finished ]; then
             COMMAND_PROBLEM="leave ended $WAIT_OUTCOME$(request_note "$REQUEST_ID")"
             ended=1

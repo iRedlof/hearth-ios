@@ -11,10 +11,15 @@
 #
 # - A leave waits behind whatever the brain is doing. Until this script's own leave has ended, the
 #   snapshot proves nothing, and watch-only on would stop that leave: so it waits for it first.
-# - OUT OF LINE is said only after two snapshots, CONFIRM_GAP_SECONDS apart, with no place, no re-read
-#   under way and no join or leave still running. Anything else is NOT CONFIRMED, with what to do.
+# - A leave that failed proves the line is empty only with the brain's exact "Not in line", said after a fresh
+#   read at ChargePoint. After any other failure ("Couldn't check ChargePoint first") the place may be held
+#   and never have been read: it is tried again RETRY_SECONDS later, and after LEAVES tries this says
+#   STILL UNKNOWN.
+# - OUT OF LINE is said only after such a leave, or one that finished, and two snapshots, CONFIRM_GAP_SECONDS apart, with no place, no re-read
+#   under way and no join or leave still running. Anything else is NOT CONFIRMED or STILL UNKNOWN,
+#   with what to do.
 #
-# Exit: 0 out of line, 1 not confirmed, 65 not the sandbox, 78 configuration.
+# Exit: 0 out of line, 1 not confirmed or still unknown, 65 not the sandbox, 78 configuration.
 #
 set -euo pipefail
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY ftp_proxy FTP_PROXY no_proxy NO_PROXY
@@ -27,6 +32,10 @@ readonly CONFIRM_GAP_SECONDS=3
 # after that, and to turn Auto off.
 readonly LEAVE_ENDS_SECONDS="${BRAIN_LEAVE_NOW_WAIT_SECONDS:-90}"
 readonly GONE_SECONDS=10
+# The brain's words for a leave with nothing to leave (ActionNotes.notOpen(.leave)); and the wait after a
+# leave that proved nothing: ChargePoint gets at most LEAVES reads from this script, this far apart.
+readonly NOT_IN_LINE_NOTE="Not in line"
+readonly RETRY_SECONDS="${BRAIN_LEAVE_NOW_RETRY_SECONDS:-30}"
 # A request the brain doesn't list this long after it was sent was never taken.
 readonly LISTED_SECONDS=5
 readonly AUTO_OFF_SECONDS=20
@@ -44,6 +53,7 @@ HA_BASE="${HEARTH_HA_URL:-}"
 [[ "$HA_BASE" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ || "$HA_BASE" =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]{1,5})?$ ]] ||
     stop "$EXIT_CONFIG" "Set HEARTH_HA_URL to https://host[:port], as for the E2E. Nothing was sent."
 [[ "$LEAVE_ENDS_SECONDS" =~ ^[0-9]+$ ]] || stop "$EXIT_CONFIG" "BRAIN_LEAVE_NOW_WAIT_SECONDS must be whole seconds. Nothing was sent."
+[[ "$RETRY_SECONDS" =~ ^[0-9]+$ ]] || stop "$EXIT_CONFIG" "BRAIN_LEAVE_NOW_RETRY_SECONDS must be whole seconds. Nothing was sent."
 for tool in curl jq uuidgen; do
     command -v "$tool" >/dev/null 2>&1 || stop "$EXIT_CONFIG" "$tool is required. Nothing was sent."
 done
@@ -128,6 +138,19 @@ not_confirmed() { # not_confirmed <why> <watch-only now>
 Watch-only is $2; it must be ON when you are done."
 }
 
+still_unknown() { # still_unknown <how the last leave ended> <watch-only now>
+    stop "$EXIT_NOT_CONFIRMED" "STILL UNKNOWN: no leave could show whether the place is gone. The last of $LEAVES $1. The test account may still be in line, even if the dashboard shows no place. Do this now:
+  1. Sign in to the ChargePoint app as the test account. If it shows a place, leave there.
+  2. Wait 2 minutes and run this script again. Repeat until it says OUT OF LINE.
+Watch-only is $2; it must be ON when you are done."
+}
+
+# proves_out: whether the leave that just ended proves the line at ChargePoint; NOTE is the brain's own words.
+proves_out() {
+    NOTE="$(jq -r --arg id "$SENT_ID" '[.requests[] | select(.id == $id) | .note][0] // empty' "$SNAPSHOT")"
+    [ "$OUTCOME" = finished ] || { [ "$OUTCOME" = failed ] && [ "$NOTE" = "$NOT_IN_LINE_NOTE" ]; }
+}
+
 for _ in 1 2 3 4 5; do
     call GET brain
     [ "$STATUS" != 200 ] || break
@@ -158,6 +181,7 @@ done
 [ "$AUTO" = off ] || not_confirmed "Auto did not turn off, so nothing more was sent" "as it was"
 
 OUT=0
+UNKNOWN=""
 WHY="the place is still there"
 for ((n = 1; n <= LEAVES; n++)); do
     send watchOnlyOff '{"confirmed":true}' || true
@@ -174,7 +198,14 @@ for ((n = 1; n <= LEAVES; n++)); do
         fi
         not_confirmed "the leave is not known to have ended after ${LEAVE_ENDS_SECONDS} s" "OFF, so that the leave can still go through"
     fi
-    say "leave: ended $OUTCOME"
+    if ! proves_out; then
+        UNKNOWN="ended $OUTCOME${NOTE:+: $NOTE}"
+        say "leave: $UNKNOWN. That doesn't show whether the place is gone ($n of $LEAVES)."
+        [ "$n" = "$LEAVES" ] || sleep "$RETRY_SECONDS"
+        continue
+    fi
+    UNKNOWN=""
+    say "leave: ended $OUTCOME${NOTE:+: $NOTE}"
     if seen_out; then
         OUT=1
         break
@@ -185,6 +216,8 @@ done
 
 WATCH_ONLY="ON"
 send watchOnlyOn && snapshot && shows '.watchOnly == true' || WATCH_ONLY="NOT confirmed on"
+[ -z "$UNKNOWN" ] || still_unknown "$UNKNOWN" "$WATCH_ONLY"
 [ "$OUT" = 1 ] || not_confirmed "$WHY" "$WATCH_ONLY"
 [ "$WATCH_ONLY" = ON ] || stop "$EXIT_NOT_CONFIRMED" "Out of line, but watch-only is $WATCH_ONLY: turn it on at /dashboard/brain-sandbox."
-say "OUT OF LINE, Auto off, watch-only on. The killed run's lock is left: rmdir ~/.local/state/hearth/brain-e2e/lock"
+say "OUT OF LINE, Auto off, watch-only on. Look once in the ChargePoint app too, signed in as the test account: it must show no place.
+The killed run's lock is left: rmdir ~/.local/state/hearth/brain-e2e/lock"
