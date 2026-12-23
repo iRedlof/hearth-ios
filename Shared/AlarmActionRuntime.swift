@@ -7,7 +7,7 @@ enum AlarmActionRuntime {
     static let logger = Logger(subsystem: "com.rohit.hearth", category: "AlarmAction")
 
     private static func notify() async {
-        WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.alarm")
+        WidgetReloads.changed(kind: "com.rohit.hearth.alarm")
         await MainActor.run { RefreshSignal.shared.bump() }
     }
 

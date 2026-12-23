@@ -75,6 +75,9 @@ public struct CarBeaconView: View {
         BeaconRailReading(name: key, value: value, warns: warn, dimmed: snap.stale, ink: ink, compact: compact)
     }
 
+    /// "Car ›": the readings, the card's one way into Hearth (F-105 Q13; no whole-card tap, QA-94).
+    private var readingsLink: URL? { interactionMode == .live ? carReadingsURL(for: readingsDestination) : nil }
+
     private var hasSavedReadings: Bool {
         guard interactionMode == .live, case .ticket = readingsDestination else { return false }
         return true
@@ -100,7 +103,7 @@ public struct CarBeaconView: View {
     private var surface: some View {
         BeaconPanelBody(title: snap.name, kind: Self.kind, checked: panelCheckedTime(snap.checkedAt),
                         notice: nil, prompt: setupPrompt, interactionsEnabled: interactionMode == .live,
-                        itemsGap: 0) {
+                        itemsGap: 0, titleLink: readingsLink) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(snap.place).font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(surfaceInk)
                     .lineLimit(1).minimumScaleFactor(Self.placeShrink)
@@ -160,13 +163,14 @@ public struct CarBeaconView: View {
     /// The key under the readings: the Tesla app, or Hearth when only the person can put the
     /// card right (sign in again, a missing entity).
     @ViewBuilder private var openTesla: some View {
-        let recovery = panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn).label
-        if interactionMode == .inert {
-            actionLabel(snap.needsSettings ? recovery : Self.openTeslaTitle)
-        } else if snap.needsSettings {
-            Button(intent: HaSetupIntent(reconnect: snap.needsSignIn, kind: Self.kind)) { actionLabel(recovery) }.buttonStyle(.plain)
+        if snap.needsSettings {
+            // Sign in / Open Settings: the fix key, which every card draws as this one (F-106).
+            BeaconFixKey(action: panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn), kind: Self.kind,
+                         interactionsEnabled: interactionMode != .inert)
+        } else if interactionMode == .inert {
+            actionLabel(Self.openTeslaTitle)
         } else {
-            // Deep-links to the Tesla app. The whole card otherwise opens Hearth.
+            // Deep-links to the Tesla app: the card's one way into another app (F-104a).
             Link(destination: URL(string: "tesla://")!) { actionLabel(Self.openTeslaTitle) }
         }
     }
@@ -195,8 +199,20 @@ struct CarWidgetPresentation: View {
                         ? .storageUnavailable : payload.destination)
             }
         }
-        .widgetURL(destination)
+        // No whole-card tap (F-104a, QA-94): the title link "Car ›" opens the readings, and a tap
+        // anywhere else lands on the widget's catcher.
     }
+}
+
+/// The readable summary's tight metrics at the accessibility sizes (QA-97).
+enum CarSummaryMetrics {
+    static let tightPadding: CGFloat = 4
+    static let tightGap: CGFloat = 4
+    /// A key's label padding: the key keeps its 44 pt minimum.
+    static let tightKeyPadding: CGFloat = 2
+    /// The state word ("Open", "Check tires") shrinks to at most half before it would wrap.
+    static let wordShrink: CGFloat = 0.5
+    static let labelShrink: CGFloat = 0.7
 }
 
 private struct CarReadableSummary: View {
@@ -211,6 +227,9 @@ private struct CarReadableSummary: View {
     /// Status keeps this summary's own raised graphite; any other style paints the body.
     private var keepsOwnBody: Bool { cardStyle.background == .status }
     private var saveFailed: Bool { payload.readingsUnavailable }
+    /// The accessibility sizes: the three rows (the word, Readings ›, the keys) only just fit the card,
+    /// so the gaps tighten and the word and labels shrink before a key is cut (QA-97, AX5 on the Simulator).
+    private var tight: Bool { dynamicType.isAccessibilitySize }
 
     private var title: String {
         saveFailed ? "Not saved" : statusTitle
@@ -282,7 +301,15 @@ private struct CarReadableSummary: View {
             Color(argb: tone.fillARGB).frame(width: 12).accessibilityHidden(true)
             Group {
                 if dynamicType.isAccessibilitySize {
-                    content(showIdentity: false)
+                    // Never a key cut, never the state lost (QA-97, F-109e): the spacing tightens and
+                    // the words shrink first (`tight`); when the rows still don't fit the card as
+                    // drawn, the state word joins the Readings link ("Open · Readings ›"). Measured,
+                    // not tried in ViewThatFits (F-100).
+                    GeometryReader { geometry in
+                        let fits = titleRowFits(height: geometry.size.height)
+                        content(showIdentity: false, showsTitle: fits, width: geometry.size.width)
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                    }
                 } else {
                     ViewThatFits(in: .vertical) {
                         content(showIdentity: true).fixedSize(horizontal: false, vertical: true)
@@ -290,7 +317,7 @@ private struct CarReadableSummary: View {
                     }
                 }
             }
-            .padding(.horizontal, HearthMetrics.mediumPadding).padding(.vertical, 8)
+            .padding(.horizontal, HearthMetrics.mediumPadding).padding(.vertical, tight ? CarSummaryMetrics.tightPadding : 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
         .foregroundStyle(Color(argb: look.ink))
@@ -319,42 +346,119 @@ private struct CarReadableSummary: View {
         }
     }
 
-    private func content(showIdentity: Bool) -> some View {
-        VStack(alignment: .leading, spacing: dynamicType.isAccessibilitySize ? 6 : 8) {
+    private func content(showIdentity: Bool, showsTitle: Bool = true, width: CGFloat? = nil) -> some View {
+        VStack(alignment: .leading, spacing: tight ? CarSummaryMetrics.tightGap : 8) {
             if showIdentity {
                 Text(payload.snapshot.name)
                     .font(.system(size: identitySize * textScale, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(Color(argb: look.soft))
             }
-            Text(title).font(primaryFont)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            navigation
+            if showsTitle {
+                Text(title).font(primaryFont)
+                    .lineLimit(tight ? 1 : nil).minimumScaleFactor(tight ? CarSummaryMetrics.wordShrink : 1)
+                    .fixedSize(horizontal: false, vertical: !tight)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            navigation(word: showsTitle ? nil : title, width: width)
+            // QA-97 (F-105 Q15): the keys survive the largest text sizes: ↻, and Open Tesla or
+            // the card's setup key.
+            if destination != nil { keys }
         }
     }
 
-    @ViewBuilder private var navigation: some View {
+    private static let kind = "com.rohit.hearth.car"
+
+    /// ↻ (reads only) and the card's key: Open Tesla, or the setup or sign-in key it needs.
+    private var keys: some View {
+        HStack(spacing: 8) {
+            Button(intent: WidgetRefreshIntent(Self.kind)) {
+                Image(systemName: "arrow.clockwise")
+                    .font(scaledFont(size: 15 * textScale, weight: .bold, style: .subheadline))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .background { navigationKey }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Check again")
+            if let fix = carSummaryFixAction(payload.snapshot) {
+                // Connect / Sign in / Open Settings: the fix key, in this summary's 44 pt face (F-106).
+                BeaconFixKey(action: fix, kind: Self.kind) { keyLabel($0) }
+            } else {
+                Link(destination: URL(string: "tesla://")!) { keyLabel("Open Tesla") }
+            }
+        }
+    }
+
+    private func keyLabel(_ title: String) -> some View {
+        Text(title)
+            .font(scaledFont(size: 15 * textScale, weight: .semibold, style: .subheadline))
+            .lineLimit(tight ? 1 : nil).minimumScaleFactor(tight ? CarSummaryMetrics.labelShrink : 1)
+            .fixedSize(horizontal: false, vertical: !tight)
+            .padding(.horizontal, 10).padding(.vertical, tight ? CarSummaryMetrics.tightKeyPadding : 6)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background { navigationKey }
+    }
+
+    @ViewBuilder private func navigation(word: String?, width: CGFloat?) -> some View {
         if let destination {
-            Link(destination: destination) { navigationLabel }
+            Link(destination: destination) { navigationLabel(word: word, width: width) }
                 .buttonStyle(.plain)
         } else {
-            navigationLabel
+            navigationLabel(word: word, width: width)
         }
     }
 
-    private var navigationLabel: some View {
-        HStack(spacing: 8) {
-            Text(saveFailed ? "Details" : "Readings")
+    private var readingsWord: String { saveFailed ? "Details" : "Readings" }
+
+    /// The link's words: "Readings", or with the state word beside them ("Open · Readings") at the
+    /// largest size step that fits the key as drawn (F-109e).
+    private func navigationLabel(word linkWord: String?, width: CGFloat?) -> some View {
+        let label = linkWord.map { "\($0) · \(readingsWord)" } ?? readingsWord
+        let step = linkWord == nil ? 1 : carSummaryLinkScale(label, width: linkTextRoom(width)) { text, step in
+            (text as NSString).size(withAttributes: [.font: labelUIFont(step: step)]).width.rounded(.up)
+        }
+        return HStack(spacing: 8) {
+            Text(linkWord.map { "\($0) · \(readingsWord)" } ?? readingsWord)
             Image(systemName: "chevron.right").accessibilityHidden(true)
         }
-        .font(scaledFont(size: 15 * textScale, weight: .semibold, style: .subheadline))
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        .font(Font(labelUIFont(step: step)))
+        .lineLimit(tight ? 1 : nil).minimumScaleFactor(tight ? CarSummaryMetrics.labelShrink : 1)
+        .fixedSize(horizontal: false, vertical: !tight)
+        .padding(.horizontal, 10).padding(.vertical, tight ? CarSummaryMetrics.tightKeyPadding : 6)
         .frame(maxWidth: .infinity, minHeight: 44)
         .background { navigationKey }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(payload.snapshot.name). \(context)")
+    }
+
+    // MARK: F-109e, measured as drawn
+
+    private static let keyMinimum: CGFloat = 44
+
+    /// The keys' and the link's label font, at a size step (the link's words with the state word).
+    private func labelUIFont(step: CGFloat = 1) -> UIFont {
+        UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15 * textScale * step, weight: .semibold),
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: contentSizeCategory))
+    }
+
+    private var primaryUIFont: UIFont {
+        let base = numeric ? UIFont.monospacedDigitSystemFont(ofSize: 20 * textScale, weight: .bold)
+            : UIFont.systemFont(ofSize: 17 * textScale, weight: .bold)
+        return UIFontMetrics(forTextStyle: numeric ? .title3 : .body).scaledFont(for: base,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: contentSizeCategory))
+    }
+
+    /// Whether the state word's row, the Readings link and the keys all fit `height` as drawn.
+    private func titleRowFits(height: CGFloat) -> Bool {
+        let key = max(Self.keyMinimum, (labelUIFont().lineHeight + 2 * CarSummaryMetrics.tightKeyPadding).rounded(.up))
+        return carSummaryTitleRowFits(height: height, padding: 0, gap: CarSummaryMetrics.tightGap,
+                                      title: primaryUIFont.lineHeight.rounded(.up), link: key, keys: key)
+    }
+
+    /// The room for the link's words: the key less its padding, the gap and the chevron.
+    private func linkTextRoom(_ width: CGFloat?) -> CGFloat {
+        guard let width else { return .greatestFiniteMagnitude }
+        return width - 2 * 10 - 8 - (labelUIFont().pointSize * 0.75).rounded(.up)
     }
 
     private var primaryFont: Font {

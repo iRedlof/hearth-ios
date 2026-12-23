@@ -784,7 +784,7 @@ WIDGET_STATES = [
         ("W-GARAGE-STOP", REAL_STOP("Close Garage", "cover.close_cover"), expect("sends", service="cover.stop_cover"))]),
     ("thermo-choices", "Thermostat", "medium", "Hallway", {}, [
         ("W-THERMO-CHOICE", flow(TAP("Mode, Heat"), WAIT(2.5), MARK, TAP("Set mode to Cool")), expect("sends", service="climate.set_hvac_mode")),
-        ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapKey": "^Raise heat setpoint"}),
+        ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Raise heat setpoint, .*, unavailable$"}),
          expect("noop"))]),
     ("thermo-failed", "Thermostat", "medium", "Hallway", {"serviceMode": "fail"}, [
         ("W-THERMO-FAILED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(5), SENT("climate.set_temperature"), {"tapText": "^Home Assistant replied 500$"}),
@@ -803,7 +803,7 @@ WIDGET_STATES = [
     ("quick-unavailable", "Quick", "medium", "Movie", {"haPatch": {"script.movie_time": {"state": "unavailable"}}}, [
         ("W-TILE-UNAVAIL", flow({"tapText": "^Movie time, Unavailable$"}), expect("noop"))]),
     ("lights-unavailable", "Lights", "medium", "Kitchen", {}, [
-        ("W-ALL-DISABLED", key("Previous page"), expect("noop")),
+        ("W-ALL-DISABLED", flow({"tapText": "^Previous page, unavailable$"}), expect("noop")),
         ("W-LIGHTS-UNAVAIL", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Kitchen, Unavailable$"}),
          expect("noop"))]),
     # #296: a second tap while the tile says "Turning off…" sends nothing. The house confirms after the pending time
@@ -846,6 +846,11 @@ WIDGET_STATES = [
     ("quick-notrun", "Quick", "medium", "Movie", {"serviceMode": "refuse"}, [
         ("W-TILE-NOTRUN", flow(TAP("Clean floor, Never run"), WAIT(4), SENT("script.turn_on"), STUB(), TAP("Clean floor, Didn't run · Try again")),
          expect("sends", service="script.turn_on", count=1))]),
+    # QA-223: "+" and "−" at their limits opened Hearth.
+    ("thermo-limit", "Thermostat", "medium", "Hallway", {"haPatch": {"climate.hallway": {"attributes": {"temperature": 95}}}}, [
+        ("W-ALL-DISABLED", flow({"tapText": "^Raise heat setpoint, now 95°, unavailable$"}), expect("noop"))]),
+    ("thermo-limit-low", "Thermostat", "medium", "Hallway", {"haPatch": {"climate.hallway": {"attributes": {"temperature": 45}}}}, [
+        ("W-ALL-DISABLED", flow({"tapText": "^Lower heat setpoint, now 45°, unavailable$"}), expect("noop"))]),
 ]
 
 # --- deep links (section 7): the system opens the URL; the landing is asserted ---------------------

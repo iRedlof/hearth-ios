@@ -18220,7 +18220,7 @@
         ]
        },
        {
-        "tapKey": "^Raise heat setpoint"
+        "tapText": "^Raise heat setpoint, .*, unavailable$"
        }
       ]
      }
@@ -18492,8 +18492,12 @@
      "id": "ws:lights-unavailable#0",
      "row": "W-ALL-DISABLED",
      "target": {
-      "kind": "key",
-      "label": "Previous page"
+      "kind": "flow",
+      "steps": [
+       {
+        "tapText": "^Previous page, unavailable$"
+       }
+      ]
      }
     },
     {
@@ -19221,6 +19225,80 @@
    "surface": "widget",
    "tellApart": [
     "^Quick actions$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:thermo-limit#0",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapText": "^Raise heat setpoint, now 95°, unavailable$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:thermo-limit",
+   "method": "testWidgetState15",
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "haPatch": {
+     "climate.hallway": {
+      "attributes": {
+       "temperature": 95
+      }
+     }
+    },
+    "marker": "Hallway"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Raise heat setpoint, now "
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:thermo-limit-low#0",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapText": "^Lower heat setpoint, now 45°, unavailable$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:thermo-limit-low",
+   "method": "testWidgetState15",
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "haPatch": {
+     "climate.hallway": {
+      "attributes": {
+       "temperature": 45
+      }
+     }
+    },
+    "marker": "Hallway"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Raise heat setpoint, now "
    ]
   },
   {
@@ -21901,5 +21979,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "03251646d97b1ac371dc8fef79cefab880147c87d642e77384e1ffc868fbdd1a"
+ "tableSha256": "30171934607a061a8f47e51ea66dc91e31da4f9cd18382f80a64db6416374984"
 }

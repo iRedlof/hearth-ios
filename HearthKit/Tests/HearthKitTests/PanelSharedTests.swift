@@ -22,7 +22,7 @@ struct PanelSharedTests {
     @Test("Not set up reads the same on every rail")
     func setupRail() {
         let rail = panelSetupRail(icon: "bolt.fill")
-        #expect(rail == PanelRail(icon: "bolt.fill", word: "Set up", detail: "Tap to connect", tone: .unknown))
+        #expect(rail == PanelRail(icon: "bolt.fill", word: "Set up", detail: "Not connected", tone: .unknown))
         // The two-panel widgets say what is missing; their body shows only the Connect key.
         #expect(panelConnectRail(icon: "bolt.fill")
             == PanelRail(icon: "bolt.fill", word: "Set up", detail: "Connect Home Assistant", tone: .unknown))

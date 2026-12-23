@@ -16,6 +16,10 @@ struct FavToggleIntent: AppIntent {
     init(_ id: String, turnOn: Bool, shown: String) { self.id = id; self.turnOn = turnOn; self.shown = shown }
 
     func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: "com.rohit.hearth.favourites") { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
         TileRunRuntime.perform(kind: TileRunRuntime.favouritesKind, id: id, turnOn: turnOn, shown: shown) { $0.favouriteIds }
         return .result()
     }

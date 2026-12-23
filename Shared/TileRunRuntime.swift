@@ -60,7 +60,7 @@ enum TileRunRuntime {
                     return chosen(current).contains(id)
                 }
                 await step(run, store: store, client: HaClient(config), isCurrent: isCurrent, clock: clock)
-                kinds.forEach { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
+                kinds.forEach { WidgetReloads.changed(kind: $0) }
                 awake.end()
             }, handedOff: { task in awake.onExpiry { task.cancel() } })
         } catch {
@@ -70,7 +70,7 @@ enum TileRunRuntime {
         }
         guard begun != nil else { awake.end(); return }
         // The tapped widget redraws by itself; the other one showing this script needs asking.
-        kinds.filter { $0 != kind }.forEach { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
+        kinds.filter { $0 != kind }.forEach { WidgetReloads.changed(kind: $0) }
     }
 
     private static func step(_ run: TileRun, store: TileRunStore, client: HaClient,

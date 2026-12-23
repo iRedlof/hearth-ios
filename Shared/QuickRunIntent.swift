@@ -15,6 +15,10 @@ struct QuickRunIntent: AppIntent {
     init(_ id: String, shown: String) { self.id = id; self.shown = shown }
 
     func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: "com.rohit.hearth.quick") { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
         guard id.hasPrefix("script.") else { return .result() }
         TileRunRuntime.perform(kind: TileRunRuntime.quickKind, id: id, turnOn: true, shown: shown) { $0.scriptIds }
         return .result()

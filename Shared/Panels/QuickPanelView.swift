@@ -2,7 +2,7 @@ import SwiftUI
 import AppIntents
 import HearthKit
 
-/// The Quick actions widget (medium, two-panel). Rail: "4 actions" over "Tap to run". Body: up to
+/// The Quick actions widget (medium, two-panel). Rail: "4 actions" over "Ready to run". Body: up to
 /// four script chips; a tap runs the script (`QuickRunIntent`). When Home Assistant can't be
 /// reached the chips stay listed as Unavailable and take no tap.
 public struct QuickPanelView: View {

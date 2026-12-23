@@ -25,6 +25,10 @@ struct ClimateSetpointIntent: AppIntent {
             selectionRevision: snapshot.intentSelectionRevision, expectedMode: snapshot.intentObservedMode)
     }
     func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: "com.rohit.hearth.thermostat") { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
         // The key's action word ("heatUp", "resume"), never the thermostat's name.
         try await CpPhoneLog.timed("thermostat \(action)", surface: CpPhoneLog.here) {
             try await ClimateActionRuntime.perform(scope: scope, entityID: entityID, revision: revision,
@@ -54,6 +58,10 @@ struct ClimateModeIntent: AppIntent {
         self.hvacMode = hvacMode
     }
     func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: "com.rohit.hearth.thermostat") { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
         // Only the widget's keys (Heat · Cool · Auto · Off); HA's schedule `auto` never gets one.
         guard CLIMATE_MODES.contains(where: { $0.mode == hvacMode }) else { return .result() }
         try await CpPhoneLog.timed("thermostat mode \(hvacMode)", surface: CpPhoneLog.here) {
