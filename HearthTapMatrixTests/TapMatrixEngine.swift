@@ -390,7 +390,7 @@ final class TapMatrix {
         if let overlay = systemOverlay() {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
-        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; tileOpenings = nil; flowReadsFrom = nil; heldTimes = nil
+        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; tileOpenings = nil; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil; busyKeys = nil
         moving = (expect["moving"] as? [String: Any]).map(Moving.init)
         guard perform(target, frame: f) else {
@@ -458,7 +458,11 @@ final class TapMatrix {
                     let limit = step["within"] as? Double ?? 9, until = tappedAt.addingTimeInterval(limit)
                     var tile = liveText(label, in: frame)
                     while tile == nil, Date() < until { Thread.sleep(forTimeInterval: 0.2); tile = liveText(label, in: frame) }
-                    guard let tile, Date() < until else { lastAmbiguity = "TIMING: no waiting '\(label)' within \(limit) s of the tap before: not tapped"; return false }
+                    guard let tile else { lastAmbiguity = "TIMING: no waiting '\(label)' within \(limit) s of the tap before: not tapped"; return false }
+                    // It sends nothing, so only the catcher's count shows that it landed; read before the tap, and the limit after that read.
+                    guard let was = Self.countBefore(blankTaps()) else { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
+                    waitingBlankTaps = was; waitingTaps = 1
+                    guard Date() < until else { lastAmbiguity = "TIMING: the catcher's count was read too late for '\(label)' (limit \(limit) s): not tapped"; return false }
                     guard tile.tap() else { return false }
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
@@ -549,11 +553,24 @@ final class TapMatrix {
                     tap(middle)
                     let next = Date().addingTimeInterval(wait["after"] as? Double ?? 1.5)
                     if wait["caught"] as? Bool == true {
-                        waitingBlankTaps = blankTaps()
-                        if waitingBlankTaps == -1 { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
+                        guard let was = Self.countBefore(blankTaps()) else { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
+                        waitingBlankTaps = was
                     }
-                    Thread.sleep(until: next)
+                    // What moves leaks at a moment, not at random (3 to 4 and 11 to 12 s after the command, 2026-12-23), so its first tap
+                    // comes exactly at `after`: the picture before it is taken in the second before.
+                    let early = wait["shows"] != nil ? 1.0 : 0
+                    Thread.sleep(until: next.addingTimeInterval(-early))
                     let side = (wait["side"] as? String).flatMap(NearPoints.Side.init(rawValue:))
+                    if let along = wait["along"] as? String {
+                        // A ticking line where it is drawn now (the rail's): along its lower edge every 6 pt.
+                        let lines = labels(in: frame).filter { !$0.isButton && $0.label.range(of: along, options: .regularExpression) != nil }
+                        guard lines.count == 1 else { lastAmbiguity = "NOT PROVEN: \(lines.count) lines match /\(along)/ while its command runs"; return false }
+                        let points = stride(from: lines[0].frame.minX + 1, through: lines[0].frame.maxX - 1, by: 6).map { CGPoint(x: $0, y: lines[0].frame.maxY - 0.7) }
+                        for p in points { tap(p); Thread.sleep(forTimeInterval: 0.35) }
+                        waitingTaps = points.count
+                        guard moves("line", along: points, in: frame, picture: "last") else { lastAmbiguity = "NOT PROVEN: no line drawn after the taps"; return false }
+                        continue
+                    }
                     if let over = wait["over"] as? String, let up = wait["up"] as? Double, let across = wait["across"] as? [Double] {
                         // Points on what lies `up` over another key (the garage's moving bar), each `across` from that key's left.
                         let below = items.filter { $0.isButton && $0.label.range(of: over, options: .regularExpression) != nil }
@@ -561,6 +578,7 @@ final class TapMatrix {
                         let points = across.map { CGPoint(x: below[0].frame.minX + $0, y: below[0].frame.minY - up) }, shows = wait["shows"] as? String ?? "?"
                         // What moves must be drawn before the first tap and after the last, or the taps prove nothing.
                         guard moves(shows, along: points, in: frame, picture: "first") else { lastAmbiguity = "NOT PROVEN: no \(shows) drawn before the taps"; return false }
+                        Thread.sleep(until: next)
                         for p in points { tap(p); Thread.sleep(forTimeInterval: 0.35) }
                         waitingTaps = points.count
                         guard moves(shows, along: points, in: frame, picture: "last") else { lastAmbiguity = "NOT PROVEN: no \(shows) drawn after the taps"; return false }
@@ -1033,6 +1051,11 @@ final class TapMatrix {
     private static let catcherReadLimit: TimeInterval = 35
     private var lastTap = Date.distantPast
 
+    /// The catcher's count before a tap that only it can show; nil: unread (-1), or a build without a catcher.
+    static func countBefore(_ count: Int?) -> Int? { count == -1 ? nil : count }
+    /// Every one of `taps` was the catcher's: its count went up by exactly that many.
+    static func allCaught(was: Int, taken: Int, taps: Int) -> Bool { taps > 0 && was >= 0 && taken == was + taps }
+
     /// A tile that waits for Home Assistant is no key: every point `over` it (its "right" or "below" edge every 3 pt, or its
     /// "inside") is the catcher's. It waits 10 s, so it is tapped again whenever it is a key again, which is timed each time and
     /// may take `limit` seconds. `again`: at the end one more tap, which must act. Nil, or what went wrong.
@@ -1044,7 +1067,7 @@ final class TapMatrix {
         var left = (tile["over"] as? String).map { NearPoints.over(key, $0) } ?? []
         let all = left.count, waits = tile["waits"] as? Bool ?? true
         if waits {
-            guard let was = blankTaps(), was != -1 else { return "NOT TAPPED: the catcher's count can't be read" }
+            guard let was = Self.countBefore(blankTaps()) else { return "NOT TAPPED: the catcher's count can't be read" }
             waitingBlankTaps = was; waitingTaps = all
         }
         // By the drawn words alone: which kind of element they are is the very thing in question.
@@ -1059,6 +1082,11 @@ final class TapMatrix {
             if waits {
                 while waiting.count == 0, passed() < 8 { Thread.sleep(forTimeInterval: 0.1) }
                 guard waiting.count > 0 else { return "NOT PROVEN: \(name) wasn't drawn waiting within 8 s of tap \(sent)" }
+                if let at = tile["once"] as? Double {   // one tap that long after the first, on a tile that still waits
+                    Thread.sleep(until: tapped.addingTimeInterval(at))
+                    guard waiting.count > 0 else { return "NOT PROVEN: \(name) no longer waited \(at) s after its tap" }
+                    waitingTaps = 1; tap(middle)
+                }
                 while !left.isEmpty, passed() < 8 { tap(left.removeFirst()); Thread.sleep(forTimeInterval: 0.2) }
                 if all > 0, left.count == before { return "NOT PROVEN: \(name) waited too late for a tap on it (\(String(format: "%.1f", passed())) s)" }
                 while waiting.count > 0, passed() < 60 { Thread.sleep(forTimeInterval: 0.1) }
@@ -1092,7 +1120,7 @@ final class TapMatrix {
             let x = min(max(Int((p.x - frame.minX) * scale), 0), pic.width - 1), y = min(max(Int((p.y - frame.minY) * scale), 0), pic.height - 1)
             return (0..<3).map { Int(pic.pixels[(y * pic.width + x) * 4 + $0]) }
         }
-        return points.allSatisfy { p in
+        return points.map { CGPoint(x: $0.x, y: frame.minY + 117.6) }.allSatisfy { p in   // the bar's middle, also for a tap just over or under it
             zip(colour(p), colour(CGPoint(x: p.x, y: p.y - 5))).map { abs($0 - $1) }.reduce(0, +) >= 12
         }
     }
@@ -1709,7 +1737,7 @@ final class TapMatrix {
             pass = front == "springboard" && log.opens.isEmpty && log.matches(want)
             if let was = waitingBlankTaps {
                 let taken = blankTaps() ?? -1
-                if taken != was + waitingTaps { pass = false }
+                pass = pass && Self.allCaught(was: was, taken: taken, taps: waitingTaps)
                 stepDetail = " the \(waitingTaps) taps while it waited taken by the catcher: \(was) → \(taken)"
             }
             if let tile = tileOpenings {
@@ -2161,7 +2189,7 @@ final class TapMatrix {
             if frontmost() != "springboard" { home(); lockAndWake() }
         }
         // The card's non-key areas: the rail, the site and body text, and blank corners.
-        let points: [(String, String, CGPoint)] = [
+        var points: [(String, String, CGPoint)] = [
             ("LA-ALL-TEXT", "rail", CGPoint(x: card.minX + 50, y: card.minY + 60)),
             ("LA-ALL-TEXT", "site", CGPoint(x: card.minX + 175, y: card.minY + 16)),
             ("LA-ALL-TEXT", "body", CGPoint(x: card.minX + 230, y: card.minY + 70)),
@@ -2170,6 +2198,12 @@ final class TapMatrix {
             // F-109b: 3 pt above the key row, toward the caption and body.
             ("LA-ALL-EDGE", "above-keys", CGPoint(x: keyPoint(0, of: max(1, stageKeys.count), in: card).x, y: card.maxY - 4 - 34 - 3)),
         ]
+        if seed["dense"] as? Bool == true {   // QA-366: what ticks on this card has no catcher of its own; tapped all over, and so is the strip over its keys
+            let clocks = drawnBase.filter { $0.text.range(of: #"[0-9]+:[0-9]{2}"#, options: .regularExpression) != nil && $0.frame.maxY < card.maxY - 38 }
+            points = NearPoints.dense(clocks: clocks.map(\.frame), keys: keyRow(card))
+            Render.shot("tapmatrix__\(gid)__clock", group: "tap-matrix", reached: gid, shows: ScreenText.describe(drawnBase), source: "SpringBoard")
+            if clocks.isEmpty { record(gid: gid, row: "LA-ALL-TEXT", target: "the ticking clock", pass: false, detail: "NOT PROVEN: no clock is drawn over the keys (OCR read: \(ScreenText.describe(drawnBase)))") }
+        }
         let wanted = seed["points"] as? [String]   // a stage may name the ones it taps (cases.py says why); nil: all
         for (row, name, p) in points where wanted?.contains(name) ?? true {
             if regionHash(keyRow(card)) != baseRow { reseed() }

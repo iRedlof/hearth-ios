@@ -952,7 +952,9 @@ LIGHTS_ONLY = lambda: expect("sends", service="light.", entity="light.kitchen", 
 NEAR_WAITING = [("W-LIGHTS-TILE-PENDING", TILE(over=over, back=LIT_AGAIN, again=over == "inside"), LIGHTS_ONLY()) for over in ("right", "below", "inside")]
 # An answer in 1 s, before the widget has said "Turning off…"; and one in 5 s, after the tap's own 3 s of looking.
 NEAR_ANSWERED = {"Answered": (1, [("W-LIGHTS-TILE-PENDING", TILE(waits=False, back=OUT, limit=8, again=True), LIGHTS_ONLY())]),
-                 "Late": (5, [("W-LIGHTS-TILE-PENDING", TILE(waits=False, back=OUT, limit=30, again=True), LIGHTS_ONLY())])}
+                 "Late": (5, [("W-LIGHTS-TILE-PENDING", TILE(waits=False, back=OUT, limit=30, again=True), LIGHTS_ONLY())]),
+                 # The tap on nothing after the widget's own read was due, and the light had answered: that tap's reload reads (#290).
+                 "LateTapped": (5, [("W-LIGHTS-TILE-PENDING", TILE(once=6.2, back=OUT, limit=9.5, again=True), LIGHTS_ONLY())])}
 # The stamp while its look is really waiting: the garage's command gets no answer yet (stub "hang"), and the time is tapped at
 # the middle of its lower edge, over Unlock, where it unlocked. Only the garage's own command may be sent.
 NEAR_HELD = [("W-NEAR-STAMP", flow({"tapWaiting": {"match": "^Open Garage$", "text": TIME_WORDS, "after": after, "caught": True}}),
@@ -973,20 +975,31 @@ def moving(key, command, entity, after, below, up, across, shows):
             expect("sends", service=command, entity=entity, count=1, exact=True))
 
 
-DENSE = [list(range(1, 134, 6)), list(range(4, 134, 6))]   # together every 3 pt
+# A leak comes at a moment as well as at a place: 3 to 4 s and 11 to 12 s after the command, and at 26 s, as measured on the old
+# build. So the bar is tapped every 3 pt in both directions, each in its own opening, and to its end (it is drawn 60 s here).
+ODD, EVEN = list(range(1, 134, 6)), list(range(4, 134, 6))
+DENSE = [ODD, EVEN, ODD[::-1], EVEN[::-1]]
+FIRST, LAST = 2.5, 31                                     # s after the first tap returned, as on the old build
 LINE = list(range(8, 126, 6)) + [122, 124, 126]            # its lower edge, and again at its end towards the garage's key
+SIDE = list(range(4, 134, 12))                             # 2 pt over and under the bar: a timer's own area may be taller than it is drawn
 def garage_moving(key, command, below):
-    return [moving(key, command, GARAGE, 4, below, 6.7, xs, "bar") for xs in DENSE] + [moving(key, command, GARAGE, 11, below, 10.9, LINE, "line")]
+    return [moving(key, command, GARAGE, FIRST, below, up, SIDE, "bar") for up in (4.7, 8.7)] + [moving(key, command, GARAGE, FIRST, below, 6.7, xs, "bar") for xs in DENSE] + [moving(key, command, GARAGE, LAST, below, 6.7, [128, 56] * 9, "bar")] + [moving(key, command, GARAGE, FIRST, below, 10.9, xs, "line") for xs in (LINE, LINE[::-1])]
 def lock_moving(key, command):
     return [moving(key, command, LOCK, 3.5, "Garage$", 8.7, list(range(-127, -8, 8)), "line"), moving(key, command, LOCK, 3, "Garage$", 21.9, [11, 13, 15] * 2, "ring")]
+def rail_moving(key, command):   # one door: the rail itself says how the step goes
+    return [("W-NEAR-MOVING", flow({"tapWaiting": {"match": key, "after": 3.5, "caught": True, "along": "Waiting for|Confirming| front door…$"}}),
+             expect("sends", service=command, entity=LOCK, count=1, exact=True))]
 def again(x, up, shows):   # the points that leaked, spread over three openings (the count: review of 2026-12-23, 6 / the old build's rate)
-    return [moving("^Open Garage$", "cover.open_cover", GARAGE, 4 if shows == "bar" else 11, "^Arm home$", up, [x] * 20, shows)] * 3
-LEAKS = [(56, 6.7, "bar"), (128, 6.7, "bar"), (34, 10.9, "line")]
+    return [moving("^Open Garage$", "cover.open_cover", GARAGE, FIRST, "^Arm home$", up, [x] * 20, shows)] * 3
+LEAKS = [(56, 6.7, "bar", (11, 11.5, 12)), (128, 6.7, "bar", (3, 3.5, 4)), (34, 10.9, "line", (11.7, 12, 12.3))]   # and the seconds they leaked at
+LATER = (128, 6.7, "bar", (25.7, 26, 26.3))
 NEAR_MOVING = {
     ("Alarm", "GarageRuns"): garage_moving("^Open Garage$", "cover.open_cover", "^Arm home$"), ("AlarmArmed", "GarageRuns"): garage_moving("^Close Garage$", "cover.close_cover", "^Disarm"),
     ("Alarm", "LockRuns"): lock_moving("^Unlock Front Door$", "lock.unlock"), ("AlarmArmed", "LockRuns"): lock_moving("^Lock Front Door$", "lock.lock"),
-    ("Alarm", "Again198"): again(*LEAKS[0]), ("Alarm", "Again270"): again(*LEAKS[1]), ("Alarm", "Again176"): again(*LEAKS[2]),
-    **{("Alarm", f"Single{x + 142}"): [moving("^Open Garage$", "cover.open_cover", GARAGE, t if shows == "bar" else t + 7, "^Arm home$", up, [x], shows) for t in (4, 12, 20)] for x, up, shows in LEAKS},
+    ("AlarmOneDoor", "RailRuns"): rail_moving("^Unlock Front Door$", "lock.unlock"), ("AlarmOneDoorUnlocked", "RailRuns"): rail_moving("^Lock Front Door$", "lock.lock"),
+    ("Alarm", "Again198"): again(*LEAKS[0][:3]), ("Alarm", "Again270"): again(*LEAKS[1][:3]), ("Alarm", "Again176"): again(*LEAKS[2][:3]),
+    **{("Alarm", f"Single{x + 142}" + ("Late" if at[0] > 20 else "")): [moving("^Open Garage$", "cover.open_cover", GARAGE, t - 1, "^Arm home$", up, [x], shows) for t in at]   # a tap returns 1 s after it
+       for x, up, shows, at in LEAKS + [LATER]},
 }
 # The keys beside what moves still act: Stop (live, with its ring) in its middle, on its ring, just inside each side of its area
 # and where the bar runs under it (x 294); the arm keys just inside their upper edge.
@@ -1397,6 +1410,9 @@ def cases():
         add_group(f"la:{sid}", f"testLiveActivity{i:02d}", "cp-lock",
                   {"stage": sid, "keys": LA_STAGE_KEYS[sid], **({"points": LA_MORE_POINTS} if sid in LA_MORE else {})}, items,
                   LA_RULES, extra={"gated": lock_keys(f"la:{sid}", LA_STAGE_KEYS[sid], items)})   # the Lock Screen engine taps these rows at fixed card points (no labels there)
+    # QA-366: the Lock Screen card's countdown ticks with no catcher over it.
+    for sid in ("04-offer", "19-snoozed", "21-not-charging"):
+        add_group(f"la:{sid}:clock", f"testLiveActivityClock{sid[:2]}", "cp-lock", {"stage": sid, "keys": LA_STAGE_KEYS[sid], "dense": True}, [], extra={"proofOnly": True})
     add_group("la:04-offer:stale", "testLiveActivityStale", "cp-lock",
               {"stage": "04-offer", "keys": LA_STAGE_KEYS["04-offer"]}, LA_STALE)
     add_group("la:04-offer:inert", "testLiveActivityInert", "cp-lock",
@@ -1470,7 +1486,8 @@ def cases():
         add_group(f"near:ChargePoint-{sid}:Question", f"testNearChargePointQuestion{sid.split('-')[-1].title()}", "cp-widget", {"stage": sid}, items, extra={"proofOnly": True})
     add_group("near:ChargePoint-B-idle:Inside", "testNearChargePointInside", "cp-widget", {"stage": "B-idle"}, NEAR_INSIDE, extra={"proofOnly": True})
     for (sid, name), items in {**NEAR_MOVING, ("Alarm", "Stop"): NEAR_STOP[:4], ("Alarm", "Stop2"): NEAR_STOP[4:], ("Alarm", "ArmByBar"): NEAR_ARM_BY_BAR, ("AlarmArmed", "DisarmByBar"): NEAR_DISARM_BY_BAR}.items():
-        add_group(f"near:{sid}:{name}", f"testNear{sid}{name}", "widget", NEAR[sid]["seed"], items, extra=dict({"tellApart": NEAR[sid]["identity"]}, **({"proofOnly": True} if name.startswith(("Again", "Single")) else {})))
+        for part in range(0, len(items), 5):   # a send costs two of a method's twelve launches
+            add_group(f"near:{sid}:{name}" + (f"P{part // 5 + 1}" if part else ""), f"testNear{sid}{name}" + (f"P{part // 5 + 1}" if part else ""), "widget", NEAR[sid]["seed"], items[part:part + 5], extra=dict({"tellApart": NEAR[sid]["identity"]}, **({"proofOnly": True} if name.startswith(("Again", "Single")) else {})))
     add_group("near:Alarm:Held", "testNearAlarmHeld", "widget", dict(NEAR["Alarm"]["seed"], serviceMode="hang"), NEAR_HELD,
               extra=dict({"tellApart": NEAR["Alarm"]["identity"]}, proofOnly=True))
     for sid in ("Alarm", "ThermoMedium", "LightsMedium", "LightsLarge", "FavouritesMedium", "QuickMedium", "CarMedium", "ActivityMedium", "BatteriesMedium"):

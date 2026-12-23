@@ -4,6 +4,25 @@ import CoreGraphics
 /// is tapped at its point CLOSEST to the key, never at its centre, and the space around a key at set
 /// distances. Pure geometry in screen points, tested by `selfTest` (testSelfNear).
 enum NearPoints {
+    /// On the Lock Screen's card: every clock, 3 pt beyond its sides too, and the strip 2 and 6 pt over the key row (its keys
+    /// start 8 pt under `keys`' top).
+    static func dense(clocks: [CGRect], keys: CGRect) -> [(String, String, CGPoint)] {
+        var out: [(String, String, CGPoint)] = []
+        for (i, clock) in clocks.enumerated() {
+            for y in stride(from: clock.minY + 1, through: clock.maxY, by: 6) {
+                for x in stride(from: clock.minX - 3, through: clock.maxX + 3, by: 7) {
+                    out.append(("LA-ALL-TEXT", "clock \(i) at \(Int(x)),\(Int(y))", CGPoint(x: x, y: y)))
+                }
+            }
+        }
+        for up: CGFloat in [2, 6] {
+            for x in stride(from: keys.minX + 4, through: keys.maxX - 4, by: 12) {
+                out.append(("LA-ALL-EDGE", "\(Int(up)) over the keys at \(Int(x))", CGPoint(x: x, y: keys.minY + 8 - up)))
+            }
+        }
+        return out
+    }
+
     /// Points over a whole tile: just inside its right or lower edge every 3 pt, or its inside every 11 by 14.
     static func over(_ tile: CGRect, _ what: String) -> [CGPoint] {
         let across = stride(from: tile.minX + 1, through: tile.maxX - 1, by: 3), down = stride(from: tile.minY + 1, through: tile.maxY - 1, by: 3)

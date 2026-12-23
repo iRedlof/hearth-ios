@@ -570,21 +570,29 @@ for sid, keys in (("B-idle", {"Auto-run", "Cancel", "Join"}), ("01-joined-no-pla
     assert {(s[-1]["above"]["key"], s[-1]["above"]["pt"]) for s in steps} == {(k, pt) for k in keys for pt in (1, 2, 5)} and all("stepOpen" in s[1] for s in steps) and all(c["expect"]["outcome"] == "noop" for c in g["cases"]), sid
 held = byMethod["testNearAlarmHeld"]; assert held["seed"]["serviceMode"] == "hang" and all(c["expect"]["service"] == "cover.open_cover" and c["expect"]["exact"] and c["expect"]["count"] == 1 and c["target"]["steps"][0]["tapWaiting"]["caught"] for c in held["cases"])
 for f in ("Medium", "Large"):   # the waiting tile whole, and that it is a key again: with no answer, a quick one and a late one
-    tiles = {n: [c["target"]["steps"][0]["tapTile"] for c in byMethod[f"testNearLights{f}{n}"]["cases"]] for n in ("Waiting", "Answered", "Late")}
+    tiles = {n: [c["target"]["steps"][0]["tapTile"] for c in byMethod[f"testNearLights{f}{n}"]["cases"]] for n in ("Waiting", "Answered", "Late", "LateTapped")}
     assert [t["over"] for t in tiles["Waiting"]] == ["right", "below", "inside"] and all(ts[-1]["again"] for ts in tiles.values()), f
     assert byMethod[f"testNearLights{f}Waiting"]["seed"]["confirmAfter"] > 60 and byMethod[f"testNearLights{f}Answered"]["seed"]["confirmAfter"] < 3, f
-j = fn("judge"); assert "if let was = waitingBlankTaps {" in j and "waitingBlankTaps = nil" in eng and "if taken != was + waitingTaps { pass = false }" in j[j.index("if let was = waitingBlankTaps {"):]
+j = fn("judge"); assert "if let was = waitingBlankTaps {" in j and "waitingBlankTaps = nil" in eng and "pass = pass && Self.allCaught(was: was, taken: taken, taps: waitingTaps)" in j[j.index("if let was = waitingBlankTaps {"):]
+# A tap on what waits sends nothing, so only the catcher's count shows it landed (a87e8e's review): read before it, unread is no tap.
+pend = fn("perform"); pend = pend[pend.index('step["tapPending"]'):pend.index('step["waitDrawn"]')]
+assert pend.index("Self.countBefore(blankTaps())") < pend.index("waitingBlankTaps = was; waitingTaps = 1") < pend.index("guard Date() < until else") < pend.index("tile.tap()")
+assert eng.count("Self.countBefore(blankTaps())") == 3 and "waitingBlankTaps = blankTaps()" not in eng and "waitingBlankTaps = nil; waitingTaps = 1;" in eng
 # What moves (2026-12-23): the bar every 3 pt up to Stop's area, the line, both locks; pictured before and after; one command only.
-xs = lambda m, shows: sorted(x for c in byMethod[m]["cases"] for t in [c["target"]["steps"][0]["tapWaiting"]] if t["shows"] == shows for x in t["across"])
+runs = lambda m: [c for n in (m, m + "P2", m + "P3") if n in byMethod for c in byMethod[n]["cases"]]
+xs = lambda m, shows: sorted({x for c in runs(m) for t in [c["target"]["steps"][0]["tapWaiting"]] if t.get("shows") == shows and (shows != "bar" or t["up"] == 6.7) for x in t["across"]})
 for m, command in (("testNearAlarmGarageRuns", "cover.open_cover"), ("testNearAlarmArmedGarageRuns", "cover.close_cover")):
-    assert xs(m, "bar") == list(range(1, 136, 3))[:len(xs(m, "bar"))] and max(xs(m, "bar")) >= 130 and len(xs(m, "line")) >= 20, (m, xs(m, "bar"))
+    assert set(range(1, 134, 3)) <= set(xs(m, "bar")) and max(xs(m, "bar")) < 136 and len(xs(m, "line")) >= 20, (m, xs(m, "bar"))
     assert {c["expect"]["service"] for c in byMethod[m]["cases"]} == {command} and not byMethod[m].get("proofOnly"), m
+    assert {t["up"] for c in runs(m) for t in [c["target"]["steps"][0]["tapWaiting"]] if t["shows"] == "bar"} == {4.7, 6.7, 8.7}, m
+    bars = [t["across"] for c in runs(m) for t in [c["target"]["steps"][0]["tapWaiting"]] if t["shows"] == "bar" and t["up"] == 6.7]
+    assert all(b[::-1] in bars for b in bars[:4]) and max(c["target"]["steps"][0]["tapWaiting"]["after"] for c in runs(m)) > 30, "each place at two moments, and to the bar's end"
 for m, command in (("testNearAlarmLockRuns", "lock.unlock"), ("testNearAlarmArmedLockRuns", "lock.lock")):
     assert xs(m, "line") and xs(m, "ring") and {c["expect"]["service"] for c in byMethod[m]["cases"]} == {command} and not byMethod[m].get("proofOnly"), m
 assert all(c["expect"]["exact"] and c["expect"]["count"] == 1 for g in near for c in g["cases"] if c["row"] == "W-NEAR-MOVING")
 stop = byMethod["testNearAlarmStop"]["cases"] + byMethod["testNearAlarmStop2"]["cases"]
 assert len(stop) == 7 and {c["expect"]["service"] for c in stop} == {"cover.stop_cover"} and {c["target"]["steps"][-1]["tapInside"].get("side") for c in stop} == {None, "above", "below", "left", "right"}
-assert eng.count("NOT PROVEN: no ") == 3, "taps count only when what moves was drawn"
+assert eng.count("NOT PROVEN: no \\(shows) drawn") == 3, "taps count only when what moves was drawn"
 print("ok   QA-177: what moves is tapped densely while it is drawn, and the keys beside it keep their edges")
 # On main a key takes taps where it is drawn, never in the area planned for the fix; on the fix no rule may say so.
 assert all(r.get("drawn") for m in once for r in byMethod[m]["near"]) and {g["method"] for g in near for r in g.get("near", []) if r.get("drawn")} == set(once)
