@@ -24,7 +24,7 @@ import argparse, json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True   # the checkout stays exactly the commit
-import fullrun, repeats  # noqa: E402
+import ci_part, fullrun, repeats  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -163,6 +163,9 @@ def main():
         if gone:
             print(f"ci_plan: run-first.json names no method of cases.json: {', '.join(gone)}"); return 2
         mac["parts"], mac["repeats"] = mac_parts(there, weights, alone(cases), frozenset(early)), repeats.LIMIT
+        long = ci_part.LONG_RUNS & set(mac["parts"][0]["methods"])
+        if long and len(mac["parts"]) > 1:   # mac_parts.sh starts the first part with the usual room, before it has the plan
+            print(f"ci_plan: {', '.join(sorted(long))} needs more room than the Mac's first part has: it must be in a later one (shard-weights.json, run-first.json)"); return 2
     hosted = [m for m in methods if not mac or m not in mac["methods"]]
     n = min(a.shards, len(hosted))
     single = [m for m in hosted if m in alone(cases)]
