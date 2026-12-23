@@ -999,14 +999,19 @@ OPENING, CLOSING = ("^Open Garage$", "cover.open_cover", "^Arm home$"), ("^Close
 def again(x, up, shows, run=OPENING):   # three openings of 20 taps on a point that leaked: on the old build every such opening leaked, so openings count, not taps (review of 2026-12-23)
     return [moving(run[0], run[1], GARAGE, FIRST, run[2], up, [x] * 20, shows)] * 3
 LANDS = 0.5   # s from `after` to the tap itself, counted from the first tap's command (measured on main 2026-12-23: 0.45 to 0.55)
+EARLY = 4   # up to here the bar may not be drawn yet, though a tap there leaked (3.0 s; the bar came at 3.8 s at the earliest, main 2026-12-23)
+def early(case, t):   # ...so there the engine proves that the row's words had begun to change and at which second the tap landed (review of 2026-12-23)
+    if t <= EARLY:
+        case[1]["steps"][0]["tapWaiting"]["lands"] = t
+    return case
 def single(x, up, shows, at, run=OPENING):   # one tap an opening, `at` seconds after the first (a tap returns 1 s after it)
-    return [moving(run[0], run[1], GARAGE, round(t - LANDS, 2), run[2], up, [x], shows) for t in at]
+    return [early(moving(run[0], run[1], GARAGE, round(t - LANDS, 2), run[2], up, [x], shows), t) for t in at]
 LEAKS = [(56, 6.7, "bar", (11, 11.5, 12)), (128, 6.7, "bar", (3, 3.5, 4)), (34, 10.9, "line", (11.7, 12, 12.3))]   # and the seconds they leaked at
 LATER = (128, 6.7, "bar", (25.7, 26, 26.3))
 # The card's own planned changes: its line gets other words at 3 s and ticks from 10 s, a redraw with no tap before it. Tapped on and around both.
 AT_TEN = (9.8, 10, 10.2, 10.4, 10.6)
-NEAR_STAMP_AT = [("W-NEAR-STAMP", flow({"tapWaiting": {"match": "^Open Garage$", "text": TIME_WORDS, "after": round(t - LANDS, 2), "caught": True}}),
-                  expect("sends", service="cover.open_cover", entity=GARAGE, count=1, exact=True)) for t in (3, 3.2, 10, 10.2, 11.5)]
+NEAR_STAMP_AT = [early(("W-NEAR-STAMP", flow({"tapWaiting": {"match": "^Open Garage$", "text": TIME_WORDS, "after": round(t - LANDS, 2), "caught": True}}),
+                        expect("sends", service="cover.open_cover", entity=GARAGE, count=1, exact=True)), t) for t in (3, 3.2, 10, 10.2, 11.5)]
 NEAR_MOVING = {
     ("Alarm", "GarageRuns"): garage_moving("^Open Garage$", "cover.open_cover", "^Arm home$"), ("AlarmArmed", "GarageRuns"): garage_moving("^Close Garage$", "cover.close_cover", "^Disarm"),
     ("Alarm", "LockRuns"): lock_moving("^Unlock Front Door$", "lock.unlock"), ("AlarmArmed", "LockRuns"): lock_moving("^Lock Front Door$", "lock.lock"),
@@ -2347,6 +2352,29 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNil(reset(["cover.close_cover"])); XCTAssertNotNil(reset(["cover.close_cover", "alarm_control_panel.alarm_disarm"]), "a disarm during the reset passed")
         XCTAssertNotNil(reset(["cover.close_cover", "cover.close_cover"]), "a second close during the reset passed"); XCTAssertNotNil(reset([]), "a log that lost the command passed")
         XCTAssertNotNil(reset(["cover.close_cover"], readable: false), "an unread log passed")
+        // A tap up to 4 s after its command: the row's own words must have begun to change, the key's look aside, and the tap must be the planned one.
+        func screen(_ words: CGFloat, key: CGFloat) -> CGImage? {{
+            let drawn = CGContext(data: nil, width: 600, height: 300, bitsPerComponent: 8, bytesPerRow: 2400, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            drawn?.setFillColor(gray: 0.2, alpha: 1); drawn?.fill(CGRect(x: 0, y: 0, width: 600, height: 300))
+            drawn?.setFillColor(gray: key, alpha: 1); drawn?.fill(CGRect(x: 408, y: 90, width: 104, height: 120))    // the key: 204 to 256 pt, its middle at (230, 75)
+            drawn?.setFillColor(gray: words, alpha: 1); drawn?.fill(CGRect(x: 180, y: 130, width: 100, height: 10))   // the words, left of it and under its middle
+            return drawn?.makeImage()
+        }}
+        let garageKey = CGRect(x: 204, y: 45, width: 52, height: 60), still = TapMatrix.rowWords(in: screen(0.9, key: 0.3), scale: 2, key: garageKey)
+        func change(_ image: CGImage?) -> Double? {{ TapMatrix.rowChange(still, TapMatrix.rowWords(in: image, scale: 2, key: garageKey)) }}
+        XCTAssertNotNil(still); XCTAssertEqual(change(screen(0.9, key: 0.3)), 0); XCTAssertEqual(change(screen(0.9, key: 0.1)), 0, "a key that only dims counted as the row's change")
+        XCTAssertGreaterThan(change(screen(0.5, key: 0.3)) ?? 0, TapMatrix.rowChangeLeast, "fading words weren't seen"); XCTAssertNil(change(nil))
+        XCTAssertNil(TapMatrix.rowWords(in: screen(0.9, key: 0.3), scale: 3, key: garageKey.offsetBy(dx: 0, dy: 60)), "a strip outside the picture was read")
+        XCTAssertNil(TapMatrix.rowChange([1, 2], [1])); XCTAssertNil(TapMatrix.rowChange([], []))
+        func early(_ change: Double? = 5.8, seen: Double = 102.1, command: Double? = 100, tapped: Double = 103) -> String? {{ TapMatrix.earlyFault(change: change, seen: seen, command: command, tapped: tapped, planned: 3) }}
+        XCTAssertNil(early()); XCTAssertNil(early(1, tapped: 102.71)); XCTAssertNil(early(seen: 102.3, tapped: 103.29))
+        for (why, got) in [("an unchanged row", early(0)), ("a change under the limit", early(0.99)), ("no picture", early(nil)), ("a tap too early", early(tapped: 102.69)), ("a tap too late", early(seen: 102.5, tapped: 103.31)),
+                           ("no command", early(command: nil)), ("a picture from before the command", early(seen: 99.9)), ("a picture too old", early(seen: 101.9))] {{ XCTAssertNotNil(got, "\\(why) passed") }}
+        func call(_ path: String, _ t: Double) -> [String: Any] {{ ["method": "POST", "path": "/api/services/" + path, "t": t] }}
+        let close = call("cover/close_cover", 100), disarm = call("alarm_control_panel/alarm_disarm", 103.1)
+        XCTAssertEqual(TapMatrix.garageCommand(TapMatrix.StubLog(entries: [close, disarm]), before: 103), 100)
+        for entries in [[], [disarm], [close, call("cover/open_cover", 101)], [call("cover/close_cover", 103.2)]] as [[[String: Any]]] {{ XCTAssertNil(TapMatrix.garageCommand(TapMatrix.StubLog(entries: entries), before: 103), "not exactly one garage command before the tap") }}
+        XCTAssertNil(TapMatrix.garageCommand(TapMatrix.StubLog(entries: [close], readable: false), before: 103))
         // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
         XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
         XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))

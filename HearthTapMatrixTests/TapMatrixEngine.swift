@@ -393,7 +393,7 @@ final class TapMatrix {
         if let overlay = systemOverlay() {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
-        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; tileOpenings = nil; flowReadsFrom = nil; heldTimes = nil
+        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; landing = nil; tileOpenings = nil; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil; busyKeys = nil
         if target["kind"] as? String == "overdue" { return judgeOverdue(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame, reseed: reseed) }
         moving = (expect["moving"] as? [String: Any]).map(Moving.init)
@@ -554,6 +554,10 @@ final class TapMatrix {
                     // `text`: the second point is the middle of that text's lower edge instead.
                     let named = wait["text"] as? String, texts = named.map { t in items.filter { !$0.isButton && $0.label.range(of: t, options: .regularExpression) != nil } }
                     if let named, texts?.count != 1 { lastAmbiguity = "\(texts?.count ?? 0) texts match /\(named)/ on the card"; return false }
+                    // `lands`: at most 4 s after the command the bar may not be drawn yet, though a tap there armed the home (2026-12-23). What
+                    // that tap needs instead: the row's own words had begun to change, and it landed at that second, both measured here.
+                    let lands = wait["lands"] as? Double, base = lands == nil ? nil : kept("base"), still = Self.rowWords(in: base?.cgImage, scale: base?.scale ?? 1, key: key)
+                    if lands != nil, still == nil { lastAmbiguity = "NOT TAPPED: the row's picture at its base wasn't taken"; return false }
                     tap(middle)
                     let next = Date().addingTimeInterval(wait["after"] as? Double ?? 1.5)
                     if wait["caught"] as? Bool == true {
@@ -562,9 +566,33 @@ final class TapMatrix {
                     }
                     // What moves leaks at a moment, not at random (3 to 4 and 11 to 12 s after the command, 2026-12-23), so its first tap
                     // comes exactly at `after`: the picture before it is taken in the second before.
-                    let early = wait["shows"] != nil ? 1.0 : 0
+                    let early = lands != nil ? 0.9 : wait["shows"] != nil ? 1.0 : 0   // the picture for `lands` is at most 1 s old at the tap
                     Thread.sleep(until: next.addingTimeInterval(-early))
                     let side = (wait["side"] as? String).flatMap(NearPoints.Side.init(rawValue:))
+                    if let lands, let still {
+                        let point: CGPoint
+                        if let text = texts?.first { point = CGPoint(x: text.frame.midX, y: text.frame.maxY - NearPoints.inset) }
+                        else {
+                            let below = items.filter { $0.isButton && $0.label.range(of: wait["over"] as? String ?? "$^", options: .regularExpression) != nil }
+                            guard below.count == 1, let up = wait["up"] as? Double, let across = wait["across"] as? [Double], across.count == 1 else { lastAmbiguity = "no single point to tap is described"; return false }
+                            point = CGPoint(x: below[0].frame.minX + across[0], y: below[0].frame.minY - up)
+                        }
+                        let seen = Date().timeIntervalSince1970, now = kept("first"), changed = Self.rowChange(still, Self.rowWords(in: now?.cgImage, scale: now?.scale ?? 1, key: key))
+                        Thread.sleep(until: next)
+                        tap(point)
+                        waitingTaps = 1
+                        let tapped = lastTap.timeIntervalSince1970
+                        Thread.sleep(forTimeInterval: 0.35)
+                        _ = kept("last")
+                        let command = Self.garageCommand(stubLog(since: caseSeq), before: tapped)
+                        let bar = now?.cgImage.map { Self.barDrawn(in: $0, scale: now?.scale ?? 1, frame: frame, points: [150, 200].map { CGPoint(x: frame.minX + $0, y: frame.minY + 117.6) }) }
+                        landing = String(format: " the row had changed by %.1f, seen %.2f s before the tap; bar in the picture: %@; tapped at (%.1f, %.1f)", changed ?? -1, tapped - seen, bar == true ? "yes" : "no", point.x, point.y)
+                            + (command.map { String(format: ", %.2f s after the command, planned %.1f", tapped - $0, lands) } ?? "")
+                        if let why = Self.earlyFault(change: changed, seen: seen, command: command, tapped: tapped, planned: lands) {
+                            lastAmbiguity = "\(why);\(landing ?? "") the catcher's count \(waitingBlankTaps ?? -1) → \(blankTaps() ?? -1)"; return false
+                        }
+                        continue
+                    }
                     if let along = wait["along"] as? String {
                         // A ticking line where it is drawn now (the rail's): along its lower edge every 6 pt.
                         let lines = labels(in: frame).filter { !$0.isButton && $0.label.range(of: along, options: .regularExpression) != nil }
@@ -1151,19 +1179,67 @@ final class TapMatrix {
         return nil
     }
 
+    /// The screen now, kept as evidence; nil: no picture.
+    private func kept(_ name: String) -> UIImage? {
+        let shot = XCUIScreen.main.screenshot()
+        do { try shot.pngRepresentation.write(to: Render.outputDir.appendingPathComponent("tapmatrix__moving__\(Self.slug(currentCase ?? "case"))__\(name).png")); return shot.image }
+        catch { NSLog("TAPMATRIX %@", "the picture of what moves wasn't saved: \(error)"); return nil }
+    }
+
+    /// The garage row's status words in a picture of the screen, in grey: the strip left of its `key`, so the key's own look (dimmed while
+    /// it is pressed) is not in it. Nil: the strip isn't in the picture.
+    static func rowWords(in image: CGImage?, scale: CGFloat, key: CGRect) -> [UInt8]? {
+        let strip = CGRect(x: key.midX - 154, y: key.midY + 1, width: 118, height: 13.5), at = CGRect(x: strip.minX * scale, y: strip.minY * scale, width: strip.width * scale, height: strip.height * scale).integral
+        guard let image, CGRect(x: 0, y: 0, width: image.width, height: image.height).contains(at), let crop = image.cropping(to: at),
+              let pic = picture(crop, scale: scale, origin: strip.origin, countdowns: [], working: []) else { return nil }
+        return stride(from: 0, to: pic.pixels.count, by: 4).map { UInt8((Int(pic.pixels[$0]) + Int(pic.pixels[$0 + 1]) + Int(pic.pixels[$0 + 2])) / 3) }
+    }
+
+    /// How far two pictures of the row differ: the mean of their pixels' differences, 0 to 255; nil: not the same strip, or none.
+    static func rowChange(_ was: [UInt8]?, _ now: [UInt8]?) -> Double? {
+        guard let was, let now, !was.isEmpty, was.count == now.count else { return nil }
+        return Double(zip(was, now).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(was.count)
+    }
+    /// In exactly this strip an unchanged row gave 0.0 and a half-faded one 5.8 to 8.3 (five openings on main, 2026-12-23).
+    static let rowChangeLeast = 1.0
+
+    /// When the home got the garage's command, from its log. Nil: none before the tap at `tapped`, or more than one, or an unread log.
+    static func garageCommand(_ log: StubLog, before tapped: TimeInterval) -> TimeInterval? {
+        guard log.readable else { return nil }
+        let times = log.entries.filter { $0["method"] as? String == "POST" && ($0["path"] as? String)?.hasPrefix("/api/services/cover/") == true }
+            .compactMap { $0["t"] as? Double }.filter { $0 < tapped }
+        return times.count == 1 ? times[0] : nil
+    }
+
+    /// Why a tap up to 4 s after its command proves nothing (review of 2026-12-23); nil: the row had begun to change in a picture taken after the
+    /// command and at most 1 s before the tap, and the tap came within 0.3 s of its planned second.
+    static func earlyFault(change: Double?, seen: TimeInterval, command: TimeInterval?, tapped: TimeInterval, planned: Double) -> String? {
+        guard let command else { return "NOT MADE: not exactly one garage command reached the home before the tap" }
+        let off = tapped - command - planned
+        guard abs(off) <= 0.3 else { return String(format: "NOT MADE: it landed %+.2f s off its planned second", off) }
+        guard seen > command, tapped - seen <= 1 else { return String(format: "NOT PROVEN: the row's picture is from %.2f s after the command and %.2f s before the tap", seen - command, tapped - seen) }
+        guard let change else { return "NOT PROVEN: the row's picture before the tap wasn't taken" }
+        return change >= rowChangeLeast ? nil : String(format: "NOT PROVEN: the row hadn't begun to change before the tap (%.2f)", change)
+    }
+    /// What the engine measured of a tap at its planned second, for its result.
+    private var landing: String?
+
     /// Whether the garage's moving "bar" is drawn through `points` (its colour differs from the row's 5 pt above it), or a
     /// step's "line" or a pressed key's "ring" (their words, by live query). The picture is kept as evidence.
     private func moves(_ what: String, along points: [CGPoint], in frame: CGRect, picture name: String) -> Bool {
-        let shot = XCUIScreen.main.screenshot()
-        do { try shot.pngRepresentation.write(to: Render.outputDir.appendingPathComponent("tapmatrix__moving__\(Self.slug(currentCase ?? "case"))__\(name).png")) }
-        catch { NSLog("TAPMATRIX %@", "the picture of what moves wasn't saved: \(error)"); return false }
+        guard let shot = kept(name) else { return false }
         guard what == "bar" else {
             guard let scope = scopeFor(frame) else { return false }
             let words = what == "ring" ? "label ENDSWITH 'ing…'" : "label CONTAINS 'Waiting for' OR label CONTAINS 'Confirming' OR label CONTAINS ' garage…' OR label CONTAINS ' front door…'"
             return scope.staticTexts.matching(NSPredicate(format: words)).count > 0
         }
-        guard let image = shot.image.cgImage, !points.isEmpty else { return false }
-        let scale = shot.image.scale, card = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale).integral
+        return shot.cgImage.map { Self.barDrawn(in: $0, scale: shot.scale, frame: frame, points: points) } ?? false
+    }
+
+    /// Whether a picture of the screen shows the garage's bar at every point's x.
+    static func barDrawn(in image: CGImage, scale: CGFloat, frame: CGRect, points: [CGPoint]) -> Bool {
+        guard !points.isEmpty else { return false }
+        let card = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale).integral
         guard let crop = image.cropping(to: card),
               let pic = Self.picture(crop, scale: scale, origin: CGPoint(x: card.minX / scale, y: card.minY / scale), countdowns: [], working: []) else { return false }
         func colour(_ p: CGPoint) -> [Int] {
@@ -1892,7 +1968,7 @@ final class TapMatrix {
             if let was = waitingBlankTaps {
                 let taken = blankTaps() ?? -1
                 pass = pass && Self.allCaught(was: was, taken: taken, taps: waitingTaps)
-                stepDetail = " the \(waitingTaps) taps while it waited taken by the catcher: \(was) → \(taken)"
+                stepDetail = " the \(waitingTaps) taps while it waited taken by the catcher: \(was) → \(taken)" + (landing.map { (Self.allCaught(was: was, taken: taken, taps: waitingTaps) ? "; caught while the row was changing:" : "; NOT CAUGHT while the row was changing:") + $0 } ?? "")
             }
             if let tile = tileOpenings {
                 stepDetail += " \(tile.sent) commands of its own; a key again after " + tile.back.map { String(format: "%.1f", $0) }.joined(separator: ", ") + " s"

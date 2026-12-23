@@ -589,6 +589,16 @@ assert {round(t["after"] + 0.5, 1) for t, _ in tw("testNearAlarmSingleAtThree")}
 assert [round(t["after"] + 0.5, 1) for t, _ in tw("testNearAlarmSingleStamp")] == [3, 3.2, 10, 10.2, 11.5] and all("text" in t for t, _ in tw("testNearAlarmSingleStamp"))
 for m in [n for n in byMethod if n.startswith(("testNearAlarmAgain", "testNearAlarmSingle", "testNearAlarmArmedAgain", "testNearAlarmArmedSingle"))]:
     assert m in gate and byMethod[m]["proofOnly"] and all(t["caught"] and s == ("cover.close_cover" if "Armed" in m else "cover.open_cover") for t, s in tw(m)), m
+# Up to 4 s the bar may not be drawn: such a tap, and no later one, must show the row changing and its own measured second.
+timed = [(m, t, round(t["after"] + 0.5, 1)) for m in byMethod if "Single" in m for t, _ in tw(m)]
+assert sorted({m for m, _, s in timed if s <= 4}) == ["testNearAlarmArmedSingle272", "testNearAlarmSingle270", "testNearAlarmSingleAtThree", "testNearAlarmSingleStamp"] and len([1 for _, _, s in timed if s <= 4]) == 13
+for m, t, s in timed: assert t.get("lands") == (s if s <= 4 else None) and (t.get("across") is None or len(t["across"]) == 1), (m, t)
+assert not [m for m, g in byMethod.items() if "Single" not in m and "'lands'" in str(g["cases"])]
+f = fn("perform"); f = f[f.index("if let lands, let still {"):]; f = f[:f.index('if let along = wait["along"]')]
+order = ["let seen = Date()", 'kept("first")', "Thread.sleep(until: next)", "tap(point)", "let tapped = lastTap", "Self.garageCommand(stubLog(since: caseSeq), before: tapped)", "if let why = Self.earlyFault("]
+assert [f.index(x) for x in order] == sorted(f.index(x) for x in order) and f.count(" tap(") == 1 and "return false" in f[f.index("Self.earlyFault("):], "the row is looked at before the tap, and the tap's second is measured after it"
+w = fn("perform"); assert w.index('kept("base")') < w.index("tap(middle)\n                    let next") < w.index("waitingBlankTaps = was\n                    }\n") < w.index("if let lands, let still {"), "the base picture and the catcher's count come before the judged tap"
+assert "landing.map" in fn("judge") and "bar in the picture" in f and "landing = nil" in fn("runCase"), "a result doesn't say what was seen"
 held = byMethod["testNearAlarmHeld"]; assert held["seed"]["serviceMode"] == "hang" and all(c["expect"]["service"] == "cover.open_cover" and c["expect"]["exact"] and c["expect"]["count"] == 1 and c["target"]["steps"][0]["tapWaiting"]["caught"] for c in held["cases"])
 for f in ("Medium", "Large"):   # the waiting tile whole, and that it is a key again: with no answer, a quick one and a late one
     tiles = {n: [c["target"]["steps"][0]["tapTile"] for c in byMethod[f"testNearLights{f}{n}"]["cases"]] for n in ("Waiting", "Answered", "Late", "LateTapped")}

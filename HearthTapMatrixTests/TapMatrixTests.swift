@@ -3943,6 +3943,29 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNil(reset(["cover.close_cover"])); XCTAssertNotNil(reset(["cover.close_cover", "alarm_control_panel.alarm_disarm"]), "a disarm during the reset passed")
         XCTAssertNotNil(reset(["cover.close_cover", "cover.close_cover"]), "a second close during the reset passed"); XCTAssertNotNil(reset([]), "a log that lost the command passed")
         XCTAssertNotNil(reset(["cover.close_cover"], readable: false), "an unread log passed")
+        // A tap up to 4 s after its command: the row's own words must have begun to change, the key's look aside, and the tap must be the planned one.
+        func screen(_ words: CGFloat, key: CGFloat) -> CGImage? {
+            let drawn = CGContext(data: nil, width: 600, height: 300, bitsPerComponent: 8, bytesPerRow: 2400, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            drawn?.setFillColor(gray: 0.2, alpha: 1); drawn?.fill(CGRect(x: 0, y: 0, width: 600, height: 300))
+            drawn?.setFillColor(gray: key, alpha: 1); drawn?.fill(CGRect(x: 408, y: 90, width: 104, height: 120))    // the key: 204 to 256 pt, its middle at (230, 75)
+            drawn?.setFillColor(gray: words, alpha: 1); drawn?.fill(CGRect(x: 180, y: 130, width: 100, height: 10))   // the words, left of it and under its middle
+            return drawn?.makeImage()
+        }
+        let garageKey = CGRect(x: 204, y: 45, width: 52, height: 60), still = TapMatrix.rowWords(in: screen(0.9, key: 0.3), scale: 2, key: garageKey)
+        func change(_ image: CGImage?) -> Double? { TapMatrix.rowChange(still, TapMatrix.rowWords(in: image, scale: 2, key: garageKey)) }
+        XCTAssertNotNil(still); XCTAssertEqual(change(screen(0.9, key: 0.3)), 0); XCTAssertEqual(change(screen(0.9, key: 0.1)), 0, "a key that only dims counted as the row's change")
+        XCTAssertGreaterThan(change(screen(0.5, key: 0.3)) ?? 0, TapMatrix.rowChangeLeast, "fading words weren't seen"); XCTAssertNil(change(nil))
+        XCTAssertNil(TapMatrix.rowWords(in: screen(0.9, key: 0.3), scale: 3, key: garageKey.offsetBy(dx: 0, dy: 60)), "a strip outside the picture was read")
+        XCTAssertNil(TapMatrix.rowChange([1, 2], [1])); XCTAssertNil(TapMatrix.rowChange([], []))
+        func early(_ change: Double? = 5.8, seen: Double = 102.1, command: Double? = 100, tapped: Double = 103) -> String? { TapMatrix.earlyFault(change: change, seen: seen, command: command, tapped: tapped, planned: 3) }
+        XCTAssertNil(early()); XCTAssertNil(early(1, tapped: 102.71)); XCTAssertNil(early(seen: 102.3, tapped: 103.29))
+        for (why, got) in [("an unchanged row", early(0)), ("a change under the limit", early(0.99)), ("no picture", early(nil)), ("a tap too early", early(tapped: 102.69)), ("a tap too late", early(seen: 102.5, tapped: 103.31)),
+                           ("no command", early(command: nil)), ("a picture from before the command", early(seen: 99.9)), ("a picture too old", early(seen: 101.9))] { XCTAssertNotNil(got, "\(why) passed") }
+        func call(_ path: String, _ t: Double) -> [String: Any] { ["method": "POST", "path": "/api/services/" + path, "t": t] }
+        let close = call("cover/close_cover", 100), disarm = call("alarm_control_panel/alarm_disarm", 103.1)
+        XCTAssertEqual(TapMatrix.garageCommand(TapMatrix.StubLog(entries: [close, disarm]), before: 103), 100)
+        for entries in [[], [disarm], [close, call("cover/open_cover", 101)], [call("cover/close_cover", 103.2)]] as [[[String: Any]]] { XCTAssertNil(TapMatrix.garageCommand(TapMatrix.StubLog(entries: entries), before: 103), "not exactly one garage command before the tap") }
+        XCTAssertNil(TapMatrix.garageCommand(TapMatrix.StubLog(entries: [close], readable: false), before: 103))
         // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
         XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
         XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))
