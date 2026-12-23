@@ -50,6 +50,8 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
             dates.append(alive.addingTimeInterval(widgetSafetyRetryStaleAfter))
         }
     }
+    // A failed Arm's owed alert: one read shortly before it is due may settle it first.
+    if let at = context.armCheck?.readAt, at > now { reload = min(reload ?? at, at) }
     let redraws = Array(Set(dates.filter { $0 > now })).sorted()
     return AlarmProgressTimeline(redraws: redraws, reloadAt: reload.map { max($0, now.addingTimeInterval(1)) })
 }

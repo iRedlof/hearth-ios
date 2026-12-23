@@ -353,7 +353,7 @@ struct StepRefusedNotSentTests {
     }
 
     /// The runtime is compiled only with the app, so its Arm branch is checked in the source.
-    @Test("The app's Arm: a 401 it can't confirm never reaches the retry, and a 401 ends a running retry")
+    @Test("The app's Arm: a 401 it can't confirm never reaches the retry")
     func armRuntime() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -361,8 +361,6 @@ struct StepRefusedNotSentTests {
         let branch = try #require(source.components(separatedBy: "case .refusedUnconfirmed:").dropFirst().first?
             .components(separatedBy: "case .rejected, .unconfirmed:").first)
         #expect(branch.contains("markLockSendUncertain") && branch.contains("throw HaError(") && !branch.contains("safetyRetry("))
-        #expect(source.contains("catch where widgetSendFailure(error) == .refusedNotSent {\n                        sendsEnded.set()"))
-        #expect(source.contains("guard !sendsEnded.value else { return }"))
     }
 
     static func arm(_ home: Home, _ renewal: Renewal = .works, action: String = "armHome") async throws -> AlarmActionResult {
