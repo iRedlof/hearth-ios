@@ -781,6 +781,187 @@ expect "... saying it does not join, and why" out_has "not joining: a snapshot t
 expect "... and no join is sent" [ "$(count_requests '.body.command == "join" or .body.command == "leave"')" -eq 0 ]
 expect "... with watch-only back on" watch_only_on
 
+echo "- the trial in two parts: A is everything with a plain leave, B a join and only the named leave"
+# As on the sandbox (one ChargePoint call per 3 s, two saved up before the join): the join ends at 2.6 s, the
+# place shows 3.8 s later, and the read the run starts with takes 3 s more. A leave waits behind it.
+PART_COMMIT="$(printf 'c%.0s' $(seq 40))"
+PART_ENV="BRAIN_E2E_POLL_SECONDS=1 BRAIN_E2E_WAIT_SECONDS=60 BRAIN_E2E_SCRIPT_COMMIT=$PART_COMMIT"
+parts_state() { echo "$CASE_DIR/state/parts"; }
+commands_sent() { jq -sc '[.[] | select(.path | endswith("/command")) | .body.command]' "$REQUEST_LOG"; }
+saved_part() { jq -e "$2" "$(find "$(parts_state)" -name "2*-$1.json" | sort | tail -1)"; } # saved_part <a|b> <filter>
+# given_part_a [jq change] [minutes since its join] [last]: a passed part A as the script saved one (PART_A, below).
+given_part_a() {
+    mkdir -p "$(parts_state)"
+    jq --argjson at "$(($(date +%s) - ${2:-40} * 60))" "(.joinSentAt = (\$at | todateiso8601)) | ${1:-.}" "$PART_A" >"$(parts_state)/a.json"
+    echo "${3:-a-saved}" >"$(parts_state)/last"
+}
+part_b() { # part_b <scenario> <leave seconds> <profile seconds>: B after a good A
+    FAKE_PACE="--delay 0.1 --live-times 2.6 $2 3.8 --profile $3"
+    start_fake "$1"
+    FAKE_PACE=""
+    given_part_a
+    EXTRA_ENV="$PART_ENV" run_e2e --part b
+    local name="B, $1 ($2 s, $3 s)"
+    expect "$name: one join" [ "$(count_requests '.body.command == "join"')" -eq 1 ]
+    expect "$name: not in line, watch-only on, Auto never on" \
+        fake_is '(.inLine | not) and .watchOnly and (.auto | not) and .violations == 0'
+    expect "$name: the plain leave, if any, is sent by 17 s" \
+        jq -se '([.[] | select(.body.command == "join")][0].t) as $j
+            | [.[] | select(.body.command == "leave" and .body.target == null) | .t - $j] | all(. <= 17)' "$REQUEST_LOG"
+    expect "$name: nothing left for ATTENTION" out_lacks "ATTENTION"
+    if [ "$RC" != 0 ]; then
+        expect "$name: no record" no_record
+        expect "$name: saved as not passed" saved_part b '.passed == false'
+        expect "$name: its A is used up" [ "$(cat "$(parts_state)/last")" = b-started ]
+    fi
+}
+both_leaves() { [ "$(leave_targets | jq -c '[length, .[0] != null, .[1] == null]')" = '[2,true,true]' ]; }
+
+FAKE_PACE="--delay 0.1 --live-times 2.6 4 3.8 --profile 3"
+start_fake ok
+FAKE_PACE=""
+EXTRA_ENV="$PART_ENV" run_e2e --part a
+expect "A passes" rc_is 0
+expect "A: one plain leave" [ "$(leave_targets)" = '[null]' ]
+expect "A: every check, the leave under its own name" saved_part a '[.checks[].name] == ["health-version","account-is-test",
+    "isolation-not-bound","sign-in-state","check-plugs","location-search","settings-round-trip","join-and-auto-on-off",
+    "plain-leave-and-clean","no-secrets-in-log","production-untouched"] and all(.checks[]; .result == "passed")'
+expect "A: it writes no record" no_record
+expect "A: saved with its commit, image and join" saved_part a \
+    ".passed and .scriptCommit == \"$PART_COMMIT\" and .version == \"0.3.0\" and (.imageDigest | startswith(\"sha256:\")) and (.joinSentAt | fromdateiso8601) > 0"
+expect "A: saved with ChargePoint's answer to the leave" saved_part a \
+    '[.commands[] | select(.command == "leave") | .outcome, .calls[-1].call, .calls[-1].status] == ["finished", "leave", "200"]'
+PART_A="$WORK/part-a.json"
+cp "$(parts_state)/a.json" "$PART_A"
+no_ids_in() { ! grep -qE "acc_|$FAKE_TOKEN|$FAKE_EMAIL|[0-9a-f]{8}-[0-9a-f]{4}-|https?:|127\.0" "$1"; }
+expect "A: the data hold no id, token, email or address" no_ids_in "$PART_A"
+: >"$REQUEST_LOG"
+rm -f "$CASE_DIR/state/runs"
+EXTRA_ENV="$PART_ENV" run_e2e --part b
+expect "B right after A is refused: 32 minutes" rc_is 75
+expect "... saying so, before any call" out_has "at least 32 min must pass"
+expect "... and nothing was sent" [ "$(count_requests 'true')" -eq 0 ]
+expect "... and A is still good" [ "$(cat "$(parts_state)/last")" = a-saved ]
+
+part_b ok 4 3
+expect "B in time: it passes" rc_is 0
+expect "B: only a plug check before the join, and nothing between the join and the leave" \
+    [ "$(commands_sent)" = '["checkPlugs","watchOnlyOff","join","leave","watchOnlyOn"]' ]
+expect "B: one leave, naming its target" [ "$(leave_targets | jq -c '[length, .[0] != null]')" = '[1,true]' ]
+RECORD="$CASE_DIR/releases/0.3.0.json"
+expect "B: the record names both parts and their data" jq -e --arg c "$PART_COMMIT" \
+    --arg a "$(shasum -a 256 "$(parts_state)/a.json" | cut -d' ' -f1)" '
+    (keys == ["imageDigest","parts","runAt","runner","sandboxE2E","scriptCommit","version"]) and .scriptCommit == $c
+    and [.parts[].part] == ["a","b"] and .parts[0].dataSha256 == $a and (.parts[1].dataSha256 | test("^[0-9a-f]{64}$"))
+    and all(.parts[].checks[]; .result == "passed")' "$RECORD"
+expect "B: the record holds no id, token, email or address" no_ids_in "$RECORD"
+expect "B: its data hold no id, token, email or address" no_ids_in "$(find "$(parts_state)" -name '2*-b.json')"
+cp "$RECORD" "$WORK/two-parts.json"
+rm -f "$CASE_DIR/state/runs"
+: >"$REQUEST_LOG"
+EXTRA_ENV="$PART_ENV" run_e2e --part b
+expect "a second B with the same A is refused" rc_is 75
+expect "... before any call" [ "$(count_requests 'true')" -eq 0 ]
+
+part_b target-late 4 3
+expect "B, the target shows 2 s after the place: it waits for it and passes" rc_is 0
+expect "... with one leave, naming it" [ "$(leave_targets | jq -c '[length, .[0] != null]')" = '[1,true]' ]
+part_b target-missing 4 3
+expect "B, the target never shows: not passed" rc_is 1
+expect "... with one plain leave" [ "$(leave_targets)" = '[null]' ]
+part_b no-leave-target 4 3
+expect "B, a brain that takes no target: not passed" rc_is 1
+part_b ok 6.3 4
+expect "B late, ChargePoint's OK before the plain leave's first call: it passes" rc_is 0
+expect "... though the plain leave was sent" both_leaves
+expect "... and it says so" out_has "ChargePoint confirmed it before the plain leave"
+for case in late-overlap late-too-close late-no-call late-not-ok late-odd-line late-no-timeline; do
+    part_b "$case" 6.3 4
+    expect "B, $case: not passed" rc_is 1
+    expect "B, $case: NOT TESTED" out_has "FAIL  named-leave-and-clean: NOT TESTED: the leave naming its target"
+    expect "B, $case: saved as not tested" saved_part b '[.checks[] | select(.name == "named-leave-and-clean").result] == ["not-tested"]'
+    expect "B, $case: both leaves were sent" both_leaves
+done
+part_b target-wrong 4 3
+expect "B, the named leave refused in time, the plain one works: not passed" rc_is 1
+expect "... naming the refusal" out_has "FAIL  named-leave-and-clean: the leave naming its target failed"
+part_b target-wrong 4 11
+expect "B, the named leave refused late, the plain one works: not passed" rc_is 1
+part_b target-hangs 4 3
+expect "B, the named leave never ends, the plain one works: not passed" rc_is 1
+part_b offer-after-join 4 3
+expect "B, an offer: left at once, not passed" rc_is 1
+expect "... with one plain leave" [ "$(leave_targets)" = '[null]' ]
+
+echo "- part B is refused before any call unless its A fits"
+refused_b() { # refused_b <what> [change] [minutes] [last]
+    start_fake ok
+    given_part_a "${@:2}"
+    EXTRA_ENV="$PART_ENV" run_e2e --part b
+    expect "$1: refused" rc_is 75
+    expect "$1: before any call" [ "$(count_requests 'true')" -eq 0 ]
+    expect "$1: no record" no_record
+}
+refused_b "31 minutes" . 31
+refused_b "over 24 h" . 1441
+refused_b "another commit" '.scriptCommit = "d" * 40'
+refused_b "an A that didn't pass" '.passed = false'
+refused_b "a B in A's place" '.part = "b"'
+refused_b "an A that never ended" . 40 1766500000
+refused_b "an A that had its B" . 40 b-started
+refused_b "an unreadable A" 'del(.joinSentAt)'
+start_fake ok
+EXTRA_ENV="$PART_ENV" run_e2e --part b
+expect "no A at all: refused" rc_is 75
+for change in '.version = "0.2.9"' '.imageDigest = "sha256:" + "e" * 64'; do
+    start_fake ok
+    given_part_a "$change"
+    EXTRA_ENV="$PART_ENV" run_e2e --part b
+    expect "A had $change: fails before the join" rc_is 1
+    expect "... with no join" [ "$(count_requests '.body.command == "join"')" -eq 0 ]
+    expect "... no record" no_record
+done
+for change in '.checks[8].result = "not-tested"' '.checks |= .[:-1]' '.checks[8].name = "leave-and-clean"'; do
+    FAKE_PACE="--delay 0.1 --live-times 1 1 1"
+    start_fake ok
+    FAKE_PACE=""
+    given_part_a "$change"
+    EXTRA_ENV="$PART_ENV" run_e2e --part b
+    expect "A's results changed ($change): no record" no_record
+    expect "... and it says why" out_has "not every check of both parts passed"
+done
+start_fake join-fails
+EXTRA_ENV="$PART_ENV" run_e2e --part a
+expect "an A that fails: saved as not passed" saved_part a '.passed == false'
+expect "... and no B can follow it" [ "$(cat "$(parts_state)/last")" != a-saved ]
+start_fake ok
+EXTRA_ENV="BRAIN_E2E_SCRIPT_COMMIT=short" run_e2e --part a
+expect "a commit that isn't a full one is refused" rc_is 78
+start_fake ok
+run_e2e --part a --write-record
+expect "--part with --write-record is refused" rc_is 64
+run_e2e --part c
+expect "--part c is refused" rc_is 64
+expect "... before any call" [ "$(count_requests 'true')" -eq 0 ]
+# A worktree with changes: the script from a repository of its own, once clean and once not.
+DIRTY="$(mktemp -d "$WORK/dirty.XXXXXX")"
+mkdir -p "$DIRTY/ha" "$DIRTY/scripts"
+cp -R "$REPO_ROOT/scripts/brain-e2e.sh" "$REPO_ROOT/scripts/brain-e2e" "$DIRTY/scripts/"
+cp -R "$REPO_ROOT/ha/hearth_brain" "$DIRTY/ha/"
+git -C "$DIRTY" init -q && git -C "$DIRTY" add -A &&
+    git -C "$DIRTY" -c user.name=t -c user.email=t@example.invalid commit -qm t
+SCRIPT_WAS="$SCRIPT"
+SCRIPT="$DIRTY/scripts/brain-e2e.sh"
+start_fake join-fails
+run_e2e --part a
+expect "a clean worktree: part A runs, and names its commit" saved_part a ".scriptCommit == \"$(git -C "$DIRTY" rev-parse HEAD)\""
+echo x >"$DIRTY/new-file"
+start_fake ok
+run_e2e --part a
+expect "a worktree with a new file: refused" rc_is 78
+expect "... before any call" [ "$(count_requests 'true')" -eq 0 ]
+SCRIPT="$SCRIPT_WAS"
+
 echo "- brain-leave-now.sh: the place of a run that was killed"
 # held_place <scenario> [seconds since the join]: the fake as a killed run leaves it, in line, watch-only
 # off ("auto": watch-only on and Auto on).

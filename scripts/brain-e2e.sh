@@ -2,7 +2,12 @@
 #
 # The live E2E for Hearth Brain, against the SANDBOX instance only (docs/BRAIN-TESTING.md).
 #
-# Usage: scripts/brain-e2e.sh [--write-record]
+# Usage: scripts/brain-e2e.sh [--write-record | --part a | --part b]
+#
+# --part a, --part b: the full trial in two parts, two joins at least 32 min apart (lib/parts.sh). A does
+# everything and leaves plainly; B joins and does only the leave that names its target: no Auto, and nothing
+# between the join and the leave. Same guards and limits, and each counts as a run. B writes the record
+# when every check of both passed; if either did not, both run again.
 #
 # It refuses, before any call, every other instance (there is no option that targets production),
 # a third run within an hour, and any run while an earlier DataDome hold lasts. Before the first
@@ -52,6 +57,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$E2E_DIR/lib/brain.sh"
 . "$E2E_DIR/lib/record.sh"
 . "$E2E_DIR/lib/production.sh"
+. "$E2E_DIR/lib/parts.sh"
 . "$E2E_DIR/checks/01-health-version.sh"
 . "$E2E_DIR/checks/02-account-is-test.sh"
 . "$E2E_DIR/checks/03-isolation-not-bound.sh"
@@ -71,6 +77,18 @@ check-plugs:check_check_plugs location-search:check_location_search
 settings-round-trip:check_settings_round_trip join-and-auto-on-off:check_join_and_auto_on_off
 leave-and-clean:check_leave_and_clean no-secrets-in-log:check_no_secrets_in_log
 production-untouched:check_production_untouched"
+# The two parts' own lists (the promote gate reads all three from here).
+readonly PART_A_CHECKS="health-version:check_health_version account-is-test:check_account_is_test
+isolation-not-bound:check_isolation_not_bound sign-in-state:check_sign_in_state
+check-plugs:check_check_plugs location-search:check_location_search
+settings-round-trip:check_settings_round_trip join-and-auto-on-off:check_join_and_auto_on_off
+plain-leave-and-clean:check_leave_and_clean no-secrets-in-log:check_no_secrets_in_log
+production-untouched:check_production_untouched"
+readonly PART_B_CHECKS="health-version:check_health_version account-is-test:check_account_is_test
+isolation-not-bound:check_isolation_not_bound sign-in-state:check_sign_in_state
+check-plugs:check_check_plugs join-only:check_join_only
+named-leave-and-clean:check_leave_and_clean no-secrets-in-log:check_no_secrets_in_log
+production-untouched:check_production_untouched"
 readonly ALWAYS_RUN=" no-secrets-in-log production-untouched "
 readonly CHECK_COUNT=11
 
@@ -81,6 +99,8 @@ on_exit() {
     trap - EXIT
     if [ -n "${WORK_DIR:-}" ]; then
         restore_account || [ "$rc" -ne 0 ] || rc="$EXIT_CHECK_FAILED"
+        # A run cut short is saved too, as not passed. (After the clean-up: a place is left first.)
+        [ ! -f "$WORK_DIR/results" ] || save_part "$WORK_DIR/results" false || true
     fi
     [ -n "${RECORD_TMP:-}" ] && rm -f "$RECORD_TMP"
     http_teardown
@@ -98,9 +118,10 @@ leave_before_more() {
 }
 
 run_checks() { # run_checks <results file>
-    local results="$1" entry name fn skipping=0 failed=0
+    local results="$1" entry name fn skipping=0 failed=0 checks="$CHECKS"
+    case "$PART" in a) checks="$PART_A_CHECKS" ;; b) checks="$PART_B_CHECKS" ;; esac
     : >"$results"
-    for entry in $CHECKS; do
+    for entry in $checks; do
         name="${entry%%:*}"
         fn="${entry#*:}"
         if [ "$skipping" = 1 ] && [[ "$ALWAYS_RUN" != *" $name "* ]]; then
@@ -123,7 +144,10 @@ run_checks() { # run_checks <results file>
             printf '%s passed\n' "$name" >>"$results"
         else
             say "  FAIL  $name: ${CHECK_PROBLEM:-failed}"
-            printf '%s failed\n' "$name" >>"$results"
+            case "${CHECK_PROBLEM:-}" in
+                "NOT TESTED:"*) printf '%s not-tested\n' "$name" >>"$results" ;;
+                *) printf '%s failed\n' "$name" >>"$results" ;;
+            esac
             skipping=1
             failed=1
             leave_before_more
@@ -140,18 +164,27 @@ main() {
     trap 'exit 130' INT TERM HUP
     refuse_if_held
     refuse_if_busy
+    prepare_part
     count_run
+    take_part_a
     http_setup
     say "Hearth Brain E2E: sandbox only"
     guard_sandbox
     production_baseline
     local results="$WORK_DIR/results"
     if ! run_checks "$results"; then
+        save_part "$results" false || true
         say "E2E FAILED; no record written."
         exit "$EXIT_CHECK_FAILED"
     fi
     # Put the account back first: a record is written only for a run that also cleaned up.
     restore_account || exit "$EXIT_CHECK_FAILED"
+    if [ -n "$PART" ]; then
+        save_part "$results" true || exit "$EXIT_CHECK_FAILED"
+        say "E2E part $PART passed: all $(wc -l <"$results" | tr -d ' ') checks."
+        [ "$PART" = a ] || write_two_part_record
+        return 0
+    fi
     say "E2E passed: all $CHECK_COUNT checks."
     if [ "$WRITE_RECORD" = 1 ]; then
         write_record "$results"
