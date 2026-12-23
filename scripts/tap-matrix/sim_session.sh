@@ -109,10 +109,13 @@ method)
   # "working" for 65 s and its "didn't answer" note for 5 min) is the app's record by design, but it
   # leaked into the next method's cards (rerun 3: B-idle drew "Still working…" and lost its Join key).
   rc=0; groups="$(sim 60 get_app_container "$udid" com.rohit.hearth groups 2>/dev/null)" || rc=$?
-  [ "$rc" != 142 ] || { log "  $m: NOT RUN, the app's folder wasn't named in a minute, so the last method's command may still be there"; exit 1; }
   group="$(awk -F'\t' '$1=="group.com.rohit.hearth"{print $2}' <<< "$groups")"
-  if [ -n "$group" ] && [ -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" ]; then
-    rm -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" && log "  $m: the previous method's brain command record cleared"
+  # Any error, not only a limit, and an answer without the folder: what can't be looked for may be there.
+  [ "$rc" = 0 ] && [ -d "$group" ] || { log "  $m: NOT RUN, the app's folder wasn't named (exit $rc), so the last method's command may still be there"; exit 1; }
+  record="$group/Library/Application Support/CPBrain/cp-brain-command.json"
+  if [ -e "$record" ]; then
+    rm -f "$record" && [ ! -e "$record" ] || { log "  $m: NOT RUN, the last method's command couldn't be cleared"; exit 1; }
+    log "  $m: the previous method's brain command record cleared"
   fi
   # A method whose groups need another text size (W-*-XXXL) runs at it; every other at the default.
   size="$(python3 -I -c '

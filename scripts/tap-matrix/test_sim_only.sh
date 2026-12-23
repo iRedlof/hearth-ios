@@ -36,6 +36,7 @@ cat > "$t/bin/xcrun" <<'SH'
 #!/bin/bash
 echo "$2" >> "$T/calls"; [ "$2" != "${HANGS:-}" ] || exec sleep 20; [ "$2" != "${FAILS:-}" ] || exit 5
 [ "$2" != list ] || cat "$T/devices.json"
+[ "$2" != get_app_container ] || [ -n "${NAMELESS:-}" ] || printf 'group.com.rohit.hearth\t%s\n' "$T/group"
 SH
 printf '#!/bin/bash\necho xcodebuild >> "$T/calls"; exit 1\n' > "$t/bin/xcodebuild"; printf '#!/bin/bash\nshift; exec "$@"\n' > "$t/bin/taskpolicy"; chmod +x "$t/bin/"*
 method() {   # method <what is wrong> <words, or empty: xcodebuild starts>
@@ -45,8 +46,11 @@ method() {   # method <what is wrong> <words, or empty: xcodebuild starts>
   if [ -z "$2" ]; then grep -q xcodebuild "$t/calls"; else [ "$rc" = 1 ] && grep -q "testApp: NOT RUN, $2" "$t/log" && ! grep -q xcodebuild "$t/calls" && [ ! -e "$t/w/methods.jsonl" ]; fi \
     || { cat "$t/log" "$t/calls"; echo "FAIL a method with ${1:-nothing wrong} (exit $rc)"; exit 1; }
 }
-method "" ""
+last="$t/group/Library/Application Support/CPBrain"; mkdir -p "$last"; echo '{}' > "$last/cp-brain-command.json"
+method "" ""; [ ! -e "$last/cp-brain-command.json" ] || { echo "FAIL the last method's command is still there"; exit 1; }
 method HANGS=ui "the text size large couldn't be set"; method FAILS=ui "the text size large couldn't be set"
-method HANGS=get_app_container "the app's folder wasn't named"; method HANGS=bootstatus "the Simulator didn't start"
+method HANGS=get_app_container "the app's folder wasn't named (exit 142)"; method FAILS=get_app_container "the app's folder wasn't named (exit 5)"
+method NAMELESS=1 "the app's folder wasn't named (exit 0)"; mkdir "$last/cp-brain-command.json"; method "" "the last method's command couldn't be cleared"; rmdir "$last/cp-brain-command.json"
+method HANGS=bootstatus "the Simulator didn't start"
 echo "ok   a text size that isn't set, a last command that can't be looked for or a Simulator that doesn't start: the method isn't run"
 echo "sim_only: all tests passed"
