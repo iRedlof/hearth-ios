@@ -1192,8 +1192,8 @@ CP_SPOTS = {
             ("19-snoozed", "ClockRejoin", None): clock_asks("Rejoin", "Rejoin", "Tap Rejoin again to go back in line"),
             ("21-not-charging", "ClockDone", None): clock_asks("I'm done", "I'm done"),
             ("22-unplugged", "ClockUnplugged", None): [("CPW-ALL-RAIL", flow(WAIT(5), ON_CLOCK), expect("busy", all=["Keep charging"]))] * 2,
-            # The ring beside Keep charging's own word while it runs. The widget says "Working…", the Live Activity "Keeping on…" (reported
-            # 2026-12-23, not decided), so either is taken here: the tap is what is judged.
+            # The ring beside Keep charging's own word while it runs. QA-382: the widget says "Working…", the Live Activity "Keeping on…"; until
+            # that is fixed either is taken here. Not part of the ChargePoint proof (coordinator, 2026-12-23): no command key is beside it.
             ("21-not-charging", "KeepRing", "slow"): [("CPW-ALL-WORKING", flow(TAP("Keep charging"), WAIT(3), SENT("still"), {"tapText": "^(Working|Keeping on)…$", "leftOf": 11.5}), working(ring=True))] * 2}
 # The island's bar is 3 pt high: its middle is 25.5 pt over the keys (the line and two gaps between them), 21.5 with "Tap again" in the line's place.
 ALONG = (0.2, 0.5, 0.8)
