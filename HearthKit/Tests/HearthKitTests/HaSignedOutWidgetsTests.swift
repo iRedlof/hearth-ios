@@ -81,26 +81,24 @@ struct HaSignedOutWidgetsTests {
         #expect(copies == [])
     }
 
-    @Test("A command answered 401 with a good sign-in wasn't sent, on every step (QA-193)")
+    @Test("A command answered 401 is read before anything is said, whether or not the sign-in could be renewed (QA-193, QA-292)")
     func notSentCommand() async throws {
         let failure = HaError(HaClientText.notSent, code: 401)
         #expect(widgetSendFailure(failure) == .refusedNotSent)
-        #expect(widgetSendFailure(HaError(HaClientText.unavailable, code: 401)) == .refused(HaClientText.unavailable))
+        for message in [HaClientText.unavailable, "Can't reach Home Assistant", "Signed out: sign in again"] {
+            #expect(widgetSendFailure(HaError(message, code: 401)) == .refusedNotSent)
+        }
         await #expect(throws: failure) {
             try await widgetSendClassifying({ throw failure }, unknown: { Issue.record("its delivery is known") })
         }
     }
 
-    @Test("A brain command answered 401 ends at once, never waiting for a result (QA-193)")
-    func brainCommandNotSent() async {
-        for (error, line) in [(HaError(HaClientText.notSent, code: 401), HaClientText.notSent),
-                              (HaError(HaClientText.unavailable, code: 401), HaClientText.unavailable),
-                              (HaError("Signed out: sign in again", code: 401), CpBrainText.haSignIn)] {
-            let calls = CpBrainCommandCalls(send: { _, _, _, _ in throw error }, snapshotJson: {
-                Issue.record("nothing to look for"); throw URLError(.timedOut)
-            })
-            let result = await CpBrainCommandRun.run(CpBrainCommandRequest(word: "autoOn", minutes: nil, feedbackName: "autoOn"), target: nil, calls: calls)
-            #expect(result == .failed(line))
-        }
+    @Test("A brain command that ends signed out says so at once; no reading could tell more (QA-193)")
+    func brainCommandSignedOut() async {
+        let calls = CpBrainCommandCalls(send: { _, _, _, _ in throw HaError("Signed out: sign in again", code: 401) }, snapshotJson: {
+            Issue.record("nothing to look for"); throw URLError(.timedOut)
+        })
+        let result = await CpBrainCommandRun.run(CpBrainCommandRequest(word: "autoOn", minutes: nil, feedbackName: "autoOn"), target: nil, calls: calls)
+        #expect(result == .failed(CpBrainText.haSignIn))
     }
 }
