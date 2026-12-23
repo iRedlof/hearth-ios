@@ -27,7 +27,7 @@ jobs:
   guard:
     name: tap-matrix guard
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15   # test_run_tree.sh alone takes about 8: whole runs, stopped at every point, with real locks
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
         with:

@@ -50,6 +50,9 @@ public struct CpBrainCommandRequest: Sendable, Equatable {
         }
     }
 
+    /// Turning Auto off, as the card draws it (`CpBrainCommandFeedback`).
+    static let autoOffName = "autoOff"
+
     /// The Auto pill and switch (`CpDesiredAutoAction`), as the brain's steps, run in order:
     /// Join + Auto is one `joinAuto` on a brain that takes it (`capabilities.joinAuto`, 0.3.11: the
     /// brain joins and arms Auto itself), else `join` and, once it finished, `autoOn`; resume is
@@ -60,7 +63,7 @@ public struct CpBrainCommandRequest: Sendable, Equatable {
         case .join where joinAuto: return [CpBrainCommandRequest(word: "joinAuto", minutes: nil, feedbackName: "join")]
         case .join: return [CpBrainCommandRequest(word: "join", minutes: nil, feedbackName: "join"), autoOn]
         case .resume: return [autoOn]
-        case .pause: return [CpBrainCommandRequest(word: "autoOff", minutes: nil, feedbackName: "autoOff")]
+        case .pause: return [CpBrainCommandRequest(word: "autoOff", minutes: nil, feedbackName: autoOffName)]
         case nil: return nil
         }
     }
@@ -456,7 +459,8 @@ public enum CpCommandRoute {
         guard brainMode else { return await phone() }
         guard brainKey(origin, scope: scope) != nil,
               let steps = CpBrainCommandRequest.autoSteps(desired, joinAuto: joinAuto) else {
-            return await refuse("auto", CpBrainCommandText.cardChanged)
+            return await refuse(desired == CpDesiredAutoAction.pause.rawValue ? CpBrainCommandRequest.autoOffName : "auto",
+                                CpBrainCommandText.cardChanged)
         }
         await brain(steps)
     }

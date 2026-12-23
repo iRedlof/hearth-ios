@@ -56,6 +56,13 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         /// (`source`: which kind of client opened it, a fixed word; `deadline`: until when) or
         /// ended (`deadline`: when it ended).
         case stationInfo
+        /// The brain is back after it was off (QA-127, 0.3.42; `outcome`: clean, unclean or unknown, how it
+        /// stopped; `ms`: how long it was off, up to `t`; `note`: that in words), or its alert was not sent after all
+        /// (`outcome`: alertCancelled; `note`: why).
+        case downtime
+        /// What a charge shows of its ChargePoint session's age (QA-181, 0.3.42; `outcome`: started, reply
+        /// or numbers; `ms`: the session's age; `why`: a fixed word, or a reply's shape; `note`).
+        case chargeSession
     }
 
     /// The line's own id (a lowercase UUID, set when it is logged): the admin view's cursor.

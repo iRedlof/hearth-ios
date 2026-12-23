@@ -62,12 +62,17 @@ extension AccountRuntime {
         replies.allowance = await allowanceReply(initial)
         await endPowerIfNoSession(initial.identity)
         resetChargingNumbersWatch(initial.identity)
+        noteChargeSeen(initial.identity, at: now)
         if let id = initial.identity.sessionID, let charging = await chargingReply(id, at: now) {
             replies.charging = (charging.sessionId, charging.json)
             await trackPower(id, body: charging.json, identity: initial.identity,
                              readAt: phone.charging.attemptedAt ?? now)
             // QA-45: only a reply read now counts (never the one kept between reads).
-            if charging.fresh { await watchChargingNumbers(charging.json, sessionId: id, identity: initial.identity) }
+            if charging.fresh {
+                noteChargeReply(charging.json, sessionId: id)
+                wordChargingNumbers(charging.json, sessionId: id, identity: initial.identity)
+                await watchChargingNumbers(charging.json, sessionId: id, identity: initial.identity)
+            }
         }
         let location = settings.location
         if runRecord != nil, let location, BrainPhone.runReadsPlugs(initial) {
@@ -116,12 +121,13 @@ extension AccountRuntime {
     /// the pace forward (`pullRunReadForward`). A first reading of the session reads them at once (a new
     /// key is due). A 401 is skipped until the next sign-in, as before. `fresh`: read now, not kept.
     private func chargingReply(_ sessionId: Int64, at now: Date) async -> (sessionId: Int64, json: String, fresh: Bool)? {
-        guard phone.charging.due(sessionId, at: now) else {
+        let paced = paceTime(at: now)
+        guard phone.charging.due(sessionId, at: paced) else {
             return phone.charging.kept(sessionId).map { (sessionId, $0, false) }
         }
         let reply = await sideRead(.chargingDetail(sessionId: sessionId))
         let pace = runRecord == nil ? ReadPolicy.mapEvery : LiveReadPolicy.chargingDetailEvery
-        phone.charging = phone.charging.after(reply, for: sessionId, at: now, pace: pace)
+        phone.charging = phone.charging.after(reply, for: sessionId, at: now, pace: pace, pacedAt: paced)
         guard case .ok(let body) = reply else {
             // QA-45: a reply that failed says nothing about the numbers; the empty count starts again.
             // A DataDome check (a 403, or its page sent with 200) is never counted, and is said.
@@ -137,7 +143,9 @@ extension AccountRuntime {
     /// The session's numbers for the log (kW, kWh, minutes; no names), so a slow charging card can be
     /// told apart from numbers ChargePoint did not move.
     static func chargingNumbers(_ body: String) -> String {
-        guard let charging = cpChargingFrom(body) else { return "no numbers in the reply" }
+        guard StaleNumbersPolicy.classify(body) == .numbers, let charging = cpChargingFrom(body) else {
+            return "no numbers in the reply (\(StaleNumbersPolicy.emptyShape(body)) · \(StaleNumbersPolicy.errorAndNumbers(body)))"
+        }
         func number(_ value: Double?, _ unit: String) -> String {
             value.map { String(format: "%.2f \(unit)", $0) } ?? "— \(unit)"
         }

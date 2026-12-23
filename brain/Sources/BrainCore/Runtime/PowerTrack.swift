@@ -50,12 +50,13 @@ struct SessionPower: Sendable, Equatable {
             return SessionPower(kw: nil, samples: [], elapsed: nil)
         }
         let status = root["charging_status"] as? [String: Any] ?? root
-        let kw = number(status["power_kw"])
+        let kw = number(status["power_kw"]).flatMap(CpNumberLimits.reading)
         var samples = (status["update_data"] as? [Any] ?? []).compactMap { item -> PowerSample? in
-            guard let entry = item as? [String: Any], let power = number(entry["power_kw"]),
+            guard let entry = item as? [String: Any], let power = number(entry["power_kw"]).flatMap(CpNumberLimits.reading),
                   let stamp = number(entry["timestamp"]) else { return nil }
             // Epoch milliseconds, or seconds.
             let seconds = stamp > 1e11 ? stamp / 1000 : stamp
+            guard CpNumberLimits.isEpoch(seconds) else { return nil }
             return PowerSample(at: Date(timeIntervalSince1970: seconds), kw: power)
         }
         // A sample stamped after the read (ChargePoint's clock ahead of ours) is left out: it would
@@ -63,8 +64,8 @@ struct SessionPower: Sendable, Equatable {
         samples.removeAll { $0.at > readAt }
         if let kw { samples.append(PowerSample(at: readAt, kw: kw)) }
         let ms = number(status["session_time"]) ?? number(status["charging_time"])
-        return SessionPower(kw: kw, samples: samples, elapsed: ms.map { $0 / 1000 },
-                            energyKwh: number(status["energy_kwh"]))
+        return SessionPower(kw: kw, samples: samples, elapsed: ms.flatMap { CpNumberLimits.sessionLength($0 / 1000) },
+                            energyKwh: number(status["energy_kwh"]).flatMap(CpNumberLimits.reading))
     }
 
     /// A finite JSON number, or a decimal string; never a boolean.

@@ -164,6 +164,21 @@ final class CpOwnedObservationTests: XCTestCase {
         XCTAssertEqual(zero.provider.snoozesLeft, 0)
     }
 
+    /// `"error": null` says nothing went wrong: the count is read. A real error's is not.
+    func testANullErrorBesideTheAllowanceIsNoError() throws {
+        let raw = status("PENDING_PLUG_IN", token: "offer")
+        func left(_ json: String) throws -> Int? {
+            try cpOwnedObservation(statusJson: raw, details: CpDetailEvidence(allowanceToken: "offer", allowanceJson: json))
+                .provider.snoozesLeft
+        }
+        for key in ["error", "error_message"] {
+            XCTAssertEqual(try left("{\"\(key)\":null,\"response\":{\"remainingSnoozeCount\":1}}"), 1, key)
+            XCTAssertEqual(try left("{\"response\":{\"\(key)\":null,\"remainingSnoozeCount\":1}}"), 1, key)
+            XCTAssertNil(try left("{\"\(key)\":\"no\",\"response\":{\"remainingSnoozeCount\":1}}"), key)
+            XCTAssertNil(try left("{\"response\":{\"\(key)\":\"no\",\"remainingSnoozeCount\":1}}"), key)
+        }
+    }
+
     func testChargingDetailCannotReplaceRenderedSession() {
         XCTAssertThrowsError(try cpOwnedObservation(statusJson: status("CHARGING", session: 42),
             details: CpDetailEvidence(chargingSessionID: 42,

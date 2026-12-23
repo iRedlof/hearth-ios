@@ -131,6 +131,25 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     public var readingAfter: UUID?
     /// 0.3.12: a confirmed owner command whose re-read did not bear it out (`BrainCorrection`).
     public var corrected: BrainCorrection?
+    /// 0.3.42 (QA-29): the owner's last refresh, when a reading just made answered it; nil otherwise.
+    public var refreshed: RefreshAnswer?
+}
+
+/// An owner's refresh during a run that read nothing, the run having just read (within
+/// `LiveReadPolicy.refreshGap`): that reading answers it (QA-29), so the phone can say so.
+public struct RefreshAnswer: Sendable, Equatable {
+    static let justNow = "Updated just now"
+    /// How old its reading may get and still be "just now", as the phone words it (under a minute).
+    static let shownFor: TimeInterval = 60
+
+    public let requestId: UUID
+    /// When the reading that answers it was made.
+    public let readAt: Date
+    public let note: String
+
+    func shown(at now: Date) -> RefreshAnswer? {
+        now >= readAt && now.timeIntervalSince(readAt) < Self.shownFor ? self : nil
+    }
 }
 
 /// An owner command ChargePoint confirmed but whose re-read did not show it ("Join didn't take ·
@@ -192,6 +211,7 @@ extension AccountRuntime {
     public func snapshot(client: SnapshotClient? = nil) async -> BrainSnapshotDTO {
         let now = clock.now()
         if let client { clientReads[client] = now }
+        if client == .iphone { phonesMayDraw(phoneView(at: now)) }
         let machine = signInState?.machine
         let figures: StoreFigures
         var problem: String?
@@ -217,7 +237,7 @@ extension AccountRuntime {
             accountIdle: isDormant(at: now),
             stations: QueuedStations.from(auto.lastIdentity, excluded: effectiveExcluded()),
             shared: sharedSiteView(), fullSpeedEnabled: fullSpeedEnabled, readingAfter: readingAfter,
-            corrected: correction)
+            corrected: correction, refreshed: refreshAnswer?.shown(at: now))
     }
 }
 

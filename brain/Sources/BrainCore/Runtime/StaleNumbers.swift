@@ -16,9 +16,6 @@ enum StaleNumbersPolicy {
     /// At most one stale-triggered sign-in per account in this long, whatever the session ids do
     /// (F-67; kept in stale-sign-in.json).
     static let signInEvery: TimeInterval = 12 * 3600
-    /// A refusal ending within this long is a short wait (a new session, a sign-in under way, the
-    /// gate's spacing): the surfaces keep their usual line meanwhile.
-    static let shortWait: TimeInterval = 300
     /// What every surface shows instead of a blank once the numbers cannot be had.
     static let unavailableLine = "Charging numbers unavailable from ChargePoint"
     /// The waitlist states of a session that is ending (the Live Activity's `done`): not charging.
@@ -43,15 +40,31 @@ enum StaleNumbersPolicy {
         return charging.powerKw == nil && charging.energyKwh == nil && charging.minutes == nil ? .empty : .numbers
     }
 
-    /// What an empty reply looked like, for the journal (fixed words, never the body's text).
+    /// What an empty reply looked like, for the journal and the log: fixed words, the place of each
+    /// error key, the kind of its value and a short numeric code (QA-181). Never the body's text.
     static func emptyShape(_ body: String) -> String {
         // `try?`: a body that is not JSON is itself the answer here.
         guard let root = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] else {
             return "not a JSON object"
         }
         let status = root["charging_status"] as? [String: Any]
-        if Self.hasError(root) || status.map(Self.hasError) == true { return "an error in the reply" }
+        let errors = Self.errors(in: root, "the reply") + (status.map { Self.errors(in: $0, "charging_status") } ?? [])
+        if !errors.isEmpty { return "an error in the reply: " + errors.joined(separator: "; ") }
         return status == nil ? "no charging_status" : "no numbers"
+    }
+
+    /// Whether the reply has an error key (missing, null or present) and whether energy and minutes came
+    /// with it, for the log (QA-181). Never the error's words, a number or an id.
+    static func errorAndNumbers(_ body: String) -> String {
+        // `try?`: a body that is not JSON has neither.
+        let root = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] ?? [:]
+        let status = root["charging_status"] as? [String: Any] ?? [:]
+        let errors = [root, status].flatMap { place in ["error", "error_message"].compactMap { place[$0] } }
+        let error = errors.isEmpty ? "missing" : errors.allSatisfy { $0 is NSNull } ? "null" : "present"
+        func came(_ keys: String...) -> String {
+            keys.contains { SessionPower.number(status[$0]) != nil } ? "yes" : "no"
+        }
+        return "error \(error) · energy \(came("energy_kwh")) · minutes \(came("session_time", "charging_time"))"
     }
 
     /// The session a reply names (`charging_status.session_id`, even beside an error); nil when it
@@ -71,8 +84,63 @@ enum StaleNumbersPolicy {
         return String(why[..<cut.lowerBound])
     }
 
-    private static func hasError(_ object: [String: Any]) -> Bool {
-        object["error"] != nil || object["error_message"] != nil
+    /// Whether a reply says something went wrong: an `error` or `error_message` with something in it (a
+    /// key that is null, empty, 0 or false says nothing). QA-181: the words come with the first of these.
+    static func saysError(_ body: String) -> Bool {
+        // `try?`: a body that is not JSON says no error of ChargePoint's.
+        guard let root = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] else { return false }
+        let places = [root, root["charging_status"] as? [String: Any]].compactMap { $0 }
+        return places.contains { place in
+            [place["error"], place["error_message"]].contains { value in
+                switch value {
+                case nil, is NSNull: false
+                case let text as String: !text.isEmpty
+                case let number as NSNumber: number.doubleValue != 0
+                default: true
+                }
+            }
+        }
+    }
+
+    /// "error in charging_status (object, code 401)", for each error key `object` has.
+    private static func errors(in object: [String: Any], _ place: String) -> [String] {
+        ["error", "error_message"].compactMap { key in
+            guard let value = object[key], !(value is NSNull) else { return nil } // null is no error
+            let code = Self.code(value) ?? Self.codeKeys.lazy.compactMap { object[$0].flatMap(Self.number) }.first
+            return "\(key) in \(place) (\(Self.kind(of: value))\(code.map { ", code \($0)" } ?? ""))"
+        }
+    }
+
+    private static let codeKeys = ["error_code", "code", "status_code", "status"]
+
+    private static func code(_ value: Any) -> Int? {
+        guard let object = value as? [String: Any] else { return Self.number(value) }
+        return Self.codeKeys.lazy.compactMap { object[$0].flatMap(Self.number) }.first
+    }
+
+    /// A whole number of at most five digits, or the text of one: a code, never an id or a time.
+    private static func number(_ value: Any) -> Int? {
+        let found: Int? = switch value {
+        case let text as String: Int(text)
+        case let number as NSNumber where !Self.isBool(number): Int(exactly: number.doubleValue)
+        default: nil
+        }
+        // Never `abs`: it traps on Int.min.
+        return found.flatMap { (-99_999...99_999).contains($0) ? $0 : nil }
+    }
+
+    private static func isBool(_ number: NSNumber) -> Bool {
+        let type = String(cString: number.objCType)
+        return type == "c" || type == "B"
+    }
+
+    private static func kind(of value: Any) -> String {
+        switch value {
+        case let text as String: text.isEmpty ? "empty text" : "text"
+        case let number as NSNumber: Self.isBool(number) ? "true or false" : "number"
+        case let object as [String: Any]: object.isEmpty ? "empty object" : "object"
+        default: "list"
+        }
     }
 
     /// Whether this reading is CHARGING in the rule's sense: a live session in a run, not ending.
@@ -136,8 +204,6 @@ struct StaleNumbersWatch: Sendable, Equatable {
     private(set) var firstEmptyAt: Date?
     /// A stale spell was reached since the numbers were last seen.
     private(set) var spell = false
-    /// The surfaces say `StaleNumbersPolicy.unavailableLine`.
-    var unavailable = false
     /// The reasons told in this spell, by `StaleNumbersPolicy.reasonKey` (why it cannot sign in
     /// now, another session's reply): each is journaled once, however often it recurs or
     /// alternates. Cleared when the numbers come back or a new session is watched.
@@ -167,19 +233,41 @@ struct StaleNumbersWatch: Sendable, Equatable {
         }
     }
 
-    /// The count starts again (a failed reply, a new session signed in); what the surfaces say is
-    /// kept until the numbers come back.
+    /// The count starts again (a failed reply, a new session signed in).
     mutating func restartCount() {
         emptyInARow = 0
         firstEmptyAt = nil
     }
 
-    /// Not charging (no run, in line, held, finishing, or no session): nothing is counted or shown.
+    /// Not charging (no run, in line, held, finishing, or no session): nothing is counted.
     mutating func reset() { self = StaleNumbersWatch() }
 
-    /// Whether the surfaces should say the numbers are unavailable for this session.
-    func unavailable(for sessionId: Int64) -> Bool { unavailable && self.sessionId == sessionId }
-
     private init(sessionId: Int64?) { self.sessionId = sessionId }
+    init() {}
+}
+
+/// Whether the surfaces say `StaleNumbersPolicy.unavailableLine` (QA-181): from the first reply that
+/// says an error, or the second in a row with no numbers (one alone is how a healthy charge can start:
+/// "Reading pending"), until the numbers come. A read that failed changes nothing. Apart from the
+/// sign-in's watch: true with or without a run, whatever is decided about signing in.
+struct ChargingNumbersWords: Sendable, Equatable {
+    private var sessionId: Int64?
+    private var blankBefore = false
+    private var said = false
+
+    mutating func after(_ reply: StaleNumbersPolicy.Reply, saysError: Bool, sessionId: Int64) {
+        if self.sessionId != sessionId { self = ChargingNumbersWords(sessionId: sessionId) }
+        switch reply {
+        case .dataDome: return
+        case .numbers: self = ChargingNumbersWords(sessionId: sessionId)
+        case .empty:
+            said = said || saysError || blankBefore
+            blankBefore = true
+        }
+    }
+
+    func unavailable(for sessionId: Int64) -> Bool { said && self.sessionId == sessionId }
+
+    private init(sessionId: Int64) { self.sessionId = sessionId }
     init() {}
 }

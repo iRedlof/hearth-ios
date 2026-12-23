@@ -379,8 +379,10 @@ enum ProbeScenario: Sendable, CustomTestStringConvertible {
         let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse) = { try await replies.next($0) }
         switch self {
         case .renewalRejected(let code):
-            let message = code == 400 ? "Signed out: sign in again" : "Sign-in failed (\(code))"
-            let auth = HaAuth(renew: { _, _ in throw HaError(message, code: code) }, nowMilliseconds: { 0 })
+            // Home Assistant's own refusal, through the real token call.
+            let body = #"{"error":"\#(code == 403 ? "access_denied" : "invalid_grant")"}"#
+            let auth = HaAuth(renew: { try await HaAuth.renew($0, $1, transport: HaTokenFailureTests.reply(code, body)) },
+                              nowMilliseconds: { 0 })
             return HaClient(config, auth: auth, transport: transport)
         case .renewalUnreachable:
             let auth = HaAuth(renew: { _, _ in throw URLError(.cannotConnectToHost) }, nowMilliseconds: { 0 })

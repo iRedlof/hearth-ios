@@ -32,7 +32,17 @@ struct JournalReading: Equatable, Sendable {
 
 extension AccountRuntime {
     /// A `state` line when the reading differs from the last one logged.
-    func journalReadingIfChanged(_ reading: JournalReading) async {
+    /// QA-56: in the middle of a charge, a reply that did not map (`mapped` false) says nothing of it,
+    /// and one still CHARGING with no session needs the next to agree before the charge has ended.
+    func journalReadingIfChanged(_ reading: JournalReading, mapped: Bool = true) async {
+        if journalReading?.charging == true, !reading.charging {
+            guard mapped else { return }
+            if reading.waitlist == "CHARGING" {
+                journalSessionMissing += 1
+                guard journalSessionMissing > 1 else { return }
+            }
+        }
+        if mapped { journalSessionMissing = 0 }
         guard reading != journalReading else { return }
         // An offer is due an alert only when the run has a phone to tell: a run from the dashboard
         // with no phone registered has none. Looked up first (the one suspension), then the change
@@ -56,6 +66,24 @@ extension AccountRuntime {
             }
         })
     }
+
+    /// Status replies that did not map leave the last reading as it was, and no line. When they go on
+    /// that is said once, at the third in a row, and once more when one maps again (#312's review).
+    func journalUnreadable(_ unreadable: Bool) {
+        let before = unreadableReplies
+        unreadableReplies = unreadable ? before + 1 : 0
+        if unreadableReplies == Self.unreadableTold {
+            journal.log(JournalEntry(t: clock.now(), kind: .error).with {
+                $0.note = "ChargePoint's status could not be read \(Self.unreadableTold) times in a row; the last one is kept"
+            })
+        } else if !unreadable, before >= Self.unreadableTold {
+            journal.log(JournalEntry(t: clock.now(), kind: .journal).with {
+                $0.note = "ChargePoint's status can be read again, after \(before) replies"
+            })
+        }
+    }
+
+    private static let unreadableTold = 3
 
     /// Whether the run has a phone to push to, as `runPushDevice` would find it, read-only: it never
     /// chooses or ties a phone, and never writes run.json (a log line must change nothing).

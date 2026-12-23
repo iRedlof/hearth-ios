@@ -9,10 +9,10 @@ import Testing
 /// A hold's snoozes left, as Android decides them (brain 0.2.11). A hold uses only its own live
 /// count: the offer's count is never carried into it (Android `cpSnoozesNow`, "a hold uses only
 /// its own live snooze count, never one carried from the offer"). A count the hold's reply leaves
-/// out is unknown, not 0, so Auto still tries the snooze; the snooze's own re-read (admission)
-/// must then show a count above 0 before anything is sent (Android `cpAutoDecide`'s
+/// out is unknown, not 0, so Auto still tries the snooze (Android `cpAutoDecide`'s
 /// `snoozesLeft != 0`, "an unknown hold count still snoozes since admission re-reads it, only a
-/// known 0 skips it").
+/// known 0 skips it"); the snooze's own re-read (admission) refuses it only on an explicit 0
+/// (QA-104, 0.3.42).
 @Suite struct BrainHoldSnoozeCountTests {
     /// The offer's snooze detail with the count left out.
     static let noCount = #"{"response":{"token":"\#(StubActionBodies.offerToken)"}}"#
@@ -79,16 +79,21 @@ import Testing
         #expect(times.times(.snooze).first == held + 480)
     }
 
-    @Test func aHoldWhoseRepliesNeverSayTheCountSendsNoSnooze() async throws {
+    /// QA-104 (0.3.42): an unknown count snoozes at admission too (only an explicit 0 refuses),
+    /// so a hold whose replies never say the count is still snoozed once, at the deadline − 2 min.
+    /// (0.2.11 to 0.3.41 refused it at admission and said Drive now instead.)
+    @Test func aHoldWhoseRepliesNeverSayTheCountIsStillSnoozedOnce() async throws {
         let h = try await RuntimeHarness.auto()
         defer { h.cleanup() }
-        _ = await acceptThenHold(h, offerLeft: 1, holdLeft: nil)
+        let times = CallTimes(h)
+        let held = await acceptThenHold(h, offerLeft: 1, holdLeft: nil)
         await h.runFor(600)
 
-        #expect(h.stub.count(.snooze) == 0, "admission needs ChargePoint's count above 0 (Android cpDispatchAdmitted)")
-        let alert = try #require(await h.runtime.snapshot().alert)
-        #expect(alert.contains("Drive now"), "the owner is still told to drive: \(alert)")
-        #expect(h.logs.lines.filter { $0.contains("Auto alert:") && $0.contains("Drive now") }.count == 1, "once")
+        #expect(h.stub.count(.snooze) == 1, "ChargePoint, not a guessed 0, decides the snooze")
+        #expect(times.times(.snooze).first == held + 480, "at the deadline − 2 min")
+        #expect(try await h.autoRows().map(\.command) == ["accept", "snooze"])
+        #expect(try await h.autoRows().allSatisfy { $0.outcome == "finished" })
+        #expect(await h.runtime.snapshot().alert?.contains("Drive now") != true, "the snooze landed: no Drive now")
     }
 
     // MARK: - A snooze that didn't land is the owner's hold (Android `postFailedNote`)

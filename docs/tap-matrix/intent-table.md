@@ -157,6 +157,7 @@ keys come from `cpPrimaryKeyRoute` (`CpWidgetKeys.swift`) and the Auto pill from
 | CPB-AUTOSTEP-GO | Auto step ("Start / Resume / Stop auto-run?") | Join & start auto / Resume auto / Stop auto | acts in place: sends `joinAuto` / `autoOn` / `autoOff` | same | OK |
 | CPB-AUTOSTEP-CANCEL | Auto step | Cancel | closes the step | same | OK |
 | CPB-STEP-LOADING | Any Beacon step after a choice ("Joining…") | any key | no-op (busy); the step answers busy | Button(intent) that refuses (CpConfirmStepView.swift:150) | OK |
+| CPB-STEP-STOPWORDS | "Stop auto" while it runs, and once it failed | the working key; Cancel | the step says what was asked: "Stopping Auto…", then "Couldn't stop Auto"; the working key does nothing, Cancel closes | "Enabling Auto…" and "Couldn't start Auto" (CpConfirmSending.swift, `.setAuto`) | NEW (QA-209: fails until its fix) |
 | CPB-STEP-FAILED | A step that failed or got no answer | Try again / Cancel | re-sends once / closes | intents | OK |
 | CPB-STEP-TEXT | Any Beacon step | Eyebrow, title, message, the orange top bar, blank | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
 | CPB-ZERO-STEP | Join step with every charger excluded | Excluded chargers (choice) | opens app at Settings › ChargePoint › Excluded chargers (a setup key) | `Link(cpExcludedChargersLink)` | OK |
@@ -195,6 +196,7 @@ There is no ↻ on the Live Activity.
 | LA-02A-NOTYET / -LEAVE | 02-in-line-leave-asks (+6levels) | Not yet / Leave | closes the step / sends `leave` | `CpLiveConfirmCancelIntent` / `CpConfirmAnswerIntent(.liveActivity)` | OK |
 | LA-04-ACCEPT | 04, 05, 06, 08, 09 | Accept now / Accept | opens in-card step "Tap Accept now again to confirm" | `liveAsk(.accept)` | OK |
 | LA-04-SNOOZE | 04, 05, 06, 09 | Snooze | opens in-card step "Snooze for how long?" | `liveAsk(.snooze)` | OK |
+| LA-X-SNOOZENOW | Offer or hold, Auto's snooze failed (F-99a) | Snooze now (first key) | opens in-card step "Snooze for how long?" (same command, arguments and step as LA-04-SNOOZE) | `liveAsk(.snooze)` | GAP |
 | LA-07-LEAVE | 07, 08 (see Q5) | Leave | opens in-card step Leave | `liveAsk(.leave)` | OK (08: see LA-08-SECOND) |
 | LA-08-SECOND | 08-offer-snoozes-unknown | second key | **Snooze**: opens in-card step Snooze (F-105 Q5) | Leave | MISMATCH (QA-104) |
 | LA-10-SNOOZE | 10-offer-excluded | Snooze | opens in-card step Snooze | same | OK |
@@ -360,14 +362,14 @@ check the landing, by firing the URL with `XCUIDevice.shared.system.open(url)` a
 | DL-TESLA | `tesla://` (Open Tesla) | the Tesla app opens directly (F-105 Q1) | the same hop through Hearth | probe P7 |
 | DL-DETAILS | `hearth://chargepoint-details` | the ChargePoint details sheet | :230, `CpDetailsSheet`. With no cached view, even in brain mode, it says "ChargePoint isn't set up on this iPhone yet." | MISMATCH (QA-101) |
 | DL-EXCLUDED | `hearth://chargepoint-excluded` | Settings › ChargePoint › Excluded chargers | brain mode: it pushes only if bound with the list loaded; phone mode: the route is ignored and the plain page shows | MISMATCH (QA-101) |
-| DL-BRAIN | `hearth://brain-page` | HA `/dashboard/brain` (Safari) | :243 opens it from the stored config. With no config, **nothing happens** (Hearth comes forward with no feedback). | MISMATCH (QA-101) |
-| DL-HOME | `hearth://home` (Open Hearth, the HA sign-in and not-linked cards) | the HA sign-in (signed out) / Settings › ChargePoint setup (not linked) | matches nothing; Hearth comes forward on its last screen. That's right for signed out (the root is SignInView) and wrong for not linked. | MISMATCH (QA-101) |
+| DL-BRAIN | `hearth://brain-page` | HA `/dashboard/brain` (Safari); with no Home Assistant address, Settings › Home Assistant, or the first-screen sign-in stays (#298) | :243 opens it from the stored config. With no config, **nothing happened** (Hearth came forward with no feedback) until #298. | MISMATCH (QA-101) |
+| DL-HOME | `hearth://home` (Open Hearth, the HA sign-in and not-linked cards) | Home Assistant connected (not linked): Settings › ChargePoint. Refused the saved sign-in: the sign-in sheet. None saved: Settings › Home Assistant. On the first-screen sign-in: stays (#298) | matched nothing until #298; Hearth came forward on its last screen | MISMATCH (QA-101) |
 | DL-LIGHTS | `hearth://lights` | All Lights | :224 | OK |
 | DL-THERMO | `hearth://thermostat-readings/<id>` and `/unavailable` | Thermostat readings | :247. The unavailable text says "Open Hearth's **Live tab**", a tab that no longer exists (`Shared/ThermostatNavigation.swift:53`). | MISMATCH (QA-102) |
 | DL-CAR | `hearth://car-readings/<id>` and `/unavailable` | Car readings | :251 | OK |
 | DL-HASETUP | `HaSetupIntent` (widget setup keys) | Sign in → the sign-in sheet; Connect → the HA page; Choose / Open Settings → the widget page, scrolled to Uses | `.signIn` → the HA page (:277) | MISMATCH (QA-96) |
 | DL-CPSETUP | `CpSetupIntent` (phone-mode Sign in / Choose location) | the ChargePoint sign-in / location | :193, the ChargePoint page with a route (phone mode only) | OK |
-| DL-CONFIRM | `hearth://chargepoint/<kind>?origin=…` (legacy, no widget emits it now) | the confirm sheet. A choice sends and **shows the result**. | `CpConfirmSheet`. The send result is thrown away (`Task { await … }` :426), so there's no feedback. | MISMATCH (QA-101, legacy) |
+| DL-CONFIRM | `hearth://chargepoint/<kind>?origin=…` (legacy, no widget emits it now) | the confirm sheet. A choice sends; a refused or failed send **says why** in an alert; done says nothing, the card shows it (#298) | `CpConfirmSheet`. The send result was thrown away until #298, so there was no feedback. | MISMATCH (QA-101, legacy) |
 
 ## 8. The app's main screens and sheets
 
@@ -379,7 +381,7 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | APP-SIGNIN-GO | SignInView (HA not ready) | Sign in / a discovered server | HA web sign-in (`ASWebAuthenticationSession`); on success Home, plus device picks if a slot is open | as expected | OK (the web auth itself can't be automated: substitute in plan §6) |
 | APP-HOME-PULL | Home | pull to refresh | brain plug refresh + reload | as expected | OK |
 | APP-HOME-BANNER | Home · HA needs sign-in | SignInBanner | the HA sign-in | → the HA page (one tap short) | MISMATCH (QA-96) |
-| APP-HOME-GETSTARTED | Home · first run | Get-started steps | only the current step row is tappable (F-104); it opens the HA page / device picks / the how-to | as expected | MISMATCH (QA-103) |
+| APP-HOME-GETSTARTED | Home · first run | Get-started steps | only the current step row is tappable (F-104, #297), read as "Step 1 of 1, …"; it opens the HA page / device picks / the how-to | every step had a key until #297 | MISMATCH (QA-103) |
 | APP-HOME-ADD | Home | "+" and the strip's Add tile | AddWidgetGallery | as expected | OK |
 | APP-HOME-STRIP | Home | a strip tile | that widget's page | as expected | OK |
 | APP-SHEETS | every sheet Hearth presents (`HearthSheet`, wrapped in one Group with its `screen.<kind>` identifier by #286) | open each once | it lands on that sheet: its identifier and its own title drawn | as expected | OK |
@@ -405,14 +407,16 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | APP-CAR | CarReadingsScreen | Refresh, Open Tesla, Refresh widget, Sign in again, Connect Home Assistant, Widget settings | each as its words; Open Tesla → the Tesla app or a failure alert | as expected | OK |
 | APP-EVERYDAY-* | Goodnight, Routines, Leave-by, Travel days, Safety alerts, Morning commute, ChargePoint alerts | switches (with permission asks), pickers, confirms | each as its words | as expected | OK |
 | APP-PICKS | DevicePicksSheet | toggles, Use these / Done / Skip / Try again | as its words; the sheet can't be swiped away | as expected | OK |
-| APP-HOUSECONFIRM | HouseConfirmSheet | Confirm | Confirm actually sends the listed actions (F-105 Q18) | dismiss only | MISMATCH (QA-100, latent: DEBUG-only presenter today) |
-| APP-TEXT-DISCARD | AddressSheet, Rename, the ChargePoint name field, the brain sign-in sheet | Cancel / swipe down with the text changed | asks "Discard changes?" (F-104) | dismisses with no prompt | MISMATCH (QA-103) |
+| APP-TEXT-DISCARD | Rename (one of the seven edit sheets of #295) with the text changed | Cancel | closes, saves nothing and never asks (A10; coordinator ruling 2026-12-22) | as expected | MISMATCH (QA-103) |
+| APP-TEXT-DISCARD-ASK | Rename with the text changed | swipe down | asks "Discard changes?" (A10, #295) | dropped it with no prompt until #295 | MISMATCH (QA-121) |
+| APP-TEXT-DISCARD-YES | Rename · "Discard changes?" | Discard | closes and saves nothing; the page keeps the saved name | no prompt until #295 | MISMATCH (QA-121) |
+| APP-TEXT-DISCARD-KEEP | Rename · "Discard changes?" | Keep editing | the question goes, the sheet and the typed text stay | no prompt until #295 | MISMATCH (QA-121) |
 | APP-WIDGET-REMOVE | WidgetPage | "Remove from home screen" | the label matches the effect: it's a how-to, so label it as help (mirror of Android QA-93) | opens a how-to sheet | MISMATCH (QA-103) |
-| APP-GOODNIGHT-ADDALARM | GoodnightPage · no Alarm widget | "Add Alarm" | the label matches the effect | opens the HA page | MISMATCH (QA-103) |
-| APP-CPEXCLUDED-BACK | CpExcludedChargersPage with unsaved switches | Back | asks "Discard changes?" | drops them silently | MISMATCH (QA-103) |
+| APP-GOODNIGHT-ADDALARM | GoodnightPage · no Alarm widget | "Add Alarm" | the Alarm widget's page at its Uses; the Home Assistant page first while it isn't connected (#301) | always the HA page until #301 | MISMATCH (QA-103) |
+| APP-CPEXCLUDED-BACK | CpExcludedChargersPage with unsaved switches | Back | asks "Discard changes?": Discard leaves, Keep editing stays (#301) | dropped them silently until #301 | MISMATCH (QA-103) |
 | APP-LABELS | every app button | each | its label matches its effect (Android ruling, F-104) | covered row by row above | — |
-| N-CP-BRAIN | a Hearth Brain ChargePoint alert | body tap | opens app at the ChargePoint page (the relevant card, F-104) | CpPushCenter.swift:481 → CpPageRequest | OK |
-| N-CP-LOCAL | a phone-made ChargePoint notification (phone mode) | body tap | opens app at the ChargePoint page | no content target (`opensChargePoint` requires pushed) → last screen | MISMATCH (QA-106) |
+| N-CP-BRAIN | a Hearth Brain ChargePoint alert | body tap | opens app at the ChargePoint details sheet (the relevant card, F-104, F-107, #292) | the ChargePoint page until #292; now `CpDetailsRequest` | OK |
+| N-CP-LOCAL | a phone-made ChargePoint notification (phone mode; its thread is "cp", set by `CpNotify.post`) | body tap | opens app at the ChargePoint details sheet (#292) | no content target until #292 → last screen | MISMATCH (QA-106) |
 | N-SAFETY | a safety alert (lock, garage) | body tap | opens Hearth. iOS has no "Open Hearth" action, so Android QA-92's mislabel doesn't exist here. | Hearth opens | OK |
 
 ---
@@ -438,14 +442,14 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | 15 | Keys survive the largest text sizes | W-CAR-XXXL-REFRESH | MISMATCH (QA-97) |
 | 16 | A tap while "Turning on…" is ignored | W-LIGHTS-TILE-PENDING | MISMATCH (QA-98) |
 | 17 | Dimmed every-day rows are inert | APP-HOME-EVERYDAY | MISMATCH (QA-99) |
-| 18 | The house confirm must send | APP-HOUSECONFIRM | MISMATCH (QA-100; latent, DEBUG-only presenter) |
+| 18 | The house confirm must send | none: the row went with the screen | REMOVED (QA-100, #303): nothing in the app could open it. It returns only with a real way in and a Confirm that sends; test_cases.sh refuses its return without a row |
 
 Android rulings mirrored where iOS has the target:
 - **Leave beside Rejoin:** in-widget confirm (CPW-19-LEAVE, LA-19-LEAVE). OK.
 - **Car "Open Settings":** may open Settings (W-CAR-SETTINGS). OK.
 - **Thermostat "Check":** reads in place. iOS has no Check key, so W-THERMO-FAILED is the analogue: MISMATCH (QA-94).
 - **Doors routine Run:** N/A on iOS (W-DOORS-RUN).
-- **Notification "Open Hearth":** iOS has no notification actions (N-SAFETY). A phone-made ChargePoint notification has no content target (N-CP-LOCAL): QA-106.
+- **Notification "Open Hearth":** iOS has no notification actions (N-SAFETY). A phone-made ChargePoint notification had no content target until #292 (N-CP-LOCAL): QA-106.
 - **Labels match their effect:** APP-WIDGET-REMOVE, APP-GOODNIGHT-ADDALARM, APP-CPEXCLUDED-BACK and APP-TEXT-DISCARD are MISMATCH (QA-103).
 
 ## Counts (after the rulings)
@@ -461,8 +465,8 @@ These were computed from this file by parsing its tables. A cell such as `CPW-16
 | 5 Unshipped CP | 2 | 4 | 0 | 0 | 3 | 0 | 0 | 1 |
 | 6 Other widgets | 54 | 54 | 28 | 19 | 2 | 1 | 1 | 3 |
 | 7 Deep links | 12 | 12 | 3 | 8 | 0 | 0 | 2 | 0 |
-| 8 App + notifications | 37 | 37 | 26 | 10 | 0 | 0 | 0 | 0 |
-| **Total** | **244** | **262** | **153** | **72** | **6** | **26** | **4** | **4** |
+| 8 App + notifications | 40 | 40 | 27 | 12 | 0 | 0 | 0 | 0 |
+| **Total** | **247** | **265** | **154** | **74** | **6** | **26** | **4** | **4** |
 
 No ASK rows remain.
 
