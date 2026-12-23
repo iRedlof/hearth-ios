@@ -1084,7 +1084,7 @@ onClock = [c for g in spots if g["surface"] == "cp-widget" for c in g["cases"]]
 assert len(onClock) == 14 and all(c["target"]["steps"][-1]["tapSpot"] == {"card": [78, 85], "clock": True} for c in onClock), "a widget's clock is tapped on the clock, or not at all"
 asks = [c for c in onClock if "stepOpen" in c["target"]["steps"][-2]]
 assert len(asks) == 10 and all(set(c["expect"]["all"]) <= set(c["target"]["steps"][-2]["stepOpen"]) and "Not yet" in c["expect"]["all"] for c in asks), "a question is proven open before the tap on its clock, and stays"
-spot = eng[eng.index('step["tapSpot"]'):eng.index('step["tapWaiting"]')]; assert spot.index("lies on the key") < spot.index("flowBlankTaps = was") < spot.index("tap(at)") and "if catcher != nil" in spot
+spot = eng[eng.index('step["tapSpot"]'):eng.index('step["tapWaiting"]')]; assert spot.index("lies on the key") < spot.index("flowBlankTaps = was") < spot.index("Self.marked(XCUIScreen.main.screenshot().image, at: at)") < spot.index("tap(at)") and spot.count("NOT TAPPED") >= 4 and "if catcher != nil" in spot
 more = {n: byMethod["testNearChargePoint" + n] for n in ("QuestionFailed", "QuestionTitle", "QuestionWaits", "RingSpots", "KeepRing")}
 assert all(g.get("proofOnly") for g in [*spots, *more.values()])
 last = {n: [c["target"]["steps"][-1] for c in g["cases"]] for n, g in more.items()}

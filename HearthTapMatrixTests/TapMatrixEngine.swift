@@ -675,7 +675,11 @@ final class TapMatrix {
                         guard let was = blankTaps(), was >= 0 else { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
                         flowBlankTaps = was
                     }
-                    NSLog("TAPMATRIX-SPOT %@", "\(at) of \(frame), \(spot)")
+                    // The screen just before the tap, the point marked: nothing else shows that it is on the bar (3 pt high, no element) or the digit.
+                    guard let shown = Self.marked(XCUIScreen.main.screenshot().image, at: at) else { lastAmbiguity = "NOT TAPPED: no picture of the spot"; return false }
+                    let name = "tapmatrix__spot__\(Self.slug(currentCase ?? "case")).png"
+                    do { try shown.write(to: Render.outputDir.appendingPathComponent(name)) } catch { lastAmbiguity = "NOT TAPPED: the spot's picture wasn't saved: \(error)"; return false }
+                    NSLog("TAPMATRIX-SPOT %@", "\(at) of \(frame), \(spot), picture \(name)")
                     tap(at)
                 } else if let wait = step["tapWaiting"] as? [String: Any] {
                     // An element's middle, then a point `inside` its `side` while its command waits: it may be no key by then,
@@ -1929,6 +1933,19 @@ final class TapMatrix {
     private func groupedAlready(row: String, label: String) -> Bool { singleTaps.contains("\(row) \(label)") }
 
     static let groupFar: CGFloat = 20, groupPace = 2.0, groupPaceLeast = 1.5, groupLongest = 20.0
+
+    /// `image` with a cross around `at` (screen points) whose middle stays open, so the picture shows what lies under the point itself.
+    static func marked(_ image: UIImage, at: CGPoint) -> Data? {
+        guard image.size.width > 0, CGRect(origin: .zero, size: image.size).contains(at) else { return nil }
+        let format = UIGraphicsImageRendererFormat(); format.scale = image.scale
+        return UIGraphicsImageRenderer(size: image.size, format: format).pngData { context in
+            image.draw(at: .zero)
+            UIColor.systemPink.setFill()
+            for d in [CGPoint(x: -1, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 0, y: -1), CGPoint(x: 0, y: 1)] {
+                context.fill(d.x != 0 ? CGRect(x: at.x + (d.x > 0 ? 4 : -14), y: at.y - 0.25, width: 10, height: 0.5) : CGRect(x: at.x - 0.25, y: at.y + (d.y > 0 ? 4 : -14), width: 0.5, height: 10))
+            }
+        }
+    }
 
     /// At least `by` points from every rectangle (pure, self-tested).
     static func apart(_ p: CGPoint, from rects: [CGRect], by: CGFloat) -> Bool {
