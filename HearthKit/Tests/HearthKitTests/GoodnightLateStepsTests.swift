@@ -417,6 +417,10 @@ struct GoodnightLateStepsTests {
         #expect(result.summary == "Goodnight may not have finished. Check the doors and the alarm.")
         #expect(result.notice == .mayNotHaveFinished)
         #expect(!result.completed && !result.finished && house.record == nil)
+        house.set(House.panel, "armed_away")
+        let another = await house.run(commanded: { _, _ in throw Lost() })
+        #expect(another.summary.hasPrefix("Goodnight may not have finished. Check the doors and the alarm."))
+        #expect(!another.completed && !another.finished, "nor with the alarm on another way")
         let failed = await House().run(commanded: { _, _ in throw Lost() })
         #expect(failed.summary.hasPrefix("Goodnight didn't finish. "), "a step that wasn't done is said as always")
     }

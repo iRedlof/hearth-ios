@@ -1335,6 +1335,10 @@ struct CardDisarmTests {
             .disarming(.sent(t.addingTimeInterval(80), before: nil), now: t.addingTimeInterval(70))
         #expect(check.settled(by: reading(75), home: "home", now: t.addingTimeInterval(90)) == .waiting)
         #expect(check.settled(by: reading(81), home: "home", now: t.addingTimeInterval(90)) == .disarmed)
+        // Read still on: "disarmed" from before that reading doesn't take the notice away.
+        let on = check.stillOn(.on("armed_night", before: nil, at: t.addingTimeInterval(85)), now: t.addingTimeInterval(85))
+        #expect(on.settled(by: reading(84), home: "home", now: t.addingTimeInterval(90)) == .waiting)
+        #expect(on.settled(by: reading(86), home: "home", now: t.addingTimeInterval(90)) == .disarmed)
         // With no Arm before it there is none to wait for.
         var own = GoodnightArmCheck(disarmOf: House.panel, home: "home", now: t)
         own.disarm = .sent(t.addingTimeInterval(2), before: nil)
@@ -1350,6 +1354,31 @@ struct CardDisarmTests {
         #expect(check.readAt > t.addingTimeInterval(60) && check.noticeAt == t.addingTimeInterval(120))
     }
 
+    /// While iOS takes "still armed", another reading of Hearth's finds it off: the late notice goes again.
+    @Test func foundOffWhileItIsShownItGoes() async throws {
+        let phone = Self.phone(), once = Once(), t = House.tap, now = t.addingTimeInterval(100)
+        let id = try #require(try phone.runs.begin(now: t)).id
+        let arm = GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: t)
+        _ = try phone.runs.end(id, check: GoodnightArmCheck(arm, home: "home", untold: nil, now: t), confirmed: false, now: t)
+        _ = try phone.runs.disarmBegan(now: t.addingTimeInterval(80))
+        try phone.runs.disarmSent(before: "armed_night", now: t.addingTimeInterval(81))
+        let off = HaStateReading(entityID: House.panel, json: #"{"entity_id":"\#(House.panel)","state":"disarmed"}"#, checkedAt: now.addingTimeInterval(1))
+        let slow = GoodnightAlert(show: { notice, after in
+            if once.first() { await phone.alert.settle(by: off, home: "home", store: phone.runs, now: now.addingTimeInterval(1)) }
+            await phone.alert.show(notice, after)
+        }, remove: { await phone.alert.remove() })
+        await slow.disarmEnded(.on("armed_night", before: "armed_night", at: now), after: nil, store: phone.runs, now: now)
+        #expect(phone.log == ["removed", "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm.", "removed"])
+        #expect(try phone.runs.check() == nil)
+    }
+
+    /// Goodnight's answer: read on after the card had confirmed the Disarm, it isn't called disarmed.
+    @Test(arguments: [(3.0, GoodnightOutcome.disarmed), (8, .done)]) func onAgainAfterItIsntCalledDisarmed(seen: TimeInterval, alarm: GoodnightOutcome) {
+        var arm = GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: House.tap)
+        arm.seenOn = .init(state: "armed_night", at: House.tap.addingTimeInterval(seen))
+        let result = GoodnightResult(garages: [], lights: .done, lock: .done, alarm: .done, arm: arm)
+        #expect(result.disarmed(at: House.tap.addingTimeInterval(5)).alarm == alarm)
+    }
     /// The run itself saw it on after the card had confirmed the Disarm: that is told. Seen on before, it's over.
     @Test func onAgainAfterAConfirmedDisarmIsTold() throws {
         let t = House.tap
@@ -1369,6 +1398,22 @@ struct CardDisarmTests {
     }
 
     // MARK: - The record
+
+    /// Taps that can't be read are as old as the file, and that is kept: a run that began after them isn't held up.
+    @Test func lostTapsAreAsOldAsTheirFile() throws {
+        let phone = Self.phone(), file = phone.folder.appendingPathComponent("ha-state.json")
+        for _ in 0..<2 { _ = try phone.store.snapshot() }       // the second may still add what an old file lacks
+        var stored = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        stored["personCommands"] = [House.panel: ["action": "disarm"]]
+        try JSONSerialization.data(withJSONObject: stored).write(to: file)
+        func written(_ date: Date) throws { try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path) }
+        try written(Date().addingTimeInterval(-3_600))
+        for _ in 0..<2 {
+            #expect(try phone.store.personCommand(House.panel, since: Date().addingTimeInterval(-1_800)) == nil)
+            #expect(throws: (any Error).self) { try phone.store.personCommand(House.panel, since: Date().addingTimeInterval(-7_200)) }
+            try written(Date())     // the first look has kept the time
+        }
+    }
 
     /// A record this version can't read, such as from before a field was added: the store still opens and the
     /// alarm can be disarmed. Taps that can't be read stop Goodnight's own commands, not the person's.
