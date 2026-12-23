@@ -20,6 +20,23 @@ RULES = {}
 LIMITS, SOURCES = {}, {}
 
 
+# A row a release may go out with though nothing tapped it: by name, by a ruling, until a day, and for one release only. It is never
+# "passed" and never a substitute: the record and the gate say NOT_TAPPED. Another row needs its own ruling and its own review here.
+NOT_TAPPED = "not tapped (exception)"
+EXCEPTION_ROWS = ("N-GOODNIGHT",)
+
+
+def exception_problem(rid, said, today):
+    """Why the exception doesn't hold for the row on this day (YYYY-MM-DD, UTC); None: it does."""
+    if rid not in EXCEPTION_ROWS:
+        return "no exception was ruled for this row"
+    if not isinstance(said, dict) or not all(isinstance(said.get(k), str) and said[k] for k in ("by", "date", "until", "ruling")):
+        return "its exception doesn't say by whom, when, until when and in which words"
+    if not all(re.fullmatch(r"20\d\d-\d\d-\d\d", said[k]) for k in ("date", "until")):
+        return "its exception's days can't be read"
+    return None if said["date"] <= today <= said["until"] else f"its exception held from {said['date']} to {said['until']}: the row needs its tap case"
+
+
 def matches(rule, group, target, facts):
     """Whether one failure is exactly the rule's: every fact present and as the rule says."""
     if group not in rule["groups"] or not re.fullmatch(rule["target"], target or "") or not isinstance(facts, dict):

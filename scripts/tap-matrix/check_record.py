@@ -33,7 +33,7 @@ intent table at S (a changed table needs a new run). Checked here, never taken f
 Usage: check_record.py <sha> [--repo DIR] [--require-attested | --pr-proof]     Exit 0 covered, 1 refused (with the reason).
 Standard library only (the self-hosted runner needs nothing installed).
 """
-import fnmatch, hashlib, json, os, subprocess, sys
+import datetime, fnmatch, hashlib, json, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import record, release_xcode, symptoms  # noqa: E402  (what a known-failing row may do: one definition)
@@ -105,7 +105,7 @@ def summary(sha, x, rec, overrides, runs):
     lines = where[:1] + scoped + [f"tap-matrix gate: {sha[:12]} is covered by releases/ios/{x}.json "
              f"({rec.get('cases', {}).get('total')} cases, build {str((rec.get('build') or {}).get('app'))[:12]}, "
              f"{rec.get('endedAt')}).", *where[1:], *runs_said(rec, runs),
-             f"Overrides: {len(overrides)} row(s) passed without a live pass:"]
+             f"Overrides: {len(overrides)} row(s) without a live pass:"]
     lines += [f"- {rid}: {kind}: {why}" for rid, kind, why in sorted(overrides)]
     print("\n".join(lines))
     path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -209,6 +209,34 @@ def scope_refusals(repo, sha, x, rec, scopes, names):
     return out
 
 
+def exception_refusal(repo, sha, x, rid, entry, said):
+    """Why a row nothing tapped can't go out by its exception; None: it can, this once. An earlier record that used it, also one deleted
+    since, is an earlier release's: by now the row must have its case."""
+    today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    problem = symptoms.exception_problem(rid, said, today)
+    if problem:
+        return problem
+    if entry.get("exception") != said:
+        return "its exception isn't the one in cases.json"
+    log = git(repo, "log", "--full-history", "-m", "--no-renames", "--diff-filter=AM", "--format=%H", "--name-only", sha, "--", "releases/ios", check=False)
+    if log.returncode != 0:
+        return "the earlier records can't be read"
+    commit = None
+    for line in map(str.strip, log.stdout.splitlines()):
+        if len(line) == 40 and "/" not in line:
+            commit = line; continue
+        if not line.endswith(".json") or line.startswith(f"releases/ios/{x}.") or commit is None:
+            continue
+        other = git(repo, "show", f"{commit}:{line}", check=False)
+        try:
+            held = json.loads(other.stdout) if other.returncode == 0 else {}
+        except ValueError:
+            held = {}
+        if isinstance(held, dict) and any(r.get("id") == rid and r.get("result") == symptoms.NOT_TAPPED for r in held.get("rows") or []):
+            return f"its exception was for one release and was used by {line}: the row needs its tap case"
+    return None
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     require_attested = "--require-attested" in sys.argv or os.environ.get("TAPMATRIX_REQUIRE_ATTESTED") == "1"
@@ -250,6 +278,7 @@ def main():
     # A substitute counts only with its sign-off (who and when) in cases.json at this commit.
     approved = {k: v["approval"] for k, v in (json.loads(cases.stdout).get("notAutomated", {}) if cases.returncode == 0 else {}).items()
                 if v.get("substitute") and (v.get("approval") or {}).get("by") and (v.get("approval") or {}).get("date")}
+    excepted = {k: v["exception"] for k, v in (json.loads(cases.stdout).get("notAutomated", {}) if cases.returncode == 0 else {}).items() if v.get("exception")}
     scopes_raw = git(repo, "show", f"{sha}:docs/tap-matrix/scopes.json", check=False)
     scopes = json.loads(scopes_raw.stdout) if scopes_raw.returncode == 0 else {}
     known_raw = git(repo, "show", f"{sha}:docs/tap-matrix/known-failing.json", check=False)
@@ -338,6 +367,13 @@ def main():
                 a = approved[rid]
                 overrides.append((rid, "substitute", f"approved by {a['by']}, {a['date']}: {a.get('ruling', '')}".rstrip(": "))); continue
             entry = next(r for r in rec["rows"] if r.get("id") == rid)
+            if verdict == symptoms.NOT_TAPPED:
+                problem = exception_refusal(repo, sha, x, rid, entry, excepted.get(rid))
+                if problem:
+                    why.append(f"row {rid}: {problem}")
+                else:
+                    overrides.append((rid, symptoms.NOT_TAPPED.upper(), excepted[rid]["ruling"]))
+                continue
             if verdict == "knownFailing" and known_refusal(repo, x, rid, entry, known.get(rid), scopes.get(scope_name) if scope_name else None) is None:
                 overrides.append((rid, "knownFailing", f"{known[rid]['bug']} ({known[rid]['ruling']})"
                                   + (f" Limit: {symptoms.LIMITS[rid]}" if rid in symptoms.LIMITS else ""))); continue

@@ -1731,6 +1731,16 @@ def unbuilt_rows():
     return _UNBUILT
 
 
+# Rows that go out untapped once, by a ruling in its own words (symptoms.py EXCEPTION_ROWS names them; the gate refuses it after `until`, and
+# for a second release). Never a substitute.
+EXCEPTIONS = {
+    "N-GOODNIGHT": {"by": "glimpse-82", "date": "2026-12-23", "until": "2026-12-27", "ruling": (
+        "Coordinator ruling, 2026-12-23: the N-GOODNIGHT tap (Goodnight's notice opens the Alarm page) has NOT been tapped by a test; it is an "
+        "exception for this one TestFlight, checked only by following the code and by GoodnightAlertTests, and must have a real tap case before "
+        "the next one. The owner has not approved this exception; they are told by name.")},
+}
+
+
 def remaining(rows, groups):
     """Every row neither a case, a discovery rule nor in NOT_AUTOMATED: not automated yet, with why."""
     covered = set()
@@ -1765,7 +1775,9 @@ def remaining(rows, groups):
         if why:
             out[rid] = {"why": why, "substitute": sub}
     for rid, v in out.items():
-        if v["substitute"] and rid in APPROVED:
+        if rid in EXCEPTIONS and rid not in covered:
+            v.update(substitute=False, exception=EXCEPTIONS[rid])
+        elif v["substitute"] and rid in APPROVED:
             v["approval"] = dict(APPROVER, ruling=APPROVED[rid])
         elif v["substitute"]:
             # Not signed off: it counts as not run.

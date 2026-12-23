@@ -11,6 +11,20 @@ def g(*items): return [{"id": "g", "cases": [{"row": r, "target": t, "expect": e
 k = lambda l: {"kind": "key", "label": l}
 assert cases.lint_specific(cases.cases()) == [], cases.lint_specific(cases.cases())
 print("ok   the real cases are all specific")
+import symptoms
+assert symptoms.EXCEPTION_ROWS == ("N-GOODNIGHT",) == tuple(cases.EXCEPTIONS), "an exception was added without its review here"
+said = cases.EXCEPTIONS["N-GOODNIGHT"]
+assert symptoms.exception_problem("N-GOODNIGHT", said, "2026-12-27") is None and symptoms.exception_problem("N-GOODNIGHT", said, "2026-12-28")
+assert "has NOT been tapped by a test" in said["ruling"] and "The owner has not approved this exception" in said["ruling"]
+row = {"id": "N-GOODNIGHT", "section": "3"}
+got = cases.remaining([row], [])["N-GOODNIGHT"]
+assert got["substitute"] is False and got["exception"] == said and "approval" not in got, got
+tapped = [{"id": "g", "cases": [{"row": "N-GOODNIGHT"}]}]
+assert "N-GOODNIGHT" not in cases.remaining([row], tapped)
+cases.NOT_AUTOMATED["N-GOODNIGHT"] = ("left behind", False)
+assert "exception" not in cases.remaining([row], tapped)["N-GOODNIGHT"], "a row with its case still has the exception"
+del cases.NOT_AUTOMATED["N-GOODNIGHT"]
+print("ok   one row goes out untapped by name until its day; once it has a case the exception is gone")
 assert cases.lint_specific(g(("R", k("Accept"), {"outcome": "step", "all": ["Not yet"]})))
 print("ok   a step that names only Not yet fails")
 assert cases.lint_specific(g(("R", k("A"), {"outcome": "sends"})))

@@ -11,6 +11,7 @@ APPROVAL = "TF-1"
 RULES = {"R-BUG": [dict(HOME, groups=["g"], target="b")]}
 LIMITS = {"R-BUG": "a limit"}
 SOURCES = {"R-BUG": [("app.swift", "^code", 1)]}
+EXCEPTION_ROWS = ("R-BUG",)
 P
 cd "$t/repo"; git init -q; git config user.email t@e; git config user.name t
 cat > docs/tap-matrix/intent-table.json <<'J'
@@ -100,6 +101,17 @@ echo '{"notAutomated":{"R-BUG":{"why":"w","substitute":true,"approval":{"by":"gl
 got="$(run)"; [ "$got" = "passed substitute" ] && echo "ok   a signed substitute is a verdict" || { echo "FAIL signed: $got"; exit 1; }
 python3 -I -c 'import json,sys; a=json.load(open(sys.argv[1]))["approvals"]; assert a and a[0]["by"]=="glimpse-82" and a[0]["id"]=="R-BUG"' "$t/out.json" \
   && echo "ok   the record lists the sign-off in its approvals" || { echo "FAIL approvals"; exit 1; }
+# A row nothing tapped: only by its own ruling until its day, never as passed or a substitute; the record names it with the ruling's words.
+said() { printf '{"notAutomated":{"R-BUG":{"why":"w","substitute":%s,"approval":{"by":"glimpse-82","date":"2026-12-20"},"exception":{"by":"glimpse-82","date":"%s","until":"%s","ruling":"NOT tapped"}}}}\n' "$3" "$1" "$2" > docs/tap-matrix/cases.json; }
+today="$(date -u +%Y-%m-%d)"
+said 2026-12-20 "$today" false; got="$(run)"; [ "$got" = "passed not tapped (exception)" ] || { echo "FAIL an exception on its last day: $got"; exit 1; }
+python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); assert [(e["id"], e["ruling"], e["result"]) for e in r["exceptions"]] == [("R-BUG", "NOT tapped", "not tapped (exception)")] and not r["approvals"] and not r["overrides"] and r["counts"].get("passed") == 1 and not r["counts"].get("substitute"), r["counts"]' "$t/out.json"
+echo "ok   an untapped row with its exception is recorded as not tapped, with the ruling, and counted as nothing else"
+said 2026-12-20 "$today" true; got="$(run)"; [ "$got" = "passed not tapped (exception)" ] && echo "ok   also when it says it is a substitute" || { echo "FAIL a substitute with an exception: $got"; exit 1; }
+said 2026-12-20 2026-12-21 false; got="$(run)"; [ "$got" = "failed notRun" ] && echo "ok   after its last day the row is notRun (the record fails)" || { echo "FAIL a late exception: $got"; exit 1; }
+said 2999-01-01 2999-01-02 false; got="$(run)"; [ "$got" = "failed notRun" ] && echo "ok   before its day too" || { echo "FAIL an early exception: $got"; exit 1; }
+echo '{"notAutomated":{"R-BUG":{"why":"w","exception":{"by":"glimpse-82"}}}}' > docs/tap-matrix/cases.json; got="$(run)"
+[ "$got" = "failed notRun" ] && echo "ok   an exception without its ruling and days is none" || { echo "FAIL half an exception: $got"; exit 1; }
 # A scoped run: only the scope's rows get verdicts; the rest are outOfScope, with the owner approval.
 echo '{"notAutomated":{}}' > docs/tap-matrix/cases.json
 cat > docs/tap-matrix/scopes.json <<'J'
