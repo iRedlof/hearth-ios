@@ -23041,6 +23041,12 @@
        {
         "tap": "Kitchen, Turning off…",
         "within": 8.0
+       },
+       {
+        "appSaid": [
+         "LightTap",
+         "light tap sends nothing: a repeat"
+        ]
        }
       ]
      }

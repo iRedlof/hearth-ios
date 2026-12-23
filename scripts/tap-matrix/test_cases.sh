@@ -173,7 +173,8 @@ print("ok   every edit sheet that asks is tapped, both ways out")
 # W-LIGHTS-TILE-PENDING: the second tap is inside the pending time, and the house confirms only after it.
 ttl = float(re.search(r"lightPendingTTL: TimeInterval = (\d+)", swift["HearthKit/Sources/HearthKit/LightsPending.swift"]).group(1))
 light = next(w for w in cases.WIDGET_STATES if w[0] == "lights-pending")
-second = light[5][0][1]["steps"][-1]
+second, proof = light[5][0][1]["steps"][-2:]
+assert proof == cases.LIGHT_REPEAT and all(f'"{w}"' in swift["Shared/LightToggleIntent.swift"] for w in proof["appSaid"]), "nothing proves that the second tap landed"
 assert second["within"] < ttl < light[4]["confirmAfter"], "the second tap isn't on a pending light"
 print("ok   the pending light: tapped again within its pending time, confirmed after it")
 # The tiles' steps (#307): the words the cases tap and the log lines they rest on are the app's own.

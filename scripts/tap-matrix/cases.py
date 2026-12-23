@@ -835,6 +835,7 @@ QUICK = lambda key: flow({"tapTwice": key, "apart": 0.4}, BOTH_TAPS, STOP_REFUSE
 ALARM_BACK = [*OLD_READING, STUB(ha=200, haPatch={ALARM: {"state": "armed_home"}}), {"tapTwice": "Check again", "apart": 0.4, "nth": 1}]
 SOON = lambda key: flow(TAP(key), TAP("Stop Garage"), STOP_REFUSED)
 REAL_STOP = lambda key, sent: flow(TAP(key), {"waitDrawn": "Stop Garage"}, WAIT(1.5), SENT(sent), TAP("Stop Garage"))
+LIGHT_REPEAT = {"appSaid": ["LightTap", "light tap sends nothing: a repeat"]}   # Hearth's own log (Debug only): a second tap on a light arrived
 TILE_USED = {"appSaid": ["TileRun", "tile tap sends nothing"]}   # Hearth's own log: a tap on a used drawing arrived, once
 LIT = lambda name: {"home": "big", "haPatch": {f"light.{name}": {"state": "on"}}}   # one more light lit than usual
 
@@ -917,9 +918,9 @@ WIDGET_STATES = [
     # #296: a second tap while the tile says "Turning off…" sends nothing. The house confirms after the pending time
     # (lightPendingTTL, 10 s) is over, and the second tap must come before that, or it is a new tap.
     ("lights-pending", "Lights", "medium", "Kitchen", {"confirmAfter": 20}, [
-        # The second tap must send nothing, and nothing proves that it landed: the widget asks iOS for a read of its own 2 s
-        # after the first tap, so a read is no witness, and Hearth says nothing of a repeat until fix/light-repeat-log is in (then: appSaid).
-        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tap": "Kitchen, Turning off…", "within": 8.0}),
+        # The second tap must send nothing, so Hearth's own log has to say that it arrived (#341): a read is no witness, as the
+        # widget asks iOS for one of its own 2 s after the first tap.
+        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tap": "Kitchen, Turning off…", "within": 8.0}, LIGHT_REPEAT),
          ONE("light.turn_off", "light.kitchen", count=1))]),
     ("lights-double", "Lights", "medium", "Kitchen", {}, [
         ("W-LIGHTS-TILE-PENDING", flow(TWICE("Bedroom, Off")), ONE("light.turn_on", "light.bedroom", count=1, turns=True, tile="Bedroom, Off"))]),
