@@ -139,7 +139,7 @@ def fun(name): b = eng[eng.index(f"func {name}("):]; return b[:b.index("\n    }\
 for f in ("judge", "judgeLock", "judgeApp"):   # every verdict that can pass a tap: one rule, after the last read of the log
     b = fun(f)
     assert b.count("sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,") == b.count("verdictFault(") == 1 and "Self.sealFault(" not in b, f
-    assert b.index("last = stubLog(since: seq)") < b.index("verdictFault(") < b.index("if sealed != nil { pass = false }") < b.rindex("record(gid:"), f
+    assert b.index("last = provenLog(since: seq)") < b.index("verdictFault(") < b.index("if sealed != nil { pass = false }") < b.rindex("record(gid:"), f
     assert "facts: facts(tapped: " in b[b.rindex("record(gid:"):] and "log: last," in b[b.rindex("record(gid:"):], (f, "the record can't judge its passes again")
     assert "pass = true" not in b[b.index("verdictFault("):] and "pass = " not in b[b.index("if sealed != nil { pass = false }") + 34:].replace("pass: pass", ""), f
 b = fun("verdictFault"); assert all(x in b for x in ("return setupFault ??", "?? Self.crashFault(", "?? Self.sealFault(", "?? Self.undeclared(", "judgedTap = JudgedTap("))
@@ -157,6 +157,8 @@ names = [(m.start(), m.group(1)) for m in re.finditer(r"\n    (?:private |static
 readers = {[n for at, n in names if at < m.start()][-1] for m in re.finditer(r"stubSeq\(\)", eng)}
 assert readers == {"stubSeq", "quietLog", "seedStage", "caseStart", "sentWhile", "runProbe", "runWidget", "mark", "resetAlarm"}, (readers, "a case that starts at a new read of the log")
 b = fun("caseStart"); assert b.count("stubLog(since: tap.seq)") == 1 and "return now.readable ? now.end : stubSeq()" in b and "record(gid: tap.gid, row: tap.row" in b
+v = fun("verdictFault"); assert v.index("Self.undeclared(") < v.index("?? last.unproven"), "a wrong command could be taken for a case that wasn't judged"
+assert fun("provenLog").index('stubPost("/_stub/probe"') < fun("provenLog").index("/_stub/log?since="), "the log is read before the probe"
 assert fun("finish").index("caseStart()") < fun("finish").index("TAPMATRIX-END")
 print("ok   evidence: every case starts exactly where the last read of the log ended; what falls between is the last tap's")
 # The group's own widget (D, G) and every Lock Screen key (F).
@@ -256,7 +258,7 @@ os.environ["STUB_DELAY"] = "0"
 spec = importlib.util.spec_from_file_location("stub_server", "scripts/tap-matrix/stub_server.py"); stub = importlib.util.module_from_spec(spec); spec.loader.exec_module(stub)
 with tempfile.TemporaryDirectory() as d:
     os.mkdir(d + "/stages"); open(d + "/stages/s.json", "w").write('{"now": "2026-12-22T00:00:00Z"}'); stub.DATA["dir"] = d
-    server = stub.ThreadingHTTPServer(("127.0.0.1", 0), stub.Handler); threading.Thread(target=server.serve_forever, daemon=True).start()
+    server = stub.StubServer(("127.0.0.1", 0), stub.Handler); threading.Thread(target=server.serve_forever, daemon=True).start()
     def call(path, body=None):
         req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}{path}", data=None if body is None else json.dumps(body).encode())
         with urllib.request.urlopen(req, timeout=10) as r: return r.status, json.load(r)
@@ -271,6 +273,27 @@ with tempfile.TemporaryDirectory() as d:
     call("/_stub/stage", {"id": "s", "commandMode": "lost"}); stub.LOG.clear(); accept("c"); assert sent() == ["accept"], "each case starts anew"
     call("/_stub/stage", {"id": "s", "commandMode": "hang"}); stub.LOG.clear(); accept("a"); accept("b")
     assert rows() == [("a", "running"), ("b", "running")] and sent() == ["accept", "accept"]
+    server.shutdown(); server.server_close()
+# One connection that says nothing keeps nobody out, and is never "nothing was sent": it is counted while it is open and logged when it ends.
+import socket, ssl, subprocess, time
+with tempfile.TemporaryDirectory() as d:
+    subprocess.run(["bash", "scripts/tap-matrix/mkcert.sh", d], check=True, stdout=subprocess.DEVNULL)
+    trust = ssl.create_default_context(cafile=d + "/ca.pem"); own = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); own.load_cert_chain(d + "/server.pem", d + "/server.key")
+    stub.LOG.clear(); server = stub.StubServer(("127.0.0.1", 0), stub.Handler, tls=own); threading.Thread(target=server.serve_forever, daemon=True).start()
+    def ask(path, body=None):
+        req = urllib.request.Request(f"https://127.0.0.1:{server.server_port}{path}", data=None if body is None else json.dumps(body).encode())
+        with urllib.request.urlopen(req, timeout=5, context=trust) as r: return json.load(r)
+    def kinds(): a = ask("/_stub/log?since=0"); return [e["kind"] for e in a["entries"]], a["waiting"]
+    def soon(want):
+        end = time.time() + 5
+        while kinds() != want and time.time() < end: time.sleep(0.05)
+        assert kinds() == want, (kinds(), want)
+    assert kinds() == ([], 0), "a question about the log counted itself"
+    before_tls = socket.create_connection(("127.0.0.1", server.server_port)); soon(([], 1))
+    after_tls = trust.wrap_socket(socket.create_connection(("127.0.0.1", server.server_port)), server_hostname="127.0.0.1"); soon(([], 2))
+    ask("/api/services/lock/lock", {"entity_id": "lock.d"}); ask("/_stub/probe", {"id": "p"}); soon((["request", "probe"], 2))
+    before_tls.close(); soon((["request", "probe", "noRequest"], 1)); after_tls.close(); soon((["request", "probe", "noRequest", "noRequest"], 0))
+    stub.SILENT_S = 0.3; quiet = socket.create_connection(("127.0.0.1", server.server_port)); soon((["request", "probe"] + ["noRequest"] * 3, 0)); quiet.close()
     server.shutdown(); server.server_close()
 twins = seeds["w:Home Alarm:ha-401"]["cases"]
 assert [(c["row"], c["target"]["label"], c["target"]["nth"], c["expect"]["screen"]) for c in twins] == [("W-ALL-SETUP", "Sign in", n, "reconnect") for n in (0, 1)]
