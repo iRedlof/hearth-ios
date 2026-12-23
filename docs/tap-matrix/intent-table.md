@@ -310,6 +310,7 @@ Every row below applies to every family the widget has.
 | W-LOCK-RETRY | door · held, failed | Try again | acts in place: re-sends once (Unlock with the jammed-retry flag) | intents | OK |
 | W-GARAGE-OPEN | Garage · closed | Open | acts in place: `cover.open_cover`, with device auth | `DoorActionIntent` | OK |
 | W-GARAGE-STOP | Garage · moving, has Stop | Stop | acts in place: `cover.stop_cover` | same | OK |
+| W-GARAGE-DOUBLETAP | Garage · Open or Close tapped twice (0.3 to 0.5 s), or its Stop key tapped the moment it's drawn | the second tap | no-op: one `open_cover` or `close_cover`, never `stop_cover`. A Stop from 1 s after its key is drawn is a real one | the second tap could send Stop | MISMATCH (QA-252) |
 | W-GARAGE-CLOSE | Garage · open | Close | acts in place: `cover.close_cover`, no auth (owner ruling) | `DoorCloseIntent` | OK |
 | W-GARAGE-CHECK | Garage · held ("No answer…" / "wasn't sent · Check again") | Check again | acts in place: re-read only | `DoorCheckAgainIntent` | OK |
 | W-ALARM-TITLE | Alarm | "Readings ›" title link, where a details page exists (F-104a) | opens app at the alarm's details | not built; Alarm has no details page today | GAP (needs a page first) |

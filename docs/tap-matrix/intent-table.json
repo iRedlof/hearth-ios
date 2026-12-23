@@ -1747,6 +1747,15 @@
    "today": "same"
   },
   {
+   "context": "Garage · Open or Close tapped twice (0.3 to 0.5 s), or its Stop key tapped the moment it's drawn",
+   "expected": "no-op: one `open_cover` or `close_cover`, never `stop_cover`. A Stop from 1 s after its key is drawn is a real one",
+   "flag": "MISMATCH (QA-252)",
+   "id": "W-GARAGE-DOUBLETAP",
+   "section": "6b. Widget-specific controls",
+   "target": "the second tap",
+   "today": "the second tap could send Stop"
+  },
+  {
    "context": "Garage · open",
    "expected": "acts in place: `cover.close_cover`, no auth (owner ruling)",
    "flag": "OK",

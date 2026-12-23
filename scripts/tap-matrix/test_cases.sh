@@ -287,6 +287,7 @@ for gid, g in seeds.items():
         for i, s in enumerate(steps):
             if "within" in s: assert g["surface"] != "cp-lock" and set(s) == {"tap", "within"} and i, ("within limits a tap after another", gid, c["row"]); s = {"tap": s["tap"]}
             if "tapTwice" in s: assert set(s) == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and c["expect"].get("count") == 1, ("two taps, one command", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
+            if "times" in s: assert set(s) == {"appSaid", "times"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
             if "appSaid" in s: assert i == len(steps) - 1 and any(k in steps[i - 1] for k in ("tap", "tapTwice")), ("the app's log is read for the last tap", gid, c["row"])
             assert set(s) - {"sent"} <= (lock if g["surface"] == "cp-lock" else other) and len(set(s) - {"sent"}) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])

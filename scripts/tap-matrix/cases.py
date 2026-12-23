@@ -745,6 +745,14 @@ LOCK, GARAGE, ALARM = "lock.front_door", "cover.garage_door", "alarm_control_pan
 unlocked = {LOCK: {"state": "unlocked"}}
 OLD_READING = [STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs")]
 TWICE = lambda label: {"tapTwice": label, "apart": 0.4}
+# The garage's double tap (QA-252). A quick second tap lands on whatever is drawn there by then: the old Open/Close key, or
+# the new Stop. Either way one command; both taps are proven by Hearth's own log. SOON is the Stop key tapped the moment it's
+# drawn, the case where the fix has to refuse; REAL_STOP is one tapped 1.5 s after it was seen drawn.
+BOTH_TAPS = {"appSaid": ["StepTiming", "STEP intent.start"], "times": 2}
+STOP_REFUSED = {"appSaid": ["StepTiming", "STEP stop.double-tap"]}
+QUICK = lambda key: flow({"tapTwice": key, "apart": 0.3}, BOTH_TAPS)
+SOON = lambda key: flow(TAP(key), TAP("Stop Garage"), STOP_REFUSED)
+REAL_STOP = lambda key, sent: flow(TAP(key), {"waitDrawn": "Stop Garage"}, WAIT(1.5), SENT(sent), TAP("Stop Garage"))
 TILE_USED = {"appSaid": ["TileRun", "tile tap sends nothing"]}   # Hearth's own log: a tap on a used drawing arrived, once
 WIDGET_STATES = [
     # (id, gallery, family, marker, seed extras, cases)
@@ -766,6 +774,14 @@ WIDGET_STATES = [
     ("garage-moving", "Home Alarm", "medium", "Front door", {}, [
         ("W-GARAGE-STOP", flow(TAP("Open Garage"), WAIT(2.5), SENT("cover.open_cover"), TAP("Stop Garage")), expect("sends", service="cover.stop_cover")),
         ("W-GARAGE-CHECK", flow(TAP("Open Garage"), WAIT(63), SENT("cover.open_cover"), TAP("Check again Garage")), expect("reads"))]),
+    ("garage-double-open", "Home Alarm", "medium", "Front door", {}, [
+        ("W-GARAGE-DOUBLETAP", QUICK("Open Garage"), expect("sends", service="cover.open_cover", count=1)),
+        ("W-GARAGE-DOUBLETAP", SOON("Open Garage"), expect("sends", service="cover.open_cover", count=1)),
+        ("W-GARAGE-STOP", REAL_STOP("Open Garage", "cover.open_cover"), expect("sends", service="cover.stop_cover"))]),
+    ("garage-double-close", "Home Alarm", "medium", "Front door", {"haPatch": {GARAGE: {"state": "open"}}}, [
+        ("W-GARAGE-DOUBLETAP", QUICK("Close Garage"), expect("sends", service="cover.close_cover", count=1)),
+        ("W-GARAGE-DOUBLETAP", SOON("Close Garage"), expect("sends", service="cover.close_cover", count=1)),
+        ("W-GARAGE-STOP", REAL_STOP("Close Garage", "cover.close_cover"), expect("sends", service="cover.stop_cover"))]),
     ("thermo-choices", "Thermostat", "medium", "Hallway", {}, [
         ("W-THERMO-CHOICE", flow(TAP("Mode, Heat"), WAIT(2.5), MARK, TAP("Set mode to Cool")), expect("sends", service="climate.set_hvac_mode")),
         ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapKey": "^Raise heat setpoint"}),

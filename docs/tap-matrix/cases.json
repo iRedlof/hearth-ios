@@ -17967,6 +17967,205 @@
    "cases": [
     {
      "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "ws:garage-double-open#0",
+     "row": "W-GARAGE-DOUBLETAP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "apart": 0.3,
+        "tapTwice": "Open Garage"
+       },
+       {
+        "appSaid": [
+         "StepTiming",
+         "STEP intent.start"
+        ],
+        "times": 2
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "ws:garage-double-open#1",
+     "row": "W-GARAGE-DOUBLETAP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Open Garage"
+       },
+       {
+        "tap": "Stop Garage"
+       },
+       {
+        "appSaid": [
+         "StepTiming",
+         "STEP stop.double-tap"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "sends",
+      "service": "cover.stop_cover"
+     },
+     "id": "ws:garage-double-open#2",
+     "row": "W-GARAGE-STOP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Open Garage"
+       },
+       {
+        "waitDrawn": "Stop Garage"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "cover.open_cover"
+        ]
+       },
+       {
+        "tap": "Stop Garage"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:garage-double-open",
+   "method": "testWidgetState03",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "ws:garage-double-close#0",
+     "row": "W-GARAGE-DOUBLETAP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "apart": 0.3,
+        "tapTwice": "Close Garage"
+       },
+       {
+        "appSaid": [
+         "StepTiming",
+         "STEP intent.start"
+        ],
+        "times": 2
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "ws:garage-double-close#1",
+     "row": "W-GARAGE-DOUBLETAP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Close Garage"
+       },
+       {
+        "tap": "Stop Garage"
+       },
+       {
+        "appSaid": [
+         "StepTiming",
+         "STEP stop.double-tap"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "sends",
+      "service": "cover.stop_cover"
+     },
+     "id": "ws:garage-double-close#2",
+     "row": "W-GARAGE-STOP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Close Garage"
+       },
+       {
+        "waitDrawn": "Stop Garage"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "cover.close_cover"
+        ]
+       },
+       {
+        "tap": "Stop Garage"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:garage-double-close",
+   "method": "testWidgetState04",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "cover.garage_door": {
+      "state": "open"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "outcome": "sends",
       "service": "climate.set_hvac_mode"
      },
@@ -18028,7 +18227,7 @@
     }
    ],
    "id": "ws:thermo-choices",
-   "method": "testWidgetState03",
+   "method": "testWidgetState04",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -18070,7 +18269,7 @@
     }
    ],
    "id": "ws:thermo-failed",
-   "method": "testWidgetState04",
+   "method": "testWidgetState05",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -18101,7 +18300,7 @@
     }
    ],
    "id": "ws:thermo-small-lit",
-   "method": "testWidgetState04",
+   "method": "testWidgetState05",
    "seed": {
     "family": "small",
     "gallery": "Thermostat",
@@ -18128,7 +18327,7 @@
     }
    ],
    "id": "ws:thermo-xxxl",
-   "method": "testWidgetState05",
+   "method": "testWidgetState06",
    "seed": {
     "contentSize": "accessibility-extra-extra-extra-large",
     "family": "medium",
@@ -18174,7 +18373,7 @@
     }
    ],
    "id": "ws:car-xxxl",
-   "method": "testWidgetState05",
+   "method": "testWidgetState06",
    "seed": {
     "contentSize": "accessibility-extra-extra-extra-large",
     "family": "medium",
@@ -18202,7 +18401,7 @@
     }
    ],
    "id": "ws:car-settings",
-   "method": "testWidgetState06",
+   "method": "testWidgetState07",
    "seed": {
     "family": "medium",
     "gallery": "Car",
@@ -18233,7 +18432,7 @@
     }
    ],
    "id": "ws:tiles-unavailable",
-   "method": "testWidgetState06",
+   "method": "testWidgetState07",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -18268,7 +18467,7 @@
     }
    ],
    "id": "ws:quick-unavailable",
-   "method": "testWidgetState07",
+   "method": "testWidgetState08",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -18335,7 +18534,7 @@
     }
    ],
    "id": "ws:lights-unavailable",
-   "method": "testWidgetState07",
+   "method": "testWidgetState08",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -18372,7 +18571,7 @@
     }
    ],
    "id": "ws:lights-pending",
-   "method": "testWidgetState08",
+   "method": "testWidgetState09",
    "seed": {
     "confirmAfter": 20,
     "family": "medium",
@@ -18409,7 +18608,7 @@
     }
    ],
    "id": "ws:lights-double",
-   "method": "testWidgetState08",
+   "method": "testWidgetState09",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -18569,7 +18768,7 @@
     }
    ],
    "id": "ws:thermo-greyed",
-   "method": "testWidgetState09",
+   "method": "testWidgetState10",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -18611,7 +18810,7 @@
     }
    ],
    "id": "ws:thermo-greyed-working",
-   "method": "testWidgetState09",
+   "method": "testWidgetState10",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -18653,7 +18852,7 @@
     }
    ],
    "id": "ws:fav-double",
-   "method": "testWidgetState10",
+   "method": "testWidgetState11",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -18695,7 +18894,7 @@
     }
    ],
    "id": "ws:fav-running",
-   "method": "testWidgetState10",
+   "method": "testWidgetState11",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -18778,7 +18977,7 @@
     }
    ],
    "id": "ws:fav-noanswer",
-   "method": "testWidgetState11",
+   "method": "testWidgetState12",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -18830,7 +19029,7 @@
     }
    ],
    "id": "ws:fav-notsent",
-   "method": "testWidgetState11",
+   "method": "testWidgetState12",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -18870,7 +19069,7 @@
     }
    ],
    "id": "ws:quick-double",
-   "method": "testWidgetState12",
+   "method": "testWidgetState13",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -18912,7 +19111,7 @@
     }
    ],
    "id": "ws:quick-running",
-   "method": "testWidgetState12",
+   "method": "testWidgetState13",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -18962,7 +19161,7 @@
     }
    ],
    "id": "ws:quick-notconfirmed",
-   "method": "testWidgetState13",
+   "method": "testWidgetState14",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -19012,7 +19211,7 @@
     }
    ],
    "id": "ws:quick-notrun",
-   "method": "testWidgetState13",
+   "method": "testWidgetState14",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -21702,5 +21901,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "19447c20d45f645d1a1e4cda8d513a68294f3859eea86d2efeef52fcc83cf5f1"
+ "tableSha256": "03251646d97b1ac371dc8fef79cefab880147c87d642e77384e1ffc868fbdd1a"
 }
