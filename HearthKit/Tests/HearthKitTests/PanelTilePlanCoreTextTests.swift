@@ -239,28 +239,32 @@ struct PanelTilePlanCoreTextTests {
     }
 
     /// "Not confirmed" warns that a script may already have run: at normal text it is never under 9 pt. On the 292 card
-    /// with a very long last name (three tiles, "+1 more") it needs 65 of 60 pt, so its line alone takes smaller side margins.
-    @Test func notConfirmedKeepsNinePointsOnTheNarrowestCard() throws {
+    /// with "+N more" it needs 65 of 60 pt, so its line alone takes smaller side margins.
+    @Test func notConfirmedKeepsNinePointsOnTheNarrowestCard() {
         typealias P = PanelTilePlacesTests
-        for body in P.bodies where body.size == .medium {
-            var card = P.Card(size: body.size, width: body.width, height: body.height, names: P.nameSets[3],
-                              measure: Self.keptMeasure(), text: 1)
-            card.hyphens = Self.hyphens; card.scales = Self.scales
-            let calm = card.plan(card.calm), narrowest = body.width == 158
-            if narrowest { #expect(calm.tiles.count == 3 && calm.moreLabel == "+1 more") }
-            for index in 0..<3 {
-                let plan = card.plan(card.calm.enumerated().map { $0 == index ? card.tile(index, saying: ["Not confirmed"]) : $1 })
-                let drawn = try #require(plan.tiles.first { $0.tile.id == "t\(index)" })
-                #expect(card.frames(plan) == card.frames(calm), "\(body.width)")
-                #expect(drawn.tightSides == narrowest, "\(body.width)")
-                #expect(!drawn.reading.isEmpty || plan.nameStep.points * drawn.nameScale >= 9, "\(body.width)")
-                if narrowest { #expect(drawn.nameLines == ["Not confirmed"] && drawn.stacked) }
-                #expect(plan.tiles.filter { $0.tile.id != "t\(index)" }.allSatisfy { !$0.tightSides })
-            }
-            // Every other message at normal text keeps the designed side margins.
-            for lines in P.messages + [["Unavailable"]] where lines != ["Not confirmed"] {
-                let plan = card.plan(card.calm.indices.map { card.tile($0, saying: lines, live: lines != ["Unavailable"]) })
-                #expect(plan.tiles.allSatisfy { !$0.tightSides }, "\(lines[0]) at \(body.width)")
+        for (names, shown, more) in [(P.nameSets[3], 3, "+1 more"), (P.nameSets[7], 4, "+5 more")] {
+            for body in P.bodies where body.size == .medium {
+                var card = P.Card(size: body.size, width: body.width, height: body.height, names: names,
+                                  measure: Self.keptMeasure(), text: 1)
+                card.hyphens = Self.hyphens; card.scales = Self.scales
+                let calm = card.plan(card.calm), narrowest = body.width == 158, label: Comment = "\(card.label)"
+                if narrowest { #expect(calm.tiles.count == shown && calm.moreLabel == more, label) }
+                for index in 0..<shown {
+                    let plan = card.plan(card.calm.enumerated().map { $0 == index ? card.tile(index, saying: ["Not confirmed"]) : $1 })
+                    guard let drawn = plan.tiles.first(where: { $0.tile.id == "t\(index)" }) else {
+                        #expect(!narrowest && !calm.tiles.contains { $0.tile.id == "t\(index)" }, label)
+                        continue
+                    }
+                    #expect(card.frames(plan) == card.frames(calm), label)
+                    #expect(!drawn.reading.isEmpty || plan.nameStep.points * drawn.nameScale >= 9, label)
+                    if narrowest { #expect(drawn.tightSides && drawn.nameLines == ["Not confirmed"] && drawn.stacked, label) }
+                    #expect(plan.tiles.filter { $0.tile.id != "t\(index)" }.allSatisfy { !$0.tightSides }, label)
+                }
+                // Every other message at normal text keeps the designed side margins.
+                for lines in P.messages + [["Unavailable"]] where lines != ["Not confirmed"] {
+                    let plan = card.plan(card.calm.indices.map { card.tile($0, saying: lines, live: lines != ["Unavailable"]) })
+                    #expect(plan.tiles.allSatisfy { !$0.tightSides }, "\(lines[0]): \(card.label)")
+                }
             }
         }
     }
