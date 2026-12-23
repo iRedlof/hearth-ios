@@ -116,10 +116,11 @@ final class GoodnightHouse: @unchecked Sendable {
         GoodnightClock(now: { self.lock.withLock { (Self.tap.addingTimeInterval(self.wall), self.instant.advanced(by: .seconds(self.continuous))) } })
     }
 
+    /// `chosen` false: the person never chose Doors, so the house's own count.
     func haConfig(doors: [String] = [], garage: String? = GoodnightHouse.garage, lock: String = GoodnightHouse.door,
-                  panel: String = GoodnightHouse.panel) -> HaConfig {
+                  panel: String = GoodnightHouse.panel, chosen: Bool = true) -> HaConfig {
         HaConfig(baseUrl: "https://home.invalid", token: signedIn ? "" : "inert", entityId: panel, refreshToken: signedIn ? "inert" : "", lockId: lock,
-                 doorIdsJson: "[" + doors.map { #""\#($0)""# }.joined(separator: ",") + "]", garageId: garage ?? "")
+                 doorIdsJson: "[" + doors.map { #""\#($0)""# }.joined(separator: ",") + "]", doorsChosen: chosen, garageId: garage ?? "")
     }
 
     func run(_ config: GoodnightConfig = GoodnightConfig(enabled: true), ha: HaConfig? = nil, clock: GoodnightClock? = nil,

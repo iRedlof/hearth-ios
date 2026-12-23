@@ -93,10 +93,14 @@ public struct GoodnightRuntime: Sendable {
         let lock = await secure(plan.lockId, action: LockAction.lock.rawValue, start)
         steps.lock = lock.outcome
         await tell()
+        var doors = GoodnightDoors(haConfig: haConfig, covers: plan.covers, lockedID: lock.outcome == .done ? plan.lockId : nil,
+                                   lockName: lockName, names: start.names)
+        // Its failure is only said: the Arm is sent whatever it finds.
+        if !doors.isEmpty { doors.look(try? await client.allStatesJson(), closed: Self.closed(garages)) }
         var alarm = await arm(plan.armMode, start)
         steps.alarm = alarm.outcome
         await tell()
-        await confirm(&garages, &lights, &alarm) { garages, alarm in
+        await confirm(&garages, &lights, &alarm, &doors) { garages, alarm in
             for garage in garages where !garage.untypedOpen { steps.covers[garage.id] = (garage.name, garage.hasOwnName, garage.outcome) }
             steps.alarm = alarm.outcome
             await tell()
@@ -109,7 +113,7 @@ public struct GoodnightRuntime: Sendable {
         return (GoodnightResult(garages: garages.map { .init(name: $0.name, outcome: $0.outcome, hasOwnName: $0.hasOwnName) },
                                 lights: lights.outcome, lock: lock.outcome, alarm: alarm.outcome, arm: alarm.theirs ? nil : alarm.sent,
                                 keptWentOff: lights.wentOff.map(\.name), untoldLights: lights.untold, rememberedLights: lights.remembered,
-                                openCovers: openCovers, tapsLost: tapsLost(plan),
+                                openCovers: openCovers, doorNotes: doors.notes, tapsLost: tapsLost(plan),
                                 lockName: lockName), garages.map(\.id) + lights.ids)
     }
 
@@ -177,6 +181,8 @@ public struct GoodnightRuntime: Sendable {
         var secured: Set<String> = []
         /// The alarm was off.
         var panelOff = false
+        /// The doors' own names, for one that has none later.
+        var names: [String: String] = [:]
     }
 
     /// One request for all of it, in place of the panel's own: the first step waits no longer than before.
@@ -192,7 +198,7 @@ public struct GoodnightRuntime: Sendable {
                 }
             }
             return Start(panelSupportsNight: Self.mayHaveNight(panel.flatMap { Self.row($0, in: json) }), secured: Set(secured.keys),
-                         panelOff: panel.flatMap { states[$0] } == "disarmed")
+                         panelOff: panel.flatMap { states[$0] } == "disarmed", names: GoodnightDoors.names(json))
         }
         guard let panel else { return Start() }
         return Start(panelSupportsNight: Self.mayHaveNight(try? await client.stateJson(panel)))
@@ -250,6 +256,10 @@ public struct GoodnightRuntime: Sendable {
         var garage = ended(sent.mayHaveArrived ? .noAnswer : .notDone)
         garage.sent = sent.ours
         return garage
+    }
+
+    private static func closed(_ garages: [GarageStep]) -> [String] {
+        garages.filter { $0.outcome == .done && !$0.untypedOpen }.map(\.id)
     }
 
     private static func hasOwnName(_ json: String) -> Bool {
@@ -532,9 +542,9 @@ public struct GoodnightRuntime: Sendable {
     // MARK: - Confirming
 
     /// Reads the house until the garages are closed, the lights off and the alarm armed, or the time is up.
-    private func confirm(_ garages: inout [GarageStep], _ lights: inout LightsStep, _ alarm: inout AlarmStep,
+    private func confirm(_ garages: inout [GarageStep], _ lights: inout LightsStep, _ alarm: inout AlarmStep, _ doors: inout GoodnightDoors,
                          seen: ([GarageStep], AlarmStep) async -> Void) async {
-        await read(&garages, &lights, &alarm, seen: seen)
+        await read(&garages, &lights, &alarm, &doors, seen: seen)
         // Opened by the person after this run's Close: the last reading says how it is.
         garages = garages.map { garage in
             guard garage.outcome == .noAnswer, garage.sent, ["open", "opening"].contains(garage.shown), left(garage.id) != nil else { return garage }
@@ -544,7 +554,7 @@ public struct GoodnightRuntime: Sendable {
         }
     }
 
-    private func read(_ garages: inout [GarageStep], _ lights: inout LightsStep, _ alarm: inout AlarmStep,
+    private func read(_ garages: inout [GarageStep], _ lights: inout LightsStep, _ alarm: inout AlarmStep, _ doors: inout GoodnightDoors,
                       seen: ([GarageStep], AlarmStep) async -> Void) async {
         var attempts = 0
         while garages.contains(where: { $0.outcome == .noAnswer }) || lights.pending || alarm.pending {
@@ -566,6 +576,8 @@ public struct GoodnightRuntime: Sendable {
                 else if garage.outcome == .noAnswer, !garage.sent, let left = left(garage.id) { garage.outcome = .left(left) }
                 return garage
             }
+            // A garage's own sensor says open until the garage is closed: the newest reading counts.
+            doors.look(json, closed: Self.closed(garages))
             await seen(garages, alarm)
             lights.wentOff = lights.kept.filter { states[$0.id] == "off" }
             guard lights.pending else { continue }

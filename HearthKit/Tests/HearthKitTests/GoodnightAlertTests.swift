@@ -231,7 +231,7 @@ struct GoodnightAlertTests {
                 done.wait()
             }
             let summary = await phone.alert.covering(first, home: "home", store: phone.store, steps: ["the alarm"]) { await house.run(clock: first, ours: $0, open: $1) }
-            #expect(answer.value == "Goodnight is already running.")
+            #expect(answer.value == "Goodnight may still be running. Try again in 30 seconds.")
             #expect(second.paths.isEmpty && house.commands.count == 4)
             #expect(summary == "Goodnight completed successfully.")
             #expect(phone.log == [Self.scheduled, "removed"])

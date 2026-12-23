@@ -88,16 +88,18 @@ public struct GoodnightResult: Sendable, Equatable {
     public let rememberedLights: [String]
     /// Picked covers without a type that are open, by name: they may be garages, but Goodnight can't tell.
     public let openCovers: [String]
+    /// Doors that weren't shut or couldn't be read just before the Arm, a line each (`GoodnightDoors`).
+    public let doorNotes: [String]
     /// What the person tapped during the run can't be read, so nobody can say it all ended as asked.
     public let tapsLost: Bool
     public let lockName: String
 
     public init(garages: [Garage], lights: GoodnightOutcome, lock: GoodnightOutcome, alarm: GoodnightOutcome,
                 arm: GoodnightArm? = nil, keptWentOff: [String] = [], untoldLights: [String] = [], rememberedLights: [String] = [],
-                openCovers: [String] = [], tapsLost: Bool = false, lockName: String = "The door") {
+                openCovers: [String] = [], doorNotes: [String] = [], tapsLost: Bool = false, lockName: String = "The door") {
         self.garages = garages; self.lights = lights; self.lock = lock; self.alarm = alarm; self.arm = arm
         self.keptWentOff = keptWentOff; self.untoldLights = untoldLights; self.rememberedLights = rememberedLights
-        self.openCovers = openCovers; self.tapsLost = tapsLost; self.lockName = lockName
+        self.openCovers = openCovers; self.doorNotes = doorNotes; self.tapsLost = tapsLost; self.lockName = lockName
     }
 
     /// The card confirmed the person's Disarm at `off`: that is how the alarm's step ended, unless it was
@@ -110,7 +112,7 @@ public struct GoodnightResult: Sendable, Equatable {
         guard mayBeOn, arm?.seenOn.map({ $0.at <= off }) ?? true else { return self }
         return GoodnightResult(garages: garages, lights: lights, lock: lock, alarm: .disarmed, arm: arm, keptWentOff: keptWentOff,
                                untoldLights: untoldLights, rememberedLights: rememberedLights, openCovers: openCovers,
-                               tapsLost: tapsLost, lockName: lockName)
+                               doorNotes: doorNotes, tapsLost: tapsLost, lockName: lockName)
     }
 
     public var garagesClosed: Bool { garages.allSatisfy { $0.outcome == .done } }
@@ -132,13 +134,13 @@ public struct GoodnightResult: Sendable, Equatable {
     public var summary: String {
         ([headline].compactMap { $0 } + otherNotes() + alarmNotes).joined(separator: " ")
     }
-    /// nil: neither finished nor failed, as only an exit delay is left, the person disarmed it, an untyped
-    /// cover is open, or some lights can't be told.
+    /// nil: neither finished nor failed, as only an exit delay is left, the person disarmed it, a door
+    /// it doesn't close is open or can't be read, or some lights can't be told.
     private var headline: String? {
         if tapsLost, stepsDone, armed || isLeftArmed {
             return GoodnightNotice.mayNotHaveFinished.title + ". " + GoodnightNotice.mayNotHaveFinished.body
         }
-        if finished, !openCovers.isEmpty { return nil }
+        if finished, !openCovers.isEmpty || !doorNotes.isEmpty { return nil }
         if stepsDone, alarm == .arming || alarm == .disarmed || (!allUntold.isEmpty && (armed || isLeftArmed)) { return nil }
         return finished ? "Goodnight completed successfully." : Self.didntFinish
     }
@@ -172,7 +174,8 @@ public struct GoodnightResult: Sendable, Equatable {
             case .notDone, .partly, .arming, .armedOther, .leftArmed, .leftBusy, .disarmed: "\(byName ? garage.name : "Garage") \(closed)."
             }
         }
-        if !inNotice { lines += openCovers.map { "\($0) is open. Goodnight doesn't close it." } }
+        // Only in the answer: whether an open door is worth a notification isn't decided.
+        if !inNotice { lines += openCovers.map { "\($0) is open. Goodnight doesn't close it." } + doorNotes }
         switch lights {
         case .done: break
         case .partly: lines.append("Some lights weren't turned off.")

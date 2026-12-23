@@ -11,6 +11,8 @@ public struct GoodnightAlert: Sendable {
     public static let id = "safety-goodnight"
     public static let title = "Goodnight"
     public static let alreadyRunning = "Goodnight is already running."
+    /// The run before this one gave a sign of life less than 30 s ago (`GoodnightRunStore`). iOS may have ended it since.
+    public static let mayBeRunning = "Goodnight may still be running. Try again in 30 seconds."
     /// Just after nothing more can be sent.
     public static let delay: TimeInterval = GoodnightClock.runLimit + 10
     /// A run that ends later than this may have lost its answer: iOS gives an action 30 s in the
@@ -39,7 +41,7 @@ public struct GoodnightAlert: Sendable {
         var kept: GoodnightArmCheck?
         if let store {
             do {
-                guard let begun = try store.begin(now: clock.now) else { return Self.alreadyRunning }
+                guard let begun = try store.begin(now: clock.now) else { return Self.mayBeRunning }
                 (id, kept) = begun
             } catch { Self.log(error) }
         }

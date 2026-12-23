@@ -191,7 +191,8 @@ struct GoodnightLateStepsTests {
         #expect(await none.run().summary == "Goodnight didn't finish. Lights weren't turned off.")
         let unseen = House()
         unseen.before = { _ in if unseen.services().contains("light/turn_off") { unseen.status["/api/states"] = 502 } }
-        #expect(await unseen.run(ha: unseen.haConfig(garage: nil)).summary == "Goodnight didn't finish. No answer from the lights.")
+        #expect(await unseen.run(ha: unseen.haConfig(garage: nil)).summary
+            == "Goodnight didn't finish. Couldn't read the doors. No answer from the lights.")
     }
 
     /// "Keep on" saved while the run is going counts, up to the moment the request leaves.
@@ -232,10 +233,12 @@ struct GoodnightLateStepsTests {
             #expect(result.summary == summary)
             #expect(!result.lightsOff && house.record == nil)
         }
-        for reply in ["[]", "<html>502</html>", #"{"message":"no"}"#, #"[{"entity_id":"light.test_lamp","state":"off"}]"#] {
+        for (reply, doors) in [("[]", "Test Door"), ("<html>502</html>", "the doors"), (#"{"message":"no"}"#, "the doors"),
+                               (#"[{"entity_id":"light.test_lamp","state":"off"}]"#, "Test Door")] {
             let house = House([House.light("test_lamp"), House.light("test_spot")] + House.secure)
             house.before = { _ in if house.services().contains("light/turn_off") { house.statesReply = reply } }
-            #expect(await house.run(ha: house.haConfig(garage: nil)).summary == "Goodnight didn't finish. No answer from the lights.")
+            #expect(await house.run(ha: house.haConfig(garage: nil)).summary
+                == "Goodnight didn't finish. Couldn't read \(doors). No answer from the lights.")
         }
         let arming = House([House.light("test_lamp")] + House.secure)
         arming.offAs = ["light.test_lamp": "unavailable"]
