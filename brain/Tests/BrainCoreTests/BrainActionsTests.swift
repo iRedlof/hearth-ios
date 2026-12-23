@@ -172,6 +172,66 @@ import Testing
         }
     }
 
+    /// A rejoin aimed at an empty line (`NOT_QUEUED`, no stations) is a read that says whether the line
+    /// is empty, and can never act (QA-268): only an empty line gets past the target, and there is
+    /// nothing to rejoin there. A place in line, or a line that isn't known, is another answer.
+    @Test func aRejoinAimedAtAnEmptyLineTellsItFromEveryOtherState() async throws {
+        let empty = "Not snoozed, so there is nothing to rejoin"
+        let other = "The offer changed — check again"
+        let answers: [(String, String, String)] = [
+            ("empty", StubBodies.idle, empty),
+            ("charging, the line said to be empty", Self.chargingNotQueued, empty),
+            // Read as empty although stations are listed: the one answer that may be wrong.
+            ("stations without a state", #"{"user_status":{"waitlist":{"stations":[{"deviceId":13104611}]}}}"#, empty),
+            // ChargePoint leaves the line out while charging: it isn't known to be empty.
+            ("charging, the line left out", StubAutoBodies.charging, other),
+            ("unknown state", StubAutoBodies.unknownPhase, other),
+            ("waiting", StubActionBodies.waiting, other),
+            ("pending", StubAutoBodies.pending, other),
+            ("snoozed", StubActionBodies.snoozed, other),
+            ("account-wide countdown", StubActionBodies.accountWideCountdown, other),
+            ("offer", StubBodies.acceptPending, other),
+            ("held", StubAutoBodies.held(now: t0, secondsLeft: 600), other),
+            ("still-here prompt", StubActionBodies.prompt(fault: false), other),
+            ("waiting while charging", Self.waitingWhileCharging, other),
+        ]
+        for (name, status, note) in answers {
+            let h = try await actingHarness()
+            defer { h.cleanup() }
+            h.stub.setDefault(.userStatus, .http(200, body: status))
+
+            let row = try await run(h, .rejoin, target: CommandTarget(phase: "NOT_QUEUED", stationIds: []))
+
+            #expect(row.outcome == "failed", "\(name)")
+            #expect(row.note == note, "\(name)")
+            #expect(h.stub.actionRequests.isEmpty, "no action call for \(name)")
+        }
+    }
+
+    /// What QA-268 is about, as it is today: Leave says "Not in line" for an empty line, but also for a
+    /// state this build doesn't know and for a place in line beside a charging session.
+    @Test func leaveSaysNotInLineForAPlaceItCannotRead() async throws {
+        for status in [StubBodies.idle, StubAutoBodies.unknownPhase, Self.waitingWhileCharging] {
+            let h = try await actingHarness()
+            defer { h.cleanup() }
+            h.stub.setDefault(.userStatus, .http(200, body: status))
+
+            let row = try await run(h, .leave)
+
+            #expect(row.outcome == "failed", "\(status)")
+            #expect(row.note == "Not in line", "\(status)")
+            #expect(h.stub.actionRequests.isEmpty, "\(status)")
+        }
+    }
+
+    /// Charging, and explicitly not in line.
+    private static let chargingNotQueued = #"{"user_status":{"charging":{"state":"in_use","sessionId":987654},"#
+        + #""waitlist":{"state":"NOT_QUEUED"}}}"#
+
+    /// Waiting in line while a session charges.
+    private static let waitingWhileCharging = #"{"user_status":{"charging":{"state":"in_use","sessionId":987654},"#
+        + #""waitlist":{"state":{"state":"WAITING"},"stations":[{"deviceId":13104611,"name":"MG MG-7 P2"}]}}}"#
+
     /// ChargePoint's account-wide auto-snooze countdown names no charger: nothing acts on it (the
     /// iPhone's rule, `cpHasActionableQueue`), although its phase alone would allow leave/rejoin.
     @Test func accountWideSnoozeCountdownIsNotActionable() async throws {
@@ -628,8 +688,9 @@ import Testing
 
     /// Receives `kind` (the durable receive), runs it and returns its row.
     private func run(_ h: RuntimeHarness, _ kind: BrainCommandKind, minutes: Int? = nil,
+                     target: CommandTarget? = nil,
                      sourceLocation: SourceLocation = #_sourceLocation) async throws -> RequestRow {
-        let command = BrainCommand(requestId: UUID(), source: .dashboard, kind: kind, minutes: minutes,
+        let command = BrainCommand(requestId: UUID(), source: .dashboard, kind: kind, minutes: minutes, target: target,
                                    stopTarget: kind == .stop ? StopTarget(sessionId: PhoneStub.sessionId) : nil)
         #expect(try await h.runtime.acceptCommand(command), sourceLocation: sourceLocation)
         await h.runtime.runCommand(command)
