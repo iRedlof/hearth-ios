@@ -670,6 +670,12 @@ jobs:
       - name: How the shard ended
         if: always() && env.SHARD_STARTED == 'true'
         run: bash scripts/tap-matrix/behind.sh end "$RUNNER_TEMP/shard-behind"
+      # However it ended (a cancelled job, a failed step or upload too): what was written since the last look, now that nothing writes any more.
+      # Without it a tap that failed in those minutes would look like a stop, and could be run again.
+      - name: Chunk 91
+        if: always() && env.SHARD_STARTED == 'true'
+        uses: ./.github/actions/tap-matrix-chunk
+        with: { chunk: "91", shard: "${{ matrix.shard }}" }
       - name: The stub stopped, the Simulator deleted
         if: always()
         run: bash scripts/tap-matrix/ci_shard.sh end "$RUNNER_TEMP/shard"

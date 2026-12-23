@@ -127,6 +127,7 @@ echo "$*" >> "$SEEN"; w="$TAPMATRIX_WORK"
 case "$1" in
 setup) echo "iOS 27.0 (24A434)" > "$w/runtime-build" ;;
 method) [ -n "${3:-}" ] || { echo "no settle record asked for" >&2; exit 9; }
+  if [ "$2" = "${CUT:-}" ]; then echo pic > "$TAPMATRIX_EVIDENCE/shot"; sleep 2; echo '{"group": "gc", "case": "gc#0", "row": "R-C", "result": "failed", "detail": "a second command"}' > "$w/runner-$2.jsonl"; sleep 300; fi
   if [ "$2" = "${RESTLESS:-}" ]; then echo "{\"method\": \"$2\", \"settled\": false, \"looks\": 25, \"seconds\": 1500}" >> "$3"; exit 75; fi
   echo "{\"method\": \"$2\", \"settled\": true, \"looks\": 12, \"seconds\": 0}" >> "$3"
   [ "$2" != "${DROP:-}" ] || kill -TERM "$PPID"; [ "$2" != "${DROP:-}" ] || exit 1
@@ -195,6 +196,16 @@ if behind end "$bh/b" > "$bh.txt"; then fail "behind: a command stopped at the j
 behind start "$bh/c" bash -c 'kill -9 $PPID'; sleep 0.5
 if behind end "$bh/c" > "$bh.txt"; then fail "behind: a command that vanished passed"; fi
 grep -q "without a word" "$bh.txt" && ok "behind: one that ends without an exit status fails the job" || fail "behind: $(cat "$bh.txt")"
+# A job cancelled while a method runs: what failed after the last look is in the last upload, and the join takes it for a failure, not a stop.
+rm -rf "$t/s1"; CUT=mC behind start "$bh/d" bash scripts/tap-matrix/ci_shard.sh run "$t/plan.json" 1 "$t/dd" "$t/identity" "$t/s1"
+for _ in $(seq 1 300); do [ -f "$t/s1/evidence-now/mC/shot" ] && break; sleep 0.1; done; take_ 1
+for _ in $(seq 1 100); do [ -s "$t/s1/work/runner-mC.jsonl" ] && break; sleep 0.1; done
+if behind end "$bh/d" > "$bh.txt"; then fail "a shard cut short passed its job"; fi
+take_ 91 last
+signs() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
+import ci_assemble as a; p = a.read_part(sys.argv[2]); print(p["finished"], [s for s in a.stopped_faults(sys.argv[2], p, p["methods"]) if "R-C" in s])' "$here" "$t/s1/$1"; }
+[ "$(signs up-1)" = "False []" ] && [ "$(signs up-91)" = "False ['R-C in gc (a second command)']" ] && [ -f "$t/s1/evidence-91/mC/shot" ] \
+  && ok "a tap that failed after the last look is in the upload made once the shard has ended, with its pictures, and stays a failure" || fail "the last upload: $(signs up-1) $(signs up-91)"
 unset BEHIND_STEP
 rm -rf "$t/s1"
 if DROP=mC chunks_; then fail "a shard stopped half way passed its job"; fi
@@ -913,10 +924,14 @@ shard = re.search(r"\n  shard:\n(.*?)\n  assemble:\n", open(sys.argv[1]).read(),
 steps = shard.split("\n      - ")
 at = [i for i, s in enumerate(steps) if "machine_check.sh" in s]; first = [i for i, s in enumerate(steps) if "ci_shard.sh run" in s]
 chunks = [s for s in steps if "tap-matrix-chunk" in s]
+# The last upload: whatever happened, once the methods are stopped and before the Simulator goes; the join takes it as the newest.
+last = chunks.pop(); where = steps.index(last)
+if not (re.match(r"name: Chunk 91\n +if: always\(\) && env.SHARD_STARTED == 'true'\n", last) and 'chunk: "91"' in last and len(chunks) == 90): sys.exit(1)
+if not ("behind.sh end" in steps[where - 1] and "ci_shard.sh end" in steps[where + 1] and "if: always()" in steps[where + 1]): sys.exit(1)
 # Its result stops the job before the methods start; a look is left out only when what it looks at is over, and the last word is the shard's own.
 machine_end = [i for i, s in enumerate(steps) if 'behind.sh end "$RUNNER_TEMP/machine-behind"' in s and "if:" not in s]
 end = [i for i, s in enumerate(steps) if 'behind.sh end "$RUNNER_TEMP/shard-behind"' in s and "if: always() && env.SHARD_STARTED == 'true'" in s]
-named = [i for i, s in enumerate(steps) if "tap-matrix-chunk" in s]; count = int(re.search(r"\n  CHUNKS: (\d+)", open(sys.argv[1]).read())[1])
+named = [i for i, s in enumerate(steps) if "tap-matrix-chunk" in s and s != last]; count = int(re.search(r"\n  CHUNKS: (\d+)", open(sys.argv[1]).read())[1])
 if not (len(machine_end) == len(end) == 1 and at[0] < machine_end[0] < first[0] < named[0] and named[-1] < end[0] and "if:" not in steps[first[0]]): sys.exit(1)
 if [re.match(r"name: Chunk (\d+)\n +if: env.SHARD_OVER != 'true'\n", s) and int(re.match(r"name: Chunk (\d+)", s)[1]) for s in chunks] != list(range(1, count + 1)): sys.exit(1)
 if any(s.count("if:") != 1 or f'chunk: "{k}"' not in s for k, s in enumerate(chunks, 1)): sys.exit(1)

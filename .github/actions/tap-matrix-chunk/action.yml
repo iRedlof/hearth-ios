@@ -14,9 +14,9 @@ runs:
       env:
         CHUNK: ${{ inputs.chunk }}
       run: |
-        said="$(bash scripts/tap-matrix/behind.sh look "$RUNNER_TEMP/shard-behind" "$SHARD_UNTIL" "$CHUNK" "$CHUNKS" "$RUNNER_TEMP/shard/timings.jsonl")"; echo "$said"
+        said="$(bash scripts/tap-matrix/behind.sh look "$RUNNER_TEMP/shard-behind" "$SHARD_UNTIL" "$CHUNK" "$CHUNKS" "$RUNNER_TEMP/shard/timings.jsonl")" || true; echo "$said"
         [ "$(tail -1 <<< "$said")" = "goes on" ] || echo "SHARD_OVER=true" >> "$GITHUB_ENV"
-        bash scripts/tap-matrix/ci_shard.sh take "$RUNNER_TEMP/shard" "$CHUNK"
+        bash scripts/tap-matrix/ci_shard.sh take "$RUNNER_TEMP/shard" "$CHUNK" $([ "$CHUNK" -le "$CHUNKS" ] || echo last)
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:

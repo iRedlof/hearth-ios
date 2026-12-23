@@ -4,7 +4,8 @@
 # steps (behind.sh), each of which uploads what there is, so a runner that is lost takes at most the last minutes with it.
 #
 #   ci_shard.sh run <plan.json> <shard index> <products dir> <identity dir> <out dir> [<until, epoch>]
-#   ci_shard.sh take <out dir> <k>     what there is now, in <out dir>/up-<k>, and the evidence of the methods that ended since, in evidence-<k>
+#   ci_shard.sh take <out dir> <k> [last]   what there is now, in <out dir>/up-<k>, and the evidence of the methods that ended since, in
+#                                      evidence-<k>; `last`, when nothing runs any more: the evidence of the method that was cut short too
 #   ci_shard.sh end <out dir>          the stub stopped, the Simulator deleted (run however the methods ended)
 #
 # It fails closed before any Simulator step unless the checkout is exactly the plan's commit
@@ -35,7 +36,7 @@ if [ "$1" = take ]; then
   part_of "$out/settle.jsonl" "$up/settle.jsonl"
   printf '{"at":%d,"load":"%s"}\n' "$(date +%s)" "$(sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}')" >> "$out/loads.jsonl"; cp "$out/loads.jsonl" "$up/"
   for f in "$out/work/"runner-*.jsonl; do part_of "$f" "$up/$(basename "$f")"; done
-  for d in "$out/evidence-ready/"*; do
+  for d in "$out/evidence-ready/"* ${4:+"$out/evidence-now/"*}; do
     [ -d "$d" ] || continue
     mv "$d" "$out/evidence-$k/"; part_of "$out/evidence-stub/stub-log.jsonl" "$out/evidence-$k/stub-log.jsonl"
   done
