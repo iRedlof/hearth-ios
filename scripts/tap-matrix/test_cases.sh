@@ -576,6 +576,16 @@ for sid, keys in (("B-idle", {"Auto-run", "Cancel", "Join"}), ("01-joined-no-pla
     (g,) = [g for g in near if g["id"] == f"near:ChargePoint-{sid}:Question"]
     steps = [c["target"]["steps"] for c in g["cases"]]
     assert {(s[-1]["above"]["key"], s[-1]["above"]["pt"]) for s in steps} == {(k, pt) for k in keys for pt in (1, 2, 5)} and all("stepOpen" in s[1] for s in steps) and all(c["expect"]["outcome"] == "noop" for c in g["cases"]), sid
+# Where and when the old build leaked, and on the card's own changes at 3 and 10 s: 3 openings of 20 taps, or one tap an opening (review of 2026-12-23).
+tw = lambda m: [(c["target"]["steps"][0]["tapWaiting"], c["expect"]["service"]) for c in byMethod[m]["cases"]]
+for m, x, up in (("Again198", 56, 6.7), ("Again270", 128, 6.7), ("Again176", 34, 10.9), ("ArmedAgain180", 38, 6.7), ("ArmedAgain272", 130, 6.7)):
+    assert [(t["across"], t["up"], t["after"]) for t, _ in tw("testNearAlarm" + m)] == [([x] * 20, up, 2.5)] * 3, m
+for m, x, at in (("ArmedSingle180", 38, [11, 11.5, 12]), ("ArmedSingle272", 130, [3, 3.5, 4]), ("SingleAtTen", 56, [9.8, 10, 10.2, 10.4, 10.6]), ("SingleAtTenLine", 34, [9.8, 10, 10.2, 10.4, 10.6])):
+    assert [(t["across"], round(t["after"] + 1, 1)) for t, _ in tw("testNearAlarm" + m)] == [([x], t) for t in at], m
+assert {round(t["after"] + 1, 1) for t, _ in tw("testNearAlarmSingleAtThree")} == {2.8, 3, 3.2} and {t["shows"] for t, _ in tw("testNearAlarmSingleAtThree")} == {"bar", "line"}
+assert [round(t["after"] + 1, 1) for t, _ in tw("testNearAlarmSingleStamp")] == [3, 3.2, 10, 10.2, 11.5] and all("text" in t for t, _ in tw("testNearAlarmSingleStamp"))
+for m in [n for n in byMethod if n.startswith(("testNearAlarmAgain", "testNearAlarmSingle", "testNearAlarmArmedAgain", "testNearAlarmArmedSingle"))]:
+    assert m in gate and byMethod[m]["proofOnly"] and all(t["caught"] and s == ("cover.close_cover" if "Armed" in m else "cover.open_cover") for t, s in tw(m)), m
 held = byMethod["testNearAlarmHeld"]; assert held["seed"]["serviceMode"] == "hang" and all(c["expect"]["service"] == "cover.open_cover" and c["expect"]["exact"] and c["expect"]["count"] == 1 and c["target"]["steps"][0]["tapWaiting"]["caught"] for c in held["cases"])
 for f in ("Medium", "Large"):   # the waiting tile whole, and that it is a key again: with no answer, a quick one and a late one
     tiles = {n: [c["target"]["steps"][0]["tapTile"] for c in byMethod[f"testNearLights{f}{n}"]["cases"]] for n in ("Waiting", "Answered", "Late", "LateTapped")}
@@ -583,7 +593,7 @@ for f in ("Medium", "Large"):   # the waiting tile whole, and that it is a key a
     assert all(t.get("silent") for t in tiles["Waiting"]) and [len(tiles[n]) for n in ("Answered", "Late")] == [3, 3], "no answer is proven silent; each answer is timed three times"
     assert byMethod[f"testNearLights{f}Waiting"]["seed"]["confirmAfter"] > 60 and byMethod[f"testNearLights{f}Answered"]["seed"]["confirmAfter"] < 3, f
 # Lit lights come first, so a tile moves once its light is answered (QA-367): the light under every point is read before the tap.
-t = fn("tapTile"); assert t.count(" tap(") == 1 and t.index("Self.notThere(name, state: state, under: lights(at: p, on: scope))") < t.index(" tap(p)") and t.count("tapLight(") == 5, "a tile is tapped without a look at what is there"
+t = fn("tapTile"); assert t.count(" tap(") == 1 and t.index("Self.notThere(name, state: state, under: lights(at: p, on: scope))") < t.index(" tap(p)") and t.count("tapLight(") == 5 and 'tapLight(middle, sent == 0 ? ", On"' in t, "a tile is tapped without a look at what is there"
 j = fn("judge"); assert "if let was = waitingBlankTaps {" in j and "waitingBlankTaps = nil" in eng and "pass = pass && Self.allCaught(was: was, taken: taken, taps: waitingTaps)" in j[j.index("if let was = waitingBlankTaps {"):]
 # A tap on what waits sends nothing, so only the catcher's count shows it landed (a87e8e's review): read before it, unread is no tap.
 pend = fn("perform"); pend = pend[pend.index('step["tapPending"]'):pend.index('step["waitDrawn"]')]

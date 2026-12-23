@@ -995,17 +995,28 @@ def lock_moving(key, command):
 def rail_moving(key, command):   # one door: the rail itself says how the step goes
     return [("W-NEAR-MOVING", flow({"tapWaiting": {"match": key, "after": 3.5, "caught": True, "along": "Waiting for|Confirming| front door…$"}}),
              expect("sends", service=command, entity=LOCK, count=1, exact=True))]
-def again(x, up, shows):   # the points that leaked, spread over three openings (the count: review of 2026-12-23, 6 / the old build's rate)
-    return [moving("^Open Garage$", "cover.open_cover", GARAGE, FIRST, "^Arm home$", up, [x] * 20, shows)] * 3
+OPENING, CLOSING = ("^Open Garage$", "cover.open_cover", "^Arm home$"), ("^Close Garage$", "cover.close_cover", "^Disarm")
+def again(x, up, shows, run=OPENING):   # three openings of 20 taps on a point that leaked: on the old build every such opening leaked, so openings count, not taps (review of 2026-12-23)
+    return [moving(run[0], run[1], GARAGE, FIRST, run[2], up, [x] * 20, shows)] * 3
+def single(x, up, shows, at, run=OPENING):   # one tap an opening, `at` seconds after the first (a tap returns 1 s after it)
+    return [moving(run[0], run[1], GARAGE, t - 1, run[2], up, [x], shows) for t in at]
 LEAKS = [(56, 6.7, "bar", (11, 11.5, 12)), (128, 6.7, "bar", (3, 3.5, 4)), (34, 10.9, "line", (11.7, 12, 12.3))]   # and the seconds they leaked at
 LATER = (128, 6.7, "bar", (25.7, 26, 26.3))
+# The card's own planned changes: its line gets other words at 3 s and ticks from 10 s, a redraw with no tap before it. Tapped on and around both.
+AT_TEN = (9.8, 10, 10.2, 10.4, 10.6)
+NEAR_STAMP_AT = [("W-NEAR-STAMP", flow({"tapWaiting": {"match": "^Open Garage$", "text": TIME_WORDS, "after": t - 1, "caught": True}}),
+                  expect("sends", service="cover.open_cover", entity=GARAGE, count=1, exact=True)) for t in (3, 3.2, 10, 10.2, 11.5)]
 NEAR_MOVING = {
     ("Alarm", "GarageRuns"): garage_moving("^Open Garage$", "cover.open_cover", "^Arm home$"), ("AlarmArmed", "GarageRuns"): garage_moving("^Close Garage$", "cover.close_cover", "^Disarm"),
     ("Alarm", "LockRuns"): lock_moving("^Unlock Front Door$", "lock.unlock"), ("AlarmArmed", "LockRuns"): lock_moving("^Lock Front Door$", "lock.lock"),
     ("AlarmOneDoor", "RailRuns"): rail_moving("^Unlock Front Door$", "lock.unlock"), ("AlarmOneDoorUnlocked", "RailRuns"): rail_moving("^Lock Front Door$", "lock.lock"),
     ("Alarm", "Again198"): again(*LEAKS[0][:3]), ("Alarm", "Again270"): again(*LEAKS[1][:3]), ("Alarm", "Again176"): again(*LEAKS[2][:3]),
-    **{("Alarm", f"Single{x + 142}" + ("Late" if at[0] > 20 else "")): [moving("^Open Garage$", "cover.open_cover", GARAGE, t - 1, "^Arm home$", up, [x], shows) for t in at]   # a tap returns 1 s after it
-       for x, up, shows, at in LEAKS + [LATER]},
+    **{("Alarm", f"Single{x + 142}" + ("Late" if at[0] > 20 else "")): single(x, up, shows, at) for x, up, shows, at in LEAKS + [LATER]},
+    # Over Disarm: on the old build all nine openings disarmed the home, from 11 s nearly everywhere and at the bar's right end from 3 s.
+    ("AlarmArmed", "Again180"): again(38, 6.7, "bar", CLOSING), ("AlarmArmed", "Again272"): again(130, 6.7, "bar", CLOSING),
+    ("AlarmArmed", "Single180"): single(38, 6.7, "bar", (11, 11.5, 12), CLOSING), ("AlarmArmed", "Single272"): single(130, 6.7, "bar", (3, 3.5, 4), CLOSING),
+    ("Alarm", "SingleAtTen"): single(56, 6.7, "bar", AT_TEN), ("Alarm", "SingleAtTenLine"): single(34, 10.9, "line", AT_TEN),
+    ("Alarm", "SingleAtThree"): single(128, 6.7, "bar", (2.8, 3, 3.2)) + single(34, 10.9, "line", (3, 3.2)), ("Alarm", "SingleStamp"): NEAR_STAMP_AT,
 }
 # The keys beside what moves still act: Stop (live, with its ring) in its middle, on its ring, just inside each side of its area
 # and where the bar runs under it (x 294); the arm keys just inside their upper edge.

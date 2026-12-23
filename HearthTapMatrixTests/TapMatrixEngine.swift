@@ -1110,7 +1110,7 @@ final class TapMatrix {
         }
         repeat {
             let before = left.count
-            if let why = tapLight(middle, sent == 0 ? ", O" : String(back.dropFirst(name.count))) { return why }
+            if let why = tapLight(middle, sent == 0 ? ", On" : String(back.dropFirst(name.count))) { return why }
             sent += 1
             let tapped = Date()
             func passed() -> TimeInterval { Date().timeIntervalSince(tapped) }
