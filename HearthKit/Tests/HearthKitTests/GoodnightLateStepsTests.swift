@@ -106,7 +106,7 @@ struct GoodnightLateStepsTests {
 
     @Test(arguments: [("closed", "Goodnight completed successfully."),
                       ("opening", "Goodnight didn't finish. Garage wasn't closed."),
-                      ("closing", "Goodnight didn't finish. No answer from the garage."),
+                      ("closing", "The garage was still closing. Check that it shut."),
                       ("unknown", "Goodnight didn't finish. Couldn't read the garage, so it wasn't closed."),
                       ("unavailable", "Goodnight didn't finish. Couldn't read the garage, so it wasn't closed.")])
     func onlyAnOpenGarageIsClosed(state: String, summary: String) async {
@@ -128,7 +128,64 @@ struct GoodnightLateStepsTests {
         house.ignored = ["cover.test_slow"]
         let ha = house.haConfig(doors: ["cover.test_left", "cover.test_right", "cover.test_gate", "cover.test_slow"], garage: nil)
         #expect(await house.run(ha: ha).summary
-            == "Goodnight didn't finish. Test right wasn't closed. Couldn't read Test gate, so it wasn't closed. No answer from Test slow.")
+            == "Goodnight didn't finish. Test right wasn't closed. Couldn't read Test gate, so it wasn't closed. Test slow didn't close.")
+    }
+
+    // MARK: - How the garage's Close ended (QA-302)
+
+    /// The garage says closing for `closing` seconds, whatever the door does; the run reads for about 25.
+    @Test(arguments: [(20.0, "Goodnight completed successfully."), (60, "The garage was still closing. Check that it shut.")])
+    func aCloseIsDoneOnlyOnceItReadsClosed(closing: TimeInterval, summary: String) async {
+        let house = House(); house.closing = closing
+        let result = await house.run()
+        #expect(result.summary == summary)
+        #expect(result.completed == (closing == 20) && result.finished == result.completed)
+        #expect((house.record != nil) == result.completed)
+        #expect(house.services().filter { $0 == "cover/close_cover" }.count == 1)
+    }
+
+    /// Closing at first, then this at the end.
+    @Test(arguments: [("open", "Goodnight didn't finish. Garage didn't close."), ("opening", "Goodnight didn't finish. Garage didn't close."),
+                      ("unavailable", "Goodnight didn't finish. No answer from the garage."), ("unknown", "Goodnight didn't finish. No answer from the garage."),
+                      ("closed", "Goodnight completed successfully.")])
+    func theLastReadingSaysHowTheCloseEnded(ends: String, summary: String) async {
+        let house = House(); house.closing = 60
+        house.before = { _ in if house.elapsed > 10, house.services().contains("cover/close_cover") { house.set(House.garage, ends) } }
+        #expect(await house.run().summary == summary)
+        #expect(house.services().filter { $0 == "cover/close_cover" }.count == 1, "never a second Close")
+    }
+
+    /// Nothing can be read after the Close, or nobody knows whether it arrived: no answer.
+    @Test func withoutAReadingOrAKnownDeliveryItIsNoAnswer() async {
+        let unread = House([House.cover(House.garage, "open")]); unread.closing = 60
+        unread.before = { _ in      // the lights are still read, once
+            guard let close = unread.paths.firstIndex(of: "/api/services/cover/close_cover") else { return }
+            if unread.paths[close...].contains("/api/states") { unread.status["/api/states"] = 502 }
+        }
+        #expect(await unread.run(ha: unread.haConfig(lock: "", panel: "")).summary == "Goodnight didn't finish. No answer from the garage.")
+        let unknown = House()
+        unknown.status = ["/api/services/cover/close_cover": 502]
+        unknown.ignored = [House.garage]
+        #expect(await unknown.run().summary == "Goodnight didn't finish. No answer from the garage.")
+        #expect(unknown.services().filter { $0 == "cover/close_cover" }.count == 1)
+    }
+
+    /// With something else to say, each keeps its own sentence; only what failed says it didn't finish.
+    @Test func aClosingGarageNeverHidesAFailureNorMakesOne() async {
+        let door = House(); door.closing = 60; door.ignored = [House.door]
+        #expect(await door.run().summary == "Goodnight didn't finish. The garage was still closing. Check that it shut. No answer from the lock.")
+        let alarm = House(); alarm.closing = 60; alarm.exitDelay = 60
+        let arming = await alarm.run()
+        #expect(arming.summary == "The garage was still closing. Check that it shut. Alarm is arming.")
+        #expect(arming.untold == "The garage was still closing. Check that it shut.")
+        let armed = House([House.cover(House.garage, "open"), (id: House.panel, state: "armed_away", more: #","supported_features":7"#)])
+        armed.closing = 60
+        #expect(await armed.run(ha: armed.haConfig(lock: "")).summary
+            == "The garage was still closing. Check that it shut. The alarm was already armed Away, so it wasn't changed to Night.")
+        let two = House([House.cover("cover.test_left", "open", name: "Test left"), House.cover("cover.test_right", "closed", name: "Test right")] + House.secure)
+        two.closing = 60
+        #expect(await two.run(ha: two.haConfig(doors: ["cover.test_left", "cover.test_right"], garage: nil)).summary
+            == "Test left was still closing. Check that it shut.")
     }
 
     // MARK: - Sent, but not confirmed
@@ -138,7 +195,7 @@ struct GoodnightLateStepsTests {
         house.ignored = [House.garage, House.door, House.panel]
         let result = await house.run()
         #expect(house.commands.count == 4)
-        #expect(result.summary == "Goodnight didn't finish. No answer from the garage. No answer from the lock. Couldn't confirm the alarm armed.")
+        #expect(result.summary == "Goodnight didn't finish. Garage didn't close. No answer from the lock. Couldn't confirm the alarm armed.")
         #expect(house.record == nil)
     }
 

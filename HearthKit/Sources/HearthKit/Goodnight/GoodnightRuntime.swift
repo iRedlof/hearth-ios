@@ -226,6 +226,8 @@ public struct GoodnightRuntime: Sendable {
         var untypedOpen = false
         /// This run's Close may have arrived, so nobody can say it was left alone.
         var sent = false
+        /// Home Assistant took it. Not known, an open garage may only not have heard of it yet.
+        var accepted = false
         /// As last read after it.
         var shown: String?
     }
@@ -256,6 +258,7 @@ public struct GoodnightRuntime: Sendable {
         if !sent.ours, let left = left(id) { return ended(.left(left)) }
         var garage = ended(sent.mayHaveArrived ? .noAnswer : .notDone)
         garage.sent = sent.ours
+        garage.accepted = sent == .accepted
         return garage
     }
 
@@ -546,11 +549,16 @@ public struct GoodnightRuntime: Sendable {
     private func confirm(_ garages: inout [GarageStep], _ lights: inout LightsStep, _ alarm: inout AlarmStep, _ doors: inout GoodnightDoors,
                          seen: ([GarageStep], AlarmStep) async -> Void) async {
         await read(&garages, &lights, &alarm, &doors, seen: seen)
-        // Opened by the person after this run's Close: the last reading says how it is.
+        // Not closed by the end: the last reading says how it is (QA-302).
         garages = garages.map { garage in
-            guard garage.outcome == .noAnswer, garage.sent, ["open", "opening"].contains(garage.shown), left(garage.id) != nil else { return garage }
+            guard garage.outcome == .noAnswer else { return garage }
             var garage = garage
-            garage.outcome = .notDone
+            switch garage.shown {
+            case "closing": garage.outcome = .closing
+            // Opened by the person after this run's Close.
+            case "open", "opening": if garage.sent, left(garage.id) != nil { garage.outcome = .notDone } else if garage.accepted { garage.outcome = .didntClose }
+            default: break
+            }
             return garage
         }
     }
