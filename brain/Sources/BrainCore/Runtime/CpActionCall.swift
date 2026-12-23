@@ -107,7 +107,8 @@ enum ActionNotes {
     static let notAction = "This command is not available yet"
     static let noLiveEntry = "No live waitlist entry"
     /// A Leave whose check couldn't show an empty line (QA-268). `notOpen(.leave)` is only for one that did.
-    static let lineUnknown = "Can't tell if you're in line. Check ChargePoint."
+    /// What to do comes first: a narrow widget cuts the end.
+    static let lineUnknown = "Check ChargePoint. You may still be in line."
     static let unusableReply = "Not sent — ChargePoint's reply wasn't usable"
     static let checkFailed = "Couldn't check ChargePoint first; nothing was sent"
     static let signInFailed = "ChargePoint signed the brain out and it couldn't sign in again; nothing was sent"

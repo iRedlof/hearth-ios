@@ -144,7 +144,7 @@ OFFER_CHANGED = "The offer changed — check again"  # ActionNotes.offerChanged
 TARGET_KEYS = {"phase", "stationIds", "deviceId", "port", "startMs"}  # APIInput.targetKeys
 NOT_IN_LINE = "Not in line at the saved location: join first"  # autoOn's (AutoState)
 NOTHING_TO_LEAVE = "Not in line"  # ActionNotes.notOpen(.leave), after a fresh read at ChargePoint
-LINE_UNKNOWN = "Can't tell if you're in line. Check ChargePoint."  # ActionNotes.lineUnknown
+LINE_UNKNOWN = "Check ChargePoint. You may still be in line."  # ActionNotes.lineUnknown
 CHECK_FAILED = "Couldn't check ChargePoint first; nothing was sent"  # ActionNotes.checkFailed
 
 

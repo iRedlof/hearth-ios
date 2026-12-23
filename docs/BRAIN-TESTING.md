@@ -69,7 +69,7 @@ All automated, Simulator and agent testing of the brain targets the **sandbox** 
      - before 0.3.45, "Not in line" is also the brain's answer when ChargePoint reports a state the brain
        doesn't know, or a car charging, and the scripts can't tell. No place must show either, the test
        account never charges, and `brain-leave-now.sh` asks for one look in the ChargePoint app. From
-       0.3.45 those get "Can't tell if you're in line. Check ChargePoint.", which proves nothing (QA-268);
+       0.3.45 those get "Check ChargePoint. You may still be in line.", which proves nothing (QA-268);
      - the script is killed: see "A killed run" under "Running the live E2E".
 7. **Leave it as you found it.** Every exit leaves the test account out of line, with Auto off,
    watch-only on and its accept mode unchanged. A join that is still running when a step fails is
