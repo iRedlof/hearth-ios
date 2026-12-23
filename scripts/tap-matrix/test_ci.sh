@@ -711,7 +711,7 @@ git checkout -q -- . ; rm -f scripts/tap-matrix/mac_parts.sh scripts/tap-matrix/
 part_of_mac=""; plan_; fixture ""; assemble >/dev/null; cp "$t/rec.json" "$t/rec-hosted.json"
 part_of_mac=1; plan_; fixture ""; by_run=78; assemble >/dev/null; by_run=""; cp "$t/rec.json" "$t/rec-joined.json"
 # Version B (mac_only.py): no shard at all. Off as long as its file isn't there, in the plan and where the record is made.
-yes='{"by": "owner", "ruling": "TEST WORDS", "testflight": "TF TEST", "date": "'"$(date -u +%F)"'", "until": "'"$(date -u +%F)"'"}'
+yes='{"by": "owner", "ruling": "TEST WORDS", "testflight": "TF TEST", "date": "'"$(date -u +%F)"'", "until": "'"$(date -u +%F)"'", "app": "'"$S"'", "build": "102"}'
 none_() { python3 -I scripts/tap-matrix/ci_plan.py --sha "$S" --shards "$1" --mac-surfaces "$2" --record --out "$t/plan.json" > "$t/b.txt" 2>&1; }
 cp "$t/plan.json" "$t/plan.good"
 none_ 0 all && fail "a plan without a shard was made with the switch off" || grep -q "at least one shard of GitHub's has to succeed (there is no docs/tap-matrix/mac-only.json)" "$t/b.txt" && ok "version B is off: no plan without a shard" || fail "version B's plan is refused, but not for that: $(cat "$t/b.txt")"
@@ -808,7 +808,7 @@ PY
 }
 gate() {   # gate <want exit> <label> <reason|-> [variant] [extra args]
   github "${4:-}"
-  if PATH="$t/bin:$PATH" GITHUB_REPOSITORY=o/r python3 -I "$here/check_record.py" "$Y" --repo "$g" ${5:-} > "$t/gate.txt" 2>&1; then got=0; else got=1; fi
+  if PATH="$t/bin:$PATH" GITHUB_REPOSITORY=o/r python3 -I "${gate_tool:-$here}/check_record.py" "$Y" --repo "$g" ${5:-} > "$t/gate.txt" 2>&1; then got=0; else got=1; fi
   [ "$got" = "$1" ] || { cat "$t/gate.txt"; fail "$2 (exit $got, wanted $1)"; }
   [ "$3" = - ] || grep -q -- "$3" "$t/gate.txt" || { cat "$t/gate.txt"; fail "$2: exit $got, but not for '$3'"; }
   ok "$2"
@@ -930,36 +930,69 @@ edit "$whole"'; r["ci"]["mac"]["parts"][1]["attempts"]=[{"attempt": 1, "finished
 gate 0 "a repeated part is named in the gate's summary, with its reasons" "^- the Mac's part 2: attempt 2 repeated attempt 1: gl#0 R-L: missed window (TIMING: late)" "$joined"
 edit "$whole"'; r["ci"]["mac"]["otherRuns"]=[{"runId": "mac-local-1", "attempt": 1, "result": "failed", "failures": ["R-A in ga"], "methods": 1}]'
 gate 1 "a failed run of the Mac's own needs a reason too" "run mac-local-1 attempt 1 at this commit: failed (R-A in ga), with no written reason" "$joined"
-# Version B at the gate: the same signed record, with and without the owner's yes in the commit it is for.
-gate 0 "(control) a record with a shard needs no such file" - "" ; X0="$X"
-alone_() {   # alone_ <the file's text, or none> [python on r] [an earlier record's python on r]
+# Version B at the gate (mac_only.py), in the release workflow's build 102: the same signed record, with and without its file. The gate's own scripts,
+# with a stand-in for the one that reads which Xcode is here.
+gate_tool="$t/as-release"; cp -R "$here" "$gate_tool"; X0="$X"
+printf 'def versions():\n    return "Xcode 27.0 Build version 27A266a, CoreSimulator 1"\n' > "$gate_tool/toolchain.py"
+export GITHUB_WORKFLOW_REF=o/r/.github/workflows/ios-release.yml@refs/heads/main GITHUB_RUN_NUMBER=102
+alone_() {   # alone_ <python on the file `y`; y=None: no file> [python on r] [more in the file's commit] [a commit before the app's] [a commit after the record]
   git checkout -q "$X0"; git checkout -q -B "alone-$RANDOM"
-  if [ "$1" != none ]; then echo "$1" > docs/tap-matrix/mac-only.json; fi
-  if [ -n "${3:-}" ]; then mkdir -p releases/ios; python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); r["sha"]=sys.argv[2]; exec(sys.argv[3]); json.dump(r,open(f"releases/ios/{sys.argv[2]}.json","w"))' "$t/rec-alone.json" "$(printf 'e%.0s' $(seq 1 40))" "$3"; fi
-  git add -A; git commit -q --allow-empty -m "for version B"; X="$(git rev-parse HEAD)"; mkdir -p releases/ios
+  mkdir -p .github/workflows releases/ios; cp "$real/.github/workflows/ios-release.yml" .github/workflows/; cp "$real/docs/tap-matrix/release-xcode.json" docs/tap-matrix/
+  eval "${4:-true}"; git add -A; git commit -q --allow-empty -m "the app"; app="$(git rev-parse HEAD)"; echo "$yes" > "$t/yes.json"
+  put_ "$1"; eval "${3:-true}"; git add -A; git commit -q --allow-empty -m "the switch"; X="$(git rev-parse HEAD)"
   python3 -I - "$t/rec-alone.json" "$X" "$(git rev-parse "$X^{tree}")" "releases/ios/$X.json" "${2:-}" <<'PY'
-import json, sys
+import json, os, sys
 r = json.load(open(sys.argv[1])); r["sha"] = r["build"]["builtFrom"] = sys.argv[2]; r["build"]["tree"] = r["build"]["treeAtSha"] = sys.argv[3]
+try: r["ci"]["macOnly"] = json.load(open("docs/tap-matrix/mac-only.json"))
+except (OSError, ValueError): pass
 exec(sys.argv[5]); json.dump(r, open(sys.argv[4], "w"), sort_keys=True)
 PY
-  git add -A; git commit -qm "its record"; Y="$(git rev-parse HEAD)"
+  git add -A; git commit -qm "its record"
+  if [ -n "${5:-}" ]; then eval "$5"; git add -A; git commit -qm "later"; fi
+  Y="$(git rev-parse HEAD)"
+}
+put_() {   # put_ <python on `y`>: the file, for the app's commit; text: as it is
+  python3 -I - "$t/yes.json" "$app" "$1" <<'PY'
+import json, sys
+y = json.load(open(sys.argv[1])); y["app"] = sys.argv[2]; exec(sys.argv[3])
+if y is not None: open("docs/tap-matrix/mac-only.json", "w").write(y if isinstance(y, str) else json.dumps(y))
+PY
 }
 noshard="$joined"'; jobs[2:4]=[{"name": "shard ${{ matrix.shard }}/${{ needs.plan.outputs.count }}", "id": 11, "conclusion": "skipped", "runner_name": "", "runner_group_name": ""}]'
-alone_ "$yes"; gate 0 "version B with the owner's yes in its commit: accepted" "^NO TAP OF THIS RECORD WAS MADE ON A MACHINE OF GITHUB'S: all of them on our own Mac. The owner allowed it for TF TEST only, on .*TEST WORDS" "$noshard"
+says="^NO TAP OF THIS RECORD WAS MADE ON A MACHINE OF GITHUB'S: all of them on our own Mac. docs/tap-matrix/mac-only.json says the owner allowed it for TF TEST only, on .*TEST WORDS.*no proof of it"
+alone_ pass; gate 0 "version B with its file, for this app and this build: accepted, and the summary says so first" "$says" "$noshard"
 gate 1 "... never where attested records are required" "part of it ran on the Mac" "$noshard" --require-attested
 gate 1 "... not when GitHub's build failed" "its build job didn't pass" "$noshard"'; jobs[1]["conclusion"]="failure"'
 gate 1 "... not when a shard did run and failed" "shard jobs the record doesn't name" "$noshard"'; jobs[2]["conclusion"]="failure"'
-alone_ none; gate 1 "version B is off: the same record without the file is refused" "no shard of GitHub's in it: at least one shard of GitHub's has to succeed (there is no" "$noshard"
-refused_() { alone_ "$3" "${4:-}" "${5:-}"; gate 1 "$1" "$2" "$noshard"; }
-refused_ "... a yes that isn't the owner's" "isn't by the owner" "$(sed 's/"owner"/"a1d5375"/' <<< "$yes")"
-refused_ "... a yes without the owner's words" "doesn't give the owner's words" "${yes/TEST WORDS/ }"
-refused_ "... a yes that can't be read" "can't be read" "{"
-refused_ "... a yes for more than a week" "more than 7 days" "$(sed 's/"until": "[0-9]*/"until": "2999/' <<< "$yes")"
-refused_ "... a yes that is over" "and today is" "$(sed 's/20[0-9][0-9]-[0-9]*-[0-9]*/2026-12-01/g' <<< "$yes")" 'r["ci"]["macOnly"].update(date="2026-12-01", until="2026-12-01")'
-refused_ "... a record with other words than the file's" "aren't docs/tap-matrix/mac-only.json's" "$yes" 'r["ci"]["macOnly"]["ruling"]="other"'
-refused_ "... a record that says a tap was GitHub's" "how many of its cases ran where" "$yes" 'r["ranOn"]["github"]["cases"]=1; r["ranOn"]["mac"]["cases"]-=1'
-refused_ "... a second release on the same yes" "was for one release, and an earlier record used it" "$yes" "" "pass"
-X="$X0"; Y="$Y0"
+export GITHUB_RUN_NUMBER=103; gate 1 "... not by a second dispatch, which has another build number" "is for build 102, and this is build 103" "$noshard"
+unset GITHUB_RUN_NUMBER; gate 1 "... not without a build number" "is for build 102, and this is no run of the release workflow" "$noshard"; export GITHUB_RUN_NUMBER=102
+export GITHUB_WORKFLOW_REF=o/r/.github/workflows/other.yml@refs/heads/main; gate 1 "... not in another workflow's run 102" "this is no run of the release workflow" "$noshard"
+export GITHUB_WORKFLOW_REF=o/r/.github/workflows/ios-release.yml@refs/heads/main
+refused_() { alone_ "$3" "${4:-}" "${5:-}" "${6:-}" "${7:-}"; gate 1 "$1" "$2" "$noshard"; }
+refused_ "version B is off: the same record without the file is refused" "no shard of GitHub's in it: at least one shard of GitHub's has to succeed (there is no" 'y=None'
+refused_ "... a yes that isn't the owner's" "isn't by the owner" 'y["by"]="a1d5375"'
+refused_ "... a yes without the owner's words" "doesn't give the owner's words" 'y["ruling"]=" "'
+refused_ "... a yes that can't be read" "can't be read" 'y="{"'
+refused_ "... a yes for more than a week" "more than 7 days" 'y["until"]="2999-01-01"'
+refused_ "... a yes that is over" "and today is" 'y.update(date="2026-12-01", until="2026-12-02")'
+for form in 20261223 2026-W52-3 2026W523 2026-12-23T00:00 " 2026-12-23"; do for key in date until; do
+  refused_ "... $key as '$form'" "doesn't say from when to when, as YYYY-MM-DD" "y['$key']='$form'"; done; done
+refused_ "... a yes without a build number" "doesn't name the app's full commit and the build number" 'del y["build"]'
+refused_ "... a yes for a short commit" "doesn't name the app's full commit" 'y["app"]=y["app"][:12]'
+refused_ "... a yes for another app" "and that file alone" "y['app']='$X0'"
+refused_ "... a file that came with another change" "and that file alone" pass "" 'echo more > docs/more.txt'
+refused_ "... a record with other words than the file's" "aren't docs/tap-matrix/mac-only.json's" pass 'r["ci"]["macOnly"]["ruling"]="other"'
+refused_ "... a record that says a tap was GitHub's" "how many of its cases ran where" pass 'r["ranOn"]["github"]["cases"]=1; r["ranOn"]["mac"]["cases"]-=1'
+refused_ "... a second release on such a file" "was for one release, and an earlier record used it" pass "" "" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); r[\"result\"]=\"failed\"; json.dump(r, open(sys.argv[2],\"w\"))" "$t/rec-alone.json" "releases/ios/$(printf "e%.0s" $(seq 1 40)).json"'
+# A dispatch that failed used its number up: the file alone may change to the next one, and the taps stay good.
+alone_ pass "" "" "" 'put_ "y[\"build\"]=\"103\""'; gate 1 "the file changed to the next build: the old number is refused" "is for build 103, and this is build 102" "$noshard"
+export GITHUB_RUN_NUMBER=103; gate 0 "... and the next build is accepted, on the same taps" "$says" "$noshard"
+refused_ "... not when that commit changes something else" "covers" pass "" "" "" 'put_ "y[\"build\"]=\"103\""; echo other > docs/more.txt'
+refused_ "... nor when it is for another app then" "for another app now" pass "" "" "" "put_ 'y[\"build\"]=\"103\"; y[\"app\"]=\"$X0\"'"
+refused_ "... nor when the file is gone again" "at least one shard of GitHub's has to succeed" pass "" "" "" 'rm docs/tap-matrix/mac-only.json'
+unset GITHUB_WORKFLOW_REF GITHUB_RUN_NUMBER gate_tool; X="$X0"; Y="$Y0"
+edit 'pass'; git checkout -q -B with-shard "$Y"; echo '{}' > docs/tap-matrix/mac-only.json; git add -A; git commit -qm "a switch beside a record with shards"; Y="$(git rev-parse HEAD)"
+gate 1 "a record with shards gains nothing from such a file: it is another change" "covers" ""; Y="$Y0"
 unset GITHUB_REPOSITORY
 if PATH="$t/bin:$PATH" python3 -I "$here/check_record.py" "$Y" --repo "$g" > "$t/gate.txt" 2>&1; then fail "a hosted record with no repository to check it against passed"; fi
 grep -q "GITHUB_REPOSITORY" "$t/gate.txt" && ok "a hosted record is refused when there's no repository to check it against" || fail "no-repository reason"

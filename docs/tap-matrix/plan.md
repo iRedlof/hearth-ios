@@ -516,6 +516,19 @@ scripts/tap-matrix/, docs/tap-matrix/ and releases/ios/, and record signing (the
 review item I1) are what make an edited sign-off or record visible and refusable. Until that PR
 lands, a release's job summary prints every substitute with its sign-off, so a reviewer sees each one.
 
+### 10.1a Version B: a record without a shard of GitHub's (switched off)
+
+`docs/tap-matrix/mac-only.json` would let one release count although all its taps were made on our own Mac (`mac_only.py`). The file
+isn't in the repository, and without it the plan, the assembler and the gate refuse as before.
+
+- **It is no proof that the owner said yes.** `"by": "owner"` is a word in a file. The agents here work through the owner's own GitHub
+  account, so neither a commit's author nor an approval by that account shows who decided. The switch prevents accidents, no more. It is
+  added only after the owner's own message in the main chat, never on an agent's word.
+- It names one app commit and one TestFlight build number. The tested commit is that app and this file alone; the commit that adds or
+  changes the file changes nothing else. The build number is the release workflow's run number, so a second dispatch is refused.
+- After a failed dispatch a later commit may change the file, and only it, to the next number; the taps stay good.
+- Dates count only as YYYY-MM-DD, for seven days at most, and a committed record without a shard uses the file up.
+
 ### 10.2 Review fixes (independent review of 6df865b1, 2026-12-21)
 
 - C1: Lock Screen steps and closes are judged by Vision OCR of the card (every `all` word drawn); a

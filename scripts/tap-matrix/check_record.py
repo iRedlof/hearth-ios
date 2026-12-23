@@ -41,7 +41,7 @@ import datetime, fnmatch, hashlib, json, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import record, release_xcode, symptoms  # noqa: E402  (what a known-failing row may do: one definition)
-import conditions  # noqa: E402  (what the release waits for besides the record)
+import conditions, mac_only  # noqa: E402  (what the release waits for besides the record)
 import vanished  # noqa: E402  (what an earlier record tapped is still in the list)
 import scope_pins  # noqa: E402  (the pins and the approval's binding: one function for both scripts)
 
@@ -69,6 +69,14 @@ def record_files(x):
     return {f"releases/ios/{x}.json", f"releases/ios/{x}.reasons.json", conditions.proof_file(x)}
 
 
+def no_shard(raw):
+    """Whether a record says that none of its taps were made on GitHub's machines (version B, mac_only.py)."""
+    try:
+        return json.loads(raw)["ci"]["shardCount"] == 0
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
 def runs_said(rec, runs):
     ci = rec.get("ci")
     if not ci:
@@ -93,8 +101,8 @@ def hosts(rec):
     said = {place: f"{v.get('cases')} of {(rec.get('cases') or {}).get('total')} cases ran on {name} ({', '.join(v.get('surfaces') or [])})"
             for (place, v), name in zip(on.items(), ("GitHub", "the Mac"))}
     only = ci.get("macOnly") or {}
-    first = [f"NO TAP OF THIS RECORD WAS MADE ON A MACHINE OF GITHUB'S: all of them on our own Mac. The owner allowed it for {only.get('testflight')} only, "
-             f"on {only.get('date')}: \"{only.get('ruling')}\""] if ci.get("shardCount") == 0 else []
+    first = [f"NO TAP OF THIS RECORD WAS MADE ON A MACHINE OF GITHUB'S: all of them on our own Mac. docs/tap-matrix/mac-only.json says the owner "
+             f"allowed it for {only.get('testflight')} only, on {only.get('date')}: \"{only.get('ruling')}\". That file is no proof of it."] if ci.get("shardCount") == 0 else []
     return first + [(f"A Mac run on GitHub's build: {said['github']}; {said['mac']}, on its own word" if mac else f"A run on GitHub: {said['github']}")
             + f". {ci.get('shardCount')} GitHub shard(s)" + (f" and {len(mac.get('parts') or [])} part(s) of the Mac's" if mac else "")
             + f", all on one build, with {rec.get('xcode')}, {rec.get('runtime')}.", built] + (["Run again: " + "; ".join(again) + "."] if again else []) \
@@ -292,7 +300,9 @@ def main():
         if git(repo, "merge-base", "--is-ancestor", x, sha, check=False).returncode != 0:
             continue
         changed = [f for f in git(repo, "diff", "--no-renames", "-z", "--name-only", x, sha).stdout.split("\0") if f]
-        if set(changed) <= record_files(x):
+        # (The file of version B may change after the taps, to the next build number: only for a record without a shard, and judged below.)
+        more = {mac_only.FILE} if mac_only.FILE in changed and no_shard(git(repo, "show", f"{sha}:releases/ios/{x}.json", check=False).stdout) else set()
+        if set(changed) <= record_files(x) | more:
             candidates.append(x)
     if not candidates:
         return refuse(f"no record in releases/ios/ covers {sha[:12]} (a record for an ancestor counts only "
@@ -339,11 +349,11 @@ def main():
         if "ci" in rec or str(rec.get("runner", "")).startswith("github-actions"):
             import ci_provenance  # noqa: E402  (here, so a copy of this script alone still runs a Mac record)
             alone = isinstance(rec.get("ci"), dict) and rec["ci"].get("shardCount") == 0
-            if alone:   # version B: off unless the commit holds the owner's yes
-                import mac_only  # noqa: E402
-                held = record_history(repo, sha)
-                no = mac_only.refusal(show(x, mac_only.FILE), rec["ci"], datetime.datetime.now(datetime.timezone.utc).date(),
-                                      None if held is None else [r for name, _, r in held if name != x])
+            if alone:   # version B: off unless the commit holds its file (mac_only.py)
+                _, no = mac_only.refusal(
+                    show(x, mac_only.FILE), at_commit(mac_only.FILE), rec["ci"], datetime.datetime.now(datetime.timezone.utc).date(),
+                    mac_only.release_build(os.environ), [r for name, _, r in held if name != x],
+                    lambda app: mac_only.commit_fault(lambda *a: git(repo, *a, check=False), app, x, sha))
                 why += [f"no shard of GitHub's in it: {no}"] if no else []
                 alone = not no
             why += ci_provenance.refusals(x, rec, raw, os.environ.get("GITHUB_REPOSITORY", ""), alone)
