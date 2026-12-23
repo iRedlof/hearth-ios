@@ -72,19 +72,16 @@ def release_build(env):
 
 
 def commit_fault(git, app, x, sha):
-    """Why `x`, tested, isn't `app` and the file alone, or why the file came or changed together with something else; None: all in order.
-    `git(*args)` runs git in the release's repo and has returncode and stdout."""
-    def changed(a, b):
-        p = git("diff", "--no-renames", "-z", "--name-only", a, b)
-        return {f for f in p.stdout.split("\0") if f} if p.returncode == 0 else None
-    if git("merge-base", "--is-ancestor", app, x).returncode != 0 or changed(app, x) != {FILE}:
-        return f"the tested commit {x[:12]} isn't {app[:12]}, which {FILE} names, and that file alone"
-    log = git("rev-list", "--full-history", f"{app}..{sha}", "--", FILE)
-    wrote = log.stdout.split() if log.returncode == 0 else []
-    if len(wrote) != 1:
-        return f"{FILE} has to be written once, by one commit, and {len(wrote)} did"
-    if changed(f"{wrote[0]}^1", wrote[0]) != {FILE}:
-        return f"{wrote[0][:12]} writes {FILE} and changes something else too"
+    """Why the tested commit `x` isn't the one that adds the file, and nothing else, right on top of `app`, or why the file was written again up to
+    the release `sha`; None: all in order. `git(*args)` runs git in the release's repo and has returncode and stdout."""
+    def lines(*args, sep=None):
+        p = git(*args)
+        return [f for f in p.stdout.split(sep) if f] if p.returncode == 0 else None
+    if lines("rev-list", "--parents", "-n", "1", x) != [x, app] or lines("diff", "--no-renames", "-z", "--name-only", app, x, sep="\0") != [FILE]:
+        return f"the tested commit {x[:12]} isn't {app[:12]}, which {FILE} names, and that file alone, added by the next commit"
+    wrote = lines("rev-list", "--full-history", f"{app}..{sha}", "--", FILE)
+    if wrote != [x]:
+        return f"{FILE} has to be written once, by one commit, and " + ("that can't be read" if wrote is None else f"{len(wrote)} did")
     return None
 
 
