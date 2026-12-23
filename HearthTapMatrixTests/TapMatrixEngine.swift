@@ -102,6 +102,7 @@ final class TapMatrix {
     /// no result, or any recorded failure the scope doesn't allow, "*" included, fails the XCTest method.
     private func finish(method: String) {
         listenAfterTheLast()
+        if holds > 0 { NSLog("TAPMATRIX-HOLDS %d taps waited for a planned read, %.0f s in all", holds, heldBack) }
         caseStart()   // nothing is left to start: what the last tap sent after its verdict
         if launches > Render.maxLaunchesPerTest {
             record(gid: method, row: "*", target: "app launches", pass: false, detail: "\(launches) launches, at most \(Render.maxLaunchesPerTest)")
@@ -151,7 +152,7 @@ final class TapMatrix {
     /// still refused by `systemOverlay`.
     @discardableResult
     private func launch(_ args: [String], appearance: Render.Appearance, demoHouse: Bool) -> XCUIApplication {
-        launches += 1
+        launches += 1; launchedAt = Date().timeIntervalSince1970
         return Render.launch(args, appearance: appearance, demoHouse: demoHouse)
     }
 
@@ -1198,11 +1199,51 @@ final class TapMatrix {
         return false
     }
 
+    /// What the widgets of this method have read so far, what the card's own one reads, and when Hearth was last launched.
+    private var planned = PlannedReads(), ownRead = "", launchedAt = 0.0
+    /// The taps that waited for a planned read, how long in all, and whether the last one did.
+    private var holds = 0, heldBack: TimeInterval = 0, heldLast = false
+
+    private func takeReads() -> Bool {
+        let log = stubLog(since: planned.end)
+        if log.readable { planned.take(log.entries, end: log.end) }
+        return log.readable
+    }
+
+    /// Before a tap that may cause no read: waits while a widget's planned read is due, then until the log is quiet. The fault, or nil.
+    /// `watch`: how long the tap is watched beyond the usual.
+    private func clearOfPlannedReads(watch: TimeInterval = 0) -> String? {
+        heldLast = false
+        guard catcher == "widget" else { return quietLog() ? nil : "NOT TAPPED: the card's own reads didn't end in 45 s" }
+        let began = Date()
+        var due = ""
+        defer {
+            if heldLast {
+                holds += 1; heldBack += Date().timeIntervalSince(began)
+                NSLog("TAPMATRIX-HOLD ends after %.0f s: %@", Date().timeIntervalSince(began), due)
+            }
+        }
+        while true {
+            guard takeReads() else { return "NOT TAPPED: the stub's log couldn't be read" }
+            switch PlannedReads.hold(PlannedReads.last(planned.reads, since: launchedAt), own: ownRead, now: Date().timeIntervalSince1970, needs: PlannedReads.tapTakes + watch) {
+            case .missed(let why): return "NOT TAPPED, not run: the card's planned read didn't come in \(Int(PlannedReads.limit)) s more than its 15 min: \(why)"
+            case .wait(let why):
+                if !heldLast { heldLast = true; due = why; NSLog("TAPMATRIX-HOLD starts: %@", why) }
+                Thread.sleep(forTimeInterval: 2)
+            case .go:
+                guard quietLog() else { return "NOT TAPPED: the card's own reads didn't end in 45 s" }
+                guard takeReads() else { return "NOT TAPPED: the stub's log couldn't be read" }
+                // Quiet took its own time: another one may be due by now.
+                if PlannedReads.hold(PlannedReads.last(planned.reads, since: launchedAt), own: ownRead, now: Date().timeIntervalSince1970, needs: PlannedReads.tapTakes + watch) == .go { return nil }
+            }
+        }
+    }
+
     /// Before a tap that must reach no key of a Home Screen card (beside a key, a blank point, a text): its log is quiet
     /// and its catcher's count is known, and `expect` then asks for no read and exactly one more taken. The fault, or nil.
     private func expectCaught(_ expect: inout [String: Any]) -> String? {
         guard catcher != nil else { return nil }
-        guard quietLog() else { return "NOT TAPPED: the card's own reads didn't end in 45 s" }
+        if let why = clearOfPlannedReads(watch: expect["quietFor"] as? Double ?? 0) { return why }
         let taken = blankTaps()
         if taken == -1 { return "NOT TAPPED: the catcher's count can't be read" }
         expect["noReads"] = true; expect["blankTaps"] = taken
@@ -1255,7 +1296,11 @@ final class TapMatrix {
         guard ensureBase(frame: frame, base: base, reseed: reseed) else { return fault(baseFault ?? "base not shown") }
         if let overlay = systemOverlay() { return fault("OVERLAY: \(overlay)") }
         let noop = t.expect["outcome"] as? String == "noop"
-        guard quietLog() else { return fault("NOT TAPPED: the card's own reads didn't end in 45 s") }
+        if noop {   // held here, before anything is measured
+            if let why = clearOfPlannedReads(watch: t.expect["quietFor"] as? Double ?? 0) { return fault(why) }
+        } else {
+            guard quietLog() else { return fault("NOT TAPPED: the card's own reads didn't end in 45 s") }
+        }
         // The key is where it was when the point was chosen: else the tap would be beside nothing, or on it.
         // A tile whose command ran can say "Turning off…" for more than 20 s: it gets up to 90 to settle.
         func inPlace(_ now: CGRect) -> Bool {
@@ -1273,6 +1318,7 @@ final class TapMatrix {
         var expect = t.expect
         if noop {
             if let why = expectCaught(&expect) { return fault(why) }
+            if heldLast, !inPlace(frame()) { return fault("NOT TAPPED: '\(t.key.label)' moved while the tap was held") }
         }
         let before = noop ? freshBodyHash(frame()) : bodyHash(frame())
         if noop { keysBefore = liveKeys(in: frame()); sigBefore = cardSignature(frame()) }
@@ -2414,6 +2460,12 @@ final class TapMatrix {
                 return record(gid: gid, row: "*", target: "locate \(marker)", pass: false, detail: "HARNESS FAULT: \(fault)")
             }
         }
+        ownRead = group["ownRead"] as? String ?? ""
+        if frame != nil, group["alone"] as? Bool == true {   // a Gate: no other widget of Hearth's may read while it taps
+            let there = hearthWidgets()
+            if let fault = Self.aloneFault(there) { return record(gid: gid, row: "*", target: "the Home Screen", pass: false, detail: "NOT TAPPED, not run: \(fault)") }
+            frame = findWidget(marker: marker)
+        }
         if let frame { NSLog("TAPMATRIX widget %@ (%@) at %@", gid, widgetFamily, "\(frame)") }
         guard let found = frame else {
             Render.shot("tapmatrix__\(gid)__missing", group: "tap-matrix", reached: gid, shows: "widget missing", source: "SpringBoard")
@@ -2882,6 +2934,29 @@ final class TapMatrix {
 
     /// Why the widget just placed isn't proven Hearth's: SpringBoard's own icon around it must be Hearth's (Apple's
     /// Batteries has the same title). Which of Hearth's it is, its marker and identity say.
+    /// Hearth's widgets on every page of the Home Screen, by where each is drawn; nil: the pages couldn't be walked to their end.
+    private func hearthWidgets() -> [String]? {
+        home()
+        for _ in 0..<6 { springboard.swipeRight(); Thread.sleep(forTimeInterval: 0.4) }
+        var there: [String] = [], ended = false
+        for page in 0..<8 {
+            let screen = springboard.frame
+            let here = nodes().filter { $0.type == .icon && $0.label == "Hearth" && $0.frame.width > 120 && screen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+            there += here.map { "page \(page + 1) at \(Int($0.frame.minX)),\(Int($0.frame.minY)), \(Int($0.frame.width))×\(Int($0.frame.height))" }
+            if springboard.descendants(matching: .any)["App Library"].exists { ended = true; break }
+            springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8)
+        }
+        NSLog("TAPMATRIX Hearth's widgets on the Home Screen: %@", ended ? "\(there)" : "not known, its last page wasn't reached")
+        home()
+        return ended ? there : nil
+    }
+
+    /// A Gate runs with its own widget only (pure, self-tested).
+    static func aloneFault(_ widgets: [String]?) -> String? {
+        guard let widgets else { return "which widgets of Hearth's are on the Home Screen isn't known" }
+        return widgets.count == 1 ? nil : "\(widgets.count) widgets of Hearth's are on the Home Screen, not its own alone: \(widgets)"
+    }
+
     private func notHearths(_ frame: CGRect) -> String? {
         let owners = nodes().filter { $0.type == .icon && $0.frame.width > 120 && $0.frame.insetBy(dx: -4, dy: -4).contains(frame) }.map(\.label)
         return Self.isHearths(owners) ? nil : "the widget found after placing is \(owners.isEmpty ? "nobody's" : "\(owners)"), not Hearth's"
@@ -4744,7 +4819,8 @@ final class TapMatrix {
                               judged: StubLog, last: StubLog, seq: Int) -> String? {
         let after = homeSeenAt.timeIntervalSince1970
         judgedTap = JudgedTap(gid: gid, row: row, target: target, seq: seq, log: last, launches: launches,
-                              rechecks: front == "hearth" ? .init(app: 1, after: after) : Self.rechecks(outcome, after: after))
+                              rechecks: front == "hearth" ? .init(app: 1, after: after) : Self.rechecks(outcome, after: after),
+                              noReads: expect["noReads"] as? Bool == true)
         defer { setupFault = nil }
         return setupFault ?? Self.crashFault(outcome: outcome, front: front, state: hearth.state)
             ?? Self.sealFault(judged: judged, last: last, was: judgedTap?.rechecks ?? .init())
@@ -4754,7 +4830,7 @@ final class TapMatrix {
 
     /// The last tap judged, and the log as its verdict saw it.
     private struct JudgedTap {
-        let gid: String, row: String, target: String, seq: Int, log: StubLog, launches: Int, rechecks: StubLog.Rechecks
+        let gid: String, row: String, target: String, seq: Int, log: StubLog, launches: Int, rechecks: StubLog.Rechecks, noReads: Bool
         let at = Date()   // when it was judged: from here only the next case's start hears what it still sends
     }
     private var judgedTap: JudgedTap?
@@ -4774,6 +4850,18 @@ final class TapMatrix {
     static let sendWait: TimeInterval = 12   // `judge`'s own wait for a send
     static func lastListen(longest: TimeInterval) -> TimeInterval { max(sendWait, longest) }
 
+    /// A widget's read between two taps, after a tap that may cause none, that the widget hadn't planned: it was late, not absent. Every such
+    /// read is written down. Not asked where a launch of Hearth made the widgets read, nor of ChargePoint's card, which reads by its own rule.
+    private func unplannedRead(after tap: JudgedTap, in now: StubLog) -> String? {
+        guard tap.noReads, catcher == "widget", tap.gid == runningGroup, launches == tap.launches, now.readable, tap.log.readable else { return nil }
+        let late = now.entries.dropFirst(tap.log.entries.count).compactMap(PlannedReads.read)
+        guard let first = late.first else { return nil }
+        guard takeReads(), let from = planned.reads.lastIndex(of: first) else { return "LATE: a widget read after the verdict, and the log before it couldn't be read" }
+        let said = PlannedReads.between(planned.reads, from: from, tapped: lastTap.timeIntervalSince1970, launched: launchedAt)
+        for line in said.lines { NSLog("TAPMATRIX-READ between taps: %@", line) }
+        return said.unplanned.map { "LATE: a widget read that no plan explains: \($0)" }
+    }
+
     /// Where the next case starts in the log: read together with everything since the last tap, so nothing falls
     /// between two cases (review of 7f18434f, C). What was sent after a verdict fails that tap's row. Each launch the
     /// harness made since may re-check the plugs once.
@@ -4785,7 +4873,7 @@ final class TapMatrix {
         let now = stubLog(since: tap.seq)
         var allowed = tap.rechecks
         allowed.app += launches - tap.launches
-        if let fault = Self.sealFault(judged: tap.log, last: now, was: tap.rechecks, now: allowed) ?? Self.silentSince(judged: tap.log, now: now) {
+        if let fault = Self.sealFault(judged: tap.log, last: now, was: tap.rechecks, now: allowed) ?? Self.silentSince(judged: tap.log, now: now) ?? unplannedRead(after: tap, in: now) {
             let next = currentCase
             currentCase = nil   // charged to the last tap, not to the case about to start
             record(gid: tap.gid, row: tap.row, target: "\(tap.target) (after its verdict)", pass: false, detail: fault)

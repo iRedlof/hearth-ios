@@ -1034,6 +1034,11 @@ def near_state(gallery, family, marker, identity, keys, rules, seed=None, safety
             "keys": keys, "rules": rules, "safety": safety, "hides": list(hides)}
 
 
+# Patterns over a widget's request, its path and the template it asks for (PlannedReads.swift). A card not named here waits for any widget's.
+OWN_READ = {"Home Alarm": "^/api/states/alarm_control_panel\\.", "Thermostat": "^/api/states/climate\\.", "Lights": "^/api/template .*states\\.light",
+            "Favourites": "^/api/states/(switch|fan|input_boolean)\\.", "Quick": "^/api/states/script\\."}
+
+
 def near_card(sid):
     """What a near group's card must and must not draw before any tap."""
     return dict({"identity": NEAR[sid]["identity"]}, **({"hides": NEAR[sid]["hides"]} if NEAR[sid]["hides"] else {}))
@@ -1649,7 +1654,7 @@ def cases():
                   extra={"identity": spec["identity"]})
     for method, gid, sid, rules, proof in near_groups():
         add_group(gid, method, "widget", NEAR[sid]["seed"], [],
-                  extra=dict(near_card(sid), near=rules, **({"proofOnly": True} if proof else {})))
+                  extra=dict(near_card(sid), near=rules, **({"proofOnly": True} if proof else {}), **({"alone": True} if method.endswith("Gate") else {})))
     # Each Alarm card with other keys than the usual one, opened and read, never tapped: its keys' names and areas for a few seconds' cost.
     for sid in ("AlarmArmed", "AlarmMoving", "AlarmOneDoor", "AlarmOneDoorUnlocked"):
         add_group(f"near:{sid}:Read", "testNearReadCards", "widget", NEAR[sid]["seed"], [], extra=dict(near_card(sid), near=[], proofOnly=True))
@@ -1671,6 +1676,8 @@ def cases():
         add_group(f"app:{i // 6}", f"testAppScreens{i // 6:02d}", "app", {}, APP_EXTRA[i:i + 6])
     for i in range(0, len(APP_SHEETS), 6):
         add_group(f"app:sheets:{i // 6}", f"testAppSheets{i // 6:02d}", "app", {}, APP_SHEETS[i:i + 6])
+    for g in groups:   # what the card's own widget reads by itself every 15 minutes: a tap waits for that read, not for another widget's
+        if g["surface"] == "widget" and g["seed"].get("gallery") in OWN_READ: g["ownRead"] = OWN_READ[g["seed"]["gallery"]]
     return groups
 
 
@@ -2624,6 +2631,46 @@ final class TapMatrixTests: XCTestCase {{
     }}
 
     /// QA-177: the near-key rules tap a reading at its point closest to the key, and never nothing.
+    /// PlannedReads: which taps wait, which are never made, and which read between two taps is the first one's doing. Times from the proof's log (N2).
+    private func plannedReadsSelfTest() {{
+        typealias P = PlannedReads
+        let climate = "/api/states/climate.hallway", light = "/api/template {{{{ states.light }}}}", own = "^/api/states/climate\\\\."
+        func r(_ t: Double, _ asked: String?) -> P.Read {{ P.Read(t: t, asked: asked) }}
+        func held(_ reads: [P.Read], at now: Double, own: String = own, launched: Double = 0, needs: Double = 30) -> String {{
+            switch P.hold(P.last(reads, since: launched), own: own, now: now, needs: needs) {{ case .go: "go"; case .wait: "wait"; case .missed: "missed" }}
+        }}
+        let one = [r(1808, climate)]
+        XCTAssertEqual(held([], at: 5000), "go", "nothing read, nothing planned"); XCTAssertEqual(held(one, at: 1900), "go", "held with nothing due")
+        XCTAssertEqual(held(one, at: 2677), "go"); XCTAssertEqual(held(one, at: 2679), "wait", "a planned read could fall into the watch")
+        XCTAssertEqual(held(one, at: 2640, needs: 65), "go"); XCTAssertEqual(held(one, at: 2644, needs: 65), "wait", "a longer watch needs a longer quiet")
+        XCTAssertEqual(held(one, at: 2947), "wait"); XCTAssertEqual(held(one, at: 2948), "missed", "waited past the limit")
+        // Every gap of the proof's log: held before each, released by it.
+        for (last, next) in [(1808.0, 2712.0), (2712, 3632), (3632, 4592), (4592, 5506), (5506, 6411)] {{
+            XCTAssertEqual(held([r(last, climate)], at: next - 1), "wait", "\\(next)"); XCTAssertEqual(held([r(last, climate), r(next, climate)], at: next + 4), "go", "\\(next)")
+        }}
+        // Another card's read is waited for too, but one that never comes (iOS leaves a card alone that isn't drawn) stops nothing after its limit.
+        let two = [r(1970, light), r(2712, climate)]
+        XCTAssertEqual(held(two, at: 2850), "wait"); XCTAssertEqual(held(two, at: 3120), "go"); XCTAssertEqual(held(two, at: 3120, own: "states\\\\.light"), "missed"); XCTAssertEqual(held(two, at: 3120, own: ""), "missed")
+        // Hearth's launch makes them all read again. What a key reads for its own command alone is no plan.
+        XCTAssertEqual(held([r(100, climate), r(900, climate)], at: 990, launched: 890), "go"); XCTAssertEqual(held([r(100, climate)], at: 990, launched: 890), "go")
+        XCTAssertEqual(held([r(100, nil), r(100.2, "/api/states/light.kitchen")], at: 1000, own: ""), "go"); XCTAssertEqual(held([r(50, climate), r(100, nil), r(101, climate)], at: 980), "wait")
+        // Between two taps: only what was planned is nobody's doing.
+        func doing(_ reads: [P.Read], from: Int, tapped: Double) -> String? {{ P.between(reads, from: from, tapped: tapped).unplanned }}
+        XCTAssertNil(doing([r(1808, climate), r(2712, climate)], from: 1, tapped: 2690)); XCTAssertNil(doing(one, from: 1, tapped: 1900), "no read at all")
+        XCTAssertNotNil(doing([r(1808, climate), r(2400, climate)], from: 1, tapped: 2390), "a read that wasn't planned was nobody's")
+        XCTAssertNotNil(doing([r(1808, climate), r(2400, light)], from: 1, tapped: 2390), "a card read for the first time after a tap")
+        XCTAssertNotNil(doing([r(1808, climate), r(2000, light), r(2712, climate), r(2712.3, light)], from: 2, tapped: 2690), "another card's planned read hid the tap's own")
+        XCTAssertNotNil(P.between([r(900, climate), r(2712, climate)], from: 1, tapped: 2690, launched: 1700).unplanned, "a plan from before Hearth's launch")
+        XCTAssertNil(doing([r(1808, climate), r(2712, climate), r(2712.4, climate)], from: 1, tapped: 2690), "one read in two requests")
+        XCTAssertEqual(P.between([r(1808, climate), r(2712, climate)], from: 1, tapped: 2690).lines.count, 1, "a read between two taps wasn't written down")
+        // Whose request it is, and a command among them.
+        func entry(_ method: String, _ path: String, _ agent: String = "HearthWidgets/1 CFNetwork", _ body: [String: Any] = [:]) -> [String: Any] {{ ["t": 7.0, "method": method, "path": path, "headers": ["User-Agent": agent], "body": body] }}
+        XCTAssertEqual(P.read(entry("GET", climate)), r(7, climate)); XCTAssertNil(P.read(entry("GET", climate, "Hearth/1 CFNetwork")), "the app's own read"); XCTAssertNil(P.read([:]))
+        XCTAssertEqual(P.read(entry("POST", "/api/template", "HearthWidgets/1", ["template": "x states.light"])), r(7, "/api/template x states.light")); XCTAssertEqual(P.read(entry("POST", "/api/services/light/turn_off")), r(7, nil))
+        // A read 0.4 s after a tap fails it, planned or not: the rule isn't asked about the plan.
+        for reads in [1, 2] {{ XCTAssertFalse(TapMatrix.caught(reads: reads, noReads: true, was: 4, now: 5), "a planned read excused a tap") }}
+    }}
+
     func testSelfNear() {{
         XCTAssertNil(NearPoints.selfTest())
         // A tap that must reach no key: caught by the card's catcher exactly once, and nothing read (review of c7164d63).
@@ -2634,6 +2681,10 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: nil), "a count that vanished passed")
         XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: nil, now: nil), "a build with no catcher: a read still fails")
         XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: nil, now: nil))
+        // A Gate has its own widget on the Home Screen and no other of Hearth's.
+        XCTAssertNil(TapMatrix.aloneFault(["page 1"])); XCTAssertNotNil(TapMatrix.aloneFault(["page 1", "page 2"]), "a second widget of Hearth's was let in")
+        XCTAssertNotNil(TapMatrix.aloneFault([])); XCTAssertNotNil(TapMatrix.aloneFault(nil), "a Home Screen nobody read")
+        plannedReadsSelfTest()
         // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
         XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
         XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))

@@ -62,6 +62,20 @@ def mac_methods(cases, methods, surfaces, named=()):
     return [m for m in methods if m in on and (on[m] <= set(surfaces) or m in named)]
 
 
+def alone(cases):
+    """The methods that need a Simulator to themselves (a Gate: another card's widget would read while it taps). The self-tests place none."""
+    return {g["method"] for g in cases["groups"] if g.get("alone")}
+
+
+def crowded(parts, single):
+    """The first of `single` that shares its part with another method, or None."""
+    for ms in parts:
+        ms = [m for m in ms if m not in SELF_TESTS]
+        if len(ms) > 1 and single & set(ms):
+            return next(m for m in ms if m in single)
+    return None
+
+
 def split(methods, n, weights, first=0.0):
     """Longest-first onto the lightest shard (ties: the lower index); each shard keeps run order. first: what the first one already has."""
     cost = {m: float(weights.get(m, DEFAULT_SECONDS)) for m in methods}
@@ -77,10 +91,11 @@ def longest_minutes(methods, seconds):
     return SETUP_MINUTES + SETTLE_MINUTES * (len(methods) + 1) + seconds / 60
 
 
-def mac_parts(methods, weights):
+def mac_parts(methods, weights, single=frozenset()):
     """The Mac's methods in parts of about MAC_PART_SECONDS, the self-tests all in the first. Fixed here, before any tap:
-    the Mac runs them by number and never splits again. A stopped part costs only itself."""
-    cost = {m: max(60.0, float(weights.get(m, DEFAULT_SECONDS)) - MAC_START_LESS) for m in SELF_TESTS + methods}
+    the Mac runs them by number and never splits again. A stopped part costs only itself. Each of `single` is a part of its own, after the others."""
+    single, methods = [m for m in methods if m in single], [m for m in methods if m not in single]
+    cost = {m: max(60.0, float(weights.get(m, DEFAULT_SECONDS)) - MAC_START_LESS) for m in SELF_TESTS + methods + single}
     own = sum(cost[m] for m in SELF_TESTS)
     n = 1
     while True:
@@ -89,6 +104,7 @@ def mac_parts(methods, weights):
             break
         n += 1
     parts[0] = SELF_TESTS + parts[0]
+    parts, loads = parts + [[m] for m in single], loads + [cost[m] for m in single]
     return [{"index": i, "methods": ms, "expectedSeconds": round(load)} for i, (ms, load) in enumerate(((ms, l) for ms, l in zip(parts, loads) if ms), 1)]
 
 
@@ -129,10 +145,13 @@ def main():
         mac = {"surfaces": surfaces, "named": named, "methods": SELF_TESTS + there}
         if not there or len(mac["methods"]) == len(methods):
             print("ci_plan: --mac-surfaces leaves the Mac or the shards nothing to run"); return 2
-        mac["parts"], mac["repeats"] = mac_parts(there, weights), repeats.LIMIT
+        mac["parts"], mac["repeats"] = mac_parts(there, weights, alone(cases)), repeats.LIMIT
     hosted = [m for m in methods if not mac or m not in mac["methods"]]
     n = min(a.shards, len(hosted))
     parts, loads = split(hosted, n, weights)
+    shared = crowded(parts, alone(cases))
+    if shared:
+        print(f"ci_plan: {shared} needs a Simulator to itself: give it to the Mac (--mac-surfaces), or name it alone"); return 2
     plan = {"sha": a.sha, "scope": a.scope, "only": a.only, "record": a.record, "shardCount": n,
             "selfTests": SELF_TESTS, "methods": methods, "mac": mac,
             "shards": [{"index": k + 1, "methods": parts[k], "expectedSeconds": round(loads[k])} for k in range(n)]}

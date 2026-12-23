@@ -825,6 +825,16 @@ proof = {g["method"] for g in near if g.get("proofOnly")}; standing = {g["method
 assert proof and standing <= set(picked()) and not proof & set(picked())
 for sc in scopes: assert not (proof | standing) & set(picked(scope=sc)), sc
 one = sorted(proof)[0]; assert picked(only=one) == [one]
+# A Gate needs a Simulator to itself, and every widget group knows what its own card reads.
+assert {g["method"] for g in near if g.get("alone")} == {g["method"] for g in near if g["method"].endswith("Gate")} and len({g["method"] for g in near if g.get("alone")}) == 9
+early = runsh[runsh.index("# A Gate needs a Simulator to itself"):].split("|| exit 2")[0]; rule_ = re.search(r"-c '\n(.*?)' ", early, re.S).group(1)
+def together(only): return subprocess.run([sys.executable, "-I", "-c", rule_, docs + "cases.json", only], capture_output=True, text=True).stderr
+assert "needs a Simulator to itself" in together("testNearAlarmGate,testNearLightsLargeGate") and "needs a Simulator to itself" in together("testApp,testNearAlarmGate") and together("testNearAlarmGate") == together("testApp,testNearAlarm") == ""
+assert {g["ownRead"] for g in near if g["seed"].get("gallery") == "Home Alarm"} == {"^/api/states/alarm_control_panel\\."}
+engine_ = open(sys.argv[1] + "/../../HearthTapMatrixTests/TapMatrixEngine.swift", encoding="utf-8").read(); hold = engine_[engine_.index("private func nearTap("):]; hold = hold[:hold.index("\n    }\n")]
+assert hold.index("clearOfPlannedReads(") < hold.index("func inPlace(") < hold.index("expectCaught(&expect)") < hold.index("freshBodyHash(") < hold.index("caseStart()") < hold.index("        tap("), "something measured before the hold is used after it"
+assert engine_.count("PlannedReads.hold(") == 2 and "PlannedReads" not in engine_[engine_.index("    private func judge(gid"):engine_.index("    private func restore(gid")], "a verdict asks about the plan"
+print("ok   gate: a Gate runs alone, its taps wait before anything is measured, and no verdict asks about the plan")
 print("ok   QA-177: run.sh leaves the proof's repeats out of a full run and all of them out of any scope; --only runs one")
 for g, r in rules:
     o = r["expect"]
@@ -917,9 +927,10 @@ for sid, st in cases.NEAR.items():
         assert all(c["entity"].count(".") == 1 for c in e["calls"]), sid
         if "set_temperature" in e["service"]: assert sorted(c["step"] for c in e["calls"]) == [-1.0, 1.0], sid
 for n in ("near", "nearTap"): assert fn(n)
-t = fn("nearTap"); order = ["quietLog()", "sameFrame(", "expectCaught(&expect)", "caseStart()", "tap(CGPoint"]
+t = fn("nearTap"); order = ["clearOfPlannedReads(", "quietLog()", "sameFrame(", "expectCaught(&expect)", "caseStart()", "tap(CGPoint"]
 assert [t.index(x) for x in order] == sorted(t.index(x) for x in order), "the key's place, the quiet log and the catcher's count are read before the tap"
-c = fn("expectCaught"); assert c.index("quietLog()") < c.index("blankTaps()") and 'expect["noReads"] = true; expect["blankTaps"] = taken' in c
+w = fn("clearOfPlannedReads"); assert w.index("case .missed(let why): return") < w.index("case .go:") < w.index("guard quietLog() else { return") < w.index("== .go { return nil }") and w.count("return nil }") == 1, "a tap goes ahead without its quiet moment"
+c = fn("expectCaught"); assert c.index("clearOfPlannedReads(") < c.index("blankTaps()") and 'expect["noReads"] = true; expect["blankTaps"] = taken' in c
 j = fn("judge"); assert 'pass = pass && Self.caught(reads: after.reads, noReads: noReads, was: landed?.0, now: landed?.1)\n        case "reads"' in j
 print("ok   QA-177: an edge tap needs its own key's command; a no-op beside a key reads nothing and lands on the catcher")
 import importlib.util

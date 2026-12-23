@@ -20551,6 +20551,7 @@
     "^Arm home$"
    ],
    "method": "testWidget00",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -20733,6 +20734,7 @@
     "^Raise heat setpoint, now "
    ],
    "method": "testWidget01",
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -20874,6 +20876,7 @@
     "^Raise heat to, now "
    ],
    "method": "testWidget02",
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "small",
     "gallery": "Thermostat",
@@ -21028,6 +21031,7 @@
     "^Check again$"
    ],
    "method": "testWidget03",
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -21162,6 +21166,7 @@
     "^Favourites$"
    ],
    "method": "testWidget04",
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -21275,6 +21280,7 @@
     "^Quick actions$"
    ],
    "method": "testWidget05",
+   "ownRead": "^/api/states/script\\.",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -21575,6 +21581,7 @@
     "^Sign in$"
    ],
    "method": "testWidgetSetupIntent",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -21617,6 +21624,7 @@
    ],
    "id": "ws:alarm-unconfirmed",
    "method": "testWidgetState00",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -21659,6 +21667,7 @@
    ],
    "id": "ws:alarm-noanswer",
    "method": "testWidgetState00",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -21706,6 +21715,7 @@
    ],
    "id": "ws:alarm-working",
    "method": "testWidgetState01",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -21738,6 +21748,7 @@
    ],
    "id": "ws:alarm-nodoor",
    "method": "testWidgetState01",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "args": [
      "-tapMatrixNoDoor"
@@ -21835,6 +21846,7 @@
    ],
    "id": "ws:lock-held",
    "method": "testWidgetState02",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -21915,6 +21927,7 @@
    ],
    "id": "ws:lock-jammed",
    "method": "testWidgetState02",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -21986,6 +21999,7 @@
    ],
    "id": "ws:garage-moving",
    "method": "testWidgetState03",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -22096,6 +22110,7 @@
    ],
    "id": "ws:garage-double-open",
    "method": "testWidgetState03",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -22206,6 +22221,7 @@
    ],
    "id": "ws:garage-double-close",
    "method": "testWidgetState04",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -22313,6 +22329,7 @@
    ],
    "id": "ws:garage-double-old",
    "method": "testWidgetState04",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -22468,6 +22485,7 @@
    ],
    "id": "ws:alarm-double-check",
    "method": "testWidgetState05",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -22552,6 +22570,7 @@
    ],
    "id": "ws:thermo-choices",
    "method": "testWidgetState05",
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -22595,6 +22614,7 @@
    ],
    "id": "ws:thermo-failed",
    "method": "testWidgetState06",
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -22627,6 +22647,7 @@
    ],
    "id": "ws:thermo-small-lit",
    "method": "testWidgetState06",
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "small",
     "gallery": "Thermostat",
@@ -22654,6 +22675,7 @@
    ],
    "id": "ws:thermo-xxxl",
    "method": "testWidgetState07",
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "contentSize": "accessibility-extra-extra-extra-large",
     "family": "medium",
@@ -22760,6 +22782,7 @@
    ],
    "id": "ws:tiles-unavailable",
    "method": "testWidgetState08",
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -22796,6 +22819,7 @@
    ],
    "id": "ws:quick-unavailable",
    "method": "testWidgetState09",
+   "ownRead": "^/api/states/script\\.",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -22885,6 +22909,7 @@
    ],
    "id": "ws:lights-unavailable",
    "method": "testWidgetState09",
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -22923,6 +22948,7 @@
    ],
    "id": "ws:lights-pending",
    "method": "testWidgetState10",
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "confirmAfter": 20,
     "family": "medium",
@@ -22961,6 +22987,7 @@
    ],
    "id": "ws:lights-double",
    "method": "testWidgetState10",
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -23125,6 +23152,7 @@
    ],
    "id": "ws:thermo-greyed",
    "method": "testWidgetState11",
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -23167,6 +23195,7 @@
    ],
    "id": "ws:thermo-greyed-working",
    "method": "testWidgetState11",
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -23210,6 +23239,7 @@
    ],
    "id": "ws:fav-double",
    "method": "testWidgetState12",
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -23253,6 +23283,7 @@
    ],
    "id": "ws:fav-running",
    "method": "testWidgetState12",
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -23336,6 +23367,7 @@
    ],
    "id": "ws:fav-noanswer",
    "method": "testWidgetState13",
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -23389,6 +23421,7 @@
    ],
    "id": "ws:fav-notsent",
    "method": "testWidgetState13",
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -23430,6 +23463,7 @@
    ],
    "id": "ws:quick-double",
    "method": "testWidgetState14",
+   "ownRead": "^/api/states/script\\.",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -23473,6 +23507,7 @@
    ],
    "id": "ws:quick-running",
    "method": "testWidgetState14",
+   "ownRead": "^/api/states/script\\.",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -23524,6 +23559,7 @@
    ],
    "id": "ws:quick-notconfirmed",
    "method": "testWidgetState15",
+   "ownRead": "^/api/states/script\\.",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -23575,6 +23611,7 @@
    ],
    "id": "ws:quick-notrun",
    "method": "testWidgetState15",
+   "ownRead": "^/api/states/script\\.",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -23659,6 +23696,7 @@
    ],
    "id": "ws:thermo-limit",
    "method": "testWidgetState16",
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -23702,6 +23740,7 @@
    ],
    "id": "ws:thermo-working",
    "method": "testWidgetState16",
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -23734,6 +23773,7 @@
    ],
    "id": "ws:thermo-limit-low",
    "method": "testWidgetState17",
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -23778,6 +23818,7 @@
    ],
    "id": "ws:lights-page-next",
    "method": "testWidgetState17",
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -23830,6 +23871,7 @@
    ],
    "id": "ws:lights-page-back",
    "method": "testWidgetState18",
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -23888,6 +23930,7 @@
    ],
    "id": "ws:lights-page-last",
    "method": "testWidgetState18",
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -23955,6 +23998,7 @@
    ],
    "id": "ws:lights-page-end",
    "method": "testWidgetState19",
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -24013,6 +24057,7 @@
    ],
    "id": "ws:lights-page-tile",
    "method": "testWidgetState19",
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -24072,6 +24117,7 @@
    ],
    "id": "ws:lights-page-double",
    "method": "testWidgetState20",
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -24117,6 +24163,7 @@
    ],
    "id": "ws:lights-page-large",
    "method": "testWidgetState20",
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "large",
     "gallery": "Lights",
@@ -24171,6 +24218,7 @@
    ],
    "id": "ws:quick-late",
    "method": "testWidgetState21",
+   "ownRead": "^/api/states/script\\.",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -24218,6 +24266,7 @@
    ],
    "id": "ws:quick-late-fail",
    "method": "testWidgetState21",
+   "ownRead": "^/api/states/script\\.",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -24270,6 +24319,7 @@
    ],
    "id": "ws:lights-page-large-back",
    "method": "testWidgetState22",
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "large",
     "gallery": "Lights",
@@ -24393,6 +24443,7 @@
     "^Sign in$"
    ],
    "method": "testWidgetSignedOut00",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -24487,6 +24538,7 @@
     "^Sign in$"
    ],
    "method": "testWidgetSignedOut01",
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -24642,6 +24694,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -24700,6 +24753,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -24758,6 +24812,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -24840,6 +24895,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -24923,6 +24979,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25006,6 +25063,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25089,6 +25147,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25127,6 +25186,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25167,6 +25227,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25205,6 +25266,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25245,6 +25307,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25283,6 +25346,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25323,6 +25387,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25361,6 +25426,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25401,6 +25467,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25439,6 +25506,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25479,6 +25547,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25514,6 +25583,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25549,6 +25619,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25584,6 +25655,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25619,6 +25691,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25657,6 +25730,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25697,6 +25771,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25735,6 +25810,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25775,6 +25851,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25813,6 +25890,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25853,6 +25931,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25891,6 +25970,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25931,6 +26011,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -25969,6 +26050,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26009,6 +26091,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26044,6 +26127,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26079,6 +26163,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26114,6 +26199,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26149,6 +26235,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26187,6 +26274,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26227,6 +26315,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26265,6 +26354,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26305,6 +26395,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26343,6 +26434,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26383,6 +26475,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26421,6 +26514,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26461,6 +26555,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26499,6 +26594,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26539,6 +26635,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26574,6 +26671,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26609,6 +26707,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26644,6 +26743,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26679,6 +26779,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26717,6 +26818,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26757,6 +26859,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26795,6 +26898,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26835,6 +26939,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26873,6 +26978,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26913,6 +27019,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26951,6 +27058,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -26991,6 +27099,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -27029,6 +27138,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -27069,6 +27179,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -27104,6 +27215,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -27139,6 +27251,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -27174,6 +27287,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -27209,6 +27323,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -27218,6 +27333,7 @@
    "surface": "widget"
   },
   {
+   "alone": true,
    "cases": [],
    "id": "near:Alarm:Gate",
    "identity": [
@@ -27500,6 +27616,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -27577,6 +27694,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -27636,6 +27754,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -27695,6 +27814,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -27754,6 +27874,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -27786,6 +27907,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -27905,6 +28027,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -27974,6 +28097,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -28022,6 +28146,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -28097,6 +28222,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28173,6 +28299,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28249,6 +28376,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28325,6 +28453,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28374,6 +28503,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28425,6 +28555,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28474,6 +28605,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28525,6 +28657,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28574,6 +28707,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28625,6 +28759,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28674,6 +28809,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28725,6 +28861,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28774,6 +28911,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28825,6 +28963,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28871,6 +29010,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28917,6 +29057,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -28963,6 +29104,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29009,6 +29151,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29058,6 +29201,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29109,6 +29253,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29158,6 +29303,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29209,6 +29355,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29258,6 +29405,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29309,6 +29457,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29358,6 +29507,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29409,6 +29559,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29458,6 +29609,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29509,6 +29661,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29555,6 +29708,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29601,6 +29755,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29647,6 +29802,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29693,6 +29849,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29742,6 +29899,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29793,6 +29951,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29842,6 +30001,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29893,6 +30053,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29942,6 +30103,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -29993,6 +30155,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30042,6 +30205,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30093,6 +30257,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30142,6 +30307,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30193,6 +30359,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30239,6 +30406,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30285,6 +30453,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30331,6 +30500,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30377,6 +30547,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30397,6 +30568,7 @@
    "surface": "widget"
   },
   {
+   "alone": true,
    "cases": [],
    "id": "near:AlarmArmed:Gate",
    "identity": [
@@ -30606,6 +30778,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30676,6 +30849,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30746,6 +30920,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30816,6 +30991,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30878,6 +31054,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -30920,6 +31097,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -30957,6 +31135,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -30995,6 +31174,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31033,6 +31213,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31071,6 +31252,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31114,6 +31296,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31159,6 +31342,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31202,6 +31386,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31247,6 +31432,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31290,6 +31476,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31335,6 +31522,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31378,6 +31566,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31423,6 +31612,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31466,6 +31656,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31511,6 +31702,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31551,6 +31743,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31591,6 +31784,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31631,6 +31825,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31671,6 +31866,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31685,6 +31881,7 @@
    "surface": "widget"
   },
   {
+   "alone": true,
    "cases": [],
    "id": "near:AlarmMoving:Gate",
    "identity": [
@@ -31760,6 +31957,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31824,6 +32022,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -31899,6 +32098,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "args": [
      "-tapMatrixNoGarage"
@@ -31942,6 +32142,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "args": [
      "-tapMatrixNoGarage"
@@ -31996,6 +32197,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32051,6 +32253,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32106,6 +32309,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32161,6 +32365,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32205,6 +32410,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32251,6 +32457,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32295,6 +32502,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32341,6 +32549,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32385,6 +32594,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32431,6 +32641,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32475,6 +32686,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32521,6 +32733,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32565,6 +32778,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32611,6 +32825,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32652,6 +32867,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32693,6 +32909,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32734,6 +32951,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32775,6 +32993,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32787,6 +33006,7 @@
    "surface": "widget"
   },
   {
+   "alone": true,
    "cases": [],
    "hides": [
     "Garage"
@@ -32913,6 +33133,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -32996,6 +33217,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33034,6 +33256,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33091,6 +33314,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "args": [
      "-tapMatrixNoGarage"
@@ -33139,6 +33363,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "args": [
      "-tapMatrixNoGarage"
@@ -33182,6 +33407,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33226,6 +33452,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33270,6 +33497,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33314,6 +33542,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33363,6 +33592,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33414,6 +33644,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33463,6 +33694,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33514,6 +33746,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33563,6 +33796,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33614,6 +33848,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33663,6 +33898,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33714,6 +33950,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33763,6 +34000,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33814,6 +34052,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33860,6 +34099,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33906,6 +34146,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33952,6 +34193,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -33998,6 +34240,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -34015,6 +34258,7 @@
    "surface": "widget"
   },
   {
+   "alone": true,
    "cases": [],
    "hides": [
     "Garage"
@@ -34093,6 +34337,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -34163,6 +34408,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -34272,6 +34518,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "small",
     "gallery": "Thermostat",
@@ -34346,6 +34593,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "small",
     "gallery": "Thermostat",
@@ -34410,6 +34658,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -34475,6 +34724,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -34540,6 +34790,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -34605,6 +34856,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -34643,6 +34895,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -34691,6 +34944,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -34729,6 +34983,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -34777,6 +35032,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -34815,6 +35071,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -34863,6 +35120,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -34901,6 +35159,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -34949,6 +35208,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -34987,6 +35247,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -35035,6 +35296,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -35073,6 +35335,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -35121,6 +35384,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -35159,6 +35423,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -35207,6 +35472,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -35245,6 +35511,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -35293,6 +35560,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -35331,6 +35599,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -35379,6 +35648,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -35417,6 +35687,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -35465,6 +35736,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -35474,6 +35746,7 @@
    "surface": "widget"
   },
   {
+   "alone": true,
    "cases": [],
    "id": "near:ThermoSmall:Gate",
    "identity": [
@@ -35664,6 +35937,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "small",
@@ -35785,6 +36059,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -35859,6 +36134,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -35943,6 +36219,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36028,6 +36305,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36113,6 +36391,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36198,6 +36477,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36236,6 +36516,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36284,6 +36565,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36322,6 +36604,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36370,6 +36653,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36408,6 +36692,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36456,6 +36741,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36494,6 +36780,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36542,6 +36829,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36580,6 +36868,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36628,6 +36917,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36666,6 +36956,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36714,6 +37005,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36752,6 +37044,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36800,6 +37093,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36838,6 +37132,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36886,6 +37181,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36924,6 +37220,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -36972,6 +37269,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -37010,6 +37308,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -37058,6 +37357,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -37067,6 +37367,7 @@
    "surface": "widget"
   },
   {
+   "alone": true,
    "cases": [],
    "id": "near:ThermoMedium:Gate",
    "identity": [
@@ -37317,6 +37618,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -37434,6 +37736,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -37466,6 +37769,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -37538,6 +37842,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -37621,6 +37926,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -37674,6 +37980,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -37728,6 +38035,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -37782,6 +38090,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -37836,6 +38145,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -37875,6 +38185,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -37961,6 +38272,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -38000,6 +38312,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -38086,6 +38399,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -38125,6 +38439,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -38211,6 +38526,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -38250,6 +38566,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -38336,6 +38653,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -38375,6 +38693,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -38461,6 +38780,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -38470,6 +38790,7 @@
    "surface": "widget"
   },
   {
+   "alone": true,
    "cases": [],
    "id": "near:LightsMedium:Gate",
    "identity": [
@@ -38606,6 +38927,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -38640,6 +38962,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -38712,6 +39035,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "large",
     "gallery": "Lights",
@@ -38795,6 +39119,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "seed": {
     "family": "large",
     "gallery": "Lights",
@@ -38848,6 +39173,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -38902,6 +39228,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -38956,6 +39283,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39010,6 +39338,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39049,6 +39378,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39135,6 +39465,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39174,6 +39505,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39260,6 +39592,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39299,6 +39632,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39385,6 +39719,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39424,6 +39759,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39510,6 +39846,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39549,6 +39886,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39635,6 +39973,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39644,6 +39983,7 @@
    "surface": "widget"
   },
   {
+   "alone": true,
    "cases": [],
    "id": "near:LightsLarge:Gate",
    "identity": [
@@ -39780,6 +40120,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39813,6 +40154,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/template .*states\\.light",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -39884,6 +40226,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -39956,6 +40299,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -40008,6 +40352,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40061,6 +40406,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40114,6 +40460,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40167,6 +40514,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40205,6 +40553,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40280,6 +40629,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40318,6 +40668,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40393,6 +40744,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40431,6 +40783,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40506,6 +40859,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40544,6 +40898,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40619,6 +40974,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40657,6 +41013,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40732,6 +41089,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40765,6 +41123,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -40836,6 +41195,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "seed": {
     "family": "large",
     "gallery": "Favourites",
@@ -40908,6 +41268,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "seed": {
     "family": "large",
     "gallery": "Favourites",
@@ -40960,6 +41321,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41013,6 +41375,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41066,6 +41429,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41119,6 +41483,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41157,6 +41522,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41232,6 +41598,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41270,6 +41637,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41345,6 +41713,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41383,6 +41752,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41458,6 +41828,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41496,6 +41867,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41571,6 +41943,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41609,6 +41982,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41684,6 +42058,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "large",
@@ -41755,6 +42130,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -41807,6 +42183,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -41859,6 +42236,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -41912,6 +42290,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -41965,6 +42344,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -42018,6 +42398,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -42056,6 +42437,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -42111,6 +42493,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -42149,6 +42532,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -42204,6 +42588,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -42242,6 +42627,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -42297,6 +42683,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -42335,6 +42722,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -42390,6 +42778,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -42428,6 +42817,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -42483,6 +42873,7 @@
      ]
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -43589,6 +43980,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -43628,6 +44020,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -43668,6 +44061,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -43708,6 +44102,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -43748,6 +44143,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -43788,6 +44184,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -43827,6 +44224,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -43867,6 +44265,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -43907,6 +44306,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -43947,6 +44347,7 @@
      "within": 20
     }
    ],
+   "ownRead": "^/api/states/script\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -43968,6 +44369,7 @@
    ],
    "method": "testNearReadCards",
    "near": [],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -43995,6 +44397,7 @@
    ],
    "method": "testNearReadCards",
    "near": [],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -44019,6 +44422,7 @@
    ],
    "method": "testNearReadCards",
    "near": [],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -44041,6 +44445,7 @@
    ],
    "method": "testNearReadCards",
    "near": [],
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "args": [
@@ -44083,6 +44488,7 @@
      "unusable": true
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -44124,6 +44530,7 @@
      "unusable": true
     }
    ],
+   "ownRead": "^/api/states/climate\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -44210,6 +44617,7 @@
    ],
    "id": "near:Working",
    "method": "testNearWorking",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
     "gallery": "Home Alarm",
@@ -44485,6 +44893,7 @@
    ],
    "id": "near:Working:P2",
    "method": "testNearWorkingP2",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -44765,6 +45174,7 @@
    ],
    "id": "near:Working:P3",
    "method": "testNearWorkingP3",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -45045,6 +45455,7 @@
    ],
    "id": "near:Working:P4",
    "method": "testNearWorkingP4",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",
@@ -45325,6 +45736,7 @@
    ],
    "id": "near:Working:P5",
    "method": "testNearWorkingP5",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
    "proofOnly": true,
    "seed": {
     "family": "medium",

@@ -137,6 +137,12 @@ if [ -n "$minutes" ]; then
   [ "$record" = 0 ] || { echo "run.sh: a recorded run has no time limit; use --no-record"; exit 2; }
 fi
 tree_clean || { echo "run.sh: the fresh tree isn't exactly $sha"; exit 2; }
+# A Gate needs a Simulator to itself (another card's widget would read while it taps). Each call makes one: a Gate is the only method it names.
+[ -z "$only" ] || python3 -I -c '
+import json, sys
+single = {g["method"] for g in json.load(open(sys.argv[1]))["groups"] if g.get("alone")}; asked = [m for m in sys.argv[2].split(",") if m]
+if len(asked) > 1 and single & set(asked): sys.exit("run.sh: %s needs a Simulator to itself: --only it alone" % sorted(single & set(asked))[0])' \
+  docs/tap-matrix/cases.json "$only" || exit 2
 if [ -n "$scope" ] && ! python3 -I -c 'import json,sys; a=(json.load(open(sys.argv[1])).get(sys.argv[2]) or {}).get("approval") or {}; sys.exit(0 if a.get("text") and a.get("id") else 1)' docs/tap-matrix/scopes.json "$scope"; then
   echo "run.sh: scope '$scope' has no owner approval in docs/tap-matrix/scopes.json"; exit 2
 fi

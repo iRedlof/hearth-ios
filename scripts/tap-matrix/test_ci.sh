@@ -80,6 +80,15 @@ refuses() {   # refuses <label> <words> -- args…
   if out="$(python3 -I "$here/ci_plan.py" --sha "$sha" --out "$t/x.json" "$@" 2>&1)"; then fail "$label (it planned)"; fi
   echo "$out" | grep -q -- "$words" && ok "$label" || fail "$label: refused, but not for '$words' ($out)"
 }
+refuses "two Gates on one Simulator are refused" "testNearAlarmGate needs a Simulator to itself" -- --shards 1 --only testNearAlarmGate,testNearLightsLargeGate
+refuses "... and a Gate beside another method" "needs a Simulator to itself" -- --shards 1 --only testNearAlarmGate,testApp
+python3 -I "$here/ci_plan.py" --sha "$sha" --shards 1 --only testNearAlarmGate --out "$t/alone.json" >/dev/null 2>&1 && ok "one Gate by itself is planned, with the self-tests" || fail "a Gate alone was refused"
+python3 -I "$here/ci_plan.py" --sha "$sha" --shards 1 --only testDeepLinks,testApp,testNearAlarmGate,testNearLightsLargeGate,testNearAlarm --mac-surfaces testApp,widget --out "$t/alone.json" >/dev/null 2>&1
+python3 -I - "$t/alone.json" <<'PY' && ok "on the Mac each Gate is a part of its own, after the others" || fail "a Gate shares its part"
+import json, sys
+parts = [q["methods"] for q in json.load(open(sys.argv[1]))["mac"]["parts"]]
+sys.exit(0 if parts[-2:] == [["testNearAlarmGate"], ["testNearLightsLargeGate"]] and not any("Gate" in m for q in parts[:-2] for m in q) and sum(map(len, parts)) == 8 + 4 else 1)
+PY
 refuses "a recorded run with --only is refused (clean runs only)" "a recorded run is a clean run" -- --shards 4 --record --only testApp
 refuses "a scope with no owner approval is refused" "has no owner approval" -- --shards 4 --scope no-such-scope
 refuses "--only naming no method is refused" "names no method" -- --shards 4 --only testNoSuchMethod

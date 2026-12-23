@@ -158,7 +158,9 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     > "$work/test-$m.log" 2>&1 &
   xb=$!
   # Watchdog (it holds both locks while it runs): xcodebuild has been seen to linger after its tests
-  # finished (2026-12-20, ~8 min). 5 min after the suite's end line, or 60 min in all, it is stopped.
+  # finished (2026-12-20, ~8 min). 5 min after the suite's end line, or at its limit, it is stopped: 60 min, and 100 for a Gate
+  # (up to 69 taps at 57 s, stopped at 60 min on 2026-12-22), its waits for planned reads included.
+  limit="$(python3 -I -c 'import json, sys; print(6000 if any(g.get("alone") for g in json.load(open(sys.argv[1]))["groups"] if g["method"] == sys.argv[2]) else 3600)' "$cases_path" "$m")" || limit=3600
   started=$(date +%s); ended=""; watchdog=false; lost=""
   while kill -0 "$xb" 2>/dev/null; do
     now=$(date +%s)
@@ -166,7 +168,7 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     if [ -z "$ended" ] && grep -q "Test Suite 'Selected tests' \(passed\|failed\)" "$work/test-$m.log" 2>/dev/null; then ended=$now; fi
     # 5 min after the suite's end (xcodebuild writes a large result bundle after a long method:
     # recorded run 1 stopped 6 methods at 60 s), 60 min in all. A stop still fails the record.
-    if { [ -n "$ended" ] && [ $((now - ended)) -gt 300 ]; } || [ $((now - started)) -gt 3600 ]; then
+    if { [ -n "$ended" ] && [ $((now - ended)) -gt 300 ]; } || [ $((now - started)) -gt "$limit" ]; then
       log "  $m: xcodebuild lingered; stopped by the watchdog"; watchdog=true; kill "$xb" 2>/dev/null; sleep 3; kill -9 "$xb" 2>/dev/null
       break
     fi
