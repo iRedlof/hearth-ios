@@ -17,7 +17,10 @@ private enum QuickPanelCopy {
 /// The Quick actions widget: "4 actions" on the rail, up to four script chips in the body.
 public func quickPanel(_ snap: QuickSnapshot) -> TilePanel {
     let unreachable = snap.state == .failed
-    let tiles = panelNamedTiles(snap.keys.map { quickTile($0, unreachable: unreachable) })
+    let tiles = panelNamedTiles(snap.keys.map { key in
+        quickTile(key, unreachable: unreachable)
+            .with(tileRunLook(snap.runs[key.id], on: nil, now: snap.drawnAt, readAt: snap.runsReadAt))
+    })
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !tiles.isEmpty,
                              choice: QuickPanelCopy.choose, empty: QuickPanelCopy.empty,
                              chooseKey: QuickPanelCopy.chooseKey)
