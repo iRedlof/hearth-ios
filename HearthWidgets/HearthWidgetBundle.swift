@@ -203,11 +203,12 @@ struct QuickProvider: TimelineProvider {
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuickEntry>) -> Void) {
         WidgetTimelineServe.serve(kind: "com.rohit.hearth.quick", family: context.family, completion: completion) { [family = context.family] in
+            let scope = HaConfigStore.requestScope()
             let snap = await QuickProvider.fetch()
             // Read after the entities: a run that ended meanwhile is drawn ended.
             let runs = TileRunRuntime.runs(of: snap.keys.map(\.id))
             let now = Date()
-            let history = TileCardRuntime.draw(quickPanel(snap), kind: "com.rohit.hearth.quick", family: family, now: now)
+            let history = TileCardRuntime.draw(quickPanel(snap), kind: "com.rohit.hearth.quick", family: family, scope: scope, now: now)
             let dates = Set([now] + tileRunRedrawDates(runs, after: now) + history.redrawDates(tileRunEndings(runs), after: now)).sorted()
             let entries = dates.map {
                 QuickEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now).after(history))
@@ -219,7 +220,8 @@ struct QuickProvider: TimelineProvider {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "quick") != nil { return .loading }
         #endif
-        return await fetchQuickSnapshot(HaConfigStore.load(), names: TileCardRuntime.names())
+        let account = HaConfigStore.context()
+        return await fetchQuickSnapshot(account?.config, names: TileCardRuntime.names(scope: account?.scope))
     }
 }
 
@@ -255,11 +257,12 @@ struct FavouritesProvider: TimelineProvider {
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<FavouritesEntry>) -> Void) {
         WidgetTimelineServe.serve(kind: "com.rohit.hearth.favourites", family: context.family, completion: completion) { [family = context.family] in
+            let scope = HaConfigStore.requestScope()
             let snap = await FavouritesProvider.fetch()
             // Read after the entities: a run that ended meanwhile is drawn ended.
             let runs = TileRunRuntime.runs(of: snap.items.map(\.id))
             let now = Date()
-            let history = TileCardRuntime.draw(favouritesPanel(snap), kind: "com.rohit.hearth.favourites", family: family, now: now)
+            let history = TileCardRuntime.draw(favouritesPanel(snap), kind: "com.rohit.hearth.favourites", family: family, scope: scope, now: now)
             let dates = Set([now] + tileRunRedrawDates(runs, after: now) + history.redrawDates(tileRunEndings(runs), after: now)).sorted()
             let entries = dates.map {
                 FavouritesEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now).after(history))
@@ -271,7 +274,8 @@ struct FavouritesProvider: TimelineProvider {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "favourites") != nil { return .loading }
         #endif
-        return await fetchFavouritesSnapshot(HaConfigStore.load(), names: TileCardRuntime.names())
+        let account = HaConfigStore.context()
+        return await fetchFavouritesSnapshot(account?.config, names: TileCardRuntime.names(scope: account?.scope))
     }
 }
 

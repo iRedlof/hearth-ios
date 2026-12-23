@@ -42,7 +42,7 @@ public enum HaConfigStore {
         catch let error as CocoaError where error.code == .fileReadCorruptFile {
             saved = try store.replaceConfig(config)
         }
-        if saved.scope != before?.scope { CarLiveSnapshot.clear() }
+        if saved.scope != before?.scope { CarLiveSnapshot.clear(); TileCardRuntime.clear() }
         // Kept as a one-time migration source for older installations. Reads use the file context.
         defaults.set(data, forKey: key)
         defaults.set(saved.scope, forKey: scopeKey)
@@ -67,6 +67,7 @@ public enum HaConfigStore {
         guard let store else { throw HaError("Shared storage is unavailable. Please reopen Hearth.") }
         let saved = try store.replaceConfig(nil)
         CarLiveSnapshot.clear()
+        TileCardRuntime.clear()
         defaults.removeObject(forKey: key)
         defaults.set(saved.scope, forKey: scopeKey)
     }

@@ -114,10 +114,13 @@ public struct TileCardHistoryStore: Sendable {
     /// Records what `panel` draws in `slot` (its widget and size). Without a record of what it drew before, or
     /// one that can't be read or written, every tile waits. It is written before WidgetKit has the timeline: if iOS ends the extension in between
     /// and the next one comes over `tileMovedHoldsFor` later, that change has no wait.
-    public func draw(_ panel: TilePanel, slot: String, now: Date) -> TileCardHistory {
+    /// `isCurrent`: the account the tiles were read from is still signed in, asked under the record's lock; if it
+    /// isn't, nothing is written, for the record holds its tiles' names.
+    public func draw(_ panel: TilePanel, slot: String, now: Date, isCurrent: () -> Bool) -> TileCardHistory {
         var drawn = TileCardHistory.unknown(drawing: panel, at: now)
         do {
             try storage.update { data in
+                guard isCurrent() else { return nil }
                 let known = Self.decode(data), all = known ?? [:]
                 if known != nil, let before = all[slot] { drawn = before.drawing(TileCardDrawn(panel), at: now) }
                 return all[slot] == drawn ? nil : try JSONEncoder().encode(all.merging([slot: drawn]) { _, new in new })

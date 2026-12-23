@@ -10,8 +10,13 @@ public struct TileNameStore: Sendable {
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "TileNames")
     private let storage: any CpBrainModeStorage
     private let scope: String
+    /// Whether this account is still signed in; asked under the record's lock, so a read that was on its way at
+    /// sign-out never writes the names again (`HaConfigStore.clear`).
+    private let isCurrent: @Sendable () -> Bool
 
-    public init(storage: any CpBrainModeStorage, scope: String) { self.storage = storage; self.scope = scope }
+    public init(storage: any CpBrainModeStorage, scope: String, isCurrent: @escaping @Sendable () -> Bool) {
+        self.storage = storage; self.scope = scope; self.isCurrent = isCurrent
+    }
 
     /// This account's names by entity id.
     public func names() -> [String: String] {
@@ -25,6 +30,7 @@ public struct TileNameStore: Sendable {
     func keep(_ read: [String: String], chosen: Set<String>) {
         do {
             try storage.update { data in
+                guard isCurrent() else { return nil }
                 let before = Self.decode(data)
                 let mine = (before[scope] ?? [:]).merging(read) { _, new in new }.filter { chosen.contains($0.key) }
                 return before == [scope: mine] ? nil : try JSONEncoder().encode([scope: mine])
