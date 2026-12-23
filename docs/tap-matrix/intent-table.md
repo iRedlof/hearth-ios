@@ -408,7 +408,8 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | APP-SIGNIN-GO | SignInView (HA not ready) | Sign in / a discovered server | HA web sign-in (`ASWebAuthenticationSession`); on success Home, plus device picks if a slot is open | as expected | OK (the web auth itself can't be automated: substitute in plan §6) |
 | APP-HOME-PULL | Home | pull to refresh | brain plug refresh + reload | as expected | OK |
 | APP-HOME-BANNER | Home · HA needs sign-in | SignInBanner | the HA sign-in | → the HA page (one tap short) | MISMATCH (QA-96) |
-| APP-HOME-GETSTARTED | Home · first run | Get-started steps | only the current step row is tappable (F-104, #297), read as "Step 1 of 1, …"; it opens the HA page / device picks / the how-to | every step had a key until #297 | MISMATCH (QA-103) |
+| APP-HOME-GETSTARTED | Home · first run | Get-started: the current step's key ("Connect", "Choose", "How"), at the right end of its row | only the current step's key acts by touch; VoiceOver reads the row as one button that does the same (F-104, #297; wording by the coordinator, 2026-12-22). It opens the HA page / device picks / the how-to | every step had a key until #297 | MISMATCH (QA-103) |
+| APP-HOME-GETSTARTED-ROW | Home · first run | Get-started: the current step's row, away from its key | no-op: nothing is sent and no page opens (F-104, #297; the coordinator, 2026-12-22) | as expected (the practice run of 2026-12-22) | NEW (coordinator, 2026-12-22) |
 | APP-HOME-ADD | Home | "+" and the strip's Add tile | AddWidgetGallery | as expected | OK |
 | APP-HOME-STRIP | Home | a strip tile | that widget's page | as expected | OK |
 | APP-HOME-STRIP-LIGHTS | Home · Your widgets | the Lights tile, after a sideways scroll when it's off the screen | the Lights widget's own page; nothing is sent to Home Assistant | as expected | OK |

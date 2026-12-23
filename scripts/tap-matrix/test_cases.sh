@@ -304,7 +304,7 @@ for gid, g in seeds.items():
             if "tapTwice" in s: assert set(s) - {"nth"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
             if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
             if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
-            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set())   # each beside the step it qualifies
+            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 # A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges, and only once an app is in
@@ -319,6 +319,11 @@ routes = "".join(open(f"HearthKit/Sources/HearthKit/{f}", encoding="utf-8").read
 for host in set(re.findall(r'"([a-z-]+)"', links.split("= [", 1)[1])) & {"thermostat-readings", "car-readings", "lights", "chargepoint-details", "chargepoint-excluded", "home"}:
     assert f'hearth://{host}"' in routes or f'"{host}"' in routes, ("the app routes no such link", host)
 print("ok   a page's own link is waited for, in both judges; nothing else is")
+# A row whose title takes no touch: its switch or menu is tapped beside it; Get started's row at its key, and once away from it (F-104).
+titled = {l: [c["row"] for g in seeds.values() for c in g["cases"] for t in c["target"].get("steps") or [] if t.get("appTap") == l] for l in ("Watch-only", "Start hour")}
+assert titled == {"Watch-only": [], "Start hour": []}, titled
+first = {c["row"]: (c["target"]["steps"][0].get("at"), c["expect"]["outcome"], c["expect"].get("screen")) for c in seeds["app:first-run"]["cases"]}
+assert first == {"APP-HOME-GETSTARTED": ([0.9, 0.5], "appShows", None), "APP-HOME-GETSTARTED-ROW": ([0.5, 0.5], "appAbsent", "home")}, first
 assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {" in open("HearthTapMatrixTests/TapMatrixEngine.swift").read()
 # A label tapped in the app is one the app's source has ("Goodnight" was tapped where the row says "Goodnight key").
 import glob
@@ -327,7 +332,7 @@ MADE = {"3 AM", "HBR7-14", "Step 1 of 1"}   # put together as the app runs: a ti
 for gid, g in seeds.items():
     for c in g["cases"]:
         for s in c["target"].get("steps") or []:
-            for label in (s.get("appTap"), s.get("appSwitch"), s.get("stripTap")):
+            for label in (s.get("appTap"), s.get("appSwitch"), s.get("appBeside"), s.get("stripTap")):
                 assert not label or label in MADE or f'"{label}"' in words, ("no source has this label", gid, c["row"], label)
 # Every tile of "Your widgets" once, and the words that prove its page are the app's own, never what another tile's case proves.
 strip = {c["target"]["steps"][0]["stripTap"]: c["expect"] for g in seeds.values() for c in g["cases"] if "stripTap" in (c["target"].get("steps") or [{}])[0]}
@@ -656,7 +661,7 @@ assert asked and all("hittability: isButton" in l or "hittability: false" in l o
 # Every key and text is read again just before its tap, and an app's key is tapped only once it holds still.
 target = eng[eng.index("struct Target {"):]; target = target[:target.index("\n    }\n")]
 assert target.index("tapFault(") < target.index("engine.tap("), "a target is tapped before it is read again"
-app = eng[eng.index("private func perform("):]; app = app[:app.index("\n    }\n")]; assert app.count("tapAppKey(") == 4 and app.count("tapStill(") == 2 and "query.element" not in app
+app = eng[eng.index("private func perform("):]; app = app[:app.index("\n    }\n")]; assert app.count("tapAppKey(") == 5 and app.count("tapStill(") == 2 and "query.element" not in app
 # An app key below the fold is scrolled to as a person does (run of 3ec9b22e: "Card style" at y 1124 was refused), a few times at most.
 key = fun("tapAppKey"); assert "scrolls: Int = 6" in key and "scrolls: scrolls - 1, sought: key" in key and "if let sought, !Self.sameKey(found[key].match, sought)" in key and key.index("Self.scrollTo(") < key.index('"NOT TAPPABLE:')
 # A text's tap is judged as a covered point: nothing but "nothing happens", nothing read, the whole card's picture.
@@ -876,6 +881,7 @@ for sid, keys in cases.LA_STAGE_KEYS.items():
     assert sid in no_keys or want <= first, ("island keys not tapped", sid, want - first)
 # A stage without discovery has its whole list of keys read before the first tap: an extra or a missing key fails.
 bare = [g for g in groups if g["id"].startswith("di:") and not g.get("discover")]
+assert not [g["id"] for g in groups if g.get("onlyKeys") and g.get("discover")], "a stage's keys are read as a whole list, or discovered: never both"
 assert len(bare) == 9 and all(sorted(g["onlyKeys"]) == sorted(cases.OPEN if k == cases.LA_OPEN else k for k in cases.LA_STAGE_KEYS[g["id"][3:]]) for g in bare), bare
 b = fun("runIsland"); assert "Self.keyListFault(only, drawn: drawn)" in b and b.index("keyListFault") < b.index("runCase("), "the list isn't read before the first tap"
 print("ok   every key the island draws is tapped at least once on its stage")

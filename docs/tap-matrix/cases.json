@@ -169,7 +169,37 @@
       "kind": "flow",
       "steps": [
        {
-        "appTap": "Step 1 of 1"
+        "appTap": "Step 1 of 1",
+        "at": [
+         0.9,
+         0.5
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Tap Edit, then Add Widget"
+      ],
+      "outcome": "appAbsent",
+      "screen": "home",
+      "still": [
+       "Step 1 of 1"
+      ]
+     },
+     "id": "app:first-run#1",
+     "row": "APP-HOME-GETSTARTED-ROW",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Step 1 of 1",
+        "at": [
+         0.5,
+         0.5
+        ]
        }
       ]
      }
@@ -44810,7 +44840,7 @@
         "appTap": "Hours"
        },
        {
-        "appTap": "Start hour"
+        "appBeside": "Start hour"
        },
        {
         "appTap": "3 AM"
@@ -44845,7 +44875,7 @@
         "appTap": "Hours"
        },
        {
-        "appTap": "Start hour"
+        "appBeside": "Start hour"
        },
        {
         "appTap": "3 AM"
@@ -45276,7 +45306,7 @@
         "appTap": "ChargePoint"
        },
        {
-        "appTap": "Watch-only"
+        "appBeside": "Watch-only"
        }
       ]
      }
@@ -46592,5 +46622,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "ccef522f4e501537ea8d7e61bf07d574297ef1c7b52c7ae5f252bead72e378ef"
+ "tableSha256": "b3033dd1dfcb37eacfd550e6d3d57753cc1909766ee6f583aaf63d68ad20d25f"
 }

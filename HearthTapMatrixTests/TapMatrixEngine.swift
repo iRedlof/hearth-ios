@@ -626,7 +626,18 @@ final class TapMatrix {
                     let query = hearth.descendants(matching: .any).matching(
                         NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ", "))
                     guard query.firstMatch.waitForExistence(timeout: 6) else { return false }
-                    guard tapAppKey(query, name: "'\(label)'") else { return false }
+                    // `at`: a point of the element, for a row whose small key alone takes a touch and is no element of its own.
+                    var at: CGVector?
+                    if let point = step["at"] {
+                        guard let xy = point as? [Double], xy.count == 2, xy.allSatisfy({ $0 > 0 && $0 < 1 }) else { lastAmbiguity = "no such point: \(point)"; return false }
+                        at = CGVector(dx: xy[0], dy: xy[1])
+                    }
+                    guard tapAppKey(query, name: "'\(label)'", at: at) else { return false }
+                } else if let label = step["appBeside"] as? String {
+                    // A row's one switch or menu, found by the row's title: the title itself takes no touch.
+                    let titles = hearth.staticTexts.matching(NSPredicate(format: "label == %@", label))
+                    guard titles.firstMatch.waitForExistence(timeout: 6) else { return false }
+                    guard tapAppKey(titles, name: "'\(label)'", beside: true) else { return false }
                 } else if let label = step["stripTap"] as? String {
                     guard tapStripTile(label) else { return false }
                 } else if let label = step["alertTap"] as? String {
@@ -2633,6 +2644,10 @@ final class TapMatrix {
             // `still`: what must be there instead (a closed sheet's page, an open one's field), by label or by value.
             let gone = (expect["still"] as? [String] ?? []).filter { !appHasText($0) && !appHasValue($0) }
             if !gone.isEmpty { pass = false; stillMiss = " not drawn: \(gone)" }
+            if let want = expect["screen"] as? String {   // and no page came over it
+                let now = currentScreen()
+                if now != want { pass = false; stillMiss += " the page in front: \(now ?? "none")" }
+            }
         default: break
         }
         if outcome == "appSends" || outcome == "appReads" || outcome == "appShows" { pass = pass && frontmost() == "hearth" }
@@ -3562,7 +3577,8 @@ final class TapMatrix {
     /// Taps the app's one key among `query`'s matches. A match off screen or without a size is never asked and never
     /// tapped (run O: "ChargePoint, 1 plugs free", scrolled off to x 1504, ended the method); none left: the step
     /// fails with why, and the run goes on. A key below or above what the page shows is scrolled to first, as a person does.
-    private func tapAppKey(_ query: XCUIElementQuery, name: String, scrolls: Int = 6, sought: AppMatch? = nil) -> Bool {
+    /// `at`: the point of it to tap, else its middle. `beside`: the match is a row's title, and the row's own control is tapped.
+    private func tapAppKey(_ query: XCUIElementQuery, name: String, at: CGVector? = nil, beside: Bool = false, scrolls: Int = 6, sought: AppMatch? = nil) -> Bool {
         var found: [(el: XCUIElement, match: AppMatch)] = [], refused: [String] = [], refusedKeys: [AppMatch] = []
         for i in 0..<min(query.count, 12) {
             let el = query.element(boundBy: i)
@@ -3583,14 +3599,34 @@ final class TapMatrix {
             let middle = hearth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: drag)), withVelocity: .slow, thenHoldForDuration: 0.2)
             Thread.sleep(forTimeInterval: 0.6)
-            return tapAppKey(query, name: name, scrolls: scrolls - 1, sought: key)
+            return tapAppKey(query, name: name, at: at, beside: beside, scrolls: scrolls - 1, sought: key)
         }
         guard !found.isEmpty else { lastAmbiguity = "NOT TAPPABLE: \(name): \(refused)"; return false }
         guard let key = Self.appKey(found.map(\.match), refused: refusedKeys) else {
             lastAmbiguity = "AMBIGUOUS: \(found.count) hittable \(name) in the top layer: \(found.map(\.match.described)); not tappable: \(refused)"; return false
         }
         if let sought, !Self.sameKey(found[key].match, sought) { lastAmbiguity = "ANOTHER KEY: \(name) was \(sought.described), now \(found[key].match.described)"; return false }
-        return tapStill(found[key].el, name: name, was: found[key].match)
+        return beside ? tapBeside(found[key].match, name: name) : tapStill(found[key].el, name: name, was: found[key].match, at: at)
+    }
+
+    /// The one switch or menu of the row whose title is `title`.
+    private func tapBeside(_ title: AppMatch, name: String) -> Bool {
+        var keys: [(el: XCUIElement, match: AppMatch)] = []
+        for query in [hearth.buttons, hearth.switches] {
+            for i in 0..<min(query.count, 60) {
+                let el = query.element(boundBy: i)
+                guard let snap = try? el.snapshot(), Self.isBeside(snap.frame, title: title.frame), liveRead(el)?.1 == true else { continue }
+                keys.append((el, Self.appMatch(snap)))
+            }
+        }
+        guard keys.count == 1 else { lastAmbiguity = "\(keys.count) controls beside \(name) at \(title.frame): \(keys.map(\.match.described))"; return false }
+        return tapStill(keys[0].el, name: "the control beside \(name)", was: keys[0].match)
+    }
+
+    /// Whether `key` is in the row of `title` (pure, self-tested): to its right, and its middle at most 30 pt above or below the
+    /// title's. A row is at least 56 pt high; a subtitle of up to three lines puts the title under 30 pt from the row's middle.
+    static func isBeside(_ key: CGRect, title: CGRect) -> Bool {
+        key.width > 0 && key.minX >= title.maxX - 1 && abs(key.midY - title.midY) <= 30
     }
 
     /// The keys a scroll may be for (pure, self-tested): the refused ones, when nothing else can be tapped. A refused
@@ -3684,7 +3720,7 @@ final class TapMatrix {
 
     /// Taps an element once two reads in a row agree on its label and place (up to 3 s: a banner slides in).
     /// `was`: what it must still be. It fails, untapped, when it moved, changed or has no point to tap.
-    private func tapStill(_ el: XCUIElement, name: String, was: AppMatch? = nil) -> Bool {
+    private func tapStill(_ el: XCUIElement, name: String, was: AppMatch? = nil, at: CGVector? = nil) -> Bool {
         let until = Date().addingTimeInterval(3)
         var last = was
         repeat {
@@ -3692,7 +3728,9 @@ final class TapMatrix {
             let now = Self.appMatch(snap)
             if let last, Self.samePlace(last, now) {
                 if let why = Self.appKeyFault(now.frame, screen: springboard.frame) { lastAmbiguity = "NOT TAPPABLE: \(now.described): \(why)"; return false }
-                el.tap(); return true
+                guard let at else { el.tap(); return true }
+                NSLog("TAPMATRIX %@ tapped at %.0f,%.0f of %@", name, now.frame.minX + now.frame.width * at.dx, now.frame.minY + now.frame.height * at.dy, now.described)
+                el.coordinate(withNormalizedOffset: at).tap(); return true
             }
             if let was { lastAmbiguity = "MOVED: \(name) was \(was.described), now \(now.described)"; return false }
             last = now

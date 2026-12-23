@@ -1187,7 +1187,7 @@ RENAMED = lambda *steps: A({"appTap": "Rename"}, {"type": ["Widget name", TYPED]
 # how the app is opened). "Discard" is tapped, so the question was asked. "Keep editing" is the shared question's own, tapped on Rename.
 GOODNIGHT, BRAIN = {"args": ["-goodnight"]}, {"link": "bound"}
 EDIT_SHEETS = [
-    ([{"appTap": "Hours"}, {"appTap": "Start hour"}, {"appTap": "3 AM"}], ["Start hour", "3 AM"], ["9 PM–5 AM"], GOODNIGHT),
+    ([{"appTap": "Hours"}, {"appBeside": "Start hour"}, {"appTap": "3 AM"}], ["Start hour", "3 AM"], ["9 PM–5 AM"], GOODNIGHT),
     ([{"appTap": "Arm mode"}, {"appTap": "Home"}], ["Night guards the doors"], ["Night (Home if the panel has no Night)"], GOODNIGHT),
     ([{"appTap": "Keep on"}, {"appTap": "Kitchen"}], ["Keep on at night", "Kitchen"], ["No lights"], GOODNIGHT),
     ([{"appTap": "Home Assistant"}, {"appTap": "Web address"}, {"type": ["Web address", TYPED]}], [TYPED], ["Web address"], {}),
@@ -1240,7 +1240,7 @@ APP_EXTRA = [
       for row, end in (("APP-EDIT-CANCEL", [{"appTap": "Cancel"}]), ("APP-EDIT-DISCARD", [SWIPE_DOWN, {"wait": 1}, {"appTap": "Discard"}]))],
     ("APP-SIGNIN-GO", A({"appTap": "Our Home"}, args=["-tapMatrixStubOff", "-haDiscoverFixture", "two"]),
      expect("systemAlert", contains="Wants to Use")),
-    ("APP-CPB-*", A({"appTap": "ChargePoint"}, {"appTap": "Watch-only"}, link="bound"),
+    ("APP-CPB-*", A({"appTap": "ChargePoint"}, {"appBeside": "Watch-only"}, link="bound"),
      expect("appShows", all=["Let Hearth Brain act on your account?"])),
     ("APP-CPB-*", A({"appTap": "ChargePoint"}, {"appTap": "Excluded chargers"}, link="bound"), expect("appShows", all=["Save"])),
     # #301: with unsaved switches the page has its own Back, and it asks; each answer does what it says.
@@ -1489,7 +1489,10 @@ def cases():
                                                                      "caption": "Tap Accept now again to confirm"}, [])
     # First, on the fresh Simulator before any widget is placed: Home's Get started card shows only then.
     add_group("app:first-run", "testAppFirstRun", "app", {},
-              [("APP-HOME-GETSTARTED", A({"appTap": "Step 1 of 1"}), expect("appShows", all=["Tap Edit, then Add Widget"]))])   # #297: the current step is the key
+              # The row is one element for VoiceOver, but only its key ("How", at its right end) takes a touch (F-104, #297).
+              [("APP-HOME-GETSTARTED", A({"appTap": "Step 1 of 1", "at": [0.9, 0.5]}), expect("appShows", all=["Tap Edit, then Add Widget"])),
+               ("APP-HOME-GETSTARTED-ROW", A({"appTap": "Step 1 of 1", "at": [0.5, 0.5]}),
+                expect("appAbsent", all=["Tap Edit, then Add Widget"], still=["Step 1 of 1"], screen="home"))])
     # ChargePoint widget: one group per stage; two stages per test method (each seed is a launch).
     stages = sorted(set(CP_KEYS) | set(CP_FLOWS))
     for i, sid in enumerate(stages):
@@ -2188,6 +2191,12 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNil(TapMatrix.appKey([title], refused: [row]), "a refused button's own title was tapped in its place")
         XCTAssertEqual(TapMatrix.appKey([row, title], refused: [match("Button", "Home Assistant, far", 1504)]), 0, "another button, off screen, blocked the row")
         XCTAssertNil(TapMatrix.appKey([]), "nothing resolved")
+        // A row's own control: right of its title and level with it, never the next row's, never a button around the row.
+        let rowTitle = CGRect(x: 82, y: 412, width: 90, height: 22)
+        for (key, own) in [(CGRect(x: 324, y: 419, width: 46, height: 28), true), (CGRect(x: 324, y: 437, width: 46, height: 28), true), (CGRect(x: 324, y: 371, width: 46, height: 28), false),
+                           (CGRect(x: 324, y: 475, width: 46, height: 28), false), (CGRect(x: 16, y: 400, width: 370, height: 60), false), (CGRect(x: 20, y: 412, width: 34, height: 34), false), (CGRect(x: 324, y: 419, width: 0, height: 28), false)] {{
+            XCTAssertEqual(TapMatrix.isBeside(key, title: rowTitle), own, "\\(key)")
+        }}
         // A key below or above what the page shows is scrolled to; one off to the side, covered, or one of two isn't.
         func at(_ y: CGFloat, x: CGFloat = 16, kind: String = "Button") -> TapMatrix.AppMatch {{
             TapMatrix.AppMatch(kind: kind, label: "Card style", frame: CGRect(x: x, y: y, width: 370, height: 62), isText: kind == "Text")

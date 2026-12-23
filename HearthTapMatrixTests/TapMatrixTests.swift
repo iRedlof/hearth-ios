@@ -4364,6 +4364,12 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNil(TapMatrix.appKey([title], refused: [row]), "a refused button's own title was tapped in its place")
         XCTAssertEqual(TapMatrix.appKey([row, title], refused: [match("Button", "Home Assistant, far", 1504)]), 0, "another button, off screen, blocked the row")
         XCTAssertNil(TapMatrix.appKey([]), "nothing resolved")
+        // A row's own control: right of its title and level with it, never the next row's, never a button around the row.
+        let rowTitle = CGRect(x: 82, y: 412, width: 90, height: 22)
+        for (key, own) in [(CGRect(x: 324, y: 419, width: 46, height: 28), true), (CGRect(x: 324, y: 437, width: 46, height: 28), true), (CGRect(x: 324, y: 371, width: 46, height: 28), false),
+                           (CGRect(x: 324, y: 475, width: 46, height: 28), false), (CGRect(x: 16, y: 400, width: 370, height: 60), false), (CGRect(x: 20, y: 412, width: 34, height: 34), false), (CGRect(x: 324, y: 419, width: 0, height: 28), false)] {
+            XCTAssertEqual(TapMatrix.isBeside(key, title: rowTitle), own, "\(key)")
+        }
         // A key below or above what the page shows is scrolled to; one off to the side, covered, or one of two isn't.
         func at(_ y: CGFloat, x: CGFloat = 16, kind: String = "Button") -> TapMatrix.AppMatch {
             TapMatrix.AppMatch(kind: kind, label: "Card style", frame: CGRect(x: x, y: y, width: 370, height: 62), isText: kind == "Text")

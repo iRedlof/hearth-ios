@@ -2297,12 +2297,21 @@
   },
   {
    "context": "Home · first run",
-   "expected": "only the current step row is tappable (F-104, #297), read as \"Step 1 of 1, …\"; it opens the HA page / device picks / the how-to",
+   "expected": "only the current step's key acts by touch; VoiceOver reads the row as one button that does the same (F-104, #297; wording by the coordinator, 2026-12-22). It opens the HA page / device picks / the how-to",
    "flag": "MISMATCH (QA-103)",
    "id": "APP-HOME-GETSTARTED",
    "section": "8. The app's main screens and sheets",
-   "target": "Get-started steps",
+   "target": "Get-started: the current step's key (\"Connect\", \"Choose\", \"How\"), at the right end of its row",
    "today": "every step had a key until #297"
+  },
+  {
+   "context": "Home · first run",
+   "expected": "no-op: nothing is sent and no page opens (F-104, #297; the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, 2026-12-22)",
+   "id": "APP-HOME-GETSTARTED-ROW",
+   "section": "8. The app's main screens and sheets",
+   "target": "Get-started: the current step's row, away from its key",
+   "today": "as expected (the practice run of 2026-12-22)"
   },
   {
    "context": "Home",
