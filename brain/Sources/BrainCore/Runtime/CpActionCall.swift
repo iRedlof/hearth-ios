@@ -78,6 +78,11 @@ public enum RequestOutcome: Sendable, Equatable {
     case finished(String)
     case failed(String)
 
+    var succeeded: Bool {
+        if case .finished = self { return true }
+        return false
+    }
+
     public var wire: String {
         switch self {
         case .finished: "finished"

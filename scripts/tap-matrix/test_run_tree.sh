@@ -331,6 +331,41 @@ STOP_CASE="TERM|method testSelfEvidence|"
 mutant "a stop doesn't tear down" '  finish || log "stopped: the clean-up failed"' ':'
 STOP_CASE="limit|method testSelfEvidence|"
 mutant "the time limit does nothing" 'sleep $((minutes * 60)); kill -TERM $$' 'sleep $((minutes * 60)); :'
+# --- A second run beside the first (--side b): its own locks, and neither its end nor its stop touches the first run ---
+side_suite() {   # side_suite <run.sh>: the number of failed checks
+  local a b i notes; fails=0; full_setup "$1"; real_lock; mkdir -p "$t/dd/Build/Products/Debug-iphonesimulator/Hearth.app" "$t/evidence-b"
+  second() { env T="$t" PATH="$bin:$PATH" TAPMATRIX_EVIDENCE_ROOT="$t/evidence-b" "$@"; }
+  notes() { cat "$locks/xcodebuild.who" "$locks/sim-03.who"; }
+  hung() { for i in $(seq 1 120); do [ "$(cat "$t/hangs" 2>/dev/null | wc -l)" -ge "$1" ] && return 0; sleep 0.25; done; return 1; }
+  untouched() { [ "$(notes)" = "$notes" ] && kill -0 "$a" 2>/dev/null && ! lock_free "$locks/xcodebuild.lock" && ! lock_free "$locks/sim-03.lock"; }
+  local with="--no-record --no-build --keep --minutes 4 --side b"
+  env T="$t" PATH="$bin:$PATH" HANG_AT="method testSelfEvidence" bash scripts/tap-matrix/run.sh --no-record --keep > "$t/out" 2>&1 & a=$!
+  hung 2; notes="$(notes)"; tree_of "$a" > "$t/pids"
+  check "a second run beside a running one finishes" 0 "done (session" "stopped" -- second bash scripts/tap-matrix/run.sh $with --only testLast
+  expect "... it had its own locks, and let them go" bash -c "grep -q '^free' '$locks/xcodebuild-b.who' && grep -q '^free' '$locks/sim-04.who'"
+  expect "... what it found lies in its own folder" bash -c "[ -n \"\$(find '$t/evidence-b' -name results.jsonl)\" ]"
+  expect "... and the first run goes on, its locks its own" untouched
+  # (Started here, not through a function: the signal has to reach run.sh itself.)
+  env T="$t" PATH="$bin:$PATH" TAPMATRIX_EVIDENCE_ROOT="$t/evidence-b" HANG_AT="method testSelfEvidence" bash scripts/tap-matrix/run.sh $with --only testLast > "$t/out-b" 2>&1 & b=$!
+  hung 4; kill -TERM "$b"; wait "$b"; expect "a stop of the second run ends it" [ $? = 143 ]
+  expect "... its locks are free" bash -c "grep -q '^free' '$locks/xcodebuild-b.who'"
+  expect "... and the first run goes on, its locks its own (2)" untouched
+  kill -TERM "$a"; wait "$a"; for i in $(cat "$t/hangs"); do kill -KILL "$i" 2>/dev/null; done
+  sed -n 's/^TAPMATRIX-DIR //p' "$t/out" "$t/out-b" >> "$made"
+  echo '{"groups":[{"id":"g","surface":"s","method":"testLast","alone":true}]}' > docs/tap-matrix/cases.json; git commit -qam gate
+  check "a Gate isn't started beside another run" 2 "testLast runs with no other run beside it" REACHED-GUARD -- second bash scripts/tap-matrix/run.sh $with --only testLast
+  check "... nor a near-key method" 2 "testNearX runs with no other run beside it" REACHED-GUARD -- second bash scripts/tap-matrix/run.sh $with --only testNearX
+  check "... nor anything but practice" 2 "is practice" REACHED-GUARD -- second bash scripts/tap-matrix/run.sh --no-record --keep --side b --only testLast
+  check "... nor without a folder of its own" 2 "is practice" REACHED-GUARD -- env -u TAPMATRIX_EVIDENCE_ROOT T="$t" PATH="$bin:$PATH" bash scripts/tap-matrix/run.sh $with --only testLast
+  check "... and there is no third place" 2 "takes b" REACHED-GUARD -- second bash scripts/tap-matrix/run.sh --no-record --side c --only testLast
+  cd "$here"; return $fails
+}
+VERBOSE=1 side_suite "$here/run.sh"; real=$?
+[ "$real" = 0 ] || { echo "run tree: $real checks of the second place failed on the real run.sh"; exit 1; }
+suite() { side_suite "$1"; }
+mutant "the second run takes the first one's locks" '  build_lock=xcodebuild-b; sim_lock=sim-04' '  :'
+mutant "a stop of the second run writes in the first one's notes" 'for who in "$build_lock" "$sim_lock"; do' 'for who in xcodebuild sim-03; do'
+mutant "a near-key method beside another run" ' or m.startswith("testNear")' ''
 # A step that can't be ended: run.sh's KILL does nothing here, as with a process the system can't end. It says so and ends as
 # failed; the Simulator stays, and the locks stay taken until the step is gone.
 stuck_suite() {   # stuck_suite <run.sh>: the number of failed checks

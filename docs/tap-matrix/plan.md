@@ -319,7 +319,8 @@ takes one only with `--pr-proof`, as one PR's own proof, and the release workflo
    `run.sh --part <run id>:<k>` of its own, which downloads that build, never makes one, and makes its own Simulator. The
    self-tests are in the first part, and no other starts until they passed. A part that was stopped is repeated whole and none
    of its passes count; one that ran to its end is run again only by the closed list below. 45 minutes is how the plan sizes a
-   part: nothing stops one at that time. Then `publish_part.sh <run id>` hands every attempt of every part over, on one branch.
+   part: nothing stops one at that time. `run-first.json`, if it is there, names methods whose parts come first (what has no
+   result yet, so that a surprise shows while there is time); it changes the order only. Then `publish_part.sh <run id>` hands every attempt of every part over, on one branch.
 3. Dispatch the workflow again at the same commit, with `join` (the first run) and `mac_part` (the commit
    publish_part.sh printed). It joins the parts, writes the record and signs it.
 4. `fetch_ci_record.sh <the joining run>`, and the usual record-only PR.

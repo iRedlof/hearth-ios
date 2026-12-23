@@ -58,7 +58,7 @@ struct SnapshotJSON: Encodable {
         case lastReadAt, account, clients, stopTarget
         case push
         case excludedChargers, stations
-        case readingAfter, corrected
+        case readingAfter, corrected, refreshed
     }
 
     /// `{queued, excludedQueued}`: how many chargers ChargePoint's waitlist names, and how many of
@@ -101,6 +101,7 @@ struct SnapshotJSON: Encodable {
         try c.encodeExplicitly(dto.stopTarget.map { StopTargetJSON(sessionId: $0.sessionId) }, forKey: .stopTarget)
         try c.encodeExplicitly(dto.readingAfter?.uuidString.lowercased(), forKey: .readingAfter)
         try c.encodeExplicitly(dto.corrected.map(CorrectionJSON.init), forKey: .corrected)
+        try c.encodeExplicitly(dto.refreshed.map(RefreshAnswerJSON.init), forKey: .refreshed)
         try c.encode(CapabilitiesJSON.current, forKey: .capabilities)
         try c.encode(SettingsSnapshotJSON(settings: dto.settings, historyDays: dto.historyDays, shared: dto.shared,
                                           fullSpeedEnabled: dto.fullSpeedEnabled),
@@ -263,8 +264,12 @@ struct CapabilitiesJSON: Encodable, Equatable {
     /// purpose; a field left out or null is kept). A brain before it refuses the key, so a phone
     /// sends it only when this says so.
     let clearTokens: Bool
+    /// Since 0.3.42 (QA-183): a `leave` may carry the snapshot's `target`, what the owner was shown. A
+    /// brain before it refuses one, so a phone sends it only when this says so.
+    let leaveTarget: Bool
 
-    static let current = CapabilitiesJSON(auto: true, stop: true, widgetPush: true, joinAuto: true, clearTokens: true)
+    static let current = CapabilitiesJSON(auto: true, stop: true, widgetPush: true, joinAuto: true, clearTokens: true,
+                                          leaveTarget: true)
 }
 
 /// The saved location: what the card calls it (the owner's label, else ChargePoint's name), its
@@ -466,5 +471,18 @@ struct CorrectionJSON: Encodable {
     init(_ correction: BrainCorrection) {
         id = correction.requestId.uuidString.lowercased()
         note = correction.note
+    }
+}
+
+/// The snapshot's `refreshed`: `{id, readAt, note}` (0.3.42).
+struct RefreshAnswerJSON: Encodable {
+    let id: String
+    let readAt: Date
+    let note: String
+
+    init(_ answer: RefreshAnswer) {
+        id = answer.requestId.uuidString.lowercased()
+        readAt = answer.readAt
+        note = answer.note
     }
 }

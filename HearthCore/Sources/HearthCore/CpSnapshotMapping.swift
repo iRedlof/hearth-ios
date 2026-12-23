@@ -210,7 +210,7 @@ public func cpRailDetailLines(_ lines: [String], withAccount: Bool) -> [String] 
 private func cpChargingStats(_ session: CpCharging) -> [CpStat] {
     var rows: [CpStat] = []
     if let miles = session.miles {
-        rows.append(CpStat(label: "Est. distance", value: miles < 10 ? String(format: "%.1f mi", miles) : "\(Int(miles)) mi"))
+        rows.append(CpStat(label: "Est. distance", value: miles < 10 ? String(format: "%.1f mi", miles) : String(format: "%.0f mi", miles.rounded(.towardZero))))
     }
     if let seconds = session.seconds ?? session.minutes.map({ $0 * 60 }) {
         let time = seconds >= 3600 ? String(format: "%dh %02dm", seconds / 3600, (seconds % 3600) / 60)

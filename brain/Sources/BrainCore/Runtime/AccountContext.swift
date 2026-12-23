@@ -41,12 +41,14 @@ public struct AccountContext: Sendable {
     public let phoneSeenAt: Date?
     /// The station details of the saved sites (0.3.9), shared by every account of the brain.
     public let stationInfo: StationInfoBook
+    /// Which accounts have a run, shared by every account of the brain (QA-181).
+    public let runs: ActiveRuns
 
     public init(id: AccountId, role: BrainRole, directory: URL, keyDirectory: URL? = nil, store: EventStore,
                 credentials: any CredentialVault, transport: @escaping CpClient.Transport, clock: any BrainClock,
                 udid: String, secrets: SecretRegistry, admission: any SignInAdmission = OpenAdmission(),
                 pause: PauseSwitch = PauseSwitch(), readStagger: TimeInterval = 0, phoneSeenAt: Date? = nil,
-                stationInfo: StationInfoBook = StationInfoBook()) {
+                stationInfo: StationInfoBook = StationInfoBook(), runs: ActiveRuns = ActiveRuns()) {
         self.id = id
         self.role = role
         self.directory = directory
@@ -62,6 +64,7 @@ public struct AccountContext: Sendable {
         self.readStagger = max(0, readStagger)
         self.phoneSeenAt = phoneSeenAt
         self.stationInfo = stationInfo
+        self.runs = runs
     }
 }
 

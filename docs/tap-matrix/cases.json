@@ -4367,7 +4367,7 @@
     },
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "cpw:19-snoozed#2",
@@ -7782,7 +7782,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -7804,7 +7804,7 @@
    "cases": [
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "cpw:19-snoozed:fail:unsnooze#0",
@@ -7830,7 +7830,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -7869,7 +7869,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -7891,7 +7891,7 @@
    "cases": [
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "cpw:19-snoozed:lost:unsnooze#0",
@@ -7923,7 +7923,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -7968,7 +7968,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -11330,13 +11330,13 @@
     {
      "expect": {
       "outcome": "opensUrl",
-      "url": "itms-beta://"
+      "url": "https://testflight.apple.com/join/z9buRMPv"
      },
      "id": "cpb:X-update-hearth#0",
      "row": "CPB-UPDATE",
      "target": {
       "kind": "key",
-      "label": "Open the ChargePoint app"
+      "label": "Update Hearth"
      }
     }
    ],
@@ -11374,7 +11374,7 @@
     ]
    },
    "expectLabels": [
-    "Open the ChargePoint app"
+    "Update Hearth"
    ],
    "gated": [
     {
@@ -11402,7 +11402,7 @@
      "row": "CPB-UPDATE",
      "target": {
       "kind": "key",
-      "label": "Open the ChargePoint app"
+      "label": "Open Hearth Brain"
      }
     }
    ],
@@ -11440,7 +11440,7 @@
     ]
    },
    "expectLabels": [
-    "Open the ChargePoint app"
+    "Open Hearth Brain"
    ],
    "gated": [
     {
@@ -12547,22 +12547,6 @@
       "kind": "key",
       "label": "Accept now"
      }
-    },
-    {
-     "expect": {
-      "all": [
-       "Tap Leave again to give up your place",
-       "Not yet",
-       "Leave"
-      ],
-      "outcome": "step"
-     },
-     "id": "la:08-offer-snoozes-unknown#2",
-     "row": "LA-07-LEAVE",
-     "target": {
-      "kind": "key",
-      "label": "Leave"
-     }
     }
    ],
    "discover": {
@@ -12608,7 +12592,6 @@
    },
    "expectLabels": [
     "Accept now",
-    "Leave",
     "Snooze"
    ],
    "gated": [
@@ -12619,10 +12602,10 @@
      "target": "^key Accept\\ now$"
     },
     {
-     "label": "Leave",
-     "row": "LA-07-LEAVE",
+     "label": "Snooze",
+     "row": "LA-08-SECOND",
      "ruling": "a key this stage draws",
-     "target": "^key Leave$"
+     "target": "^key Snooze$"
     }
    ],
    "id": "la:08-offer-snoozes-unknown",
@@ -12630,7 +12613,7 @@
    "seed": {
     "keys": [
      "Accept now",
-     "Leave"
+     "Snooze"
     ],
     "stage": "08-offer-snoozes-unknown"
    },
@@ -12855,7 +12838,7 @@
     },
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "la:19-snoozed#2",
@@ -16879,7 +16862,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -16906,7 +16889,7 @@
    "cases": [
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "la:19-snoozed:fail:unsnooze#0",
@@ -16945,7 +16928,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -16997,7 +16980,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -17024,7 +17007,7 @@
    "cases": [
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "la:19-snoozed:lost:unsnooze#0",
@@ -17062,7 +17045,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -17113,7 +17096,7 @@
        {
         "mark": true,
         "sent": [
-         "unsnooze"
+         "rejoin"
         ]
        },
        {
@@ -18377,7 +18360,7 @@
     },
     {
      "expect": {
-      "command": "unsnooze",
+      "command": "rejoin",
       "outcome": "sends"
      },
      "id": "di:19-snoozed#2",
@@ -20297,7 +20280,9 @@
      "expect": {
       "all": [
        "Not yet",
-       "Leave"
+       "10 min",
+       "30 min",
+       "60 min"
       ],
       "outcome": "step"
      },
@@ -20305,7 +20290,7 @@
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
-      "label": "Leave"
+      "label": "Snooze"
      }
     }
    ],
@@ -20313,7 +20298,7 @@
    "method": "testIslandKeys00",
    "onlyKeys": [
     "Accept now",
-    "Leave"
+    "Snooze"
    ],
    "seed": {
     "stage": "08-offer-snoozes-unknown"
@@ -23056,6 +23041,12 @@
        {
         "tap": "Kitchen, Turning off…",
         "within": 8.0
+       },
+       {
+        "appSaid": [
+         "LightTap",
+         "light tap sends nothing: a repeat"
+        ]
        }
       ]
      }
@@ -48725,5 +48716,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "6dde0e3a8a06b49a9804d41e3b6dc142a1145ad9a175a89a471fff8225cbef3d"
+ "tableSha256": "5e3365f8449c4af4b5a821d5f872aa1075e47e3a3840b8deb36e9c071206d306"
 }

@@ -14,7 +14,8 @@ approval (text and id) in scopes.json.
 --mac-surfaces cp-lock,testLiveActivity01,…: the methods whose every group is on one of these surfaces, those named, and the
 self-tests, go to one more part, the Mac's (`run.sh --part <run id>`), which tests this run's own
 products there; the shards get the rest. The record is then written by a joining run (tap-matrix-sim.yml
-with `join`), never by the run that planned it.
+with `join`), never by the run that planned it. docs/tap-matrix/run-first.json ({"methods": […]}, if it is there) names the
+methods whose parts the Mac runs first. It changes the order only: each method still runs once, whatever the file says.
 
 Usage: ci_plan.py --sha SHA --shards N [--scope NAME] [--only m1,m2] [--mac-surfaces surface|method,…] [--record] --out plan.json
 Prints the GitHub matrix (JSON list of shard indices) on stdout. Standard library only.
@@ -91,9 +92,17 @@ def longest_minutes(methods, seconds):
     return SETUP_MINUTES + SETTLE_MINUTES * (len(methods) + 1) + seconds / 60
 
 
-def mac_parts(methods, weights, single=frozenset()):
+def mac_parts(methods, weights, single=frozenset(), early=frozenset()):
     """The Mac's methods in parts of about MAC_PART_SECONDS, the self-tests all in the first. Fixed here, before any tap:
-    the Mac runs them by number and never splits again. A stopped part costs only itself. Each of `single` is a part of its own, after the others."""
+    the Mac runs them by number and never splits again. A stopped part costs only itself. Each of `single` is a part of its own, after the others.
+    `early`: their parts come before those of the rest (run-first.json: what has no result yet, so that a surprise shows in the evening)."""
+    if early & set(methods) and set(methods) - early:
+        parts = mac_parts([m for m in methods if m in early], weights, single)
+        for q in mac_parts([m for m in methods if m not in early], weights, single):
+            ms = [m for m in q["methods"] if m not in SELF_TESTS]   # they are in the first part
+            if ms:
+                parts.append({"index": len(parts) + 1, "methods": ms, "expectedSeconds": q["expectedSeconds"]})
+        return parts
     single, methods = [m for m in methods if m in single], [m for m in methods if m not in single]
     cost = {m: max(60.0, float(weights.get(m, DEFAULT_SECONDS)) - MAC_START_LESS) for m in SELF_TESTS + methods + single}
     own = sum(cost[m] for m in SELF_TESTS)
@@ -115,6 +124,7 @@ def main():
     ap.add_argument("--mac-surfaces", default="")
     ap.add_argument("--record", action="store_true"); ap.add_argument("--out", required=True)
     ap.add_argument("--weights", default=os.path.join(REPO, "docs", "tap-matrix", "shard-weights.json"))
+    ap.add_argument("--first", default=os.path.join(REPO, "docs", "tap-matrix", "run-first.json"))
     a = ap.parse_args()
     docs = os.path.join(REPO, "docs", "tap-matrix")
     if len(a.sha) != 40:
@@ -145,7 +155,11 @@ def main():
         mac = {"surfaces": surfaces, "named": named, "methods": SELF_TESTS + there}
         if not there or len(mac["methods"]) == len(methods):
             print("ci_plan: --mac-surfaces leaves the Mac or the shards nothing to run"); return 2
-        mac["parts"], mac["repeats"] = mac_parts(there, weights, alone(cases)), repeats.LIMIT
+        early = json.load(open(a.first, encoding="utf-8"))["methods"] if os.path.exists(a.first) else []
+        gone = [m for m in early if m not in {g["method"] for g in cases["groups"]}]
+        if gone:
+            print(f"ci_plan: run-first.json names no method of cases.json: {', '.join(gone)}"); return 2
+        mac["parts"], mac["repeats"] = mac_parts(there, weights, alone(cases), frozenset(early)), repeats.LIMIT
     hosted = [m for m in methods if not mac or m not in mac["methods"]]
     n = min(a.shards, len(hosted))
     single = [m for m in hosted if m in alone(cases)]

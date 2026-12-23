@@ -35,7 +35,13 @@ STEP_ANY = ["Not yet", "Tap Accept now again to confirm", "Tap Accept again to c
             "Rejoin the line now?"]
 
 
+# The card's name for a command where the phone sends another word to the brain (CpBrainCommandRequest.action): the stub's log has the sent one.
+SENT_AS = {"unsnooze": "rejoin"}
+
+
 def expect(outcome, **kw):
+    if "command" in kw:
+        kw["command"] = SENT_AS.get(kw["command"], kw["command"])
     return dict(outcome=outcome, **kw)
 
 
@@ -93,7 +99,7 @@ def STEP_OPEN(*words):
 
 def SENT(*names):
     """A mark whose set-up steps send these, each once at most; anything else sent before it fails the case."""
-    return {"mark": True, "sent": list(names)}
+    return {"mark": True, "sent": [SENT_AS.get(n, n) for n in names]}
 
 
 
@@ -345,8 +351,10 @@ BEACON = {
                ("CPB-IDLE-PILL", key(PILL_JOIN), dict(AUTO_JOIN_STEP, sameStepAs="CPB-IDLE-JOINAUTO")),
                ("CPB-AUTOSTEP-CANCEL", ANSWER("Join and start Auto", "Cancel"), expect("closes")),
                ("CPB-AUTOSTEP-CANCEL", ANSWER(PILL_JOIN, "Cancel"), expect("closes"))],
-    "X-update-hearth": [("CPB-UPDATE", key(OPEN), expect("opensUrl", url="itms-beta://"))],
-    "X-update-brain": [("CPB-UPDATE", key(OPEN), expect("opensUrl", url="hearth://brain-page"))],
+    # QA-105 (#294, #302): each key by its own name. TestFlight's own link needs a TestFlight install; any other build, a Simulator's
+    # too, opens Hearth's TestFlight page (UpdateSource.swift).
+    "X-update-hearth": [("CPB-UPDATE", key("Update Hearth"), expect("opensUrl", url="https://testflight.apple.com/join/z9buRMPv"))],
+    "X-update-brain": [("CPB-UPDATE", key("Open Hearth Brain"), expect("opensUrl", url="hearth://brain-page"))],
     "X-waiting": [("CPB-WAITING", key(OPEN), OPEN_CP)],
     "B-signed-out": [("CPB-SIGNEDOUT", key("Open Hearth Brain"), expect("opensUrl", url="hearth://brain-page")),
                      ("CPB-SIGNEDOUT-PILL", key("Auto off. Sign in to start Auto"), expect("opensUrl", url="hearth://brain-page"))],
@@ -428,8 +436,8 @@ LA_KEYS = {
                             ("LA-07-LEAVE", key("Leave"), LEAVE_STEP),
                             ("LA-17-LEAVE", LA_ANSWER("Leave", LEAVE_STEP), expect("sends", command="leave")),
                             ("LA-17-NOTYET", ANSWER("Leave", "Not yet"), expect("closes"))],
-    "08-offer-snoozes-unknown": [("LA-08-SECOND", key("Snooze"), SNOOZE_STEP),
-                                 ("LA-04-ACCEPT", key("Accept now"), ACCEPT_STEP), ("LA-07-LEAVE", key("Leave"), LEAVE_STEP)],   # the table lists 08 on both
+    # The second key is Snooze (LA-08-SECOND, F-105 Q5, QA-104), so there is no Leave here: LA-07-LEAVE is tapped on 07.
+    "08-offer-snoozes-unknown": [("LA-08-SECOND", key("Snooze"), SNOOZE_STEP), ("LA-04-ACCEPT", key("Accept now"), ACCEPT_STEP)],
     "10-offer-excluded": [("LA-10-SNOOZE", key("Snooze"), SNOOZE_STEP)],
     "18-offer-time-up": [("LA-18-OPEN", key(LA_OPEN), OPEN_CP), ("LA-18-LEAVE", key("Leave"), LEAVE_STEP)],
     "19-snoozed": [("LA-19-REJOIN", key("Rejoin"), REJOIN_STEP),
@@ -544,7 +552,7 @@ def la_command_flows(mode, key_, step_, answer, command, minutes, retry, retry_r
 # taps by position because the Lock Screen exposes no labels (probe P2).
 LA_STAGE_KEYS = {
     "02-in-line": ["Leave"], "04-offer": ["Accept now", "Snooze"], "07-offer-no-snoozes": ["Accept now", "Leave"],
-    "08-offer-snoozes-unknown": ["Accept now", "Leave"], "10-offer-excluded": ["Snooze"],
+    "08-offer-snoozes-unknown": ["Accept now", "Snooze"], "10-offer-excluded": ["Snooze"],
     "18-offer-time-up": [LA_OPEN, "Leave"], "19-snoozed": ["Rejoin", "Leave"], "20-on-hold": [LA_OPEN, "Snooze"],
     "21-not-charging": ["Keep charging", "I'm done"], "23-charging": ["Stop"], "27-complete": [LA_OPEN],
     "X-offer-no-deadline": ["Check again", "Leave"], "X-lapsed": ["Sign in", LA_OPEN], "X-canstop-false": [LA_OPEN],
@@ -600,12 +608,11 @@ def island_answers(label, step_):
 for sid_, items_ in ISLAND_MORE.items():
     ISLAND[sid_] = [("DI-X-KEYS", key(label), DI_STEP(e) if e.get("outcome") == "step" else e) for label, e in items_] \
         + [c for label, e in items_ if e.get("outcome") == "step" for c in island_answers(label, e)]
-# The stages left, each key once, as the live card has them (LA_STAGE_KEYS: 08 has Leave beside Accept now, not the widget's
-# Snooze). Their keys are read as a full list, so one too many or too few fails.
+# The stages left, each key once, as the live card has them (LA_STAGE_KEYS). Their keys are read as a full list, so one too many or too few fails.
 # NOT tapped on these: any answer, text, blank space, edge, and the compact island.
 ISLAND_KEYS = {
     "04-offer-check-failed": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)], "06-offer-shared-busy": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)],
-    "08-offer-snoozes-unknown": [("Accept now", ACCEPT_STEP), ("Leave", LEAVE_STEP)], "09-offer-no-level": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)],
+    "08-offer-snoozes-unknown": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)], "09-offer-no-level": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)],
     "22-unplugged": [("Keep charging", expect("sends", command="still")), ("I'm done", DONE_STEP)], "28-overdue": [(OPEN, OPEN_CP)],
     "X-hold-up": [(OPEN, OPEN_CP), ("Leave", LEAVE_STEP)], "X-prompt-up": [(OPEN, OPEN_CP)], "X-snooze-up": [(OPEN, OPEN_CP), ("Leave", LEAVE_STEP)],
 }
@@ -828,6 +835,7 @@ QUICK = lambda key: flow({"tapTwice": key, "apart": 0.4}, BOTH_TAPS, STOP_REFUSE
 ALARM_BACK = [*OLD_READING, STUB(ha=200, haPatch={ALARM: {"state": "armed_home"}}), {"tapTwice": "Check again", "apart": 0.4, "nth": 1}]
 SOON = lambda key: flow(TAP(key), TAP("Stop Garage"), STOP_REFUSED)
 REAL_STOP = lambda key, sent: flow(TAP(key), {"waitDrawn": "Stop Garage"}, WAIT(1.5), SENT(sent), TAP("Stop Garage"))
+LIGHT_REPEAT = {"appSaid": ["LightTap", "light tap sends nothing: a repeat"]}   # Hearth's own log (Debug only): a second tap on a light arrived
 TILE_USED = {"appSaid": ["TileRun", "tile tap sends nothing"]}   # Hearth's own log: a tap on a used drawing arrived, once
 LIT = lambda name: {"home": "big", "haPatch": {f"light.{name}": {"state": "on"}}}   # one more light lit than usual
 
@@ -910,9 +918,9 @@ WIDGET_STATES = [
     # #296: a second tap while the tile says "Turning off…" sends nothing. The house confirms after the pending time
     # (lightPendingTTL, 10 s) is over, and the second tap must come before that, or it is a new tap.
     ("lights-pending", "Lights", "medium", "Kitchen", {"confirmAfter": 20}, [
-        # The second tap must send nothing, and nothing proves that it landed: the widget asks iOS for a read of its own 2 s
-        # after the first tap, so a read is no witness, and Hearth says nothing of a repeat until fix/light-repeat-log is in (then: appSaid).
-        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tap": "Kitchen, Turning off…", "within": 8.0}),
+        # The second tap must send nothing, so Hearth's own log has to say that it arrived (#341): a read is no witness, as the
+        # widget asks iOS for one of its own 2 s after the first tap.
+        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tap": "Kitchen, Turning off…", "within": 8.0}, LIGHT_REPEAT),
          ONE("light.turn_off", "light.kitchen", count=1))]),
     ("lights-double", "Lights", "medium", "Kitchen", {}, [
         ("W-LIGHTS-TILE-PENDING", flow(TWICE("Bedroom, Off")), ONE("light.turn_on", "light.bedroom", count=1, turns=True, tile="Bedroom, Off"))]),

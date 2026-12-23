@@ -64,8 +64,9 @@ extension AccountRuntime {
         var snoozesLeft: Int?
         if CP_HELD.contains(identity.phase), !run.snoozeUsed {
             // The hold's own count only (Android `cpSnoozesNow`: an offer's is never carried in).
-            // Unknown (nil) is not 0: the engine still tries the snooze, whose preflight re-read
-            // must show a count above 0 before anything is sent (Android's admission).
+            // Unknown (nil) is not 0: the engine tries the snooze, whose preflight re-read must
+            // not show an explicit 0 before anything is sent (`cpPermits`, QA-104). A snooze
+            // ChargePoint then refuses is a failed snooze: Drive now, once.
             snoozesLeft = await readSnoozesLeft(for: identity)
             // The detail read suspended: the gates are checked again before deciding.
             guard await autoMayStep(observation) else { return }
@@ -199,8 +200,11 @@ extension AccountRuntime {
     /// Full speed only (0.3.9, rule 6): an offer on a shared charger whose other port is in use is
     /// snoozed instead while snoozes are left (Auto's own snooze unspent and ChargePoint's count
     /// known above 0); with none left it is accepted as the engine decided, with the note. Ruling:
-    /// a slow charge beats losing the place. An unknown count is no snooze left (the snooze's own
-    /// admission would refuse it anyway). Any other step, or the setting off, is left as it is.
+    /// a slow charge beats losing the place. An unknown count is no snooze left HERE (QA-104 kept
+    /// it so): Full speed decides to trade an offer for a snooze only on ChargePoint's own count.
+    /// Once decided, the snooze's admission re-read refuses it only on an explicit 0 (`cpPermits`,
+    /// QA-104); a snooze ChargePoint refuses is accepted at once. Any other step, or the setting
+    /// off, is left as it is.
     ///
     /// Rulings F-41 and F-42: a snooze attempt starts only while it fits in the box
     /// (`FullSpeedPolicy.attemptFits`: its worst case before `deadline − acceptWorst`); else the
@@ -343,7 +347,7 @@ extension AccountRuntime {
 
     /// An Auto snooze that did not land: sent and refused or unconfirmed (never sent again:
     /// `settle` parks it), given up on after its re-read kept failing, or refused by that re-read
-    /// on the very hold it was decided on (ChargePoint showed no count above 0). As on Android
+    /// on the very hold it was decided on (ChargePoint said 0 left). As on Android
     /// (`postFailedNote`), the hold is the owner's to use: Drive now, once, never "Couldn't do
     /// it", and no more snooze tries (`drivePushed` keeps the engine idle for the hold).
     private func driveNowAfterFailedSnooze(started: Date, on identity: CpObservedIdentity) async {

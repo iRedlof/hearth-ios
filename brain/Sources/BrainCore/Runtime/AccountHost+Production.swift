@@ -17,6 +17,7 @@ extension AccountHost {
                                          config: BrainRuntimeConfig) -> AccountUnitFactory {
         // One book for every account: station details are public data (0.3.9).
         let stationInfo = StationInfoBook(url: keyDirectory.appendingPathComponent("station-info.json"))
+        let runs = ActiveRuns()
         return { record, directory, pause in
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
@@ -32,7 +33,7 @@ extension AccountHost {
                 credentials: credentials, transport: transport, clock: WallClock(), udid: identity.udid,
                 secrets: secrets, admission: gate, pause: pause,
                 readStagger: await gate.staggerOffset(account: record.id, period: ReadPolicy.mapEvery),
-                phoneSeenAt: record.lastSeenAt ?? record.createdAt, stationInfo: stationInfo)
+                phoneSeenAt: record.lastSeenAt ?? record.createdAt, stationInfo: stationInfo, runs: runs)
             var accountConfig = config
             accountConfig.watchOnlySince = identity.createdAt
             return AccountUnit(id: record.id, runtime: AccountRuntime(context: context, config: accountConfig),

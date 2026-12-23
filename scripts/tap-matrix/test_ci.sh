@@ -95,6 +95,24 @@ import json, sys
 parts = [q["methods"] for q in json.load(open(sys.argv[1]))["mac"]["parts"]]
 sys.exit(0 if parts[-2:] == [["testNearAlarmGate"], ["testNearLightsLargeGate"]] and not any("Gate" in m for q in parts[:-2] for m in q) and sum(map(len, parts)) == 8 + 4 else 1)
 PY
+# run-first.json: the order of the Mac's parts, and nothing else.
+echo '{"methods": ["testWidgetState22", "testNearAlarmGate", "testDeepLinks", "testCpWidget09"]}' > "$t/first.json"; echo '{"methods": ["testNoSuchMethod"]}' > "$t/first-gone.json"
+python3 -I "$here/ci_plan.py" --sha "$sha" --shards 1 --mac-surfaces widget,cp-widget,app,app-ask --first "$t/first.json" --out "$t/first-plan.json" >/dev/null 2>&1
+[ "$(python3 -I -c 'import json,sys; q=json.load(open(sys.argv[1]))["mac"]["parts"][0]["methods"]; print([m for m in q if not m.startswith("testSelf")])' "$t/first-plan.json")" = "['testCpWidget09', 'testWidgetState22']" ] \
+  && ok "the plan reads run-first.json: its methods of this run are the first part, after the self-tests" || fail "run-first.json isn't read"
+python3 -I - "$here" <<'PY' && ok "what is named to run first is in the first parts, each Gate still alone, every method once and the self-tests once at the start" || fail "the order of the Mac's parts"
+import collections, sys
+sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
+import ci_plan as c
+ms = [f"t{i}" for i in range(30)] + ["gA", "gB"]; w = {m: 900 + 10 * i for i, m in enumerate(ms)}; gates = {"gA", "gB"}
+def parts(early): return c.mac_parts(ms, w, frozenset(gates), frozenset(early))
+early = {"t3", "t9", "t10", "t11", "t12", "gB"}; p = parts(early); flat = [m for q in p for m in q["methods"]]
+assert sorted(flat) == sorted(c.SELF_TESTS + ms) and p[0]["methods"][:len(c.SELF_TESTS)] == c.SELF_TESTS and [q["index"] for q in p] == list(range(1, len(p) + 1))
+own = [m for m in flat if m not in c.SELF_TESTS]; assert set(own[:len(early)]) == early, own
+assert all(len(q["methods"]) == 1 for q in p if set(q["methods"]) & gates) and all(q["expectedSeconds"] <= c.MAC_PART_SECONDS for q in p)
+assert parts(()) == parts({"elsewhere"}) == parts(ms) == c.mac_parts(ms, w, frozenset(gates)) and len(p) <= len(parts(())) + 1, "without the list the plan isn't what it was"
+PY
+refuses "a list that names a method that is gone is refused" "names no method of cases.json: testNoSuchMethod" -- --shards 1 --mac-surfaces widget --first "$t/first-gone.json"
 refuses "a recorded run with --only is refused (clean runs only)" "a recorded run is a clean run" -- --shards 4 --record --only testApp
 refuses "a scope with no owner approval is refused" "has no owner approval" -- --shards 4 --scope no-such-scope
 refuses "--only naming no method is refused" "names no method" -- --shards 4 --only testNoSuchMethod

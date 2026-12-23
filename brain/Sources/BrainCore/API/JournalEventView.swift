@@ -106,7 +106,9 @@ struct JournalView {
             return "Session ended · \(e.note.map { Self.words(camel: $0) } ?? "")"
         case .chargingNumbers:
             return e.note ?? "Charging numbers"
-        case .error, .journal, .selfCheck:
+        case .chargeSession:
+            return e.note ?? "Charging session"
+        case .error, .journal, .selfCheck, .downtime:
             return e.note ?? "Error"
         case .phone:
             return PhoneJournalText.text(e)
@@ -234,6 +236,9 @@ struct JournalView {
             return e.outcome == "ok" ? "ok" : "fail"
         case .signedOut, .journal:
             return "warn"
+        case .downtime:
+            return e.outcome == BrainDowntime.unclean || (e.ms ?? 0) > DailyHealthBudget.brainDownMinPerDay * 60_000
+                ? "warn" : "plain"
         case .selfCheck:
             switch e.outcome {
             case "ok": return "ok"
@@ -252,7 +257,7 @@ struct JournalView {
             case "notSignedIn": return "fail"
             default: return "warn"
             }
-        case .request, .state, .run, .auto, .sessionEnded, .stationInfo:
+        case .request, .state, .run, .auto, .sessionEnded, .stationInfo, .chargeSession:
             return "plain"
         }
     }
@@ -261,6 +266,9 @@ struct JournalView {
 
     /// "iPhone …2486 registered · 1 Live Activity · push-to-start · widget · alerts".
     static func registrationText(_ e: JournalEntry) -> String {
+        if e.outcome == JournalEntry.releasedOutcome {
+            return ["iPhone …\(e.device ?? "") released", e.note].compactMap { $0 }.joined(separator: " · ")
+        }
         let counts = [(e.activityTokens ?? 0) > 0 ? "\(e.activityTokens ?? 0) Live Activity" : "no Live Activity",
                       (e.pushToStartTokens ?? 0) > 0 ? "push-to-start" : "no push-to-start",
                       (e.widgetTokens ?? 0) > 0 ? "widget" : nil, (e.alertTokens ?? 0) > 0 ? "alerts" : nil]
