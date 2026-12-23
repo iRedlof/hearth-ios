@@ -27,4 +27,26 @@ fi
 echo "ok   no tap-matrix script names a device destination or tool"
 grep -nE "sim(ctl| [0-9]+) uninstall" "$here"/sim_session.sh | grep -q "uninstall" && { echo "FAIL simctl uninstall used"; exit 1; } || echo "ok   nothing is uninstalled; installs go only to the checked Simulator"
 grep -q 'assert_simulator "$udid"' "$here/sim_session.sh" && echo "ok   every Simulator step checks its UDID first" || { echo "FAIL no UDID check"; exit 1; }
+# A step that couldn't put the Simulator in the method's own state ends the method before its first tap, without a result (the real
+# sim_session.sh on stand-ins, its minutes made seconds).
+s="$t/repo/scripts/tap-matrix"; mkdir -p "$s" "$t/repo/docs/tap-matrix" "$t/bin" "$t/w"; cp "$here"/*.py "$s/"; cp "$here/../../docs/tap-matrix/cases.json" "$t/repo/docs/tap-matrix/"
+sed 's/sim 60 /sim 1 /; s/sim 900 /sim 1 /' "$here/sim_session.sh" > "$s/sim_session.sh"
+echo 11111111-1111-1111-1111-111111111111 > "$t/w/udid"; echo https://127.0.0.1:1 > "$t/w/stub.url"
+cat > "$t/bin/xcrun" <<'SH'
+#!/bin/bash
+echo "$2" >> "$T/calls"; [ "$2" != "${HANGS:-}" ] || exec sleep 20; [ "$2" != "${FAILS:-}" ] || exit 5
+[ "$2" != list ] || cat "$T/devices.json"
+SH
+printf '#!/bin/bash\necho xcodebuild >> "$T/calls"; exit 1\n' > "$t/bin/xcodebuild"; printf '#!/bin/bash\nshift; exec "$@"\n' > "$t/bin/taskpolicy"; chmod +x "$t/bin/"*
+method() {   # method <what is wrong> <words, or empty: xcodebuild starts>
+  : > "$t/calls"; rm -f "$t/w/methods.jsonl"
+  env PATH="$t/bin:$PATH" T="$t" ${1:-A=1} TAPMATRIX_WORK="$t/w" TAPMATRIX_EVIDENCE="$t/w" TAPMATRIX_RUN=abc TAPMATRIX_XCTESTRUN=x TAPMATRIX_RESULTS_FILE="$t/w/r.jsonl" \
+    bash "$s/sim_session.sh" method testApp > "$t/log" 2>&1 && rc=0 || rc=$?
+  if [ -z "$2" ]; then grep -q xcodebuild "$t/calls"; else [ "$rc" = 1 ] && grep -q "testApp: NOT RUN, $2" "$t/log" && ! grep -q xcodebuild "$t/calls" && [ ! -e "$t/w/methods.jsonl" ]; fi \
+    || { cat "$t/log" "$t/calls"; echo "FAIL a method with ${1:-nothing wrong} (exit $rc)"; exit 1; }
+}
+method "" ""
+method HANGS=ui "the text size large couldn't be set"; method FAILS=ui "the text size large couldn't be set"
+method HANGS=get_app_container "the app's folder wasn't named"; method HANGS=bootstatus "the Simulator didn't start"
+echo "ok   a text size that isn't set, a last command that can't be looked for or a Simulator that doesn't start: the method isn't run"
 echo "sim_only: all tests passed"

@@ -108,7 +108,9 @@ method)
   # Each method starts with no brain command in flight: the last one (a hang method's accept, still
   # "working" for 65 s and its "didn't answer" note for 5 min) is the app's record by design, but it
   # leaked into the next method's cards (rerun 3: B-idle drew "Still working…" and lost its Join key).
-  group="$(sim 60 get_app_container "$udid" com.rohit.hearth groups 2>/dev/null | awk -F'\t' '$1=="group.com.rohit.hearth"{print $2}')"
+  rc=0; groups="$(sim 60 get_app_container "$udid" com.rohit.hearth groups 2>/dev/null)" || rc=$?
+  [ "$rc" != 142 ] || { log "  $m: NOT RUN, the app's folder wasn't named in a minute, so the last method's command may still be there"; exit 1; }
+  group="$(awk -F'\t' '$1=="group.com.rohit.hearth"{print $2}' <<< "$groups")"
   if [ -n "$group" ] && [ -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" ]; then
     rm -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" && log "  $m: the previous method's brain command record cleared"
   fi
@@ -117,7 +119,8 @@ method)
 import json,sys
 d=json.load(open(sys.argv[1])); s={g["seed"].get("contentSize") for g in d["groups"] if g["method"]==sys.argv[2]}-{None}
 print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
-  sim 60 ui "$udid" content_size "$size" >/dev/null 2>&1 || log "  $m: text size $size not set"
+  # (Not set, whatever the reason: its cases would pass at a size they aren't about.)
+  sim 60 ui "$udid" content_size "$size" >/dev/null 2>&1 || { log "  $m: NOT RUN, the text size $size couldn't be set"; exit 1; }
   # A probe is filmed, and the app's own log around it is kept (which intent ran, 2026-12-21).
   # A background job of a script ignores SIGINT, so the recorder never finalised its file (no .mp4 on
   # 2026-12-21): perl restores SIGINT's default before exec'ing it. The host's own framebuffer is also
@@ -223,7 +226,8 @@ teardown)
   else
     if [ -z "$udid" ]; then   # the service may still be making it after simctl was ended
       for _ in 1 2 3 4; do udid="$(made_here | head -1)"; [ -z "$udid" ] || break; sleep 1.5; done
-      [ -z "$udid" ] || log "Simulator $udid had no saved id; found by this run's name"
+      [ -z "$udid" ] && log "a Simulator was asked for and none is found: if tapmatrix-$TAPMATRIX_RUN shows up in simctl's list, it is LEFT" \
+        || log "Simulator $udid had no saved id; found by this run's name"
     fi
     [ -z "$udid" ] || runner="$(sim 60 get_app_container "$udid" com.rohit.hearth.tapmatrixtests.xctrunner data 2>/dev/null)"
     [ -n "${runner:-}" ] && [ -d "$runner/Documents/renders" ] && cp -R "$runner/Documents/renders" "$evidence/shots"
