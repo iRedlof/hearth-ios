@@ -1397,8 +1397,9 @@ final class TapMatrix {
         sealed.flatMap { s in ["LOG FAULT", "SETUP", "CRASH"].contains { s.hasPrefix($0) } ? s : nil } ?? logFault(last)
     }
 
+    /// `byLink`: the tap or link comes from outside Hearth, so a page it opens is reported to the stub by its link.
     private func judge(gid: String, row: String, target: String, expect: [String: Any], seq: Int,
-                       before: String, frame: () -> CGRect) {
+                       before: String, byLink: Bool = true, frame: () -> CGRect) {
         let outcome = expect["outcome"] as? String ?? "noop"
         titleMiss = nil
         var stepDetail = ""
@@ -1468,6 +1469,7 @@ final class TapMatrix {
             }
         }
         log = stubLog(since: seq)
+        if byLink, front != "springboard" { (log, stepDetail) = withItsLink(log, outcome: outcome, expect: expect, seq: seq) }
         let screen = front == "hearth" ? currentScreen() : nil
         readFaults = []; lastReadPath = "pre-tap"   // what this judge reads itself, below
         // A no-op's "after" is fresh too (re-hosted after its watch), so both pictures compare (ruling (A)).
@@ -1668,7 +1670,7 @@ final class TapMatrix {
         case "opensApp", "exception":
             let want = expect["screen"] as? String ?? ""
             // Hearth's own sheet, and no other app opened on the way (minor, re-review).
-            pass = front == "hearth" && screen == want && !log.opens.contains { !$0.hasPrefix("hearth://") }
+            pass = Self.opensAppPass(front: front, screen: screen, log: log, expect: expect)
             if pass, let title = expect["title"] as? String {   // APP-SHEETS: its own title, inside that sheet
                 let sheet = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", "screen.\(want)")).firstMatch
                 pass = sheet.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title))
@@ -2182,6 +2184,8 @@ final class TapMatrix {
         }
         if front == "springboard" { Thread.sleep(forTimeInterval: outcome == "sends" ? 2.5 : 1.2) }   // a duplicate is seen
         log = stubLog(since: seq)
+        var linkNote = ""
+        if front != "springboard" { (log, linkNote) = withItsLink(log, outcome: outcome, expect: expect, seq: seq) }
         let after = front == "springboard" ? regionHash(keyRow(card)) : ""
         let changed = after != before
         let sent = log.commands.map { $0.0 } + log.services
@@ -2218,14 +2222,14 @@ final class TapMatrix {
                 && log.opens.isEmpty && cardStays
             if !cardStays { NSLog("TAPMATRIX the Live Activity isn't in place after the Open-app key (Lock Screen showing: %@)", "\(locked)") }
         case "opensUrl": pass = log.opens.contains { $0.hasPrefix(expect["url"] as? String ?? "") }
-        case "opensApp", "exception": pass = front == "hearth" && screen == expect["screen"] as? String && !log.opens.contains { !$0.hasPrefix("hearth://") }
+        case "opensApp", "exception": pass = Self.opensAppPass(front: front, screen: screen, log: log, expect: expect)
         default: pass = false
         }
         let last = provenLog(since: seq), sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,
                                                                 front: front, judged: log, last: last, seq: seq)
         if sealed != nil { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) provenOpen=\(provenOpen) "
-            + "drawn: \(ScreenText.describe(drawn))" + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
+            + "drawn: \(ScreenText.describe(drawn))" + linkNote + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome,
                facts: facts(tapped: true, front: front, screen: screen, log: last, fault: Self.harnessFault(sealed, last)))
         if !pass {
@@ -2581,7 +2585,7 @@ final class TapMatrix {
             if (expect["outcome"] as? String ?? "").hasPrefix("app") || expect["outcome"] as? String == "systemAlert" {
                 judgeApp(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq)
             } else {
-                judge(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq, before: "", frame: { .zero })
+                judge(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq, before: "", byLink: false, frame: { .zero })
             }
             hearth.terminate()
         }
@@ -4417,6 +4421,53 @@ final class TapMatrix {
         if !judged.readable || !last.readable { return "LOG FAULT: the stub's log couldn't be read" }
         let before = judged.sends(excusing: was) + judged.opens, after = last.sends(excusing: now ?? was) + last.opens
         return before.sorted() == after.sorted() ? nil : "LATE: sent or opened after the verdict's read: \(after) (was \(before))"
+    }
+
+    /// Hearth's own page, and no other app opened on the way.
+    static func opensAppPass(front: String, screen: String?, log: StubLog, expect: [String: Any]) -> Bool {
+        front == "hearth" && screen != nil && screen == expect["screen"] as? String && !log.opens.contains { !$0.hasPrefix("hearth://") }
+    }
+
+    /// The links that open each page (HearthApp.handleOpenURL). A page not named here opens without one: never waited for.
+    static let pageLinks = [
+        "thermostat": ["thermostat-readings"], "car": ["car-readings"], "allLights": ["lights"], "chargePointDetails": ["chargepoint-details"],
+        "chargePointPage": ["chargepoint-excluded", "home"], "reconnect": ["home"], "homeAssistantPage": ["home"], "sign-in": ["home"],
+    ]
+
+    /// Whether `url` is the link an expected page or hand-off opens with; nil: the case expects none.
+    static func isItsLink(_ url: String, outcome: String, expect: [String: Any]) -> Bool? {
+        switch outcome {
+        case "opensApp", "exception":
+            guard let hosts = pageLinks[expect["screen"] as? String ?? ""] else { return nil }
+            return url.hasPrefix("hearth://") && hosts.contains(URL(string: url)?.host ?? "")
+        case "opensUrl":
+            guard let want = expect["url"] as? String, !want.isEmpty else { return nil }
+            return url.hasPrefix(want)
+        default: return nil
+        }
+    }
+
+    /// The log a page's verdict is made from. Hearth reports the link it was opened with on its own time, so a busy Mac can
+    /// show the page first (22 December, "°" on the small Thermostat, load 64): that one link is waited for, up to
+    /// `limit`. Anything else that comes meanwhile, another page's link above all, is judged as if nothing had been waited for:
+    /// `first` stays the log, and the seal calls it LATE. A no-op waits for nothing. Pure, self-tested.
+    static func awaitLink(first: StubLog, outcome: String, expect: [String: Any], limit: TimeInterval = sendWait, now: () -> TimeInterval,
+                          read: () -> StubLog, pause: () -> Void) -> (log: StubLog, waited: TimeInterval?) {
+        func has(_ log: StubLog) -> Bool { log.opens.contains { isItsLink($0, outcome: outcome, expect: expect) == true } }
+        guard first.readable, isItsLink("", outcome: outcome, expect: expect) != nil, !has(first) else { return (first, nil) }
+        let start = now()
+        while now() - start < limit {
+            pause()
+            let log = read()
+            if log.readable, has(log) { return (log, now() - start) }
+        }
+        return (first, now() - start)
+    }
+
+    private func withItsLink(_ first: StubLog, outcome: String, expect: [String: Any], seq: Int) -> (StubLog, String) {
+        let (log, waited) = Self.awaitLink(first: first, outcome: outcome, expect: expect, now: { Date().timeIntervalSinceReferenceDate },
+                                           read: { self.stubLog(since: seq) }, pause: { Thread.sleep(forTimeInterval: 0.3) })
+        return (log, waited.map { String(format: " waited %.1f s for its link", $0) } ?? "")
     }
 
     /// The re-checks an outcome excuses: one of Hearth's own where it comes forward (or is in front), one of the

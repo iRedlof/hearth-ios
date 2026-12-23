@@ -307,6 +307,18 @@ for gid, g in seeds.items():
             kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
+# A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges, and only once an app is in
+# front; the log is still read again at the seal. The links are those the app routes, and a no-op has none.
+for name in ("judge", "judgeLock"):
+    body = engine[engine.index(f"    private func {name}("):]; body = body[:body.index("\n    }\n")]
+    at = body.index("= withItsLink(log, outcome: outcome, expect: expect, seq: seq) }")
+    assert body.count("withItsLink(") == 1 and 'front != "springboard" {' in body[at - 60:at] and at < body.index("currentScreen()") < body.index("provenLog(since: seq)"), name
+links = engine[engine.index("static let pageLinks = ["):]; links = links[:links.index("\n    ]")]
+routes = "".join(open(f"HearthKit/Sources/HearthKit/{f}", encoding="utf-8").read() for f in ("CpConfirm.swift", "CpWidgetKeys.swift", "CpLinkLanding.swift", "ThermostatNavigation.swift")) \
+    + "".join(open(f, encoding="utf-8").read() for f in __import__("glob").glob("**/*.swift", recursive=True) if "LightsLink" in f or "CarReadings" in f)
+for host in set(re.findall(r'"([a-z-]+)"', links.split("= [", 1)[1])) & {"thermostat-readings", "car-readings", "lights", "chargepoint-details", "chargepoint-excluded", "home"}:
+    assert f'hearth://{host}"' in routes or f'"{host}"' in routes, ("the app routes no such link", host)
+print("ok   a page's own link is waited for, in both judges; nothing else is")
 assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {" in open("HearthTapMatrixTests/TapMatrixEngine.swift").read()
 # A label tapped in the app is one the app's source has ("Goodnight" was tapped where the row says "Goodnight key").
 import glob
