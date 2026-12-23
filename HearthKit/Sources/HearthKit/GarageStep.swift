@@ -93,8 +93,10 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
                 if let reading { try await observe(reading) }
                 return .confirmed
             case .unchanged: return .refusedNotSent
-            // Nothing says how it ended: no answer, and a Close's follow-up reads on.
-            case .unknown: return .noAnswer
+            case .unknown:
+                // Nothing says how it ended, so it may be moving: read on to the window, as after an unknown delivery.
+                uncertain = true
+                await deliveryUnknown()
             case .moving:
                 if let reading { try await observe(reading) }   // then read on, as after any send
             }

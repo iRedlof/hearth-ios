@@ -273,6 +273,40 @@ struct StepRefusedNotSentTests {
         #expect(await home.commands.count == 1, "never sent again by the step")
     }
 
+    /// A Close answered 401 whose first reading fails. `reads`: what the door shows at a time after the tap; nil: no answer.
+    static func unreadClose(_ reads: @escaping @Sendable (TimeInterval) -> String?) async throws -> (result: GarageStepResult, ended: Date, unknown: Int) {
+        let clock = Clock(), sent = Count(), unknown = Count()
+        let result = try await runGarageStep(entityID: "cover.garage", action: "close", startedAt: tap, isCurrent: { true }, claimDispatch: { _ in .claimed },
+            read: {
+                let at = clock.now.timeIntervalSince(tap)
+                guard let state = await sent.value == 0 ? "open" : at == 0 ? nil : reads(at) else { throw URLError(.timedOut) }
+                return HaStateReading(entityID: "cover.garage", json: #"{"entity_id":"cover.garage","state":"\#(state)","attributes":{"device_class":"garage","supported_features":11}}"#,
+                                      checkedAt: clock.now)
+            },
+            send: { _ in _ = await sent.next(); throw HaError(HaClientText.notSent, code: 401) },
+            deliveryUnknown: { _ = await unknown.next() }, sleep: { clock.advance($0) }, now: { clock.now })
+        #expect(await sent.value == 1)
+        return (result, clock.now, await unknown.value)
+    }
+
+    @Test("A Close answered 401 with no reading after it is read on to the window's end: it may be moving (QA-292)")
+    func anUnreadCloseIsReadOn() async throws {
+        // Home Assistant shows "open" for a while: not a failure, and nothing offers a second Close.
+        let late = try await Self.unreadClose { $0 < 20 ? "open" : "closed" }
+        #expect(late.result == .confirmed && late.ended >= Self.tap + 20 && late.unknown == 1)
+        let open = try await Self.unreadClose { _ in "open" }
+        #expect(open.result == .noAnswer && open.ended >= Self.tap + 59 && open.unknown == 1)
+        // Nothing read at all: the follow-up ends when the scheduled alert is due, so a "closed" until then takes it away.
+        let silent = try await Self.unreadClose { _ in nil }
+        #expect(silent.result == .noAnswer)
+        let store = try Self.store()
+        let id = try #require(try store.beginDoorOperation(expectedScope: "scope", expectedRevision: store.snapshot().doorActionRevision,
+            entityID: "cover.garage", action: "close", now: Self.tap)?.doorOperation).id
+        _ = try store.finishGarageStep(expectedScope: "scope", operationID: id, outcome: .noAnswer, heldSince: nil, now: silent.ended)
+        let operation = try #require(try store.snapshot().doorOperation), until = try #require(operation.followUpUntil)
+        #expect(abs(until.timeIntervalSince(try #require(garageCloseUnconfirmedAt(operation)))) < 1)
+    }
+
     static func lockEnding(_ action: String, _ client: HaClient, _ store: HaStateStore, _ end: Date) async throws -> (String?, Alert) {
         let context = try store.snapshot()
         let id = try #require(try store.beginAlarmOperation(expectedScope: "scope", expectedRevision: context.alarmRevision,
