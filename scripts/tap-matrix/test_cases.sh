@@ -196,8 +196,19 @@ print("ok   the tiles' running, not run and not confirmed cases tap the app's ow
 # A run stopped while the record is locked: teardown frees it before it deletes the Simulator, or the folder keeps it from going.
 session = open("scripts/tap-matrix/sim_session.sh", encoding="utf-8").read()
 end = session[session.index("\nteardown)"):]
-assert end.index("      free_tiles ") < end.index('simctl shutdown "$each"') < end.index('simctl delete "$each"')
+assert end.index("      free_tiles ") < end.index('sim 120 shutdown "$each"') < end.index('sim 120 delete "$each"')
 import shutil, subprocess, tempfile
+# Every simctl of a session has its time limit; the two that go on by design (the probe's film and its log) are ended by the session.
+bare = [l.strip() for l in session.split("\n") if "xcrun simctl" in l]
+assert len(bare) == 3 and bare[0].startswith("sim() {") and "recordVideo" in bare[1] and "log stream" in bare[2], ("a simctl without a time limit", bare)
+for name in ("sim_session.sh", "machine_check.sh"):
+    one = next(l for l in open("scripts/tap-matrix/" + name, encoding="utf-8").read().split("\n") if l.startswith("sim() {"))
+    with tempfile.TemporaryDirectory() as d:
+        open(d + "/xcrun", "w").write('#!/bin/bash\n[ "$2" != hangs ] || exec sleep 60\n[ "$*" = "simctl list a b" ]\n'); os.chmod(d + "/xcrun", 0o755)
+        ends = [subprocess.run(["bash", "-c", one + '\nsim "$@"', "x", *a], env=dict(os.environ, PATH=d + ":" + os.environ["PATH"])).returncode
+                for a in (["1", "hangs"], ["5", "list", "a", "b"], ["5", "list"])]
+        assert ends == [142, 0, 1], (name, "a hanging simctl isn't ended, or another's end is lost", ends)
+print("ok   a simctl that hangs is ended at its limit, in every step of a session")
 free = session[session.index("free_tiles() {"):]; free = free[:free.index("\n}\n") + 3]
 with tempfile.TemporaryDirectory() as d:
     held = os.path.join(d, "group", "Library/Application Support/TileRuns"); os.makedirs(held)

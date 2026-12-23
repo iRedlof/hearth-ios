@@ -14,6 +14,7 @@ set -uo pipefail
 out="$1"; minutes="${2:-10}"; limit="${3:-40}"; udid=""; boot=""; seen=""; booted=""; low=0
 mkdir -p "$out"; samples="$out/load.jsonl"; : > "$samples"
 say() { echo "[machine $(date +%H:%M:%S)] $*"; [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "- $*" >> "$GITHUB_STEP_SUMMARY"; }
+sim() { local s="$1"; shift; perl -e 'alarm shift @ARGV; exec @ARGV or exit 127' "$s" xcrun simctl "$@"; }   # simctl can hang for good: ended after so many seconds
 load() { sysctl -n vm.loadavg | awk '{print $2}'; }
 sample() {   # sample <minute> <load>
   printf '{"minute":%d,"load":"%s","booted":%s,"image":"%s","limit":"%s"}\n' "$1" "$2" "$([ -n "$booted" ] && echo true || echo false)" "${ImageVersion:-?}" "$limit" >> "$samples"
@@ -21,12 +22,12 @@ sample() {   # sample <minute> <load>
 unusable() { echo "::error title=Machine not usable::NOT RUN: $*"; say "NOT RUN, machine not usable, nothing was tapped: $*"; exit 3; }
 gone() {   # only the Simulator and the wait this check started
   [ -z "$boot" ] || kill "$boot" 2>/dev/null
-  [ -z "$udid" ] || { xcrun simctl shutdown "$udid"; xcrun simctl delete "$udid"; } > /dev/null 2>&1
+  [ -z "$udid" ] || { sim 120 shutdown "$udid"; sim 120 delete "$udid"; } > /dev/null 2>&1
 }
 trap gone EXIT
 now="$(load)"; sample 0 "$now"
 say "image ${ImageOS:-?} ${ImageVersion:-?}, $(sysctl -n hw.ncpu) CPUs, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB, load $now before the boot"
-udid="$(xcrun simctl create "tapmatrix-check-${GITHUB_RUN_ID:-local}" "iPhone 17 Pro" com.apple.CoreSimulator.SimRuntime.iOS-27-0)" || { udid=""; unusable "no Simulator could be made"; }
+udid="$(sim 180 create "tapmatrix-check-${GITHUB_RUN_ID:-local}" "iPhone 17 Pro" com.apple.CoreSimulator.SimRuntime.iOS-27-0)" || { udid=""; unusable "no Simulator could be made"; }
 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 & boot=$!
 for minute in $(seq 1 "$minutes"); do
   sleep 60

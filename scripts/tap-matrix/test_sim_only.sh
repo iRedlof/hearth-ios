@@ -25,6 +25,6 @@ if grep -n -E "devicectl|ios-deploy|idevice|platform=iOS[^ S]|platform=iOS\"|-de
   echo "FAIL a tap-matrix script names a device destination or tool"; exit 1
 fi
 echo "ok   no tap-matrix script names a device destination or tool"
-grep -n "simctl install\|simctl uninstall" "$here"/sim_session.sh | grep -q "uninstall" && { echo "FAIL simctl uninstall used"; exit 1; } || echo "ok   nothing is uninstalled; installs go only to the checked Simulator"
+grep -nE "sim(ctl| [0-9]+) uninstall" "$here"/sim_session.sh | grep -q "uninstall" && { echo "FAIL simctl uninstall used"; exit 1; } || echo "ok   nothing is uninstalled; installs go only to the checked Simulator"
 grep -q 'assert_simulator "$udid"' "$here/sim_session.sh" && echo "ok   every Simulator step checks its UDID first" || { echo "FAIL no UDID check"; exit 1; }
 echo "sim_only: all tests passed"

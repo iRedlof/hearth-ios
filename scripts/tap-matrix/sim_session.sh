@@ -18,6 +18,9 @@ ios_version="27.0"   # what the matrix runs on, everywhere; changing it is a cha
 cases_path="$(cd "$here/../.." && pwd)/docs/tap-matrix/cases.json"
 log() { echo "[tap-matrix sim $(date +%H:%M:%S)] $*"; }
 udid="$(cat "$work/udid" 2>/dev/null || true)"
+# sim <seconds> <simctl's arguments>: simctl, ended by a signal (exit 142) when it takes longer. It has hung for good when its service
+# or the machine was in trouble, with nothing to say where; each limit is far above what the command takes on a loaded machine.
+sim() { local s="$1"; shift; perl -e 'alarm shift @ARGV; exec @ARGV or exit 127' "$s" xcrun simctl "$@"; }
 
 # I4: the harness only ever drives a Simulator it created. A UDID that isn't a Simulator (a
 # physical device, a stale id) is refused before any install or test; nothing here can reach one.
@@ -27,7 +30,7 @@ assert_simulator() {
 
 # This run's Simulators by their exact name, "tapmatrix-<run>": never a pattern, other runs have their own.
 made_here() {
-  xcrun simctl list devices -j 2>/dev/null | python3 -I -c '
+  sim 60 list devices -j 2>/dev/null | python3 -I -c '
 import json, sys
 print("\n".join(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d.get("name") == sys.argv[1]))' "tapmatrix-$TAPMATRIX_RUN" 2>/dev/null
 }
@@ -43,7 +46,7 @@ setup)
   # One iOS version on every host, by name: a host with others (GitHub's image has three) must not pick its own,
   # and a Mac that loses it doesn't start. Its build goes in the record (runtime-build).
   # (Among those that can run the device: the hosted image also has device-specific runtimes, which `simctl create` refuses.)
-  runtime_id="$(xcrun simctl list runtimes -j | python3 -I -c '
+  runtime_id="$(sim 60 list runtimes -j | python3 -I -c '
 import json,sys; dev,want=sys.argv[1:3]
 rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"] and r["version"]==want
     and any(d.get("name")==dev for d in r.get("supportedDeviceTypes",[]))]
@@ -53,19 +56,19 @@ print(rs[0]["identifier"], "%s (%s)" % (rs[0]["version"], rs[0]["buildversion"])
   echo "iOS ${runtime_id#* }" > "$work/runtime-build"; runtime_id="${runtime_id%% *}"
   echo "$runtime_id" > "$work/runtime"
   : > "$work/creating"   # from here one may exist though its id was never saved (a stop in between): teardown looks
-  udid="$(xcrun simctl create "tapmatrix-$TAPMATRIX_RUN" "$TAPMATRIX_DEVICE" "$runtime_id")" || { log "simctl create failed"; exit 1; }
+  udid="$(sim 180 create "tapmatrix-$TAPMATRIX_RUN" "$TAPMATRIX_DEVICE" "$runtime_id")" || { log "simctl create failed"; exit 1; }
   echo "$udid" > "$work/udid"
   assert_simulator "$udid"
   log "Simulator $udid ($TAPMATRIX_DEVICE)"
-  xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b >/dev/null
+  sim 300 boot "$udid" && sim 900 bootstatus "$udid" -b >/dev/null
   bash "$here/mkcert.sh" "$certs" >/dev/null
-  xcrun simctl keychain "$udid" add-root-cert "$certs/ca.pem" || { log "CA not trusted"; exit 1; }
-  xcrun simctl install "$udid" "$TAPMATRIX_APP" || { log "install failed"; exit 1; }
-  xcrun simctl launch --terminate-running-process "$udid" com.rohit.hearth -tapMatrixExport >/dev/null
+  sim 60 keychain "$udid" add-root-cert "$certs/ca.pem" || { log "CA not trusted"; exit 1; }
+  sim 300 install "$udid" "$TAPMATRIX_APP" || { log "install failed"; exit 1; }
+  sim 120 launch --terminate-running-process "$udid" com.rohit.hearth -tapMatrixExport >/dev/null
   sleep 8
-  container="$(xcrun simctl get_app_container "$udid" com.rohit.hearth data)"
+  container="$(sim 60 get_app_container "$udid" com.rohit.hearth data)"
   rm -rf "$data"; cp -R "$container/Documents/tap-matrix" "$data" || { log "no export"; exit 1; }
-  xcrun simctl terminate "$udid" com.rohit.hearth >/dev/null 2>&1
+  sim 60 terminate "$udid" com.rohit.hearth >/dev/null 2>&1
   log "exported $(ls "$data/stages" | wc -l | tr -d ' ') stages"
   ;;
 stub)
@@ -99,12 +102,13 @@ method)
   m="$2"; stub="$(cat "$work/stub.url")"
   [ -n "$udid" ] || { log "no Simulator (setup didn't run)"; exit 1; }
   assert_simulator "$udid"
-  xcrun simctl shutdown "$udid" >/dev/null 2>&1; xcrun simctl boot "$udid" >/dev/null 2>&1
-  xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1
+  sim 120 shutdown "$udid" >/dev/null 2>&1; sim 300 boot "$udid" >/dev/null 2>&1
+  rc=0; sim 900 bootstatus "$udid" -b >/dev/null 2>&1 || rc=$?
+  [ "$rc" != 142 ] || { log "  $m: NOT RUN, the Simulator didn't start in 15 min"; exit 1; }   # no exit status, no result: a stop
   # Each method starts with no brain command in flight: the last one (a hang method's accept, still
   # "working" for 65 s and its "didn't answer" note for 5 min) is the app's record by design, but it
   # leaked into the next method's cards (rerun 3: B-idle drew "Still working…" and lost its Join key).
-  group="$(xcrun simctl get_app_container "$udid" com.rohit.hearth groups 2>/dev/null | awk -F'\t' '$1=="group.com.rohit.hearth"{print $2}')"
+  group="$(sim 60 get_app_container "$udid" com.rohit.hearth groups 2>/dev/null | awk -F'\t' '$1=="group.com.rohit.hearth"{print $2}')"
   if [ -n "$group" ] && [ -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" ]; then
     rm -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" && log "  $m: the previous method's brain command record cleared"
   fi
@@ -113,7 +117,7 @@ method)
 import json,sys
 d=json.load(open(sys.argv[1])); s={g["seed"].get("contentSize") for g in d["groups"] if g["method"]==sys.argv[2]}-{None}
 print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
-  xcrun simctl ui "$udid" content_size "$size" >/dev/null 2>&1 || log "  $m: text size $size not set"
+  sim 60 ui "$udid" content_size "$size" >/dev/null 2>&1 || log "  $m: text size $size not set"
   # A probe is filmed, and the app's own log around it is kept (which intent ran, 2026-12-21).
   # A background job of a script ignores SIGINT, so the recorder never finalised its file (no .mp4 on
   # 2026-12-21): perl restores SIGINT's default before exec'ing it. The host's own framebuffer is also
@@ -129,14 +133,14 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
       --predicate 'subsystem BEGINSWITH "com.apple.chrono" OR (process == "runningboardd" AND eventMessage CONTAINS "WidgetRenderer")' \
       > "$work/$m-stream.txt" 2>&1 & stream=$!
     mkdir -p "$work/$m-frames"
-    ( while :; do xcrun simctl io "$udid" screenshot "$work/$m-frames/$(python3 -I -c 'import time; print("%.2f" % time.time())').png" \
+    ( while :; do sim 30 io "$udid" screenshot "$work/$m-frames/$(python3 -I -c 'import time; print("%.2f" % time.time())').png" \
         > /dev/null 2>&1; sleep 0.5; done ) & frames=$!
     sleep 2
   fi
   # (No diagnostics on a failure: a failed test made xcodebuild collect them for minutes, until the watchdog.)
   rm -f "$work/runner-$m.jsonl"
   # Every app that could come to the front, so none is ever taken for the Home Screen (frontmost()).
-  if ! xcrun simctl listapps "$udid" 2>/dev/null | plutil -convert json -o "$work/apps.json" - 2>/dev/null; then
+  if ! sim 60 listapps "$udid" 2>/dev/null | plutil -convert json -o "$work/apps.json" - 2>/dev/null; then
     log "  $m: the Simulator's apps can't be listed"; rm -f "$work/apps.json"
   fi
   # GitHub's Macs only (ci_shard.sh names the file): the last thing before the tests, so nothing above sets the load off
@@ -183,15 +187,15 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     kill -0 "$video" 2>/dev/null && { log "  $m: the recorder didn't stop on SIGINT"; kill "$video" 2>/dev/null; }
     if [ -s "$work/$m.mp4" ]; then cp "$work/$m.mp4" "$evidence/"; else log "  $m: no video ($(tail -1 "$work/video-$m.log" 2>/dev/null))"; fi
     cp -R "$work/$m-frames" "$evidence/" 2>/dev/null
-    xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
+    sim 300 spawn "$udid" log show --last 6m --style compact --info --debug \
       --predicate 'subsystem BEGINSWITH "com.rohit.hearth"' > "$evidence/$m-applog.txt" 2>&1
     # When WidgetKit says the new timeline arrived and was rendered (chronod, SpringBoard's widget
     # hosting), to set against when the host framebuffer changed.
-    xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
+    sim 300 spawn "$udid" log show --last 6m --style compact --info --debug \
       --predicate 'process == "chronod" OR (process == "SpringBoard" AND (category CONTAINS[c] "widget" OR eventMessage CONTAINS[c] "timeline" OR eventMessage CONTAINS[c] "reload"))' \
       > "$evidence/$m-widgetkit.txt" 2>&1
     # Archival failures and memory kills (the widget's 30 MB limit), anywhere in the last 6 min.
-    xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
+    sim 300 spawn "$udid" log show --last 6m --style compact --info --debug \
       --predicate 'eventMessage CONTAINS[c] "archival failed" OR eventMessage CONTAINS "EXC_RESOURCE" OR eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "memory limit"' \
       > "$evidence/$m-archival.txt" 2>&1
   fi
@@ -221,12 +225,12 @@ teardown)
       for _ in 1 2 3 4; do udid="$(made_here | head -1)"; [ -z "$udid" ] || break; sleep 1.5; done
       [ -z "$udid" ] || log "Simulator $udid had no saved id; found by this run's name"
     fi
-    [ -z "$udid" ] || runner="$(xcrun simctl get_app_container "$udid" com.rohit.hearth.tapmatrixtests.xctrunner data 2>/dev/null)"
+    [ -z "$udid" ] || runner="$(sim 60 get_app_container "$udid" com.rohit.hearth.tapmatrixtests.xctrunner data 2>/dev/null)"
     [ -n "${runner:-}" ] && [ -d "$runner/Documents/renders" ] && cp -R "$runner/Documents/renders" "$evidence/shots"
     for each in $udid $(made_here | grep -vx "${udid:-none}"); do
       free_tiles "$HOME/Library/Developer/CoreSimulator/Devices/$each/data/Containers/Shared/AppGroup"
-      xcrun simctl shutdown "$each" >/dev/null 2>&1
-      xcrun simctl delete "$each" >/dev/null 2>&1 || log "Simulator $each (tapmatrix-$TAPMATRIX_RUN) wasn't deleted: it is LEFT"
+      sim 120 shutdown "$each" >/dev/null 2>&1
+      sim 120 delete "$each" >/dev/null 2>&1 || log "Simulator $each (tapmatrix-$TAPMATRIX_RUN) wasn't deleted: it is LEFT"
     done
   fi
   rm -rf "$certs" "$work/creating" "$work/udid" "$work/stub.pid" "$work/stub.url"
