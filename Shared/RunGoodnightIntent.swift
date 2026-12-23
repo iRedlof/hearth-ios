@@ -44,7 +44,7 @@ struct RunGoodnightIntent: AppIntent {
                                                            steps: GoodnightRuntime.steps(config: config, haConfig: haConfig)) { ours, open in
             await GoodnightRuntime.run(config: config, haConfig: haConfig, clock: clock, latest: { GoodnightStore.load() }, ours: ours,
                                        commanded: { try GoodnightShared.commanded($0, since: $1) },
-                                       arms: HaConfigStore.store, open: open)
+                                       arms: HaConfigStore.store, open: open, willArm: { await GoodnightShared.disarmSuperseded() })
         }
 
         // Reload widgets to reflect the new state

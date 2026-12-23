@@ -69,7 +69,7 @@ struct GoodnightAlertTests {
         #expect(phone.log == [Self.scheduled, "removed"])
         #expect(try phone.counted() == [.confirmedInRun: 1])
         #expect(GoodnightAlert.delay > GoodnightClock.runLimit)
-        #expect(houseSafetyAlertPresentsInForeground(GoodnightAlert.id))
+        #expect(houseSafetyAlertPresentsInForeground(GoodnightAlert.id) && houseSafetyAlertPresentsInForeground(GoodnightAlert.disarmID))
     }
 
     /// Its answer came too late to be seen: the notification says what failed, and nothing when all is as asked.
@@ -459,7 +459,7 @@ struct GoodnightAlertTests {
         #expect(start.lowerBound < stamp.lowerBound, "the limits count from the tap, not from after the widgets' stamp")
         #expect(perform.contains("await GoodnightShared.alert.covering(clock, home: haConfig.baseUrl, store: GoodnightShared.store,"))
         #expect(perform.contains("steps: GoodnightRuntime.steps(config: config, haConfig: haConfig)) { ours, open in"))
-        #expect(perform.contains("open: open)"))
+        #expect(perform.contains("open: open, willArm:"))
         #expect(perform.contains("clock: clock, latest: { GoodnightStore.load() }, ours: ours,"))
         #expect(perform.contains(#".result(dialog: "\(answer)")"#))
         let notify = try String(contentsOf: root.appendingPathComponent("Shared/HouseNotify.swift"), encoding: .utf8)
@@ -480,7 +480,7 @@ struct GoodnightAlertTests {
         let card = try #require(source("Shared/AlarmActionRuntime.swift").components(separatedBy: "store.beginAlarmOperation(").last)
         #expect(card.prefix(500).contains("if let disarm { await disarm.began() } else { await GoodnightShared.superseded() }"))
         let tap = try #require(source("Hearth/CpPushCenter.swift").components(separatedBy: "didReceive response: UNNotificationResponse").last)
-        #expect(tap.prefix(500).contains("request.identifier == GoodnightAlert.id {\n            await MainActor.run { AlarmPageRequest.shared.request = UUID() }"))
+        #expect(tap.prefix(500).contains("[GoodnightAlert.id, GoodnightAlert.disarmID].contains(request.identifier) {\n            await MainActor.run { AlarmPageRequest.shared.request = UUID() }"))
         let app = try #require(source("Hearth/HearthApp.swift").components(separatedBy: ".onChange(of: alarmPage.request, initial: true) {").last)
         #expect(app.prefix(450).contains("presentedSheet = .widgetPage(.alarm, UUID())"))
     }

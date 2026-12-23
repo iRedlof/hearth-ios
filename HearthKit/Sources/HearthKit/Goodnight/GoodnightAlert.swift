@@ -9,6 +9,9 @@ import os
 public struct GoodnightAlert: Sendable {
     /// "safety-": it shows with Hearth in the foreground too (`houseSafetyAlertPresentsInForeground`).
     public static let id = "safety-goodnight"
+    /// For a Disarm from the card that no Goodnight tells about (QA-224): beside Goodnight's, which may say
+    /// what the doors didn't do.
+    public static let disarmID = "safety-disarm"
     public static let title = "Goodnight"
     public static let alreadyRunning = "Goodnight is already running."
     /// The run before this one gave a sign of life less than 30 s ago (`GoodnightRunStore`). iOS may have ended it since.
@@ -152,6 +155,14 @@ public struct GoodnightAlert: Sendable {
     func disarmFollows(_ arm: HearthArm, home: String, store: GoodnightRunStore, now: Date) async {
         do {
             guard let check = try store.disarmFollows(arm, home: home, now: now) else { return }
+            await show(check.notice(), check.noticeAt.timeIntervalSince(now))
+        } catch { Self.log(error) }
+    }
+
+    /// A Disarm no Goodnight tells about: its notification is with the system before it is sent.
+    func disarmAlone(_ entityID: String, home: String, store: GoodnightRunStore, now: Date) async {
+        do {
+            let check = try store.disarmAlone(entityID, home: home, now: now)
             await show(check.notice(), check.noticeAt.timeIntervalSince(now))
         } catch { Self.log(error) }
     }

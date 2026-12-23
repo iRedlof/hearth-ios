@@ -46,6 +46,14 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
         self.untold = untold
     }
 
+    /// The person's Disarm at `now` that no Goodnight tells about (QA-224). No Arm came before it, so whatever
+    /// mode it is on in later is someone's newer Arm, unless it was on that way already.
+    init(disarmOf entityID: String, home: String, now: Date) {
+        self.home = home; self.entityID = entityID; target = ""; sentAt = now
+        noticeAt = now.addingTimeInterval(GoodnightDisarm.cardHas)
+        disarm = .asked
+    }
+
     /// When a widget should read, to settle it before its notice.
     public var readAt: Date { noticeAt.addingTimeInterval(-Self.slack + 5) }
 
@@ -75,7 +83,7 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
     }
 
     /// From then on "disarmed" can't be a panel that hasn't shown the Arm yet.
-    private var landedBy: Date { sentAt.addingTimeInterval(HearthArm.mayLandFor) }
+    private var landedBy: Date { target.isEmpty ? sentAt : sentAt.addingTimeInterval(HearthArm.mayLandFor) }
 
     /// The person's Disarm began, or got further. Its notice leaves the card the time to confirm it.
     func disarming(_ disarm: GoodnightDisarm, now: Date) -> Self {

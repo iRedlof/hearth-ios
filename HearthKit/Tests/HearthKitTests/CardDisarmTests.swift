@@ -24,6 +24,7 @@ struct CardDisarmTests {
             ha = house.haConfig(garage: garage, lock: "")
             store = HaStateStore(directory: folder, initialConfig: ha, initialScope: "scope")
             runs = GoodnightRunStore(directory: folder)
+            ownRuns = GoodnightRunStore(directory: folder.appendingPathComponent("Disarm"))
         }
         deinit { try? FileManager.default.removeItem(at: folder) }
 
@@ -35,6 +36,16 @@ struct CardDisarmTests {
         private func add(_ line: String) { lock.withLock { all.append(line) } }
         var alert: GoodnightAlert {
             GoodnightAlert(show: { self.add("\($1 == nil ? "now" : "later"): \($0.title) / \($0.body)") }, remove: { self.add("removed") })
+        }
+
+        /// The Disarm's own notification, when no Goodnight tells about it (QA-224).
+        private var own: [String] = []
+        let ownRuns: GoodnightRunStore
+        var ownLog: [String] { lock.withLock { own } }
+        var ownNotice: String? { ownLog.last.flatMap { $0 == "removed" ? nil : $0 } }
+        private func addOwn(_ line: String) { lock.withLock { own.append(line) } }
+        var ownAlert: GoodnightAlert {
+            GoodnightAlert(show: { self.addOwn("\($1 == nil ? "now" : "later"): \($0.title) / \($0.body)") }, remove: { self.addOwn("removed") })
         }
 
         func goodnight() async -> String {
@@ -54,7 +65,8 @@ struct CardDisarmTests {
             let clock = house.clock().step()
             let operation = try! store.beginAlarmOperation(expectedScope: "scope", expectedRevision: revision, entityID: panel,
                                                            action: "disarm", now: now())!.alarmOperation!
-            let disarm = CardDisarm(store: store, alert: alert, runs: runs, home: "home", now: now, sleep: {
+            let disarm = CardDisarm(store: store, alert: alert, runs: runs, home: "home",
+                                    alone: .init(entityID: panel, alert: ownAlert, runs: ownRuns), now: now, sleep: {
                 self.lock.withLock { self._looks += 1 }
                 self.house.pass($0)
                 try await Task.sleep(for: .milliseconds(3))      // the Goodnight beside it gets its turn
@@ -102,7 +114,10 @@ struct CardDisarmTests {
             #expect(looks >= times, "the card waits for the Arm")
         }
         func tapped() async -> AlarmActionResult? { await lock.withLock { card }?.value }
-        func settle() async { await alert.settle(by: house.alarmReading, home: "home", store: runs, now: house.clock().now) }
+        func settle() async {
+            await alert.settle(by: house.alarmReading, home: "home", store: runs, now: house.clock().now)
+            await ownAlert.settle(by: house.alarmReading, home: "home", store: ownRuns, now: house.clock().now)
+        }
         var state: String? { AlarmState.fromJson(house.alarmReading.json)?.state }
     }
 
@@ -713,6 +728,76 @@ struct CardDisarmTests {
         #expect(house.services().isEmpty)
     }
 
+    // MARK: - No Goodnight (QA-224)
+
+    /// On from before, no Goodnight near: the Disarm has a notification of its own.
+    private static func armed(_ state: String = "armed_away") -> Phone {
+        let phone = phone()
+        phone.house.set(House.panel, state)
+        return phone
+    }
+    private static let couldnt = "later: Couldn't confirm the alarm is disarmed / Check the alarm."
+    private static let stillArmed = "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm."
+
+    @Test func aDisarmThatWorksLeavesNothing() async throws {
+        let phone = Self.armed()
+        phone.house.onItsWay = { if $0 == Self.disarmPath { #expect(phone.ownNotice == Self.couldnt, "with the system before it is sent") } }
+        #expect(await phone.disarm() == .confirmed)
+        #expect(phone.ownLog == [Self.couldnt, "removed"] && phone.log.isEmpty)
+        #expect(try phone.ownRuns.check() == nil)
+    }
+
+    /// Still on: told now, and gone once it is read off.
+    @Test(arguments: [("armed_away", stillArmed), ("triggered", "now: The alarm is going off / Your Disarm didn't go through.")])
+    func aDisarmThatFailsIsTold(state: String, notice: String) async throws {
+        let phone = Self.armed(state)
+        phone.house.ignored = [House.panel]
+        _ = await phone.disarm()
+        #expect(phone.ownNotice == notice && phone.log.isEmpty)
+        phone.house.pass(5)
+        phone.house.set(House.panel, "disarmed")
+        await phone.settle()
+        #expect(phone.ownNotice == nil)
+    }
+
+    /// iOS ends Hearth before the card could say it: the notification is with the system, and a later reading decides.
+    @Test(arguments: [("disarmed", nil), ("armed_away", stillArmed), ("armed_night", "now: The alarm is armed / Check the alarm.")])
+    func aCardEndedMidwayIsTold(ends: String, notice: String?) async throws {
+        let phone = Self.armed()
+        let now = phone.house.clock().now
+        let card = CardDisarm(store: phone.store, alert: phone.alert, runs: phone.runs, home: "home",
+                              alone: .init(entityID: House.panel, alert: phone.ownAlert, runs: phone.ownRuns), now: { now })
+        await card.began()
+        card.saw(phone.house.alarmReading)
+        card.sent()                 // and nothing after it: `ended` never comes
+        #expect(phone.ownNotice == Self.couldnt)
+        phone.house.pass(60)
+        phone.house.set(House.panel, ends)
+        await phone.settle()
+        #expect(phone.ownNotice == notice)
+    }
+
+    /// A Goodnight iOS ended midway says what to check, not that the Disarm failed: both are told.
+    @Test func afterAGoodnightIosEndedBothAreTold() async throws {
+        let phone = Self.armed("armed_night")
+        _ = try phone.runs.begin(now: House.tap)
+        await phone.alert.show(GoodnightNotice.mayNotHaveFinished, GoodnightAlert.delay)
+        phone.house.pass(40)
+        phone.house.ignored = [House.panel]
+        _ = await phone.disarm()
+        #expect(phone.ownNotice == Self.stillArmed)
+        #expect(phone.notice == "later: Goodnight may not have finished / Check the doors and the alarm.")
+    }
+
+    /// A newer Arm from Hearth: the earlier Disarm is over.
+    @Test func aNewerArmEndsIt() async throws {
+        let phone = Self.armed()
+        phone.house.ignored = [House.panel]
+        _ = await phone.disarm()
+        await phone.ownAlert.superseded(store: phone.ownRuns, now: phone.house.clock().now)
+        #expect(try phone.ownNotice == nil && phone.ownRuns.check() == nil)
+    }
+
     // MARK: - The whole table
 
     enum Start: String, CaseIterable { case disarmed, arming, armed_home, armed_away, armed_night, triggered, unavailable }
@@ -726,7 +811,7 @@ struct CardDisarmTests {
     /// Not in it, as they can't happen: a Disarm of an alarm that is off isn't sent before Goodnight's Arm, so it
     /// neither fails nor stays without an answer; nor is one sent to an alarm that can't be read.
     /// After the run, Goodnight's answer is from before the tap, and a failed Disarm of an alarm Hearth didn't
-    /// arm has only the card's words (QA-224).
+    /// arm has a notification of its own (`own`, QA-224).
     private static let table = """
         disarmed | beforeTheArm | works | NOT DONE: You disarmed the alarm, so Goodnight didn't arm it. | - | 0
         disarmed | atTheArm | works | You disarmed the alarm. | - | 1
@@ -845,6 +930,7 @@ struct CardDisarmTests {
             let name = Comment(rawValue: row[0...2].joined(separator: " "))
             #expect(answer == row[3].replacingOccurrences(of: "NOT DONE:", with: "Goodnight didn't finish."), name)
             #expect(notice ?? "-" == row[4], name)
+            #expect(phone.ownNotice == Self.own(start, when, ends, goodnights: notice), name)
             #expect(sent == Int(row[5]), name)
             #expect(recorded == (answer == "Goodnight completed successfully."), name)
             // A 401 may come after it worked, so only the next reading says that it didn't.
@@ -853,6 +939,17 @@ struct CardDisarmTests {
             await phone.settle()
             #expect(phone.notice?.hasPrefix("now: The alarm is ") == true && phone.notice?.contains("Your Disarm didn't go through.") == true, name)
             #expect(phone.house.services().filter { $0 == Self.disarm }.count == 1, name)
+        }
+    }
+
+    /// The Disarm's own notification: only when it didn't work and no Goodnight tells about it.
+    private static func own(_ start: Start, _ when: When, _ ends: Ends, goodnights: String?) -> String? {
+        guard when == .afterTheRun, ends != .works, goodnights == nil else { return nil }
+        guard ends == .fails else { return "later: Couldn't confirm the alarm is disarmed / Check the alarm." }
+        return switch start {
+        case .triggered: "now: The alarm is going off / Your Disarm didn't go through."
+        case .arming: "now: The alarm is still arming / Your Disarm didn't go through. Check the alarm."
+        default: "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm."
         }
     }
 
@@ -1006,5 +1103,11 @@ struct CardDisarmTests {
         #expect(perform.components(separatedBy: "await disarm?.ended(confirmed: false)").count == 4, "each other ending")
         let shared = try String(contentsOf: root.appendingPathComponent("Shared/GoodnightShared.swift"), encoding: .utf8)
         #expect(shared.contains("title: $0.title, body: $0.body, after: $1)"))
+        #expect(shared.contains("alone: disarmStore.map { .init(entityID: entityID, alert: disarmAlert, runs: $0) })"))
+        #expect(shared.contains("await disarmAlert.settle(by: reading, home: config.baseUrl, store: disarmStore)"))
+        #expect(shared.contains("[store, disarmStore].compactMap { (try? $0?.check())?.readAt }"))
+        #expect(shared.contains("await alert.superseded(store: store) }\n        await disarmSuperseded()"))
+        let intent = try String(contentsOf: root.appendingPathComponent("Shared/RunGoodnightIntent.swift"), encoding: .utf8)
+        #expect(intent.contains("willArm: { await GoodnightShared.disarmSuperseded() }"))
     }
 }

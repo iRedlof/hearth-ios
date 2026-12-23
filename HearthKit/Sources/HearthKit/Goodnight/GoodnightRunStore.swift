@@ -132,6 +132,23 @@ public struct GoodnightRunStore: Sendable {
         }
     }
 
+    /// A Goodnight tells how the person's Disarm ends: one still going, or the check it left. A run iOS ended
+    /// tells nothing about it.
+    func tellsDisarm(now: Date) throws -> Bool {
+        try change { stored in
+            stored.check?.disarm != nil || stored.run.map { abs(now.timeIntervalSince($0.heardAt)) <= Self.silentAfter } == true
+        }
+    }
+
+    /// The person's Disarm of `entityID` that no Goodnight tells about, in place of the one before.
+    func disarmAlone(_ entityID: String, home: String, now: Date) throws -> GoodnightArmCheck {
+        try change { stored in
+            let check = GoodnightArmCheck(disarmOf: entityID, home: home, now: now)
+            stored.check = check
+            return check
+        }
+    }
+
     /// The Disarm's request ended.
     func disarmSent(before: String?, now: Date) throws {
         try change { stored in
