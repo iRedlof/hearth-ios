@@ -184,8 +184,35 @@ struct ArmFollowUpTests {
         #expect(sends.lines == ["alarm_arm_home"] && read.lines.count == reads)
     }
 
-    @Test("A Disarm answered 401 while signed in: read once more, and that reading is told, never \"wasn't sent\"", arguments: ["armed_home", "triggered"])
-    func disarm401(_ state: String) async {
+    @Test("A Disarm answered 401 while signed in is read up to three times, and sent once", arguments: [
+        (["armed_home", "disarmed"], .confirmed, 2),                    // Home Assistant was behind
+        (["armed_home", "armed_home", "disarmed"], .confirmed, 3),
+        (["armed_home", "disarming", "disarmed"], .confirmed, 3),
+        (["unavailable", "disarmed"], .confirmed, 2),
+        (["unavailable"], .refusedUnconfirmed, 3),
+        (["disarmed"], .confirmed, 1),
+    ] as [([String], AlarmActionResult, Int)])
+    func disarm401(_ after: [String], _ expected: AlarmActionResult, _ reads: Int) async throws {
+        let sends = Seen(), read = Seen()
+        let result = try await executeAlarmAction(entityID: Self.panel, action: "disarm", isCurrent: { true }, read: {
+            guard !sends.lines.isEmpty else { return Self.reading("armed_home") }
+            defer { read.add("") }
+            return Self.reading(after[min(read.lines.count, after.count - 1)])
+        }, send: { sends.add($0.service); throw HaError(HaClientText.notSent, code: 401) }, wait: {})
+        #expect(result == expected)
+        #expect(sends.lines == ["alarm_disarm"] && read.lines.count == reads)
+    }
+
+    @Test("Cancelled while it reads after a 401: an Arm that may have worked isn't offered again")
+    func cancelled401() async throws {
+        let sends = Seen()
+        let result = try await executeAlarmAction(entityID: Self.panel, action: "armHome", isCurrent: { true }, read: { Self.reading("disarmed") },
+            send: { sends.add($0.service); throw HaError(HaClientText.notSent, code: 401) }, wait: { throw CancellationError() })
+        #expect(result == .refusedUnconfirmed && sends.lines == ["alarm_arm_home"])
+    }
+
+    @Test("A Disarm answered 401 while signed in: still on after three readings, and those are told, never \"wasn't sent\"", arguments: ["armed_home", "triggered"])
+    func disarmStillOn401(_ state: String) async {
         let read = Seen(), told = Seen()
         do {
             _ = try await executeAlarmAction(entityID: Self.panel, action: "disarm", isCurrent: { true }, read: { read.add(""); return Self.reading(state) },
@@ -193,8 +220,8 @@ struct ArmFollowUpTests {
                                              observe: { _ in told.add("reading") }, wait: {})
             Issue.record("it must not end as confirmed")
         } catch { #expect((error as? HaError)?.message == "Didn't disarm", "\(error)") }
-        #expect(read.lines.count == 2)   // before and after
-        #expect(told.lines == ["reading", "401", "reading"])
+        #expect(read.lines.count == 4)   // one before, three after
+        #expect(told.lines == ["reading", "401", "reading", "reading", "reading"])
     }
 
     @Test("The retry's own Arm answered 401, signed in or with a pasted token: never sent again", arguments: [
