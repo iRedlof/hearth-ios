@@ -50,6 +50,9 @@ public let tileRunEndingShownFor: TimeInterval = CpBrainCommandFeedback.failureS
 /// between the two still runs it once. "Running…" stays up that long. Switches have no such wait: each
 /// tap asks for a state.
 public let tileScriptRepeatAfter: TimeInterval = 3
+/// How soon after its last run ended a script may start again (QA-270): when Home Assistant answers late, the
+/// tile is redrawn under a finger already on its way, and a second run could undo the first (a garage pulse).
+public let tileScriptRestAfterEnd: TimeInterval = 1
 
 public enum TileRunPhase: String, Sendable, Equatable {
     case idle, running, notSent, unconfirmed
@@ -62,7 +65,7 @@ extension TileRun {
         let since = now.timeIntervalSince(endedAt ?? startedAt)
         guard since >= -widgetDispatchSkewTolerance else { return .idle }
         switch ending {
-        case .done?: return isScript && startedRecently(now) ? .running : .idle
+        case .done?: return isScript && ranRecently(now) ? .running : .idle
         case .notSent?: return since < tileRunEndingShownFor ? .notSent : .idle
         case .unconfirmed?: return since < tileRunEndingShownFor ? .unconfirmed : .idle
         case nil:
@@ -81,9 +84,18 @@ extension TileRun {
         return age >= -widgetDispatchSkewTolerance && age < tileScriptRepeatAfter
     }
 
+    /// Whether `now` is too soon after its tap, or after its end, for its script to start again. One iOS
+    /// stopped once sent ended at its bound.
+    func ranRecently(_ now: Date) -> Bool {
+        guard !startedRecently(now) else { return true }
+        guard let end = endedAt ?? (ending == nil && sentAt != nil ? startedAt.addingTimeInterval(tileRunBound) : nil) else { return false }
+        let age = now.timeIntervalSince(end)
+        return age >= -widgetDispatchSkewTolerance && age < tileScriptRestAfterEnd
+    }
+
     /// Whether a new tap at `now` may not start: a call may be in flight, or its script just ran or may have.
     func holds(_ now: Date) -> Bool {
-        phase(now: now) == .running || (isScript && ending != .notSent && startedRecently(now))
+        phase(now: now) == .running || (isScript && ending != .notSent && ranRecently(now))
     }
 
     /// When the tile next reads differently with nothing new read: each is a timeline entry, so a
@@ -91,7 +103,9 @@ extension TileRun {
     public func redrawDates(after now: Date) -> [Date] {
         let dates: [Date]
         switch ending {
-        case .done?: dates = isScript ? [startedAt.addingTimeInterval(tileScriptRepeatAfter)] : []
+        case .done?:
+            let rested = max(startedAt.addingTimeInterval(tileScriptRepeatAfter), (endedAt ?? startedAt).addingTimeInterval(tileScriptRestAfterEnd))
+            dates = isScript ? [rested] : []
         case .notSent?, .unconfirmed?: dates = [(endedAt ?? startedAt).addingTimeInterval(tileRunEndingShownFor)]
         case nil:
             let bound = startedAt.addingTimeInterval(tileRunBound)
