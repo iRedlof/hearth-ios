@@ -15,10 +15,10 @@ import Testing
 
     private struct End { let result: CpBrainCommandResult; let sent: [String]; let reads: Int; let took: TimeInterval }
 
-    private func end(_ word: String = "still", reply: Result<HaBrainCommandReply, HaError> = .success(.accepted(requestId: id)),
+    private func end(reply: Result<HaBrainCommandReply, HaError> = .success(.accepted(requestId: id)),
                      looksFirst: Bool = false, _ polls: [Result<Data, HaError>]) async -> End {
         let brain = ScriptedBrain(reply: reply, polls: polls), clock = RepeatClock(F.t0)
-        let result = await CpBrainCommandRun.run(.action(word)!, target: C.offerTarget, requestId: Self.id,
+        let result = await CpBrainCommandRun.run(.action("still")!, target: C.offerTarget, requestId: Self.id,
                                                  looksFirst: looksFirst, calls: brain.calls,
                                                  clock: { clock.now }, sleep: { clock.advance($0) })
         return End(result: result, sent: await brain.sent, reads: await brain.reads, took: clock.now.timeIntervalSince(F.t0))
@@ -128,9 +128,10 @@ import Testing
             request.stopTarget = try #require(HaBrainStopTarget(snapshot: Data(#"{"stopTarget":{"sessionId":\#(session)}}"#.utf8)))
             return .init(request, target: nil)
         }
-        try store(try stop(7), ended: nil) {
-            #expect(earlier($0, try stop(7)) == Self.id)
-            #expect(earlier($0, try stop(8)) == nil)
+        let seven = try stop(7), eight = try stop(8)
+        try store(seven, ended: nil) {
+            #expect(earlier($0, seven) == Self.id)
+            #expect(earlier($0, eight) == nil)
         }
     }
 
@@ -147,8 +148,9 @@ import Testing
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         func text(_ path: String) throws -> String { try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
-        #expect(try text("Shared/CpWidgetOperation.swift").components(separatedBy: "repeatsEarlier: true").count == 3)
-        #expect(try !text("Hearth/SettingsRuntime.swift").contains("repeatsEarlier"))
+        let keys = try text("Shared/CpWidgetOperation.swift"), settings = try text("Hearth/SettingsRuntime.swift")
+        #expect(keys.components(separatedBy: "repeatsEarlier: true").count == 3)
+        #expect(!settings.contains("repeatsEarlier"))
         let commands = try text("Shared/CpBrainCommands.swift")
         #expect(commands.contains("repeatsEarlier && requestId == nil"))
         #expect(commands.contains("requestId ?? earlier ?? CpBrainCommandRequest.newRequestId()"))
