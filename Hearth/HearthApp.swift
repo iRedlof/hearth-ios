@@ -175,7 +175,9 @@ struct ContentView: View {
         _config = State(initialValue: inertTabs ? nil : HaConfigStore.load())
     }
 
-    var body: some View {
+    /// Home with its dialogs and the pages a tap elsewhere asks for. Apart from `body`: as one expression
+    /// the two are too much for the compiler.
+    private var requestsView: some View {
         rootView
         .confirmationDialog(climateGate.pick?.title ?? "", isPresented: Binding(
             get: { !inertTabs && climateGate.pick != nil },
@@ -227,6 +229,10 @@ struct ContentView: View {
             carReadings.request = nil
             presentCarReadings(request)
         }
+    }
+
+    var body: some View {
+        requestsView
         .onOpenURL { handleOpenURL($0) }
         .onChange(of: haSetup.request, initial: true) {
             guard haSetup.request != nil else { return }
