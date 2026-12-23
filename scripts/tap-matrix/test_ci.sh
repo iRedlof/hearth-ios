@@ -184,6 +184,17 @@ mkdir -p "$d/Hearth.app/PlugIns/HearthWidgets.appex" "$d/HearthTapMatrixTests.xc
 echo app > "$d/Hearth.app/Hearth"; echo widgets > "$d/Hearth.app/PlugIns/HearthWidgets.appex/HearthWidgets"; echo tests > "$d/HearthTapMatrixTests.xctest/HearthTapMatrixTests"
 touch "$p/HearthTapMatrix_x.xctestrun"; printf '{"sha":"%s","tree":"%s"}\n' "$S" "$T" > "$t/dd/tapmatrix-built-from.json"
 python3 -I scripts/tap-matrix/build_identity.py --dd "$t/dd" --out "$t/identity/build.json" >/dev/null; cp "$t/identity/build.json" "$t/build.json"
+# A Debug build's code is in <name>.debug.dylib; the executable is only its starter (review, 2026-12-23).
+hash_() { python3 -I scripts/tap-matrix/build_identity.py --dd "$t/dbg" --out "$t/dbg.json" >/dev/null && python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$t/dbg.json" "$1"; }
+b="$t/dbg/Build/Products/Debug-iphonesimulator/Hearth.app"; w="$b/PlugIns/HearthWidgets.appex"; mkdir -p "$w"
+plain="$(echo app | shasum -a 256 | cut -d' ' -f1)"; echo app > "$b/Hearth"; echo widgets > "$w/HearthWidgets"
+[ "$(hash_ app)" = "$plain" ] && ok "the build's identity: a program without a debug dylib is its executable" || fail "a plain executable's hash"
+for one in "app $b/Hearth" "widgets $w/HearthWidgets"; do n="${one%% *}"; q="${one#* }"
+  echo "@rpath/${q##*/}.debug.dylib" > "$q"; [ "$(hash_ "$n")" = None ] && ok "the build's identity: $n is only a starter without its dylib, so it has no hash" || fail "a starter alone was hashed ($n)"
+  echo code1 > "$q.debug.dylib"; one="$(hash_ "$n")"; echo code2 > "$q.debug.dylib"; two="$(hash_ "$n")"
+  [ ${#one} = 64 ] && [ ${#two} = 64 ] && [ "$one" != "$two" ] && ok "the build's identity: other code in $n's dylib alone is another hash" || fail "the dylib isn't in the hash of $n ($one, $two)"
+  echo "@rpath/${q##*/}.debug.dylib more" > "$q"; [ "$(hash_ "$n")" != "$two" ] && ok "the build's identity: another starter of $n is another hash too" || fail "the starter isn't in the hash of $n"
+done
 export SEEN="$t/seen"
 chunks_() { local c; for c in 1 2 3; do bash scripts/tap-matrix/ci_shard.sh chunk $c 3 "$t/plan.json" 1 "$t/dd" "$t/identity" "$t/s1" > "$t/chunk.txt" 2>&1 || return 1; done; }
 finished() { python3 -I -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["finished"], p["done"], p["part"], p["runtime"])' "$t/s1/part.json"; }
