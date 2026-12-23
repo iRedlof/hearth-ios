@@ -219,11 +219,11 @@
   {
    "context": "08-offer-snoozes-unknown · second key",
    "expected": "**Snooze**: opens in-widget step \"Snooze for\" (F-105 Q5; the brain refuses an impossible snooze gracefully)",
-   "flag": "MISMATCH (QA-104)",
+   "flag": "OK (fixed on main: QA-104, #300; expected to pass)",
    "id": "CPW-08-SECOND",
    "section": "1b. Keys per run stage (widget)",
    "target": "",
-   "today": "Leave → leave step"
+   "today": "Leave → leave step until QA-104"
   },
   {
    "context": "10-offer-excluded · Snooze (the only key; no Accept)",
@@ -930,11 +930,11 @@
   {
    "context": "\"Update Hearth\" / \"Update Hearth Brain\"",
    "expected": "Update Hearth → opens TestFlight / App Store; Update Hearth Brain → opens app at the Hearth Brain page. **Never** the ChargePoint app (F-105 Q10).",
-   "flag": "MISMATCH (QA-105)",
+   "flag": "OK (fixed on main: QA-105, #294 and #302; expected to pass)",
    "id": "CPB-UPDATE",
    "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
    "target": "Open",
-   "today": "same"
+   "today": "the ChargePoint app until QA-105"
   },
   {
    "context": "Brain hasn't read yet (\"Waiting\")",
@@ -1054,9 +1054,9 @@
    "today": "`liveAsk(.snooze)`"
   },
   {
-   "context": "07, 08 (see Q5)",
+   "context": "07",
    "expected": "opens in-card step Leave",
-   "flag": "OK (08: see LA-08-SECOND)",
+   "flag": "OK (08 draws Snooze: LA-08-SECOND)",
    "id": "LA-07-LEAVE",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
    "target": "Leave",
@@ -1065,11 +1065,11 @@
   {
    "context": "08-offer-snoozes-unknown",
    "expected": "**Snooze**: opens in-card step Snooze (F-105 Q5)",
-   "flag": "MISMATCH (QA-104)",
+   "flag": "OK (fixed on main: QA-104, #300; expected to pass)",
    "id": "LA-08-SECOND",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
    "target": "second key",
-   "today": "Leave"
+   "today": "Leave until QA-104"
   },
   {
    "context": "10-offer-excluded",

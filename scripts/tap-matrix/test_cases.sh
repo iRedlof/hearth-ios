@@ -249,6 +249,9 @@ for sid, keys in cases.LA_STAGE_KEYS.items():
     assert [k["label"] for k in seeds["la:" + sid]["gated"]] == keys, sid
     for key in seeds["la:" + sid]["gated"]: assert any(c["row"] == key["row"] and c["target"].get("label") == key["label"] for c in seeds["la:" + sid]["cases"]), (sid, key)
 assert [c["row"] for c in seeds["la:08-offer-snoozes-unknown"]["cases"]] == ["LA-08-SECOND", "LA-04-ACCEPT"]
+# QA-105: "Update Hearth" leads to Hearth's own TestFlight page, the whole address.
+invite = re.search(r'hearthTestFlightInvite = URL\(string: "([^"]+)"\)', swift["HearthKit/Sources/HearthKit/Home/UpdateSource.swift"])[1]
+assert [c["expect"]["url"] for c in seeds["cpb:X-update-hearth"]["cases"]] == [invite], "another page than the app's own invite"
 # F-105 Q5 (QA-104): an unknown snooze count draws Snooze, never Leave, on all three cards.
 for card in ("cpw", "la", "di"): assert {c["target"].get("label") for c in seeds[card + ":08-offer-snoozes-unknown"]["cases"]} == {"Accept now", "Snooze"}, card
 try: cases.lock_keys("la:x", ["Accept now", "Leave"], [("R", k("Leave"), {})]); raise AssertionError("an untapped key")

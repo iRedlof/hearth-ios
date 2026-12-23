@@ -82,7 +82,7 @@ The Stage column for all of these rows is: ALL run stages (01–28, 02-in-line-l
 | CPW-07-ACCEPT | 07-offer-no-snoozes (the owner's TF 101 card) | Accept now | opens in-widget step "Accept …?" | same | OK (the owner reported every tap opened the app, so verify it live) |
 | CPW-07-LEAVE | 07-offer-no-snoozes | Leave | opens in-widget step "Leave the waitlist?" | `CpConfirmOpenIntent(.leave)` | OK (verify it live) |
 | CPW-08-ACCEPT | 08-offer-snoozes-unknown | Accept now | opens in-widget step "Accept …?" | same | OK |
-| CPW-08-SECOND | 08-offer-snoozes-unknown | second key | **Snooze**: opens in-widget step "Snooze for" (F-105 Q5; the brain refuses an impossible snooze gracefully) | Leave → leave step | MISMATCH (QA-104) |
+| CPW-08-SECOND | 08-offer-snoozes-unknown | second key | **Snooze**: opens in-widget step "Snooze for" (F-105 Q5; the brain refuses an impossible snooze gracefully) | Leave → leave step until QA-104 | OK (fixed on main: QA-104, #300; expected to pass) |
 | CPW-10-SNOOZE | 10-offer-excluded | Snooze (the only key; no Accept) | opens in-widget step "Snooze for" | `[second]` only | OK |
 | CPW-11-NOTYET | 11-accept-asks | Not yet | closes the step; nothing is sent | `CpConfirmCancelIntent` | OK |
 | CPW-11-ACCEPT | 11-accept-asks | Accept now (answer) | acts in place: sends `accept` (≥1.0 s after open). Then "Accepting…", then the on-hold card. | `CpConfirmWidgetAnswerIntent` | OK |
@@ -170,7 +170,7 @@ keys come from `cpPrimaryKeyRoute` (`CpWidgetKeys.swift`) and the Auto pill from
 | CPB-NOTLINKED | No account linked to this install | Open Hearth | opens app at Home → Settings setup | Link | OK |
 | CPB-UNREACH | Brain unreachable, no earlier card ("No answer") | Open | opens ChargePoint app (explicit Open key, F-105 Q1). ↻ re-reads (F-104). | `.open` → Link chargepoint:// | OK |
 | CPB-NOTALLOWED | Brain refused ("Not allowed") | Open | opens ChargePoint app (explicit Open key) | same | OK |
-| CPB-UPDATE | "Update Hearth" / "Update Hearth Brain" | Open | Update Hearth → opens TestFlight / App Store; Update Hearth Brain → opens app at the Hearth Brain page. **Never** the ChargePoint app (F-105 Q10). | same | MISMATCH (QA-105) |
+| CPB-UPDATE | "Update Hearth" / "Update Hearth Brain" | Open | Update Hearth → opens TestFlight / App Store; Update Hearth Brain → opens app at the Hearth Brain page. **Never** the ChargePoint app (F-105 Q10). | the ChargePoint app until QA-105 | OK (fixed on main: QA-105, #294 and #302; expected to pass) |
 | CPB-WAITING | Brain hasn't read yet ("Waiting") | Open | opens ChargePoint app (explicit Open key) | same | OK |
 | CPB-CHECKING | Home check card (`CpHomeCheck`) | Open | opens ChargePoint app (explicit Open key) | same | OK |
 
@@ -197,8 +197,8 @@ There is no ↻ on the Live Activity.
 | LA-04-ACCEPT | 04, 05, 06, 08, 09 | Accept now / Accept | opens in-card step "Tap Accept now again to confirm" | `liveAsk(.accept)` | OK |
 | LA-04-SNOOZE | 04, 05, 06, 09 | Snooze | opens in-card step "Snooze for how long?" | `liveAsk(.snooze)` | OK |
 | LA-X-SNOOZENOW | Offer or hold, Auto's snooze failed (F-99a) | Snooze now (first key) | opens in-card step "Snooze for how long?" (same command, arguments and step as LA-04-SNOOZE) | `liveAsk(.snooze)` | GAP |
-| LA-07-LEAVE | 07, 08 (see Q5) | Leave | opens in-card step Leave | `liveAsk(.leave)` | OK (08: see LA-08-SECOND) |
-| LA-08-SECOND | 08-offer-snoozes-unknown | second key | **Snooze**: opens in-card step Snooze (F-105 Q5) | Leave | MISMATCH (QA-104) |
+| LA-07-LEAVE | 07 | Leave | opens in-card step Leave | `liveAsk(.leave)` | OK (08 draws Snooze: LA-08-SECOND) |
+| LA-08-SECOND | 08-offer-snoozes-unknown | second key | **Snooze**: opens in-card step Snooze (F-105 Q5) | Leave until QA-104 | OK (fixed on main: QA-104, #300; expected to pass) |
 | LA-10-SNOOZE | 10-offer-excluded | Snooze | opens in-card step Snooze | same | OK |
 | LA-11-NOTYET / -ACCEPT / -EARLY | 11-accept-asks | Not yet / Accept now / Accept now <1 s | closes / sends `accept` / "Tap again" with nothing sent | answer and cancel intents | OK |
 | LA-12-ACCEPT / -NOTYET | 12-accept-tap-again | the same | sends `accept` / closes | same | OK |
@@ -491,12 +491,12 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | 2 | Compact and minimal island taps open the app: a platform exception, landing on CP details | DI-C-TAP | EXCEPTION, landing asserted |
 | 3 | Rail, site and account do nothing | CPW-ALL-RAIL | MISMATCH (QA-89) |
 | 4 | Lock Screen accessory taps open the app: a platform exception, landing on the card or readings | CPL-*, W-THERMO-LOCK* | EXCEPTION, landing asserted |
-| 5 | An unknown snooze count shows Snooze, never Leave | CPW-08-SECOND, LA-08-SECOND | MISMATCH (QA-104) |
+| 5 | An unknown snooze count shows Snooze, never Leave | CPW-08-SECOND, LA-08-SECOND | OK (fixed on main: QA-104, #300; expected to pass) |
 | 6 | Keep charging: no confirm. I'm done always confirms | CPW-21/22-KEEP OK; CPW-21/22-DONE | MISMATCH (QA-110) |
 | 7 | Join before opening keeps today's rule (it joins as Pending); never the app | CPB-SOON-JOIN, CPW-X-PENDING-LEAVE | OK, plus a fixture gap |
 | 8 | No Auto control on the run card for now | CPB-RUN-PILL | OK |
 | 9 | Brain-mode Sign in → the Hearth Brain page is accepted | CPB-SIGNEDOUT, LA-X-LAPSED-SIGNIN | OK on the widget; MISMATCH on the LA (lands on details) |
-| 10 | Update Hearth → TestFlight / App Store; Update Brain → the brain page; never ChargePoint | CPB-UPDATE | MISMATCH (QA-105) |
+| 10 | Update Hearth → TestFlight / App Store; Update Brain → the brain page; never ChargePoint | CPB-UPDATE | OK (fixed on main: QA-105, #294 and #302; expected to pass) |
 | 11 | A key with no origin is drawn inert and never falls through | LA-ALL-INERT (QA-109), CPW-ALL-OFFKEY (QA-89) | MISMATCH |
 | 12 | No-open applies to EVERY widget (F-104a) | all former MISMATCH* rows | MISMATCH (QA-94) |
 | 13 | No whole-card readings tap; an explicit "Readings ›" title link instead | W-CAR/THERMO-BLANK, W-*-TITLE | MISMATCH (QA-94) |
@@ -520,15 +520,15 @@ These were computed from this file by parsing its tables. A cell such as `CPW-16
 
 | Section | Table rows | Row IDs | OK | MISMATCH (bug) | EXCEPTION | GAP | Probe-decided | N/A |
 |---|---|---|---|---|---|---|---|---|
-| 1 CP widget, run card | 67 | 71 | 40 | 14 | 0 | 17 | 0 | 0 |
-| 2 CP widget, Beacon | 32 | 32 | 26 | 5 | 0 | 2 | 0 | 0 |
-| 3 Live Activity | 31 | 43 | 28 | 10 | 0 | 6 | 0 | 0 |
+| 1 CP widget, run card | 67 | 71 | 41 | 13 | 0 | 17 | 0 | 0 |
+| 2 CP widget, Beacon | 32 | 32 | 27 | 4 | 0 | 2 | 0 | 0 |
+| 3 Live Activity | 31 | 43 | 29 | 9 | 0 | 6 | 0 | 0 |
 | 4 Dynamic Island | 9 | 9 | 2 | 6 | 1 | 0 | 1 | 0 |
 | 5 Unshipped CP | 2 | 4 | 0 | 0 | 3 | 0 | 0 | 1 |
 | 6 Other widgets | 54 | 54 | 28 | 19 | 2 | 1 | 1 | 3 |
 | 7 Deep links | 12 | 12 | 3 | 8 | 0 | 0 | 2 | 0 |
 | 8 App + notifications | 40 | 40 | 27 | 12 | 0 | 0 | 0 | 0 |
-| **Total** | **247** | **265** | **154** | **74** | **6** | **26** | **4** | **4** |
+| **Total** | **247** | **265** | **157** | **71** | **6** | **26** | **4** | **4** |
 
 No ASK rows remain.
 

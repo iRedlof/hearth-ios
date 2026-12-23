@@ -353,7 +353,7 @@ BEACON = {
                ("CPB-AUTOSTEP-CANCEL", ANSWER(PILL_JOIN, "Cancel"), expect("closes"))],
     # QA-105 (#294, #302): each key by its own name. TestFlight's own link needs a TestFlight install; any other build, a Simulator's
     # too, opens Hearth's TestFlight page (UpdateSource.swift).
-    "X-update-hearth": [("CPB-UPDATE", key("Update Hearth"), expect("opensUrl", url="https://testflight.apple.com/join/"))],
+    "X-update-hearth": [("CPB-UPDATE", key("Update Hearth"), expect("opensUrl", url="https://testflight.apple.com/join/z9buRMPv"))],
     "X-update-brain": [("CPB-UPDATE", key("Open Hearth Brain"), expect("opensUrl", url="hearth://brain-page"))],
     "X-waiting": [("CPB-WAITING", key(OPEN), OPEN_CP)],
     "B-signed-out": [("CPB-SIGNEDOUT", key("Open Hearth Brain"), expect("opensUrl", url="hearth://brain-page")),
