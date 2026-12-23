@@ -952,9 +952,11 @@ machine 3 "a Simulator that doesn't boot" "didn't boot (exit 7" "5 5 20 20 20 20
 machine 3 "a Simulator that never finishes booting, at any load" "never finished booting" "5 5 20 20 20 20 20" BOOT=never
 machine 3 "no Simulator can be made" "no Simulator could be made" "5 5" NO_SIM=1
 machine 0 "its Simulator waits until the machine itself is calm" "usable: at 40 or under twice in a row, after 3 min" "94 58 36 41 21 13 200 30 20"
-[ "$(grep -c '"minute":0' "$m/out/load.jsonl")" = 6 ] && [ "$(grep -c "before the boot: load" "$m/log")" = 5 ] && ok "machine: ... twice in a row, every look kept" || fail "machine: the wait before the boot"
+[ "$(grep -c '"minute":0' "$m/out/load.jsonl")" = 6 ] && [ "$(grep -c "before the boot: load" "$m/log")" = 5 ] && grep -q "calm before the boot (load 13)" "$m/log" && ! grep -q "NOT CALM" "$m/log" && ok "machine: ... twice in a row, every look kept" || fail "machine: the wait before the boot"
 machine 0 "one that isn't calm before the boot is tried after 10 more looks" "usable: at 40" "90 90 90 90 90 90 90 90 90 90 90 200 30 20"
-[ "$(grep -c '"minute":0' "$m/out/load.jsonl")" = 11 ] && ok "machine: ... and no later" || fail "machine: the longest wait before the boot"
+[ "$(grep -c '"minute":0' "$m/out/load.jsonl")" = 11 ] && grep -q "NOT CALM before the boot, after 10 more looks (load 90): started anyway" "$m/log" && ok "machine: ... and no later, and its log says so" || fail "machine: the longest wait before the boot"
+machine 0 "the last look before the boot counts too" "calm before the boot (load 20)" "90 90 90 90 90 90 90 90 90 30 20 200 30 20"
+machine 3 "one that was never calm, before the boot or after it, is NOT RUN" "NOT RUN: the load didn't settle at 40" "90 90 90 90 90 90 90 90 90 90 90 200 200 200 200 200"
 python3 -I - "$real/.github/workflows/tap-matrix-sim.yml" "$real/scripts/tap-matrix/machine_check.sh" <<'PY' && ok "machine: the shard runs it before its first chunk, and nothing lets it go on after a failure" || fail "machine: the workflow"
 import re, sys
 shard = re.search(r"\n  shard:\n(.*?)\n  assemble:\n", open(sys.argv[1]).read(), re.S).group(1)

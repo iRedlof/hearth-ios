@@ -29,11 +29,13 @@ trap gone EXIT
 now="$(load)"; sample 0 "$now"
 calm() { awk -v a="$1" -v b="$limit" 'BEGIN { exit !(a ~ /^[0-9.]+$/ && a + 0 <= b + 0) }'; }
 say "image ${ImageOS:-?} ${ImageVersion:-?}, $(sysctl -n hw.ncpu) CPUs, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB, load $now before the boot"
-for _ in $(seq 1 10); do   # the look above is the first of the two
+for look in $(seq 0 10); do   # look 0 is the one above
   if calm "$now"; then low=$((low + 1)); else low=0; fi
-  [ "$low" -lt 2 ] || break
+  [ "$low" -lt 2 ] && [ "$look" -lt 10 ] || break
   sleep 60; now="$(load)"; sample 0 "$now"; say "before the boot: load $now"
 done
+# Not calm by then: said, and tried all the same. Nothing is tapped before the load is at the limit with the Simulator running.
+if [ "$low" -lt 2 ]; then say "NOT CALM before the boot, after 10 more looks (load $now): started anyway"; else say "calm before the boot (load $now)"; fi
 low=0
 udid="$(xcrun simctl create "tapmatrix-check-${GITHUB_RUN_ID:-local}" "iPhone 17 Pro" com.apple.CoreSimulator.SimRuntime.iOS-27-0)" || { udid=""; unusable "no Simulator could be made"; }
 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 & boot=$!
