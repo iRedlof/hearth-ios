@@ -21,6 +21,7 @@ enum TapMatrixSeams {
     static let stubOffFlag = "-tapMatrixStubOff"
     static let placeholderFlag = "-tapMatrixPlaceholder"
     static let noDoorFlag = "-tapMatrixNoDoor"
+    static let noGarageFlag = "-tapMatrixNoGarage"
     static let signedOutFlag = "-tapMatrixSignedOut"
     static let signInAfterFlag = "-tapMatrixSignInAfter"
     static let exportFlag = "-tapMatrixExport"
@@ -70,6 +71,12 @@ enum TapMatrixSeams {
         if arguments.contains(signedOutFlag) { config.refreshToken = "" }   // APP-HOME-BANNER: HA needs sign-in
         if arguments.contains(noDoorFlag) {   // W-ALARM-NODOOR: no lock and no garage chosen
             config.lockId = ""; config.garageId = nil
+            config.doorIdsJson = #"["binary_sensor.back_door","binary_sensor.patio_door"]"#
+        }
+        // W-NEAR-*: the alarm card's single door row. "" is None; nil is "never chosen", and Hearth then takes the one garage in Doors.
+        // It leaves Doors too: there, a garage that isn't the card's own is a plain "Garage" line of the door table.
+        if arguments.contains(noGarageFlag) {
+            config.garageId = ""
             config.doorIdsJson = #"["binary_sensor.back_door","binary_sensor.patio_door"]"#
         }
         do {
