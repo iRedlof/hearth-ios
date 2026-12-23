@@ -175,6 +175,21 @@ struct TileCardHistoryTests {
         for sends in ["callService", "HaClient", "TileRunRuntime", "URLSession"] { #expect(!opens.contains(sends), "\(sends)") }
     }
 
+    /// The catcher's tap is a blank tap of this widget: before the card's read is due it draws the kept timeline, then
+    /// it reads (`WidgetKeptTimelines.drawsKept`), for which it needs the kind the widget's timeline is kept under.
+    @Test("A tile that takes no tap lies under its own widget's catcher, which VoiceOver never reads",
+          arguments: [("Quick", "quick"), ("Favourites", "favourites")])
+    func restingTileIsCaught(_ type: String, _ name: String) throws {
+        let tiles = try Self.source("Shared/Panels/BeaconTilePanelView.swift")
+        #expect(tiles.contains("        } else {\n            label.overlay { WidgetTapCatcher(kind: kind) }\n        }\n"))
+        #expect(tiles.components(separatedBy: "WidgetTapCatcher(").count == 2, "never over a live tile: it would take its tap")
+        #expect(try Self.source("Shared/Panels/\(type)PanelView.swift").contains("kind: \"com.rohit.hearth.\(name)\","))
+        #expect(try Self.source("HearthWidgets/HearthWidgetBundle.swift").contains("WidgetTimelineServe.serve(kind: \"com.rohit.hearth.\(name)\""))
+        let catcher = try Self.source("Shared/WidgetTapCatcher.swift")
+        #expect(catcher.contains(".buttonStyle(.plain)\n        .accessibilityHidden(true)"))
+        #expect(try Self.source("Shared/Panels/BeaconPanelTile.swift").contains(".accessibilityElement(children: .ignore)\n            .accessibilityLabel(spokenLabel)"))
+    }
+
     @Test("The card keeps the stamp's room where it plans and where it draws, and speaks what is covered")
     func theViewDrawsThePlan() throws {
         let tiles = try Self.source("Shared/Panels/BeaconTilePanelView.swift")
