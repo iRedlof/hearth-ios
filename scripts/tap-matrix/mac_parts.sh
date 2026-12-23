@@ -32,25 +32,28 @@ need() {   # need <part>: $gb
   if [ "$1" = 1 ]; then gb=14; elif [ "$long" = "?" ]; then gb=20; else case ",$long," in *",$1,"*) gb=20 ;; *) gb=14 ;; esac; fi
 }
 look() { free="$(df -Pk /System/Volumes/Data 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }')"; more="$(important)"; [[ "$more" =~ ^[0-9]+$ ]] || more=0; [ "${free:-0}" -ge "$gb" ] && [ "$more" -ge 60 ]; }
+startable() {   # startable <part> <its state>: ends it all when no repeat can help that part
+  case "$2" in
+    failed:*) say "part $1 was stopped after a failure, which no repeat clears: ${2#failed: }"; exit 1 ;;
+    "stopped "*) [ "${2#stopped }" -lt 3 ] || { say "part $1 was stopped ${2#stopped } times"; exit 1; } ;;
+  esac
+}
 log="$(mktemp)"; k=1; found=0; back=""
 while [ -z "$of" ] || [ "$k" -le "$of" ]; do
   now="$(state "$k")" || { say "part $k's attempts can't be read"; exit 1; }
   [ "$now" != finished ] || { k=$((k + 1)); continue; }
+  startable "$k" "$now"   # before it steps back: the others would run for hours for a record that can't be made any more
   p="$k"; need "$k"
   if [ "$gb" = 20 ] && ! look; then
-    for j in $(seq $((k + 1)) "${many:-0}"); do
+    for ((j = k + 1; j <= ${many:-0}; j++)); do   # never `seq`: macOS's counts down when nothing is left
       need "$j"; [ "$gb" = 14 ] || continue
       other="$(state "$j")" || { say "part $j's attempts can't be read"; exit 1; }
       [ "$other" != finished ] || continue
-      p="$j"; now="$other"; break
+      startable "$j" "$other"; p="$j"; now="$other"; break
     done
     if [ "$p" != "$k" ] && [ "$back" != "$k" ]; then back="$k"; say "disk: ${free:-no} GB free and $more GB that macOS would free: part $k waits for 20 and 60, the others go first"; fi
     need "$p"
   fi
-  case "$now" in
-    failed:*) say "part $p was stopped after a failure, which no repeat clears: ${now#failed: }"; exit 1 ;;
-    "stopped "*) [ "${now#stopped }" -lt 3 ] || { say "part $p was stopped ${now#stopped } times"; exit 1; } ;;
-  esac
   room=""
   for minute in $(seq 0 20); do
     ! look || { room=1; break; }
