@@ -5,14 +5,15 @@ import Foundation
 struct GoodnightGarageCheck: Codable, Sendable, Equatable {
     /// Its notice comes this long after the Close: a garage is shut or stuck by then.
     static let noticeAfter: TimeInterval = 180
+    /// Asked for this long after `since`, open means it didn't close. Before, a slow door may be moving. As long as the card
+    /// waits, and what the Close may take to leave.
+    static let openCountsAfter = WidgetProgressAction.garageClose.timing.deadline + widgetDispatchAfterPreflight
     /// When a widget should read them.
-    static let readsAfter: [TimeInterval] = [30, 60]
-    /// Home Assistant may go on saying open, or closing, for a while after a Close. Only later does open mean it didn't close.
-    static let openCountsAfter: TimeInterval = 30
+    static let readsAfter = [openCountsAfter, openCountsAfter + 30]
 
     struct Door: Codable, Sendable, Equatable {
         let id: String
-        /// When its Close left, or it was found closing.
+        /// Right before its Close left, or when it was found closing.
         let since: Date
         /// Read open later.
         var isOpen = false

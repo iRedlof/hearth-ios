@@ -93,6 +93,7 @@ struct GoodnightGarageNoticeTests {
     @Test func whatTheRunTellsIsNotToldTwice() async throws {
         let refused = House(); refused.status = [Self.close: 400]
         let open = House(); open.ignored = [House.garage]
+        open.onItsWay = { if $0 == "/api/services/light/turn_off" { open.pass(70) } }       // so it is read long enough after
         for (house, words) in [(refused, "Garage wasn't closed."), (open, "Garage didn't close.")] {
             let phone = Phone()
             #expect(await phone.goodnight(house) == "Goodnight didn't finish. " + words)
@@ -102,10 +103,33 @@ struct GoodnightGarageNoticeTests {
         // And in its notice, when nobody saw the answer.
         let (late, phone) = (House(), Phone())
         late.ignored = [House.garage]
-        late.before = { if $0 == 0 { late.pass(40) } }
+        late.onItsWay = { if $0 == "/api/services/light/turn_off" { late.pass(70) } }
         _ = await phone.goodnight(late)
         #expect(phone.log.last == "removed")
         #expect(phone.goodnights.last == "now: Goodnight didn't finish / Test garage didn't close.")
+    }
+
+    /// Still open too soon to say more: it stays watched, and a later reading says how it ended.
+    @Test func oneStillOpenIsWatchedOn() async throws {
+        let (house, phone) = (House(), Phone())
+        house.ignored = [House.garage]
+        #expect(await phone.goodnight(house) == "Goodnight didn't finish. The garage was still open. Check that it shut.")
+        #expect(phone.log == ["in 180: " + Self.cant] && phone.goodnights.last == "removed")
+        house.pass(45)
+        try await phone.read(house)
+        #expect(phone.log.last == "now: " + Self.didnt)
+        #expect(house.services().filter { $0 == "cover/close_cover" }.count == 1)
+    }
+
+    /// The first reading after its 60 s fails: the one half a minute later decides. With neither, its first notice comes: nobody knows.
+    @Test(arguments: [false, true]) func theSecondReadingDecidesWhenTheFirstFails(works: Bool) async throws {
+        let (house, phone) = (House(), Phone())
+        _ = await phone.alert.watch(home: "home", store: phone.store).began(House.garage, House.tap)
+        for at in [66.0, 96] {
+            house.pass(House.tap.addingTimeInterval(at).timeIntervalSince(house.clock().now))
+            try await phone.read(house, at == 96 && works ? [House.garage] : [])
+        }
+        #expect(phone.log == ["in 180: " + Self.cant] + (works ? ["now: " + Self.didnt] : []))
     }
 
     @Test func aGarageFoundClosingIsWatchedToo() async {
@@ -133,7 +157,7 @@ struct GoodnightGarageNoticeTests {
                              ("unavailable", "in 180: " + Self.cant)] {
             let (house, phone) = (Self.closing(600), Phone())
             _ = await phone.goodnight(house)
-            house.pass(20)
+            house.pass(45)
             house.set(House.garage, ends)
             try await phone.read(house, home: "another home")
             #expect(phone.log.count == 1)
@@ -155,7 +179,7 @@ struct GoodnightGarageNoticeTests {
     }
 
     /// Open right after the Close may only be old news, and long after it someone may have opened it.
-    @Test(arguments: [(29.0, false), (31, true), (599, true), (601, false)]) func openCountsOnlyForAWhile(after: TimeInterval, told: Bool) async throws {
+    @Test(arguments: [(31.0, false), (64, false), (65.01, true), (599, true), (601, false)]) func openCountsOnlyForAWhile(after: TimeInterval, told: Bool) async throws {
         let (house, phone) = (House(), Phone())
         _ = await phone.alert.watch(home: "home", store: phone.store).began(House.garage, House.tap)
         house.pass(after - house.latency)
@@ -223,10 +247,10 @@ struct GoodnightGarageNoticeTests {
         #expect(phone.log == up + ["removed"])
     }
 
-    @Test func aWidgetReadsItHalfAMinuteAndAMinuteLater() async {
+    @Test func aWidgetReadsItAMinuteAndAMinuteAndAHalfLater() async {
         let phone = Phone()
         _ = await phone.alert.watch(home: "home", store: phone.store).began(House.garage, House.tap)
-        for (now, next) in [(0.0, 30.0), (29, 30), (30, 60), (60, nil)] as [(TimeInterval, TimeInterval?)] {
+        for (now, next) in [(0.0, 65.0), (64, 65), (65, 95), (95, nil)] as [(TimeInterval, TimeInterval?)] {
             #expect(phone.store.garagesReadAt(after: House.tap.addingTimeInterval(now)) == next.map(House.tap.addingTimeInterval))
         }
     }
@@ -250,6 +274,7 @@ struct GoodnightGarageNoticeTests {
         #expect(shared.contains("show: { await HouseNotify.replace(id: GoodnightGarageAlert.id, title: $0.title, body: $0.body, after: $1) },"), "with Safety alerts off too")
         #expect(shared.contains("await settleGarages(context.readings, config)"))
         #expect(shared.contains("for id in store.garagesToRead(besides: known) {"))
+        #expect(shared.contains("HaStateReading(entityID: id, json: json, checkedAt: asked)"), "as old as its request")
         #expect(shared.contains("[store?.garagesReadAt(after: now)]"))
         #expect(try source("Shared/RunGoodnightIntent.swift").contains("watch: GoodnightShared.garageAlert.watch(home: haConfig.baseUrl, store: GoodnightShared.store)"))
         let door = try source("Shared/DoorActionIntent.swift")

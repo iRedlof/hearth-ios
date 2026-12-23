@@ -53,7 +53,8 @@ enum GoodnightShared {
         let client = HaClient(config)
         for id in store.garagesToRead(besides: known) {
             // Not read now, it stays as it is until the next time.
-            if let json = try? await client.stateJson(id) { readings[id] = HaStateReading(entityID: id, json: json, checkedAt: .now) }
+            let asked = Date.now        // what a slow answer says is as old as this
+            if let json = try? await client.stateJson(id) { readings[id] = HaStateReading(entityID: id, json: json, checkedAt: asked) }
         }
         await garageAlert.settle(by: readings, home: config.baseUrl, store: store)
     }
