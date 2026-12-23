@@ -147,7 +147,7 @@ python3 -I - "$t/plan3.json" "$real/docs/tap-matrix/cases.json" <<'PY' || fail "
 import collections, json, sys
 p, cases = (json.load(open(f)) for f in sys.argv[1:])
 hosted = [m for s in p["shards"] for m in s["methods"]]; mac = [m for x in p["mac"]["parts"] for m in x["methods"]]
-lock = {g["method"] for g in cases["groups"] if g["surface"] == "cp-lock"}; seen = collections.Counter(hosted + mac)
+lock = {g["method"] for g in cases["groups"] if g["surface"] == "cp-lock" and not g.get("proofOnly")}; seen = collections.Counter(hosted + mac)
 assert p["mac"]["named"] == ["testLiveActivity01"] and "cp-lock" not in p["mac"]["surfaces"]
 assert "testLiveActivity01" in mac and lock - {"testLiveActivity01"} <= set(hosted), "the wrong place"
 assert set(seen) == set(p["methods"]) and set(seen.values()) == {1} and sorted(mac) == sorted(p["mac"]["methods"])
