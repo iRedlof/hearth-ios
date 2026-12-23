@@ -248,8 +248,9 @@ public struct HaClient: Sendable {
 
     /// One authorised call: bearer (renewed through `HaAuth`), dispatch, and the shared 401 handling
     /// (QA-193): the bearer is renewed once, and only a refused renewal is the sign-in prompt. A read is
-    /// then sent once more; a command never is, so it wasn't done. Any other status is the caller's
-    /// to map: the entity calls above and the Hearth Brain calls (`HaBrain.swift`) read them differently.
+    /// then sent once more. A command never is: part of it may be done, and only a reading says so
+    /// (`haSendFailure`). Any other status is the caller's to map: the entity calls above and the Hearth
+    /// Brain calls (`HaBrain.swift`) read them differently.
     /// `headers`: extra request headers (the brain's `X-Hearth-Install`); never a secret.
     /// `isRead`: a POST that only reads (a template); a GET always is one.
     func send(_ method: String, _ path: String, _ body: Data?, headers: [String: String] = [:], isRead: Bool = false,
@@ -268,8 +269,8 @@ public struct HaClient: Sendable {
         return second
     }
 
-    /// Why a command answered 401 wasn't done, from one renewal. The code stays 401, a definite refusal:
-    /// never an unknown delivery.
+    /// The error for a command answered 401, worded by one renewal. The words don't say it did nothing: it
+    /// was sent, and only a reading tells. The code stays 401, so callers know it (`haSendFailure`).
     private func refusedCommand(_ token: String) async throws -> HaError {
         do {
             _ = try await auth.renewed(config, refused: token)
@@ -351,7 +352,7 @@ public func haSignedOut(_ error: Error) -> Bool {
     return ha.code == 401 || beaconNeedsSignIn(ha.message)
 }
 
-/// A 401 with no sign-out behind it (QA-193): the call wasn't done, and its message says why.
+/// A 401 with no sign-out behind it (QA-193). A command may still have been done: read before sending again.
 public func haRefusedThoughSignedIn(_ error: HaError) -> Bool { error.code == 401 && !haSignedOut(error) }
 
 /// Home Assistant's /auth/token not giving a token (F-106d, the token table): signed out only when the
@@ -389,7 +390,8 @@ public enum HaClientText {
     public static let unavailable = "Home Assistant unavailable"
     static let signedOut = "Signed out: sign in again"
     static let unreachable = "Can't reach Home Assistant"
-    /// A command Home Assistant answered 401 while the sign-in is good (QA-193): it wasn't done.
+    /// A command Home Assistant answered 401 while the sign-in is good (QA-193). Despite the words it was
+    /// sent and may have been done: shown only once a reading agrees.
     public static let notSent = "Not sent"
     /// Never a sign-out, whatever the code beside them.
     static let notSignedOut: Set<String> = [unavailable, unreachable, notSent]
