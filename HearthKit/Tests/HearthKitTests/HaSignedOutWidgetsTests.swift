@@ -93,12 +93,20 @@ struct HaSignedOutWidgetsTests {
         }
     }
 
-    @Test("A brain command that ends signed out says so at once; no reading could tell more (QA-193)")
+    @Test("A brain command answered 401 signed out: one reading, and when that is refused too nothing says how it ended (QA-292)")
     func brainCommandSignedOut() async {
-        let calls = CpBrainCommandCalls(send: { _, _, _, _ in throw HaError("Signed out: sign in again", code: 401) }, snapshotJson: {
-            Issue.record("nothing to look for"); throw URLError(.timedOut)
-        })
+        let signedOut = HaError("Signed out: sign in again", code: 401), reads = LoginReads()
+        let calls = CpBrainCommandCalls(send: { _, _, _, _ in throw signedOut }, snapshotJson: { await reads.add(); throw signedOut })
         let result = await CpBrainCommandRun.run(CpBrainCommandRequest(word: "autoOn", minutes: nil, feedbackName: "autoOn"), target: nil, calls: calls)
-        #expect(result == .failed(CpBrainText.haSignIn))
+        #expect(result == .failed(CpBrainCommandText.timeout))
+        #expect(await reads.count == 1, "a dead sign-in isn't asked again and again")
+        // The card's own read asks for the sign-in, also with this command's line on it.
+        let notice = CpBrainNotice.haSignIn(from: nil, checkedAt: .now)
+        let feedback = CpBrainCommandFeedback(scope: "s", command: "join", requestId: CpBrainCommandRequest.newRequestId(), startedAt: .now - 3, endedAt: .now,
+                                              failure: CpBrainCommandText.timeout, done: false)
+        let card = feedback.applied(to: notice, now: .now)
+        #expect(card.bigAnswer == "Sign in" && card.setupSentence == CpBrainText.haSignIn && card.actionLabel == notice.actionLabel)
     }
 }
+
+private actor LoginReads { private(set) var count = 0; func add() { count += 1 } }

@@ -283,7 +283,8 @@ struct StepRefusedNotSentTests {
             },
             send: { _ in _ = await sent.next(); throw HaError(HaClientText.notSent, code: 401) },
             deliveryUnknown: { _ = await unknown.next() }, sleep: { clock.advance($0) }, now: { clock.now })
-        #expect(await sent.value == 1 && unknown.value == 1)
+        let counts = (await sent.value, await unknown.value)
+        #expect(counts == (1, 1))
         return (result, clock.now)
     }
     static func reading(_ state: String, at: Date) -> HaStateReading {
@@ -295,14 +296,19 @@ struct StepRefusedNotSentTests {
     /// "open" says how it went.
     @Test("A Close answered 401 is read on to the window's end, and only then said to have failed (QA-292)")
     func aRefusedCloseIsReadOn() async throws {
-        for closes in [try await Self.close({ $0 < 20 ? "open" : "closed" }), try await Self.close({ $0 < 25 ? "closing" : "closed" }),
-                       try await Self.close({ $0 == 0 ? nil : $0 < 20 ? "open" : "closed" })] {
-            #expect(closes.result == .confirmed && closes.ended >= Self.tap + 20)
+        let thatClose: [@Sendable (TimeInterval) -> String?] = [{ $0 < 20 ? "open" : "closed" }, { $0 < 25 ? "closing" : "closed" },
+                                                                { $0 == 0 ? nil : $0 < 20 ? "open" : "closed" }]
+        for reads in thatClose {
+            let ended = try await Self.close(reads)
+            #expect(ended.result == GarageStepResult.confirmed)
+            #expect(ended.ended >= Self.tap + 20)
         }
         #expect(try await Self.close({ _ in "closed" }).ended == Self.tap, "read at once")
-        for reads: @Sendable (TimeInterval) -> String? in [{ _ in "open" }, { $0 < 25 ? "closing" : "open" }, { $0 == 0 ? nil : "open" }, { _ in nil }] {
+        let thatDont: [@Sendable (TimeInterval) -> String?] = [{ _ in "open" }, { $0 < 25 ? "closing" : "open" }, { $0 == 0 ? nil : "open" }, { _ in nil }]
+        for reads in thatDont {
             let ended = try await Self.close(reads)
-            #expect(ended.result == .noAnswer && ended.ended >= Self.tap + 59)
+            #expect(ended.result == GarageStepResult.noAnswer)
+            #expect(ended.ended >= Self.tap + 59)
             let store = try Self.store()
             let id = try #require(try store.beginDoorOperation(expectedScope: "scope", expectedRevision: store.snapshot().doorActionRevision,
                 entityID: "cover.garage", action: "close", now: Self.tap)?.doorOperation).id
