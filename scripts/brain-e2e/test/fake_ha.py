@@ -27,6 +27,7 @@ script did and did not call. The scenario (--scenario) bends one behaviour:
   join-lost-blind  ... and the snapshot answers 502 from the join on
   join-lost-down   ... and ChargePoint can't be read: every leave fails before anything is sent
   join-lost-back   ... only the first leave: ChargePoint can be read again after it
+  join-lost-unknown ... and ChargePoint gives a state the brain can't read (0.3.45): every leave fails likewise
   join-unseen-down the join finishes, but the snapshot never shows the place, and every leave fails likewise
   join-dropped     the brain restarts during the join: the request ends "dropped", the place is held
   join-unanswered  the join is taken, but the command itself is answered 502
@@ -143,6 +144,7 @@ OFFER_CHANGED = "The offer changed — check again"  # ActionNotes.offerChanged
 TARGET_KEYS = {"phase", "stationIds", "deviceId", "port", "startMs"}  # APIInput.targetKeys
 NOT_IN_LINE = "Not in line at the saved location: join first"  # autoOn's (AutoState)
 NOTHING_TO_LEAVE = "Not in line"  # ActionNotes.notOpen(.leave), after a fresh read at ChargePoint
+LINE_UNKNOWN = "Can't tell if you're in line. Check ChargePoint."  # ActionNotes.lineUnknown
 CHECK_FAILED = "Couldn't check ChargePoint first; nothing was sent"  # ActionNotes.checkFailed
 
 
@@ -344,6 +346,8 @@ class Brain:
             if self.scenario in ("join-lost-down", "join-unseen-down") or (
                     self.scenario == "join-lost-back" and self.leaves_done == 1):
                 return "failed", CHECK_FAILED
+            if self.scenario == "join-lost-unknown":
+                return "failed", LINE_UNKNOWN
             if self.scenario == "leave-blinks" and self.leaves_done == 1:
                 self.blinks = 2
                 return "finished", None

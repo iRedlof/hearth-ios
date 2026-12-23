@@ -54,6 +54,17 @@ func cpWaitlistSite(_ statusJson: String) -> String {
     return name.split(separator: " ").first.map(String.init) ?? ""
 }
 
+/// Whether a reply names waitlist stations but no state for them (one that isn't text is none).
+func cpStationsWithoutState(_ statusJson: String) -> Bool {
+    // `try?`: the reply has been read before this; one that can't be parsed names no stations.
+    guard let root = try? JSONSerialization.jsonObject(with: Data(statusJson.utf8)) as? [String: Any],
+          let waitlist = (root["user_status"] as? [String: Any])?["waitlist"] as? [String: Any],
+          (waitlist["stations"] as? [Any])?.isEmpty == false else { return false }
+    // The state as text is ChargePoint's explicit "NOT_QUEUED" (`cpOwnedObservation`).
+    let state = waitlist["state"] as? String ?? (waitlist["state"] as? [String: Any])?["state"] as? String
+    return (state ?? "").isEmpty
+}
+
 /// What the API (Task 6) serves as the dashboard's `BrainSnapshot` (brainTypes.ts), plus the
 /// sign-in health it needs for the HA sensor. Dates are `Date`; the JSON and ISO-8601 encoding is
 /// Task 6's job. Optional fields are nil where brainTypes.ts has no value yet.

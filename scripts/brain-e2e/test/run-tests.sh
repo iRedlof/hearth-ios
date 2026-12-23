@@ -849,6 +849,11 @@ expect "... never OUT OF LINE" out_lacks "OUT OF LINE,"
 expect "... with what to do next" out_has "Wait 2 minutes and run this script again"
 expect "... after 3 leaves, 2 s apart here" [ "$(jq -s '[.[] | select(.body.command == "leave") | .t] | length == 3 and .[1] - .[0] >= 2 and .[2] - .[1] >= 2' "$REQUEST_LOG")" = true ]
 expect "... the place is really still held, watch-only on" fake_is '.inLine and .watchOnly'
+held_place join-lost-unknown
+leave_by_hand
+expect "a state the brain can't read is no proof: exits 1" rc_is 1
+expect "... in the brain's own words" out_has "ended failed: Can't tell if you're in line. Check ChargePoint."
+expect "... never OUT OF LINE" out_lacks "OUT OF LINE,"
 held_place join-lost-back
 leave_by_hand
 expect "ChargePoint can be read again: OUT OF LINE after the second leave" rc_is 0

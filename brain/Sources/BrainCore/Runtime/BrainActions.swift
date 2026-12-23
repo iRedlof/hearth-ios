@@ -319,9 +319,13 @@ extension AccountRuntime {
             actionPreflight = observation.identity
             // The iPhone's gate: a live entry naming a charger (stop needs a session instead, as on
             // the iPhone), then the phase rules.
-            guard action == .stop || cpHasActionableQueue(observation) else { return await refused(ActionNotes.noLiveEntry) }
+            guard action == .stop || cpHasActionableQueue(observation) else {
+                let unread = action == .leave && !observation.identity.queueKnown
+                return await refused(unread ? ActionNotes.lineUnknown : ActionNotes.noLiveEntry)
+            }
             guard cpPermits(action, observation: observation, now: clock.now()) else {
-                return await refused(ActionNotes.notOpen(action))
+                let unproved = action == .leave && !Self.showsEmptyLine(observation.identity, in: status)
+                return await refused(unproved ? ActionNotes.lineUnknown : ActionNotes.notOpen(action))
             }
             // A join names the location's chargers less the excluded ones (`joinLocation`), which a
             // settings change during the preflight may have left empty.
@@ -416,6 +420,14 @@ extension AccountRuntime {
         guard command.source != .auto else { return }
         await observe(status, checkOnly: true)
         refusedCheckShown = true
+    }
+
+    /// Whether a Leave's check shows an empty line (QA-268), the only one it may call "Not in line". Stations
+    /// named without a state are read as idle everywhere (a join must not be stopped by them); here alone
+    /// they are no proof.
+    private static func showsEmptyLine(_ identity: CpObservedIdentity, in status: CpReadOutcome) -> Bool {
+        guard identity.phase == "NOT_QUEUED", case .ok(_, let body) = status else { return false }
+        return !cpStationsWithoutState(body)
     }
 
     // MARK: - Preflight

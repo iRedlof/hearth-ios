@@ -181,8 +181,8 @@ import Testing
         let answers: [(String, String, String)] = [
             ("empty", StubBodies.idle, empty),
             ("charging, the line said to be empty", Self.chargingNotQueued, empty),
-            // Read as empty although stations are listed: the one answer that may be wrong.
-            ("stations without a state", #"{"user_status":{"waitlist":{"stations":[{"deviceId":13104611}]}}}"#, empty),
+            // Read as idle, as everywhere but in Leave's words.
+            ("stations without a state", Self.stationsWithoutState, empty),
             // ChargePoint leaves the line out while charging: it isn't known to be empty.
             ("charging, the line left out", StubAutoBodies.charging, other),
             ("unknown state", StubAutoBodies.unknownPhase, other),
@@ -208,21 +208,51 @@ import Testing
         }
     }
 
-    /// What QA-268 is about, as it is today: Leave says "Not in line" for an empty line, but also for a
-    /// state this build doesn't know and for a place in line beside a charging session.
-    @Test func leaveSaysNotInLineForAPlaceItCannotRead() async throws {
-        for status in [StubBodies.idle, StubAutoBodies.unknownPhase, Self.waitingWhileCharging] {
+    /// Leave says "Not in line" only when ChargePoint's reply shows an empty line (QA-268). A line it
+    /// can't read, or a place beside a charging session (which it may not leave), is never called empty.
+    @Test func leaveSaysNotInLineOnlyForAnEmptyLine() async throws {
+        let unknown = "Can't tell if you're in line. Check ChargePoint."
+        let answers: [(String, String, String)] = [
+            ("empty", StubBodies.idle, "Not in line"),
+            ("charging, the line said to be empty", Self.chargingNotQueued, "Not in line"),
+            ("no stations and no state", #"{"user_status":{"waitlist":{"stations":[]}}}"#, "Not in line"),
+            ("unknown state", StubAutoBodies.unknownPhase, unknown),
+            ("stations without a state", Self.stationsWithoutState, unknown),
+            ("stations, the state not text",
+             #"{"user_status":{"waitlist":{"state":{"state":5},"stations":[{"deviceId":13104611}]}}}"#, unknown),
+            ("charging, the line left out", StubAutoBodies.charging, unknown),
+            ("waiting while charging", Self.waitingWhileCharging, unknown),
+        ]
+        for (name, status, note) in answers {
             let h = try await actingHarness()
             defer { h.cleanup() }
             h.stub.setDefault(.userStatus, .http(200, body: status))
 
             let row = try await run(h, .leave)
 
-            #expect(row.outcome == "failed", "\(status)")
-            #expect(row.note == "Not in line", "\(status)")
-            #expect(h.stub.actionRequests.isEmpty, "\(status)")
+            #expect(row.outcome == "failed", "\(name)")
+            #expect(row.note == note, "\(name)")
+            #expect(h.stub.actionRequests.isEmpty, "\(name)")
         }
     }
+
+    /// Only Leave's words change for stations without a state: everywhere else they read as idle, as before,
+    /// so a join that works today still goes.
+    @Test func stationsWithoutAStateDoNotStopAJoin() async throws {
+        let h = try await actingHarness()
+        defer { h.cleanup() }
+        h.stub.setDefault(.userStatus, .http(200, body: Self.stationsWithoutState))
+
+        _ = try await run(h, .join)
+
+        #expect(h.stub.actionRequests.count == 1, "the join is sent")
+        #expect(await h.runtime.auto.lastIdentity?.phase == "NOT_QUEUED")
+        #expect(await h.runtime.spot == nil)
+    }
+
+    /// Chargers named in line, with no word on the state.
+    private static let stationsWithoutState =
+        #"{"user_status":{"waitlist":{"stations":[{"deviceId":13104611,"name":"MG MG-7 P2"}]}}}"#
 
     /// Charging, and explicitly not in line.
     private static let chargingNotQueued = #"{"user_status":{"charging":{"state":"in_use","sessionId":987654},"#
