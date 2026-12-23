@@ -658,6 +658,28 @@ assert count(Answer(0, "7\n")) == 7 and count(Answer(1, "", "Error: Could not fi
 assert count(Answer(1, "", "Error: Domain '/g/Library' not found.")) == 0 and count(Answer(1, "", "Could not find key widget.blankTaps in domain /g")) == 0
 assert isinstance(count(Answer(1, "", "Error: Could not find key 'other' in domain '/g'.")), str) and isinstance(count(Answer(1)), str)
 assert isinstance(count(Answer(1, "", "Unable to lookup")), str) and isinstance(count(Answer(0, "x")), str) and isinstance(count(Answer(0, "7"), Answer(2, "", "no device")), str)
+def due(answer, group=Answer(0, "/g")):
+    real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: group if a[2] == "get_app_container" else answer
+    try: return stub.card_due()
+    finally: stub.subprocess.run = real
+assert due(Answer(0, "1798033055.25\n")) == 1798033055.25 and due(Answer(1, "", "Error: Could not find key 'cp.widget.nextReadAt' in domain '/g'.")) is None
+for odd in (Answer(0, "nan"), Answer(0, ""), Answer(0, "-5"), Answer(1, "", "Unable to lookup")): assert isinstance(due(odd), str)
+assert isinstance(due(Answer(0, "7"), Answer(2, "", "no device")), str)
+# A tap on nothing once the card's own read is overdue (#290): made so in the App Group of this run's own Simulator, or by a light nobody confirms.
+asked = []
+def wrote(rc, group=Answer(0, "/g\n")):
+    real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: asked.append(a) or (group if a[2] == "get_app_container" else Answer(rc))
+    try: return stub.set_card_due(1798033055.5)
+    finally: stub.subprocess.run = real
+assert wrote(0) and asked[-1] == ["xcrun", "simctl", "spawn", "U", "defaults", "write", "/g/Library/Preferences/group.com.rohit.hearth", "cp.widget.nextReadAt", "-float", "1798033055.500"], asked[-1:]
+assert not wrote(1) and not wrote(0, Answer(2, "", "no device"))
+two = [c for g in json.load(open("docs/tap-matrix/cases.json"))["groups"] for c in g["cases"] if c["target"]["kind"] == "overdue"]
+source = lambda p: open(p, encoding="utf-8").read()
+assert [c["id"] for c in two] == ["ws:lights-overdue#0", "cpw:overdue#0"] or [c["id"] for c in two] == ["cpw:overdue#0", "ws:lights-overdue#0"], two
+for c in two:
+    category, words = c["target"]["said"]; swift = source("HearthWidgets/CpWidget.swift" if category == "CpTimeline" else "HearthWidgets/WidgetTimelineServe.swift")
+    assert f'category: "{category}")' in swift and words in swift and c["expect"] == {"outcome": "noop"}, "the app no longer says when a tap drew the kept card"
+print("ok   #290: an overdue card reads once for a tap on nothing, and not for the next one")
 session = open(sys.argv[1] + "/sim_session.sh").read(); block = session[session.index("\nstub)"):session.index("\nmethod)")]
 assert block.index("/_stub/blank-taps") < block.index("no tap could be proven"), "a run whose count can't be read must stop at its start"
 check = re.search(r"python3 -I -c '(import json, sys\nc = .*?)'", block, re.S).group(1)

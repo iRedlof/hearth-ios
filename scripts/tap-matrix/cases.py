@@ -66,6 +66,12 @@ def flow(*steps):
     return {"kind": "flow", "steps": list(steps)}
 
 
+def OVERDUE(x, y, own, category, kept, **waiting):
+    """An empty part (x, y of the card) tapped twice, the first time once the card's own read is overdue (TapMatrixEngine `overdue`). `own`: that
+    read's request; `category`, `kept`: the app's log line for a tap that only drew the kept card; `key`, `sent`: what makes Lights wait."""
+    return {"kind": "overdue", "x": x, "y": y, "own": own, "said": [category, kept], **waiting}
+
+
 TAP = lambda label: {"tap": label}
 WAIT = lambda s: {"wait": s}
 # A tap on the word of a command under way ("Working…"): nothing happens, the word still drawn. What moves by itself there is
@@ -1221,7 +1227,7 @@ def off_key_rows(groups):
         for c in g.get("cases", []):
             if c["expect"].get("outcome", "noop") != "noop": continue
             t = c["target"]; last = (t.get("steps") or [{}])[-1]
-            how = "atRest" if last.get("atRest") else "text" if "tapText" in last else "point" if t["kind"] == "point" else "key"
+            how = "atRest" if last.get("atRest") else "text" if "tapText" in last else "point" if t["kind"] in ("point", "overdue") else "key"
             yield c["row"], g["surface"], how
 
 
@@ -1453,6 +1459,12 @@ def cases():
         add_group(f"ws:{sid}", f"testWidgetState{i // 2:02d}", "widget",
                   dict({"gallery": gallery, "family": family, "marker": marker}, **extra), items,
                   extra={"tellApart": WIDGETS[gallery + ("#small" if family == "small" else "")]["identity"]})
+    # A tap on nothing once the card's own read is overdue (#290): exactly one read, no command; a second one right after reads nothing.
+    add_group("ws:lights-overdue", "testOverdueLights", "widget", {"gallery": "Lights", "family": "medium", "marker": "Kitchen", "confirmAfter": 20},
+              [("W-ALL-BLANK", OVERDUE(0.5, 0.02, "states\\.light", "WidgetTimeline", "after a blank tap, the kept timeline", key="Bedroom, Off", sent="light.turn_on"), expect("noop"))],
+              extra={"tellApart": WIDGETS["Lights"]["identity"]})
+    add_group("cpw:overdue", "testOverdueChargePoint", "cp-widget", {"stage": "B-idle"},
+              [("CPW-ALL-BLANK", OVERDUE(0.5, 0.02, "/phone/snapshot", "CpTimeline", "after a blank tap, the kept card"), expect("noop"))])
     for i, (title, spec) in enumerate(WIDGETS_SIGNED_OUT.items()):
         add_group(f"w:{title}:ha-401", f"testWidgetSignedOut{i:02d}", "widget",
                   {"gallery": title, "family": "medium", "marker": spec["marker"], "ha": 401}, SIGNED_OUT_CASES.get(title, []), spec["rules"],
@@ -2309,6 +2321,14 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: nil), "a count that vanished passed")
         XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: nil, now: nil), "a build with no catcher: a read still fails")
         XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: nil, now: nil))
+        // Two taps on nothing, the first on an overdue card (tapped from 100 to 101): one read, from the first; the second draws the kept card.
+        func two(_ reads: [Double], kept: Int? = 1, caught: Int = 2) -> TapMatrix.Overdue {{ TapMatrix.overdue(reads: reads, tapping: 100, tapped: 101, kept: kept, caught: caught) }}
+        XCTAssertEqual(two([101.4]), .pass); XCTAssertEqual(two([100.8]), .pass)
+        XCTAssertEqual(two([99.9]), .lost, "iOS read before the tap"); XCTAssertEqual(two([100.2], kept: 2), .lost, "iOS read while it was tapped, and both taps drew the kept card")
+        for (why, got) in [("no read, as before 2cb179a6", two([], kept: 2)), ("a read of its own later", two([105], kept: 2)), ("the second tap read too", two([101.4, 103], kept: 0)), ("two reads", two([101.4, 101.5])),
+                           ("too late to be the tap's", two([107.5])), ("a tap that never landed", two([101.4], caught: 1)), ("the log unread", two([101.4], kept: nil)), ("no kept draw", two([101.4], kept: 0))] {{
+            if case .fail = got {{}} else {{ XCTFail("\\(why): \\(got)") }}
+        }}
         // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
         XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
         XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))

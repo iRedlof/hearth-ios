@@ -18582,6 +18582,69 @@
    "cases": [
     {
      "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:lights-overdue#0",
+     "row": "W-ALL-BLANK",
+     "target": {
+      "key": "Bedroom, Off",
+      "kind": "overdue",
+      "own": "states\\.light",
+      "said": [
+       "WidgetTimeline",
+       "after a blank tap, the kept timeline"
+      ],
+      "sent": "light.turn_on",
+      "x": 0.5,
+      "y": 0.02
+     }
+    }
+   ],
+   "id": "ws:lights-overdue",
+   "method": "testOverdueLights",
+   "seed": {
+    "confirmAfter": 20,
+    "family": "medium",
+    "gallery": "Lights",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "cpw:overdue#0",
+     "row": "CPW-ALL-BLANK",
+     "target": {
+      "kind": "overdue",
+      "own": "/phone/snapshot",
+      "said": [
+       "CpTimeline",
+       "after a blank tap, the kept card"
+      ],
+      "x": 0.5,
+      "y": 0.02
+     }
+    }
+   ],
+   "id": "cpw:overdue",
+   "method": "testOverdueChargePoint",
+   "seed": {
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "outcome": "opensApp",
       "screen": "reconnect"
      },
