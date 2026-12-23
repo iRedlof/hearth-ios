@@ -41,7 +41,7 @@ WAITING_LOOK = "Shared/WaitingLook.swift"
 TIMERS = {
     "Shared/WidgetProgressViews.swift": (3, "WidgetTapCatcher lies on the garage's bar and the rows' ticking line (AlarmCompactDoorRow), on the rail's line "
                                             "(AlarmHouseRail) and on a pressed key's ring; Stop, live with its ring, takes the tap itself"),
-    "Shared/CpConfirmStepView.swift": (1, "in the question, under its catcher (waitingLook)"),
+    "Shared/CpConfirmStepView.swift": (1, "in the question, under its catcher; every key answers busy while it runs"),
     "Shared/CpCard/CpCardView.swift": (1, "CpWidgetTapCatcher on the widget's countdown"),
     "Shared/CpLiveIslandViews.swift": (3, "CpLiveTapCatcher on the clock and the bar; the minimal ring has no key"),
     "Shared/Panels/BeaconPanelKey.swift": (2, "ChargePoint's working key: under CpWidgetTapCatcher on the card; in the question every key answers busy"),
