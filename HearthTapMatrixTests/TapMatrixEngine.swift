@@ -392,6 +392,7 @@ final class TapMatrix {
         }
         markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; tileOpenings = nil; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil; busyKeys = nil
+        if target["kind"] as? String == "overdue" { return judgeOverdue(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame, reseed: reseed) }
         moving = (expect["moving"] as? [String: Any]).map(Moving.init)
         guard perform(target, frame: f) else {
             // A key that isn't drawn: what IS drawn, on a card proven at its base with nothing sent (QA-104's symptom).
@@ -1406,6 +1407,93 @@ final class TapMatrix {
         guard points.count > 6 else { return points }
         let stride = Double(points.count) / 6
         return (0..<6).map { points[Int(Double($0) * stride)] }
+    }
+
+    // MARK: - A tap on nothing once the card's own read is overdue (#290, 2cb179a6)
+
+    /// What two taps on nothing did, the first on an overdue card, the second right after its read (pure, self-tested). `reads`: when the card
+    /// read, from just before the first tap; `tapping` and `tapped`: around that tap; `kept`: how often the app's log says that a tap's reload
+    /// drew the kept card; `caught`: how many taps the catcher took. "lost": iOS made the card's own read first, so nothing was shown.
+    enum Overdue: Equatable { case pass, lost, fail(String) }
+    static func overdue(reads: [Double], tapping: Double, tapped: Double, kept: Int?, caught: Int) -> Overdue {
+        if caught != 2 { return .fail("the catcher took \(caught) of the 2 taps") }
+        guard let kept else { return .fail("the app's log couldn't be read") }
+        if let first = reads.first, first < tapping || kept == 2 && first < tapped { return .lost }
+        if reads.count != 1 { return .fail("\(reads.count) reads for the two taps, one is right") }
+        if reads[0] - tapped > 6 { return .fail(String(format: "the read came %.1f s after the tap", reads[0] - tapped)) }
+        return kept == 1 ? .pass : .fail("\(kept) of the 2 taps drew the kept card, the second alone may")
+    }
+
+    /// When the card itself read, of these entries: `own` matches the path and the template of its own request.
+    private func ownReads(_ log: StubLog, own: String) -> [Double] {
+        log.entries.compactMap { e in
+            guard ((e["headers"] as? [String: Any])?["User-Agent"] as? String)?.contains("HearthWidgets") == true, let t = e["t"] as? Double, let path = e["path"] as? String,
+                  "\(path) \((e["body"] as? [String: Any])?["template"] as? String ?? "")".range(of: own, options: .regularExpression) != nil else { return nil }
+            return t
+        }
+    }
+
+    /// The card made overdue on purpose, then an empty part of it tapped, and again as soon as its read is in the log.
+    /// - ChargePoint: its next read's time in the App Group is set a minute back.
+    /// - Lights keeps that time in memory: `key` is switched, the house doesn't confirm it, and each read then asks for the next one 2 s later. Once
+    ///   the light's 10 s are over and that read hasn't come, the card is overdue, and its next read asks for 15 minutes again.
+    private func judgeOverdue(_ made: [String: Any], gid: String, row: String, expect: [String: Any], seq: Int, frame: () -> CGRect, reseed: () -> Void) {
+        let target = describe(made), outcome = "noop", own = made["own"] as? String ?? "$^", said = made["said"] as? [String] ?? ["", ""]
+        func fault(_ why: String) { record(gid: gid, row: row, target: target, pass: false, detail: "HARNESS FAULT: \(why)") }
+        var seq = seq, lost = 0
+        while lost < 4 {
+            if lost > 0 { reseed(); seq = caseStart() }
+            let f = frame(), p = CGPoint(x: f.minX + f.width * (made["x"] as? Double ?? 0.5), y: f.minY + f.height * (made["y"] as? Double ?? 0.5))
+            if let hit = liveElement(at: p, in: f) { return fault("the point is on \(hit), not on an empty part") }
+            guard quietLog() else { return fault("NOT TAPPED: the card's own reads didn't end in 45 s") }
+            guard let was = blankTaps(), was != -1 else { return fault("NOT TAPPED: the catcher's count can't be read") }
+            var declared: [String] = []
+            if let key = made["key"] as? String {
+                guard let el = button(key, in: f), el.tap() else { return fault("NOT TAPPED: no key '\(key)' to make the card wait") }
+                let pressed = Date().timeIntervalSince1970
+                declared = [made["sent"] as? String ?? "?"]
+                var ready = false
+                while Date().timeIntervalSince1970 < pressed + 20, !ready {
+                    Thread.sleep(forTimeInterval: 0.2)
+                    let now = Date().timeIntervalSince1970
+                    guard now > pressed + 10.5, let last = ownReads(stubLog(since: seq), own: own).last else { continue }
+                    if last >= pressed + 9.5 { break }   // read after its wait: the next one is 15 minutes away
+                    ready = now > last + 2.5
+                }
+                if !ready, let why = { _ = self.mark(since: seq, step: ["sent": declared]); return self.setupFault }() { return fault(why) }
+                if !ready { lost += 1; NSLog("TAPMATRIX-OVERDUE %@: iOS read the card first, attempt %d", gid, lost); continue }
+            } else {
+                guard stubPost("/_stub/card-due", ["ago": 60]), let due = stubGet("/_stub/card-due")?["due"] as? Double, due < Date().timeIntervalSince1970 - 30 else {
+                    return fault("NOT TAPPED: the time of the card's next read couldn't be set")
+                }
+            }
+            seq = mark(since: seq, step: ["sent": declared])
+            let tapping = Date().timeIntervalSince1970
+            tap(p)
+            let tapped = Date().timeIntervalSince1970
+            while ownReads(stubLog(since: seq), own: own).isEmpty, Date().timeIntervalSince1970 < tapped + 6 { Thread.sleep(forTimeInterval: 0.2) }
+            let again = Date().timeIntervalSince1970
+            tap(p)
+            Thread.sleep(forTimeInterval: 8)
+            let front = frontmost(), log = stubLog(since: seq), now = blankTaps() ?? -1
+            let lines = stubGet("/_stub/app-log?category=\(said[0])&since=\(tapping)")?["lines"] as? [[String: Any]]
+            let kept = lines?.filter { ($0["text"] as? String)?.contains(said[1]) == true }.count
+            let onHome = cardShowing(), last = provenLog(since: seq), reads = ownReads(last, own: own)
+            let verdict = Self.overdue(reads: reads, tapping: tapping, tapped: tapped, kept: kept, caught: now - was)
+            let sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect, front: front, judged: log, last: last, seq: seq)
+            let quiet = front == "springboard" && log.readable && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty
+            if verdict == .lost, sealed == nil, quiet { lost += 1; NSLog("TAPMATRIX-OVERDUE %@: iOS read the card first, attempt %d", gid, lost); continue }
+            let why: String? = if case .fail(let said) = verdict { said } else { nil }
+            var pass = verdict == .pass && quiet && onHome
+            if sealed != nil { pass = false }
+            let detail = String(format: "front=%@ onHome=%@ sent=%@ opens=%@ own reads %@ s after the first tap, second tap %.1f s after it", front, "\(onHome)", "\(log.commands.map { $0.0 } + log.services)", "\(log.opens)",
+                                "\(reads.map { String(format: "%.1f", $0 - tapped) })", again - tapped)
+                + ", kept draws \(kept.map(String.init) ?? "unread"), taken by the catcher \(was) → \(now), attempts lost \(lost)" + (why.map { ": \($0)" } ?? "") + (sealed.map { " " + $0 } ?? "")
+            record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome, facts: facts(tapped: true, front: front, screen: nil, log: last, fault: Self.harnessFault(sealed)))
+            if !pass { Render.shot("tapmatrix__\(gid)__\(row)__overdue", group: "tap-matrix", reached: "\(gid) \(target)", shows: detail, source: "SpringBoard") }
+            return
+        }
+        fault("NOT TAPPED, not run: iOS read the card before it was overdue in all 4 attempts")
     }
 
     // MARK: - Judging
@@ -4549,6 +4637,7 @@ final class TapMatrix {
             s.map { "\($0.key)=\($0.value)" }.joined() }.joined(separator: " → ")
         case "url": "url \(target["url"] as? String ?? "")"
         case "point": "point \(target["x"] ?? 0),\(target["y"] ?? 0)"
+        case "overdue": "an empty part, twice, of an overdue card"
         default: target["kind"] as? String ?? "?"
         }
     }

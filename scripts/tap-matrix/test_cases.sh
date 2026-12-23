@@ -164,7 +164,7 @@ assert light[5][0][1]["steps"][-1]["within"] < ttl < light[4]["confirmAfter"], "
 print("ok   the pending light: tapped again within its pending time, confirmed after it")
 # Review of d140f8d2: where the evidence rules (tested in testSelfEvidence) are used.
 def fun(name): b = eng[eng.index(f"func {name}("):]; return b[:b.index("\n    }\n")]
-for f in ("judge", "judgeLock", "judgeApp"):   # every verdict that can pass a tap: one rule, after the last read of the log
+for f in ("judge", "judgeLock", "judgeApp", "judgeOverdue"):   # every verdict that can pass a tap: one rule, after the last read of the log
     b = fun(f)
     assert b.count("sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,") == b.count("verdictFault(") == 1 and "Self.sealFault(" not in b, f
     assert b.index("last = provenLog(since: seq)") < b.index("verdictFault(") < b.index("if sealed != nil { pass = false }") < b.rindex("record(gid:"), f
@@ -172,11 +172,11 @@ for f in ("judge", "judgeLock", "judgeApp"):   # every verdict that can pass a t
     assert "pass = true" not in b[b.index("verdictFault("):] and "pass = " not in b[b.index("if sealed != nil { pass = false }") + 34:].replace("pass: pass", ""), f
 b = fun("verdictFault"); assert all(x in b for x in ("return setupFault ??", "?? Self.crashFault(", "?? Self.sealFault(", "?? Self.undeclared(", "judgedTap = JudgedTap("))
 judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
-assert judges == ["judge", "judgeLock", "judgeApp"], judges
+assert sorted(judges) == ["judge", "judgeApp", "judgeLock", "judgeOverdue"], judges
 passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
 assert passes == ['"DISCOVERY"', '"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
-assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 4 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
-print("ok   evidence: the three judges, and only they, pass a tap, each by the one rule for what it may send")
+assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 6 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
+print("ok   evidence: the four judges, and only they, pass a tap, each by the one rule for what it may send")
 # Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
 # method's first case, an alarm reset and the probes, which judge nothing.
 starts = {n: fun(n).count("caseStart()") for n in ("runCase", "discover", "runLiveActivity", "runApp", "runDeepLinks", "finish")}
@@ -658,6 +658,28 @@ assert count(Answer(0, "7\n")) == 7 and count(Answer(1, "", "Error: Could not fi
 assert count(Answer(1, "", "Error: Domain '/g/Library' not found.")) == 0 and count(Answer(1, "", "Could not find key widget.blankTaps in domain /g")) == 0
 assert isinstance(count(Answer(1, "", "Error: Could not find key 'other' in domain '/g'.")), str) and isinstance(count(Answer(1)), str)
 assert isinstance(count(Answer(1, "", "Unable to lookup")), str) and isinstance(count(Answer(0, "x")), str) and isinstance(count(Answer(0, "7"), Answer(2, "", "no device")), str)
+def due(answer, group=Answer(0, "/g")):
+    real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: group if a[2] == "get_app_container" else answer
+    try: return stub.card_due()
+    finally: stub.subprocess.run = real
+assert due(Answer(0, "1798033055.25\n")) == 1798033055.25 and due(Answer(1, "", "Error: Could not find key 'cp.widget.nextReadAt' in domain '/g'.")) is None
+for odd in (Answer(0, "nan"), Answer(0, ""), Answer(0, "-5"), Answer(1, "", "Unable to lookup")): assert isinstance(due(odd), str)
+assert isinstance(due(Answer(0, "7"), Answer(2, "", "no device")), str)
+# A tap on nothing once the card's own read is overdue (#290): made so in the App Group of this run's own Simulator, or by a light nobody confirms.
+asked = []
+def wrote(rc, group=Answer(0, "/g\n")):
+    real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: asked.append(a) or (group if a[2] == "get_app_container" else Answer(rc))
+    try: return stub.set_card_due(1798033055.5)
+    finally: stub.subprocess.run = real
+assert wrote(0) and asked[-1] == ["xcrun", "simctl", "spawn", "U", "defaults", "write", "/g/Library/Preferences/group.com.rohit.hearth", "cp.widget.nextReadAt", "-float", "1798033055.500"], asked[-1:]
+assert not wrote(1) and not wrote(0, Answer(2, "", "no device"))
+two = [c for g in json.load(open("docs/tap-matrix/cases.json"))["groups"] for c in g["cases"] if c["target"]["kind"] == "overdue"]
+source = lambda p: open(p, encoding="utf-8").read()
+assert [c["id"] for c in two] == ["ws:lights-overdue#0", "cpw:overdue#0"] or [c["id"] for c in two] == ["cpw:overdue#0", "ws:lights-overdue#0"], two
+for c in two:
+    category, words = c["target"]["said"]; swift = source("HearthWidgets/CpWidget.swift" if category == "CpTimeline" else "HearthWidgets/WidgetTimelineServe.swift")
+    assert f'category: "{category}")' in swift and words in swift and c["expect"] == {"outcome": "noop"}, "the app no longer says when a tap drew the kept card"
+print("ok   #290: an overdue card reads once for a tap on nothing, and not for the next one")
 session = open(sys.argv[1] + "/sim_session.sh").read(); block = session[session.index("\nstub)"):session.index("\nmethod)")]
 assert block.index("/_stub/blank-taps") < block.index("no tap could be proven"), "a run whose count can't be read must stop at its start"
 check = re.search(r"python3 -I -c '(import json, sys\nc = .*?)'", block, re.S).group(1)
