@@ -32,6 +32,15 @@ public struct LockSafetyNotifier: Sendable {
         } catch { failed(error) }   // the alert comes: one too many is better than silence
     }
 
+    /// The repeat began, so readings decide nothing any more. One just before it may have found the door locked for a
+    /// moment and ended the check: the Lock owes its alert again.
+    public func repeats(_ operation: AlarmOperation, name: String, scope: String, store: HaStateStore, now: Date = .now) async {
+        do {
+            guard try store.snapshot().lockCheck?.operationID != operation.id else { return }
+            await begin(operation, name: name, scope: scope, store: store, now: now)
+        } catch { failed(error) }
+    }
+
     /// The repeat is about to send again.
     public func sends(_ operation: AlarmOperation, scope: String, store: HaStateStore, now: Date = .now) async {
         do {
