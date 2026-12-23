@@ -137,6 +137,55 @@ struct TileRunTests {
         }
     }
 
+    @Test("A script answered late still rests 1 s after its run ended, on the redrawn tile too (QA-270)", arguments: [2.5, 3, 5, 12])
+    func restsAfterALateAnswer(_ took: TimeInterval) async throws {
+        let store = self.store(), calls = FakeCalls()
+        try await tap(store, script, shown: "", calls: calls, at: t, readTook: took)
+        let ended = t.addingTimeInterval(took), again = ended.addingTimeInterval(1)
+        for after in [0, 0.3, 0.5, 0.9] {
+            let now = ended.addingTimeInterval(after), look = tileRunLook(store.runs()[script], on: nil, now: now)
+            #expect(look.readings == ["Running…", "Running"], "\(after) s after its end")
+            try await tap(store, script, shown: look.token, calls: calls, at: now)
+            #expect(calls.count == 1, "\(after) s after its end")
+        }
+        // An entry drawn ahead ends the rest, and the tap after it is a deliberate second run.
+        #expect(tileRunRedrawDates(store.runs(), after: ended) == [again])
+        let look = tileRunLook(store.runs()[script], on: nil, now: again)
+        #expect(look.readings.isEmpty)
+        try await tap(store, script, shown: look.token, calls: calls, at: again)
+        #expect(calls.count == 2)
+    }
+
+    @Test("A script that may have run rests 1 s after its late end; one known not run doesn't (QA-270)")
+    func restsAfterALateFailure() async throws {
+        let store = self.store(), calls = FakeCalls()
+        try await tap(store, script, shown: "", calls: calls, at: t, readTook: 5, sendError: URLError(.timedOut))
+        for (after, sent) in [(5.5, 1), (6.0, 2)] {
+            let now = t.addingTimeInterval(after), look = tileRunLook(store.runs()[script], on: nil, now: now)
+            #expect(look.readings == ["Not confirmed"])
+            try await tap(store, script, shown: look.token, calls: calls, at: now)
+            #expect(calls.count == sent)
+        }
+        let other = self.store(), none = FakeCalls()
+        try await tap(other, script, shown: "", calls: none, at: t, readTook: 5, available: false)
+        let now = t.addingTimeInterval(5.1)
+        try await tap(other, script, shown: token(other, script, now: now), calls: none, at: now)
+        #expect(none.count == 1)
+    }
+
+    @Test("A sent script iOS ended rests 1 s after its bound; an end in the future never holds it (QA-270)")
+    func restsAfterTheBound() {
+        let bound = t.addingTimeInterval(tileRunBound)
+        let stopped = TileRun(id: script, opID: "a", turnOn: true, startedAt: t, sentAt: t)
+        #expect(stopped.holds(bound.addingTimeInterval(0.9)) && !stopped.holds(bound.addingTimeInterval(1)))
+        let neverSent = TileRun(id: script, opID: "b", turnOn: true, startedAt: t)
+        #expect(!neverSent.holds(bound.addingTimeInterval(0.5)), "known not run: Try again works at once")
+        let clockBack = TileRun(id: script, opID: "c", turnOn: true, startedAt: t, sentAt: t, ending: .done, endedAt: t.addingTimeInterval(3600))
+        #expect(!clockBack.holds(t.addingTimeInterval(10)))
+        let plugRun = TileRun(id: plug, opID: "d", turnOn: true, startedAt: t, sentAt: t, ending: .done, endedAt: t.addingTimeInterval(5))
+        #expect(!plugRun.holds(t.addingTimeInterval(5.1)), "a switch asks for a state: no wait")
+    }
+
     @Test("A switch has no wait: its redrawn tile can be tapped at once")
     func switchHasNoWait() async throws {
         let store = self.store(), calls = FakeCalls()
