@@ -641,9 +641,16 @@ final class TapMatrix {
                 } else if let label = step["settingTap"] as? String {
                     // A setting tapped on its switch, or on its row's words (`part`): read before and after, by what the switch draws.
                     guard let part = step["part"] as? String, ["switch", "words"].contains(part) else { lastAmbiguity = "no part of the row named"; return false }
-                    guard settingRow(label, then: { self.tapSetting($0, on: part, name: "'\(label)'", movesIn: step["movesIn"] as? Double ?? 0, answer: step["calendar"] as? String) }) else { return false }
+                    guard settingRow(label, then: { self.tapSetting($0, on: part, name: "'\(label)'", movesIn: step["movesIn"] as? Double ?? 0, answer: step["calendar"] as? String,
+                                                                           asks: step["asks"] as? [String], to: step["to"] as? String) }) else { return false }
                 } else if let label = step["settingRead"] as? String {
-                    guard settingRow(label, then: { self.readSetting($0, name: "'\(label)'") != nil }) else { return false }
+                    let kept = switchDrawn, now = settingRow(label, then: { self.readSetting($0, name: "'\(label)'") != nil })
+                    guard now else { return false }
+                    if let want = step["is"] as? String {   // one of several settings of a case: judged here, on its own
+                        let drawn = switchDrawn.last == true ? "On" : "Off"
+                        switchDrawn = kept
+                        guard drawn == want else { lastAmbiguity = "NOT KEPT: '\(label)' shows \(drawn) on the page opened again, not \(want)"; return false }
+                    }
                 } else if let label = step["stripTap"] as? String {
                     guard tapStripTile(label) else { return false }
                 } else if let label = step["alertTap"] as? String {
@@ -2593,7 +2600,7 @@ final class TapMatrix {
             }
             let seq = caseStart(); lastSeq = seq
             markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; lastAmbiguity = nil   // never an earlier case's reason
-            switchDrawn = []
+            switchDrawn = []; switchTook = []
             let ex = c["expect"] as? [String: Any] ?? [:]
             proofWords = (ex["all"] as? [String] ?? []) + (ex["resultAny"] as? [String] ?? [])
             proofBefore = nil
@@ -2665,6 +2672,7 @@ final class TapMatrix {
         if let want = expect["kept"] as? String {   // a setting: what its switch shows is what was saved
             if let fault = Self.keptFault(switchDrawn, want: want) { pass = false; stillMiss += " \(fault)" }
             else { stillMiss += " its switch: \(switchDrawn.map { $0 ? "On" : "Off" })" }
+            stillMiss += switchTook.isEmpty ? "" : " \(switchTook.joined(separator: ", ")) (the 1 s rest and the page's own read included)"
             let missing = (expect["words"] as? [String] ?? []).filter { !appHasText($0) }
             if !missing.isEmpty { pass = false; stillMiss += " not drawn: \(missing)" }
         }
@@ -3633,6 +3641,8 @@ final class TapMatrix {
 
     /// What a setting's switch drew, each time a case read it: before its tap, after it, and once its page was left and opened again.
     private var switchDrawn: [Bool] = []
+    /// How long after its tap each switch was first read as moved, or that it wasn't, for the result.
+    private var switchTook: [String] = []
 
     /// A row's title, not its page's of the same words ("Leave-by" is both): that one is drawn much bigger. Pure, self-tested.
     static func isRowTitle(_ frame: CGRect) -> Bool { frame.height > 0 && frame.height < 30 }
@@ -3652,30 +3662,45 @@ final class TapMatrix {
         let said = [hearth.switches, hearth.buttons].flatMap { q in (0..<min(q.count, 60)).compactMap { try? q.element(boundBy: $0).snapshot().frame } }
             .filter { Self.isBeside($0, title: title.frame) && abs($0.width - 46) < 1 && abs($0.height - 28) < 1 }
         let x = said.count == 1 ? said[0].midX : springboard.frame.maxX - 16 - 16 - 23, top = title.frame.midY - 44
+        guard let found = drawnSwitch(x: x, top: top, name: name) else { return nil }
+        switchDrawn.append(found.on)
+        return found
+    }
+    /// The switch drawn in the 88 pt below `top`, its middle at `x`. `dimmed`: behind the app's own question.
+    private func drawnSwitch(x: CGFloat, top: CGFloat, name: String, dimmed: Bool = false) -> (at: CGPoint, on: Bool)? {
         let image = XCUIScreen.main.screenshot().image, scale = image.scale
         let px = CGRect(x: (x + 6) * scale, y: top * scale, width: 1, height: 88 * scale).integral
         guard let crop = image.cgImage?.cropping(to: px), let strip = Self.picture(crop, scale: scale, origin: .zero, countdowns: [], working: []) else {
             lastAmbiguity = "SWITCH NOT READ: \(name): no picture"; return nil
         }
         let column = (0..<strip.height).map { y in strip.pixels[(y * strip.width * 4)..<(y * strip.width * 4 + 3)].max() ?? 0 }
-        guard let found = Self.switchIn(column, scale: scale) else { lastAmbiguity = "SWITCH NOT READ: \(name): none drawn at x \(Int(x)), y \(Int(top)) to \(Int(top + 88))"; return nil }
-        switchDrawn.append(found.on)
+        if dimmed { NSLog("TAPMATRIX %@: brightness %d to %d at x %.0f", name, column.min() ?? 0, column.max() ?? 0, x) }
+        guard let found = Self.switchIn(column, scale: scale, dimmed: dimmed) else { lastAmbiguity = "SWITCH NOT READ: \(name): none drawn at x \(Int(x)), y \(Int(top)) to \(Int(top + 88))"; return nil }
         return (CGPoint(x: x, y: top + found.middle), found.on)
     }
 
     /// `movesIn`: how long the brain, or an answered permission, may take to move it; 0: at once. `answer`: the calendar's ask comes up and gets this.
-    private func tapSetting(_ title: AppMatch, on part: String, name: String, movesIn: Double, answer: String?) -> Bool {
+    private func tapSetting(_ title: AppMatch, on part: String, name: String, movesIn: Double, answer: String?, asks: [String]?, to: String?) -> Bool {
+        let earlier = switchDrawn
         guard let before = readSetting(title, name: name) else { return false }
         let point = part == "switch" ? before.at : CGPoint(x: title.frame.midX, y: title.frame.midY)
         NSLog("TAPMATRIX %@ tapped on its %@ at %.0f,%.0f; its switch, drawn %@, is at %.0f,%.0f", name, part, point.x, point.y, before.on ? "On" : "Off", before.at.x, before.at.y)
+        var began = Date()   // before the tap: XCUITest comes back from it only once the app is idle again
         coordinate(point).tap()
-        if let answer, !answerCalendar(answer) { return false }
+        if let answer { guard answerCalendar(answer) else { return false }; began = Date() }
+        if let asks { guard answerQuestion(asks, switch: before, name: name) else { return false }; began = Date() }
         let tapped = Date(), kept = switchDrawn
         while true {   // the last look is what counts: a switch that never moves is said by `keptFault`
             switchDrawn = kept
             let now = readSetting(title, name: name)
             if let now, now.on != before.on || Date().timeIntervalSince(tapped) >= movesIn {
-                NSLog("TAPMATRIX %@ drawn %@ %.1f s after its tap", name, now.on ? "On" : "Off", Date().timeIntervalSince(tapped)); return true
+                let took = String(format: "%.1f s after %@", Date().timeIntervalSince(began), answer == nil && asks == nil ? "its tap" : "the answer")
+                NSLog("TAPMATRIX %@ drawn %@ %@", name, now.on ? "On" : "Off", took)
+                switchTook.append(now.on == before.on ? "\(name) unmoved \(took)" : "\(name) moved \(took)")
+                guard let to else { return true }
+                switchDrawn = earlier   // one of several settings of a case: judged here, on its own
+                if let fault = Self.movedFault(from: before.on, now: now.on, to: to) { lastAmbiguity = "\(fault): \(name)"; return false }
+                return true
             }
             if now == nil, Date().timeIntervalSince(tapped) >= movesIn { return false }
             lastAmbiguity = nil   // drawn as busy meanwhile
@@ -3693,10 +3718,32 @@ final class TapMatrix {
         return ask.waitForNonExistence(timeout: 5)
     }
 
+    /// The app's own question over a switch just tapped, `asks` its title and the key to answer with. While it is up the switch is where it was.
+    private func answerQuestion(_ asks: [String], switch was: (at: CGPoint, on: Bool), name: String) -> Bool {
+        guard asks.count == 2 else { lastAmbiguity = "no question named"; return false }
+        let ask = hearth.alerts.matching(NSPredicate(format: "label == %@", asks[0])).firstMatch
+        guard ask.waitForExistence(timeout: 5) else { lastAmbiguity = "NOT ASKED: '\(asks[0])' didn't come up"; return false }
+        Thread.sleep(forTimeInterval: 1)
+        Render.shot("tapmatrix__question", group: "tap-matrix", reached: asks[0], shows: "\(name) at \(Int(was.at.x)),\(Int(was.at.y)) behind it", source: "Hearth")
+        guard let behind = drawnSwitch(x: was.at.x, top: was.at.y - 44, name: "\(name) behind the question", dimmed: true) else { return false }
+        guard behind.on == was.on else { lastAmbiguity = "NOT KEPT: \(name) moved before the question was answered"; return false }
+        let key = ask.buttons[asks[1]]
+        guard key.exists, tapStill(key, name: "'\(asks[1])'") else { lastAmbiguity = lastAmbiguity ?? "the question has no '\(asks[1])'"; return false }
+        return ask.waitForNonExistence(timeout: 5)
+    }
+
+    /// One of several settings a case taps: it was the other way, and now is as meant. Pure, self-tested.
+    static func movedFault(from: Bool, now: Bool, to: String) -> String? {
+        guard ["On", "Off"].contains(to) else { return "NOT KEPT: no such state '\(to)'" }
+        let want = to == "On"
+        return from != want && now == want ? nil : "NOT KEPT: it was \(from ? "On" : "Off") and showed \(now ? "On" : "Off") after its tap, meant to go \(to)"
+    }
+
     /// A HearthSwitch (28 pt high, dark appearance) in a column of brightnesses 6 pt right of its middle: its middle in points from the
-    /// column's top, and whether it is on (a light track, the dark thumb in it) or off (a dark grey track alone). nil: none, or not sure. Pure, self-tested.
-    static func switchIn(_ column: [UInt8], scale: CGFloat) -> (middle: CGFloat, on: Bool)? {
-        let light = column.indices.filter { column[$0] > 200 }, grey = column.indices.filter { (50...75).contains(column[$0]) }
+    /// column's top, and whether it is on (a light track, the dark thumb in it) or off (a dark grey track alone). nil: none, or not sure.
+    /// `dimmed` (behind a question): only one that is on can be told, by the same shape. Pure, self-tested.
+    static func switchIn(_ column: [UInt8], scale: CGFloat, dimmed: Bool = false) -> (middle: CGFloat, on: Bool)? {
+        let light = column.indices.filter { column[$0] > (dimmed ? 110 : 200) }, grey = dimmed ? [] : column.indices.filter { (50...75).contains(column[$0]) }
         let on = !light.isEmpty, drawn = on ? light : grey
         guard let first = drawn.first, let last = drawn.last else { return nil }
         let height = CGFloat(last - first + 1) / scale, filled = CGFloat(drawn.count) / scale
@@ -3705,12 +3752,12 @@ final class TapMatrix {
     }
 
     /// What is wrong with a setting read before its tap, after it, and on the page opened again; nil: what it showed is what was saved.
-    /// `want` "changed": the tap also has to move it; "same": it needn't; "still": it mustn't (a switch that is off limits); "off": it stays off (a permission refused). Pure, self-tested.
+    /// `want` "changed": the tap also has to move it; "same": it needn't; "still": it mustn't (a switch that is off limits, or a question answered with Cancel); "off": it stays off (a permission refused). Pure, self-tested.
     static func keptFault(_ drawn: [Bool], want: String) -> String? {
         let said = drawn.map { $0 ? "On" : "Off" }
         guard drawn.count == 3, ["changed", "same", "still", "off"].contains(want) else { return "NOT KEPT: read \(drawn.count) times (\(said)), not 3" }
         if want == "changed", drawn[0] == drawn[1] { return "NOT KEPT: the tap didn't move it (\(said[0]))" }
-        if want == "still", drawn[0] != drawn[1] { return "NOT KEPT: the tap moved a switch that can't be used (\(said))" }
+        if want == "still", drawn[0] != drawn[1] { return "NOT KEPT: the tap moved a switch that has to stay (\(said))" }
         if want == "off", drawn[1] || drawn[2] { return "NOT KEPT: On without its permission (\(said))" }
         return drawn[1] == drawn[2] ? nil : "NOT KEPT: it was \(said[0]), showed \(said[1]) after the tap, and shows \(said[2]) on the page opened again"
     }

@@ -1503,7 +1503,7 @@ def cases():
     # can move, so a method leaves this phone as it found it: a Goodnight key or a hidden small print would change later widgets' cards.
     def switch(title, *before, back, again=(), part="switch", **opts):
         """The way to the switch, its tap, the way back out (`back`) and in again (`again`)."""
-        own = {k: opts.pop(k) for k in ("movesIn", "calendar") if k in opts}
+        own = {k: opts.pop(k) for k in ("movesIn", "calendar", "asks") if k in opts}
         return A(*before, MARK, dict({"settingTap": title, "part": part}, **own), *back, {"wait": 1}, *again, {"settingRead": title}, **opts)
     DONE, PAGE = {"appTap": "Done"}, lambda *ways: [{"appTap": w} for w in ways]
     KEPT = expect("appNoSend", kept="changed")
@@ -1538,8 +1538,32 @@ def cases():
               twice("APP-SWITCH-COMMUTE", "Auto-join on my commute", back=[DONE], again=COMMUTE_AGAIN, **COMMUTE)
               + [("APP-SWITCH-COMMUTE-CHECK", switch("Check before I leave", back=[DONE], again=COMMUTE_AGAIN, **COMMUTE), expect("appNoSend", kept="still"))]
               + twice("APP-SWITCH-COMMUTE-DAY", "Friday", *PAGE("Days"), back=[BACK], again=PAGE("Days"), **COMMUTE)
-              + twice("APP-SWITCH-ROUTINES", "Learn my routines", back=[DONE], again=PAGE("Routines"), args=["-routines"])
               + twice("APP-SWITCH-SMALLPRINT", "Show \u201cChecked\u201d time", back=[DONE], again=PAGE("Card style"), args=["-cardStyle"]))
+    # Turning Routines off with one learned (lent by the app, `-tapMatrixRoutine`): the question, Cancel, and "Turn off"; then on again, where
+    # "Learning..." is what a phone says that has nothing learned.
+    LEARNED = dict(back=[DONE], again=PAGE("Routines"), args=["-tapMatrixRoutine", "-routines"])
+    forget = lambda key: switch("Learn my routines", asks=["Forget 1 routine?", key], **LEARNED)
+    forgotten = forget("Turn off")
+    forgotten["steps"].append({"settingTap": "Learn my routines", "part": "switch", "to": "On"})
+    # The other mornings, each off (or on) and back. In between only Friday is left: it can't be turned off. The days are lent too
+    # (`-tapMatrixDays`): the first launch of another case puts them back, whatever happened here.
+    WEEK, WEEKEND = ("Monday", "Tuesday", "Wednesday", "Thursday"), ("Saturday", "Sunday")
+    MORNINGS = dict(args=["-tapMatrixDays", "-morningCommute"])
+    days = lambda names, to: [{"settingTap": d, "part": "switch", "to": to} for d in names]
+    shown = lambda names, to: [{"settingRead": d, "is": to} for d in names]
+    AGAIN = [BACK, {"wait": 1}, *PAGE("Days")]
+    add_group("app:switches:learned", "testAppSwitches05", "app", {},
+              [("APP-SWITCH-ROUTINES-FORGET", forgotten, expect("appNoSend", kept="changed", words=["Learning..."])),
+               # Cancel leaves the learned routine there; the next launch, without the argument, has taken it back: off, and nothing learned.
+               ("APP-SWITCH-ROUTINES-CANCEL", forget("Cancel"), expect("appNoSend", kept="still", words=["Learned"])),
+               ("APP-SWITCH-ROUTINES", on := switch("Learn my routines", back=[DONE], again=PAGE("Routines"), args=["-routines"]), expect("appNoSend", kept="changed", words=["Learning..."])),
+               ("APP-SWITCH-ROUTINES", on, KEPT),
+               ("APP-SWITCH-COMMUTE-DAYS", A(*PAGE("Days"), MARK, *days(WEEK, "Off"), *days(WEEKEND, "On"), *AGAIN, *shown(WEEK, "Off"), *shown(WEEKEND, "On"), **MORNINGS), expect("appNoSend")),
+               ("APP-SWITCH-COMMUTE-LASTDAY", switch("Friday", *PAGE("Days"), *days(WEEKEND, "Off"), back=[BACK], again=PAGE("Days"), **MORNINGS), expect("appNoSend", kept="still")),
+               ("APP-SWITCH-COMMUTE-DAYS", A(*PAGE("Days"), MARK, *days(WEEK, "On"), *AGAIN, *shown(WEEK, "On"), *shown(WEEKEND, "Off"), **MORNINGS), expect("appNoSend")),
+               # As a case that stopped halfway leaves it, Monday off; then the next launch without the argument: every day as it was.
+               ("APP-SWITCH-COMMUTE-DAYS", A(*PAGE("Days"), MARK, *days(WEEK[:1], "Off"), **MORNINGS), expect("appNoSend")),
+               ("APP-SWITCH-COMMUTE-DAYS", A(*PAGE("Days"), MARK, *shown((*WEEK, "Friday"), "On"), *shown(WEEKEND, "Off"), args=["-morningCommute"]), expect("appNoSend"))])
     add_group("app:switches:travel", "testAppSwitches04", "app", {}, calendar("APP-SWITCH-TRAVEL", "Travel days", "Travel days", "-travelDays"))
     # ChargePoint widget: one group per stage; two stages per test method (each seed is a launch).
     stages = sorted(set(CP_KEYS) | set(CP_FLOWS))
@@ -2270,6 +2294,14 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNil(TapMatrix.keptFault([true, true, true], want: "still")); XCTAssertNotNil(TapMatrix.keptFault([false, true, true], want: "still"), "a switch that is off limits moved")
         XCTAssertNil(TapMatrix.keptFault([false, false, false], want: "off")); XCTAssertNotNil(TapMatrix.keptFault([false, true, true], want: "off"), "on without its permission")
         XCTAssertNotNil(TapMatrix.keptFault([false, false, true], want: "off")); XCTAssertNotNil(TapMatrix.keptFault([true, true, true], want: "no such word"))
+        // Behind the app's own question the page is dimmed: a switch still on is told by the same shape, one that is off never as on.
+        func behind(_ k: Double) -> (middle: CGFloat, on: Bool)? {{ TapMatrix.switchIn(column([(29, 30), (242, 5), (17, 18), (242, 5), (29, 30)]).map {{ UInt8(Double($0) * k) }}, scale: 3, dimmed: true) }}
+        XCTAssertEqual(behind(0.52)?.on, true); XCTAssertEqual(behind(0.8)?.on, true); XCTAssertEqual(behind(1)?.on, true); XCTAssertNil(behind(0.3), "too dark to tell")
+        for k in [0.5, 0.8, 1] {{ XCTAssertNil(TapMatrix.switchIn(column([(29, 20), (58, 28), (29, 40)]).map {{ UInt8(Double($0) * k) }}, scale: 3, dimmed: true), "a switch that is off, dimmed to \\(k)") }}
+        XCTAssertNil(TapMatrix.switchIn(column([(29, 30), (242, 28), (29, 30)]), scale: 3, dimmed: true), "a light block")
+        // One of several settings a case taps: it has to have been the other way, and to have moved.
+        XCTAssertNil(TapMatrix.movedFault(from: true, now: false, to: "Off")); XCTAssertNil(TapMatrix.movedFault(from: false, now: true, to: "On"))
+        for (from, now, to) in [(true, true, "Off"), (false, false, "Off"), (false, false, "On"), (true, true, "On"), (true, false, "On"), (false, true, "Off"), (true, false, "off")] {{ XCTAssertNotNil(TapMatrix.movedFault(from: from, now: now, to: to), "\\(from) \\(now) \\(to)") }}
         XCTAssertTrue(TapMatrix.isRowTitle(CGRect(x: 82, y: 412, width: 90, height: 22))); XCTAssertFalse(TapMatrix.isRowTitle(CGRect(x: 20, y: 120, width: 180, height: 41)), "the page's own title was taken for its row's")
         // What a switch saved in the brain: the one change, exactly, once.
         func put(_ body: [String: Any], _ to: String = "settings", _ method: String = "PUT") -> [String: Any] {{ ["method": method, "path": "/api/hearth_brain/sandbox/phone/" + to, "body": body] }}

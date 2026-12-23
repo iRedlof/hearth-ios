@@ -304,7 +304,7 @@ for gid, g in seeds.items():
             if "tapTwice" in s: assert set(s) - {"nth"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
             if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
             if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
-            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar"} if "settingTap" in s else set())   # each beside the step it qualifies
+            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar", "asks", "to"} if "settingTap" in s else set()) - ({"is"} if "settingRead" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 # A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges by one function, and only once
@@ -333,15 +333,42 @@ for gid, g in seeds.items():
     if not gid.startswith("app:switches:"): continue
     assert len(g["cases"]) <= 9, ("a method has 12 launches", gid)
     for c in g["cases"]:
-        steps, e = c["target"]["steps"], c["expect"]; taps = [s for s in steps if "settingTap" in s]; at = steps.index(taps[0])
+        if c["row"] == "APP-SWITCH-COMMUTE-DAYS": continue   # several switches in one case: below
+        steps, e = [s for s in c["target"]["steps"] if "to" not in s], c["expect"]; taps = [s for s in steps if "settingTap" in s]; at = steps.index(taps[0])
         assert len(taps) == 1 and taps[0]["part"] == "switch" and steps[at - 1] == {"mark": True} and steps[-1] == {"settingRead": taps[0]["settingTap"]} and at < len(steps) - 2, c
-        assert e["kept"] == {"APP-SWITCH-COMMUTE-CHECK": "still"}.get(c["row"], "off" if c["row"].endswith("-REFUSED") else "changed"), c
-        assert set(taps[0]) <= {"settingTap", "part", "movesIn", "calendar"} and taps[0].get("movesIn", 0) <= 12 and all(f'step["{k}"] as?' in engine for k in taps[0]), c
+        assert e["kept"] == ("still" if c["row"] in ("APP-SWITCH-COMMUTE-CHECK", "APP-SWITCH-COMMUTE-LASTDAY", "APP-SWITCH-ROUTINES-CANCEL") else "off" if c["row"].endswith("-REFUSED") else "changed"), c
+        assert set(taps[0]) <= {"settingTap", "part", "movesIn", "calendar", "asks"} and taps[0].get("movesIn", 0) <= 12 and all(f'step["{k}"] as?' in engine for k in taps[0]), c
         assert (e["outcome"] == "appSaves") == ("setting" in e) and ("calendar" in taps[0]) == (c["target"].get("asksCalendar") is True), c
         moved.setdefault((c["row"], taps[0]["settingTap"]), []).append(e["outcome"])
 assert len({title for _, title in moved}) == 16, sorted(moved)
 once = {k for k, v in moved.items() if len(v) == 1}
-assert {r for r, _ in once} == {"APP-SWITCH-CP-ALERTS", "APP-SWITCH-CP-AVOIDSHARED", "APP-SWITCH-COMMUTE-CHECK", "APP-SWITCH-LEAVEBY-REFUSED", "APP-SWITCH-TRAVEL-REFUSED"}, once
+assert {r for r, _ in once} == {"APP-SWITCH-CP-ALERTS", "APP-SWITCH-CP-AVOIDSHARED", "APP-SWITCH-COMMUTE-CHECK", "APP-SWITCH-LEAVEBY-REFUSED", "APP-SWITCH-TRAVEL-REFUSED",
+                                  "APP-SWITCH-ROUTINES-CANCEL", "APP-SWITCH-ROUTINES-FORGET", "APP-SWITCH-COMMUTE-LASTDAY"}, once
+# The commute's days: six of them each off and on, every state read on the page opened again, and Friday tapped while it is the only one left.
+learned = {c["id"].split("#")[1]: c for c in seeds["app:switches:learned"]["cases"]}
+WEEK = {"Monday": True, "Tuesday": True, "Wednesday": True, "Thursday": True, "Friday": True, "Saturday": False, "Sunday": False}   # COMMUTE_WEEKDAYS
+now_, ways = dict(WEEK), []
+for n in ("4", "5", "6"):
+    c = learned[n]; steps = c["target"]["steps"]; assert c["target"]["args"][0] == "-tapMatrixDays", c
+    for s in steps:
+        if "to" in s:
+            assert now_[s["settingTap"]] != (s["to"] == "On"), s; now_[s["settingTap"]] = s["to"] == "On"; ways.append((s["settingTap"], s["to"])); left = False
+        elif "settingTap" in s: assert s["settingTap"] == "Friday" and [d for d in now_ if now_[d]] == ["Friday"], (s, now_)
+        elif s == {"appTap": "Days"}: left = True
+        elif "is" in s: assert left and now_[s["settingRead"]] == (s["is"] == "On"), s
+    if n != "5": assert {s["settingRead"] for s in steps if "is" in s} == set(WEEK) - {"Friday"}, c
+assert now_ == WEEK and sorted(ways) == sorted((d, to) for d in set(WEEK) - {"Friday"} for to in ("On", "Off")), (now_, ways)
+# What those cases and the learned routine change is lent: any launch of another case takes it back, before the widgets are told to read.
+seams = open("Hearth/TapMatrixSeams.swift", encoding="utf-8").read(); apply = seams[seams.index("static func applyLaunchArguments()"):seams.index("private static func lendSettings()")]
+assert seams.startswith("#if DEBUG\n") and seams.rstrip().endswith("#endif") and seams.count("#if DEBUG") == 1, "a launch argument of the tests is in the release app"
+assert apply.count("            lendSettings()\n") == apply.count("\n        lendSettings()\n") == 1 and all(p.index("lendSettings()") < p.index("WidgetReloads.all") for p in apply.split("            return\n        }\n", 1)), "a lent setting is still there when the widgets read"
+assert 'routineFlag = "-tapMatrixRoutine"' in seams and 'daysFlag = "-tapMatrixDays"' in seams and [c["target"]["args"][0] for n, c in sorted(learned.items()) if n < "2"] == ["-tapMatrixRoutine"] * 2
+halfway, back_ = learned["7"]["target"], learned["8"]["target"]   # left changed by one launch, as it was at the next, which doesn't ask for it
+assert [s for s in halfway["steps"] if "settingTap" in s] == halfway["steps"][-1:] == [{"settingTap": "Monday", "part": "switch", "to": "Off"}] and halfway["args"][0] == "-tapMatrixDays", halfway
+assert {s["settingRead"]: s["is"] == "On" for s in back_["steps"] if "is" in s} == WEEK and back_["args"] == ["-morningCommute"] and len(learned) == 9, back_
+assert learned["2"]["target"]["args"] == ["-routines"] and learned["2"]["expect"] == {"outcome": "appNoSend", "kept": "changed", "words": ["Learning..."]}, learned["2"]
+lenders = {g["method"] for g in seeds.values() for c in g["cases"] if {"-tapMatrixRoutine", "-tapMatrixDays"} & set(c["target"].get("args") or [])}
+assert lenders == {"testAppSwitches05"}, lenders
 names = set(re.search(r"alertNames = \[(.*?)\]", saves).group(1).replace('"', "").split(", "))
 assert {n for g in seeds.values() for c in g["cases"] for n in c["expect"].get("setting", {}).get("alerts", {})} == names, "an alert of the brain's has no case"
 assert "switchDrawn = []" in engine[engine.index("    private func runApp("):engine.index("    static func leavesState(")], "a case would judge the case before's switch"
@@ -356,7 +383,7 @@ assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !wai
 # A label tapped in the app is one the app's source has ("Goodnight" was tapped where the row says "Goodnight key").
 import glob
 words = "".join(open(f, encoding="utf-8").read() for d in ("Hearth", "HearthKit/Sources", "HearthCore/Sources", "Shared") for f in glob.glob(f"{d}/**/*.swift", recursive=True))
-MADE = {"3 AM", "HBR7-14", "Step 1 of 1", "Friday"}   # put together as the app runs: a time, the stub's station, a count, a weekday
+MADE = {"3 AM", "HBR7-14", "Step 1 of 1", *WEEK}   # put together as the app runs: a time, the stub's station, a count, a weekday
 for gid, g in seeds.items():
     for c in g["cases"]:
         for s in c["target"].get("steps") or []:

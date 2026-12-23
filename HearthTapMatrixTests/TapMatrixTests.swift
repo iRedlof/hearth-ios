@@ -4454,6 +4454,14 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNil(TapMatrix.keptFault([true, true, true], want: "still")); XCTAssertNotNil(TapMatrix.keptFault([false, true, true], want: "still"), "a switch that is off limits moved")
         XCTAssertNil(TapMatrix.keptFault([false, false, false], want: "off")); XCTAssertNotNil(TapMatrix.keptFault([false, true, true], want: "off"), "on without its permission")
         XCTAssertNotNil(TapMatrix.keptFault([false, false, true], want: "off")); XCTAssertNotNil(TapMatrix.keptFault([true, true, true], want: "no such word"))
+        // Behind the app's own question the page is dimmed: a switch still on is told by the same shape, one that is off never as on.
+        func behind(_ k: Double) -> (middle: CGFloat, on: Bool)? { TapMatrix.switchIn(column([(29, 30), (242, 5), (17, 18), (242, 5), (29, 30)]).map { UInt8(Double($0) * k) }, scale: 3, dimmed: true) }
+        XCTAssertEqual(behind(0.52)?.on, true); XCTAssertEqual(behind(0.8)?.on, true); XCTAssertEqual(behind(1)?.on, true); XCTAssertNil(behind(0.3), "too dark to tell")
+        for k in [0.5, 0.8, 1] { XCTAssertNil(TapMatrix.switchIn(column([(29, 20), (58, 28), (29, 40)]).map { UInt8(Double($0) * k) }, scale: 3, dimmed: true), "a switch that is off, dimmed to \(k)") }
+        XCTAssertNil(TapMatrix.switchIn(column([(29, 30), (242, 28), (29, 30)]), scale: 3, dimmed: true), "a light block")
+        // One of several settings a case taps: it has to have been the other way, and to have moved.
+        XCTAssertNil(TapMatrix.movedFault(from: true, now: false, to: "Off")); XCTAssertNil(TapMatrix.movedFault(from: false, now: true, to: "On"))
+        for (from, now, to) in [(true, true, "Off"), (false, false, "Off"), (false, false, "On"), (true, true, "On"), (true, false, "On"), (false, true, "Off"), (true, false, "off")] { XCTAssertNotNil(TapMatrix.movedFault(from: from, now: now, to: to), "\(from) \(now) \(to)") }
         XCTAssertTrue(TapMatrix.isRowTitle(CGRect(x: 82, y: 412, width: 90, height: 22))); XCTAssertFalse(TapMatrix.isRowTitle(CGRect(x: 20, y: 120, width: 180, height: 41)), "the page's own title was taken for its row's")
         // What a switch saved in the brain: the one change, exactly, once.
         func put(_ body: [String: Any], _ to: String = "settings", _ method: String = "PUT") -> [String: Any] { ["method": method, "path": "/api/hearth_brain/sandbox/phone/" + to, "body": body] }
@@ -4940,6 +4948,7 @@ final class TapMatrixTests: XCTestCase {
     func testAppSwitches01() throws { try run("testAppSwitches01") }
     func testAppSwitches02() throws { try run("testAppSwitches02") }
     func testAppSwitches03() throws { try run("testAppSwitches03") }
+    func testAppSwitches05() throws { try run("testAppSwitches05") }
     func testAppSwitches04() throws { try run("testAppSwitches04") }
     func testCpWidget00() throws { try run("testCpWidget00") }
     func testCpWidget01() throws { try run("testCpWidget01") }

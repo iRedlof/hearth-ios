@@ -2647,12 +2647,48 @@
    "today": "read in the code: as expected"
   },
   {
+   "context": "CommuteDaysPage",
+   "expected": "each moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-COMMUTE-DAYS",
+   "section": "8. The app's main screens and sheets",
+   "target": "the switches of the six other days, off and on",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "CommuteDaysPage · only Friday left",
+   "expected": "stays on, also when opened again: at least one morning; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-COMMUTE-LASTDAY",
+   "section": "8. The app's main screens and sheets",
+   "target": "the switch of the last day left on",
+   "today": "read in the code: as expected"
+  },
+  {
    "context": "RoutinesPage · nothing learned yet",
    "expected": "it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
    "flag": "NEW (coordinator, not owner-approved)",
    "id": "APP-SWITCH-ROUTINES",
    "section": "8. The app's main screens and sheets",
    "target": "the \"Learn my routines\" switch, both ways",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "RoutinesPage · one routine learned",
+   "expected": "asks \"Forget 1 routine?\" with the switch still on; Cancel keeps it on, and the page opened again still shows what was learned; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-ROUTINES-CANCEL",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Learn my routines\" switch, then Cancel",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "RoutinesPage · one routine learned",
+   "expected": "asks \"Forget 1 routine?\" with the switch still on; \"Turn off\" turns it off, also when opened again; turned on again it says \"Learning...\", so what was learned is gone; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-ROUTINES-FORGET",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Learn my routines\" switch, then \"Turn off\"",
    "today": "read in the code: as expected"
   },
   {

@@ -1137,76 +1137,6 @@
       "outcome": "appNoSend"
      },
      "id": "app:switches:rest#5",
-     "row": "APP-SWITCH-ROUTINES",
-     "target": {
-      "args": [
-       "-routines"
-      ],
-      "kind": "flow",
-      "steps": [
-       {
-        "mark": true
-       },
-       {
-        "part": "switch",
-        "settingTap": "Learn my routines"
-       },
-       {
-        "appTap": "Done"
-       },
-       {
-        "wait": 1
-       },
-       {
-        "appTap": "Routines"
-       },
-       {
-        "settingRead": "Learn my routines"
-       }
-      ]
-     }
-    },
-    {
-     "expect": {
-      "kept": "changed",
-      "outcome": "appNoSend"
-     },
-     "id": "app:switches:rest#6",
-     "row": "APP-SWITCH-ROUTINES",
-     "target": {
-      "args": [
-       "-routines"
-      ],
-      "kind": "flow",
-      "steps": [
-       {
-        "mark": true
-       },
-       {
-        "part": "switch",
-        "settingTap": "Learn my routines"
-       },
-       {
-        "appTap": "Done"
-       },
-       {
-        "wait": 1
-       },
-       {
-        "appTap": "Routines"
-       },
-       {
-        "settingRead": "Learn my routines"
-       }
-      ]
-     }
-    },
-    {
-     "expect": {
-      "kept": "changed",
-      "outcome": "appNoSend"
-     },
-     "id": "app:switches:rest#7",
      "row": "APP-SWITCH-SMALLPRINT",
      "target": {
       "args": [
@@ -1241,7 +1171,7 @@
       "kept": "changed",
       "outcome": "appNoSend"
      },
-     "id": "app:switches:rest#8",
+     "id": "app:switches:rest#6",
      "row": "APP-SWITCH-SMALLPRINT",
      "target": {
       "args": [
@@ -1274,6 +1204,463 @@
    ],
    "id": "app:switches:rest",
    "method": "testAppSwitches03",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend",
+      "words": [
+       "Learning..."
+      ]
+     },
+     "id": "app:switches:learned#0",
+     "row": "APP-SWITCH-ROUTINES-FORGET",
+     "target": {
+      "args": [
+       "-tapMatrixRoutine",
+       "-routines"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "asks": [
+         "Forget 1 routine?",
+         "Turn off"
+        ],
+        "part": "switch",
+        "settingTap": "Learn my routines"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Routines"
+       },
+       {
+        "settingRead": "Learn my routines"
+       },
+       {
+        "part": "switch",
+        "settingTap": "Learn my routines",
+        "to": "On"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "still",
+      "outcome": "appNoSend",
+      "words": [
+       "Learned"
+      ]
+     },
+     "id": "app:switches:learned#1",
+     "row": "APP-SWITCH-ROUTINES-CANCEL",
+     "target": {
+      "args": [
+       "-tapMatrixRoutine",
+       "-routines"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "asks": [
+         "Forget 1 routine?",
+         "Cancel"
+        ],
+        "part": "switch",
+        "settingTap": "Learn my routines"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Routines"
+       },
+       {
+        "settingRead": "Learn my routines"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend",
+      "words": [
+       "Learning..."
+      ]
+     },
+     "id": "app:switches:learned#2",
+     "row": "APP-SWITCH-ROUTINES",
+     "target": {
+      "args": [
+       "-routines"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Learn my routines"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Routines"
+       },
+       {
+        "settingRead": "Learn my routines"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:learned#3",
+     "row": "APP-SWITCH-ROUTINES",
+     "target": {
+      "args": [
+       "-routines"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Learn my routines"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Routines"
+       },
+       {
+        "settingRead": "Learn my routines"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:learned#4",
+     "row": "APP-SWITCH-COMMUTE-DAYS",
+     "target": {
+      "args": [
+       "-tapMatrixDays",
+       "-morningCommute"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Days"
+       },
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Monday",
+        "to": "Off"
+       },
+       {
+        "part": "switch",
+        "settingTap": "Tuesday",
+        "to": "Off"
+       },
+       {
+        "part": "switch",
+        "settingTap": "Wednesday",
+        "to": "Off"
+       },
+       {
+        "part": "switch",
+        "settingTap": "Thursday",
+        "to": "Off"
+       },
+       {
+        "part": "switch",
+        "settingTap": "Saturday",
+        "to": "On"
+       },
+       {
+        "part": "switch",
+        "settingTap": "Sunday",
+        "to": "On"
+       },
+       {
+        "appTapId": "BackButton"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Days"
+       },
+       {
+        "is": "Off",
+        "settingRead": "Monday"
+       },
+       {
+        "is": "Off",
+        "settingRead": "Tuesday"
+       },
+       {
+        "is": "Off",
+        "settingRead": "Wednesday"
+       },
+       {
+        "is": "Off",
+        "settingRead": "Thursday"
+       },
+       {
+        "is": "On",
+        "settingRead": "Saturday"
+       },
+       {
+        "is": "On",
+        "settingRead": "Sunday"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "still",
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:learned#5",
+     "row": "APP-SWITCH-COMMUTE-LASTDAY",
+     "target": {
+      "args": [
+       "-tapMatrixDays",
+       "-morningCommute"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Days"
+       },
+       {
+        "part": "switch",
+        "settingTap": "Saturday",
+        "to": "Off"
+       },
+       {
+        "part": "switch",
+        "settingTap": "Sunday",
+        "to": "Off"
+       },
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Friday"
+       },
+       {
+        "appTapId": "BackButton"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Days"
+       },
+       {
+        "settingRead": "Friday"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:learned#6",
+     "row": "APP-SWITCH-COMMUTE-DAYS",
+     "target": {
+      "args": [
+       "-tapMatrixDays",
+       "-morningCommute"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Days"
+       },
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Monday",
+        "to": "On"
+       },
+       {
+        "part": "switch",
+        "settingTap": "Tuesday",
+        "to": "On"
+       },
+       {
+        "part": "switch",
+        "settingTap": "Wednesday",
+        "to": "On"
+       },
+       {
+        "part": "switch",
+        "settingTap": "Thursday",
+        "to": "On"
+       },
+       {
+        "appTapId": "BackButton"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Days"
+       },
+       {
+        "is": "On",
+        "settingRead": "Monday"
+       },
+       {
+        "is": "On",
+        "settingRead": "Tuesday"
+       },
+       {
+        "is": "On",
+        "settingRead": "Wednesday"
+       },
+       {
+        "is": "On",
+        "settingRead": "Thursday"
+       },
+       {
+        "is": "Off",
+        "settingRead": "Saturday"
+       },
+       {
+        "is": "Off",
+        "settingRead": "Sunday"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:learned#7",
+     "row": "APP-SWITCH-COMMUTE-DAYS",
+     "target": {
+      "args": [
+       "-tapMatrixDays",
+       "-morningCommute"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Days"
+       },
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Monday",
+        "to": "Off"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "appNoSend"
+     },
+     "id": "app:switches:learned#8",
+     "row": "APP-SWITCH-COMMUTE-DAYS",
+     "target": {
+      "args": [
+       "-morningCommute"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "appTap": "Days"
+       },
+       {
+        "mark": true
+       },
+       {
+        "is": "On",
+        "settingRead": "Monday"
+       },
+       {
+        "is": "On",
+        "settingRead": "Tuesday"
+       },
+       {
+        "is": "On",
+        "settingRead": "Wednesday"
+       },
+       {
+        "is": "On",
+        "settingRead": "Thursday"
+       },
+       {
+        "is": "On",
+        "settingRead": "Friday"
+       },
+       {
+        "is": "Off",
+        "settingRead": "Saturday"
+       },
+       {
+        "is": "Off",
+        "settingRead": "Sunday"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:switches:learned",
+   "method": "testAppSwitches05",
    "seed": {},
    "surface": "app"
   },
@@ -47811,5 +48198,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "d55c77db09c097daa16bac3ee9b210edca3d348a787c570ca7ec442222b2341a"
+ "tableSha256": "e29309c77d84a47e6c33edda1eed4129c2083b1317139af0d19497c6b3a2acc7"
 }
