@@ -956,8 +956,9 @@ final class TapMatrix {
     static func lateNote(_ early: [String], _ last: [String]) -> String { early == last ? "" : " (at the verdict: \(last))" }
 
     /// The part of a verdict's fault that says it can't be trusted (what was sent or opened is in the facts themselves).
-    static func harnessFault(_ sealed: String?) -> String? {
-        sealed.flatMap { s in ["LOG FAULT", "SETUP", "CRASH"].contains { s.hasPrefix($0) } ? s : nil }
+    /// A connection that brought no request is said even when another reason comes first: a missing send may be only that.
+    static func harnessFault(_ sealed: String?, _ last: StubLog) -> String? {
+        sealed.flatMap { s in ["LOG FAULT", "SETUP", "CRASH"].contains { s.hasPrefix($0) } ? s : nil } ?? logFault(last)
     }
 
     private func judge(gid: String, row: String, target: String, expect: [String: Any], seq: Int,
@@ -1237,12 +1238,12 @@ final class TapMatrix {
         let last = provenLog(since: seq), sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,
                                                                 front: front, judged: log, last: last, seq: seq)
         if sealed != nil { pass = false }
-        let fault = readFaults.first ?? rehostFault ?? Self.harnessFault(sealed)
+        let fault = readFaults.first ?? rehostFault ?? Self.harnessFault(sealed, last)
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent)\(Self.lateNote(sent, last.commands.map { $0.0 } + last.services)) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
             + stepDetail
             + (blindTap.map { " the second tap was blind at the base's '\($0)' key slot (step not yet in AX)" } ?? "")
             + (rehostFault.map { " RE-HOST FAULT: \($0)" } ?? "") + (titleMiss.map { " " + $0 } ?? "")
-            + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))") + (sealed.map { " " + $0 } ?? "")
+            + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))") + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome,
                facts: facts(tapped: true, front: front, screen: screen, log: last, fault: fault).merging(Self.tileFacts(tile?.turn)) { own, _ in own })
         if !pass {
@@ -1760,9 +1761,9 @@ final class TapMatrix {
                                                                 front: front, judged: log, last: last, seq: seq)
         if sealed != nil { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) provenOpen=\(provenOpen) "
-            + "drawn: \(ScreenText.describe(drawn))" + (sealed.map { " " + $0 } ?? "")
+            + "drawn: \(ScreenText.describe(drawn))" + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome,
-               facts: facts(tapped: true, front: front, screen: screen, log: last, fault: Self.harnessFault(sealed)))
+               facts: facts(tapped: true, front: front, screen: screen, log: last, fault: Self.harnessFault(sealed, last)))
         if !pass {
             Render.shot("tapmatrix__\(gid)__\(row)__\(Self.slug(target))", group: "tap-matrix", reached: "\(gid) \(target)",
                         shows: detail, source: "SpringBoard")
@@ -2145,9 +2146,9 @@ final class TapMatrix {
         if sealed != nil { pass = false }
         let detail = "front=\(frontmost()) services=\(log.services) commands=\(log.commands.map { $0.0 }) reads=\(log.reads) opens=\(log.opens)"
             + (before.isEmpty ? "" : " drawn before the action: \(before.sorted())") + stillMiss
-            + (sealed.map { " " + $0 } ?? "")
+            + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome,
-               facts: facts(tapped: true, front: frontmost(), screen: nil, log: last, fault: Self.harnessFault(sealed)))
+               facts: facts(tapped: true, front: frontmost(), screen: nil, log: last, fault: Self.harnessFault(sealed, last)))
         if !pass { Render.shot("tapmatrix__\(gid)__\(row)", group: "tap-matrix", reached: "\(gid) \(target)", shows: detail, source: "Hearth") }
     }
 
@@ -2329,7 +2330,7 @@ final class TapMatrix {
     private func sentWhile(_ place: () -> Void) -> String? {
         let seq = stubSeq()
         place()
-        return Self.placementSent(stubLog(since: seq))
+        return Self.placementSent(provenLog(since: seq))
     }
 
     /// What placing a widget sent or opened (its long press can land on a widget's key), or that the log couldn't be read
@@ -2337,7 +2338,7 @@ final class TapMatrix {
     static func placementSent(_ log: StubLog) -> String? {
         guard log.readable else { return "the log couldn't be read after placing the widget" }
         let sent = log.commands.map { $0.0 } + log.services, opens = log.opens
-        return sent.isEmpty && opens.isEmpty ? nil : "placing the widget sent \(sent) and opened \(opens)"
+        return sent.isEmpty && opens.isEmpty ? log.unproven : "placing the widget sent \(sent) and opened \(opens)"
     }
 
     /// Why the widget just placed isn't proven Hearth's: SpringBoard's own icon around it must be Hearth's (Apple's
@@ -3770,6 +3771,17 @@ final class TapMatrix {
         return silent == 0 ? nil : "not judged: \(silent) connection(s) to the stub brought no request"
     }
 
+    /// The reason in the row's own words, where the verdict's fault doesn't hold it already.
+    static func silentNote(_ sealed: String?, _ last: StubLog) -> String {
+        last.unproven.map { sealed?.contains($0) == true ? "" : " LOG FAULT: \($0)" } ?? ""
+    }
+
+    /// Connections that ended without a request between a verdict's read and the next case: they belong to the tap judged last.
+    static func silentSince(judged: StubLog, now: StubLog) -> String? {
+        let count = { (log: StubLog) in log.entries.filter { $0["kind"] as? String == "noRequest" }.count }
+        return count(now) > count(judged) ? "LOG FAULT: not judged: \(count(now) - count(judged)) connection(s) after the verdict brought no request" : nil
+    }
+
     static func logFault(_ log: StubLog) -> String? { log.readable ? log.unproven : "the stub's log couldn't be read" }
 
     /// An answer that isn't the whole log since `seq` (none, no entries, a log shorter than `seq`) is unreadable, never empty.
@@ -3826,7 +3838,7 @@ final class TapMatrix {
         guard log.readable else { return "SETUP: the stub's log couldn't be read" }
         var left = declared
         let extra = log.sends(excusing: .init(app: 1)).filter { s in left.firstIndex(of: s).map { left.remove(at: $0) } == nil }
-        return extra.isEmpty && log.opens.allSatisfy { $0.hasPrefix("hearth://") } ? nil : "SETUP: before the judged tap: sent \(extra), opened \(log.opens)"
+        return extra.isEmpty && log.opens.allSatisfy { $0.hasPrefix("hearth://") } ? log.unproven.map { "SETUP: \($0)" } : "SETUP: before the judged tap: sent \(extra), opened \(log.opens)"
     }
 
     /// Hearth gone after it came forward: a crash, or it left the front where the case needs it there.
@@ -3866,7 +3878,7 @@ final class TapMatrix {
         let now = stubLog(since: tap.seq)
         var allowed = tap.rechecks
         allowed.app += launches - tap.launches
-        if let fault = Self.sealFault(judged: tap.log, last: now, was: tap.rechecks, now: allowed) {
+        if let fault = Self.sealFault(judged: tap.log, last: now, was: tap.rechecks, now: allowed) ?? Self.silentSince(judged: tap.log, now: now) {
             let next = currentCase
             currentCase = nil   // charged to the last tap, not to the case about to start
             record(gid: tap.gid, row: tap.row, target: "\(tap.target) (after its verdict)", pass: false, detail: fault)
@@ -3877,7 +3889,7 @@ final class TapMatrix {
 
     /// A mark: where the judged part starts, and what the set-up steps sent until exactly there.
     private func mark(since: Int, step: [String: Any]) -> Int {
-        let log = stubLog(since: since)
+        let log = provenLog(since: since)
         setupFault = Self.setupSend(log, declared: step["sent"] as? [String] ?? [])
         return log.readable ? log.end : stubSeq()
     }

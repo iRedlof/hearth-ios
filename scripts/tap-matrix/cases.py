@@ -1376,6 +1376,13 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertEqual(TapMatrix.logFault(Log(entries: [], unproven: "x")), "x"); XCTAssertNil(TapMatrix.logFault(Log(entries: [])))
         XCTAssertNotNil(TapMatrix.logFault(Log(entries: [], readable: false)))
         let none = Log(entries: []), unread = Log(entries: [], readable: false), sent = Log(entries: [unlock]), again = Log(entries: [check])
+        // A connection without a request is said wherever it was: beside another failure, before the mark, while placing, after the verdict.
+        let mute = Log(entries: [silent], unproven: "x"), wrong = "UNDECLARED: sent []"
+        XCTAssertEqual(TapMatrix.harnessFault(wrong, mute), "x"); XCTAssertNil(TapMatrix.harnessFault(wrong, none))
+        XCTAssertEqual(TapMatrix.harnessFault("SETUP: y", mute), "SETUP: y")
+        XCTAssertEqual(TapMatrix.silentNote(wrong, mute), " LOG FAULT: x"); XCTAssertEqual(TapMatrix.silentNote("LOG FAULT: x", mute), ""); XCTAssertEqual(TapMatrix.silentNote(wrong, none), "")
+        XCTAssertEqual(TapMatrix.setupSend(mute, declared: []), "SETUP: x"); XCTAssertNotNil(TapMatrix.placementSent(mute)); XCTAssertNil(TapMatrix.placementSent(none))
+        XCTAssertNotNil(TapMatrix.silentSince(judged: none, now: mute)); XCTAssertNil(TapMatrix.silentSince(judged: mute, now: mute))
         XCTAssertFalse(TapMatrix.isQuiet(front: "springboard", unread), "an unread log was quiet")
         XCTAssertFalse(TapMatrix.appNoSendPass(unread)); XCTAssertFalse(TapMatrix.appReadsPass(unread))
         XCTAssertFalse(unread.matches(["command": "x", "count": 0]), "an unread log matched")
