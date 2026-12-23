@@ -350,6 +350,8 @@ is dropped when read.
 - **Per-entity best-effort:** One flaky light/cover doesn't skip the rest (see G1 ruling)
 - Arm-mode is **Night with Home fallback** when the panel lacks Night capability (see G2 ruling)
 - Garage covers sourced from the **Doors selection** in Settings (`haConfig.doorIds` filtered to `cover.*`)
+- **Nothing late (QA-206):** each step reads first and is sent only within F-61 / F-61b's limits; one run at a time
+- **Exit delay (QA-206):** an alarm still arming at the end is watched (`GoodnightArmCheck`); one notification, `safety-goodnight`
 - **No auto-run:** Only explicit intent invocation + window gate (no scheduled triggers)
 
 **Reachability:**
@@ -364,9 +366,9 @@ is dropped when read.
 - `goodnightActive` utilities — Overnight time-range wrap detection (10 PM–6 AM crossing midnight)
 
 **Integration:**
-- Reuses `AlarmActionRuntime` for lock + arm (benefits from existing confirmation/safety behavior)
-- Garage close uses `HaClient.closeCover`
-- Lights off uses `HaClient.turnOffLights` with keep-on exclusion list
+- Lock + arm use `executeAlarmAction`, the cards' own read, send and confirm
+- Every command leaves through `GoodnightRuntime.send`, which checks the limits right before the request
+- Lights off is one call naming every light but the kept ones
 
 **States implemented:**
 - Enabled: Shows overnight window, sequence explanation, config editors

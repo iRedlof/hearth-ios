@@ -57,6 +57,9 @@ public func runLockStep(entityID: String, action: String, startedAt: Date, jamme
     case .notCurrent: return .obsolete
     }
     var uncertain = false
+    var refused = false
+    var last = start
+    var moved = false
     do {
         try await send(command)
         await sent()
@@ -67,6 +70,27 @@ public func runLockStep(entityID: String, action: String, startedAt: Date, jamme
         if Task.isCancelled { throw CancellationError() }
         switch widgetSendFailure(error) {
         case .notSent: return .held(.notSent, baseline: start.lastChanged, uncertain: false)
+        case .refusedNotSent:
+            // A 401 can come after the lock already started (a permission missing inside its template).
+            let reading = try? await read()
+            let after = reading.flatMap { alarmObservation($0, entityID: entityID) }
+            switch refusedReading(after?.state, from: start.state, done: after?.state == command.target,
+                                  moving: after.map { alarmMoving($0.state, from: start.state, to: command.target) } ?? false) {
+            case .done:
+                if let reading { try await observe(reading) }
+                return .confirmed
+            case _ where after?.state == "jammed":
+                if let reading { try await observe(reading) }
+                return .held(.jammed, baseline: after?.lastChanged, uncertain: false)
+            case .unchanged: return .held(.refusedNotSent, baseline: after?.lastChanged, uncertain: false)
+            case .unknown: return .held(.refusedUnconfirmed, baseline: after?.lastChanged, uncertain: false)
+            case .moving:
+                if let reading { try await observe(reading) }
+                // It moves: read on, as after any send. A move that comes back is a failure.
+                refused = true
+                moved = true
+                last = after ?? start
+            }
         case .refused:
             // One re-read: a refusal that went through anyway is no failure.
             let after: HaStateReading?
@@ -84,8 +108,6 @@ public func runLockStep(entityID: String, action: String, startedAt: Date, jamme
         }
     }
     let deadline = startedAt.addingTimeInterval(step.timing.deadline)
-    var last = start
-    var moved = false
     // HA's lock call returns once the lock has acted, so the first read comes at once, not a poll later.
     var first = true
     while true {
@@ -107,7 +129,7 @@ public func runLockStep(entityID: String, action: String, startedAt: Date, jamme
     if moved, lockActionFor(last.state) == lockAction {
         return .held(.wrongEnd, baseline: last.lastChanged, uncertain: uncertain)
     }
-    return .held(.noAnswer, baseline: last.lastChanged, uncertain: uncertain)
+    return .held(refused ? .refusedUnconfirmed : .noAnswer, baseline: last.lastChanged, uncertain: uncertain)
 }
 
 /// What a held lock line becomes once HA reports the lock changed after it (or a deliberate
