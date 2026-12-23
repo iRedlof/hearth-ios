@@ -150,13 +150,19 @@ def completeness(args, cases, results, in_scope):
     return faults
 
 
+# The one difference between what is tested and what ships that stays, so every record says it.
+TESTED_BUILD = "Debug, for the iOS Simulator"
+RELEASE_BUILD = "not what was tested: the release is a signed Release build for iPhone, from the same commit and Xcode"
+
+
 def main():
     ap = argparse.ArgumentParser()
     for a in ("--sha", "--results", "--coverage", "--out"):
         ap.add_argument(a, required=True)
-    for a in ("--xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build", "--mode", "--scope",
-              "--methods", "--expected-methods"):
+    for a in ("--xcode", "--build-xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build", "--mode", "--scope",
+              "--methods", "--expected-methods", "--ci"):
         ap.add_argument(a, default="")
+    ap.add_argument("--runner", default="scripts/tap-matrix/run.sh")
     args = ap.parse_args()
     docs = os.path.join(REPO, "docs", "tap-matrix")
     # A scoped gate (scopes.json): only the scope's rows get verdicts; the rest are outOfScope.
@@ -196,6 +202,11 @@ def main():
         else:
             by_row[r["row"]].append(r)
     harness += completeness(args, cases, everything, in_scope)
+    # A hosted, sharded run (ci_assemble.py): its integrity faults (a failed or missing shard, a shard
+    # on other products or another commit, a method reported twice) fail the run like any harness fault.
+    ci = json.load(open(args.ci, encoding="utf-8")) if args.ci else None
+    if ci is not None:
+        harness += list(ci.get("faults") or [])
     rows, counts = [], collections.Counter()
     not_auto = cases.get("notAutomated", {})
     for t in table:
@@ -272,7 +283,7 @@ def main():
               and coverage.get("unmapped", 1) == 0 and not coverage.get("problems"))
     times = tile_times.tile_times(everything)
     record = {
-        "sha": args.sha, "result": "passed" if passed else "failed", "runner": "scripts/tap-matrix/run.sh",
+        "sha": args.sha, "result": "passed" if passed else "failed", "runner": args.runner,
         "harness": HARNESS_VERSION, "startedAt": args.started,
         "endedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "xcode": args.xcode, "runtime": args.runtime, "device": args.device,
@@ -285,7 +296,9 @@ def main():
         "drawnWithoutRow": [{"target": u.get("target"), "group": u.get("group")} for u in unmapped],
         "harnessFaults": [{"group": h.get("group"), "target": h.get("target"), "detail": h.get("detail")} for h in harness]
                          + [{"group": g.get("group"), "target": g.get("target"), "detail": g.get("detail")} for g in stray],
-        "build": dict(build, ok=build_ok, treeAtSha=tree),
+        # `xcode` above ran it; this one built it (release_xcode.py: it must be the release's).
+        "build": dict(build, ok=build_ok, treeAtSha=tree, xcode=args.build_xcode, configuration=TESTED_BUILD),
+        "releaseBuild": RELEASE_BUILD,
         "mode": mode,
         "overrides": [{"id": r["id"], "result": r["result"], "why": r.get("why") or r.get("bug")}
                       for r in rows if r["result"] in ("substitute", "knownFailing")],
@@ -296,6 +309,14 @@ def main():
         "tileTimes": times,
         "resets": [{"group": r.get("group"), "detail": r.get("detail"), "facts": r.get("facts")} for r in resets],
     }
+    record["standsFor"] = "a release" if ci is not None else "one PR's own proof, never a release (run on the Mac alone)"
+    if ci is not None:   # the workflow run that made it: check_record.py verifies it against GitHub
+        record["ci"] = {k: v for k, v in ci.items() if k != "faults"}
+        # How many of the cases ran where: counted from the very results "cases" counts, never from the plan.
+        surface = {g["id"]: g["surface"] for g in cases["groups"]}
+        ran = [r for v in by_row.values() for r in v]
+        record["ranOn"] = {place: {"cases": len(here), "surfaces": sorted({surface.get(r.get("group"), "?") for r in here})}
+                           for place in ("github", "mac") for here in [[r for r in ran if r.get("place") == place]]}
     if scope is not None:
         record["scope"] = args.scope
         record["scopeApproval"] = scope["approval"]

@@ -12,6 +12,7 @@
 set -uo pipefail
 work="$TAPMATRIX_WORK"; certs="$work/certs"; data="$work/data"; evidence="$TAPMATRIX_EVIDENCE"
 here="$(cd "$(dirname "$0")" && pwd)"
+ios_version="27.0"   # what the matrix runs on, everywhere; changing it is a change of what was tested
 cases_path="$(cd "$here/../.." && pwd)/docs/tap-matrix/cases.json"
 log() { echo "[tap-matrix sim $(date +%H:%M:%S)] $*"; }
 udid="$(cat "$work/udid" 2>/dev/null || true)"
@@ -37,9 +38,17 @@ free_tiles() {
 
 case "${1:-}" in
 setup)
+  # One iOS version on every host, by name: a host with others (GitHub's image has three) must not pick its own,
+  # and a Mac that loses it doesn't start. Its build goes in the record (runtime-build).
+  # (Among those that can run the device: the hosted image also has device-specific runtimes, which `simctl create` refuses.)
   runtime_id="$(xcrun simctl list runtimes -j | python3 -I -c '
-import json,sys; rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"]]
-print(sorted(rs,key=lambda r:r["version"])[-1]["identifier"])')"
+import json,sys; dev,want=sys.argv[1:3]
+rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"] and r["version"]==want
+    and any(d.get("name")==dev for d in r.get("supportedDeviceTypes",[]))]
+if len(rs)!=1: sys.exit(f"{len(rs)} runtimes")
+print(rs[0]["identifier"], "%s (%s)" % (rs[0]["version"], rs[0]["buildversion"]))' "$TAPMATRIX_DEVICE" "$ios_version")" \
+    || { log "not exactly one iOS $ios_version runtime here runs $TAPMATRIX_DEVICE"; exit 1; }
+  echo "iOS ${runtime_id#* }" > "$work/runtime-build"; runtime_id="${runtime_id%% *}"
   echo "$runtime_id" > "$work/runtime"
   : > "$work/creating"   # from here one may exist though its id was never saved (a stop in between): teardown looks
   udid="$(xcrun simctl create "tapmatrix-$TAPMATRIX_RUN" "$TAPMATRIX_DEVICE" "$runtime_id")" || { log "simctl create failed"; exit 1; }
@@ -128,10 +137,13 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   if ! xcrun simctl listapps "$udid" 2>/dev/null | plutil -convert json -o "$work/apps.json" - 2>/dev/null; then
     log "  $m: the Simulator's apps can't be listed"; rm -f "$work/apps.json"
   fi
+  # The shared Mac runs tests at background priority; a GitHub-hosted runner is this run's alone, and
+  # there background throttling only slows every method (scheduling only: nothing tested changes).
+  nice=(taskpolicy -b); [ "${GITHUB_ACTIONS:-}" = true ] && nice=()
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
   TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" TEST_RUNNER_TAPMATRIX_SCOPE_ROWS="${TAPMATRIX_SCOPE_ROWS:-}" \
   TEST_RUNNER_TAPMATRIX_APPS="$work/apps.json" \
-  taskpolicy -b xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
+  ${nice[@]+"${nice[@]}"} xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
     -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$evidence/$m.xcresult" \
     -collect-test-diagnostics never \
     > "$work/test-$m.log" 2>&1 &
