@@ -314,14 +314,14 @@ import FoundationNetworking
         #expect(await replies.sent.isEmpty)
     }
 
-    @Test func a401ForgetsTheBearerSoTheNextCallRenews() async throws {
+    @Test func a401RenewsTheBearerAndReadsOnceMore() async throws {
         let renewals = BrainRenewals(expiresAt: 10_000_000)
         let auth = HaAuth(renew: { _, _ in try await renewals.renew() }, nowMilliseconds: { 100_000 })
         let replies = BrainReplies([.status(401, "{}"), .status(200, "{}")])
         let client = HaClient(Self.config, auth: auth, transport: { try await replies.next($0) })
-        _ = await thrown { try await client.brainSnapshotJson() }
         _ = try await client.brainSnapshotJson()
         #expect(await renewals.count == 2)
+        #expect(await replies.sent.map { $0.value(forHTTPHeaderField: "Authorization") } == ["Bearer access-1", "Bearer access-2"])
     }
 
     @Test func noTokenInAnyError() async {

@@ -148,6 +148,7 @@ struct ContentView: View {
     @ObservedObject private var garageGate = GarageGate.shared
     @ObservedObject private var cpSetup = CpSetupGate.shared
     @ObservedObject private var cpDetails = CpDetailsRequest.shared
+    @ObservedObject private var alarmPage = AlarmPageRequest.shared
     @ObservedObject private var haSetup = HaSetupGate.shared
     @ObservedObject private var carReadings = CarReadingsGate.shared
     @State private var presentedSheet: HearthSheet?
@@ -174,7 +175,9 @@ struct ContentView: View {
         _config = State(initialValue: inertTabs ? nil : HaConfigStore.load())
     }
 
-    var body: some View {
+    /// Home with its dialogs and the pages a tap elsewhere asks for. Apart from `body`: as one expression
+    /// the two are too much for the compiler.
+    private var requestsView: some View {
         rootView
         .confirmationDialog(climateGate.pick?.title ?? "", isPresented: Binding(
             get: { !inertTabs && climateGate.pick != nil },
@@ -203,6 +206,15 @@ struct ContentView: View {
             retireThermostat()
             presentedSheet = .chargePointPage(route, UUID())
         }
+        .onChange(of: alarmPage.request, initial: true) {
+            // A tap on Goodnight's notification (QA-206).
+            guard alarmPage.request != nil else { return }
+            alarmPage.request = nil
+            guard !inertTabs else { return }
+            retireThermostat()
+            widgetPageFocusesUses = false
+            presentedSheet = .widgetPage(.alarm, UUID())
+        }
         .onChange(of: cpDetails.request, initial: true) {
             // A tap on a ChargePoint notification, Hearth Brain's or the phone's own: the
             // ChargePoint details sheet (F-104, F-107, QA-106).
@@ -217,6 +229,10 @@ struct ContentView: View {
             carReadings.request = nil
             presentCarReadings(request)
         }
+    }
+
+    var body: some View {
+        requestsView
         .onOpenURL { handleOpenURL($0) }
         .onChange(of: haSetup.request, initial: true) {
             guard haSetup.request != nil else { return }

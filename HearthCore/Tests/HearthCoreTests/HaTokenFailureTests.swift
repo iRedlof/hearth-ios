@@ -104,9 +104,7 @@ final class HaTokenFailureTests: XCTestCase {
         }
         let longLived = try await apiError(401, "401: Unauthorized", token: "inert-long-lived")
         XCTAssertEqual(longLived.message, "Sign-in rejected: check the token")
-        let signedIn = try await apiError(401, "401: Unauthorized", token: "")
-        XCTAssertEqual(signedIn.message, Self.signedOut)
-        XCTAssertTrue(haSignedOut(longLived) && haSignedOut(signedIn))
+        XCTAssertTrue(haSignedOut(longLived))   // a signed-in 401: HaRenewOnRefusalTests (QA-193)
     }
 
     private func apiError(_ code: Int, _ body: String, token: String) async throws -> HaError {

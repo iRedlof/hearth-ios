@@ -234,6 +234,17 @@ public enum WidgetHeldOutcome: String, Codable, Sendable, CaseIterable {
     /// sent", with Check again; after the re-read the card's normal keys come back. "No answer" is
     /// only for a command that was sent and not confirmed.
     case notSent
+    /// Home Assistant answered 401 while the sign-in is good, and a read shows nothing changed (QA-193). The
+    /// card says "wasn't sent"; for safety it is a refusal like any other: a Close's alert is owed, and Lock's
+    /// approved retry (F-59) runs.
+    case refusedNotSent
+    /// The same 401, and nothing read says whether it went: the words of no answer, and for safety a refusal.
+    case refusedUnconfirmed
+
+    /// The words are "wasn't sent · Check again".
+    public var saysNotSent: Bool { self == .notSent || self == .refusedNotSent }
+    /// A definite failure, for the safety alerts.
+    public var isDefiniteFailure: Bool { [.refused, .wrongEnd, .jammed, .refusedNotSent, .refusedUnconfirmed].contains(self) }
 }
 
 /// What a held line's key does.
@@ -271,13 +282,13 @@ public func widgetHeldLine(_ action: WidgetProgressAction, _ outcome: WidgetHeld
     let title: String
     let key: WidgetHeldKey
     switch outcome {
-    case .noAnswer:
+    case .noAnswer, .refusedUnconfirmed:
         return WidgetHeldLine(forms: [action.noAnswerTitle + widgetSeparator + widgetCheckAgain,
                                       action.noAnswerTitle, widgetNoAnswer], key: .checkAgain)
     case .stillMoving:
         return WidgetHeldLine(forms: [action.stillMovingTitle + widgetSeparator + widgetCheckAgain,
                                       action.stillMovingTitle], key: .checkAgain)
-    case .notSent:
+    case .notSent, .refusedNotSent:
         // The row already names its door, so the narrowest rows may drop the action word.
         return WidgetHeldLine(forms: [action.notSentTitle + widgetSeparator + widgetCheckAgain, action.notSentTitle,
                                       widgetNotSent], key: .checkAgain)
@@ -316,12 +327,21 @@ public enum WidgetSendFailure: Equatable, Sendable {
     case deliveryUnknown
     /// Stopped by its dispatch deadline before the request went (`WidgetNotSent`): never sent.
     case notSent
+    /// Home Assistant answered 401 while the sign-in is good (QA-193): "wasn't sent" once a read agrees.
+    case refusedNotSent
 }
 
 public func widgetSendFailure(_ error: Error) -> WidgetSendFailure {
     if error is WidgetNotSent { return .notSent }
+    if let ha = error as? HaError, ha.message == HaClientText.notSent { return .refusedNotSent }
     if let ha = error as? HaError, (400..<500).contains(ha.code) { return .refused(ha.message) }
     return .deliveryUnknown
+}
+
+/// Home Assistant answered 401. It can come after the change already began, a permission missing inside its
+/// template, so on its own it never says the command did nothing (QA-193).
+public func haAnswered401(_ error: any Error) -> Bool {
+    haSignedOut(error) || (error as? HaError).map(haRefusedThoughSignedIn) == true
 }
 
 /// A step's command is sent within this long after its preflight read ends (roadmap "Dispatch
@@ -457,7 +477,7 @@ public func widgetSendClassifying(_ send: () async throws -> Void, unknown: () a
     } catch {
         if Task.isCancelled { throw CancellationError() }
         switch widgetSendFailure(error) {
-        case .refused, .notSent: throw error
+        case .refused, .notSent, .refusedNotSent: throw error
         case .deliveryUnknown: await unknown()
         }
     }
@@ -465,7 +485,8 @@ public func widgetSendClassifying(_ send: () async throws -> Void, unknown: () a
 
 /// Whether Safety alerts' existing background retry for an Alarm action may run: only for an Arm
 /// (the safe direction), never for Disarm (ruling F-63: a disarm only ever comes from the user's
-/// own authenticated tap, as Unlock), and never after a send of unknown delivery.
+/// own authenticated tap, as Unlock), never after a send of unknown delivery, and
+/// never after a 401 (QA-193: only Lock's retry may follow one).
 public func alarmSafetyRetryApplies(_ result: AlarmActionResult, action: String, sendUncertain: Bool,
                                     enabled: Bool) -> Bool {
     guard AlarmAction(rawValue: action)?.isArm == true else { return false }
