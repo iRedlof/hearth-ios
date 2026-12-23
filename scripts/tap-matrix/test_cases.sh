@@ -1121,7 +1121,7 @@ with tempfile.TemporaryDirectory() as g:
     for odd in ("", "{}", kept(), "[]"): assert "error" in card(odd), odd
     assert "error" in card(kept(step(4, 5)), "systemLarge")
 moved = {c["id"]: c for g in json.load(open("docs/tap-matrix/cases.json"))["groups"] for c in g["cases"] if c["target"]["kind"] == "moved"}
-assert sorted(moved) == [f"ws:fav-{k}-{s}#0" for k in ("moved", "moved-every", "unavailable") for s in ("large", "medium")] and all(c["expect"] == {"outcome": "noop"} for c in moved.values()), sorted(moved)
+assert sorted(moved) == sorted(f"ws:fav-{k}-{s}#0" for k in ("moved", "moved-every", "unavailable") for s in ("large", "medium")) and all(c["expect"] == {"outcome": "noop"} for c in moved.values()), sorted(moved)
 for i, c in moved.items():
     t = c["target"]; points = {p for r in t["rounds"] for p in r}
     assert points == {"middle", "left", "left-high", "top", "top-left", "right", "bottom"} and t["waits"] == ("moved" in i) and len(t["beside"]) == 3 and set(t["ids"]) == {t["tile"], *t["beside"]}, i
