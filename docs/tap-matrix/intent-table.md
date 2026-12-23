@@ -62,7 +62,7 @@ The Stage column for all of these rows is: ALL run stages (01–28, 02-in-line-l
 | CPW-ALL-BODY | Body text: levels rows / hero level + charger / status title / "Go to level" / port note / excluded warning | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
 | CPW-ALL-CAPTION | Caption over the keys ("Tap Accept now again to confirm", failure line) | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
 | CPW-ALL-BLANK | Every blank point not on a control: gaps between keys, padding, the empty body, the corners. The harness grid-sweeps them. | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
-| CPW-ALL-WORKING | The working key while a command runs ("Accepting…", spinner) | no-op (busy; F-105 Q11: drawn inert, never falls through) | drawn as `BeaconPanelKey` with no Button (CpCardView.swift:350), so it falls through to widgetURL → app. `CpConfirmStepView` guards this case (its comment: "rather than falling through to the widget's link and opening the app"); the card doesn't. | OK (fixed on main: QA-89, #284; expected to pass) |
+| CPW-ALL-WORKING | The working key while a command runs, by that command's own word ("Accepting…", "Snoozing…", "Leaving…", "Rejoining…", "Stopping…", "Finishing…"; spinner) | no-op (busy; F-105 Q11: drawn inert, never falls through) | drawn as `BeaconPanelKey` with no Button (CpCardView.swift:350), so it falls through to widgetURL → app. `CpConfirmStepView` guards this case (its comment: "rather than falling through to the widget's link and opening the app"); the card doesn't. | OK (fixed on main: QA-89, #284; expected to pass) |
 | CPW-ALL-OFFKEY | A key drawn "off" (no origin, or another command running: `CpKeyRoute.off`) | no-op (F-105 Q11) | `label()` with no Button (CpCardView.swift:421), so it falls through to widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
 | CPW-ALL-EDGE | Every point 3 pt outside a key or the ↻, on a side that borders another element (the stamp beside the ↻, the caption or body text above the keys, the gap between two keys) | no-op (F-109b: an enlarged touch area never overlaps another element's text or touch area) | the hit areas match their drawn shapes in code (↻ 26 pt frame and circle; keys 34 pt, fill to frame); not measured live yet | NEW (measured by the harness) |
 
@@ -82,7 +82,7 @@ The Stage column for all of these rows is: ALL run stages (01–28, 02-in-line-l
 | CPW-07-ACCEPT | 07-offer-no-snoozes (the owner's TF 101 card) | Accept now | opens in-widget step "Accept …?" | same | OK (the owner reported every tap opened the app, so verify it live) |
 | CPW-07-LEAVE | 07-offer-no-snoozes | Leave | opens in-widget step "Leave the waitlist?" | `CpConfirmOpenIntent(.leave)` | OK (verify it live) |
 | CPW-08-ACCEPT | 08-offer-snoozes-unknown | Accept now | opens in-widget step "Accept …?" | same | OK |
-| CPW-08-SECOND | 08-offer-snoozes-unknown | second key | **Snooze**: opens in-widget step "Snooze for" (F-105 Q5; the brain refuses an impossible snooze gracefully) | Leave → leave step | MISMATCH (QA-104) |
+| CPW-08-SECOND | 08-offer-snoozes-unknown | second key | **Snooze**: opens in-widget step "Snooze for" (F-105 Q5; the brain refuses an impossible snooze gracefully) | Leave → leave step until QA-104 | OK (fixed on main: QA-104, #300; expected to pass) |
 | CPW-10-SNOOZE | 10-offer-excluded | Snooze (the only key; no Accept) | opens in-widget step "Snooze for" | `[second]` only | OK |
 | CPW-11-NOTYET | 11-accept-asks | Not yet | closes the step; nothing is sent | `CpConfirmCancelIntent` | OK |
 | CPW-11-ACCEPT | 11-accept-asks | Accept now (answer) | acts in place: sends `accept` (≥1.0 s after open). Then "Accepting…", then the on-hold card. | `CpConfirmWidgetAnswerIntent` | OK |
@@ -128,7 +128,7 @@ The Stage column for all of these rows is: ALL run stages (01–28, 02-in-line-l
 | CPW-X-PROMPTUP-OPEN | Not charging / unplugged past the deadline (F-86c) | Open app (only key) | opens ChargePoint app | `cpAskingElapsedKeys` | GAP |
 | CPW-X-LATEDONE | Keep charging / I'm done tapped just past the deadline (F-86c) | that key | not sent: "… wasn't sent · Check again", then a refresh. No app. | runtime | GAP |
 | CPW-X-STOP-STEP | Stop step open: Not yet / Stop | each | closes the step / sends `stop` | intents | GAP (= CPW-23-STOPANS) |
-| CPW-X-REJOIN-STEP | Rejoin step open: Not yet / Rejoin | each | closes the step / sends `unsnooze` | intents | GAP |
+| CPW-X-REJOIN-STEP | Rejoin step open: Not yet / Rejoin | each | closes the step / sends `rejoin` | intents | GAP |
 | CPW-X-STALE-KEYS | Brain unreachable, the last card kept (stale + dot) | any key | the same as the live stage, but the runtime refuses a tap on a changed card: an in-place "not sent" message. Never the app. | `CpBrainNotice.checkFailed` | GAP |
 | CPW-X-PENDING-LEAVE | In line, pending (before the waitlist opens; lineKind pending, hollow tracker) | Leave | opens in-widget step "Leave the waitlist?" | confirm | GAP |
 
@@ -156,8 +156,8 @@ keys come from `cpPrimaryKeyRoute` (`CpWidgetKeys.swift`) and the Auto pill from
 | CPB-JOINSTEP-JOIN | Join step | Join (quiet) | acts in place: sends `join` | same | OK |
 | CPB-AUTOSTEP-GO | Auto step ("Start / Resume / Stop auto-run?") | Join & start auto / Resume auto / Stop auto | acts in place: sends `joinAuto` / `autoOn` / `autoOff` | same | OK |
 | CPB-AUTOSTEP-CANCEL | Auto step | Cancel | closes the step | same | OK |
-| CPB-STEP-LOADING | Any Beacon step after a choice ("Joining…") | any key | no-op (busy); the step answers busy | Button(intent) that refuses (CpConfirmStepView.swift:150) | OK |
-| CPB-STEP-STOPWORDS | "Stop auto" while it runs, and once it failed | the working key; Cancel | the step says what was asked: "Stopping Auto…", then "Couldn't stop Auto"; the working key does nothing, Cancel closes | "Enabling Auto…" and "Couldn't start Auto" (CpConfirmSending.swift, `.setAuto`) | NEW (QA-209: fails until its fix) |
+| CPB-STEP-LOADING | Any Beacon step after a choice ("Joining…", also for Auto-run, which joins first; "Enabling Auto…") | any key | no-op (busy); the step answers busy | Button(intent) that refuses (CpConfirmStepView.swift:150) | OK |
+| CPB-STEP-STOPWORDS | "Stop auto" while it runs, and once it failed | the working key; Cancel | the step says what was asked: "Stopping Auto…", then "Couldn't stop Auto"; the working key does nothing, Cancel closes | "Enabling Auto…" and "Couldn't start Auto" (CpConfirmSending.swift, `.setAuto`) | OK (fixed on main: QA-209, #338; expected to pass) |
 | CPB-STEP-FAILED | A step that failed or got no answer | Try again / Cancel | re-sends once / closes | intents | OK |
 | CPB-STEP-TEXT | Any Beacon step | Eyebrow, title, message, the orange top bar, blank | no-op | widgetURL → app | OK (fixed on main: QA-89, #284; expected to pass) |
 | CPB-ZERO-STEP | Join step with every charger excluded | Excluded chargers (choice) | opens app at Settings › ChargePoint › Excluded chargers (a setup key) | `Link(cpExcludedChargersLink)` | OK |
@@ -170,7 +170,7 @@ keys come from `cpPrimaryKeyRoute` (`CpWidgetKeys.swift`) and the Auto pill from
 | CPB-NOTLINKED | No account linked to this install | Open Hearth | opens app at Home → Settings setup | Link | OK |
 | CPB-UNREACH | Brain unreachable, no earlier card ("No answer") | Open | opens ChargePoint app (explicit Open key, F-105 Q1). ↻ re-reads (F-104). | `.open` → Link chargepoint:// | OK |
 | CPB-NOTALLOWED | Brain refused ("Not allowed") | Open | opens ChargePoint app (explicit Open key) | same | OK |
-| CPB-UPDATE | "Update Hearth" / "Update Hearth Brain" | Open | Update Hearth → opens TestFlight / App Store; Update Hearth Brain → opens app at the Hearth Brain page. **Never** the ChargePoint app (F-105 Q10). | same | MISMATCH (QA-105) |
+| CPB-UPDATE | "Update Hearth" / "Update Hearth Brain" | Open | Update Hearth → opens TestFlight / App Store; Update Hearth Brain → opens app at the Hearth Brain page. **Never** the ChargePoint app (F-105 Q10). | the ChargePoint app until QA-105 | OK (fixed on main: QA-105, #294 and #302; expected to pass) |
 | CPB-WAITING | Brain hasn't read yet ("Waiting") | Open | opens ChargePoint app (explicit Open key) | same | OK |
 | CPB-CHECKING | Home check card (`CpHomeCheck`) | Open | opens ChargePoint app (explicit Open key) | same | OK |
 
@@ -190,15 +190,15 @@ There is no ↻ on the Live Activity.
 | LA-ALL-TEXT | ALL LA stages (01–28 + extras) | Site, stamp, rail, tracker, body, caption | no-op (stays on the Lock Screen) | widgetURL → app, CP details | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-ALL-BLANK | ALL LA stages | every blank point | no-op | widgetURL → app | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-ALL-EDGE | ALL LA stages | Points 3 pt outside the key row (above it, toward the caption and body) | no-op (F-109b) | drawn-shape hit areas in code; Lock Screen taps by position | NEW (measured by the harness) |
-| LA-ALL-WORKING | 13-accepting | the working key "Accepting…" | no-op | not a Button → widgetURL → app | OK (fixed on main: QA-109, #288; expected to pass) |
+| LA-ALL-WORKING | 13-accepting, and the other commands | the working key, by that command's own word ("Accepting…", "Snoozing…", "Leaving…", "Rejoining…", "Stopping…", "Finishing…") | no-op | not a Button → widgetURL → app | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-ALL-INERT | Any stage with no origin (budget-dropped) | Accept / Snooze / Leave / … | no-op: drawn inert, never falls through (F-105 Q11) | `.inert` → label only → widgetURL → app | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-01-LEAVE | 01, 02, 03 (+ long-levels, levelStages) | Leave | opens in-card step "Tap Leave again to give up your place" (Not yet / Leave) | `CpLiveConfirmOpenIntent(.leave)` | OK |
 | LA-02A-NOTYET / -LEAVE | 02-in-line-leave-asks (+6levels) | Not yet / Leave | closes the step / sends `leave` | `CpLiveConfirmCancelIntent` / `CpConfirmAnswerIntent(.liveActivity)` | OK |
 | LA-04-ACCEPT | 04, 05, 06, 08, 09 | Accept now / Accept | opens in-card step "Tap Accept now again to confirm" | `liveAsk(.accept)` | OK |
 | LA-04-SNOOZE | 04, 05, 06, 09 | Snooze | opens in-card step "Snooze for how long?" | `liveAsk(.snooze)` | OK |
 | LA-X-SNOOZENOW | Offer or hold, Auto's snooze failed (F-99a) | Snooze now (first key) | opens in-card step "Snooze for how long?" (same command, arguments and step as LA-04-SNOOZE) | `liveAsk(.snooze)` | GAP |
-| LA-07-LEAVE | 07, 08 (see Q5) | Leave | opens in-card step Leave | `liveAsk(.leave)` | OK (08: see LA-08-SECOND) |
-| LA-08-SECOND | 08-offer-snoozes-unknown | second key | **Snooze**: opens in-card step Snooze (F-105 Q5) | Leave | MISMATCH (QA-104) |
+| LA-07-LEAVE | 07 | Leave | opens in-card step Leave | `liveAsk(.leave)` | OK (08 draws Snooze: LA-08-SECOND) |
+| LA-08-SECOND | 08-offer-snoozes-unknown | second key | **Snooze**: opens in-card step Snooze (F-105 Q5) | Leave until QA-104 | OK (fixed on main: QA-104, #300; expected to pass) |
 | LA-10-SNOOZE | 10-offer-excluded | Snooze | opens in-card step Snooze | same | OK |
 | LA-11-NOTYET / -ACCEPT / -EARLY | 11-accept-asks | Not yet / Accept now / Accept now <1 s | closes / sends `accept` / "Tap again" with nothing sent | answer and cancel intents | OK |
 | LA-12-ACCEPT / -NOTYET | 12-accept-tap-again | the same | sends `accept` / closes | same | OK |
@@ -207,7 +207,7 @@ There is no ↻ on the Live Activity.
 | LA-16-NOTYET / -10 / -30 / -60 | 16-snooze-asks | the same | closes / sends `snooze` 10/30/60 | same | OK |
 | LA-17-NOTYET / -LEAVE | 17-leave-asks | the same | closes / sends `leave` | same | OK |
 | LA-18-OPEN / -LEAVE | 18-offer-time-up | Open app / Leave | opens ChargePoint app / opens in-card step Leave | Link / liveAsk | OK |
-| LA-19-REJOIN | 19-snoozed | Rejoin | opens in-card step "Tap Rejoin again to go back in line" (F-85), then sends `unsnooze` | `.openHearth` → **opens Hearth at CP details** | OK (fixed on main: QA-109, #288; expected to pass) |
+| LA-19-REJOIN | 19-snoozed | Rejoin | opens in-card step "Tap Rejoin again to go back in line" (F-85), then sends `rejoin` | `.openHearth` → **opens Hearth at CP details** | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-19-LEAVE | 19-snoozed | Leave | opens in-card step Leave | liveAsk | OK |
 | LA-20-OPEN / -SNOOZE | 20-on-hold | Open app / Snooze | opens ChargePoint app / opens in-card step Snooze | Link / liveAsk | OK |
 | LA-21-KEEP | 21-not-charging, 22-unplugged | Keep charging | acts in place: sends `still` at once (F-105 Q6). Never the app. | `.openHearth` → **opens Hearth** | OK (fixed on main: QA-109, #288; expected to pass) |
@@ -285,7 +285,7 @@ Every row below applies to every family the widget has.
 | W-THERMO-BLANK | Thermostat medium and small | rail, header, setpoint text, "Off / Choose a mode" well | no-op (F-105 Q13). Readings are reached through W-THERMO-TITLE. | widgetURL → Thermostat readings | MISMATCH (QA-94) |
 | W-ALL-PLACEHOLDER | every widget's placeholder or skeleton | anywhere | no-op | no widgetURL (Car and Thermostat are `.inert`), so it opens Hearth at its last screen. Alarm ↻ is live even here (no `interactionsEnabled` gate). | MISMATCH (QA-94) |
 | W-ALL-WORKING | every widget, an in-progress or held label ("Working…", "Locking…", "Opening… N s" with no Stop, "Still locking", a dimmed key) | that label | no-op (busy) | label only, so it falls through: Alarm → app last screen; compact Thermostat → readings | MISMATCH (QA-94) |
-| W-ALL-DISABLED | Thermostat −/+ at a limit, while pending or stale; Lights pager ▲/▼ at the first or last page | the dimmed label (`UsableKey`, no Button) over the catcher | no-op | a `.disabled` Button(intent:) opened Hearth: 4 of 4 taps at a limit (2026-12-22); pending, stale and the pager not measured | expected no-op since QA-223 |
+| W-ALL-DISABLED | Thermostat −/+ at its limit or stale; Lights pager ▲/▼ at the first or last page | the dimmed label (`UsableKey`, no Button) over the catcher | no-op | a `.disabled` Button(intent:) opened Hearth: 4 of 4 taps at a limit (2026-12-22); stale and the pager not measured | expected no-op since QA-223 |
 | W-ALL-TAPTO | Car, Alarm, Thermostat "Tap to connect" / "Tap to choose" rails; Quick's "Tap to run" rail; compact Thermostat's "Tap to connect" message card | the rail words that promise a tap | no-op (F-104: whole-card taps never open setup), and the words must not promise a tap; the compact Thermostat gets a real setup key | Car and Thermostat → readings (wrong screen); Alarm → app last screen; compact Thermostat has no setup key at all | MISMATCH (QA-95) |
 | W-ALL-SETUP | every widget: Connect / Sign in / Choose … / Open Settings (`BeaconPanelPrompt.swift:38`, the recovery keys) | the key | Sign in → opens app at **SignInView** (the label's effect); Connect → the HA page; Choose… / Open Settings → the widget's page (the Car "Open Settings" is an explicit labelled key and may open Settings, Android ruling) | `HaSetupIntent` (`openAppWhenRun`) → HA page or widget page. **Sign in lands on the HA page, not the sign-in sheet** (`HearthApp.swift:277`). | MISMATCH for Sign in (QA-96); OK for the rest |
 | W-ALL-MORE | Favourites, Quick "+N more" | the key | no-op: "+N more" becomes text (F-104a) | `HaSetupIntent` → widget page | MISMATCH (QA-94) |
@@ -303,6 +303,8 @@ Every row below applies to every family the widget has.
 | W-ALARM-DISARM | Alarm · armed, triggered or pending | Disarm | acts in place: sends `alarm_disarm`. Device auth only when the phone is locked. Never the app. | `AlarmGatedIntent` (`.requiresAuthentication`) | OK |
 | W-ALARM-RETRY | Alarm · "Didn't arm · Try again" | Try again | acts in place: re-sends the same mode once | same intent | OK |
 | W-ALARM-CHECK | Alarm · unknown, not sent, unreachable | Check again | acts in place: re-read only | `WidgetRefreshIntent` | OK |
+| W-ALARM-SAFETY-ARM | Alarm · disarmed, Safety alerts on, the panel never confirms | Arm home, tapped once | acts in place: sends `alarm_arm_home` exactly twice. The second comes from Hearth itself, 20 to 100 s after the first, and never a third. Then the card offers "Try again: Arm home". Watched until 100 s after the tap: Hearth looks ten times, 2 s apart, before it sends again; it may send until 90 s after the tap, and a request gives up after 10 s. The notification "Home alarm won't arm (Home)" is written down when it's seen, not yet judged; "Couldn't confirm the alarm armed" instead of it fails | `AlarmControlIntent`, then `runArmSafetyRetry` (#333) | NEW (coordinator, 2026-12-23; not yet seen by the owner) |
+| W-ALARM-SAFETY-DISARM | Alarm · armed, Safety alerts on, the panel never confirms | Disarm, tapped once | acts in place: sends `alarm_disarm` exactly once; a Disarm is never sent again by itself. Then the card offers "Try again: Disarm". Watched until 100 s after the tap, as long as an Arm could still be sent again (W-ALARM-SAFETY-ARM) | `AlarmGatedIntent`; #333 sends only an Arm again | NEW (coordinator, 2026-12-23; not yet seen by the owner) |
 | W-ALARM-NODOOR | Alarm · no door chosen | "No door selected" well | opens app at the Alarm widget page (setup) | `HaSetupIntent` | OK |
 | W-LOCK-LOCK | Alarm door · unlocked | Lock | acts in place: `lock.lock` | `AlarmControlIntent("lock")` | OK |
 | W-LOCK-UNLOCK | Alarm door · locked | Unlock | acts in place: `lock.unlock`, with device auth if locked | `AlarmGatedIntent` | OK |
@@ -310,6 +312,9 @@ Every row below applies to every family the widget has.
 | W-LOCK-RETRY | door · held, failed | Try again | acts in place: re-sends once (Unlock with the jammed-retry flag) | intents | OK |
 | W-GARAGE-OPEN | Garage · closed | Open | acts in place: `cover.open_cover`, with device auth | `DoorActionIntent` | OK |
 | W-GARAGE-STOP | Garage · moving, has Stop | Stop | acts in place: `cover.stop_cover` | same | OK |
+| W-GARAGE-DOUBLETAP | Garage · Open or Close tapped twice (0.3 to 0.5 s), or its Stop key tapped the moment it's drawn | the second tap | no-op: one `open_cover` or `close_cover`, never `stop_cover`. A Stop from 1 s after its key is drawn is a real one | the second tap could send Stop | MISMATCH (QA-252) |
+| W-GARAGE-OLDCARD | Garage · Close tapped twice (0.4 s) on a card drawn before the garage shut | both taps | no-op: nothing sent; the row then says Shut with an Open key. That Open, tapped 1.5 s after it's drawn, sends one `open_cover` | the second tap could send Open | MISMATCH (QA-269) |
+| W-ALARM-NEWKEY | Armed, home out of reach and back · Check again tapped twice (0.4 s) | both taps | no-op: the first tap reads, the second meets the new Disarm key and sends nothing. Disarm, tapped 1.5 s after it's drawn, sends one `alarm_disarm` | the second tap could send Disarm | MISMATCH (QA-273) |
 | W-GARAGE-CLOSE | Garage · open | Close | acts in place: `cover.close_cover`, no auth (owner ruling) | `DoorCloseIntent` | OK |
 | W-GARAGE-CHECK | Garage · held ("No answer…" / "wasn't sent · Check again") | Check again | acts in place: re-read only | `DoorCheckAgainIntent` | OK |
 | W-ALARM-TITLE | Alarm | "Readings ›" title link, where a details page exists (F-104a) | opens app at the alarm's details | not built; Alarm has no details page today | GAP (needs a page first) |
@@ -331,9 +336,9 @@ Every row below applies to every family the widget has.
 | W-LIGHTS-TITLE | Lights | "Lights ›" title | opens app at All Lights (an explicit labelled "›" link, F-104a) | `Link(hearth://lights)` | OK |
 | W-FAV-TILE | Favourites · normal | a tile | acts in place: `<domain>.turn_on` / `turn_off` | `FavToggleIntent` | OK |
 | W-QUICK-TILE | Quick · normal | a tile | acts in place: `script.turn_on`; F-61 "Didn't run" / "Not confirmed" | `QuickRunIntent` | OK |
-| W-TILE-RUNNING | Quick / Favourites · "Running…", "Turning on…" | the same tile, or a double tap | no-op: ONE call for two taps, even when the first already ended, and for one script on both widgets; a script's "Running…" stays up at least 3 s | `TileRunRuntime` single-use token (#307) | OK |
+| W-TILE-RUNNING | Quick / Favourites · "Running…", "Turning on…" | the same tile, or a double tap | no-op: ONE call for two taps, even when the first already ended, and for one script on both widgets; a script's "Running…" stays up at least 3 s, and 3 s after its end is first drawn (QA-270; those 3 s are not proven here for a script that succeeded, only in W-TILE-UNCONFIRMED) | `TileRunRuntime` single-use token (#307) | OK |
 | W-TILE-NOTRUN | Quick / Favourites · "Didn't run · Try again" / "Not sent · Try again" (F-64, F-65) | the tile | acts in place: sends exactly one, the same direction as the failed tap; a switch that already reads as asked is drawn plain | `TileRunRuntime` (#307) | OK |
-| W-TILE-UNCONFIRMED | Quick / Favourites · "Not confirmed" (script) / "No answer · Check again" (switch) | the tile | script: runs once, a new tap; switch: re-read only, sends nothing | `TileRunRuntime` (#307) | OK |
+| W-TILE-UNCONFIRMED | Quick / Favourites · "Not confirmed" (script) / "No answer · Check again" (switch) | the tile | script: 3 s after it is first drawn a tap runs it once, before that nothing (QA-270); switch: re-read only, sends nothing | `TileRunRuntime` (#307) | OK |
 | W-TILE-UNAVAIL | Favourites, Quick · unreachable | an "Unavailable" tile | no-op | label → app last screen | MISMATCH (QA-94) |
 | W-ACTIVITY-ROWS | Activity · normal | rows, rail, "+N more" | no-op (read-only widget) | app last screen | MISMATCH (QA-94) |
 | W-BATTERY-ROWS | Batteries · normal | rows, rail | no-op | app last screen | MISMATCH (QA-94) |
@@ -406,9 +411,19 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | APP-SIGNIN-GO | SignInView (HA not ready) | Sign in / a discovered server | HA web sign-in (`ASWebAuthenticationSession`); on success Home, plus device picks if a slot is open | as expected | OK (the web auth itself can't be automated: substitute in plan §6) |
 | APP-HOME-PULL | Home | pull to refresh | brain plug refresh + reload | as expected | OK |
 | APP-HOME-BANNER | Home · HA needs sign-in | SignInBanner | the HA sign-in | → the HA page (one tap short) | MISMATCH (QA-96) |
-| APP-HOME-GETSTARTED | Home · first run | Get-started steps | only the current step row is tappable (F-104, #297), read as "Step 1 of 1, …"; it opens the HA page / device picks / the how-to | every step had a key until #297 | MISMATCH (QA-103) |
+| APP-HOME-GETSTARTED | Home · first run | Get-started: the current step's key ("Connect", "Choose", "How"), at the right end of its row | only the current step's key acts by touch; VoiceOver reads the row as one button that does the same (F-104, #297; wording by the coordinator, 2026-12-22). It opens the HA page / device picks / the how-to | every step had a key until #297 | MISMATCH (QA-103) |
+| APP-HOME-GETSTARTED-ROW | Home · first run | Get-started: the current step's row, away from its key | no-op: nothing is sent and no page opens (F-104, #297; the coordinator, 2026-12-22) | as expected (the practice run of 2026-12-22) | NEW (coordinator, 2026-12-22) |
 | APP-HOME-ADD | Home | "+" and the strip's Add tile | AddWidgetGallery | as expected | OK |
 | APP-HOME-STRIP | Home | a strip tile | that widget's page | as expected | OK |
+| APP-HOME-STRIP-LIGHTS | Home · Your widgets | the Lights tile, after a sideways scroll when it's off the screen | the Lights widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-ACTIVITY | Home · Your widgets | the Activity tile, after a sideways scroll when it's off the screen | the Activity widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-CAR | Home · Your widgets | the Car tile, after a sideways scroll when it's off the screen | the Car widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-THERMOSTAT | Home · Your widgets | the Thermostat tile, after a sideways scroll when it's off the screen | the Thermostat widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-QUICK | Home · Your widgets | the Quick actions tile, after a sideways scroll when it's off the screen | the Quick actions widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-FAVOURITES | Home · Your widgets | the Favourites tile, after a sideways scroll when it's off the screen | the Favourites widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-BATTERIES | Home · Your widgets | the Batteries tile, after a sideways scroll when it's off the screen | the Batteries widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-CHARGEPOINT | Home · Your widgets | the ChargePoint tile, after a sideways scroll when it's off the screen | the ChargePoint widget's own page; nothing is sent to Home Assistant | as expected | OK |
+| APP-HOME-STRIP-ADD | Home · Your widgets | the Add tile at the row's end | "Add a widget"; nothing is sent to Home Assistant | as expected | OK |
 | APP-SHEETS | every sheet Hearth presents (`HearthSheet`, wrapped in one Group with its `screen.<kind>` identifier by #286) | open each once | it lands on that sheet: its identifier and its own title drawn | as expected | OK |
 | APP-HOME-CONN | Home · Connections | HA row / ChargePoint row | the HA page / the ChargePoint page | as expected | OK |
 | APP-HOME-EVERYDAY | Home · Every day | Goodnight, Routines, Leave-by, Travel days, Safety alerts | inert (dimmed rows do nothing) until HA is set up (F-105 Q17) | dimmed but tappable | MISMATCH (QA-99) |
@@ -423,6 +438,29 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | APP-CPB-* | CpBrainAccountSection · unbound / bound / failed / paused | Set up, Pick, Sign-in, Place, Avoid shared, Excluded chargers (per-charger switches), Watch-only (turning off asks first), Auto switch, Accept offers, Alerts, Retry | each opens its sheet or sends its brain call to the stub | as expected | OK |
 | APP-CPDETAILS | CpDetailsSheet | ChargePoint settings | the ChargePoint page | as expected | OK |
 | APP-WIDGETPAGE-* | WidgetPage (each kind) | rename, Add / Remove, every Uses row → its picker, hidden lights, the ChargePoint rows, Disarm & unlock switch (biometric), Goodnight key, Card style | each opens its picker or sheet | as expected | OK |
+| APP-WIDGETPAGE-SAFETY | WidgetPage (Home alarm) · Safety | the "Disarm & unlock" switch itself | it moves, and what it shows is what is saved: the page left and opened again shows the same (the coordinator, 2026-12-22, on QA-340) | read in the code: no Disarm or Unlock on iPhone reads this setting; and the switch moves by itself, only the row around it saves | MISMATCH (QA-340): the setting has no effect |
+| APP-WIDGETPAGE-SAFETY-WORDS | WidgetPage (Home alarm) · Safety | the words of the "Disarm & unlock" row | what the switch shows is what is saved, whether or not the words act (the coordinator, 2026-12-22, on QA-340) | read in the code: as expected | NEW (QA-340) |
+| APP-SWITCH-SAFETYALERTS | SafetyAlertsPage | the "Safety alerts" switch, on and off again | it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-GOODNIGHT | GoodnightPage | the "Goodnight key" switch, both ways | it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-CP-AUTO | CpBrainAccountSection · linked, in line | the "Auto-waitlist" switch, off and on | sends `autoOff` / `autoOn` once and nothing else; the page opened again shows what the brain then says (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-LEAVEBY | LeaveByPage | the "Leave-by" switch, the calendar allowed; then off | asks for the calendar, goes on, and stays on when opened again; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-LEAVEBY-REFUSED | LeaveByPage | the "Leave-by" switch, the calendar refused | stays off, also when opened again, and says "Needs calendar access"; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-CP-ALERTS | CpBrainAlertsPage · linked | each of the five alerts' switches | saves that one alert in the brain, once and with the right value; the page opened again shows it (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-CP-AVOIDSHARED | CpBrainAccountSection · linked | the "Avoid shared chargers" switch | saves it in the brain, once and with the right value; the page opened again shows it (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-COMMUTE | MorningCommutePage | the "Auto-join on my commute" switch, both ways | it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-COMMUTE-CHECK | MorningCommutePage · Hearth Brain runs ChargePoint | the "Check before I leave" switch | off limits: the tap moves and sends nothing (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-COMMUTE-DAY | CommuteDaysPage | the "Friday" switch, off and on again (one day stands for the seven) | it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-COMMUTE-DAYS | CommuteDaysPage | the switches of the six other days, off and on | each moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-COMMUTE-LASTDAY | CommuteDaysPage · only Friday left | the switch of the last day left on | stays on, also when opened again: at least one morning; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-ROUTINES | RoutinesPage · nothing learned yet | the "Learn my routines" switch, both ways | it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-ROUTINES-CANCEL | RoutinesPage · one routine learned | the "Learn my routines" switch, then Cancel | asks "Forget 1 routine?" with the switch still on; Cancel keeps it on, and the page opened again still shows what was learned; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-ROUTINES-FORGET | RoutinesPage · one routine learned | the "Learn my routines" switch, then "Turn off" | asks "Forget 1 routine?" with the switch still on; "Turn off" turns it off, also when opened again; turned on again it says "Learning...", so what was learned is gone; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-SMALLPRINT | CardStylePage · all cards | the "Show “Checked” time" switch, both ways | it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-TRAVEL | TravelDaysPage | the "Travel days" switch, the calendar allowed; then off | asks for the calendar, goes on, and stays on when opened again; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-SWITCH-TRAVEL-REFUSED | TravelDaysPage | the "Travel days" switch, the calendar refused | stays off, also when opened again, and says "Needs calendar access"; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-NOTIFY-ASK-REFUSED | SafetyAlertsPage | the "Safety alerts" switch on a phone never asked about notifications, answered "Don’t Allow" | iOS asks once; the switch goes on and stays on when opened again, and the page says "Notifications are off for Hearth"; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-NOTIFY-REFUSED | SafetyAlertsPage | the same switch off and on again, notifications refused before | nothing is asked again; it stays on when opened again, and the page says "Notifications are off for Hearth"; nothing is sent (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
+| APP-NOTIFY-TURNON | SafetyAlertsPage | the banner's "Turn on", notifications refused | iOS Settings comes to the front; nothing is sent, and nothing in Settings is touched (the coordinator, 2026-12-22) | read in the code: as expected | NEW (coordinator, not owner-approved) |
 | APP-GALLERY | AddWidgetGallery | a tile / Connect | the widget page / the HA page | as expected | OK |
 | APP-CARDSTYLE | CardStylePage | chips, pickers, switch, swatches | the preview changes and the widgets reload | as expected | OK |
 | APP-LIGHTS | AllLightsScreen | All off, per-row switch and brightness, the Hidden section | acts: explicit turn_on / turn_off to the stub HA | as expected | OK |
@@ -436,6 +474,8 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | APP-TEXT-DISCARD-ASK | Rename with the text changed | swipe down | asks "Discard changes?" (A10, #295) | dropped it with no prompt until #295 | MISMATCH (QA-121) |
 | APP-TEXT-DISCARD-YES | Rename · "Discard changes?" | Discard | closes and saves nothing; the page keeps the saved name | no prompt until #295 | MISMATCH (QA-121) |
 | APP-TEXT-DISCARD-KEEP | Rename · "Discard changes?" | Keep editing | the question goes, the sheet and the typed text stay | no prompt until #295 | MISMATCH (QA-121) |
+| APP-EDIT-CANCEL | the six other edit sheets of #295 (Hours, Arm mode, Keep on, Web address, Accept offers, ChargePoint sign-in) with one change | Cancel | closes, saves nothing and never asks (A10; coordinator ruling 2026-12-22) | as expected, read in the code | OK |
+| APP-EDIT-DISCARD | the same six sheets with one change | swipe down, then Discard | asks "Discard changes?", then closes and saves nothing (A10, #295) | as expected, read in the code | OK |
 | APP-WIDGET-REMOVE | WidgetPage | "Remove from home screen" | the label matches the effect: it's a how-to, so label it as help (mirror of Android QA-93) | opens a how-to sheet | MISMATCH (QA-103) |
 | APP-GOODNIGHT-ADDALARM | GoodnightPage · no Alarm widget | "Add Alarm" | the Alarm widget's page at its Uses; the Home Assistant page first while it isn't connected (#301) | always the HA page until #301 | MISMATCH (QA-103) |
 | APP-CPEXCLUDED-BACK | CpExcludedChargersPage with unsaved switches | Back | asks "Discard changes?": Discard leaves, Keep editing stays (#301) | dropped them silently until #301 | MISMATCH (QA-103) |
@@ -455,12 +495,12 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | 2 | Compact and minimal island taps open the app: a platform exception, landing on CP details | DI-C-TAP | EXCEPTION, landing asserted |
 | 3 | Rail, site and account do nothing | CPW-ALL-RAIL | MISMATCH (QA-89) |
 | 4 | Lock Screen accessory taps open the app: a platform exception, landing on the card or readings | CPL-*, W-THERMO-LOCK* | EXCEPTION, landing asserted |
-| 5 | An unknown snooze count shows Snooze, never Leave | CPW-08-SECOND, LA-08-SECOND | MISMATCH (QA-104) |
+| 5 | An unknown snooze count shows Snooze, never Leave | CPW-08-SECOND, LA-08-SECOND | OK (fixed on main: QA-104, #300; expected to pass) |
 | 6 | Keep charging: no confirm. I'm done always confirms | CPW-21/22-KEEP OK; CPW-21/22-DONE | MISMATCH (QA-110) |
 | 7 | Join before opening keeps today's rule (it joins as Pending); never the app | CPB-SOON-JOIN, CPW-X-PENDING-LEAVE | OK, plus a fixture gap |
 | 8 | No Auto control on the run card for now | CPB-RUN-PILL | OK |
 | 9 | Brain-mode Sign in → the Hearth Brain page is accepted | CPB-SIGNEDOUT, LA-X-LAPSED-SIGNIN | OK on the widget; MISMATCH on the LA (lands on details) |
-| 10 | Update Hearth → TestFlight / App Store; Update Brain → the brain page; never ChargePoint | CPB-UPDATE | MISMATCH (QA-105) |
+| 10 | Update Hearth → TestFlight / App Store; Update Brain → the brain page; never ChargePoint | CPB-UPDATE | OK (fixed on main: QA-105, #294 and #302; expected to pass) |
 | 11 | A key with no origin is drawn inert and never falls through | LA-ALL-INERT (QA-109), CPW-ALL-OFFKEY (QA-89) | MISMATCH |
 | 12 | No-open applies to EVERY widget (F-104a) | all former MISMATCH* rows | MISMATCH (QA-94) |
 | 13 | No whole-card readings tap; an explicit "Readings ›" title link instead | W-CAR/THERMO-BLANK, W-*-TITLE | MISMATCH (QA-94) |
@@ -484,15 +524,15 @@ These were computed from this file by parsing its tables. A cell such as `CPW-16
 
 | Section | Table rows | Row IDs | OK | MISMATCH (bug) | EXCEPTION | GAP | Probe-decided | N/A |
 |---|---|---|---|---|---|---|---|---|
-| 1 CP widget, run card | 67 | 71 | 40 | 14 | 0 | 17 | 0 | 0 |
-| 2 CP widget, Beacon | 32 | 32 | 26 | 5 | 0 | 2 | 0 | 0 |
-| 3 Live Activity | 31 | 43 | 28 | 10 | 0 | 6 | 0 | 0 |
+| 1 CP widget, run card | 67 | 71 | 41 | 13 | 0 | 17 | 0 | 0 |
+| 2 CP widget, Beacon | 32 | 32 | 27 | 4 | 0 | 2 | 0 | 0 |
+| 3 Live Activity | 31 | 43 | 29 | 9 | 0 | 6 | 0 | 0 |
 | 4 Dynamic Island | 9 | 9 | 2 | 6 | 1 | 0 | 1 | 0 |
 | 5 Unshipped CP | 2 | 4 | 0 | 0 | 3 | 0 | 0 | 1 |
 | 6 Other widgets | 54 | 54 | 28 | 19 | 2 | 1 | 1 | 3 |
 | 7 Deep links | 12 | 12 | 3 | 8 | 0 | 0 | 2 | 0 |
 | 8 App + notifications | 40 | 40 | 27 | 12 | 0 | 0 | 0 | 0 |
-| **Total** | **247** | **265** | **154** | **74** | **6** | **26** | **4** | **4** |
+| **Total** | **247** | **265** | **157** | **71** | **6** | **26** | **4** | **4** |
 
 No ASK rows remain.
 

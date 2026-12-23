@@ -7,11 +7,14 @@
 #   sim_session.sh stub         the loopback stub (outside the locks)
 #   sim_session.sh method <m>   one XCUITest method on a freshly rebooted Simulator (the renderer goes
 #                               black after ~20 launches); its TAPMATRIX-RESULT lines appended
+#   sim_session.sh method <m> <settle.jsonl>   the same on GitHub's Macs: first settle.sh, recorded there. Exit 75:
+#                               the machine didn't get calm, so the method never started and has no result
 #   sim_session.sh teardown     the stub stopped, the screenshots collected, the Simulator deleted
 # State lives in $TAPMATRIX_WORK (udid, stub pid and URL).
 set -uo pipefail
 work="$TAPMATRIX_WORK"; certs="$work/certs"; data="$work/data"; evidence="$TAPMATRIX_EVIDENCE"
 here="$(cd "$(dirname "$0")" && pwd)"
+ios_version="27.0"   # what the matrix runs on, everywhere; changing it is a change of what was tested
 cases_path="$(cd "$here/../.." && pwd)/docs/tap-matrix/cases.json"
 log() { echo "[tap-matrix sim $(date +%H:%M:%S)] $*"; }
 udid="$(cat "$work/udid" 2>/dev/null || true)"
@@ -29,11 +32,35 @@ import json, sys
 print("\n".join(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d.get("name") == sys.argv[1]))' "tapmatrix-$TAPMATRIX_RUN" 2>/dev/null
 }
 
+# Hearth's App Group on the running Simulator: its folder, or nothing.
+app_group() { xcrun simctl get_app_container "$udid" com.rohit.hearth groups 2>/dev/null | awk -F'\t' '$1=="group.com.rohit.hearth"{print $2}'; }
+
+# This run's Simulator's state as simctl tells it ("Shutdown", "Booted", ...); nothing when it can't be read.
+sim_state() {
+  xcrun simctl list devices -j 2>/dev/null | python3 -I -c '
+import json, sys
+print(next((d["state"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["udid"] == sys.argv[1]), ""))' "$udid" 2>/dev/null
+}
+
+# A case that locked the tiles' record (stub_server.py, lock_tile_record) and never got to free it, as in a stopped run: a folder
+# without write permission can't be deleted with the Simulator.
+free_tiles() {
+  [ ! -d "$1" ] || find "$1" -type d -name TileRuns ! -perm -200 -exec chmod 700 {} \; || log "a locked tile record in $1 wasn't freed"
+}
+
 case "${1:-}" in
 setup)
+  # One iOS version on every host, by name: a host with others (GitHub's image has three) must not pick its own,
+  # and a Mac that loses it doesn't start. Its build goes in the record (runtime-build).
+  # (Among those that can run the device: the hosted image also has device-specific runtimes, which `simctl create` refuses.)
   runtime_id="$(xcrun simctl list runtimes -j | python3 -I -c '
-import json,sys; rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"]]
-print(sorted(rs,key=lambda r:r["version"])[-1]["identifier"])')"
+import json,sys; dev,want=sys.argv[1:3]
+rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"] and r["version"]==want
+    and any(d.get("name")==dev for d in r.get("supportedDeviceTypes",[]))]
+if len(rs)!=1: sys.exit(f"{len(rs)} runtimes")
+print(rs[0]["identifier"], "%s (%s)" % (rs[0]["version"], rs[0]["buildversion"]))' "$TAPMATRIX_DEVICE" "$ios_version")" \
+    || { log "not exactly one iOS $ios_version runtime here runs $TAPMATRIX_DEVICE"; exit 1; }
+  echo "iOS ${runtime_id#* }" > "$work/runtime-build"; runtime_id="${runtime_id%% *}"
   echo "$runtime_id" > "$work/runtime"
   : > "$work/creating"   # from here one may exist though its id was never saved (a stop in between): teardown looks
   udid="$(xcrun simctl create "tapmatrix-$TAPMATRIX_RUN" "$TAPMATRIX_DEVICE" "$runtime_id")" || { log "simctl create failed"; exit 1; }
@@ -82,12 +109,19 @@ method)
   m="$2"; stub="$(cat "$work/stub.url")"
   [ -n "$udid" ] || { log "no Simulator (setup didn't run)"; exit 1; }
   assert_simulator "$udid"
-  xcrun simctl shutdown "$udid" >/dev/null 2>&1; xcrun simctl boot "$udid" >/dev/null 2>&1
+  # Its App Group's folder is told only while it runs. It is the same one after the restart.
+  group="$(app_group)"; [ -n "$group" ] || { xcrun simctl boot "$udid" >/dev/null 2>&1; xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1; group="$(app_group)"; }
+  xcrun simctl shutdown "$udid" >/dev/null 2>&1
+  # A running one could put the old value back over the switch set now: only a stopped one is touched (30 s to get there).
+  for _ in $(seq 1 15); do state="$(sim_state)"; [ "$state" != Shutdown ] || break; sleep 2; done
+  [ "$state" = Shutdown ] || { log "  $m: NOT STARTED: the Simulator didn't shut down (it says: ${state:-nothing})"; exit 1; }
+  said="$(python3 -I "$here/safety_alerts.py" "$cases_path" "$m" "$group" 2>&1)" || { log "  $m: NOT STARTED: $said"; exit 1; }
+  [ -z "$said" ] || log "  $m: $said"
+  xcrun simctl boot "$udid" >/dev/null 2>&1
   xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1
   # Each method starts with no brain command in flight: the last one (a hang method's accept, still
   # "working" for 65 s and its "didn't answer" note for 5 min) is the app's record by design, but it
   # leaked into the next method's cards (rerun 3: B-idle drew "Still working…" and lost its Join key).
-  group="$(xcrun simctl get_app_container "$udid" com.rohit.hearth groups 2>/dev/null | awk -F'\t' '$1=="group.com.rohit.hearth"{print $2}')"
   if [ -n "$group" ] && [ -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" ]; then
     rm -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" && log "  $m: the previous method's brain command record cleared"
   fi
@@ -122,25 +156,37 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   if ! xcrun simctl listapps "$udid" 2>/dev/null | plutil -convert json -o "$work/apps.json" - 2>/dev/null; then
     log "  $m: the Simulator's apps can't be listed"; rm -f "$work/apps.json"
   fi
+  # GitHub's Macs only (ci_shard.sh names the file): the last thing before the tests, so nothing above sets the load off
+  # again after it, and outside the watchdog's 60 min.
+  # The tests' own start raises the load again: it is kept too, now and every 30 s while they run, to set beside each result's
+  # time. Only kept: no result depends on it.
+  during() { [ -z "$1" ] || printf '{"method":"%s","during":true,"at":%d,"load":"%s"}\n' "$m" "$(date +%s)" "$(sysctl -n vm.loadavg | awk '{print $2}')" >> "$1"; }
+  if [ -n "${3:-}" ]; then bash "$here/settle.sh" "$m" "$3" || exit 75; fi
+  during "${3:-}"; sampled=$(date +%s)
+  # The shared Mac runs tests at background priority; a GitHub-hosted runner is this run's alone, and
+  # there background throttling only slows every method (scheduling only: nothing tested changes).
+  nice=(taskpolicy -b); [ "${GITHUB_ACTIONS:-}" = true ] && nice=()
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
   TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" TEST_RUNNER_TAPMATRIX_SCOPE_ROWS="${TAPMATRIX_SCOPE_ROWS:-}" \
   TEST_RUNNER_TAPMATRIX_APPS="$work/apps.json" \
-  taskpolicy -b xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
+  ${nice[@]+"${nice[@]}"} xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
     -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$evidence/$m.xcresult" \
     -collect-test-diagnostics never \
     > "$work/test-$m.log" 2>&1 &
   xb=$!
   # Watchdog (it holds both locks while it runs): xcodebuild has been seen to linger after its tests
-  # finished (2026-12-20, ~8 min). 5 min after the suite's end line, or at method_limit, it is stopped.
-  method_limit=6000   # 100 min in all: a Lights Gate has 69 taps at 57 s (60 min stopped it, 2026-12-22)
+  # finished (2026-12-20, ~8 min). 5 min after the suite's end line, or at its limit (method_limit.py: 60 min,
+  # and more for a Gate and the long methods beside keys), it is stopped.
+  limit="$(python3 -I "$here/method_limit.py" "$cases_path" "$m")" || limit=3600
   started=$(date +%s); ended=""; watchdog=false; lost=""
   while kill -0 "$xb" 2>/dev/null; do
     now=$(date +%s)
+    [ $((now - sampled)) -lt 30 ] || { during "${3:-}"; sampled=$now; }
     if [ -z "$ended" ] && grep -q "Test Suite 'Selected tests' \(passed\|failed\)" "$work/test-$m.log" 2>/dev/null; then ended=$now; fi
     # 5 min after the suite's end (xcodebuild writes a large result bundle after a long method:
-    # recorded run 1 stopped 6 methods at 60 s), method_limit in all. A stop still fails the record.
-    if { [ -n "$ended" ] && [ $((now - ended)) -gt 300 ]; } || [ $((now - started)) -gt "$method_limit" ]; then
-      log "  $m: xcodebuild lingered; stopped by the watchdog"; watchdog=true; kill "$xb" 2>/dev/null; sleep 3; kill -9 "$xb" 2>/dev/null
+    # recorded run 1 stopped 6 methods at 60 s), 60 min in all. A stop still fails the record.
+    if { [ -n "$ended" ] && [ $((now - ended)) -gt 300 ]; } || [ $((now - started)) -gt "$limit" ]; then
+      log "  $m: xcodebuild lingered; stopped by the watchdog after $(( (now - started) / 60 )) min (its limit: $((limit / 60)) min)"; watchdog=true; kill "$xb" 2>/dev/null; sleep 3; kill -9 "$xb" 2>/dev/null
       break
     fi
     sleep 5
@@ -195,6 +241,7 @@ teardown)
     [ -z "$udid" ] || runner="$(xcrun simctl get_app_container "$udid" com.rohit.hearth.tapmatrixtests.xctrunner data 2>/dev/null)"
     [ -n "${runner:-}" ] && [ -d "$runner/Documents/renders" ] && cp -R "$runner/Documents/renders" "$evidence/shots"
     for each in $udid $(made_here | grep -vx "${udid:-none}"); do
+      free_tiles "$HOME/Library/Developer/CoreSimulator/Devices/$each/data/Containers/Shared/AppGroup"
       xcrun simctl shutdown "$each" >/dev/null 2>&1
       xcrun simctl delete "$each" >/dev/null 2>&1 || log "Simulator $each (tapmatrix-$TAPMATRIX_RUN) wasn't deleted: it is LEFT"
     done

@@ -27,4 +27,36 @@ fi
 echo "ok   no tap-matrix script names a device destination or tool"
 grep -n "simctl install\|simctl uninstall" "$here"/sim_session.sh | grep -q "uninstall" && { echo "FAIL simctl uninstall used"; exit 1; } || echo "ok   nothing is uninstalled; installs go only to the checked Simulator"
 grep -q 'assert_simulator "$udid"' "$here/sim_session.sh" && echo "ok   every Simulator step checks its UDID first" || { echo "FAIL no UDID check"; exit 1; }
+# A method's limit against a hang: 60 min, 120 for a Gate, and its own for the nine long ones beside keys, each of them in a full run.
+PYTHONPATH="$here" python3 - "$here/../../docs/tap-matrix/cases.json" <<'PY' && echo "ok   an ordinary method keeps 60 min; a Gate has 120; only the nine named have their own; a new one beside keys has to be placed" || { echo "FAIL the methods' limits"; exit 1; }
+import json, sys
+import method_limit as l
+groups = json.load(open(sys.argv[1]))["groups"]; at = {m: l.seconds(groups, m) for m in {g["method"] for g in groups}}
+gates = {g["method"] for g in groups if g.get("alone")}; full = {g["method"] for g in groups if not g.get("proofOnly")}
+assert gates and all(at[m] == 7200 for m in gates) and not gates & set(l.NEAR)
+assert set(l.NEAR) <= full and len(l.NEAR) == 9 and all(m.startswith("testNear") and 3600 < at[m] <= 133 * 60 for m in l.NEAR), l.NEAR
+assert all(s == 3600 for m, s in at.items() if m not in gates and m not in l.NEAR) and at["testWidget00"] == at["testNearLightsLargeEdges0"] == 3600
+assert l.seconds([], "testGone") == 3600 and l.seconds([{"method": "testNearNewGate", "alone": True}], "testNearNewGate") == 7200
+assert not l.unplaced(groups), ("a method beside keys in neither list", l.unplaced(groups))
+assert l.unplaced(groups + [{"method": "testNearNew", "ownRead": "x"}]) == ["testNearNew"], "a new one would get 60 min by oversight"
+assert l.unplaced([g for g in groups if g["method"] != "testNearLightsLarge"]) == ["testNearLightsLarge"], "a name that is gone"
+PY
+grep -q 'limit="$(python3 -I "$here/method_limit.py" "$cases_path" "$m")" || limit=3600' "$here/sim_session.sh" && grep -q -- '-gt "$limit" \]' "$here/sim_session.sh" \
+  && grep -q 'its limit: $((limit / 60)) min' "$here/sim_session.sh" && echo "ok   the session stops a method at that limit, and says which it was" || { echo "FAIL the session doesn't use the limit"; exit 1; }
+# Safety alerts: off for every method but those whose groups ask for it, set between the Simulator's stop and its start.
+PYTHONPATH="$here" python3 - "$t" "$here" <<'PY' && echo "ok   Safety alerts: on only where a method's groups say so, one key, and set while the Simulator is stopped" || { echo "FAIL safety alerts"; exit 1; }
+import os, plistlib, sys
+import safety_alerts as a
+t, here = sys.argv[1:]; p = os.path.join(t, "Library/Preferences/group.com.rohit.hearth.plist"); held = lambda: plistlib.load(open(p, "rb"))
+assert a.set_switch(t, False) is False and not os.path.exists(p), "a new install is left alone"
+assert a.set_switch(t, True) is False and held() == {a.KEY: True} and a.set_switch(t, True) is True
+plistlib.dump({a.KEY: True, "x": [1]}, open(p, "wb")); assert a.set_switch(t, False) is True and held() == {"x": [1]}
+g = [{"method": "m", "seed": {"safetyAlerts": True}}, {"method": "n", "seed": {}}, {"method": "o"}]
+assert a.wanted(g, "m") and not a.wanted(g, "n") and not a.wanted(g, "o") and not a.wanted(g, "testSelfX")
+try: a.wanted(g + [{"method": "m", "seed": {}}], "m"); raise SystemExit("a method with both was taken")
+except ValueError: pass
+s = open(here + "/sim_session.sh").read(); s = s[s.index("\nmethod)"):]
+assert s.index('simctl shutdown "$udid"') < s.index("safety_alerts.py") < s.rindex('simctl boot "$udid"') < s.index("xcodebuild test-without-building"), "not between the stop and the start"
+assert f'"{a.KEY}"' in open(here + "/../../Shared/HouseFeaturesStore.swift").read(), "the app's own key changed"
+PY
 echo "sim_only: all tests passed"

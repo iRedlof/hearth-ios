@@ -13,6 +13,7 @@ import HearthKit
 /// - While a stub is set, every URL Hearth is asked to open (`onOpenURL`, `openFirst`) is posted to
 ///   the stub (`POST /_stub/event`), so "opens ChargePoint app" is proven on a Simulator that has
 ///   no ChargePoint app.
+/// - `-tapMatrixRoutine`, `-tapMatrixDays`: settings lent to one case (`lendSettings`).
 /// - `-tapMatrixExport`: writes the stub's data to Documents/tap-matrix/: each card stage's brain
 ///   snapshot (`stages/<id>.json`, the phone view exactly as the stage catalog's) and the demo
 ///   house's Home Assistant answers (`ha.json`).
@@ -21,11 +22,16 @@ enum TapMatrixSeams {
     static let stubOffFlag = "-tapMatrixStubOff"
     static let placeholderFlag = "-tapMatrixPlaceholder"
     static let noDoorFlag = "-tapMatrixNoDoor"
+    static let noAlarmFlag = "-tapMatrixNoAlarm"
     static let noGarageFlag = "-tapMatrixNoGarage"
     static let signedOutFlag = "-tapMatrixSignedOut"
     static let signInAfterFlag = "-tapMatrixSignInAfter"
     static let exportFlag = "-tapMatrixExport"
+    static let routineFlag = "-tapMatrixRoutine"
+    static let daysFlag = "-tapMatrixDays"
     private static let stubKey = "tapMatrix.stub"
+    private static let routineLentKey = "tapMatrix.routineLent"
+    private static let daysLentKey = "tapMatrix.daysLent"
     static let stubToken = "tap-matrix-stub-token"
 
     private static var defaults: UserDefaults? { UserDefaults(suiteName: HaConfigStore.appGroup) }
@@ -46,6 +52,7 @@ enum TapMatrixSeams {
     static func applyLaunchArguments() {
         #if targetEnvironment(simulator)
         if arguments.contains(stubOffFlag) {
+            lendSettings()
             defaults?.removeObject(forKey: stubKey)
             do { try HaConfigStore.clear() } catch { NSLog("[TapMatrix] clearing the stub config failed: \(error)") }
             WidgetReloads.all(.app)
@@ -57,6 +64,7 @@ enum TapMatrixSeams {
             NSLog("[TapMatrix] refused stub \(raw): only https://127.0.0.1 or https://localhost")
             return
         }
+        lendSettings()
         // CPB-PLACEHOLDER: the ChargePoint widget draws its placeholder entry while this seed lasts;
         // any other stub launch removes it, so it never outlives its case.
         if arguments.contains(placeholderFlag) {
@@ -73,6 +81,7 @@ enum TapMatrixSeams {
             config.lockId = ""; config.garageId = nil
             config.doorIdsJson = #"["binary_sensor.back_door","binary_sensor.patio_door"]"#
         }
+        if arguments.contains(noAlarmFlag) { config.entityId = "" }   // APP-GOODNIGHT-ADDALARM: connected, no alarm chosen
         // W-NEAR-*: the alarm card's single door row. "" is None; nil is "never chosen", and Hearth then takes the one garage in Doors.
         // It leaves Doors too: there, a garage that isn't the card's own is a plain "Garage" line of the door table.
         if arguments.contains(noGarageFlag) {
@@ -102,6 +111,47 @@ enum TapMatrixSeams {
         #else
         NSLog("[TapMatrix] seams run on the Simulator only")
         #endif
+    }
+
+    /// APP-SWITCH-ROUTINES-* and -COMMUTE-DAYS / -LASTDAY: what such a case changes on this phone is only lent. `-tapMatrixRoutine`
+    /// turns Routines on with one routine learned; `-tapMatrixDays` lets the commute days stay as they were tapped. The first launch
+    /// with the stub flag, or the stub-off one, that doesn't ask for it puts back what was there before, ahead of any widget's read, however the case ended.
+    private static func lendSettings() {
+        // What was there before: kept once, at the first launch that borrows it.
+        if arguments.contains(routineFlag) {
+            if defaults?.object(forKey: routineLentKey) == nil {
+                do {
+                    let history = try JSONEncoder().encode(ActionHistoryStore.load())
+                    defaults?.set(["on": HouseFeaturesStore.routinesEnabled, "history": history] as [String: Any], forKey: routineLentKey)
+                } catch { return NSLog("[TapMatrix] no routine lent, what was there can't be kept: \(error)") }
+            }
+            HouseFeaturesStore.routinesEnabled = true
+            ActionHistoryStore.save(learnedRoutine(now: Date()))
+        } else if let was = defaults?.dictionary(forKey: routineLentKey) {
+            HouseFeaturesStore.routinesEnabled = was["on"] as? Bool ?? false
+            do { ActionHistoryStore.save(try JSONDecoder().decode([ActionHistoryRecord].self, from: was["history"] as? Data ?? Data())) } catch {
+                NSLog("[TapMatrix] the history before can't be read, none is left: \(error)")
+                ActionHistoryStore.save([])
+            }
+            defaults?.removeObject(forKey: routineLentKey)
+        }
+        if arguments.contains(daysFlag) {
+            if defaults?.object(forKey: daysLentKey) == nil { defaults?.set(CommuteStore.window.days.sorted(), forKey: daysLentKey) }
+        } else if let was = defaults?.array(forKey: daysLentKey) as? [Int] {
+            var window = CommuteStore.window
+            window.days = Set(was)
+            CommuteStore.window = window
+            defaults?.removeObject(forKey: daysLentKey)
+        }
+    }
+
+    /// The same two lights at 9:00 on each of the last six days: more than the four in seven that RoutinesSuggester asks for.
+    private static func learnedRoutine(now: Date) -> [ActionHistoryRecord] {
+        (1...6).compactMap { ago in
+            Calendar.current.date(byAdding: .day, value: -ago, to: now)
+                .flatMap { Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: $0) }
+                .map { ActionHistoryRecord(timestamp: $0, entityIDs: ["light.kitchen", "light.living_room"], sourceKey: "tapMatrix") }
+        }
     }
 
     /// One opened URL, told to the stub (fire and forget: the harness reads the stub's log).

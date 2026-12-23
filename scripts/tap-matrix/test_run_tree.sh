@@ -124,7 +124,8 @@ full_setup() {   # full_setup <run.sh>: the throwaway repo again, now with every
   setup "$1"; plists OLD 1; mkdir -p "$t/cache"; rm -rf "$t/calls" "$t/hangs" "$t/build.who" "$t/dd" "$locks"/* "$t/evidence"; : > "$t/calls"; mkdir -p docs/tap-matrix
   cp scripts/tap-matrix/cases.py scripts/tap-matrix/coverage.py; cp scripts/tap-matrix/cases.py scripts/tap-matrix/build_identity.py
   printf 'import os\ndef known_allowed(entry, scope): return False\nif __name__ == "__main__": open(os.environ["T"] + "/calls", "a").write("RECORD\\n")\n' > scripts/tap-matrix/record.py
-  cp "$here/scope_rows.py" "$here/symptoms.py" scripts/tap-matrix/
+  cp "$here/scope_rows.py" "$here/symptoms.py" "$here/release_xcode.py" "$here/ci_part.py" scripts/tap-matrix/
+  mkdir -p .github/workflows; cp "$here/../../docs/tap-matrix/release-xcode.json" docs/tap-matrix/; cp "$here/../../.github/workflows/ios-release.yml" .github/workflows/
   printf 'echo "$*" >> "$T/calls"; echo "ROWS=$TAPMATRIX_SCOPE_ROWS" >> "$T/calls"\n[ "${HANG_AT:-}" = "$*" ] && { hang & hang; }\n[ "${SWAP_AT:-}" = "$*" ] && swap "$SWAP"\n[ "$*" = teardown ] && { for p in $(cat "$T/hangs" 2>/dev/null); do ! kill -0 "$p" 2>/dev/null || echo "the Simulator was deleted while the step still ran" >> "$T/early"; done; sleep 1; echo TEARDOWN-DONE >> "$T/calls"; }\n[ "${FAIL_AT:-}" != "$*" ]\n' > scripts/tap-matrix/sim_session.sh
   echo '{"groups":[{"id":"g","surface":"s","method":"testLast"}]}' > docs/tap-matrix/cases.json; echo '{"rows":[{"id":"R-IN"},{"id":"R-OUT"}]}' > docs/tap-matrix/intent-table.json; echo '{"rows":{}}' > docs/tap-matrix/known-failing.json
   echo '{"s":{"rows":["R-IN"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}},"none":{"rows":["X-*"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}}}' > docs/tap-matrix/scopes.json
@@ -135,29 +136,47 @@ def put(src, dst, *subs):
     s = open(src).read()
     for a, b in subs: assert a in s, a; s = s.replace(a, b)
     open(dst, "w").write(s)
-put("scripts/tap-matrix/run.sh", "scripts/tap-matrix/run.sh", ("/tmp/hearth-locks", t + "/locks"), ("/Volumes/xHome/DevCache/tapmatrix-dd/$short", t + "/dd"), ("/Volumes/xHome/DevCache", t + "/cache"), ("--within 60", "--within 2"), ("minutes * 60", "minutes * 10"), ("$(seq 1 40)", "$(seq 1 6)"))
+put("scripts/tap-matrix/run.sh", "scripts/tap-matrix/run.sh", ("/tmp/hearth-locks", t + "/locks"), ("/Volumes/xHome/Github/hearth-task-artifacts/tap-matrix/runs", t + "/evidence"), ("/Volumes/xHome/DevCache/tapmatrix-dd/$short", t + "/dd"), ("/Volumes/xHome/DevCache", t + "/cache"), ("--within 60", "--within 2"), ("minutes * 60", "minutes * 10"), ("$(seq 1 40)", "$(seq 1 6)"))
 put(tool, "scripts/tap-matrix/toolchain.py", ("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/Info.plist", t + "/coresim.plist"),
     ('os.environ.get("DEVELOPER_DIR")', repr(t + "/X.app/Contents/Developer")))   # not the env: git and python3 are Xcode shims on a Mac
 PY
   git add -A; git commit -qm full
 }
 full() { env T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh --no-record --keep ${SCOPE:+--scope "$SCOPE"}; }
+# (No evidence root in its environment: that's an override, which a recorded run refuses before anything else.)
+recorded() { env -u TAPMATRIX_EVIDENCE_ROOT T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh; }
 expect() {   # expect <label> <command…>: a check on what the last run left
   local label="$1"; shift
   if "$@"; then [ -n "${VERBOSE:-}" ] && echo "ok   $label"; else [ -n "${VERBOSE:-}" ] && echo "FAIL $label"; fails=$((fails + 1)); fi
 }
 called() { grep -qx -- "$1" "$t/calls"; }
 not() { ! "$@"; }
-voided() { [ -n "$(find "$t/evidence" -name VOID.txt)" ] && [ -z "$(find "$t/evidence" -name results.jsonl)" ] && [ ! -d "$t/dd" ] && ! called RECORD; }
+voided() { [ -n "$(find "$t/evidence" -name VOID.txt)" ] && [ -z "$(find "$t/evidence" -name results.jsonl -not -path '*/local-*')" ] && [ ! -d "$t/dd" ] && ! called RECORD; }
 toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
   local total=0   # a mutant's suite stops at its first failure (caught): each is a whole run
   caught() { [ -z "${VERBOSE:-}" ] && [ $((total + fails)) -gt 0 ] && cd "$here"; }
   full_setup "$1"; fails=0
   check "an unchanged toolchain: the run finishes and writes its record" 0 "toolchain: Xcode 27.0 Build version OLD, CoreSimulator 1" "RUN VOID" -- full
   expect "... it recorded" called RECORD
+  expect "... what it found is kept in a folder of its own, for a later split run to name" bash -c "grep -q '\"part\": \"local\"' '$t/evidence'/*/local-*/part.json"
   expect "the lock notes hold a time, not a literal \$(date)" bash -c "grep -Eq 'released [0-9:]{8}' '$t/build.who' && ! grep -q 'date +' '$t/build.who' '$locks'/*.who"
   total=$fails; fails=0; caught && return 1
   caught && return 1
+  full_setup "$1"
+  check "a run by another Xcode than the release's says at the start that it can't count" 0 "THIS RUN CAN'T COUNT FOR A RELEASE: built with Xcode OLD" - -- full
+  full_setup "$1"
+  check "... and a recorded one isn't started" 2 "a recorded run would be refused by the gate" - -- recorded
+  expect "... nothing was built" not called BUILD
+  expect "... and nothing recorded" not called RECORD
+  caught && return 1
+  full_setup "$1"
+  check "a part whose build can't be fetched stops" 1 "run 77's build can't be used" - -- env -u TAPMATRIX_EVIDENCE_ROOT T="$t" PATH="$bin:$PATH" bash scripts/tap-matrix/run.sh --part 77:2
+  expect "... and is no attempt: nothing was tapped" bash -c "[ -d '$t/evidence' ] && [ -z \"\$(find '$t/evidence' -name 'attempt-*')\" ]"
+  check "a part without its number isn't started" 2 "the number of the Mac's part" - -- env -u TAPMATRIX_EVIDENCE_ROOT T="$t" PATH="$bin:$PATH" bash scripts/tap-matrix/run.sh --part 77
+  caught && return 1
+  # (Only on the real file: a whole run.) The stub record.py writes no file, so only how far it got is checked.
+  [ -z "${VERBOSE:-}" ] || { full_setup "$1"; plists 27A266a 1; recorded > "$t/out" 2>&1; sed -n 's/^TAPMATRIX-DIR //p' "$t/out" >> "$made"
+    expect "a recorded run by the release's Xcode is started, built and recorded" bash -c "grep -qx BUILD '$t/calls' && grep -qx RECORD '$t/calls' && ! grep -q \"CAN'T COUNT\" '$t/out'"; }
   full_setup "$1"
   check "a full run started with a scope list in its environment finishes" 0 "done (session" - -- full TAPMATRIX_SCOPE_ROWS=/tmp/x.json
   expect "... and taps everything: no list reaches the tests" bash -c "grep -qx 'ROWS=' '$t/calls' && ! grep -q 'ROWS=.' '$t/calls'"
@@ -171,6 +190,13 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
     what="${at##* }"; full_setup "$1"; fails=0
     check "$what changed at '${at% *}': void, exit 4" 4 "RUN VOID" - -- full SWAP_AT="${at% *}" SWAP="$what"
     expect "... no record, results set aside, DerivedData deleted" voided
+    # A run that had begun is still kept for a later split run to name, as void; one that stopped at its build never tapped.
+    case "$at" in method*) expect "... and its kept findings say void" bash -c "grep -q '\"void\": true' '$t/evidence'/*/local-*/part.json" ;; esac
+    # The next run of the commit, once Xcode is steady again: it would take the void run's results for its own.
+    case "$at" in "method testLast xcode")
+      check "... the next run doesn't start beside a void run's results" 2 "holds a void run's results. Keep them" "TEST BUILD" -- full
+      expect "... which are still there" bash -c "[ -n \"\$(find '$t/evidence' -name VOID.txt)\" ] && [ -n \"\$(find '$t/evidence' -name results.void.jsonl -not -path '*/local-*')\" ]" ;;
+    esac
     case "$at" in
       build*) expect "... and no Simulator was made" not called setup ;;
       *testSelfResolver*) expect "... and no later method ran" not called "method testLast"; expect "... torn down" called teardown ;;
@@ -247,6 +273,7 @@ stop_suite() {   # stop_suite <run.sh>: the number of failed checks
     fi
     expect "... its processes are gone" none_left
     expect "... in order: the step gone, the Simulator deleted, then the locks free" [ ! -s "$t/early" ]
+    [ -z "${VERBOSE:-}" ] || [ ! -s "$t/early" ] || sed 's/^/     /' "$t/early"   # which of them was early
     expect "... and both are free now" both_free
     expect "... no later step ran" not called "method testSelfLockJudge"
     expect "... no record" not called RECORD
@@ -268,6 +295,27 @@ full_limited() {   # its own cap, for a limit that does nothing
   ! kill -0 "$p" 2>/dev/null || { echo "STILL RUNNING"; kill -KILL "$p"; }
   wait "$p"; rc=$?; cat "$t/out"; return $rc
 }
+# A killed step is waited for until it is gone (2026-12-22: under load the Simulator's deletion began before it was). Here
+# the killed process stays 2 s, until its parent collects it. stop_pids is run.sh's own, only its 20 s of asking cut to 1.
+waits_for_the_killed() {   # waits_for_the_killed <run.sh>
+sed -n '/^stop_pids() {/,/^}/p' "$1" | sed 's/seq 1 40/seq 1 2/' > "$t/stop_pids"; grep -q "KILL" "$t/stop_pids" || return 1
+  python3 -I - "$t/stop_pids" <<'PY'
+import signal, subprocess, sys, time
+step = subprocess.Popen(["bash", "-c", "trap '' TERM; echo up; while :; do sleep 0.2; done"], stdout=subprocess.PIPE)
+step.stdout.readline()
+stop = subprocess.Popen(["bash", "-c", '. "$1"; stop_pids "$2"', "_", sys.argv[1], str(step.pid)])
+time.sleep(3.5)   # asked for 1 s, then killed: dead by now, but not collected
+early = stop.poll() is not None
+killed = step.wait(5) == -signal.SIGKILL
+stop.wait(15)
+sys.exit(0 if killed and not early else 1)
+PY
+}
+waits_for_the_killed "$here/run.sh" || { echo "FAIL a killed step is waited for until it is gone"; exit 1; }
+echo "ok   a killed step is waited for until it is gone"
+sed 's/seq 1 100/seq 1 0/' "$here/run.sh" > "$t/no-wait.sh"; ! cmp -s "$here/run.sh" "$t/no-wait.sh" || { echo "FAIL the mutant changed nothing"; exit 1; }
+! waits_for_the_killed "$t/no-wait.sh" || { echo "FAIL mutant not caught: a killed step isn't waited for"; exit 1; }
+echo "ok   mutant caught: a killed step isn't waited for"
 VERBOSE=1 stop_suite "$here/run.sh"; real=$?
 [ "$real" = 0 ] || { echo "run tree: $real stop checks failed on the real run.sh"; exit 1; }
 suite() { stop_suite "$1"; }   # each mutant answers to the one stop it breaks (each is a whole run)
@@ -283,6 +331,70 @@ STOP_CASE="TERM|method testSelfEvidence|"
 mutant "a stop doesn't tear down" '  finish || log "stopped: the clean-up failed"' ':'
 STOP_CASE="limit|method testSelfEvidence|"
 mutant "the time limit does nothing" 'sleep $((minutes * 60)); kill -TERM $$' 'sleep $((minutes * 60)); :'
+# --- A second run beside the first (--side b): its own locks, and neither its end nor its stop touches the first run ---
+side_suite() {   # side_suite <run.sh>: the number of failed checks
+  local a b i notes; fails=0; full_setup "$1"; real_lock; mkdir -p "$t/dd/Build/Products/Debug-iphonesimulator/Hearth.app" "$t/evidence-b"
+  second() { env T="$t" PATH="$bin:$PATH" TAPMATRIX_EVIDENCE_ROOT="$t/evidence-b" "$@"; }
+  notes() { cat "$locks/xcodebuild.who" "$locks/sim-03.who"; }
+  hung() { for i in $(seq 1 120); do [ "$(cat "$t/hangs" 2>/dev/null | wc -l)" -ge "$1" ] && return 0; sleep 0.25; done; return 1; }
+  untouched() { [ "$(notes)" = "$notes" ] && kill -0 "$a" 2>/dev/null && ! lock_free "$locks/xcodebuild.lock" && ! lock_free "$locks/sim-03.lock"; }
+  local with="--no-record --no-build --keep --minutes 4 --side b"
+  env T="$t" PATH="$bin:$PATH" HANG_AT="method testSelfEvidence" bash scripts/tap-matrix/run.sh --no-record --keep > "$t/out" 2>&1 & a=$!
+  hung 2; notes="$(notes)"; tree_of "$a" > "$t/pids"
+  check "a second run beside a running one finishes" 0 "done (session" "stopped" -- second bash scripts/tap-matrix/run.sh $with --only testLast
+  expect "... it had its own locks, and let them go" bash -c "grep -q '^free' '$locks/xcodebuild-b.who' && grep -q '^free' '$locks/sim-04.who'"
+  expect "... what it found lies in its own folder" bash -c "[ -n \"\$(find '$t/evidence-b' -name results.jsonl)\" ]"
+  expect "... and the first run goes on, its locks its own" untouched
+  # (Started here, not through a function: the signal has to reach run.sh itself.)
+  env T="$t" PATH="$bin:$PATH" TAPMATRIX_EVIDENCE_ROOT="$t/evidence-b" HANG_AT="method testSelfEvidence" bash scripts/tap-matrix/run.sh $with --only testLast > "$t/out-b" 2>&1 & b=$!
+  hung 4; kill -TERM "$b"; wait "$b"; expect "a stop of the second run ends it" [ $? = 143 ]
+  expect "... its locks are free" bash -c "grep -q '^free' '$locks/xcodebuild-b.who'"
+  expect "... and the first run goes on, its locks its own (2)" untouched
+  kill -TERM "$a"; wait "$a"; for i in $(cat "$t/hangs"); do kill -KILL "$i" 2>/dev/null; done
+  sed -n 's/^TAPMATRIX-DIR //p' "$t/out" "$t/out-b" >> "$made"
+  echo '{"groups":[{"id":"g","surface":"s","method":"testLast","alone":true}]}' > docs/tap-matrix/cases.json; git commit -qam gate
+  check "a Gate isn't started beside another run" 2 "testLast runs with no other run beside it" REACHED-GUARD -- second bash scripts/tap-matrix/run.sh $with --only testLast
+  check "... nor a near-key method" 2 "testNearX runs with no other run beside it" REACHED-GUARD -- second bash scripts/tap-matrix/run.sh $with --only testNearX
+  check "... nor anything but practice" 2 "is practice" REACHED-GUARD -- second bash scripts/tap-matrix/run.sh --no-record --keep --side b --only testLast
+  check "... nor without a folder of its own" 2 "is practice" REACHED-GUARD -- env -u TAPMATRIX_EVIDENCE_ROOT T="$t" PATH="$bin:$PATH" bash scripts/tap-matrix/run.sh $with --only testLast
+  check "... and there is no third place" 2 "takes b" REACHED-GUARD -- second bash scripts/tap-matrix/run.sh --no-record --side c --only testLast
+  cd "$here"; return $fails
+}
+VERBOSE=1 side_suite "$here/run.sh"; real=$?
+[ "$real" = 0 ] || { echo "run tree: $real checks of the second place failed on the real run.sh"; exit 1; }
+suite() { side_suite "$1"; }
+mutant "the second run takes the first one's locks" '  build_lock=xcodebuild-b; sim_lock=sim-04' '  :'
+mutant "a stop of the second run writes in the first one's notes" 'for who in "$build_lock" "$sim_lock"; do' 'for who in xcodebuild sim-03; do'
+mutant "a near-key method beside another run" ' or m.startswith("testNear")' ''
+# A step that can't be ended: run.sh's KILL does nothing here, as with a process the system can't end. It says so and ends as
+# failed; the Simulator stays, and the locks stay taken until the step is gone.
+stuck_suite() {   # stuck_suite <run.sh>: the number of failed checks
+  local p rc i; fails=0
+  sed 's/for p in \$left; do kill -KILL "\$p" 2>\/dev\/null || true; done/:/' "$1" > "$t/unkillable.sh"; ! cmp -s "$1" "$t/unkillable.sh" || return 99
+  full_setup "$t/unkillable.sh"; real_lock
+  env T="$t" PATH="$bin:$PATH" DEAF=1 HANG_AT="method testSelfEvidence" bash scripts/tap-matrix/run.sh --no-record --keep > "$t/out" 2>&1 & p=$!
+  for i in $(seq 1 240); do [ "$(cat "$t/hangs" 2>/dev/null | wc -l)" -ge 2 ] && break; sleep 0.25; done
+  kill -TERM "$p"; wait "$p"; rc=$?
+  expect "a step that can't be ended: the run ends as failed" [ "$rc" = 1 ]
+  expect "... and says so" grep -q "STOP FAILED: still there" "$t/out"
+  expect "... never that nothing is left" not grep -q "nothing of this run is left running" "$t/out"
+  expect "... the Simulator is left in place" not called teardown
+  expect "... no later step ran" not called "method testSelfLockJudge"
+  sleep 1
+  expect "... the build lock stays taken" not lock_free "$locks/xcodebuild.lock"
+  expect "... the Simulator's too" not lock_free "$locks/sim-03.lock"
+  expect "... and their notes say why" bash -c "grep -q 'be ended' '$locks/xcodebuild.who' && grep -q 'be ended' '$locks/sim-03.who'"
+  for p in $(cat "$t/hangs"); do kill -KILL "$p" 2>/dev/null; done
+  for i in $(seq 1 100); do both_free && let_go method && break; sleep 0.1; done
+  expect "... once the step is gone both are free, and say so" bash -c "grep -q '^free' '$locks/xcodebuild.who' && grep -q '^free' '$locks/sim-03.who'"
+  expect "... really free" both_free
+  sed -n 's/^TAPMATRIX-DIR //p' "$t/out" >> "$made"; cd "$here"; return $fails
+}
+VERBOSE=1 stuck_suite "$here/run.sh"; real=$?
+[ "$real" = 0 ] || { echo "run tree: $real checks of a step that can't be ended failed on the real run.sh"; exit 1; }
+suite() { stuck_suite "$1"; }
+mutant "the Simulator is deleted under a step that can't be ended" '|| stuck="$left"' '|| true'
+mutant "the locks go though the step is still there" 'echo "$stuck" > "$stopping"' ':'
 # A stop while it only waits for the lock: it leaves at once, and the lock stays with who has it.
 STOP_CASE=""; full_setup "$here/run.sh"; real_lock; VERBOSE=1; fails=0
 "$bin/lockf" -k "$locks/xcodebuild.lock" sleep 60 & holder=$!
@@ -299,6 +411,10 @@ stub_lock
 VERBOSE=1 toolchain_suite "$here/run.sh"; real=$?
 [ "$real" = 0 ] || { echo "run tree: $real toolchain checks failed on the real run.sh"; exit 1; }
 suite() { toolchain_suite "$1"; }   # the mutants below answer to the toolchain checks
+mutant "a recorded run by another Xcode starts" '[ "$record" = 0 ] || { log "a recorded run would be refused by the gate; not started (--no-record to try)"; exit 2; }' ':'
+mutant "the release's Xcode not looked at" 'if [ -z "$part" ] && ! other=' 'if false && ! other='
+mutant "a run's findings aren't kept" 'mkdir -p "$ledger"; keep_ledger; fi' 'ledger=""; fi'
+mutant "a part that never started counts as an attempt" '|| rm -rf "$partdir"' '|| true'
 mutant "no check after the build" 'same_toolchain "after the build"' 'true'
 mutant "no check between methods" 'same_toolchain "before $m"' 'true'
 mutant "no check at the end" 'same_toolchain "at the end"' 'true'
@@ -306,6 +422,7 @@ mutant "a failed setup not checked" 'same_toolchain "at the Simulator setup"; ' 
 mutant "a void run keeps its DerivedData" '  rm -rf "$dd"
   exit 4' '  exit 4'
 mutant "a void run exits like a failure" 'exit 4' 'exit 1'
+mutant "a run started beside a void run's results" 'then start again"; exit 2' 'then start again"'
 mutant "a scope list from outside reaches a full run" 'TAPMATRIX_SCOPE_ROWS=""' ':'
 mutant "the Mac's own disk not checked" 'enough_space /tmp 10 && ' ''
 mutant "the build disk not checked" '&& enough_space /Volumes/xHome/DevCache 30 ' ''

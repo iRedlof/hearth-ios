@@ -142,6 +142,8 @@ def completeness(args, cases, results, in_scope):
         rules = ((g.get("discover") or {}).get("rules") or []) + (g.get("near") or [])
         if rules and any(in_scope(r["row"]) for r in rules) and g["id"] not in discovered:
             faults.append({"group": g["id"], "target": "discovery", "detail": "discovery never read this card"})
+        if g.get("onlyKeys") and in_scope("DI-X-KEYS") and g["id"] not in discovered:   # read and exactly these, or its failure says why
+            faults.append({"group": g["id"], "target": "keys", "detail": "its list of keys was never read, or isn't exactly the expected one"})
         # Each group answers for its own gated keys (cases.py GATED_KEYS): one widget's ↻ never stands for another's.
         for key in g.get("gated", []):
             if in_scope(key["row"]) and not any(r.get("group") == g["id"] and r.get("row") == key["row"]
@@ -150,13 +152,19 @@ def completeness(args, cases, results, in_scope):
     return faults
 
 
+# The one difference between what is tested and what ships that stays, so every record says it.
+TESTED_BUILD = "Debug, for the iOS Simulator"
+RELEASE_BUILD = "not what was tested: the release is a signed Release build for iPhone, from the same commit and Xcode"
+
+
 def main():
     ap = argparse.ArgumentParser()
     for a in ("--sha", "--results", "--coverage", "--out"):
         ap.add_argument(a, required=True)
-    for a in ("--xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build", "--mode", "--scope",
-              "--methods", "--expected-methods"):
+    for a in ("--xcode", "--build-xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build", "--mode", "--scope",
+              "--methods", "--expected-methods", "--ci"):
         ap.add_argument(a, default="")
+    ap.add_argument("--runner", default="scripts/tap-matrix/run.sh")
     args = ap.parse_args()
     docs = os.path.join(REPO, "docs", "tap-matrix")
     # A scoped gate (scopes.json): only the scope's rows get verdicts; the rest are outOfScope.
@@ -196,6 +204,11 @@ def main():
         else:
             by_row[r["row"]].append(r)
     harness += completeness(args, cases, everything, in_scope)
+    # A hosted, sharded run (ci_assemble.py): its integrity faults (a failed or missing shard, a shard
+    # on other products or another commit, a method reported twice) fail the run like any harness fault.
+    ci = json.load(open(args.ci, encoding="utf-8")) if args.ci else None
+    if ci is not None:
+        harness += list(ci.get("faults") or [])
     rows, counts = [], collections.Counter()
     not_auto = cases.get("notAutomated", {})
     for t in table:
@@ -239,11 +252,16 @@ def main():
             elif bug:
                 entry["result"] = "unexpectedPass"; entry["bug"] = bug.group(0)
         elif rid in not_auto:
-            approval = not_auto[rid].get("approval") or {}
-            signed = bool(not_auto[rid].get("substitute") and approval.get("by"))
+            approval, said = not_auto[rid].get("approval") or {}, not_auto[rid].get("exception")
+            why_not = symptoms.exception_problem(rid, said, datetime.datetime.now(datetime.timezone.utc).date().isoformat()) if said else None
+            signed = not said and bool(not_auto[rid].get("substitute") and approval.get("by"))
             entry = {"id": rid, "result": "substitute" if signed else "notRun", "why": not_auto[rid].get("why")}
             if signed:
                 entry["approval"] = approval
+            elif said and why_not is None:   # one release may go out with it, and the record says that nothing tapped it
+                entry.update(result=symptoms.NOT_TAPPED, exception=said)
+            elif said:
+                entry["why"] = f"{why_not}. {entry['why']}"
         else:
             entry = {"id": rid, "result": "notRun", "why": "no case ran (a harness gap or a skipped group)"}
         counts[entry["result"]] += 1
@@ -262,7 +280,7 @@ def main():
     build_ok = (build.get("builtFrom") == args.sha and build.get("tree") == tree
                 and all(isinstance(build.get(k), str) and len(build[k]) == 64 for k in ("app", "widgets", "testBundle")))
     # I1: every intent-table row has exactly one verdict from the allowed set; anything else fails.
-    allowed = {"passed", "substitute", "knownFailing"} | ({"outOfScope"} if scope else set())
+    allowed = {"passed", "substitute", "knownFailing", symptoms.NOT_TAPPED} | ({"outOfScope"} if scope else set())
     unknown = [r["id"] for r in rows if r["result"] not in allowed]
     # Review item 3: a gating run is a clean run (no --only, no reused build, no override env).
     mode = json.load(open(args.mode, encoding="utf-8")) if args.mode and os.path.exists(args.mode) else {"clean": False}
@@ -272,7 +290,7 @@ def main():
               and coverage.get("unmapped", 1) == 0 and not coverage.get("problems"))
     times = tile_times.tile_times(everything)
     record = {
-        "sha": args.sha, "result": "passed" if passed else "failed", "runner": "scripts/tap-matrix/run.sh",
+        "sha": args.sha, "result": "passed" if passed else "failed", "runner": args.runner,
         "harness": HARNESS_VERSION, "startedAt": args.started,
         "endedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "xcode": args.xcode, "runtime": args.runtime, "device": args.device,
@@ -285,10 +303,14 @@ def main():
         "drawnWithoutRow": [{"target": u.get("target"), "group": u.get("group")} for u in unmapped],
         "harnessFaults": [{"group": h.get("group"), "target": h.get("target"), "detail": h.get("detail")} for h in harness]
                          + [{"group": g.get("group"), "target": g.get("target"), "detail": g.get("detail")} for g in stray],
-        "build": dict(build, ok=build_ok, treeAtSha=tree),
+        # `xcode` above ran it; this one built it (release_xcode.py: it must be the release's).
+        "build": dict(build, ok=build_ok, treeAtSha=tree, xcode=args.build_xcode, configuration=TESTED_BUILD),
+        "releaseBuild": RELEASE_BUILD,
         "mode": mode,
         "overrides": [{"id": r["id"], "result": r["result"], "why": r.get("why") or r.get("bug")}
                       for r in rows if r["result"] in ("substitute", "knownFailing")],
+        # The rows it goes out with though nothing tapped them, with the ruling.
+        "exceptions": [dict(r["exception"], id=r["id"], result=r["result"]) for r in rows if r.get("exception")],
         # Every substitute with who signed it off, when, and the ruling's words.
         "approvals": [dict(r["approval"], id=r["id"], reason=r.get("why")) for r in rows if r.get("approval")],
         "rows": rows, "evidence": args.evidence,
@@ -296,6 +318,14 @@ def main():
         "tileTimes": times,
         "resets": [{"group": r.get("group"), "detail": r.get("detail"), "facts": r.get("facts")} for r in resets],
     }
+    record["standsFor"] = "a release" if ci is not None else "one PR's own proof, never a release (run on the Mac alone)"
+    if ci is not None:   # the workflow run that made it: check_record.py verifies it against GitHub
+        record["ci"] = {k: v for k, v in ci.items() if k != "faults"}
+        # How many of the cases ran where: counted from the very results "cases" counts, never from the plan.
+        surface = {g["id"]: g["surface"] for g in cases["groups"]}
+        ran = [r for v in by_row.values() for r in v]
+        record["ranOn"] = {place: {"cases": len(here), "surfaces": sorted({surface.get(r.get("group"), "?") for r in here})}
+                           for place in ("github", "mac") for here in [[r for r in ran if r.get("place") == place]]}
     if scope is not None:
         record["scope"] = args.scope
         record["scopeApproval"] = scope["approval"]
