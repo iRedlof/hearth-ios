@@ -1011,7 +1011,7 @@ c = fn("expectCaught"); assert c.index("clearOfPlannedReads(") < c.index("if wai
 # ChargePoint's card (#290): its own read, once due, is what the first tap on nothing makes. It is waited for or fetched, never excused.
 assert c.index("clearOfCardRead(needs: Self.cardReadAhead") < c.index("clearOfPlannedReads(") and "heldLast || cardWaited, !measured()" in c
 assert c.index("let taken = blankTaps()") < c.index("case .at(let due) = cardRead()") < c.index("needs: Self.cardReadAtTap") < c.index('expect["noReads"] = true'), "the time is read last, right before the tap"
-own = fn("clearOfCardRead"); assert own.index("Self.clearOfRead(due: due, now: now, needs: needs) else { return nil }") < own.index("heldLast = true") < own.index("listen(until: until)") < own.index("launches + 1 + Self.nearLaunchReserve <= Render.maxLaunchesPerTest") < own.index("listenAfterTheLast(); caseStart(); reseed()") and own.count("return nil }") == 2, own
+own = fn("clearOfCardRead"); assert own.index("Self.clearOfRead(due: due, now: now, needs: needs) else { return nil }") < own.index("heldLast = true") < own.index("redrawn(until: max(due, now)") < own.index("launches + 1 + Self.nearLaunchReserve <= Render.maxLaunchesPerTest") < own.index("listenAfterTheLast(); caseStart(); reseed()") and own.count("return nil }") == 2, own
 assert "clearOfCardRead(needs: Self.cardReadAhead" in fn("waitFirst") and '== "point" || restsFirst, let why = waitFirst(' in fn("runCase")
 j = fn("judge"); assert 'pass = pass && Self.caught(reads: after.reads, noReads: noReads, was: landed?.0, now: landed?.1)\n        case "reads"' in j
 print("ok   QA-177: an edge tap needs its own key's command; a no-op beside a key reads nothing and lands on the catcher")
