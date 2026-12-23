@@ -34,7 +34,7 @@ struct BeaconPanelTile: View {
 
     var body: some View {
         content
-            .padding(.horizontal, PanelMetrics.tileHorizontalPadding * growth)
+            .padding(.horizontal, planned.sidePadding(PanelMetrics.tileHorizontalPadding * growth))
             .padding(.vertical, PanelMetrics.tileVerticalPadding * growth)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius * growth))

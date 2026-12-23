@@ -36,6 +36,7 @@ struct PanelTilePlacesTests {
     struct Card {
         let size: PanelSize, width: CGFloat, height: CGFloat, names: [String], measure: PanelTileMeasure, text: CGFloat
         var hyphens: (String, String) -> [String.Index] = T.hyphens
+        var scales = T.scales
 
         var calm: [PanelTile] { names.enumerated().map { T.tile($1, reading: $0.isMultiple(of: 2) ? "On" : "Off", id: "t\($0)") } }
 
@@ -46,7 +47,7 @@ struct PanelTilePlacesTests {
 
         func plan(_ tiles: [PanelTile], notice: CGFloat = 0) -> PanelTilePlan {
             panelTilePlan(tiles, grids: size.tileGrids, size: CGSize(width: width, height: height), geometry: T.geometry,
-                          measure: measure, readingScales: T.scales, keepsRows: size == .large, notice: notice, hyphens: hyphens)
+                          measure: measure, readingScales: scales, keepsRows: size == .large, notice: notice, hyphens: hyphens)
         }
 
         /// Each drawn tile's frame in the body, as the view stacks the rows.
@@ -83,7 +84,8 @@ struct PanelTilePlacesTests {
         #expect((drawn.reading + " " + drawn.nameLines.joined(separator: " ")).contains(shortest), "\(lines[0]) on \(id): \(card.label)",
                 sourceLocation: sourceLocation)
         if drawn.reading.isEmpty {
-            let font = PanelTileNameFont(plan.nameStep, scale: drawn.nameScale), room = drawn.besideGlyph ? inner - g.glyph - g.glyphGap : inner
+            let own = inner + 2 * (g.horizontalPadding - drawn.sidePadding(g.horizontalPadding))
+            let font = PanelTileNameFont(plan.nameStep, scale: drawn.nameScale), room = drawn.besideGlyph ? own - g.glyph - g.glyphGap : own
             #expect(drawn.nameLines.allSatisfy { card.measure.name($0, font) <= room }, "\(card.label)", sourceLocation: sourceLocation)
             #expect(plan.nameStep.points * drawn.nameScale * card.text >= 9, "\(lines[0]) at \(plan.nameStep.points * drawn.nameScale) pt: \(card.label)",
                     sourceLocation: sourceLocation)

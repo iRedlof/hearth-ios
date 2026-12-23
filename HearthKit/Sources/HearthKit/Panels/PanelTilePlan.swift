@@ -58,8 +58,8 @@ public enum PanelTileNameStep: Int, Sendable, Equatable, CaseIterable {
     /// Its size in points before text scaling (footnote, caption).
     var points: CGFloat { self == .full ? 12 : 11 }
     /// The sizes a message in the name's place tries, largest first, by half points. It goes under a name's
-    /// 9 pt floor only where the text is enlarged (at normal text every message fits by 9 pt): there it is
-    /// still drawn larger than 9 pt.
+    /// 9 pt floor only where the text is enlarged: there it is still drawn larger than 9 pt. At normal text
+    /// every message fits by 9 pt, one of them ("Not confirmed" on the 292 card) with smaller side margins.
     var messageFonts: [PanelTileNameFont] {
         stride(from: points, through: 3, by: -0.5).map { PanelTileNameFont(self, scale: $0 / points) }
     }
@@ -149,6 +149,10 @@ public struct PanelPlannedTile: Sendable, Equatable {
     public let readingHeight: CGFloat
     /// The tile's content height as drawn (paddings included); never more than the row's.
     public let height: CGFloat
+    /// A message that would go under the 9 pt floor in the designed side margins has smaller ones. Its place is the same.
+    public var tightSides = false
+    /// The margin beside the tile's text, where `designed` is the usual one.
+    public func sidePadding(_ designed: CGFloat) -> CGFloat { tightSides ? designed * 5 / 8 : designed }
 
     public var name: String { nameLines.joined(separator: "\n") }
 }
@@ -556,6 +560,13 @@ private func panelLowerTile(_ planned: PanelPlannedTile, height: CGFloat, plan: 
 }
 
 private extension PanelPlannedTile {
+    /// The same tile with the smaller side margins.
+    var tight: PanelPlannedTile {
+        var next = self
+        next.tightSides = true
+        return next
+    }
+
     /// The same place and name, with `tile`'s state line.
     func saying(_ tile: PanelTile, reading: String, scale: CGFloat, height readingHeight: CGFloat) -> PanelPlannedTile {
         PanelPlannedTile(tile: tile, nameLines: nameLines, nameScale: nameScale, fullWidth: fullWidth, glyphAndName: glyphAndName,
@@ -589,17 +600,22 @@ private func panelMessageInNamesPlace(_ planned: PanelPlannedTile, saying tile: 
     let g = page.geometry, messages = tile.messageLines
     guard !messages.isEmpty else { return nil }
     let glyphRow = 2 * g.verticalPadding + g.glyph + g.lineGap
-    for font in step.messageFonts {
+    // Down to the 9 pt floor in the designed side margins, then in smaller ones; only then under it.
+    let readable = step.messageFonts.filter { step.points * $0.scale >= 9 }, all = step.messageFonts
+    let tries = readable.map { ($0, false) } + readable.map { ($0, true) } + all.dropFirst(readable.count).map { ($0, false) }
+    for (font, tightSides) in tries {
         for beside in planned.besideGlyph ? [true] : [false, true] {
-            let inner = beside ? cell.inner - g.glyph - g.glyphGap : cell.inner
+            let sides = cell.inner + (tightSides ? 2 * (g.horizontalPadding - planned.tight.sidePadding(g.horizontalPadding)) : 0)
+            let inner = beside ? sides - g.glyph - g.glyphGap : sides
             for form in panelMessageForms(messages, fits: { page.measure.name($0, font) <= inner }) {
                 let words = page.measure.nameHeight(form.lines, font)
                 let stacked = !beside && glyphRow + g.glyphBottomGap + words <= cell.height
                 let height = beside ? 2 * g.verticalPadding + max(g.glyph, words) : glyphRow + (stacked ? g.glyphBottomGap : 0) + words
                 guard height <= cell.height else { continue }
-                return PanelPlannedTile(tile: tile, nameLines: form.lines, nameScale: font.scale, fullWidth: planned.fullWidth,
-                                        glyphAndName: planned.glyphAndName, besideGlyph: beside, reading: "", readingScale: 1,
-                                        stacked: stacked, shortened: false, nameHeight: words, readingHeight: 0, height: height)
+                let said = PanelPlannedTile(tile: tile, nameLines: form.lines, nameScale: font.scale, fullWidth: planned.fullWidth,
+                                            glyphAndName: planned.glyphAndName, besideGlyph: beside, reading: "", readingScale: 1,
+                                            stacked: stacked, shortened: false, nameHeight: words, readingHeight: 0, height: height)
+                return tightSides ? said.tight : said
             }
         }
     }
