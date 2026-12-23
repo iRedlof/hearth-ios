@@ -609,7 +609,7 @@ red) echo '{"finished": true, "done": 1, "methods": ["m"]}' > "$d/part.json"; ex
 *) echo '{"finished": true, "done": 1, "methods": ["m"]}' > "$d/part.json" ;;
 esac
 SH
-mkdir -p "$t/dfbin"; printf '#!/bin/bash\necho h; echo "d 1 1 $((${GB:-50} * 1048576)) 1%% /"\n' > "$t/dfbin/df"; chmod +x "$t/dfbin/df"
+mkdir -p "$t/dfbin"; printf '#!/bin/bash\nn=$(($(cat "$DFN" 2>/dev/null || echo 0) + 1)); echo $n > "$DFN"; set -- ${GB:-50}; [ $n -le $# ] || n=$#\necho h; echo "d 1 1 $((${!n} * 1048576)) 1%% /"\n' > "$t/dfbin/df"; printf '#!/bin/bash\necho "$1" >> "$DFN.slept"\n' > "$t/dfbin/sleep"; export DFN="$t/dfn"; printf '#!/bin/bash\n[ -z "${NO_READ:-}" ] || exit 1\necho "${MORE:-130}"\n' > "$t/dfbin/osascript"; chmod +x "$t/dfbin/"*
 all_() {   # all_ <exit> <the parts started> <words> <label> <PLAY>
   rm -rf "$t/plays" "$t/played"; : > "$t/played"
   if PLAY="$5" PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1; then got=0; else got=$?; fi
@@ -632,8 +632,11 @@ all_ 0 "1 1 1 2 3" "part 1 (repeat 1, stopped 1: " "... also after a repeat that
 all_ 1 "1 1" "no repeat clears: R in g" "... but not once a stopped repeat had found a failure" "1.1 missed
 1.2 broken"
 all_ 1 "1" "didn't start" "a part that made no attempt isn't tried for ever" "1.1 none"
-GB=11; export GB; rm -f "$t/played"; if PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays2" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1; then fail "it started on a full disk"; fi; unset GB
-grep -q "stopped: disk, 11 GB" "$t/all.txt" && [ ! -f "$t/played" ] && ok "mac_parts: too little room on the Mac's own disk stops it" || fail "disk: $(cat "$t/all.txt")"
+for room in "GB=15 15 130" "MORE=59 50 59" "NO_READ=1 50 0"; do read -r how gb more <<< "$room"; rm -f "$t/played" "$DFN" "$DFN.slept"; if env "$how" PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays2" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1; then fail "it started without room ($how)"; fi
+  grep -q "stopped: disk, $gb GB free on this Mac's own disk and $more GB" "$t/all.txt" && [ ! -f "$t/played" ] && [ "$(sort "$DFN.slept" | uniq -c | tr -s " ")" = " 20 60" ] && ok "mac_parts: too little room stops it after 20 minutes ($how)" || fail "disk: $(cat "$t/all.txt")"; done
+rm -f "$t/played" "$DFN" "$DFN.slept"; env GB="15 15 16" PLAY= PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays4" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1 \
+  && grep -q "part 1 waits for 16 and 60" "$t/all.txt" && [ "$(grep -c . "$DFN.slept")" = 2 ] && [ "$(tr '\n' ' ' < "$t/played")" = "1 2 3 " ] && ok "mac_parts: it waits for room, then goes on" || fail "disk: $(cat "$t/all.txt")"
+rm -f "$t/played"; env GB=16 MORE=60 PLAY= PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays3" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1 && [ -f "$t/played" ] && ok "mac_parts: 16 and 60 are enough" || fail "disk: $(cat "$t/all.txt")"
 git checkout -q -- . ; rm -f scripts/tap-matrix/mac_parts.sh scripts/tap-matrix/run.sh
 
 # 3. The gate: a hosted record, committed, checked against a stand-in GitHub (`gh` on PATH).
