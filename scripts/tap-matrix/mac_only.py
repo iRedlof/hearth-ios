@@ -16,7 +16,8 @@ The tested commit is `app` and this file, nothing else. The build number is the 
 second dispatch has another one and is refused.
 
 NO RENEWAL. Once the taps are made the file stays as it is, to the byte: another TestFlight, app, build, date or end is another permission, and that
-takes the owner's word and a new run. So a dispatch that failed is run again as the same run, which keeps its number, or the record is lost.
+takes the owner's word and a new run. A release that failed is re-run as the same run, which keeps its number; the job that uploads runs this check
+itself, so no re-run skips it. Nobody starts the release workflow between naming the number and the release (docs/tap-matrix/plan.md §10.1a).
 
 What stays: GitHub makes the build, the plan and the record, and signs it; its plan, build and assemble jobs have to pass. What is lost: no tap was
 made on a machine that isn't ours. The gate's summary says so first. For one release: a committed record without a shard uses it up.

@@ -527,7 +527,14 @@ isn't in the repository, and without it the plan, the assembler and the gate ref
 - It names one app commit and one TestFlight build number. The tested commit is that app and this file alone; the one commit
   that writes the file changes nothing else. The build number is the release workflow's run number, so a second dispatch is refused.
 - **No renewal.** The file at the release is the one the taps were made under, to the byte: another TestFlight, app, build or end date is
-  another permission. A failed dispatch is run again as the same run, which keeps its number, or the record is lost.
+  another permission.
+- **A failed release is re-run as the same run, never dispatched again.** GitHub's "Re-run" keeps the commit and the number. The job that uploads
+  runs the whole gate itself, right before the upload, so "Re-run failed jobs" can't skip it: the file, its dates and main's latest commit
+  are judged anew each time. main therefore stays at the release's commit until the upload has succeeded.
+- **The number can be lost.** Every dispatch of `ios-release.yml` takes the next number, a cancelled or failed one too, and then the taps made for
+  that number can't be released. From the moment the number is named until the release, nobody starts `ios-release.yml`. Right before the
+  Mac's first part starts, `gh run list -R iRedlof/hearth-ios -w ios-release.yml -L 1 --json number,status` has to show the number before the
+  file's, completed; otherwise the Mac doesn't start.
 - Dates count only as YYYY-MM-DD, for seven days at most, and a committed record without a shard uses the file up.
 
 ### 10.2 Review fixes (independent review of 6df865b1, 2026-12-21)

@@ -999,6 +999,28 @@ renew_ "the same, written differently" "there is no renewal (how it is written)"
 renew_ "changed and changed back" "has to be written once, by one commit, and 3 did" 'cp docs/tap-matrix/mac-only.json "$t/was.json"; echo >> docs/tap-matrix/mac-only.json; git commit -qam "there"; cp "$t/was.json" docs/tap-matrix/mac-only.json'
 refused_ "... nor with another change beside it" "covers" pass "" "" "" 'echo >> docs/tap-matrix/mac-only.json; echo other > docs/more.txt'
 refused_ "... nor when the file is gone again" "at least one shard of GitHub's has to succeed" pass "" "" "" 'rm docs/tap-matrix/mac-only.json'
+# "Re-run failed jobs" starts the uploading job alone: it runs the gate itself, as the last step before the upload, and nothing lets it go on after a refusal.
+cat > "$t/uploads.py" <<'PY'
+import re, sys
+jobs = re.split(r"\n  (?=[a-z_-]+:\n)", open(sys.argv[1]).read().split("\njobs:\n")[1])
+up = [j for j in jobs if "--upload-app" in j]
+if len(up) != 1: sys.exit(1)
+steps = re.split(r"\n      - ", up[0]); at = [i for i, s in enumerate(steps) if "--upload-app" in s]
+code = [l.strip() for l in steps[at[0] - 1].splitlines() if l.strip() and not l.strip().startswith("#")]
+sys.exit(not (len(at) == 1 and 'run: python3 -I scripts/tap-matrix/check_record.py "$GITHUB_SHA"' in code and not any(re.match(r"(if|continue-on-error):", l) for l in code)
+              and "if:" not in steps[at[0]] and "continue-on-error" not in up[0]))
+PY
+w="$real/.github/workflows/ios-release.yml"
+python3 -I "$t/uploads.py" "$w" && ok "a re-run of the uploading job alone runs the whole gate again, right before the upload" || fail "the uploading job doesn't run the gate itself, right before the upload"
+for cut in 's/^      - name: Upload to TestFlight/      - name: between\n        run: true\n\n&/' 's/^      - name: Tap-matrix pass record (before upload)/&\n        if: github.run_attempt == 1/' 's/^      - name: Tap-matrix pass record (before upload)/&\n        continue-on-error: true/' 's/^      - name: Upload to TestFlight/&\n        if: always()/'; do
+  python3 -I - "$w" "$cut" > "$t/cut.yml" <<'PY' || fail "the change to the workflow wasn't made: $cut"
+import re, sys
+_, a, b, _ = sys.argv[2].split("/") if sys.argv[2].count("/") == 3 else sys.exit("the change can't be read")
+s, n = re.subn(re.escape(a.lstrip("^")), lambda m: b.replace("&", m.group(0)).replace("\\n", "\n"), open(sys.argv[1]).read())
+assert n == 1, (a, n); print(s, end="")
+PY
+  if python3 -I "$t/uploads.py" "$t/cut.yml"; then fail "a release workflow that can upload past the gate wasn't noticed: $cut"; else ok "... and a workflow that could upload past it is noticed"; fi
+done
 unset GITHUB_WORKFLOW_REF GITHUB_RUN_NUMBER gate_tool; X="$X0"; Y="$Y0"
 edit 'pass'; git checkout -q -B with-shard "$Y"; echo '{}' > docs/tap-matrix/mac-only.json; git add -A; git commit -qm "a switch beside a record with shards"; Y="$(git rev-parse HEAD)"
 gate 1 "a record with shards gains nothing from such a file: it is another change" "covers" ""; Y="$Y0"
