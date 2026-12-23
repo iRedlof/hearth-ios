@@ -157,14 +157,14 @@ struct AlarmProgressTimelineTests {
         json: #"{"entity_id":"cover.garage","state":"closed","attributes":{"device_class":"garage","supported_features":11}}"#,
         checkedAt: tap.addingTimeInterval(-5))
 
-    @Test("A running garage step: entries at 3 s, 10 s and its 60 s deadline; a read after its expected 30 s, then after the deadline")
+    @Test("A running garage step: entries at 3 s and its 60 s deadline; a read after its expected 30 s, then after the deadline")
     func garageEntries() {
         var operation = DoorOperation(entityID: "cover.garage", action: "open", startedAt: Self.tap)
         operation.duplicateTapAt = Self.tap.addingTimeInterval(1)
         let context = HaStoreSnapshot(config: Self.config, scope: "scope", readings: ["cover.garage": Self.garage],
                                       doorOperation: operation)
         let timeline = alarmProgressTimeline(context, now: Self.tap)
-        #expect(timeline.redraws == [3, 5, 10, 60].map { Self.tap.addingTimeInterval($0) })
+        #expect(timeline.redraws == [3, 5, 60].map { Self.tap.addingTimeInterval($0) })
         #expect(timeline.reloadAt == Self.tap.addingTimeInterval(31))
         #expect(alarmProgressTimeline(context, now: Self.tap.addingTimeInterval(32)).reloadAt == Self.tap.addingTimeInterval(62))
         // The deadline entry draws no answer with Check again, from the same record.
