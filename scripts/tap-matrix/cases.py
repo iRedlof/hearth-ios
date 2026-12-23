@@ -744,7 +744,7 @@ WIDGET_STATES = [
         ("W-ALARM-NODOOR", flow({"tapKey": "^No door selected"}), expect("opensApp", screen="widgetPage"))]),
     ("lock-held", "Home Alarm", "medium", "Front door", {"haPatch": unlocked}, [
         ("W-LOCK-CHECK", flow(TAP("Lock Front Door"), WAIT(33), SENT("lock.lock"), TAP("Check again Front Door")), expect("reads")),
-        ("W-ALL-WORKING", flow(TAP("Lock Front Door"), WAIT(1.5), SENT("lock.lock"), {"tapText": "^Locking…$"}), working(ring=True, line=LOCK_LINE))]),
+        ("W-ALL-WORKING", flow(TAP("Lock Front Door"), WAIT(1.5), SENT("lock.lock"), {"tapText": "^Locking…$"}), working(ring=False, line=LOCK_LINE))]),   # only the word since 2026-12-23: no ring, no seconds; the line's words change at 3 s
     ("lock-jammed", "Home Alarm", "medium", "Front door", {}, [
         ("W-LOCK-RETRY", flow(TAP("Unlock Front Door"), WAIT(2), STUB(haPatch={LOCK: {"state": "jammed"}}), WAIT(31), SENT("lock.unlock"),
                               TAP("Try again, Unlock Front Door")), expect("sends", service="lock.unlock"))]),
@@ -1922,7 +1922,7 @@ final class TapMatrixTests: XCTestCase {{
     /// found, two looks a few seconds apart then agree, and without those parts they don't.
     func testSelfWorking() throws {{
         for (state, pattern, moving) in [("alarm-pending_arm", "^Working…", TapMatrix.Moving(ring: false, line: [])),
-                                         ("alarm-progress-lock_timed", "^Locking…$", .init(ring: true, line: {json.dumps(LOCK_LINE, ensure_ascii=False)})),
+                                         ("alarm-progress-lock_timed", "^Locking…$", .init(ring: false, line: [])),   // since the fix nothing moves on it
                                          ("chargepoint-working_accept", "^Accepting…$", .init(ring: true, line: []))] {{
             let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
             func look(_ moving: TapMatrix.Moving?, before pattern: String = pattern) throws -> TapMatrix.CardPicture {{
@@ -1966,7 +1966,7 @@ final class TapMatrixTests: XCTestCase {{
             }}
             app.terminate()
         }}
-        // The lock's line before and after its time shows, where the rail draws it: it grows from its right edge.
+        // The lock's line in its two wordings, where the rail draws it: the same place, and no time after either.
         func line(_ state: String) throws -> TapMatrix.CardPicture {{
             let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
             defer {{ app.terminate() }}
@@ -1977,8 +1977,7 @@ final class TapMatrixTests: XCTestCase {{
             return TapMatrix.CardPicture(width: 1, height: 1, scale: 1, pixels: [0, 0, 0, 0], countdowns: [], working: parts)
         }}
         let early = try line("alarm-progress-lock_named"), timed = try line("alarm-progress-lock_timed")
-        XCTAssertNil(TapMatrix.pictureDiffers(before: early, after: timed), "the line's time moved it: \\(early.working), \\(timed.working)")
-        XCTAssertTrue((early.working.first?.at.minX ?? 0) > (timed.working.first?.at.minX ?? 0) + 2, "the line didn't grow to the left: \\(early.working), \\(timed.working)")
+        XCTAssertNil(TapMatrix.pictureDiffers(before: early, after: timed), "the line moved: \\(early.working), \\(timed.working)")
     }}
 
 {funcs}

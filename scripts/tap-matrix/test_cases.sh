@@ -442,10 +442,10 @@ assert "liveTextLabels(in: frame()).contains(word)" in covered and "changed && w
 # What moves in each working case, and where the app draws it: its own rings, sizes and words.
 moving = {(g["id"], c["row"]): c["expect"]["moving"] for g in groups for c in g["cases"] if c["expect"].get("moving")}
 assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []},
-                  ("ws:lock-held", "W-ALL-WORKING"): {"ring": True, "line": ["Locking front door…", "Waiting for the lock…"]},
+                  ("ws:lock-held", "W-ALL-WORKING"): {"ring": False, "line": ["Locking front door…", "Waiting for the lock…"]},
                   **{(f"cpw:{sid}:slow:{command}", "CPW-ALL-WORKING"): {"ring": True, "line": []} for sid, _, _, command, *_ in cases.CPW_COMMANDS}}, moving
 key, alarm, row = source("Shared/Panels/BeaconPanelKey.swift"), source("Shared/AlarmBeaconView.swift"), source("Shared/AlarmCompactDoorRow.swift")
-assert "ringSize: CGFloat = 13\n" in key and "keyIconGap: CGFloat = 5\n" in source("Shared/Panels/PanelMetrics.swift") and all("ringGap: CGFloat = 5\n" in f for f in (alarm, row))
+assert "ringSize: CGFloat = 13\n" in key and "keyIconGap: CGFloat = 5\n" in source("Shared/Panels/PanelMetrics.swift") and "ringGap: CGFloat = 5\n" in row and "ringGap" not in alarm
 assert "var size: CGFloat = 13\n" in source("Shared/WidgetProgressViews.swift") and "size: layout.buttonTextSize)" in row and "buttonTextSize = 12.0\n" in source("HearthKit/Sources/HearthKit/AlarmDoorRowsLayout.swift")
 assert "static let ringGap: CGFloat = 5, ringSize: CGFloat = 13\n" in eng
 label = alarm[alarm.index("private func actionLabel("):]; assert "ring" not in label[:label.index("\n    }\n")], "the arm keys draw a ring now"

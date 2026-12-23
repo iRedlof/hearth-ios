@@ -17750,7 +17750,7 @@
         "Locking front door…",
         "Waiting for the lock…"
        ],
-       "ring": true
+       "ring": false
       },
       "outcome": "noop"
      },
