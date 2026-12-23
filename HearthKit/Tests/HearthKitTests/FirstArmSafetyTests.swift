@@ -227,6 +227,18 @@ struct FirstArmSafetyTests {
         #expect(other.phone.due == nil)
     }
 
+    @Test("Armed, read before the retry's Arm left, doesn't take its alert away")
+    func readBeforeTheRetrysSend() async throws {
+        let house = House(), arm = try await house.tap()
+        try house.send(arm)
+        #expect(await house.phone.notifier.begin(arm, sent: true, scope: "home", store: house.store, now: Self.now + 25))
+        #expect(try house.store.armCheckLeaves(operationID: arm.id, now: Self.now + 30))
+        await house.read("armed_away", at: 28)
+        #expect(house.phone.due != nil)
+        await house.read("armed_away", at: 31)
+        #expect(house.phone.due == nil && house.phone.posts == 0)
+    }
+
     @Test("The retry takes the same alert on, and the first Arm's ending no longer touches it")
     func retryTakesOver() async throws {
         let house = House(), arm = try await house.tap()

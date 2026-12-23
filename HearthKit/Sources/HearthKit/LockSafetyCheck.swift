@@ -35,7 +35,7 @@ public struct LockSafetyCheck: Codable, Equatable, Sendable {
     /// What `reading` says. nil: nothing yet.
     func ending(_ reading: HaStateReading, now: Date) -> LockSafetyEnding? {
         // Never sent, and past its alert: nothing will be now, so someone else locked it.
-        guard reading.checkedAt > sentAt ?? noticeAt,
+        guard reading.checkedAt > lastSentAt ?? noticeAt,
               reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
               let door = alarmObservation(reading, entityID: entityID) else { return nil }
         if door.state == LockAction.lock.target { return .locked }
@@ -151,7 +151,10 @@ extension HaStateStore {
 
     func settleLockCheck(expectedScope: String, reading: HaStateReading, now: Date) throws -> (LockSafetyEnding, LockSafetyCheck)? {
         try transactCommands { state -> (changed: Bool, value: (LockSafetyEnding, LockSafetyCheck)?) in
-            guard state.scope == expectedScope, let check = state.lockCheck, let ending = check.ending(reading, now: now) else { return (false, nil) }
+            guard state.scope == expectedScope, let check = state.lockCheck,
+                  // Its repeat still runs and tells its own ending: the door may only pass "locked".
+                  !(state.alarmOperation?.id == check.operationID && alarmRetryActive(state.alarmOperation, now: now)),
+                  let ending = check.ending(reading, now: now) else { return (false, nil) }
             state.lockCheck = nil
             if LockSafetyText.alert(ending, check.name) != nil { state.told(check.operationID, check.entityID, target: LockAction.lock.target, now: now) }
             return (true, (ending, check))

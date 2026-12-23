@@ -66,7 +66,7 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
     mutating func settle(_ reading: HaStateReading, now: Date) -> ArmCheckResult {
         // Never sent, and past its alert: nothing will be now, so someone else armed it.
         let neverSent = first == true && sentAt == nil
-        let since = first == true ? sentAt ?? noticeAt : startedAt
+        let since = first == true ? sentAt ?? noticeAt : max(startedAt, lastSentAt ?? startedAt)   // the retry's own send
         guard reading.checkedAt > since, reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
               let target = AlarmAction(rawValue: action)?.target,
               let panel = alarmObservation(reading, entityID: entityID) else { return .waiting }
@@ -186,10 +186,10 @@ extension HaStateStore {
     }
 
     /// Right before the retry's Arm leaves. false: the check is gone, so it may not.
-    func armCheckLeaves(operationID: String) throws -> Bool {
+    func armCheckLeaves(operationID: String, now: Date = .now) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.armCheck?.operationID == operationID else { return (false, false) }
-            state.armCheck?.leaves(now: .now)
+            state.armCheck?.leaves(now: now)
             return (true, true)
         }.value
     }

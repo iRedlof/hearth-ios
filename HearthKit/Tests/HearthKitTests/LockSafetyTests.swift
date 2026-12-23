@@ -284,14 +284,36 @@ struct LockSafetyTests {
         try house.hold(lock, .wrongEnd)
         await house.phone.notifier.sends(lock, scope: "home", store: house.store, now: Self.now + 45)
         #expect(house.phone.due == Self.now + 165)
-        await house.read("locked", at: 44)                    // from before the repeat, but after the first Lock
-        #expect(house.phone.due == nil)
+        await house.read("locked", at: 44)                    // from before the repeat's send: it came back
+        #expect(house.phone.due == Self.now + 165)
+        await house.read("locked", at: 46)
+        #expect(house.phone.due == nil && house.phone.posts == 0)
         let other = House(), second = try await other.tap()
         try other.send(second)
         await other.phone.notifier.sends(second, scope: "home", store: other.store, now: Self.now + 20)
         #expect(other.phone.due == Self.now + 150)            // never earlier
         other.phone.pass()
         #expect(other.phone.showing == "Couldn't confirm Front Door locked" && other.phone.posts == 0)
+    }
+
+    @Test("Locked for a moment while the repeat runs: its own ending is still told, and so is a kill")
+    func bouncesInTheRepeat() async throws {
+        for killed in [false, true] {
+            let house = House(), lock = try await house.tap()
+            try house.send(lock)
+            try house.hold(lock, .wrongEnd)
+            #expect(try house.store.beginLockSafetyRetry(expectedScope: "home", operationID: lock.id, now: Self.now + 31))
+            await house.phone.notifier.sends(lock, scope: "home", store: house.store, now: Self.now + 32)
+            await house.read("locked", at: 35)
+            #expect(house.phone.due != nil)
+            if killed {
+                await house.read("locked", at: 80)            // no sign of life from the repeat any more
+                #expect(house.phone.due == nil && house.phone.posts == 0)
+            } else {
+                house.end(.wontLock, lock)
+                #expect(house.phone.showing == "Front Door won't lock" && house.phone.posts == 1)
+            }
+        }
     }
 
     @Test("The repeat's known failure takes its place; locked ends it")
