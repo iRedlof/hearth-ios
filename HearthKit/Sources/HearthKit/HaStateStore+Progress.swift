@@ -315,11 +315,12 @@ extension HaStateStore {
     }
 
     /// An Arm that changed nothing: the panel is in `state`, not by this tap (`armLeftWords`).
-    public func finishArmLeft(expectedScope: String, operationID: String, state left: String) throws -> HaStoreSnapshot? {
+    public func finishArmLeft(expectedScope: String, operationID: String, state left: String, now: Date = .now) throws -> HaStoreSnapshot? {
         try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   operation.pending else { return (false, false) }
             operation.left = left
+            operation.endedAt = now
             operation.error = armLeftWords(left, action: operation.action)
             state.alarmOperation = operation
             state.alarmRevision = UUID().uuidString

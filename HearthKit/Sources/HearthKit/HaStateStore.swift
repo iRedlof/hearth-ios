@@ -182,7 +182,8 @@ public struct HaStateStore: Sendable {
             carRouteReadPrefix = try values.decodeIfPresent(String.self, forKey: .carRouteReadPrefix)
             carReadLease = try values.decodeIfPresent(CarReadLease.self, forKey: .carReadLease)
             doorOperation = try values.decodeIfPresent(DoorOperation.self, forKey: .doorOperation)
-            armCheck = try values.decodeIfPresent(ArmSafetyCheck.self, forKey: .armCheck)
+            // One that can't be read must not take the alarm's controls with it. Its alert is with the system and still comes.
+            armCheck = try? values.decodeIfPresent(ArmSafetyCheck.self, forKey: .armCheck)
             // These two only order Goodnight and the person's taps. One that can't be read, such as after a field
             // was added, must not take the alarm's controls with it. Without the taps Goodnight sends nothing to
             // those devices (`personCommand`); without its Arm, a Disarm goes as always.
@@ -198,10 +199,14 @@ public struct HaStateStore: Sendable {
                 ?? "door-action-legacy:\(scope):\(collectionRevision)"
             guard !doorActionRevision.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
         }
+        /// Without an unchanged Arm's line that the panel has moved on from (`armLeftPassed`).
+        var standingAlarmOperation: AlarmOperation? {
+            alarmOperation.flatMap { armLeftPassed($0, reading: readings[$0.entityID]) ? nil : $0 }
+        }
         var snapshot: HaStoreSnapshot {
             HaStoreSnapshot(config: config, scope: scope, readings: readings,
                 climateRevision: climateRevision, climateOperation: climateOperation,
-                alarmRevision: alarmRevision, alarmOperation: alarmOperation, failures: failures,
+                alarmRevision: alarmRevision, alarmOperation: standingAlarmOperation, failures: failures,
                 collectionRevision: collectionRevision, collectionCaches: collectionCaches, doorOperation: doorOperation,
                 doorActionRevision: doorActionRevision, thermostatSelectionRevision: thermostatSelectionRevision,
                 armCheck: armCheck)
@@ -979,6 +984,8 @@ public struct HaStateStore: Sendable {
     private func write(_ stored: Stored, climatePhase: ClimateOperationPersistencePhase? = nil) throws {
         let staged = directory.appendingPathComponent(".ha-state-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: staged) }
+        var stored = stored
+        stored.alarmOperation = stored.standingAlarmOperation
         let data = try JSONEncoder().encode(stored)
         if let climatePhase, let climateWriter { try climateWriter(climatePhase, data, staged) }
         else { try data.write(to: staged, options: .withoutOverwriting) }

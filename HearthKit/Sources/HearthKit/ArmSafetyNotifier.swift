@@ -30,7 +30,7 @@ public struct ArmSafetyNotifier: Sendable {
         do {
             let ours = try store.beginArmCheck(expectedScope: scope, operationID: operation.id, sent: sent, now: now)
             try await leaveToTheCheck(store, scheduled: due)
-            return ours
+            return ours && enabled()
         } catch {
             // Nothing could take the alert away again, but a silent failed Arm is worse.
             failed(error)
@@ -83,6 +83,12 @@ public struct ArmSafetyNotifier: Sendable {
         remove()
     }
 
+    /// Safety alerts were switched off: nothing more comes for an Arm that failed before, and nothing sends it again.
+    public func switchedOff(scope: String, store: HaStateStore) {
+        do { try store.dropArmCheck(expectedScope: scope) } catch { failed(error) }
+        cancelScheduled()
+    }
+
     /// The settings were saved. A check that went with another account or alarm panel takes its alert along.
     /// `before` nil: the record couldn't be read, so its check is gone too.
     public func saved(before: HaStoreSnapshot?, after: HaStoreSnapshot) {
@@ -101,9 +107,11 @@ public struct ArmSafetyNotifier: Sendable {
     }
 
     /// After scheduling: the check may have gone meanwhile, and its alert with it. Another command's check gets
-    /// its own time back.
+    /// its own time back. Switched off meanwhile, the check goes too.
     private func leaveToTheCheck(_ store: HaStateStore, scheduled due: Date) async throws {
-        guard let check = try store.snapshot().armCheck else { return cancelScheduled() }
+        let now = try store.snapshot()
+        guard enabled() else { return switchedOff(scope: now.scope, store: store) }
+        guard let check = now.armCheck else { return cancelScheduled() }
         if check.noticeAt != due { await schedule(ArmSafetyText.cantConfirm, check.noticeAt) }
     }
 

@@ -44,8 +44,15 @@ public enum LockSafetyText {
     public static func didntLock(_ name: String) -> String { "\(name) didn't lock" }
     public static let didntLockBody = "Try again"
     /// The pending "Can't confirm" notice for this step.
-    public static func cantConfirmID(_ operationID: String) -> String { "safety-lock-unconfirmed-" + operationID }
+    public static func cantConfirmID(_ operationID: String) -> String { cantConfirmPrefix + operationID }
+    static let cantConfirmPrefix = "safety-lock-unconfirmed-"
     public static let didntLockID = "safety-lock-didnt-lock"
+}
+
+/// What Safety alerts have scheduled, by id: it goes when they are switched off. Not Goodnight's own notice, which
+/// doesn't depend on them.
+public func goesWithSafetyAlerts(_ identifier: String) -> Bool {
+    identifier == ArmSafetyText.alertID || identifier.hasPrefix(LockSafetyText.cantConfirmPrefix) || identifier.hasPrefix(GarageSafetyText.unconfirmedPrefix)
 }
 
 /// Safety alerts show while Hearth is in the foreground too (their ids start "safety-").
