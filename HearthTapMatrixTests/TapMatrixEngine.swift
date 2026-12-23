@@ -629,6 +629,8 @@ final class TapMatrix {
                     let items = labels(in: frame), pattern = wait["match"] as? String ?? "$^", hits = items.filter { $0.isButton && $0.label.range(of: pattern, options: .regularExpression) != nil }
                     guard hits.count == 1 else { lastAmbiguity = "\(hits.count) keys match /\(pattern)/ on the card"; return false }
                     let key = hits[0].frame, middle = CGPoint(x: key.midX, y: key.midY)
+                    let nearest = (wait["toward"] as? String).map { t in items.filter { $0.isButton && $0.label.range(of: t, options: .regularExpression) != nil } }
+                    if let nearest, nearest.count != 1 { lastAmbiguity = "\(nearest.count) keys to tap towards on the card"; return false }
                     // `text`: the second point is the middle of that text's lower edge instead.
                     let named = wait["text"] as? String, texts = named.map { t in items.filter { !$0.isButton && $0.label.range(of: t, options: .regularExpression) != nil } }
                     if let named, texts?.count != 1 { lastAmbiguity = "\(texts?.count ?? 0) texts match /\(named)/ on the card"; return false }
@@ -667,7 +669,8 @@ final class TapMatrix {
                         continue
                     }
                     waitingTaps = 1
-                    tap(texts.map { CGPoint(x: $0[0].frame.midX, y: $0[0].frame.maxY - NearPoints.inset) } ?? side.flatMap { NearPoints.edges(key: key, sides: [$0], centre: false, inset: wait["inside"] as? Double ?? 1).first?.at } ?? middle)
+                    if let texts, let nearest { tap(NearPoints.nearest(in: texts[0].frame, to: nearest[0].frame)) }   // `toward`: that text's point nearest that key
+                    else { tap(texts.map { CGPoint(x: $0[0].frame.midX, y: $0[0].frame.maxY - NearPoints.inset) } ?? side.flatMap { NearPoints.edges(key: key, sides: [$0], centre: false, inset: wait["inside"] as? Double ?? 1).first?.at } ?? middle) }
                     if wait["held"] as? Bool == true, stubGet("/_stub/held")?["held"] as? Bool != true {   // asked after the tap: it was held during it
                         lastAmbiguity = "NOT PROVEN: the reload was answered before the tap on the stamp"; return false
                     }
@@ -1243,7 +1246,12 @@ final class TapMatrix {
         guard let scope = scopeFor(frame) else { return false }
         switch what {
         case "stop": return scope.buttons.matching(NSPredicate(format: "label == 'Stop Garage'")).count == 1
-        case "locking": return scope.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'ocking…'")).count > 0
+        case "locking":   // the pressed key's word, drawn as a text or on a key that does nothing
+            let word = NSPredicate(format: "label ENDSWITH 'ocking…'")
+            return scope.staticTexts.matching(word).count + scope.buttons.matching(word).count > 0
+        case "no stop":   // a garage that can't stop: the word alone, and no Stop key
+            return scope.buttons.matching(NSPredicate(format: "label == 'Stop Garage'")).count == 0
+                && scope.staticTexts.matching(NSPredicate(format: "label == 'Opening…' OR label == 'Closing…'")).count > 0
         case "line": return scope.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Waiting for' OR label CONTAINS 'Confirming' OR label CONTAINS ' front door…'")).count > 0
         default: return false
         }

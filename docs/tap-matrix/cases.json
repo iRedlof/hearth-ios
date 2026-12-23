@@ -21961,7 +21961,7 @@
         "Locking front door…",
         "Waiting for the lock…"
        ],
-       "ring": true
+       "ring": false
       },
       "outcome": "noop"
      },
@@ -49494,6 +49494,7 @@
           20,
           26,
           32,
+          34,
           38,
           44,
           50,
@@ -49508,6 +49509,7 @@
           104,
           110,
           116,
+          120,
           122,
           122,
           124,
@@ -49545,6 +49547,7 @@
           124,
           122,
           122,
+          120,
           116,
           110,
           104,
@@ -49559,6 +49562,7 @@
           50,
           44,
           38,
+          34,
           32,
           26,
           20,
@@ -49974,6 +49978,7 @@
           20,
           26,
           32,
+          34,
           38,
           44,
           50,
@@ -49988,6 +49993,7 @@
           104,
           110,
           116,
+          120,
           122,
           122,
           124,
@@ -50025,6 +50031,7 @@
           124,
           122,
           122,
+          120,
           116,
           110,
           104,
@@ -50039,6 +50046,7 @@
           50,
           44,
           38,
+          34,
           32,
           26,
           20,
@@ -50155,7 +50163,7 @@
          "caught": true,
          "match": "^Unlock Front Door$",
          "over": "Garage$",
-         "place": "ring",
+         "place": "before the word",
          "shows": "locking",
          "up": 21.9
         }
@@ -50250,7 +50258,7 @@
          "caught": true,
          "match": "^Lock Front Door$",
          "over": "Garage$",
-         "place": "ring",
+         "place": "before the word",
          "shows": "locking",
          "up": 21.9
         }
@@ -51734,6 +51742,199 @@
       "outcome": "sends",
       "service": "cover.open_cover"
      },
+     "id": "near:Alarm:NoStop#0",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          6,
+          14,
+          22,
+          30,
+          38,
+          46
+         ],
+         "after": 3,
+         "caught": true,
+         "match": "^Open Garage$",
+         "over": "^Open Garage$",
+         "place": "busy word",
+         "shows": "no stop",
+         "up": -8
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "near:Alarm:NoStop#1",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          6,
+          14,
+          22,
+          30,
+          38,
+          46
+         ],
+         "after": 3,
+         "caught": true,
+         "match": "^Open Garage$",
+         "over": "^Open Garage$",
+         "place": "busy word",
+         "shows": "no stop",
+         "up": -20
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:Alarm:NoStop",
+   "method": "testNearAlarmNoStop",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "cover.garage_door": {
+      "attributes": {
+       "supported_features": 3
+      }
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:NoStop#0",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          6,
+          14,
+          22,
+          30,
+          38,
+          46
+         ],
+         "after": 3,
+         "caught": true,
+         "match": "^Close Garage$",
+         "over": "^Close Garage$",
+         "place": "busy word",
+         "shows": "no stop",
+         "up": -8
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.close_cover"
+     },
+     "id": "near:AlarmArmed:NoStop#1",
+     "row": "W-NEAR-MOVING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapWaiting": {
+         "across": [
+          6,
+          14,
+          22,
+          30,
+          38,
+          46
+         ],
+         "after": 3,
+         "caught": true,
+         "match": "^Close Garage$",
+         "over": "^Close Garage$",
+         "place": "busy word",
+         "shows": "no stop",
+         "up": -20
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:AlarmArmed:NoStop",
+   "method": "testNearAlarmArmedNoStop",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_away"
+     },
+     "cover.garage_door": {
+      "attributes": {
+       "supported_features": 3
+      },
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Disarm$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "cover.garage_door",
+      "exact": true,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
      "id": "near:Alarm:Held#0",
      "row": "W-NEAR-STAMP",
      "target": {
@@ -52149,7 +52350,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52176,7 +52377,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52208,6 +52409,62 @@
          "held": true,
          "match": "^Check again$",
          "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:Alarm:StampWaits#3",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 0.1,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$",
+         "toward": "^Unlock Front Door$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:Alarm:StampWaits#4",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$",
+         "toward": "^Unlock Front Door$"
         }
        }
       ]
@@ -52257,7 +52514,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52295,7 +52552,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52338,6 +52595,84 @@
          "held": true,
          "match": "^Check again$",
          "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:AlarmArmed:StampWaits#3",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "haPatch": {
+          "alarm_control_panel.home_alarm": {
+           "state": "armed_away"
+          },
+          "cover.garage_door": {
+           "state": "open"
+          },
+          "lock.front_door": {
+           "state": "unlocked"
+          }
+         },
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 0.1,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$",
+         "toward": "^Lock Front Door$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:AlarmArmed:StampWaits#4",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "haPatch": {
+          "alarm_control_panel.home_alarm": {
+           "state": "armed_away"
+          },
+          "cover.garage_door": {
+           "state": "open"
+          },
+          "lock.front_door": {
+           "state": "unlocked"
+          }
+         },
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$",
+         "toward": "^Lock Front Door$"
         }
        }
       ]
@@ -52387,7 +52722,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52414,7 +52749,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52484,7 +52819,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52511,7 +52846,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52543,6 +52878,62 @@
          "held": true,
          "match": "^Check again$",
          "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:LightsMedium:StampWaits#3",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 0.1,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$",
+         "toward": "^Porch"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "near:LightsMedium:StampWaits#4",
+     "row": "W-NEAR-STAMP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "id": "B-idle",
+         "readHold": 6
+        }
+       },
+       {
+        "tapWaiting": {
+         "after": 1,
+         "caught": true,
+         "held": true,
+         "match": "^Check again$",
+         "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$",
+         "toward": "^Porch"
         }
        }
       ]
@@ -52582,7 +52973,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52609,7 +53000,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52680,7 +53071,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52707,7 +53098,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52777,7 +53168,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52804,7 +53195,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52874,7 +53265,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52901,7 +53292,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52971,7 +53362,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -52998,7 +53389,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -53067,7 +53458,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -53094,7 +53485,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -53164,7 +53555,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -53191,7 +53582,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -53261,7 +53652,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -53288,7 +53679,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -53358,7 +53749,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -53385,7 +53776,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -53449,7 +53840,7 @@
        },
        {
         "tapWaiting": {
-         "after": 1.5,
+         "after": 0.1,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -53476,7 +53867,7 @@
        },
        {
         "tapWaiting": {
-         "after": 3,
+         "after": 1.5,
          "caught": true,
          "held": true,
          "match": "^Check again$",
@@ -56195,5 +56586,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "73a16d27f9a4ce148f359675f31d26849ab45bcd362e6f51ae5805fed7276813"
+ "tableSha256": "09d74fc4d7a1d2f89253f5de1f1968e7139bf4f7f0e2fd1ce13f3503a653e47e"
 }

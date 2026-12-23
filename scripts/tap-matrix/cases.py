@@ -889,7 +889,7 @@ WIDGET_STATES = [
     ("lock-held", "Home Alarm", "medium", "Front door", {"haPatch": unlocked}, [
         ("W-LOCK-LOCK", flow(TAP("Lock Front Door")), ONE("lock.lock", LOCK, count=1)),   # its own case: the card is locked where the discovery runs
         ("W-LOCK-CHECK", flow(TAP("Lock Front Door"), WAIT(33), SENT("lock.lock"), TAP("Check again Front Door")), expect("reads")),
-        ("W-ALL-WORKING", flow(TAP("Lock Front Door"), WAIT(1.5), SENT("lock.lock"), {"tapText": "^Locking…$"}), working(ring=True, line=LOCK_LINE))]),
+        ("W-ALL-WORKING", flow(TAP("Lock Front Door"), WAIT(1.5), SENT("lock.lock"), {"tapText": "^Locking…$"}), working(ring=False, line=LOCK_LINE))]),   # only the word since 2026-12-23: no ring, no seconds; the line's words change at 3 s
     ("lock-jammed", "Home Alarm", "medium", "Front door", {}, [
         ("W-LOCK-UNLOCK", flow(TAP("Unlock Front Door")), ONE("lock.unlock", LOCK, count=1)),
         ("W-LOCK-RETRY", flow(TAP("Unlock Front Door"), WAIT(2), STUB(haPatch={LOCK: {"state": "jammed"}}), WAIT(31), SENT("lock.unlock"),
@@ -1180,12 +1180,15 @@ NEAR_HELD = [("W-NEAR-STAMP", flow({"tapWaiting": {"match": "^Open Garage$", "te
               expect("sends", service="cover.open_cover", entity=GARAGE, count=1, exact=True)) for after in (1.5, 3, 5)]
 # The stamp while its card's own reload waits: "Checked" has no waiting look any more (2026-12-23; its time switched a light and unlocked a
 # door while it had one). ↻ is tapped, the brain and Home Assistant answer no read for 6 s, and the time is tapped in that wait, at the
-# middle of its lower edge: one reload, nothing sent, nothing opened. Every card that prints the stamp.
+# middle of its lower edge: one reload, nothing sent, nothing opened. Every card that prints the stamp; over Unlock, Lock and Porch, which it
+# switched, also at its point nearest that key, at once and a second later (a34adc's first taps on the fix, the same points).
 RELOAD_KEY = "^Check again$"
 READ_HOLD = 6
-def stamp_waits(seed):
+NEAREST = {"Alarm": "^Unlock Front Door$", "AlarmArmed": "^Lock Front Door$", "LightsMedium": "^Porch"}
+def stamp_waits(seed, nearest=None):
     held = STUB(readHold=READ_HOLD, **({"id": seed["stage"]} if "stage" in seed else {}), **({"haPatch": seed["haPatch"]} if "haPatch" in seed else {}))
-    return [("W-NEAR-STAMP", flow(held, {"tapWaiting": {"match": RELOAD_KEY, "text": TIME_WORDS, "after": after, "caught": True, "held": True}}), expect("reads")) for after in (1.5, 3, 4)]
+    taps = [(after, {}) for after in (0.1, 1.5, 4)] + [(after, {"toward": nearest}) for after in (0.1, 1) if nearest]   # s after the tap on ↻ returned
+    return [("W-NEAR-STAMP", flow(held, {"tapWaiting": dict({"match": RELOAD_KEY, "text": TIME_WORDS, "after": after, "caught": True, "held": True}, **toward)}), expect("reads")) for after, toward in taps]
 NEAR_STAMPED = ["Alarm", "AlarmArmed", "ThermoMedium", "LightsMedium", "LightsLarge", "FavouritesMedium", "FavouritesLarge", "QuickMedium", "CarMedium", "ActivityMedium", "ActivityLarge", "BatteriesMedium"]
 NEAR_STAMPED_CP = ["04-offer", "B-idle"]
 # What lies beside a key must leave the key its own edge: ↻ beside the stamp, the answers under the question.
@@ -1210,15 +1213,19 @@ def moving(key, command, entity, after, below, up, across, shows, place):
 ODD, EVEN = list(range(1, 134, 6)), list(range(4, 134, 6))
 DENSE = [ODD, EVEN, ODD[::-1], EVEN[::-1]]
 FIRST, LAST = 2.5, 31                                     # s after the first tap returned, as on the old build
-LINE = list(range(8, 126, 6)) + [122, 124, 126]            # the seconds' lower edge, and again at its end towards the garage's key
+LINE = sorted([*range(8, 126, 6), 34, 120]) + [122, 124, 126]            # the seconds' lower edge, and again at its end towards the garage's key
 SIDE = list(range(4, 134, 12))                             # 2 pt over and under the bottom edge's line
 def garage_moving(key, command, below):
     return [moving(key, command, GARAGE, FIRST, below, up, SIDE, "stop", "bottom edge") for up in (4.7, 8.7)] + [moving(key, command, GARAGE, FIRST, below, 6.7, xs, "stop", "bottom edge") for xs in DENSE] + [moving(key, command, GARAGE, LAST, below, 6.7, [128, 56] * 9, "stop", "bottom edge")] + [moving(key, command, GARAGE, FIRST, below, 10.9, xs, "stop", "seconds") for xs in (LINE, LINE[::-1])]
 def lock_moving(key, command):
-    return [moving(key, command, LOCK, 3.5, "Garage$", 8.7, list(range(-127, -8, 8)), "locking", "seconds"), moving(key, command, LOCK, 3, "Garage$", 21.9, [11, 13, 15] * 2, "locking", "ring")]
+    return [moving(key, command, LOCK, 3.5, "Garage$", 8.7, list(range(-127, -8, 8)), "locking", "seconds"), moving(key, command, LOCK, 3, "Garage$", 21.9, [11, 13, 15] * 2, "locking", "before the word")]
 def rail_moving(key, command):   # one door: the rail itself says how the step goes
     return [("W-NEAR-MOVING", flow({"tapWaiting": {"match": key, "after": 3.5, "caught": True, "along": "Waiting for|Confirming| front door…$"}}),
              expect("sends", service=command, entity=LOCK, count=1, exact=True))]
+# A garage that can't stop (Home Assistant says it opens and closes only): its key's place then says "Opening…" or "Closing…", a word and no key.
+NO_STOP = {GARAGE: {"attributes": {"supported_features": 3}}}
+def no_stop_moving(key, command):   # `up` below 0: inside the key that was there, from its own upper edge
+    return [moving(key, command, GARAGE, 3, key, up, [6, 14, 22, 30, 38, 46], "no stop", "busy word") for up in (-8, -20)]
 def again(x, up, place):   # the points that leaked, spread over three openings (the count: review of 2026-12-23, 6 / the old build's rate)
     return [moving("^Open Garage$", "cover.open_cover", GARAGE, FIRST, "^Arm home$", up, [x] * 20, "stop", place)] * 3
 LEAKS = [(56, 6.7, "bottom edge", (11, 11.5, 12)), (128, 6.7, "bottom edge", (3, 3.5, 4)), (34, 10.9, "seconds", (11.7, 12, 12.3))]   # and the seconds they leaked at
@@ -1862,6 +1869,9 @@ def cases():
     for (sid, name), items in {**NEAR_MOVING, ("Alarm", "Stop"): NEAR_STOP[:4], ("Alarm", "Stop2"): NEAR_STOP[4:], ("Alarm", "ArmTopEdge"): NEAR_ARM_TOP_EDGE, ("AlarmArmed", "DisarmTopEdge"): NEAR_DISARM_TOP_EDGE}.items():
         for part in range(0, len(items), 5):   # a send costs two of a method's twelve launches
             add_group(f"near:{sid}:{name}" + (f"P{part // 5 + 1}" if part else ""), f"testNear{sid}{name}" + (f"P{part // 5 + 1}" if part else ""), "widget", NEAR[sid]["seed"], items[part:part + 5], extra=dict({"tellApart": NEAR[sid]["identity"]}, **({"proofOnly": True} if name.startswith(("Again", "Single")) else {})))
+    for sid, door_key, command in (("Alarm", "^Open Garage$", "cover.open_cover"), ("AlarmArmed", "^Close Garage$", "cover.close_cover")):
+        patch = dict(NEAR[sid]["seed"].get("haPatch", {})); patch[GARAGE] = {**patch.get(GARAGE, {}), **NO_STOP[GARAGE]}
+        add_group(f"near:{sid}:NoStop", f"testNear{sid}NoStop", "widget", dict(NEAR[sid]["seed"], haPatch=patch), no_stop_moving(door_key, command), extra={"tellApart": NEAR[sid]["identity"]})
     add_group("near:Alarm:Held", "testNearAlarmHeld", "widget", dict(NEAR["Alarm"]["seed"], serviceMode="hang"), NEAR_HELD,
               extra=dict({"tellApart": NEAR["Alarm"]["identity"]}, proofOnly=True))
     for sid in ("Alarm", "ThermoMedium", "LightsMedium", "LightsLarge", "FavouritesMedium", "QuickMedium", "CarMedium", "ActivityMedium", "BatteriesMedium"):
@@ -1869,7 +1879,7 @@ def cases():
                   extra=dict({"tellApart": NEAR[sid]["identity"]}, proofOnly=True))
     for i, sid in enumerate(NEAR_STAMPED + NEAR_STAMPED_CP):   # two cards a method
         cp = sid in NEAR_STAMPED_CP; seed = {"stage": sid} if cp else NEAR[sid]["seed"]
-        add_group(f"near:{'ChargePoint-' if cp else ''}{sid}:StampWaits", f"testNearStampWaits{i // 2}", "cp-widget" if cp else "widget", seed, stamp_waits(seed), extra={} if cp else {"tellApart": NEAR[sid]["identity"]})
+        add_group(f"near:{'ChargePoint-' if cp else ''}{sid}:StampWaits", f"testNearStampWaits{i // 2}", "cp-widget" if cp else "widget", seed, stamp_waits(seed, NEAREST.get(sid)), extra={} if cp else {"tellApart": NEAR[sid]["identity"]})
     add_group("dl", "testDeepLinks", "deeplink", {}, [(r, {"kind": "url", "url": u}, e) for r, u, e in DEEP])
     add_group("app", "testApp", "app", {}, [(r, t, e) for r, t, e in APP])
     for i in range(0, len(APP_EXTRA), 6):   # a launch per case, plus one seed per stage change: under ~12
@@ -3055,7 +3065,7 @@ final class TapMatrixTests: XCTestCase {{
     /// found, two looks a few seconds apart then agree, and without those parts they don't.
     func testSelfWorking() throws {{
         for (state, pattern, moving) in [("alarm-pending_arm", "^Working…", TapMatrix.Moving(ring: false, line: [])),
-                                         ("alarm-progress-lock_timed", "^Locking…$", .init(ring: true, line: {json.dumps(LOCK_LINE, ensure_ascii=False)})),
+                                         ("alarm-progress-lock_timed", "^Locking…$", .init(ring: false, line: [])),   // since the fix nothing moves on it
                                          ("chargepoint-working_accept", "^Accepting…$", .init(ring: true, line: []))] {{
             let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
             func look(_ moving: TapMatrix.Moving?, before pattern: String = pattern) throws -> TapMatrix.CardPicture {{
@@ -3099,7 +3109,7 @@ final class TapMatrixTests: XCTestCase {{
             }}
             app.terminate()
         }}
-        // The lock's line before and after its time shows, where the rail draws it: it grows from its right edge.
+        // The lock's line in its two wordings, where the rail draws it: the same place, and no time after either.
         func line(_ state: String) throws -> TapMatrix.CardPicture {{
             let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
             defer {{ app.terminate() }}
@@ -3110,8 +3120,7 @@ final class TapMatrixTests: XCTestCase {{
             return TapMatrix.CardPicture(width: 1, height: 1, scale: 1, pixels: [0, 0, 0, 0], countdowns: [], working: parts)
         }}
         let early = try line("alarm-progress-lock_named"), timed = try line("alarm-progress-lock_timed")
-        XCTAssertNil(TapMatrix.pictureDiffers(before: early, after: timed), "the line's time moved it: \\(early.working), \\(timed.working)")
-        XCTAssertTrue((early.working.first?.at.minX ?? 0) > (timed.working.first?.at.minX ?? 0) + 2, "the line didn't grow to the left: \\(early.working), \\(timed.working)")
+        XCTAssertNil(TapMatrix.pictureDiffers(before: early, after: timed), "the line moved: \\(early.working), \\(timed.working)")
     }}
 
 {funcs}

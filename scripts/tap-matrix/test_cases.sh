@@ -852,7 +852,7 @@ assert "liveTextLabels(in: frame()).contains(word)" in covered and "changed && w
 # What moves in each working case, and where the app draws it: its own rings, sizes and words.
 moving = {(g["id"], c["row"]): c["expect"]["moving"] for g in groups for c in g["cases"] if c["expect"].get("moving")}
 assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []},
-                  ("ws:lock-held", "W-ALL-WORKING"): {"ring": True, "line": ["Locking front door…", "Waiting for the lock…"]},
+                  ("ws:lock-held", "W-ALL-WORKING"): {"ring": False, "line": ["Locking front door…", "Waiting for the lock…"]},
                   **{(f"cpw:{sid}:slow:{command}", "CPW-ALL-WORKING"): {"ring": True, "line": []} for sid, _, _, command, *_ in cases.CPW_COMMANDS}}, moving
 # Every command names itself while it runs and once it failed: a case that lets any command's words through hides a mix-up (QA-209).
 words = cases.COMMAND_WORDS
@@ -1005,12 +1005,16 @@ for m, command in (("testNearAlarmGarageRuns", "cover.open_cover"), ("testNearAl
     assert all(b[::-1] in bars for b in bars[:4]) and max(c["target"]["steps"][0]["tapWaiting"]["after"] for c in runs(m)) > 30, "each place at two moments, and again at 31 s"
     assert {t["shows"] for c in runs(m) for t in [c["target"]["steps"][0]["tapWaiting"]]} == {"stop"}, m
 for m, command in (("testNearAlarmLockRuns", "lock.unlock"), ("testNearAlarmArmedLockRuns", "lock.lock")):
-    assert xs(m, "seconds") and xs(m, "ring") and {c["target"]["steps"][0]["tapWaiting"]["shows"] for c in runs(m)} == {"locking"} and {c["expect"]["service"] for c in byMethod[m]["cases"]} == {command} and not byMethod[m].get("proofOnly"), m
+    assert xs(m, "seconds") and xs(m, "before the word") and {c["target"]["steps"][0]["tapWaiting"]["shows"] for c in runs(m)} == {"locking"} and {c["expect"]["service"] for c in byMethod[m]["cases"]} == {command} and not byMethod[m].get("proofOnly"), m
 assert all(c["expect"]["exact"] and c["expect"]["count"] == 1 for g in near for c in g["cases"] if c["row"] == "W-NEAR-MOVING")
 stop = byMethod["testNearAlarmStop"]["cases"] + byMethod["testNearAlarmStop2"]["cases"]
 assert len(stop) == 7 and {c["expect"]["service"] for c in stop} == {"cover.stop_cover"} and {c["target"]["steps"][-1]["tapInside"].get("side") for c in stop} == {None, "above", "below", "left", "right"}
 assert eng.count("guard underWay(") == 4 and eng.count("NOT PROVEN: the ra") + eng.count("NOT PROVEN: the row") == 4, "taps count only while the row says that its command runs"
 state = eng[eng.index("private func underWay("):eng.index("private struct NearTap {")]; assert "label == 'Stop Garage'" in state and "moves(" not in eng and not re.search(r"pixel|colour|[0-9]+ s", state), "known by the row's words or its Stop key"
+for m, sid, command in (("testNearAlarmNoStop", "Alarm", "cover.open_cover"), ("testNearAlarmArmedNoStop", "AlarmArmed", "cover.close_cover")):
+    g = byMethod[m]; own = cases.NEAR[sid]["seed"].get("haPatch", {})
+    assert g["seed"]["haPatch"][cases.GARAGE]["attributes"]["supported_features"] & 8 == 0 and {k: v for k, v in g["seed"]["haPatch"].items() if k != cases.GARAGE} == {k: v for k, v in own.items() if k != cases.GARAGE}, m
+    assert g["seed"]["haPatch"][cases.GARAGE].get("state") == own.get(cases.GARAGE, {}).get("state") and {c["expect"]["service"] for c in g["cases"]} == {command} and all(c["target"]["steps"][0]["tapWaiting"]["caught"] for c in g["cases"]), m
 edge = [c for m in ("testNearAlarmArmTopEdge", "testNearAlarmArmedDisarmTopEdge") for c in byMethod[m]["cases"]]
 assert [(c["target"]["steps"][-1]["tapInside"], c["expect"]["service"], c["expect"]["count"]) for c in edge] == [({"key": k, "beside": "stop", "side": "above"}, "alarm_control_panel." + s, 1) for k, s in (("Arm home", "alarm_arm_home"), ("Arm away", "alarm_arm_away"), ("Disarm, Disarm", "alarm_disarm"))]
 print("ok   QA-177: the places of the old bar and seconds are tapped densely while the command runs, and the keys beside them keep their edges")
@@ -1020,7 +1024,9 @@ stamped = {sid for sid, st in cases.NEAR.items() if any(r.get("row") == "W-NEAR-
 assert {g["id"].split(":")[1] for g in waits} == (stamped | {"AlarmArmed"}) | {"ChargePoint-04-offer", "ChargePoint-B-idle"} and stamped >= {"Alarm", "LightsMedium", "BatteriesMedium"}, stamped
 for g in waits:
     steps = [c["target"]["steps"] for c in g["cases"]]
-    assert [s[1]["tapWaiting"]["after"] for s in steps] == [1.5, 3, 4] and all(s[0]["stub"]["readHold"] == 6 and s[1]["tapWaiting"]["held"] and s[1]["tapWaiting"]["caught"] for s in steps) and {c["expect"]["outcome"] for c in g["cases"]} == {"reads"}, g["id"]
+    sid = g["id"].split(":")[1]; toward = {"Alarm": "^Unlock Front Door$", "AlarmArmed": "^Lock Front Door$", "LightsMedium": "^Porch"}.get(sid)
+    assert [(s[1]["tapWaiting"]["after"], s[1]["tapWaiting"].get("toward")) for s in steps] == [(0.1, None), (1.5, None), (4, None)] + ([(0.1, toward), (1, toward)] if toward else [])
+    assert all(s[0]["stub"]["readHold"] == 6 and s[1]["tapWaiting"]["held"] and s[1]["tapWaiting"]["caught"] for s in steps) and {c["expect"]["outcome"] for c in g["cases"]} == {"reads"}, g["id"]
     assert all(s[0]["stub"].get("haPatch") == g["seed"].get("haPatch") and s[0]["stub"]["id"] == g["seed"].get("stage", "B-idle") for s in steps), "the card stays the one it was"
 assert eng.index('wait["held"] as? Bool == true') < eng.index("NOT PROVEN: the reload was answered before the tap on the stamp")
 print("ok   QA-177: every card's stamp is tapped while its reload waits")
