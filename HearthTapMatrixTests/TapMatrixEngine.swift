@@ -393,7 +393,7 @@ final class TapMatrix {
         if let overlay = systemOverlay() {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
-        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; landing = nil; tileOpenings = nil; flowReadsFrom = nil; heldTimes = nil
+        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; waitingTapMade = false; landing = nil; tileOpenings = nil; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil; busyKeys = nil
         if target["kind"] as? String == "overdue" { return judgeOverdue(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame, reseed: reseed) }
         moving = (expect["moving"] as? [String: Any]).map(Moving.init)
@@ -404,11 +404,15 @@ final class TapMatrix {
             let refresh = keys.firstIndex(of: "Check again")
             if let refresh { keys.remove(at: refresh) }
             let front = frontmost(), log = provenLog(since: seq)
-            let fault = lastAmbiguity ?? lastReadFault ?? (refresh == nil ? "the card's ↻ isn't drawn" : nil) ?? (cardShowing() ? nil : "not on the Home Screen")
+            let steps = target["steps"] as? [[String: Any]] ?? []
+            // What the home got comes first, whatever kept the case from its verdict (2026-12-23: a disarm was only "NOT MADE").
+            let first = Self.wrongCommand(expect: expect, steps: steps, tiles: tileOpenings?.sent, log: log)
+            let why = lastAmbiguity ?? lastReadFault ?? (refresh == nil ? "the card's ↻ isn't drawn" : nil) ?? (cardShowing() ? nil : "not on the Home Screen")
                 ?? Self.logFault(log) ?? (target["kind"] as? String == "key" ? nil : "not a single key")
-            return record(gid: gid, row: row, target: describe(target), pass: false,
-                          detail: lastAmbiguity ?? "target not found on the card; it draws \(labels(in: frame()).map { ($0.isButton ? "[b] " : "") + $0.label })",
-                          facts: facts(tapped: false, front: front, screen: nil, log: log, keys: keys, fault: fault))
+            let words = lastAmbiguity ?? "target not found on the card; it draws \(labels(in: frame()).map { ($0.isButton ? "[b] " : "") + $0.label })"
+            let fault = Self.led(by: first, why)
+            return record(gid: gid, row: row, target: describe(target), pass: false, detail: Self.led(by: first, words) ?? words,
+                          facts: facts(tapped: waitingTapMade, front: front, screen: nil, log: log, keys: keys, fault: fault))
         }
         if (expect["outcome"] as? String ?? "").hasPrefix("app") {
             judgeApp(gid: gid, row: row, target: describe(target), expect: expect, seq: markSeq ?? seq)
@@ -579,7 +583,7 @@ final class TapMatrix {
                         }
                         let seen = Date().timeIntervalSince1970, now = kept("first"), changed = Self.rowChange(still, Self.rowWords(in: now?.cgImage, scale: now?.scale ?? 1, key: key))
                         Thread.sleep(until: next)
-                        tap(point)
+                        tap(point); waitingTapMade = true
                         waitingTaps = 1
                         let tapped = lastTap.timeIntervalSince1970
                         Thread.sleep(forTimeInterval: 0.35)
@@ -598,7 +602,7 @@ final class TapMatrix {
                         let lines = labels(in: frame).filter { !$0.isButton && $0.label.range(of: along, options: .regularExpression) != nil }
                         guard lines.count == 1 else { lastAmbiguity = "NOT PROVEN: \(lines.count) lines match /\(along)/ while its command runs"; return false }
                         let points = stride(from: lines[0].frame.minX + 1, through: lines[0].frame.maxX - 1, by: 6).map { CGPoint(x: $0, y: lines[0].frame.maxY - 0.7) }
-                        for p in points { tap(p); Thread.sleep(forTimeInterval: 0.35) }
+                        for p in points { tap(p); waitingTapMade = true; Thread.sleep(forTimeInterval: 0.35) }
                         waitingTaps = points.count
                         guard moves("line", along: points, in: frame, picture: "last") else { lastAmbiguity = "NOT PROVEN: no line drawn after the taps"; return false }
                         continue
@@ -611,7 +615,7 @@ final class TapMatrix {
                         // What moves must be drawn before the first tap and after the last, or the taps prove nothing.
                         guard moves(shows, along: points, in: frame, picture: "first") else { lastAmbiguity = "NOT PROVEN: no \(shows) drawn before the taps"; return false }
                         Thread.sleep(until: next)
-                        for p in points { tap(p); Thread.sleep(forTimeInterval: 0.35) }
+                        for p in points { tap(p); waitingTapMade = true; Thread.sleep(forTimeInterval: 0.35) }
                         waitingTaps = points.count
                         guard moves(shows, along: points, in: frame, picture: "last") else { lastAmbiguity = "NOT PROVEN: no \(shows) drawn after the taps"; return false }
                         continue
@@ -1069,6 +1073,8 @@ final class TapMatrix {
     /// The same just before a flow's tap on an element that waits (`tapWaiting`): that tap is the catcher's, and nothing more is sent.
     private var waitingBlankTaps: Int?
     private var waitingTaps = 1
+    /// Whether the judged tap of a `tapWaiting` step was made, also when its case then ends without a verdict.
+    private var waitingTapMade = false
     /// How often a tile was made to wait (`tapTile`), each time by one command of its own, and how long after each it was a key again.
     private var tileOpenings: (sent: Int, back: [Double])?
     /// When the first command was sent, and just before and after the second tap (`tapHeld`), all on this Mac's clock;
@@ -1142,7 +1148,7 @@ final class TapMatrix {
         repeat {
             let before = left.count
             if let why = tapLight(middle, sent == 0 ? ", On" : String(back.dropFirst(name.count))) { return why }
-            sent += 1
+            sent += 1; tileOpenings = (sent, times)
             let tapped = Date()
             func passed() -> TimeInterval { Date().timeIntervalSince(tapped) }
             if waits {
@@ -2032,9 +2038,11 @@ final class TapMatrix {
         if !onHome { pass = false }
         let last = provenLog(since: seq), sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,
                                                                 front: front, judged: log, last: last, seq: seq)
+        let first = waitingBlankTaps == nil ? nil : Self.wrongCommand(expect: expect, steps: [], tiles: tileOpenings?.sent, log: last)
+        if first != nil { pass = false }
         if sealed != nil { pass = false }
-        let fault = readFaults.first ?? rehostFault ?? Self.harnessFault(sealed)
-        let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent)\(Self.lateNote(sent, last.commands.map { $0.0 } + last.services)) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
+        let fault = Self.led(by: first, readFaults.first ?? rehostFault ?? Self.harnessFault(sealed))
+        let detail = (first.map { $0 + "; " } ?? "") + "front=\(front) screen=\(screen ?? "-") sent=\(sent)\(Self.lateNote(sent, last.commands.map { $0.0 } + last.services)) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
             + stepDetail
             + (blindTap.map { " the second tap was blind at the base's '\($0)' key slot (step not yet in AX)" } ?? "")
             + (rehostFault.map { " RE-HOST FAULT: \($0)" } ?? "") + (titleMiss.map { " " + $0 } ?? "")
@@ -4649,6 +4657,31 @@ final class TapMatrix {
         default: break
         }
         return sent.isEmpty && opened.isEmpty ? nil : "UNDECLARED: sent \(sent), opened \(opened)"
+    }
+
+    /// What reached the home beyond all that a case declares, its steps' marks included: the first words of a result, before any that say
+    /// the tap was not made or proved nothing (coordinator, 2026-12-23). Nil: nothing did. An unread or unproven log can't say so. The app's
+    /// own plug check is a read. `tiles`: how often a tile's own key was tapped, one command each.
+    static func wrongCommand(expect: [String: Any], steps: [[String: Any]], tiles: Int?, log: StubLog) -> String? {
+        guard log.readable else { return "LOG FAULT: the stub's log couldn't be read" }
+        var left = steps.flatMap { $0["sent"] as? [String] ?? [] }, own = tiles ?? expect["count"] as? Int ?? 1
+        func declared(_ sent: String, body: [String: Any]?) -> Bool {
+            if let at = left.firstIndex(of: sent) { left.remove(at: at); return true }
+            let named = (body == nil ? expect["command"] : expect["service"]) as? String ?? ""
+            guard own > 0, !named.isEmpty, body == nil ? sent == named : sent.contains(named), body.map({ StubLog.isFor(expect, body: $0) }) ?? true else { return false }
+            own -= 1; return true
+        }
+        let wrong = log.commandsBesidesRecheck.map(\.0).filter { !declared($0, body: nil) } + zip(log.services, log.bodies).filter { !declared($0, body: $1) }.map(\.0)
+        let links = ["opensApp", "exception", "opensUrl"].contains(expect["outcome"] as? String ?? "") || steps.contains { $0["mark"] != nil || $0["confirmLink"] != nil }
+        let opened = links ? [] : log.opens
+        guard wrong.isEmpty, opened.isEmpty else { return "WRONG COMMAND: " + (wrong + opened.map { "opened \($0)" }).joined(separator: ", ") }
+        return log.unproven.map { "LOG FAULT: \($0)" }
+    }
+
+    /// `words` with what comes before them.
+    static func led(by first: String?, _ words: String?) -> String? {
+        guard let first else { return words }
+        return words.map { "\(first); \($0)" } ?? first
     }
 
     /// What the steps before a case's mark sent beyond what its mark declares (`sent`), each at most as often.

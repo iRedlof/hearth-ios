@@ -1000,9 +1000,10 @@ def again(x, up, shows, run=OPENING):   # three openings of 20 taps on a point t
     return [moving(run[0], run[1], GARAGE, FIRST, run[2], up, [x] * 20, shows)] * 3
 LANDS = 0.5   # s from `after` to the tap itself, counted from the first tap's command (measured on main 2026-12-23: 0.45 to 0.55)
 EARLY = 4   # up to here the bar may not be drawn yet, though a tap there leaked (3.0 s; the bar came at 3.8 s at the earliest, main 2026-12-23)
+EARLY_LANDS = 0.15   # there the tap comes straight after its wait: 2.61, 3.18 and 3.68 s after the command for `after` 2.5, 3 and 3.5 (2026-12-23)
 def early(case, t):   # ...so there the engine proves that the row's words had begun to change and at which second the tap landed (review of 2026-12-23)
     if t <= EARLY:
-        case[1]["steps"][0]["tapWaiting"]["lands"] = t
+        case[1]["steps"][0]["tapWaiting"].update(lands=t, after=round(t - EARLY_LANDS, 2))
     return case
 def single(x, up, shows, at, run=OPENING):   # one tap an opening, `at` seconds after the first (a tap returns 1 s after it)
     return [early(moving(run[0], run[1], GARAGE, round(t - LANDS, 2), run[2], up, [x], shows), t) for t in at]
@@ -2370,11 +2371,34 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNil(early()); XCTAssertNil(early(1, tapped: 102.71)); XCTAssertNil(early(seen: 102.3, tapped: 103.29))
         for (why, got) in [("an unchanged row", early(0)), ("a change under the limit", early(0.99)), ("no picture", early(nil)), ("a tap too early", early(tapped: 102.69)), ("a tap too late", early(seen: 102.5, tapped: 103.31)),
                            ("no command", early(command: nil)), ("a picture from before the command", early(seen: 99.9)), ("a picture too old", early(seen: 101.9))] {{ XCTAssertNotNil(got, "\\(why) passed") }}
-        func call(_ path: String, _ t: Double) -> [String: Any] {{ ["method": "POST", "path": "/api/services/" + path, "t": t] }}
+        func call(_ path: String, _ t: Double, _ entity: String = "cover.garage_door") -> [String: Any] {{ ["method": "POST", "path": "/api/services/" + path, "t": t, "body": ["entity_id": entity]] }}
         let close = call("cover/close_cover", 100), disarm = call("alarm_control_panel/alarm_disarm", 103.1)
         XCTAssertEqual(TapMatrix.garageCommand(TapMatrix.StubLog(entries: [close, disarm]), before: 103), 100)
         for entries in [[], [disarm], [close, call("cover/open_cover", 101)], [call("cover/close_cover", 103.2)]] as [[[String: Any]]] {{ XCTAssertNil(TapMatrix.garageCommand(TapMatrix.StubLog(entries: entries), before: 103), "not exactly one garage command before the tap") }}
         XCTAssertNil(TapMatrix.garageCommand(TapMatrix.StubLog(entries: [close], readable: false), before: 103))
+        // What the home got beyond the case's own command comes first, whatever kept the case from its verdict.
+        let closes: [String: Any] = ["outcome": "sends", "service": "cover.close_cover", "entity": "cover.garage_door", "count": 1]
+        func first(_ entries: [[String: Any]], _ expect: [String: Any]? = nil, steps: [[String: Any]] = [], tiles: Int? = nil, readable: Bool = true, unproven: String? = nil) -> String? {{
+            var log = TapMatrix.StubLog(entries: entries, readable: readable); log.unproven = unproven
+            return TapMatrix.wrongCommand(expect: expect ?? closes, steps: steps, tiles: tiles, log: log)
+        }}
+        let opened: [String: Any] = ["kind": "event", "event": ["url": "hearth://alarm"]], recheck: [String: Any] = ["method": "POST", "path": "/phone/command", "body": ["command": "checkPlugs"]]
+        XCTAssertNil(first([close])); XCTAssertNil(first([])); XCTAssertNil(first([recheck, close]), "the app's own plug check is no command")
+        for why in [early(tapped: 102.69), early(tapped: 103.31), early(command: nil), early(0), early(nil), early(seen: 99.9), early(seen: 101.9)] {{
+            XCTAssertNotNil(why); XCTAssertEqual(TapMatrix.led(by: first([close]), why), why)
+            XCTAssertTrue(TapMatrix.led(by: first([close, disarm]), why)?.hasPrefix("WRONG COMMAND: alarm_control_panel.alarm_disarm; " + (why ?? "?")) == true, "\\(why ?? "") hid a disarm")
+        }}
+        XCTAssertEqual(TapMatrix.led(by: "WRONG COMMAND: x", nil), "WRONG COMMAND: x")
+        for (what, got) in [("sent twice", first([close, close])), ("another garage", first([call("cover/close_cover", 100, "cover.other")])), ("another command", first([call("cover/open_cover", 100)])), ("an opening", first([close, opened])),
+                            ("ChargePoint", first([close, ["method": "POST", "path": "/phone/command", "body": ["command": "leave"]]])), ("where nothing may be sent", first([close], ["outcome": "noop"]))] {{ XCTAssertTrue(got?.hasPrefix("WRONG COMMAND: ") == true, "\\(what): \\(got ?? "nil")") }}
+        // A flow that stopped after its marked send: that one is declared, once.
+        let marked: [[String: Any]] = [["tap": "Unlock"], ["mark": true, "sent": ["lock.unlock"]]], unlock = call("lock/unlock", 99, "lock.front_door")
+        XCTAssertNil(first([unlock, close], steps: marked)); XCTAssertNil(first([unlock], steps: marked)); XCTAssertNotNil(first([unlock, unlock], steps: marked)); XCTAssertNotNil(first([unlock]))
+        // A tile sends once for each time its own key was tapped.
+        let off = call("light/turn_off", 100, "light.kitchen"), lights: [String: Any] = ["outcome": "sends", "service": "light.turn_", "entity": "light.kitchen"]
+        XCTAssertNil(first([off, off], lights, tiles: 2)); XCTAssertNotNil(first([off, off, off], lights, tiles: 2)); XCTAssertNotNil(first([call("light/turn_off", 100, "light.bedroom")], lights, tiles: 2))
+        XCTAssertTrue(first([close, disarm], readable: false)?.hasPrefix("LOG FAULT") == true); XCTAssertTrue(first([close], unproven: "no probe")?.hasPrefix("LOG FAULT") == true)
+        XCTAssertTrue(first([close, disarm], unproven: "no probe")?.hasPrefix("WRONG COMMAND") == true, "what is in the log is wrong, whatever else is missing")
         // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
         XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
         XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))

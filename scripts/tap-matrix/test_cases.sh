@@ -583,20 +583,24 @@ for sid, keys in (("B-idle", {"Auto-run", "Cancel", "Join"}), ("01-joined-no-pla
 tw = lambda m: [(c["target"]["steps"][0]["tapWaiting"], c["expect"]["service"]) for c in byMethod[m]["cases"]]
 for m, x, up in (("Again198", 56, 6.7), ("Again270", 128, 6.7), ("Again176", 34, 10.9), ("ArmedAgain180", 38, 6.7), ("ArmedAgain272", 130, 6.7)):
     assert [(t["across"], t["up"], t["after"]) for t, _ in tw("testNearAlarm" + m)] == [([x] * 20, up, 2.5)] * 3, m
+lands_at = lambda t: round(t["after"] + (0.15 if "lands" in t else 0.5), 2)   # the early tap comes straight after its wait
 for m, x, at in (("ArmedSingle180", 38, [11, 11.5, 12]), ("ArmedSingle272", 130, [3, 3.5, 4]), ("SingleAtTen", 56, [9.8, 10, 10.2, 10.4, 10.6]), ("SingleAtTenLine", 34, [9.8, 10, 10.2, 10.4, 10.6])):
-    assert [(t["across"], round(t["after"] + 0.5, 1)) for t, _ in tw("testNearAlarm" + m)] == [([x], t) for t in at], m
-assert {round(t["after"] + 0.5, 1) for t, _ in tw("testNearAlarmSingleAtThree")} == {2.8, 3, 3.2} and {t["shows"] for t, _ in tw("testNearAlarmSingleAtThree")} == {"bar", "line"}
-assert [round(t["after"] + 0.5, 1) for t, _ in tw("testNearAlarmSingleStamp")] == [3, 3.2, 10, 10.2, 11.5] and all("text" in t for t, _ in tw("testNearAlarmSingleStamp"))
+    assert [(t["across"], lands_at(t)) for t, _ in tw("testNearAlarm" + m)] == [([x], t) for t in at], m
+assert {lands_at(t) for t, _ in tw("testNearAlarmSingleAtThree")} == {2.8, 3, 3.2} and {t["shows"] for t, _ in tw("testNearAlarmSingleAtThree")} == {"bar", "line"}
+assert [lands_at(t) for t, _ in tw("testNearAlarmSingleStamp")] == [3, 3.2, 10, 10.2, 11.5] and all("text" in t for t, _ in tw("testNearAlarmSingleStamp"))
 for m in [n for n in byMethod if n.startswith(("testNearAlarmAgain", "testNearAlarmSingle", "testNearAlarmArmedAgain", "testNearAlarmArmedSingle"))]:
     assert m in gate and byMethod[m]["proofOnly"] and all(t["caught"] and s == ("cover.close_cover" if "Armed" in m else "cover.open_cover") for t, s in tw(m)), m
 # Up to 4 s the bar may not be drawn: such a tap, and no later one, must show the row changing and its own measured second.
-timed = [(m, t, round(t["after"] + 0.5, 1)) for m in byMethod if "Single" in m for t, _ in tw(m)]
+timed = [(m, t, lands_at(t)) for m in byMethod if "Single" in m for t, _ in tw(m)]
 assert sorted({m for m, _, s in timed if s <= 4}) == ["testNearAlarmArmedSingle272", "testNearAlarmSingle270", "testNearAlarmSingleAtThree", "testNearAlarmSingleStamp"] and len([1 for _, _, s in timed if s <= 4]) == 13
 for m, t, s in timed: assert t.get("lands") == (s if s <= 4 else None) and (t.get("across") is None or len(t["across"]) == 1), (m, t)
 assert not [m for m, g in byMethod.items() if "Single" not in m and "'lands'" in str(g["cases"])]
 f = fn("perform"); f = f[f.index("if let lands, let still {"):]; f = f[:f.index('if let along = wait["along"]')]
-order = ["let seen = Date()", 'kept("first")', "Thread.sleep(until: next)", "tap(point)", "let tapped = lastTap", "Self.garageCommand(stubLog(since: caseSeq), before: tapped)", "if let why = Self.earlyFault("]
-assert [f.index(x) for x in order] == sorted(f.index(x) for x in order) and f.count(" tap(") == 1 and "return false" in f[f.index("Self.earlyFault("):], "the row is looked at before the tap, and the tap's second is measured after it"
+order = ["let seen = Date()", 'kept("first")', "Thread.sleep(until: next)", "tap(point)", "waitingTapMade = true", "let tapped = lastTap", "Self.garageCommand(stubLog(since: caseSeq), before: tapped)", "if let why = Self.earlyFault("]
+assert [f.index(x) for x in order] == sorted(f.index(x) for x in order) and f.count(" tap(") == 1 and f.count("waitingTapMade = true") == 1 and "return false" in f[f.index("Self.earlyFault("):], "the row is looked at before the tap, and the tap's second is measured after it"
+r = fn("runCase"); r = r[r.index("guard perform(target"):]; r = r[:r.index("return record(") + 400]
+assert "Self.wrongCommand(expect: expect, steps: steps, tiles: tileOpenings?.sent, log: log)" in r and "detail: Self.led(by: first, words)" in r and "let fault = Self.led(by: first, why)" in r and "tapped: waitingTapMade" in r, "a wrong command comes first in a case that ends without a verdict"
+j = fn("judge"); assert "Self.wrongCommand(expect: expect, steps: [], tiles: tileOpenings?.sent, log: last)" in j and "if first != nil { pass = false }" in j and "let detail = (first.map" in j, "and in the verdict of a tap on what waits"
 w = fn("perform"); assert w.index('kept("base")') < w.index("tap(middle)\n                    let next") < w.index("waitingBlankTaps = was\n                    }\n") < w.index("if let lands, let still {"), "the base picture and the catcher's count come before the judged tap"
 assert "landing.map" in fn("judge") and "bar in the picture" in f and "landing = nil" in fn("runCase"), "a result doesn't say what was seen"
 held = byMethod["testNearAlarmHeld"]; assert held["seed"]["serviceMode"] == "hang" and all(c["expect"]["service"] == "cover.open_cover" and c["expect"]["exact"] and c["expect"]["count"] == 1 and c["target"]["steps"][0]["tapWaiting"]["caught"] for c in held["cases"])
