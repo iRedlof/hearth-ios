@@ -408,13 +408,27 @@ struct LockSafetyTests {
         }
     }
 
-    @Test("An alert iOS doesn't take in time never holds the command up")
+    /// No clock, as a busy Mac can hold a test up for long: iOS takes the alert only when the test lets it. The time
+    /// limit only ends a run in which `waitAtMost` waits for the wrong thing.
+    @Test("An alert iOS doesn't take in time never holds the command up", .timeLimit(.minutes(5)))
     func slowPhone() async throws {
-        let start = ContinuousClock.now
-        await waitAtMost(.milliseconds(50)) { try? await Task.sleep(for: .seconds(20)) }
-        #expect(ContinuousClock.now - start < .seconds(10))
+        let (taken, take) = AsyncStream<Void>.makeStream(), (ended, end) = AsyncStream<Void>.makeStream()
         let done = LockedCount()
-        await waitAtMost(.seconds(20)) { done.add() }
+        await waitAtMost(.milliseconds(50)) {
+            for await _ in taken {}
+            if !Task.isCancelled { done.add() }
+            end.finish()
+        }
+        #expect(done.value == 0, "it came back while iOS still had the alert")
+        take.finish()
+        for await _ in ended {}
+        #expect(done.value == 1, "the alert goes on by itself")
+    }
+
+    @Test("An alert iOS takes at once: the command goes on then, not at the limit", .timeLimit(.minutes(5)))
+    func quickPhone() async throws {
+        let done = LockedCount()
+        await waitAtMost(.seconds(3600)) { done.add() }
         #expect(done.value == 1)
     }
 
