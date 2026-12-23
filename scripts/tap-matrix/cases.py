@@ -949,10 +949,10 @@ TILE = lambda **o: flow({"tapTile": dict({"name": "Kitchen"}, **o)})
 LIT_AGAIN, OUT = "Kitchen, On", "Kitchen, Off"   # how its key's label begins
 LIGHTS_ONLY = lambda: expect("sends", service="light.", entity="light.kitchen", count=1, exact=True)   # one for each time it was made to wait
 # No answer (Home Assistant shows the change far too late): its own wait ends it after 10 s.
-NEAR_WAITING = [("W-LIGHTS-TILE-PENDING", TILE(over=over, back=LIT_AGAIN, again=over == "inside"), LIGHTS_ONLY()) for over in ("right", "below", "inside")]
+NEAR_WAITING = [("W-LIGHTS-TILE-PENDING", TILE(over=over, back=LIT_AGAIN, again=over == "inside", silent=True), LIGHTS_ONLY()) for over in ("right", "below", "inside")]
 # An answer in 1 s, before the widget has said "Turning off…"; and one in 5 s, after the tap's own 3 s of looking.
-NEAR_ANSWERED = {"Answered": (1, [("W-LIGHTS-TILE-PENDING", TILE(waits=False, back=OUT, limit=8, again=True), LIGHTS_ONLY())]),
-                 "Late": (5, [("W-LIGHTS-TILE-PENDING", TILE(waits=False, back=OUT, limit=30, again=True), LIGHTS_ONLY())]),
+NEAR_ANSWERED = {"Answered": (1, [("W-LIGHTS-TILE-PENDING", TILE(waits=False, back=OUT, limit=8, again=True), LIGHTS_ONLY())] * 3),
+                 "Late": (5, [("W-LIGHTS-TILE-PENDING", TILE(waits=False, back=OUT, limit=30, again=True), LIGHTS_ONLY())] * 3),
                  # The tap on nothing after the widget's own read was due, and the light had answered: that tap's reload reads (#290).
                  "LateTapped": (5, [("W-LIGHTS-TILE-PENDING", TILE(once=6.2, back=OUT, limit=9.5, again=True), LIGHTS_ONLY())])}
 # The stamp while its look is really waiting: the garage's command gets no answer yet (stub "hang"), and the time is tapped at
@@ -2314,6 +2314,13 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))
         XCTAssertTrue(TapMatrix.staysQuiet(reads: 0, readable: true)); XCTAssertFalse(TapMatrix.staysQuiet(reads: 1, readable: true))
         XCTAssertFalse(TapMatrix.staysQuiet(reads: 0, readable: false), "an unreadable log passed")
+        // A light's tile is tapped only where that light alone stands, in the state meant (QA-367: an answered light leaves its place).
+        XCTAssertNil(TapMatrix.notThere("Kitchen", state: ", On", under: ["Kitchen, On · 80%"]))
+        XCTAssertNil(TapMatrix.notThere("Kitchen", state: "Turning o", under: ["Kitchen, Turning off…"]))
+        for under in [["Living Room, On · 59%"], ["Kitchen, On · 80%", "Living Room, On · 59%"], [], ["Kitchen Two, On"], ["Kitchen, Off"], nil] {{
+            XCTAssertNotNil(TapMatrix.notThere("Kitchen", state: ", On", under: under), "tapped over \\(under ?? ["an unread card"])")
+        }}
+        XCTAssertEqual(TapMatrix.notThere("Kitchen", state: ", Off", under: ["Living Room, On · 59%"]), "moved: Living Room, On · 59% is there")
         // An edge tap's command is its own key's: the neighbour's never passes (review of ca9a52ce).
         let steps: [String: Any] = ["outcome": "sends", "service": "climate.set_temperature", "calls": [
             ["key": "^Lower heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": -1.0],

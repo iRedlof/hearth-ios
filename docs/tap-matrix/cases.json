@@ -41284,7 +41284,8 @@
          "again": false,
          "back": "Kitchen, On",
          "name": "Kitchen",
-         "over": "right"
+         "over": "right",
+         "silent": true
         }
        }
       ]
@@ -41308,7 +41309,8 @@
          "again": false,
          "back": "Kitchen, On",
          "name": "Kitchen",
-         "over": "below"
+         "over": "below",
+         "silent": true
         }
        }
       ]
@@ -41332,7 +41334,8 @@
          "again": true,
          "back": "Kitchen, On",
          "name": "Kitchen",
-         "over": "inside"
+         "over": "inside",
+         "silent": true
         }
        }
       ]
@@ -41380,6 +41383,56 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Answered#1",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 8,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Answered#2",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 8,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
     }
    ],
    "id": "near:LightsMedium:Answered",
@@ -41408,6 +41461,56 @@
       "service": "light."
      },
      "id": "near:LightsMedium:Late#0",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 30,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Late#1",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 30,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Late#2",
      "row": "W-LIGHTS-TILE-PENDING",
      "target": {
       "kind": "flow",
@@ -41503,7 +41606,8 @@
          "again": false,
          "back": "Kitchen, On",
          "name": "Kitchen",
-         "over": "right"
+         "over": "right",
+         "silent": true
         }
        }
       ]
@@ -41527,7 +41631,8 @@
          "again": false,
          "back": "Kitchen, On",
          "name": "Kitchen",
-         "over": "below"
+         "over": "below",
+         "silent": true
         }
        }
       ]
@@ -41551,7 +41656,8 @@
          "again": true,
          "back": "Kitchen, On",
          "name": "Kitchen",
-         "over": "inside"
+         "over": "inside",
+         "silent": true
         }
        }
       ]
@@ -41599,6 +41705,56 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsLarge:Answered#1",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 8,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsLarge:Answered#2",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 8,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
     }
    ],
    "id": "near:LightsLarge:Answered",
@@ -41627,6 +41783,56 @@
       "service": "light."
      },
      "id": "near:LightsLarge:Late#0",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 30,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsLarge:Late#1",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 30,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsLarge:Late#2",
      "row": "W-LIGHTS-TILE-PENDING",
      "target": {
       "kind": "flow",

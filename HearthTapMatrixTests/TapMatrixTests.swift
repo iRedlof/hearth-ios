@@ -3934,6 +3934,13 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))
         XCTAssertTrue(TapMatrix.staysQuiet(reads: 0, readable: true)); XCTAssertFalse(TapMatrix.staysQuiet(reads: 1, readable: true))
         XCTAssertFalse(TapMatrix.staysQuiet(reads: 0, readable: false), "an unreadable log passed")
+        // A light's tile is tapped only where that light alone stands, in the state meant (QA-367: an answered light leaves its place).
+        XCTAssertNil(TapMatrix.notThere("Kitchen", state: ", On", under: ["Kitchen, On · 80%"]))
+        XCTAssertNil(TapMatrix.notThere("Kitchen", state: "Turning o", under: ["Kitchen, Turning off…"]))
+        for under in [["Living Room, On · 59%"], ["Kitchen, On · 80%", "Living Room, On · 59%"], [], ["Kitchen Two, On"], ["Kitchen, Off"], nil] {
+            XCTAssertNotNil(TapMatrix.notThere("Kitchen", state: ", On", under: under), "tapped over \(under ?? ["an unread card"])")
+        }
+        XCTAssertEqual(TapMatrix.notThere("Kitchen", state: ", Off", under: ["Living Room, On · 59%"]), "moved: Living Room, On · 59% is there")
         // An edge tap's command is its own key's: the neighbour's never passes (review of ca9a52ce).
         let steps: [String: Any] = ["outcome": "sends", "service": "climate.set_temperature", "calls": [
             ["key": "^Lower heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": -1.0],
