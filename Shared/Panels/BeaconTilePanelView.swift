@@ -176,8 +176,11 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
                                     shape: shape, look: look)
         // A tile that takes no tap (it waits, or is unavailable) lies under the widget's own catcher, as a waiting Lights
         // tile does: iOS gave a tap on that one to the tile beside it. VoiceOver reads the tile, never the catcher.
-        if planned.tile.live, !waits {
-            Button(intent: intent(planned.tile)) { label }.buttonStyle(.plain)
+        // PLANTED FAULT, never merged: Guest mode is a live key while it waits. On medium it runs itself, on large the tile beside it (Corner lamp).
+        let planted = waits && planned.tile.id == "input_boolean.guest_mode"
+        if planned.tile.live, !waits || planted {
+            let beside = plan.tileRows.flatMap { $0 }.first { $0.tile.id == "light.corner_lamp" }?.tile
+            Button(intent: intent(planted && panelSize == .large ? beside ?? planned.tile : planned.tile)) { label }.buttonStyle(.plain)
         } else {
             label.overlay { WidgetTapCatcher(kind: kind) }
         }
