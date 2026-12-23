@@ -1713,11 +1713,12 @@ def cases():
                # Last: the switch is on and notifications are refused, so its banner is there. The tap ends where iOS Settings begins.
                ("APP-NOTIFY-TURNON", A({"appTap": "Turn on"}, **NOTIFY), expect("appLeaves", front="com.apple.Preferences"))],
               extra={"alone": True, "neverAsked": True})
-    # ChargePoint widget: one group per stage; two stages per test method (each seed is a launch).
+    # ChargePoint widget: one group per stage, one stage per test method (00A, 00B, 01A, …): a sweep's empty taps wait 35 s each, and two
+    # stages took more than a method's 60 min on GitHub's Mac (2026-12-23).
     stages = sorted(set(CP_KEYS) | set(CP_FLOWS))
     for i, sid in enumerate(stages):
         items = CP_KEYS.get(sid, []) + CP_FLOWS.get(sid, [])
-        add_group(f"cpw:{sid}", f"testCpWidget{i // 2:02d}", "cp-widget", {"stage": sid}, items, CARD_RULES)
+        add_group(f"cpw:{sid}", f"testCpWidget{i // 2:02d}{'AB'[i % 2]}", "cp-widget", {"stage": sid}, items, CARD_RULES)
     for mode, items in CP_FAIL_FLOWS.items():
         add_group(f"cpw:04-offer:{mode}", FAIL_METHOD("testCpWidgetFail", mode), "cp-widget",
                   {"stage": "04-offer", "commandMode": mode}, items)
@@ -2772,6 +2773,23 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertEqual(only.reads, 0, "the plug re-check alone counted as a read")
         XCTAssertEqual(only.commands.map {{ $0.0 }}, ["checkPlugs"], "the plug re-check wasn't counted as a send")
         XCTAssertTrue(only.commandsBesidesRecheck.isEmpty, "the re-check wasn't the one send a read allows")
+        // "Check again": judged by its own window alone; what comes later is written down, and stays a failure.
+        func asked(_ e: [String: Any], _ t: Double, by agent: String) -> [String: Any] {{ e.merging(["t": t, "headers": ["User-Agent": agent]]) {{ $1 }} }}
+        let app = "Hearth/1 CFNetwork", widget = "HearthWidgets/1 CFNetwork"
+        let sentLate = asked(recheck, 111, by: app), readLate = asked(snapshot, 112.5, by: app), nothing = TapMatrix.StubLog(entries: [])
+        func answer(_ entries: [[String: Any]], inTime: Bool = false) -> String {{ TapMatrix.answerNote(TapMatrix.StubLog(entries: entries), inTime: inTime, tapped: 100, looked: 36) }}
+        XCTAssertTrue(TapMatrix.readsPass(front: "springboard", judged: TapMatrix.StubLog(entries: [recheck, snapshot])), "a read in time was refused")
+        XCTAssertEqual(answer([asked(recheck, 101, by: app), asked(snapshot, 102, by: app)], inTime: true), "ANSWER: first request after 1.0 s by the app (POST checkPlugs), first read after 2.0 s by the app (GET)")
+        XCTAssertFalse(TapMatrix.readsPass(front: "springboard", judged: nothing), "a tap with no read in its window passed")
+        XCTAssertEqual(answer([sentLate, readLate]), "ANSWER LATE, a failure: first request after 11.0 s by the app (POST checkPlugs), first read after 12.5 s by the app (GET)")
+        XCTAssertEqual(answer([]), "ANSWER: none in 36 s"); XCTAssertEqual(answer([sentLate]), "ANSWER, no read: first request after 11.0 s by the app (POST checkPlugs), first read none in 36 s")
+        XCTAssertTrue(answer([asked(snapshot, 120, by: widget)]).contains("first read after 20.0 s by the widget"), "the widget's own read was taken for the app's answer")
+        XCTAssertTrue(TapMatrix.answerNote(TapMatrix.StubLog(entries: [], readable: false), inTime: false, tapped: 100, looked: 36).contains("couldn't be read"))
+        // Late, with a wrong command beside it: said as sent after the verdict too, so it counts against the case.
+        XCTAssertFalse(TapMatrix.readsPass(front: "springboard", judged: TapMatrix.StubLog(entries: [asked(join, 111, by: app), readLate])), "a read with a join beside it passed")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: nothing, last: TapMatrix.StubLog(entries: [asked(join, 111, by: app), readLate]), was: .init()), "a join in the extra time went unseen")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: nothing, last: TapMatrix.StubLog(entries: [["kind": "event", "t": 111.0, "event": ["url": "hearth://alarm"]]]), was: .init()), "an opening in the extra time went unseen")
+        XCTAssertFalse(TapMatrix.readsPass(front: "hearth", judged: TapMatrix.StubLog(entries: [snapshot])), "a read with Hearth in front passed")
         // A method's last tap is listened to as long as the others were, and at least as long as a send is waited for.
         XCTAssertEqual(TapMatrix.lastListen(longest: 0), 12, "a method's only case was judged with nobody listening after it")
         XCTAssertEqual(TapMatrix.lastListen(longest: 20.5), 20.5, "the last case was listened to for less than the ones before it")

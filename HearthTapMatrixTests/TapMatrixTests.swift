@@ -4727,6 +4727,23 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertEqual(only.reads, 0, "the plug re-check alone counted as a read")
         XCTAssertEqual(only.commands.map { $0.0 }, ["checkPlugs"], "the plug re-check wasn't counted as a send")
         XCTAssertTrue(only.commandsBesidesRecheck.isEmpty, "the re-check wasn't the one send a read allows")
+        // "Check again": judged by its own window alone; what comes later is written down, and stays a failure.
+        func asked(_ e: [String: Any], _ t: Double, by agent: String) -> [String: Any] { e.merging(["t": t, "headers": ["User-Agent": agent]]) { $1 } }
+        let app = "Hearth/1 CFNetwork", widget = "HearthWidgets/1 CFNetwork"
+        let sentLate = asked(recheck, 111, by: app), readLate = asked(snapshot, 112.5, by: app), nothing = TapMatrix.StubLog(entries: [])
+        func answer(_ entries: [[String: Any]], inTime: Bool = false) -> String { TapMatrix.answerNote(TapMatrix.StubLog(entries: entries), inTime: inTime, tapped: 100, looked: 36) }
+        XCTAssertTrue(TapMatrix.readsPass(front: "springboard", judged: TapMatrix.StubLog(entries: [recheck, snapshot])), "a read in time was refused")
+        XCTAssertEqual(answer([asked(recheck, 101, by: app), asked(snapshot, 102, by: app)], inTime: true), "ANSWER: first request after 1.0 s by the app (POST checkPlugs), first read after 2.0 s by the app (GET)")
+        XCTAssertFalse(TapMatrix.readsPass(front: "springboard", judged: nothing), "a tap with no read in its window passed")
+        XCTAssertEqual(answer([sentLate, readLate]), "ANSWER LATE, a failure: first request after 11.0 s by the app (POST checkPlugs), first read after 12.5 s by the app (GET)")
+        XCTAssertEqual(answer([]), "ANSWER: none in 36 s"); XCTAssertEqual(answer([sentLate]), "ANSWER, no read: first request after 11.0 s by the app (POST checkPlugs), first read none in 36 s")
+        XCTAssertTrue(answer([asked(snapshot, 120, by: widget)]).contains("first read after 20.0 s by the widget"), "the widget's own read was taken for the app's answer")
+        XCTAssertTrue(TapMatrix.answerNote(TapMatrix.StubLog(entries: [], readable: false), inTime: false, tapped: 100, looked: 36).contains("couldn't be read"))
+        // Late, with a wrong command beside it: said as sent after the verdict too, so it counts against the case.
+        XCTAssertFalse(TapMatrix.readsPass(front: "springboard", judged: TapMatrix.StubLog(entries: [asked(join, 111, by: app), readLate])), "a read with a join beside it passed")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: nothing, last: TapMatrix.StubLog(entries: [asked(join, 111, by: app), readLate]), was: .init()), "a join in the extra time went unseen")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: nothing, last: TapMatrix.StubLog(entries: [["kind": "event", "t": 111.0, "event": ["url": "hearth://alarm"]]]), was: .init()), "an opening in the extra time went unseen")
+        XCTAssertFalse(TapMatrix.readsPass(front: "hearth", judged: TapMatrix.StubLog(entries: [snapshot])), "a read with Hearth in front passed")
         // A method's last tap is listened to as long as the others were, and at least as long as a send is waited for.
         XCTAssertEqual(TapMatrix.lastListen(longest: 0), 12, "a method's only case was judged with nobody listening after it")
         XCTAssertEqual(TapMatrix.lastListen(longest: 20.5), 20.5, "the last case was listened to for less than the ones before it")
@@ -5055,22 +5072,38 @@ final class TapMatrixTests: XCTestCase {
     func testAppSwitches05() throws { try run("testAppSwitches05") }
     func testAppSwitches04() throws { try run("testAppSwitches04") }
     func testAppNotifyAsk() throws { try run("testAppNotifyAsk") }
-    func testCpWidget00() throws { try run("testCpWidget00") }
-    func testCpWidget01() throws { try run("testCpWidget01") }
-    func testCpWidget02() throws { try run("testCpWidget02") }
-    func testCpWidget03() throws { try run("testCpWidget03") }
-    func testCpWidget04() throws { try run("testCpWidget04") }
-    func testCpWidget05() throws { try run("testCpWidget05") }
-    func testCpWidget06() throws { try run("testCpWidget06") }
-    func testCpWidget07() throws { try run("testCpWidget07") }
-    func testCpWidget08() throws { try run("testCpWidget08") }
-    func testCpWidget09() throws { try run("testCpWidget09") }
-    func testCpWidget10() throws { try run("testCpWidget10") }
-    func testCpWidget11() throws { try run("testCpWidget11") }
-    func testCpWidget12() throws { try run("testCpWidget12") }
-    func testCpWidget13() throws { try run("testCpWidget13") }
-    func testCpWidget14() throws { try run("testCpWidget14") }
-    func testCpWidget15() throws { try run("testCpWidget15") }
+    func testCpWidget00A() throws { try run("testCpWidget00A") }
+    func testCpWidget00B() throws { try run("testCpWidget00B") }
+    func testCpWidget01A() throws { try run("testCpWidget01A") }
+    func testCpWidget01B() throws { try run("testCpWidget01B") }
+    func testCpWidget02A() throws { try run("testCpWidget02A") }
+    func testCpWidget02B() throws { try run("testCpWidget02B") }
+    func testCpWidget03A() throws { try run("testCpWidget03A") }
+    func testCpWidget03B() throws { try run("testCpWidget03B") }
+    func testCpWidget04A() throws { try run("testCpWidget04A") }
+    func testCpWidget04B() throws { try run("testCpWidget04B") }
+    func testCpWidget05A() throws { try run("testCpWidget05A") }
+    func testCpWidget05B() throws { try run("testCpWidget05B") }
+    func testCpWidget06A() throws { try run("testCpWidget06A") }
+    func testCpWidget06B() throws { try run("testCpWidget06B") }
+    func testCpWidget07A() throws { try run("testCpWidget07A") }
+    func testCpWidget07B() throws { try run("testCpWidget07B") }
+    func testCpWidget08A() throws { try run("testCpWidget08A") }
+    func testCpWidget08B() throws { try run("testCpWidget08B") }
+    func testCpWidget09A() throws { try run("testCpWidget09A") }
+    func testCpWidget09B() throws { try run("testCpWidget09B") }
+    func testCpWidget10A() throws { try run("testCpWidget10A") }
+    func testCpWidget10B() throws { try run("testCpWidget10B") }
+    func testCpWidget11A() throws { try run("testCpWidget11A") }
+    func testCpWidget11B() throws { try run("testCpWidget11B") }
+    func testCpWidget12A() throws { try run("testCpWidget12A") }
+    func testCpWidget12B() throws { try run("testCpWidget12B") }
+    func testCpWidget13A() throws { try run("testCpWidget13A") }
+    func testCpWidget13B() throws { try run("testCpWidget13B") }
+    func testCpWidget14A() throws { try run("testCpWidget14A") }
+    func testCpWidget14B() throws { try run("testCpWidget14B") }
+    func testCpWidget15A() throws { try run("testCpWidget15A") }
+    func testCpWidget15B() throws { try run("testCpWidget15B") }
     func testCpWidgetFailFail() throws { try run("testCpWidgetFailFail") }
     func testCpWidgetFailHang() throws { try run("testCpWidgetFailHang") }
     func testCpPlaceholder() throws { try run("testCpPlaceholder") }

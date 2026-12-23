@@ -25,7 +25,7 @@ git add -A; git commit -qm base; sha="$(git rev-parse HEAD)"; tree="$(git rev-pa
 h="$(printf 'a%.0s' $(seq 1 64))"
 echo '{"anchors":1,"unmapped":0,"stagesCovered":1,"problems":[]}' > "$t/cov.json"
 printf '{"builtFrom":"%s","tree":"%s","app":"%s","widgets":"%s","testBundle":"%s"}\n' "$sha" "$tree" "$h" "$h" "$h" > "$t/build.json"
-echo '{"clean":true}' > "$t/clean.json"; echo '{"clean":false,"only":"testCpWidget00"}' > "$t/dirty.json"
+echo '{"clean":true}' > "$t/clean.json"; echo '{"clean":false,"only":"testCpWidget00A"}' > "$t/dirty.json"
 # The verdict tests below write only what they test: each result's number and method, the method's count, and (unless
 # the test writes its own) what a pass sent, nothing, are added here.
 rec() {

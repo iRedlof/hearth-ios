@@ -1166,6 +1166,7 @@ final class TapMatrix {
     /// ChargePoint's widget reads once more within 30 s of a tap its catcher took (a push folded into the tap's own reload
     /// is then never lost, `CpWidgetBlankTap.readAgain`). Where that read is still to come: the log's place at the tap, and its time.
     private var catcherRead: (from: Int, tapped: Date)?
+    private var dueAtTap: Double?   // the card's next read as asked right before the last tap on nothing: written down, judged nowhere
     private static let catcherReadLimit: TimeInterval = 35
     private var lastTap = Date.distantPast
 
@@ -1544,6 +1545,7 @@ final class TapMatrix {
         if taken == -1 { return "NOT TAPPED: the catcher's count can't be read" }
         if catcher == "chargePoint", currentMarker != "placeholder" {   // measuring took its own time: the read may be due by now
             guard case .at(let due) = cardRead() else { return "NOT TAPPED: when ChargePoint's card reads next can't be read" }
+            dueAtTap = due
             if !Self.clearOfRead(due: due, now: Date().timeIntervalSince1970, needs: Self.cardReadAtTap) {
                 return again ? "NOT TAPPED, not run: ChargePoint's own read was due again right before the tap"
                     : expectCaught(&expect, waited: true, again: true, reseed: reseed, measured: measured)
@@ -1557,6 +1559,11 @@ final class TapMatrix {
     private func noteCaught(_ landed: (Int, Int)?, seq: Int) {
         guard catcher == "chargePoint", currentMarker != "placeholder", let landed, landed.1 > landed.0 else { return }
         catcherRead = (seq, lastTap)
+        var after: Double?
+        if case .at(let due) = cardRead() { after = due }
+        let said = { (due: Double?) in due.map { String(format: "%.1f", $0) } ?? "none" }
+        NSLog("TAPMATRIX-EMPTY tap %.1f, card due before %@, after %@, launches %d of %d", lastTap.timeIntervalSince1970, said(dueAtTap), said(after),
+              launches, Render.maxLaunchesPerTest)
     }
 
     /// Before the next tap: that read is over, or 35 s have passed since the tap. It is never excused, only waited for.
@@ -2067,6 +2074,43 @@ final class TapMatrix {
     /// use the later, complete reading; the detail shows both, so the two never seem to disagree.
     static func lateNote(_ early: [String], _ last: [String]) -> String { early == last ? "" : " (at the verdict: \(last))" }
 
+    /// A tap that must read (↻, Check again): by what came in the judge's own window alone. A late answer fails, on any machine (pure, self-tested).
+    static func readsPass(front: String, judged log: StubLog) -> Bool {
+        front == "springboard" && (log.commandsBesidesRecheck.map { $0.0 } + log.services).isEmpty && log.opens.isEmpty && log.reads > 0
+    }
+
+    /// When the answer to such a tap came, in time or not. It changes no verdict: with no read in the window it looks up to 30 s more, only to
+    /// tell a late answer from none; `verdictFault` then judges all that came meanwhile, as for any tap.
+    private static let lateLook: TimeInterval = 30
+    private func lateAnswer(_ judged: StubLog, front: String, seq: Int) -> String {
+        let tapped = lastTap.timeIntervalSince1970
+        var log = judged
+        if judged.readable, judged.reads == 0, front == "springboard" {
+            let until = Date().addingTimeInterval(Self.lateLook)
+            while Date() < until, log.readable, log.reads == 0, frontmost() == "springboard" {
+                Thread.sleep(forTimeInterval: 0.5); log = stubLog(since: seq)
+            }
+        }
+        return Self.answerNote(log, inTime: judged.reads > 0, tapped: tapped, looked: Date().timeIntervalSince1970 - tapped)
+    }
+
+    /// The first request after the tap and its first read, each with who asked: a read the widget had planned is no answer to a tap (pure, self-tested).
+    static func answerNote(_ log: StubLog, inTime: Bool, tapped: TimeInterval, looked: TimeInterval) -> String {
+        guard log.readable else { return "ANSWER: the stub's log couldn't be read" }
+        func said(_ e: [String: Any]) -> String {
+            let agent = (e["headers"] as? [String: Any])?["User-Agent"] as? String ?? ""
+            let who = agent.contains("HearthWidgets") ? "the widget" : agent.hasPrefix("Hearth/") ? "the app" : "an unknown sender"
+            let command = ((e["body"] as? [String: Any])?["command"] as? String).map { " " + $0 } ?? ""
+            let after = (e["t"] as? Double).map { String(format: "%.1f s", $0 - tapped) } ?? "an unknown time"
+            return "after \(after) by \(who) (\(e["method"] as? String ?? "?")\(command))"
+        }
+        let requests = log.entries.filter { $0["method"] is String }
+        guard let first = requests.first else { return String(format: "ANSWER: none in %.0f s", looked) }
+        let read = requests.first { StubLog(entries: [$0]).reads > 0 }
+        return "ANSWER\(inTime ? "" : read == nil ? ", no read" : " LATE, a failure"): first request \(said(first)), first read "
+            + (read.map(said) ?? String(format: "none in %.0f s", looked))
+    }
+
     /// The part of a verdict's fault that says it can't be trusted (what was sent or opened is in the facts themselves).
     /// A connection that brought no request is said even when another reason comes first: a missing send may be only that.
     static func harnessFault(_ sealed: String?, _ last: StubLog) -> String? {
@@ -2203,8 +2247,8 @@ final class TapMatrix {
             // Last, so no branch above answers over it.
             pass = pass && Self.caught(reads: after.reads, noReads: noReads, was: landed?.0, now: landed?.1)
         case "reads":   // a real re-read; the plug re-check is the only send allowed beside it
-            pass = front == "springboard" && (log.commandsBesidesRecheck.map { $0.0 } + log.services).isEmpty
-                && log.opens.isEmpty && log.reads > 0
+            pass = Self.readsPass(front: front, judged: log)
+            stepDetail += " " + lateAnswer(log, front: front, seq: seq)
         case "step":
             // Every word the step draws (its caption and answers), not one of a generic list, in the
             // card's own scope (a "Not yet" on another widget is not this step's), by live query; the
@@ -2927,11 +2971,12 @@ final class TapMatrix {
         default: pass = false
         }
         if landing.missed { pass = false }
+        let answered = outcome == "reads" ? " " + lateAnswer(log, front: front, seq: seq) : ""
         let last = provenLog(since: seq), sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,
                                                                 front: front, judged: log, last: last, seq: seq)
         if sealed != nil { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) provenOpen=\(provenOpen) "
-            + "drawn: \(ScreenText.describe(drawn))" + landing.note + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
+            + "drawn: \(ScreenText.describe(drawn))" + landing.note + answered + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome,
                facts: facts(tapped: true, front: front, screen: screen, log: last, fault: Self.harnessFault(sealed, last)))
         if !pass {

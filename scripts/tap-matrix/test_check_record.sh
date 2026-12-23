@@ -82,7 +82,7 @@ reset; rec "releases/ios/$x.json" 'r["rows"].append({"id":"R-1","result":"passed
 reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="substitute"'; expect 1 "$(commit_rec i1f)" "I1: an unapproved substitute is refused"
 # Review 2 and 3: an open-bug row's unexpected pass, and any non-clean run, are refused.
 reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="unexpectedPass"'; expect 1 "$(commit_rec r2a)" "review 2: an open-bug row that passed (unexpectedPass) is refused"
-reset; rec "releases/ios/$x.json" 'r["mode"]["clean"]=False; r["mode"]["only"]="testCpWidget00"'; expect 1 "$(commit_rec r3a)" "review 3: a run with --only is refused"
+reset; rec "releases/ios/$x.json" 'r["mode"]["clean"]=False; r["mode"]["only"]="testCpWidget00A"'; expect 1 "$(commit_rec r3a)" "review 3: a run with --only is refused"
 reset; rec "releases/ios/$x.json" 'del r["mode"]'; expect 1 "$(commit_rec r3b)" "review 3: a record with no run mode is refused"
 reset; rec "releases/ios/$x.json" 'del r["mode"]["freshTree"]'; expect 1 "$(commit_rec r3c)" "I-1: a record not run from a fresh tree is refused"
 # Review of 7f18434f, A: every tap that sent or opened something is judged again from cases.json at the commit.

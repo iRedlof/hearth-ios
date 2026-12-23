@@ -2026,7 +2026,7 @@
     }
    ],
    "id": "cpw:01-joined-no-place",
-   "method": "testCpWidget00",
+   "method": "testCpWidget00A",
    "seed": {
     "stage": "01-joined-no-place"
    },
@@ -2203,7 +2203,7 @@
     }
    ],
    "id": "cpw:02-in-line",
-   "method": "testCpWidget00",
+   "method": "testCpWidget00B",
    "seed": {
     "stage": "02-in-line"
    },
@@ -2380,7 +2380,7 @@
     }
    ],
    "id": "cpw:02-in-line-6levels-leave-asks",
-   "method": "testCpWidget01",
+   "method": "testCpWidget01A",
    "seed": {
     "stage": "02-in-line-6levels-leave-asks"
    },
@@ -2511,7 +2511,7 @@
     }
    ],
    "id": "cpw:02-in-line-long-levels",
-   "method": "testCpWidget01",
+   "method": "testCpWidget01B",
    "seed": {
     "stage": "02-in-line-long-levels"
    },
@@ -2642,7 +2642,7 @@
     }
    ],
    "id": "cpw:03-in-line-auto-off",
-   "method": "testCpWidget02",
+   "method": "testCpWidget02A",
    "seed": {
     "stage": "03-in-line-auto-off"
    },
@@ -3059,7 +3059,7 @@
     }
    ],
    "id": "cpw:04-offer",
-   "method": "testCpWidget02",
+   "method": "testCpWidget02B",
    "seed": {
     "stage": "04-offer"
    },
@@ -3209,7 +3209,7 @@
     }
    ],
    "id": "cpw:04-offer-check-failed",
-   "method": "testCpWidget03",
+   "method": "testCpWidget03A",
    "seed": {
     "stage": "04-offer-check-failed"
    },
@@ -3405,7 +3405,7 @@
     }
    ],
    "id": "cpw:05-offer-auto-off",
-   "method": "testCpWidget03",
+   "method": "testCpWidget03B",
    "seed": {
     "stage": "05-offer-auto-off"
    },
@@ -3555,7 +3555,7 @@
     }
    ],
    "id": "cpw:06-offer-shared-busy",
-   "method": "testCpWidget04",
+   "method": "testCpWidget04A",
    "seed": {
     "stage": "06-offer-shared-busy"
    },
@@ -3749,7 +3749,7 @@
     }
    ],
    "id": "cpw:07-offer-no-snoozes",
-   "method": "testCpWidget04",
+   "method": "testCpWidget04B",
    "seed": {
     "stage": "07-offer-no-snoozes"
    },
@@ -3899,7 +3899,7 @@
     }
    ],
    "id": "cpw:08-offer-snoozes-unknown",
-   "method": "testCpWidget05",
+   "method": "testCpWidget05A",
    "seed": {
     "stage": "08-offer-snoozes-unknown"
    },
@@ -4049,7 +4049,7 @@
     }
    ],
    "id": "cpw:09-offer-no-level",
-   "method": "testCpWidget05",
+   "method": "testCpWidget05B",
    "seed": {
     "stage": "09-offer-no-level"
    },
@@ -4182,7 +4182,7 @@
     }
    ],
    "id": "cpw:10-offer-excluded",
-   "method": "testCpWidget06",
+   "method": "testCpWidget06A",
    "seed": {
     "stage": "10-offer-excluded"
    },
@@ -4325,7 +4325,7 @@
     }
    ],
    "id": "cpw:18-offer-time-up",
-   "method": "testCpWidget06",
+   "method": "testCpWidget06B",
    "seed": {
     "stage": "18-offer-time-up"
    },
@@ -4519,7 +4519,7 @@
     }
    ],
    "id": "cpw:19-snoozed",
-   "method": "testCpWidget07",
+   "method": "testCpWidget07A",
    "seed": {
     "stage": "19-snoozed"
    },
@@ -4664,7 +4664,7 @@
     }
    ],
    "id": "cpw:20-on-hold",
-   "method": "testCpWidget07",
+   "method": "testCpWidget07B",
    "seed": {
     "stage": "20-on-hold"
    },
@@ -4850,7 +4850,7 @@
     }
    ],
    "id": "cpw:21-not-charging",
-   "method": "testCpWidget08",
+   "method": "testCpWidget08A",
    "seed": {
     "stage": "21-not-charging"
    },
@@ -4993,7 +4993,7 @@
     }
    ],
    "id": "cpw:22-unplugged",
-   "method": "testCpWidget08",
+   "method": "testCpWidget08B",
    "seed": {
     "stage": "22-unplugged"
    },
@@ -5170,7 +5170,7 @@
     }
    ],
    "id": "cpw:23-charging",
-   "method": "testCpWidget09",
+   "method": "testCpWidget09A",
    "seed": {
     "stage": "23-charging"
    },
@@ -5301,7 +5301,7 @@
     }
    ],
    "id": "cpw:24-charging-slowed",
-   "method": "testCpWidget09",
+   "method": "testCpWidget09B",
    "seed": {
     "stage": "24-charging-slowed"
    },
@@ -5432,7 +5432,7 @@
     }
    ],
    "id": "cpw:25-charging-no-numbers",
-   "method": "testCpWidget10",
+   "method": "testCpWidget10A",
    "seed": {
     "stage": "25-charging-no-numbers"
    },
@@ -5563,7 +5563,7 @@
     }
    ],
    "id": "cpw:26-charging-numbers-unavailable",
-   "method": "testCpWidget10",
+   "method": "testCpWidget10B",
    "seed": {
     "stage": "26-charging-numbers-unavailable"
    },
@@ -5689,7 +5689,7 @@
     }
    ],
    "id": "cpw:27-complete",
-   "method": "testCpWidget11",
+   "method": "testCpWidget11A",
    "seed": {
     "stage": "27-complete"
    },
@@ -5815,7 +5815,7 @@
     }
    ],
    "id": "cpw:28-overdue",
-   "method": "testCpWidget11",
+   "method": "testCpWidget11B",
    "seed": {
     "stage": "28-overdue"
    },
@@ -5941,7 +5941,7 @@
     }
    ],
    "id": "cpw:X-canstop-false",
-   "method": "testCpWidget12",
+   "method": "testCpWidget12A",
    "seed": {
     "stage": "X-canstop-false"
    },
@@ -6084,7 +6084,7 @@
     }
    ],
    "id": "cpw:X-hold-up",
-   "method": "testCpWidget12",
+   "method": "testCpWidget12B",
    "seed": {
     "stage": "X-hold-up"
    },
@@ -6223,7 +6223,7 @@
     }
    ],
    "id": "cpw:X-lapsed",
-   "method": "testCpWidget13",
+   "method": "testCpWidget13A",
    "seed": {
     "stage": "X-lapsed"
    },
@@ -6367,7 +6367,7 @@
     }
    ],
    "id": "cpw:X-offer-no-deadline",
-   "method": "testCpWidget13",
+   "method": "testCpWidget13B",
    "seed": {
     "stage": "X-offer-no-deadline"
    },
@@ -6498,7 +6498,7 @@
     }
    ],
    "id": "cpw:X-pending",
-   "method": "testCpWidget14",
+   "method": "testCpWidget14A",
    "seed": {
     "stage": "X-pending"
    },
@@ -6624,7 +6624,7 @@
     }
    ],
    "id": "cpw:X-prompt-up",
-   "method": "testCpWidget14",
+   "method": "testCpWidget14B",
    "seed": {
     "stage": "X-prompt-up"
    },
@@ -6821,7 +6821,7 @@
     }
    ],
    "id": "cpw:X-snooze-now",
-   "method": "testCpWidget15",
+   "method": "testCpWidget15A",
    "seed": {
     "stage": "X-snooze-now"
    },
@@ -6964,7 +6964,7 @@
     }
    ],
    "id": "cpw:X-snooze-up",
-   "method": "testCpWidget15",
+   "method": "testCpWidget15B",
    "seed": {
     "stage": "X-snooze-up"
    },
