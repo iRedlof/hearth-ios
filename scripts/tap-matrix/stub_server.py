@@ -13,7 +13,7 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
   snapshot (`<data>/stages/<id>.json`, its times moved to now); `command` answers 202 with the request
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
 - Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost][, "after": {command: stage id}][, "ha": 401]
-  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>]} or {"probe": <http code>} (the brain
+  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang][, "home": "big"][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
   [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
 
@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, urlparse
 LOCK = threading.Lock()
 LOG = []
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "posts": 0, "link": None, "lost": {}}
+         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "posts": 0, "link": None, "lost": {}, "home": None}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
 TARGETED = ("accept", "snooze", "rejoin", "still", "done")   # CpBrainCommandRequest.targetedWords
@@ -135,12 +135,22 @@ def blank_taps(key):
     return int(out.stdout) if out.stdout.strip().isdigit() else f"not a count: {out.stdout[:80]}"
 
 
+# "home": "big": nine more lights, all off, so the Lights widget has pages (medium 6, 6 and 2; large 10 and 4).
+MORE_LIGHTS = {"big": ("Attic", "Cellar", "Den", "Garden", "Hall", "Laundry", "Nursery", "Office", "Studio")}
+
+
+def more_lights():
+    with LOCK:
+        return [("light." + name.lower(), name) for name in MORE_LIGHTS.get(STATE["home"], ())]
+
+
 def patched_states(states):
     """The demo house's states with the group's overrides ({entity_id: {"state": …, "attributes": {…}}})."""
     with LOCK:
         patch = dict(STATE["haPatch"])
     out = []
-    for s in states:
+    for s in list(states) + [{"entity_id": eid, "state": "off", "attributes": {"friendly_name": name}, "last_changed": states[0].get("last_changed"), "last_updated": states[0].get("last_changed")}
+                             for eid, name in more_lights()]:
         o = patch.get(s.get("entity_id"))
         if o:
             s = dict(s, state=o.get("state", s.get("state")),
@@ -198,6 +208,7 @@ def patched_lights(text):
         lights = json.loads(text)
     except ValueError:
         return text
+    lights += [{"entity_id": eid, "name": name, "state": "off", "since": lights[0]["since"] if lights else None, "group": False, "brightness": None, "rgb": None} for eid, name in more_lights()]
     return json.dumps([dict(l, state=patch[l["entity_id"]]["state"], since=patch[l["entity_id"]].get("since", l.get("since")))
                        if patch.get(l.get("entity_id"), {}).get("state") else l for l in lights])
 
@@ -527,6 +538,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True})
             if not load_stage(parsed.get("id", "")):
                 return self.reply(404, {"error": f"no stage {parsed.get('id')}"})
+            if parsed.get("home") not in (None, *MORE_LIGHTS):   # never the usual house under another's name
+                return self.reply(400, {"error": f"no home {parsed.get('home')}"})
             if isinstance(parsed.get("ha"), int):
                 with LOCK:
                     STATE["ha"] = parsed["ha"]
@@ -536,6 +549,7 @@ class Handler(BaseHTTPRequestHandler):
                 wait = parsed.get("confirmAfter")
                 STATE["confirmAfter"] = wait if isinstance(wait, (int, float)) and 0 < wait <= 60 else 0
                 STATE["posts"] += 1
+                STATE["home"] = parsed.get("home")
                 STATE["after"] = parsed.get("after") if isinstance(parsed.get("after"), dict) else {}
                 STATE["link"] = "bound" if parsed.get("link") == "bound" else None
             fault = lock_tile_record(parsed.get("tileRecord") == "locked")

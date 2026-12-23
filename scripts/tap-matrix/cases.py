@@ -787,6 +787,18 @@ ALARM_BACK = [*OLD_READING, STUB(ha=200, haPatch={ALARM: {"state": "armed_home"}
 SOON = lambda key: flow(TAP(key), TAP("Stop Garage"), STOP_REFUSED)
 REAL_STOP = lambda key, sent: flow(TAP(key), {"waitDrawn": "Stop Garage"}, WAIT(1.5), SENT(sent), TAP("Stop Garage"))
 TILE_USED = {"appSaid": ["TileRun", "tile tap sends nothing"]}   # Hearth's own log: a tap on a used drawing arrived, once
+LIT = lambda name: {"home": "big", "haPatch": {f"light.{name}": {"state": "on"}}}   # one more light lit than usual
+
+
+def PAGES(*tiles):
+    """From page 1, ▼ once for each of `tiles`, a light drawn only on the page it turns to. The page's own "Page 2 of 3" is
+    no text to the reader of the card, so pages are told by their lights and greyed keys."""
+    steps = [WAIT_DRAWN("Previous page, unavailable")]
+    for tile in tiles:
+        steps += [TAP("Next page"), WAIT_DRAWN(tile), WAIT(1.5), SENT()]
+    return steps
+
+
 WIDGET_STATES = [
     # (id, gallery, family, marker, seed extras, cases)
     ("alarm-unconfirmed", "Home Alarm", "medium", "Front door", {}, [
@@ -906,6 +918,25 @@ WIDGET_STATES = [
          ONE("climate.set_temperature", HALLWAY, temperature=73.0, count=1))]),
     ("thermo-limit-low", "Thermostat", "medium", "Hallway", {"haPatch": {"climate.hallway": {"attributes": {"temperature": 45}}}}, [
         ("W-ALL-DISABLED", flow({"tapText": "^Lower heat setpoint, now 45°, unavailable$", "atRest": True}), expect("noop"))]),
+    # The Lights widget's page keys, in a home with 14 lights ("big": lit first, then by name; 6 to a medium page, 10 to a
+    # large one). A page is kept until other lights are lit, so each group has its own lit set, and a page left from before
+    # fails its case untapped. No page key sends anything.
+    ("lights-page-next", "Lights", "medium", "Kitchen", {"home": "big"}, [
+        ("W-LIGHTS-PAGE", flow(*PAGES(), TAP("Next page")), expect("inPlace", all=["Corner lamp, Off", "Nursery, Off"]))]),
+    ("lights-page-back", "Lights", "medium", "Kitchen", LIT("attic"), [
+        ("W-LIGHTS-PAGE", flow(*PAGES("Corner lamp, Off"), TAP("Previous page")), expect("inPlace", all=["Kitchen, On", "Previous page, unavailable"]))]),
+    ("lights-page-last", "Lights", "medium", "Kitchen", LIT("bedroom"), [
+        ("W-LIGHTS-PAGE", flow(*PAGES("Corner lamp, Off"), TAP("Next page")), expect("inPlace", all=["Office, Off", "Studio, Off", "Next page, unavailable"]))]),
+    ("lights-page-end", "Lights", "medium", "Kitchen", LIT("cellar"), [
+        ("W-ALL-DISABLED", flow(*PAGES("Corner lamp, Off", "Studio, Off"), {"tapText": "^Next page, unavailable$", "atRest": True}), expect("noop"))]),
+    # A light on page 2, once and twice: its own command only. Lit, it moves to page 1 and the card goes back there, so
+    # another light comes under the finger.
+    ("lights-page-tile", "Lights", "medium", "Kitchen", LIT("den"), [
+        ("W-LIGHTS-TILE", flow(*PAGES("Corner lamp, Off"), TAP("Corner lamp, Off")), ONE("light.turn_on", "light.corner_lamp", count=1, turns=True, tile="Corner lamp, Off"))]),
+    ("lights-page-double", "Lights", "medium", "Kitchen", LIT("garden"), [
+        ("W-LIGHTS-TILE-PENDING", flow(*PAGES("Corner lamp, Off"), TWICE("Corner lamp, Off")), ONE("light.turn_on", "light.corner_lamp", count=1, turns=True, tile="Corner lamp, Off"))]),
+    ("lights-page-large", "Lights", "large", "Kitchen", {"home": "big"}, [
+        ("W-LIGHTS-PAGE", flow(*PAGES(), TAP("Next page")), expect("inPlace", all=["Laundry, Off", "Studio, Off", "Next page, unavailable"]))]),
 ]
 
 # --- near a key (section 6e, QA-177) ---------------------------------------------------------------

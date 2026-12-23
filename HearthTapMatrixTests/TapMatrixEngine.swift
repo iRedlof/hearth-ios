@@ -2303,7 +2303,7 @@ final class TapMatrix {
         let marker = seed["marker"] as? String ?? gallery
         var widgetSeed: [String: Any] = ["stage": "B-idle"]
         if let ha = seed["ha"] as? Int { widgetSeed["ha"] = ha }
-        for k in ["haPatch", "serviceMode", "confirmAfter", "args"] { if let v = seed[k] { widgetSeed[k] = v } }
+        for k in ["haPatch", "serviceMode", "confirmAfter", "home", "args"] { if let v = seed[k] { widgetSeed[k] = v } }
         guard seedStage(widgetSeed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stub not seeded") }
         home()
         widgetAt = nil; widgetFault = nil
@@ -2750,7 +2750,7 @@ final class TapMatrix {
         var body: [String: Any] = ["id": stage]
         if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
         body["ha"] = seed["ha"] as? Int ?? 200
-        for k in ["haPatch", "serviceMode", "confirmAfter", "link", "after"] { if let v = seed[k] { body[k] = v } }
+        for k in ["haPatch", "serviceMode", "confirmAfter", "home", "link", "after"] { if let v = seed[k] { body[k] = v } }
         return stubPost("/_stub/stage", body) && stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
     }
 

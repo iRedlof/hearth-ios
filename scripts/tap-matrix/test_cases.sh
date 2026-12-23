@@ -390,6 +390,37 @@ with tempfile.TemporaryDirectory() as d:
     call("/_stub/stage", {"id": "s", "confirmAfter": 0.5}); call("/api/services/light/turn_off", {"entity_id": "light.a"}); call("/_stub/stage", {"id": "s"})
     time.sleep(0.9); assert state("light.a") == "on", "an earlier stage's tap changed this one"
     call("/api/services/light/turn_off", {"entity_id": "light.a"}); assert state("light.a") == "off", "the delay outlived its stage"
+    # The big home: its lights stand on the pages the page cases name, switch like the others, and are gone with the next stage.
+    demo = [("Kitchen", "on"), ("Living Room", "on"), ("Bedroom", "off"), ("Porch", "on"), ("Corner lamp", "off")]
+    usual, stub.DATA["ha"] = stub.DATA["ha"], {"states": [{"entity_id": "light." + n.lower().replace(" ", "_"), "state": v, "attributes": {}} for n, v in demo],
+        "templates": {"lights": json.dumps([{"entity_id": "light." + n.lower().replace(" ", "_"), "name": n, "state": v, "since": "x"} for n, v in demo])}}
+    def pages(size):   # orderedLights: lit first, then by name (no light here has an area)
+        drawn = sorted(call("/api/template", {"template": "{{ states.light }}"})[1], key=lambda l: (l["state"] != "on", l["name"].lower()))
+        return [[f"{l['name']}, {l['state'].capitalize()}" for l in drawn[i:i + size]] for i in range(0, len(drawn), size)]
+    seen = {}
+    for g in json.load(open(os.path.join(root, "docs/tap-matrix/cases.json")))["groups"]:
+        if not g["id"].startswith("ws:lights-page-"): continue
+        call("/_stub/stage", dict({"id": "s"}, **{k: g["seed"][k] for k in ("home", "haPatch") if k in g["seed"]}))
+        lit = (g["seed"]["family"], tuple(sorted(l["entity_id"] for l in call("/api/template", {"template": "{{ states.light }}"})[1] if l["state"] == "on")))
+        assert lit not in seen, f"{g['id']} and {seen[lit]} light the same: one's page stays for the other"
+        seen[lit] = g["id"]
+        now, all_pages = 0, pages(10 if g["seed"]["family"] == "large" else 6)
+        for c in g["cases"]:
+            for step in c["target"]["steps"]:
+                if step.get("tap") in ("Next page", "Previous page"): now += 1 if step["tap"] == "Next page" else -1
+                word = step.get("waitDrawn") or step.get("tap") or step.get("tapTwice")
+                if word and ", O" in word: assert [i for i, page in enumerate(all_pages) if word in page] == [now], (g["id"], word, now, all_pages)
+                if step.get("tapText") == "^Next page, unavailable$": assert now == len(all_pages) - 1, (g["id"], now)
+            for word in c["expect"].get("all", []):
+                if ", O" in word: assert any(t.startswith(word) for t in all_pages[now]) and sum(t.startswith(word) for page in all_pages for t in page) == 1, (g["id"], word)
+                if word.endswith("page, unavailable"): assert now == (0 if word.startswith("Previous") else len(all_pages) - 1), (g["id"], word)
+    assert len(seen) == 7, seen
+    call("/_stub/stage", {"id": "s", "home": "big"}); call("/api/services/light/turn_on", {"entity_id": "light.studio"})
+    assert state("light.studio") == "on" and card()["light.studio"] == "on" and len(card()) == 14
+    call("/_stub/stage", {"id": "s"}); assert len(card()) == 5, "the big home outlived its stage"
+    try: call("/_stub/stage", {"id": "s", "home": "bigger"}); raise SystemExit("an unknown home was served as the usual one")
+    except urllib.error.HTTPError as error: assert error.code == 400
+    stub.DATA["ha"] = usual
     # slow: it runs, then goes through; "after": the brain is then in that stage, once the command it names is done, and only then.
     def now_stage(): return call(phone + "snapshot")[1].get("which")
     def until(ok):
@@ -826,7 +857,7 @@ assert first < h.index("sends().first") < h.index("flowBlankTaps = blankTaps()")
 assert "taken == was + 1" in fn("judge")
 import collections
 greyed = collections.Counter(g["id"] for g in groups for c in g["cases"] if c["row"] == "W-ALL-DISABLED" and any(x.get("atRest") for x in c["target"].get("steps", [])))
-assert greyed == {"ws:thermo-choices": 1, "ws:lights-unavailable": 2, "ws:thermo-greyed": 4, "ws:thermo-limit": 1, "ws:thermo-limit-low": 1}, greyed   # #290's and #307's
+assert greyed == {"ws:thermo-choices": 1, "ws:lights-unavailable": 2, "ws:thermo-greyed": 4, "ws:thermo-limit": 1, "ws:thermo-limit-low": 1, "ws:lights-page-end": 1}, greyed   # #290's and #307's
 rest = {r for r, s, how in cases.off_key_rows(groups) if how == "atRest"}
 assert rest == {"W-LIGHTS-UNAVAIL", "W-THERMO-FAILED", "W-THERMO-LITKEY", "W-TILE-UNAVAIL", "W-ALL-DISABLED"}, rest
 doc = json.load(open(docs + "cases.json")); assert doc["notProvenLanded"] == left and doc["readsNotJudged"] == reads

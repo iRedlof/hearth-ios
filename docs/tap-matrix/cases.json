@@ -19968,6 +19968,384 @@
    "cases": [
     {
      "expect": {
+      "all": [
+       "Corner lamp, Off",
+       "Nursery, Off"
+      ],
+      "outcome": "inPlace"
+     },
+     "id": "ws:lights-page-next#0",
+     "row": "W-LIGHTS-PAGE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "waitDrawn": "Previous page, unavailable"
+       },
+       {
+        "tap": "Next page"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lights-page-next",
+   "method": "testWidgetState17",
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "home": "big",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Kitchen, On",
+       "Previous page, unavailable"
+      ],
+      "outcome": "inPlace"
+     },
+     "id": "ws:lights-page-back#0",
+     "row": "W-LIGHTS-PAGE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "waitDrawn": "Previous page, unavailable"
+       },
+       {
+        "tap": "Next page"
+       },
+       {
+        "waitDrawn": "Corner lamp, Off"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Previous page"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lights-page-back",
+   "method": "testWidgetState18",
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "haPatch": {
+     "light.attic": {
+      "state": "on"
+     }
+    },
+    "home": "big",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Office, Off",
+       "Studio, Off",
+       "Next page, unavailable"
+      ],
+      "outcome": "inPlace"
+     },
+     "id": "ws:lights-page-last#0",
+     "row": "W-LIGHTS-PAGE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "waitDrawn": "Previous page, unavailable"
+       },
+       {
+        "tap": "Next page"
+       },
+       {
+        "waitDrawn": "Corner lamp, Off"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Next page"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lights-page-last",
+   "method": "testWidgetState18",
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "haPatch": {
+     "light.bedroom": {
+      "state": "on"
+     }
+    },
+    "home": "big",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:lights-page-end#0",
+     "row": "W-ALL-DISABLED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "waitDrawn": "Previous page, unavailable"
+       },
+       {
+        "tap": "Next page"
+       },
+       {
+        "waitDrawn": "Corner lamp, Off"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Next page"
+       },
+       {
+        "waitDrawn": "Studio, Off"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "atRest": true,
+        "tapText": "^Next page, unavailable$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lights-page-end",
+   "method": "testWidgetState19",
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "haPatch": {
+     "light.cellar": {
+      "state": "on"
+     }
+    },
+    "home": "big",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.corner_lamp",
+      "outcome": "sends",
+      "service": "light.turn_on",
+      "tile": "Corner lamp, Off",
+      "turns": true
+     },
+     "id": "ws:lights-page-tile#0",
+     "row": "W-LIGHTS-TILE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "waitDrawn": "Previous page, unavailable"
+       },
+       {
+        "tap": "Next page"
+       },
+       {
+        "waitDrawn": "Corner lamp, Off"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Corner lamp, Off"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lights-page-tile",
+   "method": "testWidgetState19",
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "haPatch": {
+     "light.den": {
+      "state": "on"
+     }
+    },
+    "home": "big",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.corner_lamp",
+      "outcome": "sends",
+      "service": "light.turn_on",
+      "tile": "Corner lamp, Off",
+      "turns": true
+     },
+     "id": "ws:lights-page-double#0",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "waitDrawn": "Previous page, unavailable"
+       },
+       {
+        "tap": "Next page"
+       },
+       {
+        "waitDrawn": "Corner lamp, Off"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "apart": 0.4,
+        "tapTwice": "Corner lamp, Off"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lights-page-double",
+   "method": "testWidgetState20",
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "haPatch": {
+     "light.garden": {
+      "state": "on"
+     }
+    },
+    "home": "big",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Laundry, Off",
+       "Studio, Off",
+       "Next page, unavailable"
+      ],
+      "outcome": "inPlace"
+     },
+     "id": "ws:lights-page-large#0",
+     "row": "W-LIGHTS-PAGE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "waitDrawn": "Previous page, unavailable"
+       },
+       {
+        "tap": "Next page"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lights-page-large",
+   "method": "testWidgetState20",
+   "seed": {
+    "family": "large",
+    "gallery": "Lights",
+    "home": "big",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "outcome": "opensApp",
       "screen": "reconnect"
      },
