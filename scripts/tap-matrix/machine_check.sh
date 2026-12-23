@@ -18,6 +18,12 @@ load() { sysctl -n vm.loadavg | awk '{print $2}'; }
 sample() {   # sample <minute> <load>
   printf '{"minute":%d,"load":"%s","booted":%s,"image":"%s","limit":"%s"}\n' "$1" "$2" "$([ -n "$booted" ] && echo true || echo false)" "${ImageVersion:-?}" "$limit" >> "$samples"
 }
+busy() {   # busy <when>: the 15 busiest processes and the idle share of the CPUs over 3 s (the second of two looks; the first counts from the boot)
+  { echo "== $1 $(date -u +%H:%M:%SZ)"
+    perl -e 'alarm 50; exec @ARGV' top -l 2 -s 3 -n 15 -o cpu -stats pid,cpu,threads,state,time,command | awk '/^Processes:/ { n++ } n == 2'
+    echo "threads by state: $(perl -e 'alarm 20; exec @ARGV' ps -axM -o state= 2>/dev/null | awk '{ s[substr($NF, 1, 1)]++ } END { for (k in s) printf "%s=%d ", k, s[k] }')"
+  } > "$out/now.txt" 2>&1; cat "$out/now.txt"; cat "$out/now.txt" >> "$out/busy.txt"
+}
 unusable() { echo "::error title=Machine not usable::NOT RUN: $*"; say "NOT RUN, machine not usable, nothing was tapped: $*"; exit 3; }
 gone() {   # only the Simulator and the wait this check started
   [ -z "$boot" ] || kill "$boot" 2>/dev/null
@@ -26,6 +32,9 @@ gone() {   # only the Simulator and the wait this check started
 trap gone EXIT
 now="$(load)"; sample 0 "$now"
 say "image ${ImageOS:-?} ${ImageVersion:-?}, $(sysctl -n hw.ncpu) CPUs, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB, load $now before the boot"
+busy "before anything"
+if sudo -n mdutil -a -i off > "$out/spotlight.txt" 2>&1; then say "Spotlight indexing is off"; else say "Spotlight indexing couldn't be switched off"; fi
+sleep 60; now="$(load)"; sample 0 "$now"; say "load $now a minute after Spotlight went off, before the boot"; busy "Spotlight off, before the boot"
 udid="$(xcrun simctl create "tapmatrix-check-${GITHUB_RUN_ID:-local}" "iPhone 17 Pro" com.apple.CoreSimulator.SimRuntime.iOS-27-0)" || { udid=""; unusable "no Simulator could be made"; }
 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 & boot=$!
 for minute in $(seq 1 "$minutes"); do
@@ -37,6 +46,7 @@ for minute in $(seq 1 "$minutes"); do
   fi
   now="$(load)"; seen="$seen $now"; sample "$minute" "$now"
   say "minute $minute: load $now$([ -n "$booted" ] || echo ', still booting')"
+  busy "minute $minute"
   if [ -n "$booted" ] && awk -v a="$now" -v b="$limit" 'BEGIN { exit !(a ~ /^[0-9.]+$/ && a + 0 <= b + 0) }'; then low=$((low + 1)); else low=0; fi
   [ "$low" -lt 2 ] || { say "usable: at $limit or under twice in a row, after $minute min"; exit 0; }
 done
