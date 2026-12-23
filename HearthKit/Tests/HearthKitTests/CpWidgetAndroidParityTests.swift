@@ -482,6 +482,20 @@ struct CpBrainAndroidParityTests {
         #expect(Self.request(cpKeyRoute("accept", in: card, origin: card.brainOrigin ?? ""))?.kind == .accept)
     }
 
+    /// QA-105 (F-105 Q10, CPB-UPDATE): "Update Hearth Brain"'s key opens the Hearth Brain page,
+    /// where the brain is updated, never the ChargePoint app, whichever mode the phone is in.
+    @Test func updateHearthBrainOpensTheBrainPageNeverChargePoint() async throws {
+        let tooOld = await F.read(try F.brainBody(now: F.t0, phone: nil), store: nil)
+        #expect(tooOld.display.setupSentence == CpBrainText.updateBrain)
+        #expect(tooOld.display.primary == .brainPage)
+        #expect(tooOld.display.actionLabel == cpBrainPageActionLabel)
+        let kept = CpBrainNotice.updateBrain(from: F.iPhoneDisplay(F.offered), checkedAt: F.t0)
+        for brainMode in [true, false] {
+            #expect(cpPrimaryKeyRoute(tooOld.display, origin: "", brainMode: brainMode) == .brainPage)
+            #expect(cpPrimaryKeyRoute(kept, origin: "", brainMode: brainMode) == .brainPage)
+        }
+    }
+
     @Test func withNoCardYetAnUnreachableBrainIsStillANotice() async {
         let failed = await F.failing(HaError(HaBrainText.unreachable, code: 503), store: nil)
         #expect(failed.display.setupSentence == CpBrainText.unreachable)

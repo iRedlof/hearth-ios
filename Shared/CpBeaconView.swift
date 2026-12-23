@@ -264,6 +264,7 @@ public struct CpBeaconView: View {
         // The Hearth Brain page in Home Assistant, by way of the app (`hearth://brain-page`).
         case .brainPage: Link(destination: cpBrainPageLink) { label() }
         case .openHearth: Link(destination: cpHearthHomeLink) { label() }
+        case .updateHearth: Link(destination: cpUpdateHearthLink) { label() }
         // Every charger excluded: Settings › ChargePoint › Excluded chargers, by way of the app.
         case .excludedChargers: Link(destination: cpExcludedChargersLink) { label() }
         case .off: label()

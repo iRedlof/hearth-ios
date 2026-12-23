@@ -287,9 +287,9 @@ public extension CpLiveContent {
     var chargersLine: String? { chargers.map { "\($0) charger\($0 == 1 ? "" : "s")" } }
 
     /// The keys, as the widget's (`cpManualKeys`): an offer Accept, a hold Open app, each beside
-    /// Snooze, or Leave when no snooze is left.
+    /// Snooze, or Leave when ChargePoint says no snooze is left (an unknown count is Snooze, QA-104).
     var keys: [CpLiveKey] {
-        let second = (snoozesLeft ?? 0) > 0 ? CpLiveKey(command: "snooze", label: "Snooze")
+        let second = cpSnoozeMayBeLeft(snoozesLeft) ? CpLiveKey(command: "snooze", label: "Snooze")
                                             : CpLiveKey(command: "leave", label: "Leave")
         switch phase {
         case .offer:

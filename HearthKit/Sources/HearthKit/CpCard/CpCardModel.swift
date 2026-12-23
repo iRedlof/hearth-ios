@@ -447,9 +447,10 @@ func cpCardCommands(_ c: CpLiveContent, elapsed: CpElapsedKind?) -> [String] {
     return cpSnoozeNowFirst(commands.map { CpKey(command: $0, label: "") }).map(\.command)
 }
 
-/// The stage's own commands, before Auto's failed snooze reorders them.
+/// The stage's own commands, before Auto's failed snooze reorders them. The second key is Snooze
+/// unless ChargePoint said no snooze is left: an unknown count is Snooze (QA-104, F-105 Q5).
 private func cpCardStageCommands(_ c: CpLiveContent) -> [String] {
-    let second = (c.snoozesLeft ?? 0) > 0 ? "snooze" : "leave"
+    let second = cpSnoozeMayBeLeft(c.snoozesLeft) ? "snooze" : "leave"
     switch c.phase {
     case .inLine: return ["leave"]
     // An offer whose deadline is unknown: a fresh check, not an Accept that may be stale.

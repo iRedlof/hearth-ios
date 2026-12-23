@@ -430,6 +430,19 @@ import Testing
         #expect(words.all == ["join+autoOn", "autoOn", "autoOff"])
     }
 
+    /// QA-209: a refused Stop auto is recorded as a Stop, never as the start it is not.
+    @Test func aRefusedStopOfAutoIsNamedAsOne() async {
+        let refused = Lines()
+        for desired in ["join", "resume", "pause"] {
+            await CpCommandRoute.setAuto(desired, origin: "old card", scope: Self.scope, brainMode: true,
+                                         brain: { _ in Issue.record("sent") },
+                                         refuse: { name, _ in refused.add(name) },
+                                         phone: { Issue.record("phone") })
+        }
+        #expect(refused.all == ["auto", "auto", "autoOff"])
+        #expect(CpBrainCommandRequest.autoSteps("pause")?.map(\.feedbackName) == ["autoOff"], "as when it is sent")
+    }
+
     @Test func theKeyOriginRoundTripsAndRefusesAnythingElse() throws {
         let origin = CpBrainKeyOrigin(scope: Self.scope, target: Self.offerTarget)
         let encoded = try #require(origin.encoded)

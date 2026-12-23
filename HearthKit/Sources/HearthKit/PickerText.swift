@@ -38,7 +38,7 @@ public func doorPickerStateWord(entityID: String, state: String?) -> String? {
 /// to do); anything else, a server error included, is "Can't reach Home Assistant".
 public func pickerFailureText(_ error: Error) -> String {
     guard let ha = error as? HaError else { return PickerText.cantReach }
-    if ha.code == 401 || beaconNeedsSignIn(ha.message) { return ha.message }
+    if haSignedOut(ha) { return ha.message }
     return ha.code == 0 ? ha.message : PickerText.cantReach
 }
 
