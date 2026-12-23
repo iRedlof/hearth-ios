@@ -191,6 +191,11 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
     expect "... no record, results set aside, DerivedData deleted" voided
     # A run that had begun is still kept for a later split run to name, as void; one that stopped at its build never tapped.
     case "$at" in method*) expect "... and its kept findings say void" bash -c "grep -q '\"void\": true' '$t/evidence'/*/local-*/part.json" ;; esac
+    # The next run of the commit, once Xcode is steady again: it would take the void run's results for its own.
+    case "$at" in "method testLast xcode")
+      check "... the next run doesn't start beside a void run's results" 2 "holds a void run's results. Keep them" "TEST BUILD" -- full
+      expect "... which are still there" bash -c "[ -n \"\$(find '$t/evidence' -name VOID.txt)\" ] && [ -n \"\$(find '$t/evidence' -name results.void.jsonl -not -path '*/local-*')\" ]" ;;
+    esac
     case "$at" in
       build*) expect "... and no Simulator was made" not called setup ;;
       *testSelfResolver*) expect "... and no later method ran" not called "method testLast"; expect "... torn down" called teardown ;;
@@ -330,6 +335,7 @@ mutant "a failed setup not checked" 'same_toolchain "at the Simulator setup"; ' 
 mutant "a void run keeps its DerivedData" '  rm -rf "$dd"
   exit 4' '  exit 4'
 mutant "a void run exits like a failure" 'exit 4' 'exit 1'
+mutant "a run started beside a void run's results" 'then start again"; exit 2' 'then start again"'
 mutant "a scope list from outside reaches a full run" 'TAPMATRIX_SCOPE_ROWS=""' ':'
 mutant "the Mac's own disk not checked" 'enough_space /tmp 10 && ' ''
 mutant "the build disk not checked" '&& enough_space /Volumes/xHome/DevCache 30 ' ''

@@ -346,6 +346,9 @@ local_ 6 true false "$bad" "$(tap failed "sent [b]; not judged: x")"; local_ 7 t
 void_() { local_ "$1" false true "$2" ""; printf '%s' "$3" > "$runs/local-$1/results.void.jsonl"; }
 void_ 8 "$bad" "$(tap failed "it unlocked the door")"; void_ 9 "$good" "$(tap passed x)"; void_ 91 "$bad" ""
 void_ 92 "$bad" "$(tap failed "LOG FAULT: not judged: 1 connection")"
+# A void run's results left beside a run that isn't void: they explain nothing it found, and they don't go unseen.
+left_() { void_ "$1" "$2" "$3"; sed -i.bak 's/"void": true/"void": false/' "$runs/local-$1/part.json"; }
+left_ 93 "$bad" "$(tap failed "LOG FAULT: not judged: 1 connection")"; left_ 94 "$good" "$(tap failed "it unlocked the door")"
 mkdir -p "$runs/part-70/attempt-1"; cp "$runs"/local-2/* "$runs/part-70/attempt-1/"
 python3 -I "$here/ci_runs.py" history --root "$runs" --run 77 --out "$t/history.json" > "$t/history.txt"
 [ "$(cat "$t/history.txt")" = "mac-local-1 attempt 1: no failure
@@ -359,6 +362,8 @@ mac-local-8 attempt 1: failed (R-A in ga; mA ended with exit 65)
 mac-local-9 attempt 1: not judged
 mac-local-91 attempt 1: failed (mA ended with exit 65)
 mac-local-92 attempt 1: not judged; not judged: R-A in ga
+mac-local-93 attempt 1: failed (a void run's results are beside this one's, which isn't void; mA ended with exit 65)
+mac-local-94 attempt 1: failed (a void run's results are beside this one's, which isn't void)
 mac-part-70-attempt-1 attempt 1: failed (R-A in ga; mA ended with exit 65)" ] && ! grep -q /Users/ "$t/history.json" \
   && ok "the Mac's other runs of the commit are listed by result and by name, its other parts too, this part not" || fail "the Mac's history: $(cat "$t/history.txt")"
 rm -rf "$runs"/local-* "$runs/part-70"

@@ -180,8 +180,15 @@ def failure_signs(d, part, methods):
         elif s.get("faults") != 0:
             sign(f"{m} has {s.get('faults')} faults in its results", method=m)
         ended.add(m)
-    # run.sh sets a void run's results aside under the second name.
-    results = read_jsonl(os.path.join(d, "results.jsonl")) + read_jsonl(os.path.join(d, "results.void.jsonl"))
+    results = read_jsonl(os.path.join(d, "results.jsonl"))
+    # run.sh sets a void run's results aside under another name. They are this run's own only if it is marked void: beside a
+    # run that isn't, they are an earlier one's, and never explain or excuse what this one found.
+    aside = os.path.join(d, "results.void.jsonl")
+    if os.path.exists(aside):
+        if (part or {}).get("void") is True or os.path.exists(os.path.join(d, "VOID.txt")):
+            results += read_jsonl(aside)
+        else:
+            sign("a void run's results are beside this one's, which isn't void")
     for m in methods:
         if m not in ended:
             for path in glob.glob(os.path.join(glob.escape(d), "**", f"runner-{m}.jsonl"), recursive=True):

@@ -144,8 +144,12 @@ if [ -n "$part" ]; then
   while ! mkdir "$evidence/attempt-$attempt" 2>/dev/null; do attempt=$((attempt + 1)); done
   evidence="$evidence/attempt-$attempt"; partdir="$evidence"
 fi
+# A void run's mark and results stay where they are, and no other run starts beside them: they would be taken for its own.
+if [ -e "$evidence/VOID.txt" ] || [ -e "$evidence/results.void.jsonl" ]; then
+  echo "run.sh: $evidence holds a void run's results. Keep them: rename that folder, then start again"; exit 2
+fi
 mkdir -p "$work" "$evidence" /tmp/hearth-locks
-results="$evidence/results.jsonl"; : > "$results"; rm -f "$evidence/VOID.txt"
+results="$evidence/results.jsonl"; : > "$results"
 started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 log() { echo "[tap-matrix $(date +%H:%M:%S)] $*"; }
 # However it ends: the timer goes, and the Simulator if one was made (a no-op before that).
