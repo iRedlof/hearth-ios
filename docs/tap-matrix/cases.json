@@ -22627,6 +22627,64 @@
    "cases": [
     {
      "expect": {
+      "all": [
+       "Kitchen, On",
+       "Corner lamp, Off",
+       "Previous page, unavailable"
+      ],
+      "outcome": "inPlace"
+     },
+     "id": "ws:lights-page-large-back#0",
+     "row": "W-LIGHTS-PAGE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "waitDrawn": "Previous page, unavailable"
+       },
+       {
+        "tap": "Next page"
+       },
+       {
+        "waitDrawn": "Studio, Off"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Previous page"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lights-page-large-back",
+   "method": "testWidgetState22",
+   "seed": {
+    "family": "large",
+    "gallery": "Lights",
+    "haPatch": {
+     "light.attic": {
+      "state": "on"
+     }
+    },
+    "home": "big",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "outcome": "opensApp",
       "screen": "reconnect"
      },

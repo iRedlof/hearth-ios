@@ -419,7 +419,7 @@ with tempfile.TemporaryDirectory() as d:
             for word in c["expect"].get("all", []):
                 if ", O" in word: assert any(t.startswith(word) for t in all_pages[now]) and sum(t.startswith(word) for page in all_pages for t in page) == 1, (g["id"], word)
                 if word.endswith("page, unavailable"): assert now == (0 if word.startswith("Previous") else len(all_pages) - 1), (g["id"], word)
-    assert len(seen) == 7, seen
+    assert len(seen) == 8, seen
     call("/_stub/stage", {"id": "s", "home": "big"}); call("/api/services/light/turn_on", {"entity_id": "light.studio"})
     assert state("light.studio") == "on" and card()["light.studio"] == "on" and len(card()) == 14
     call("/_stub/stage", {"id": "s"}); assert len(card()) == 5, "the big home outlived its stage"

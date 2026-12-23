@@ -990,6 +990,9 @@ WIDGET_STATES = [
     ("quick-late-fail", "Quick", "medium", "Movie", {"serviceMode": "late-fail"}, [
         ("W-TILE-UNCONFIRMED", flow(TAP("All lights off, Never run"), WAIT_DRAWN("All lights off may have run; not confirmed."), {"tap": "All lights off may have run; not confirmed.", "within": 8.0}, TILE_USED),
          ONE("script.turn_on", "script.all_lights_off", count=1))]),
+    # The large page's way back. Here, at the end, so no earlier group moves to another method.
+    ("lights-page-large-back", "Lights", "large", "Kitchen", LIT("attic"), [
+        ("W-LIGHTS-PAGE", flow(*PAGES("Studio, Off"), TAP("Previous page")), expect("inPlace", all=["Kitchen, On", "Corner lamp, Off", "Previous page, unavailable"]))]),
 ]
 
 # --- near a key (section 6e, QA-177) ---------------------------------------------------------------
