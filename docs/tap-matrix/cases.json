@@ -17256,6 +17256,145 @@
       "kind": "key",
       "label": "Snooze"
      }
+    },
+    {
+     "expect": {
+      "command": "accept",
+      "outcome": "sends"
+     },
+     "id": "di:05-offer-auto-off#2",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Accept"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Accept again to confirm"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:05-offer-auto-off#3",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 10,
+      "outcome": "sends"
+     },
+     "id": "di:05-offer-auto-off#4",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 30,
+      "outcome": "sends"
+     },
+     "id": "di:05-offer-auto-off#5",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "30 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 60,
+      "outcome": "sends"
+     },
+     "id": "di:05-offer-auto-off#6",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "60 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:05-offer-auto-off#7",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -17354,6 +17493,52 @@
       "kind": "key",
       "label": "Leave"
      }
+    },
+    {
+     "expect": {
+      "command": "leave",
+      "outcome": "sends"
+     },
+     "id": "di:18-offer-time-up#2",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:18-offer-time-up#3",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -17442,6 +17627,99 @@
      "target": {
       "kind": "key",
       "label": "Snooze"
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 10,
+      "outcome": "sends"
+     },
+     "id": "di:10-offer-excluded#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 30,
+      "outcome": "sends"
+     },
+     "id": "di:10-offer-excluded#2",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "30 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 60,
+      "outcome": "sends"
+     },
+     "id": "di:10-offer-excluded#3",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "60 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:10-offer-excluded#4",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
      }
     }
    ],
@@ -17542,6 +17820,99 @@
       "kind": "key",
       "label": "Snooze"
      }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 10,
+      "outcome": "sends"
+     },
+     "id": "di:20-on-hold#2",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 30,
+      "outcome": "sends"
+     },
+     "id": "di:20-on-hold#3",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "30 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 60,
+      "outcome": "sends"
+     },
+     "id": "di:20-on-hold#4",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "60 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:20-on-hold#5",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -17639,6 +18010,52 @@
      "target": {
       "kind": "key",
       "label": "Leave"
+     }
+    },
+    {
+     "expect": {
+      "command": "leave",
+      "outcome": "sends"
+     },
+     "id": "di:X-offer-no-deadline#2",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:X-offer-no-deadline#3",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
      }
     }
    ],
@@ -17743,6 +18160,145 @@
      "target": {
       "kind": "key",
       "label": "Accept now"
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 10,
+      "outcome": "sends"
+     },
+     "id": "di:X-snooze-now#2",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 30,
+      "outcome": "sends"
+     },
+     "id": "di:X-snooze-now#3",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "30 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 60,
+      "outcome": "sends"
+     },
+     "id": "di:X-snooze-now#4",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "60 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:X-snooze-now#5",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "accept",
+      "outcome": "sends"
+     },
+     "id": "di:X-snooze-now#6",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Accept now"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:X-snooze-now#7",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
      }
     }
    ],

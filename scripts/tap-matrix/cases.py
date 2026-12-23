@@ -580,16 +580,27 @@ ISLAND = {  # expanded: the stages whose island differs (keys or none)
                         ("DI-X-KEYS", ANSWER("I'm done", "I'm done"), expect("sends", command="done")), ("DI-X-KEYS", ANSWER("I'm done", "Not yet"), expect("closes"))],
     "27-complete": [("DI-X-KEYS", key(OPEN), OPEN_CP)],
 }
-# Keys tapped, answers not: on these stages the steps behind the keys are opened and never answered.
 ISLAND_MORE = {
     "05-offer-auto-off": [("Accept", ACCEPT_STEP_OFF), ("Snooze", SNOOZE_STEP)], "18-offer-time-up": [(OPEN, OPEN_CP), ("Leave", LEAVE_STEP)],
     "10-offer-excluded": [("Snooze", SNOOZE_STEP)], "20-on-hold": [(OPEN, OPEN_CP), ("Snooze", SNOOZE_STEP)],
     "X-offer-no-deadline": [("Check again", expect("reads")), ("Leave", LEAVE_STEP)], "X-snooze-now": [("Snooze now", SNOOZE_STEP), ("Accept now", ACCEPT_STEP)],
 }
+def island_answers(label, step_):
+    """A step's answers on the island: each one that sends, then Not yet."""
+    if step_ is SNOOZE_STEP:
+        sends = [ANSWER(label, f"{n} min") for n in (10, 30, 60)]
+        wants = [expect("sends", command="snooze", minutes=n) for n in (10, 30, 60)]
+    else:
+        sends, wants = [ANSWER(label, label)], [expect("sends", command="leave" if step_ is LEAVE_STEP else "accept")]
+    return [("DI-X-KEYS", t, e) for t, e in zip(sends + [ANSWER(label, "Not yet")], wants + [expect("closes")])]
+
+
 for sid_, items_ in ISLAND_MORE.items():
-    ISLAND[sid_] = [("DI-X-KEYS", key(label), DI_STEP(e) if e.get("outcome") == "step" else e) for label, e in items_]
+    ISLAND[sid_] = [("DI-X-KEYS", key(label), DI_STEP(e) if e.get("outcome") == "step" else e) for label, e in items_] \
+        + [c for label, e in items_ if e.get("outcome") == "step" for c in island_answers(label, e)]
 # The stages left, each key once, as the live card has them (LA_STAGE_KEYS: 08 has Leave beside Accept now, not the widget's
 # Snooze). No answer, text, blank or edge, and no compact island, is tapped on these.
+# NOT tapped on the island either: Accept's answers on 07-offer-no-snoozes, and Leave's on 19-snoozed.
 ISLAND_KEYS = {
     "04-offer-check-failed": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)], "06-offer-shared-busy": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)],
     "08-offer-snoozes-unknown": [("Accept now", ACCEPT_STEP), ("Leave", LEAVE_STEP)], "09-offer-no-level": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)],
