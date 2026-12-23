@@ -39,6 +39,7 @@ public struct GoodnightRuntime: Sendable {
     ///   - open: told the names of the steps still open each time one is seen done (`steps`).
     ///   - willArm: called once the run is accepted, before its first command, if it has an alarm step:
     ///     anything else still arming the alarm must stop there.
+    ///   - willLock: the same for its lock step: an earlier Lock's alert gives way to Goodnight's notice.
     ///   - record: keeps a completed run for routine learning.
     public static func run(
         config: GoodnightConfig,
@@ -50,6 +51,7 @@ public struct GoodnightRuntime: Sendable {
         arms: HaStateStore? = nil,
         open: @escaping @Sendable ([String]) async -> Void = { _ in },
         willArm: @Sendable () async -> Void = {},
+        willLock: @Sendable () async -> Void = {},
         client: HaClient? = nil,
         calendar: Calendar = .current,
         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
@@ -57,7 +59,7 @@ public struct GoodnightRuntime: Sendable {
     ) async -> GoodnightResult {
         let runtime = GoodnightRuntime(config: config, haConfig: haConfig, clock: clock, latest: latest ?? { config }, ours: ours, commanded: commanded,
                                        arms: arms, open: open, client: client ?? HaClient(haConfig), sleep: sleep)
-        let (result, switched) = await runtime.perform(calendar: calendar, willArm: willArm)
+        let (result, switched) = await runtime.perform(calendar: calendar, willArm: willArm, willLock: willLock)
         if result.completed {
             let actionSet = config.actionSet(garageIDs: switched,
                                              lockID: runtime.lockID, alarmID: haConfig.entityId)
@@ -67,7 +69,8 @@ public struct GoodnightRuntime: Sendable {
     }
 
     /// The result, and the garages and lights it saw to.
-    private func perform(calendar: Calendar, willArm: @Sendable () async -> Void) async -> (GoodnightResult, [String]) {
+    private func perform(calendar: Calendar, willArm: @Sendable () async -> Void,
+                         willLock: @Sendable () async -> Void) async -> (GoodnightResult, [String]) {
         let start = await startReading()
         let plan = planGoodnight(config: config, haConfig: haConfig, allLights: [], panelSupportsNight: start.panelSupportsNight)
         guard clock.within(GoodnightClock.startLimit),
@@ -76,6 +79,7 @@ public struct GoodnightRuntime: Sendable {
 
         // Not over a Disarm tapped since: that one is still to be told (QA-224).
         if plan.armMode != nil, left(haConfig.entityId) == nil { await willArm() }
+        if plan.lockId != nil { await willLock() }
         var garages: [GarageStep] = []
         var steps = Steps(plan, lockName: lockName)
         var told = steps.open
@@ -463,7 +467,7 @@ public struct GoodnightRuntime: Sendable {
                     if mode == nil, ["unlocked", "unlocking"].contains(seen.value) { return Secured(outcome: .notDone) }
                 }
                 return Secured(outcome: .noAnswer, sentAt: sentAt.value, theirs: sent.value == .theirs)
-            case .rejected, .obsolete:
+            case .rejected, .obsolete, .refusedLeft:
                 if let left = undoneSince() { return Secured(outcome: .left(left)) }
                 if let mode, let left = GoodnightResult.alarmLeft(seen.value, wanted: mode) { return Secured(outcome: left, seen: seen.value) }
                 // Already locking when read: nothing to send, and its end isn't known yet.

@@ -254,12 +254,12 @@ struct StepRefusedNotSentTests {
         Case(action: "stop", start: "closing", then: nil, words: "Couldn't confirm · Refresh to check"),
         Case(action: "armHome", start: "disarmed", then: ["armed_home"], words: nil),
         Case(action: "armHome", start: "disarmed", then: ["arming", "disarmed"], words: "No answer from the alarm"),
-        Case(action: "armHome", start: "disarmed", then: ["disarmed"], words: "Arm wasn't sent · Check again"),
+        Case(action: "armHome", start: "disarmed", then: ["disarmed"], words: "No answer from the alarm"),
         Case(action: "armHome", start: "disarmed", then: ["unavailable"], words: "No answer from the alarm"),
         Case(action: "armHome", start: "disarmed", then: nil, words: "No answer from the alarm"),
         Case(action: "disarm", start: "armed_home", then: ["disarmed"], words: nil),
         Case(action: "disarm", start: "armed_home", then: ["disarming", "armed_home"], words: "No answer from the alarm"),
-        Case(action: "disarm", start: "armed_home", then: ["armed_home"], words: "Disarm wasn't sent · Check again"),
+        Case(action: "disarm", start: "armed_home", then: ["armed_home"], words: "Didn't disarm"),
         Case(action: "disarm", start: "armed_home", then: ["unavailable"], words: "No answer from the alarm"),
         Case(action: "disarm", start: "armed_home", then: nil, words: "No answer from the alarm"),
     ]
@@ -331,13 +331,14 @@ struct StepRefusedNotSentTests {
             #expect(result == .refusedUnconfirmed)
             try store.markLockSendUncertain(expectedScope: "scope", operationID: id)
             _ = try store.finishAlarmOperation(expectedScope: "scope", operationID: id, error: "Couldn't confirm · Refresh to check")
-        } catch is WidgetNotSent {
-            _ = try store.finishAlarmNotSent(expectedScope: "scope", operationID: id)
+        } catch let error as HaError {      // the runtime's last branch
+            _ = try store.finishAlarmOperation(expectedScope: "scope", operationID: id, error: error.message)
         }
         var card = AlarmSnapshot.sample
         card.entityID = "alarm_control_panel.home"
         card = alarmApplyingOperation(card, try store.snapshot().alarmOperation)
-        #expect(card.alarmKeyTitle(for: action) == "Check again", "never Try again")
+        // An Arm is never offered again. A Disarm read as still on is, and tapping it twice does no harm.
+        #expect(card.alarmKeyTitle(for: action) == (card.commandFeedback == "Didn't disarm" ? "Try again" : "Check again"))
         return (card.commandFeedback, .none)
     }
 
@@ -353,7 +354,7 @@ struct StepRefusedNotSentTests {
     }
 
     /// The runtime is compiled only with the app, so its Arm branch is checked in the source.
-    @Test("The app's Arm: a 401 it can't confirm never reaches the retry, and a 401 ends a running retry")
+    @Test("The app's Arm: a 401 it can't confirm never reaches the retry")
     func armRuntime() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -361,8 +362,6 @@ struct StepRefusedNotSentTests {
         let branch = try #require(source.components(separatedBy: "case .refusedUnconfirmed:").dropFirst().first?
             .components(separatedBy: "case .rejected, .unconfirmed:").first)
         #expect(branch.contains("markLockSendUncertain") && branch.contains("throw HaError(") && !branch.contains("safetyRetry("))
-        #expect(source.contains("catch where widgetSendFailure(error) == .refusedNotSent {\n                        sendsEnded.set()"))
-        #expect(source.contains("guard !sendsEnded.value else { return }"))
     }
 
     static func arm(_ home: Home, _ renewal: Renewal = .works, action: String = "armHome") async throws -> AlarmActionResult {
@@ -374,10 +373,10 @@ struct StepRefusedNotSentTests {
             wait: {})
     }
 
-    @Test("Arm answered 401: one read decides, and it is sent once")
-    func armReadsOnce() async throws {
+    @Test("Arm answered 401: the readings after it decide, and it is sent once")
+    func arm401() async throws {
         let home = Home("disarmed")
-        await #expect(throws: WidgetNotSent.self) { _ = try await Self.arm(home) }
+        #expect(try await Self.arm(home) == .refusedUnconfirmed)
         #expect(await home.commands == ["alarm_arm_home"])
         #expect(try await Self.arm(Home("disarmed", then: ["armed_home"])) == .confirmed)
         #expect(try await Self.arm(Home("disarmed", then: ["arming", "arming", "armed_home"])) == .confirmed)

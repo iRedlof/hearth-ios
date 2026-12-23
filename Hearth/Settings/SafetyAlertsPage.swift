@@ -28,7 +28,7 @@ struct SafetyAlertsPage: View {
                         set: { newValue in
                             enabled = newValue
                             HouseFeaturesStore.safetyEnabled = newValue
-                            if !newValue { Task { await GoodnightShared.disarmSuperseded() } }      // one still to come goes too
+                            if !newValue { ArmSafety.switchedOff() }
 
                             // Request notification permission when enabling (if not determined)
                             if newValue && notificationStatus == .notDetermined {
@@ -78,7 +78,7 @@ struct SafetyAlertsPage: View {
     }
 
     private var retryDescriptionSection: some View {
-        HearthFootnote("Hearth tries again once before it tells you.", icon: "arrow.clockwise")
+        HearthFootnote("For locks and the alarm, Hearth tries again before it tells you.", icon: "arrow.clockwise")
     }
 
     // MARK: - Helpers

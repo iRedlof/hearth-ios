@@ -95,8 +95,12 @@ public final class CardDisarm: @unchecked Sendable {
         if let alone { alone.alert.disarmSent(before: before, store: alone.runs, now: now()) }
     }
 
-    /// Its request left and failed. After a 401 it may have worked, so the reading from before it says nothing now.
-    public func failed(_ error: any Error) { if haAnswered401(error) { sent() } }
+    /// Its request left and failed. Unless Home Assistant plainly refused it, it may have worked: after a 401, no
+    /// answer, or when it was cancelled. Then the reading from before it says nothing now.
+    public func failed(_ error: any Error) {
+        if case .refused = widgetSendFailure(error), !haAnswered401(error) { return }
+        sent()
+    }
 
     /// The last reading says disarmed, and it wasn't enough to confirm it: it didn't fail either.
     public var readsDisarmed: Bool { lock.withLock { last == AlarmAction.disarm.target } }

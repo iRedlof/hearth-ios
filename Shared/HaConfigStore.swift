@@ -43,6 +43,8 @@ public enum HaConfigStore {
             saved = try store.replaceConfig(config)
         }
         if saved.scope != before?.scope { CarLiveSnapshot.clear() }
+        ArmSafety.notifier.saved(before: before, after: saved)
+        LockSafety.notifier.saved(before: before, after: saved)
         // Kept as a one-time migration source for older installations. Reads use the file context.
         defaults.set(data, forKey: key)
         defaults.set(saved.scope, forKey: scopeKey)
@@ -50,8 +52,11 @@ public enum HaConfigStore {
 
     public static func editConfig(expectedScope: String, mutate: (inout HaConfig) -> Void) throws -> HaConfig {
         guard let store else { throw HaError("Shared storage is unavailable. Please reopen Hearth.") }
+        let before = context()
         guard let saved = try store.editConfig(expectedScope: expectedScope, edit: mutate),
               let config = saved.config else { throw HaError("Your account changed. Reopen Settings to continue.") }
+        ArmSafety.notifier.saved(before: before, after: saved)
+        LockSafety.notifier.saved(before: before, after: saved)
         defaults.set(try JSONEncoder().encode(config), forKey: key)
         defaults.set(saved.scope, forKey: scopeKey)
         return config
@@ -65,8 +70,11 @@ public enum HaConfigStore {
     }
     public static func clear() throws {
         guard let store else { throw HaError("Shared storage is unavailable. Please reopen Hearth.") }
+        let before = context()
         let saved = try store.replaceConfig(nil)
         CarLiveSnapshot.clear()
+        ArmSafety.notifier.saved(before: before, after: saved)
+        LockSafety.notifier.saved(before: before, after: saved)
         defaults.removeObject(forKey: key)
         defaults.set(saved.scope, forKey: scopeKey)
     }
