@@ -139,7 +139,7 @@ def completeness(args, cases, results, in_scope):
             faults.append({"group": r.get("group"), "target": f"{r.get('row')} {r.get('target')}", "detail": problem})
     discovered = {r.get("group") for r in results if r.get("row") == "DISCOVERY" and r.get("result") == "passed"}
     for g in groups:
-        rules = (g.get("discover") or {}).get("rules") or []
+        rules = ((g.get("discover") or {}).get("rules") or []) + (g.get("near") or [])
         if rules and any(in_scope(r["row"]) for r in rules) and g["id"] not in discovered:
             faults.append({"group": g["id"], "target": "discovery", "detail": "discovery never read this card"})
         # Each group answers for its own gated keys (cases.py GATED_KEYS): one widget's ↻ never stands for another's.

@@ -210,7 +210,7 @@ b = fun("verdictFault"); assert all(x in b for x in ("return setupFault ??", "??
 judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
 assert judges == ["judge", "judgeLock", "judgeApp"], judges
 passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
-assert passes == ['"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
+assert passes == ['"DISCOVERY"', '"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
 assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 4 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
 print("ok   evidence: the three judges, and only they, pass a tap, each by the one rule for what it may send")
 # Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
@@ -219,7 +219,7 @@ starts = {n: fun(n).count("caseStart()") for n in ("runCase", "discover", "runLi
 assert starts == {"runCase": 1, "discover": 3, "runLiveActivity": 2, "runApp": 1, "runDeepLinks": 1, "finish": 1}, starts
 names = [(m.start(), m.group(1)) for m in re.finditer(r"\n    (?:private |static )*func (\w+)", eng)]
 readers = {[n for at, n in names if at < m.start()][-1] for m in re.finditer(r"stubSeq\(\)", eng)}
-assert readers == {"stubSeq", "seedStage", "caseStart", "sentWhile", "runProbe", "runWidget", "mark", "resetAlarm"}, (readers, "a case that starts at a new read of the log")
+assert readers == {"stubSeq", "quietLog", "seedStage", "caseStart", "sentWhile", "runProbe", "runWidget", "mark", "resetAlarm"}, (readers, "a case that starts at a new read of the log")
 b = fun("caseStart"); assert b.count("stubLog(since: tap.seq)") == 1 and "return now.readable ? now.end : stubSeq()" in b and "record(gid: tap.gid, row: tap.row" in b
 v = fun("verdictFault"); assert v.index("Self.undeclared(") < v.index("?? last.unproven"), "a wrong command could be taken for a case that wasn't judged"
 assert fun("provenLog").index('stubPost("/_stub/probe"') < fun("provenLog").index("/_stub/log?since="), "the log is read before the probe"
@@ -230,7 +230,7 @@ assert "widgetIdentity = group[" in fun("runWidget") and "Self.pick(" in fun("wi
 seeds = {g["id"]: g for g in groups}
 for g in groups:
     if g["surface"] != "widget": continue
-    assert g.get("identity") if g["id"].startswith("w:") else g.get("tellApart"), (g["id"], "nothing tells it from another widget")
+    assert g.get("identity") if g["id"].startswith("w:") or "near" in g else g.get("tellApart"), (g["id"], "nothing tells it from another widget")
 assert seeds["w:Batteries"]["identity"] == ["^Batteries$", "^Check again$"] and "^Sign in$" in seeds["w:Lights:ha-401"]["identity"] and "^Sign in$" in seeds["w:Home Alarm:ha-401"]["identity"]
 assert all(g["seed"]["marker"] != "Home Alarm" for g in groups if g["surface"] == "widget"), "no card draws 'Home Alarm'"
 for sid, keys in cases.LA_STAGE_KEYS.items():
@@ -289,7 +289,8 @@ for gid, g in seeds.items():
             if "tapTwice" in s: assert set(s) == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and c["expect"].get("count") == 1, ("two taps, one command", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
             if "times" in s: assert set(s) == {"appSaid", "times"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
             if "appSaid" in s: assert i == len(steps) - 1 and any(k in steps[i - 1] for k in ("tap", "tapTwice")), ("the app's log is read for the last tap", gid, c["row"])
-            assert set(s) - {"sent"} <= (lock if g["surface"] == "cp-lock" else other) and len(set(s) - {"sent"}) == 1, (gid, c["row"], s)
+            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service"} if "tapHeld" in s else set())   # each beside the step it qualifies
+            assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {" in open("HearthTapMatrixTests/TapMatrixEngine.swift").read()
 # A label tapped in the app is one the app's source has ("Goodnight" was tapped where the row says "Goodnight key").
@@ -397,6 +398,27 @@ with tempfile.TemporaryDirectory() as d:
     assert stub.said_since(lines, "tile tap sends nothing", at) == 1 and stub.said_since(lines, "tile tap", at - 10) == 2 and stub.said_since(lines, "none", 0) == 0
     assert stub.lock_tile_record(False) is None and stub.lock_tile_record(True), "with no Simulator nothing can be locked, and it says so"
     assert stub.app_said("TileRun", "x", 0) is None, "with no Simulator its log can't be read"
+    server.shutdown(); server.server_close()
+# One connection that says nothing keeps nobody out, and is never "nothing was sent": it is counted while it is open and logged when it ends.
+import socket, ssl, subprocess, time
+with tempfile.TemporaryDirectory() as d:
+    subprocess.run(["bash", "scripts/tap-matrix/mkcert.sh", d], check=True, stdout=subprocess.DEVNULL)
+    trust = ssl.create_default_context(cafile=d + "/ca.pem"); own = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); own.load_cert_chain(d + "/server.pem", d + "/server.key")
+    stub.LOG.clear(); server = stub.StubServer(("127.0.0.1", 0), stub.Handler, tls=own); threading.Thread(target=server.serve_forever, daemon=True).start()
+    def ask(path, body=None):
+        req = urllib.request.Request(f"https://127.0.0.1:{server.server_port}{path}", data=None if body is None else json.dumps(body).encode())
+        with urllib.request.urlopen(req, timeout=5, context=trust) as r: return json.load(r)
+    def kinds(): a = ask("/_stub/log?since=0"); return [e["kind"] for e in a["entries"]], a["waiting"]
+    def soon(want):
+        end = time.time() + 5
+        while kinds() != want and time.time() < end: time.sleep(0.05)
+        assert kinds() == want, (kinds(), want)
+    assert kinds() == ([], 0), "a question about the log counted itself"
+    before_tls = socket.create_connection(("127.0.0.1", server.server_port)); soon(([], 1))
+    after_tls = trust.wrap_socket(socket.create_connection(("127.0.0.1", server.server_port)), server_hostname="127.0.0.1"); soon(([], 2))
+    ask("/api/services/lock/lock", {"entity_id": "lock.d"}); ask("/_stub/probe", {"id": "p"}); soon((["request", "probe"], 2))
+    before_tls.close(); soon((["request", "probe", "noRequest"], 1)); after_tls.close(); soon((["request", "probe", "noRequest", "noRequest"], 0))
+    stub.SILENT_S = 0.3; quiet = socket.create_connection(("127.0.0.1", server.server_port)); soon((["request", "probe"] + ["noRequest"] * 3, 0)); quiet.close()
     server.shutdown(); server.server_close()
 # One connection that says nothing keeps nobody out, and is never "nothing was sent": it is counted while it is open and logged when it ends.
 import socket, ssl, subprocess, time
@@ -562,5 +584,172 @@ menu = fun("editFromWidgetMenu")
 assert menu.count(".tap()") == 1 and 'springboard.buttons["Edit Home Screen"].tap()' in menu and menu.index("guard isWidgetMenu(") < menu.index("NSLog(") < menu.index(".tap()")
 for runner in ("runCard", "runWidget", "runPlaceholder"): assert "sentWhile" in fun(runner) and "notHearths" in fun(runner), runner
 print("ok   a widget placed on a full page: from the widget's menu only, proven Hearth's, nothing sent while placing")
+# QA-177: the near-key rows (intent table 6e).
+groups = cases.cases(); near = [g for g in groups if g["id"].startswith("near:")]; rules = [(g, r) for g in near for r in g.get("near", [])]
+nearRows = {r for r in table if r.startswith("W-NEAR-")}
+assert nearRows and {r["row"] for g, r in rules if not g.get("proofOnly")} | {c["row"] for g in near if not g.get("proofOnly") for c in g["cases"]} == nearRows, "a W-NEAR row has no tap in a full run"
+flags = {r["id"]: r["flag"] for r in json.load(open(docs + "intent-table.json"))["rows"]}
+assert not any("MISMATCH" in flags[r] for r in nearRows), "a W-NEAR row flagged MISMATCH would fail the record when it passes"
+print("ok   QA-177: every W-NEAR row is tapped in a full run")
+scopes = {k: v for k, v in json.load(open(docs + "scopes.json")).items() if not k.startswith("_")}   # none since ios-train-1 (#329)
+assert not {g["id"] for g in near} & {i for sc in scopes.values() for i in sc.get("groups", [])}
+print("ok   QA-177: no W-NEAR group is in a scope")
+runsh = open(sys.argv[1] + "/run.sh").read()
+pick = re.search(r"python3 -I -c '\n(import json,sys\nd=json.load.*?)' docs/tap-matrix/cases.json", runsh, re.S) or re.search(r"-c '((?:(?!').)*proofOnly(?:(?!').)*)' docs/tap-matrix/cases.json", runsh, re.S)
+def picked(only="", scope=""):
+    return subprocess.run([sys.executable, "-I", "-c", pick.group(1), docs + "cases.json", only, scope, docs + "scopes.json"], capture_output=True, text=True, check=True).stdout.split()
+proof = {g["method"] for g in near if g.get("proofOnly")}; standing = {g["method"] for g in near} - proof
+assert proof and standing <= set(picked()) and not proof & set(picked())
+for sc in scopes: assert not (proof | standing) & set(picked(scope=sc)), sc
+one = sorted(proof)[0]; assert picked(only=one) == [one]
+print("ok   QA-177: run.sh leaves the proof's repeats out of a full run and all of them out of any scope; --only runs one")
+for g, r in rules:
+    o = r["expect"]
+    if r.get("unusable"): assert r["mode"] == "edges" and r["row"] == "W-ALL-DISABLED" and r["centre"] and len(r["sides"]) == 4 and o == {"outcome": "noop", "noReads": True}, g["id"]
+    elif r["mode"] == "edges": assert o["outcome"] == "sends" and o["service"], g["id"]
+    elif r["row"] == "W-NEAR-THERMO-S": assert o == {"outcome": "opensApp", "screen": "thermostat"}, g["id"]
+    else: assert o == dict({"outcome": "noop", "noReads": True}, **({"quietFor": 35} if g["id"].endswith(":Idle") else {})), (g["id"], o)
+print("ok   QA-177: a tap beside a key never expects a command; only a tap inside a key does")
+# Every widget and size has a card with its stamp and texts tapped, and every key of it that sends is swept.
+sizes = {(g["seed"]["gallery"], g["seed"]["family"]) for g in groups if g["surface"] == "widget" and not g["id"].startswith("near:")}
+tapped = {(g["seed"]["gallery"], g["seed"]["family"]) for g, r in rules if g["surface"] == "widget" and not g.get("proofOnly")}
+large = {(w, "large") for w in ("Lights", "Favourites", "Activity")}   # the rest of the matrix taps no large card
+assert sizes | large == tapped, (sizes | large) ^ tapped
+print("ok   QA-177: every widget and size, the three large ones too, is tapped beside its keys")
+for g in near:   # a method has 12 launches: 1 or 2 to seed, 2 per alarm command, 3 kept in reserve
+    sends = sum(len(r["sides"]) + r["centre"] + r.get("reported", False) for r in g.get("near", []) if r["mode"] == "edges")
+    if cases.NEAR.get(g["id"].split(":")[1], {}).get("safety"): assert 1 + 2 * max(sends - 1, 0) + 3 <= 12, (g["id"], sends)
+    if re.search("Sweep(Above|Below|Left|Right)$", g["id"]): assert len(g["near"]) == 1 and len(g["near"][0]["sides"]) == 1, g["id"]
+print("ok   QA-177: each method's commands fit its launches, also where every sweep point sends")
+# The keys that take taps around their drawing: planned by the app's own functions, which count with the app's own numbers.
+kit = sys.argv[1] + "/../../HearthKit/Sources/HearthKit/"; tests = sys.argv[1] + "/../../HearthTapMatrixTests/"
+numbers = lambda path: dict(re.findall(r"public static let (\w+) = ([0-9.]+)$", open(path).read(), re.M))
+app, copy = numbers(kit + "Panels/PanelLayout.swift"), numbers(tests + "PanelNumbers.swift")
+assert len(copy) == 6 and all(app.get(k) == v for k, v in copy.items()), "PanelNumbers.swift differs from the app's PanelLayout"
+yml = open(sys.argv[1] + "/../../project.yml").read()
+assert all("      - path: HearthKit/Sources/HearthKit/" + f in yml for f in ("Panels/KeyTouchArea.swift", "AlarmDoorRowsLayout.swift")), "the areas aren't the app's"
+grown = {r["keys"] for g, r in rules if r.get("reported")}
+assert grown == {k for sid, st in cases.NEAR.items() if st["safety"] or sid == "ThermoMedium" for k, _ in st["keys"]}, "a key that grows has no Grown method"
+assert "key.frame" not in eng[eng.index("static func nearTaps("):eng.index("private static func areaList(")].replace("area == key.frame", "").replace("key.frame.offsetBy", "").replace("x: key.frame.midX, y: key.frame.midY", ""), "a near-key point is measured from a reported frame"
+print("ok   QA-177: a key that grows is tapped by its planned area, counted with the app's own numbers")
+n = fn("near"); assert "if plan.taps.isEmpty, " in n and "pass: false" in n[n.index("if plan.taps.isEmpty, "):], "a rule with nothing to tap passes unseen"
+t = fn("nearTap"); assert t.index("skipped(gid:") < t.index("tap(CGPoint") < t.index("judge(gid:") < t.index("restore(gid:")
+assert "notSent" not in eng
+print("ok   QA-177: a rule that finds nothing fails, and a tap is judged before the card is restored")
+# The proof's plan and its verdict (near_proof.py).
+import near_proof as np
+main, head = np.plan("main"), np.plan("head"); known = {g["method"] for g in groups}
+gate, once = np.plan("gate"), np.plan("gate-main"); byMethod = {g["method"]: g for g in near}
+assert set(gate + once) <= known and len(set(gate)) == len(gate) == 23 and len(once) == 4, (len(gate), len(once), set(gate + once) - known)
+for sid, st in cases.NEAR.items():   # every card with a safety or thermostat key, and Lights: each key swept and edge-tapped
+    if not (st["safety"] or sid.startswith(("Thermo", "Lights"))): assert f"testNear{sid}Gate" not in gate; continue
+    g = byMethod[f"testNear{sid}Gate"]["near"]
+    assert {r["keys"] for r in g if r["mode"] == "sweep" and r["distances"] == [2, 11] and len(r["sides"]) == 4} == {k for k, _ in st["keys"]}, sid
+    assert all(sum(r == x for r in g) == 3 * st["rules"].count(x) for x in st["rules"]), sid
+    assert {r["keys"] for m in gate if m.startswith(f"testNear{sid}Edges") for r in byMethod[m]["near"]} == {k for k, _ in st["keys"]}, sid
+assert gate[:3] == ["testNearLightsMediumEdges0", "testNearLightsMediumIdle", "testNearFavouritesMediumIdle"], gate[:3]
+for m in gate[1:3]:
+    (r,) = byMethod[m]["near"]; assert r["distances"] == [2] and r["sides"] == ["above"] and r["expect"] == {"outcome": "noop", "noReads": True, "quietFor": 35}, r
+q = fn("judge"); q = q[q.index('expect["quietFor"]'):]; assert q.index("Since(lastTap)") < q.index("log = stubLog(since: seq)") < q.index("Self.staysQuiet(") < q.index("Self.caught("), "the log is read again only once the watch is over"
+print("ok   QA-177: before the merge every lock, garage, alarm, thermostat and Lights key is swept and tapped inside its edges")
+assert len(set(main)) == len(main) and len(set(head)) == len(head) and set(main) | set(head) <= known, set(main + head) - known
+count = lambda ms, stem: sum(bool(re.fullmatch(stem + r"(P[0-9])?", m)) for m in ms)
+assert [count(head, "testNearAlarm" + x) for x in ("", "Key0Edges", "Key0Sweep")] == [5, 5, 3]
+assert [count(head, "testNearLightsMedium" + x) for x in ("", "Key0Edges", "Key0Sweep")] == [3, 3, 1]
+assert "testNearAlarmKey0SweepAbove" in main and count(main, "testNearAlarmKey0Edges") == 1
+row = lambda group, r, target, result="failed", sent=(): {"group": group, "row": r, "target": target, "result": result, "facts": {"sent": list(sent)}}
+sent = np.sent_on_main([row("near:LightsMedium", "W-NEAR-STAMP", "x", sent=["light.turn_off"]), row("near:Alarm:Key1SweepAbove", "W-NEAR-SWEEP", "x", sent=["cover.open_cover"]),
+                        row("near:QuickMedium", "W-NEAR-TEXT", "x"), row("near:Alarm:Key2EdgesP1", "W-NEAR-EDGE", "x", sent=["y"])])
+assert sent == {("LightsMedium", None), ("Alarm", 1)}, sent
+assert np.plan("repeat", sent) == ["testNearAlarmKey1SweepP4", "testNearAlarmKey1SweepP5", "testNearLightsMediumP4", "testNearLightsMediumP5"]
+print("ok   QA-177: the proof runs each part as often as ruled, and five times wherever main sent a command")
+gid, m = "near:LightsMedium:P2", "testNearLightsMediumP2"; other, m3 = "near:LightsMedium:P3", "testNearLightsMediumP3"
+def ran(g, points, failed=(), planned=None): return [dict(row(g, "DISCOVERY", "near", "passed"), facts={"planned": [["W-NEAR-STAMP", p] for p in (planned or points)]})] + [
+    row(g, "W-NEAR-STAMP", p, "failed" if p in failed else "passed") for p in points]
+end = lambda method, rc=0, watchdog=False: {"method": method, "rc": rc, "watchdog": watchdog}
+two = ["'9:41 AM' 12 pt from Porch, On", "'Checked' 14 pt from Porch, On"]; later = [t.replace("9:41", "9:52") for t in two]
+problems = lambda rows, runs, methods=(m,): np.verdict(list(methods), rows, runs)[0]
+assert problems(ran(gid, two), [end(m)]) == []
+assert problems(ran(gid, two) + ran(other, later), [end(m), end(m3)], (m, m3)) == [], "the clock in a point's name is no difference"
+for why, rows, runs, methods in [
+        ("one wrong command among passes", ran(gid, two) + ran(other, later, failed=later[:1]), [end(m), end(m3)], (m, m3)),
+        ("a method that stopped after one tap", ran(gid, two[:1], planned=two), [end(m)], (m,)),
+        ("a point tapped in one pass of two", ran(gid, two) + ran(other, later[:1]), [end(m), end(m3)], (m, m3)),
+        ("a failure under the method's name", ran(gid, two) + [row(m, "*", "results")], [end(m)], (m,)),
+        ("a method that failed at its end", ran(gid, two), [end(m, rc=65)], (m,)),
+        ("a method the watchdog stopped", ran(gid, two), [end(m, watchdog=True)], (m,)),
+        ("a clean rerun after a stopped run", ran(gid, two[:1], planned=two) + ran(gid, two), [end(m, rc=65), end(m)], (m,)),
+        ("a method with no end", ran(gid, two), [], (m,)), ("no results at all", [], [end(m)], (m,)),
+        ("a card read and not tapped", ran(gid, [], planned=two), [end(m)], (m,)), ("a plan of nothing", ran(gid, []), [end(m)], (m,)),
+        ("taps with no plan", ran(gid, two)[1:], [end(m)], (m,)), ("no such method", ran(gid, two), [end(m)], (m, "testNope")),
+        ("a pass missing", ran(gid, two), [end(m)], (m, m3))]:
+    assert problems(rows, runs, methods), why
+work = [row("near:Working", "W-NEAR-WORKING", str(i), "passed") for i in range(2)]
+assert problems(work, [end("testNearWorking")], ("testNearWorking",)) == [] and problems(work[:1], [end("testNearWorking")], ("testNearWorking",))
+print("ok   QA-177: the proof fails on a wrong command, an unfinished method, a method's own failure, a missing pass and a missing tap")
+# Every key that sends has one command of its own, by service and entity; a step by its temperature.
+for sid, st in cases.NEAR.items():
+    for pattern, e in st["keys"]:
+        assert e["calls"] and all(c["service"].startswith(e["service"]) or e["service"] in c["service"] for c in e["calls"]), sid
+        assert all(c["entity"].count(".") == 1 for c in e["calls"]), sid
+        if "set_temperature" in e["service"]: assert sorted(c["step"] for c in e["calls"]) == [-1.0, 1.0], sid
+for n in ("near", "nearTap"): assert fn(n)
+t = fn("nearTap"); order = ["quietLog()", "sameFrame(", "expectCaught(&expect)", "caseStart()", "tap(CGPoint"]
+assert [t.index(x) for x in order] == sorted(t.index(x) for x in order), "the key's place, the quiet log and the catcher's count are read before the tap"
+c = fn("expectCaught"); assert c.index("quietLog()") < c.index("blankTaps()") and 'expect["noReads"] = true; expect["blankTaps"] = taken' in c
+j = fn("judge"); assert 'pass = pass && Self.caught(reads: after.reads, noReads: noReads, was: landed?.0, now: landed?.1)\n        case "reads"' in j
+print("ok   QA-177: an edge tap needs its own key's command; a no-op beside a key reads nothing and lands on the catcher")
+import importlib.util
+stub = importlib.util.module_from_spec(importlib.util.spec_from_file_location("stub_server", sys.argv[1] + "/stub_server.py")); stub.__spec__.loader.exec_module(stub)
+class Answer:
+    def __init__(self, rc, out="", err=""): self.returncode, self.stdout, self.stderr = rc, out, err
+def count(answer, group=Answer(0, "/g")):
+    real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: group if a[2] == "get_app_container" else answer
+    try: return stub.blank_taps("widget.blankTaps")
+    finally: stub.subprocess.run = real
+stub.DATA["udid"] = "U"
+assert count(Answer(0, "7\n")) == 7 and count(Answer(1, "", "Error: Could not find key 'widget.blankTaps' in domain '/g/Library'.")) == 0
+assert count(Answer(1, "", "Error: Domain '/g/Library' not found.")) == 0 and count(Answer(1, "", "Could not find key widget.blankTaps in domain /g")) == 0
+assert isinstance(count(Answer(1, "", "Error: Could not find key 'other' in domain '/g'.")), str) and isinstance(count(Answer(1)), str)
+assert isinstance(count(Answer(1, "", "Unable to lookup")), str) and isinstance(count(Answer(0, "x")), str) and isinstance(count(Answer(0, "7"), Answer(2, "", "no device")), str)
+session = open(sys.argv[1] + "/sim_session.sh").read(); block = session[session.index("\nstub)"):session.index("\nmethod)")]
+assert block.index("/_stub/blank-taps") < block.index("no tap could be proven"), "a run whose count can't be read must stop at its start"
+check = re.search(r"python3 -I -c '(import json, sys\nc = .*?)'", block, re.S).group(1)
+readable = lambda counts, want: subprocess.run([sys.executable, "-I", "-c", check, counts, want], capture_output=True).returncode == 0
+assert readable('{"widget": 0, "chargePoint": 3}', ",widget,chargePoint") and readable('{"widget": null, "chargePoint": 0}', ",chargePoint") and readable('{"widget": null}', "")
+assert not readable('{"widget": "not read: x"}', ",widget") and not readable('{"widget": null}', ",widget") and not readable("", ",widget") and not readable('{"widget": true}', "widget")
+p = fn("perform"); assert p.index("flowBlankTaps = blankTaps()") < p.index("NearPoints.nearest(in: hits[0].frame") and "taken != was + 1 { pass = false }" in fn("judge") and "flowBlankTaps = nil" in fn("runCase")
+print("ok   QA-177: the catcher's count is a number, 0 before the first, and never a guess")
+# Off a key on a Home Screen card, every tap needs the catcher's own proof: the edges, the blank points and the texts alike.
+d = fn("discover"); assert d.count("expectCaught(&expect)") == 3, "an edge, blank or text tap isn't proven to have landed"
+for part in (d[d.index('"edge"'):d.index('"blank"] as? Bool')], d[d.index('"blank"] as? Bool'):]):
+    assert part.index("expectCaught(&expect)") < part.index("caseStart()") < part.index("tap(p)") < part.index("expect: expect"), "the log is quiet and the count read before the tap, and judged after it"
+assert "expectCaught(&expect)" in fn("nearTap") and "Self.caught(" in fn("judge")
+assert 'catcher = "chargePoint"' in fn("runCard") and 'catcher = "widget"' in fn("runWidget"), "each card's own catcher is counted"
+left, reads = cases.not_proven_landed(groups), cases.reads_not_judged(groups)
+assert {"LA-ALL-EDGE", "LA-ALL-BLANK", "LA-ALL-INERT", "DI-X-ALL-BLANK", "DI-X-INLINE", "DI-X-CHARGING", "DI-X-WORKING"} <= set(left), left
+assert {r for r in left if r.startswith(("W-", "CPW-", "CPB-"))} == {r for r, s, how in cases.off_key_rows(groups) if how == "key" and s in ("widget", "cp-widget")}, left
+assert set(reads) == {"CPB-STEP-TEXT", "CPB-STEP-LOADING", "CPW-13-WORKING", "W-ALL-WORKING"}, reads
+# A second tap while the first one's command runs: the case's only step, in a home that holds the command, and exactly one
+# command expected in all; the count read just before the second tap, and one more after it.
+held = [(g, c) for g in groups for c in g["cases"] if any("tapHeld" in x for x in c["target"].get("steps", []))]
+assert [c["id"] for g, c in held] == ["ws:thermo-working#0"], [c["id"] for g, c in held]
+for g, c in held:
+    step, want = c["target"]["steps"], c["expect"]
+    assert g["surface"] == "widget" and g["seed"].get("serviceMode") == "hang" and len(step) == 1 and set(step[0]) == {"tapHeld", "service"}, c
+    assert want["outcome"] == "sends" and want["count"] == 1 and want["service"] == step[0]["service"].replace("/", ".") and "temperature" in want, c
+h = fn("tapHeld"); first = h.index("tap(at)"); second = h.index("tap(at)", first + 1)
+assert first < h.index("sends().first") < h.index("flowBlankTaps = blankTaps()") < h.index("let tapping = Date()") < second < h.index("let tapped = Date()") and h.count("tap(at)") == 2, "the count, then the time, then the second tap"
+assert "taken == was + 1" in fn("judge")
+assert sum(c["row"] == "W-ALL-DISABLED" and any(x.get("atRest") for x in c["target"].get("steps", [])) for g in groups for c in g["cases"]) == 4
+rest = {r for r, s, how in cases.off_key_rows(groups) if how == "atRest"}
+assert rest == {"W-LIGHTS-UNAVAIL", "W-THERMO-FAILED", "W-THERMO-LITKEY", "W-TILE-UNAVAIL", "W-ALL-DISABLED"}, rest
+doc = json.load(open(docs + "cases.json")); assert doc["notProvenLanded"] == left and doc["readsNotJudged"] == reads
+r = fn("runCase"); assert r.index("expectCaught(&expect)") < r.index("caseStart()") < r.index("perform(target"), "a point's count is read before its tap"
+t = p[p.index('step["tapText"] as? String'):p.index('step["tapTextNear"]')]
+assert t.index("quietLog()") < t.index("flowBlankTaps = blankTaps()") < t.index("flowReadsFrom = quietAt") < t.index("el.tap()"), "a text's count is read before its tap"
+assert 'expect["blankTaps"] as? Int ?? flowBlankTaps' in j and "flowReadsFrom != nil" in j and 'catcher = "chargePoint"' in fn("runPlaceholder")
+e = fn("ensureBase"); assert e.index("awaitCatcherRead()") < e.index("base.isEmpty") and "noteCaught(landed, seq: seq)" in j, "the next tap doesn't wait for the card's own read"
+print("ok   QA-177: every tap off a key of a Home Screen card proves it landed; the rest are listed as not proven")
 print("cases lint: all tests passed")
 PY

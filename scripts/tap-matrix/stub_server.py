@@ -106,6 +106,24 @@ def current_snapshot():
     return body
 
 
+def blank_taps(key):
+    """How often a card's catcher was tapped (a count in the app's App Group, read through the Simulator's own
+    `defaults`, so it is never a stale file). 0 before the first; an error's text when it can't be read."""
+    run = lambda *a: subprocess.run(["xcrun", "simctl", *a], capture_output=True, text=True, timeout=20)
+    try:
+        group = run("get_app_container", DATA["udid"], "com.rohit.hearth", "group.com.rohit.hearth")
+        if group.returncode != 0:
+            return f"no App Group: {group.stderr.strip()[:200]}"
+        out = run("spawn", DATA["udid"], "defaults", "read", group.stdout.strip() + "/Library/Preferences/group.com.rohit.hearth", key)
+    except (subprocess.TimeoutExpired, OSError, TypeError) as error:
+        return f"not read: {error}"
+    if out.returncode != 0:
+        # Before the first blank tap there is no such key, or no such file yet: `defaults` says so in these two ways.
+        absent = re.search(rf"Could not find key '?{re.escape(key)}'? in domain|Domain .* not found", out.stderr)
+        return 0 if absent else f"not read: {out.stderr.strip()[:200]}"
+    return int(out.stdout) if out.stdout.strip().isdigit() else f"not a count: {out.stdout[:80]}"
+
+
 def patched_states(states):
     """The demo house's states with the group's overrides ({entity_id: {"state": …, "attributes": {…}}})."""
     with LOCK:
@@ -241,6 +259,52 @@ def app_said(category, words, since):
     got = subprocess.run(["xcrun", "simctl", "spawn", DATA["udid"], "log", "show", "--last", f"{last}s", "--style", "ndjson", "--predicate",
                           f'subsystem == "com.rohit.hearth" AND category == "{category}"'], capture_output=True, text=True)
     return said_since(got.stdout.splitlines(), words, since) if got.returncode == 0 else None
+
+
+OPEN = {}   # connections whose request hasn't come yet: the caller's address -> when it connected
+SILENT_S = 20   # a connection may take this long to say what it wants (longer than the app waits for an answer)
+
+
+class StubServer(ThreadingHTTPServer):
+    """Every connection in its own thread, from the first byte. The TLS handshake used to be part of accepting, so one
+    connection that said nothing kept every later request out, and the log then read as if nothing had been sent
+    (2026-12-22). A connection that ends without a request is logged ("noRequest"), and one that is still open without
+    one is counted ("waiting" in the log's answer): nobody can take either for "nothing was sent"."""
+    daemon_threads = True
+    request_queue_size = 128
+
+    def __init__(self, address, handler, tls=None):
+        self.tls = tls
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):   # in the accepting loop: nothing here may wait
+        with LOCK:
+            OPEN[client_address] = time.time()
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            request.settimeout(SILENT_S)
+            if self.tls:
+                request = self.tls.wrap_socket(request, server_side=True)
+            self.finish_request(request, client_address)
+        except OSError:   # it went away or never spoke TLS: logged below if its request never came
+            pass
+        except Exception:
+            self.handle_error(request, client_address)
+        finally:
+            with LOCK:
+                opened = OPEN.get(client_address)
+            if opened is not None:
+                record({"kind": "noRequest", "opened": opened})
+                arrived(client_address)
+            self.shutdown_request(request)
+
+
+def arrived(client_address):
+    """The connection's request is in the log (or was a question about the log): it is no longer waited for."""
+    with LOCK:
+        OPEN.pop(client_address, None)
 
 
 OPEN = {}   # connections whose request hasn't come yet: the caller's address -> when it connected
@@ -434,6 +498,9 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/_stub/probe" and method == "POST":   # proof, after a case's wait, that the stub was taking requests
             record({"kind": "probe", "id": (parsed or {}).get("id")})
             return self.reply(200, {"ok": True})
+        if p == "/_stub/blank-taps":
+            return self.reply(200, {kind: blank_taps(key) if kind in DATA["catchers"] else None
+                                    for kind, key in (("widget", "widget.blankTaps"), ("chargePoint", "cp.widget.blankTaps"))})
         if p == "/_stub/reset" and method == "POST":
             with LOCK:
                 LOG.clear(); STATE["rows"] = []
@@ -496,10 +563,12 @@ def main():
     ap.add_argument("--data", required=True, help="the -tapMatrixExport folder (ha.json, stages/)")
     ap.add_argument("--log", help="JSONL request log")
     ap.add_argument("--stage", help="the first stage to serve")
+    ap.add_argument("--catchers", default="", help="the cards of this build with a blank-tap count: widget, chargePoint")
     ap.add_argument("--udid", help="the run's Simulator (for /_stub/push)")
     args = ap.parse_args()
     DATA["dir"] = args.data
     DATA["udid"] = args.udid
+    DATA["catchers"] = [c for c in args.catchers.split(",") if c]
     ha_path = os.path.join(args.data, "ha.json")
     DATA["ha"] = json.load(open(ha_path)) if os.path.exists(ha_path) else {}
     LOG_FILE["path"] = args.log

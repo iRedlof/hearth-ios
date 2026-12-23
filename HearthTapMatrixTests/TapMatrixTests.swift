@@ -3240,7 +3240,7 @@ final class TapMatrixTests: XCTestCase {
     /// Every outcome cases.json expects.
     static let outcomes = ["appAbsent", "appNoSend", "appReads", "appSends", "appShows", "busy", "closes", "drawn", "early", "exception", "noop", "openAppKey", "opensApp", "opensUrl", "reads", "sends", "step", "systemAlert"]
     /// Every widget group and the size it needs.
-    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:garage-double-open", "medium"), ("ws:garage-double-close", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("ws:lights-double", "medium"), ("ws:thermo-greyed", "medium"), ("ws:thermo-greyed-working", "medium"), ("ws:fav-double", "medium"), ("ws:fav-running", "medium"), ("ws:fav-noanswer", "medium"), ("ws:fav-notsent", "medium"), ("ws:quick-double", "medium"), ("ws:quick-running", "medium"), ("ws:quick-notconfirmed", "medium"), ("ws:quick-notrun", "medium"), ("ws:thermo-limit", "medium"), ("ws:thermo-limit-low", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
+    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:garage-double-open", "medium"), ("ws:garage-double-close", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("ws:lights-double", "medium"), ("ws:thermo-greyed", "medium"), ("ws:thermo-greyed-working", "medium"), ("ws:fav-double", "medium"), ("ws:fav-running", "medium"), ("ws:fav-noanswer", "medium"), ("ws:fav-notsent", "medium"), ("ws:quick-double", "medium"), ("ws:quick-running", "medium"), ("ws:quick-notconfirmed", "medium"), ("ws:quick-notrun", "medium"), ("ws:thermo-limit", "medium"), ("ws:thermo-working", "medium"), ("ws:thermo-limit-low", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium"), ("near:Alarm", "medium"), ("near:Alarm:Edges0", "medium"), ("near:Alarm:Edges1", "medium"), ("near:Alarm:P2", "medium"), ("near:Alarm:P3", "medium"), ("near:Alarm:P4", "medium"), ("near:Alarm:P5", "medium"), ("near:Alarm:Key0SweepP1", "medium"), ("near:Alarm:Key0EdgesP1", "medium"), ("near:Alarm:Key0SweepP2", "medium"), ("near:Alarm:Key0EdgesP2", "medium"), ("near:Alarm:Key0SweepP3", "medium"), ("near:Alarm:Key0EdgesP3", "medium"), ("near:Alarm:Key0SweepP4", "medium"), ("near:Alarm:Key0EdgesP4", "medium"), ("near:Alarm:Key0SweepP5", "medium"), ("near:Alarm:Key0EdgesP5", "medium"), ("near:Alarm:Key0SweepAbove", "medium"), ("near:Alarm:Key0SweepBelow", "medium"), ("near:Alarm:Key0SweepLeft", "medium"), ("near:Alarm:Key0SweepRight", "medium"), ("near:Alarm:Key1SweepP1", "medium"), ("near:Alarm:Key1EdgesP1", "medium"), ("near:Alarm:Key1SweepP2", "medium"), ("near:Alarm:Key1EdgesP2", "medium"), ("near:Alarm:Key1SweepP3", "medium"), ("near:Alarm:Key1EdgesP3", "medium"), ("near:Alarm:Key1SweepP4", "medium"), ("near:Alarm:Key1EdgesP4", "medium"), ("near:Alarm:Key1SweepP5", "medium"), ("near:Alarm:Key1EdgesP5", "medium"), ("near:Alarm:Key1SweepAbove", "medium"), ("near:Alarm:Key1SweepBelow", "medium"), ("near:Alarm:Key1SweepLeft", "medium"), ("near:Alarm:Key1SweepRight", "medium"), ("near:Alarm:Key2SweepP1", "medium"), ("near:Alarm:Key2EdgesP1", "medium"), ("near:Alarm:Key2SweepP2", "medium"), ("near:Alarm:Key2EdgesP2", "medium"), ("near:Alarm:Key2SweepP3", "medium"), ("near:Alarm:Key2EdgesP3", "medium"), ("near:Alarm:Key2SweepP4", "medium"), ("near:Alarm:Key2EdgesP4", "medium"), ("near:Alarm:Key2SweepP5", "medium"), ("near:Alarm:Key2EdgesP5", "medium"), ("near:Alarm:Key2SweepAbove", "medium"), ("near:Alarm:Key2SweepBelow", "medium"), ("near:Alarm:Key2SweepLeft", "medium"), ("near:Alarm:Key2SweepRight", "medium"), ("near:Alarm:Key3SweepP1", "medium"), ("near:Alarm:Key3EdgesP1", "medium"), ("near:Alarm:Key3SweepP2", "medium"), ("near:Alarm:Key3EdgesP2", "medium"), ("near:Alarm:Key3SweepP3", "medium"), ("near:Alarm:Key3EdgesP3", "medium"), ("near:Alarm:Key3SweepP4", "medium"), ("near:Alarm:Key3EdgesP4", "medium"), ("near:Alarm:Key3SweepP5", "medium"), ("near:Alarm:Key3EdgesP5", "medium"), ("near:Alarm:Key3SweepAbove", "medium"), ("near:Alarm:Key3SweepBelow", "medium"), ("near:Alarm:Key3SweepLeft", "medium"), ("near:Alarm:Key3SweepRight", "medium"), ("near:Alarm:Gate", "medium"), ("near:Alarm:GrownDoor", "medium"), ("near:Alarm:GrownGarage", "medium"), ("near:Alarm:GrownArmHome", "medium"), ("near:Alarm:GrownArmAway", "medium"), ("near:Alarm:OnMain", "medium"), ("near:AlarmArmed", "medium"), ("near:AlarmArmed:Edges0", "medium"), ("near:AlarmArmed:Edges1", "medium"), ("near:AlarmArmed:P2", "medium"), ("near:AlarmArmed:P3", "medium"), ("near:AlarmArmed:P4", "medium"), ("near:AlarmArmed:P5", "medium"), ("near:AlarmArmed:Key0SweepP1", "medium"), ("near:AlarmArmed:Key0EdgesP1", "medium"), ("near:AlarmArmed:Key0SweepP2", "medium"), ("near:AlarmArmed:Key0EdgesP2", "medium"), ("near:AlarmArmed:Key0SweepP3", "medium"), ("near:AlarmArmed:Key0EdgesP3", "medium"), ("near:AlarmArmed:Key0SweepP4", "medium"), ("near:AlarmArmed:Key0EdgesP4", "medium"), ("near:AlarmArmed:Key0SweepP5", "medium"), ("near:AlarmArmed:Key0EdgesP5", "medium"), ("near:AlarmArmed:Key0SweepAbove", "medium"), ("near:AlarmArmed:Key0SweepBelow", "medium"), ("near:AlarmArmed:Key0SweepLeft", "medium"), ("near:AlarmArmed:Key0SweepRight", "medium"), ("near:AlarmArmed:Key1SweepP1", "medium"), ("near:AlarmArmed:Key1EdgesP1", "medium"), ("near:AlarmArmed:Key1SweepP2", "medium"), ("near:AlarmArmed:Key1EdgesP2", "medium"), ("near:AlarmArmed:Key1SweepP3", "medium"), ("near:AlarmArmed:Key1EdgesP3", "medium"), ("near:AlarmArmed:Key1SweepP4", "medium"), ("near:AlarmArmed:Key1EdgesP4", "medium"), ("near:AlarmArmed:Key1SweepP5", "medium"), ("near:AlarmArmed:Key1EdgesP5", "medium"), ("near:AlarmArmed:Key1SweepAbove", "medium"), ("near:AlarmArmed:Key1SweepBelow", "medium"), ("near:AlarmArmed:Key1SweepLeft", "medium"), ("near:AlarmArmed:Key1SweepRight", "medium"), ("near:AlarmArmed:Key2SweepP1", "medium"), ("near:AlarmArmed:Key2EdgesP1", "medium"), ("near:AlarmArmed:Key2SweepP2", "medium"), ("near:AlarmArmed:Key2EdgesP2", "medium"), ("near:AlarmArmed:Key2SweepP3", "medium"), ("near:AlarmArmed:Key2EdgesP3", "medium"), ("near:AlarmArmed:Key2SweepP4", "medium"), ("near:AlarmArmed:Key2EdgesP4", "medium"), ("near:AlarmArmed:Key2SweepP5", "medium"), ("near:AlarmArmed:Key2EdgesP5", "medium"), ("near:AlarmArmed:Key2SweepAbove", "medium"), ("near:AlarmArmed:Key2SweepBelow", "medium"), ("near:AlarmArmed:Key2SweepLeft", "medium"), ("near:AlarmArmed:Key2SweepRight", "medium"), ("near:AlarmArmed:Gate", "medium"), ("near:AlarmArmed:GrownDoor", "medium"), ("near:AlarmArmed:GrownGarage", "medium"), ("near:AlarmArmed:GrownDisarm", "medium"), ("near:AlarmMoving", "medium"), ("near:AlarmMoving:Edges0", "medium"), ("near:AlarmMoving:P2", "medium"), ("near:AlarmMoving:P3", "medium"), ("near:AlarmMoving:P4", "medium"), ("near:AlarmMoving:P5", "medium"), ("near:AlarmMoving:Key0SweepP1", "medium"), ("near:AlarmMoving:Key0EdgesP1", "medium"), ("near:AlarmMoving:Key0SweepP2", "medium"), ("near:AlarmMoving:Key0EdgesP2", "medium"), ("near:AlarmMoving:Key0SweepP3", "medium"), ("near:AlarmMoving:Key0EdgesP3", "medium"), ("near:AlarmMoving:Key0SweepP4", "medium"), ("near:AlarmMoving:Key0EdgesP4", "medium"), ("near:AlarmMoving:Key0SweepP5", "medium"), ("near:AlarmMoving:Key0EdgesP5", "medium"), ("near:AlarmMoving:Key0SweepAbove", "medium"), ("near:AlarmMoving:Key0SweepBelow", "medium"), ("near:AlarmMoving:Key0SweepLeft", "medium"), ("near:AlarmMoving:Key0SweepRight", "medium"), ("near:AlarmMoving:Gate", "medium"), ("near:AlarmMoving:GrownGarage", "medium"), ("near:AlarmOneDoor", "medium"), ("near:AlarmOneDoor:Edges0", "medium"), ("near:AlarmOneDoor:P2", "medium"), ("near:AlarmOneDoor:P3", "medium"), ("near:AlarmOneDoor:P4", "medium"), ("near:AlarmOneDoor:P5", "medium"), ("near:AlarmOneDoor:Key0SweepP1", "medium"), ("near:AlarmOneDoor:Key0EdgesP1", "medium"), ("near:AlarmOneDoor:Key0SweepP2", "medium"), ("near:AlarmOneDoor:Key0EdgesP2", "medium"), ("near:AlarmOneDoor:Key0SweepP3", "medium"), ("near:AlarmOneDoor:Key0EdgesP3", "medium"), ("near:AlarmOneDoor:Key0SweepP4", "medium"), ("near:AlarmOneDoor:Key0EdgesP4", "medium"), ("near:AlarmOneDoor:Key0SweepP5", "medium"), ("near:AlarmOneDoor:Key0EdgesP5", "medium"), ("near:AlarmOneDoor:Key0SweepAbove", "medium"), ("near:AlarmOneDoor:Key0SweepBelow", "medium"), ("near:AlarmOneDoor:Key0SweepLeft", "medium"), ("near:AlarmOneDoor:Key0SweepRight", "medium"), ("near:AlarmOneDoor:Gate", "medium"), ("near:AlarmOneDoor:GrownDoor", "medium"), ("near:AlarmOneDoor:OnMain", "medium"), ("near:AlarmOneDoorUnlocked", "medium"), ("near:AlarmOneDoorUnlocked:Edges0", "medium"), ("near:AlarmOneDoorUnlocked:P2", "medium"), ("near:AlarmOneDoorUnlocked:P3", "medium"), ("near:AlarmOneDoorUnlocked:P4", "medium"), ("near:AlarmOneDoorUnlocked:P5", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepP1", "medium"), ("near:AlarmOneDoorUnlocked:Key0EdgesP1", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepP2", "medium"), ("near:AlarmOneDoorUnlocked:Key0EdgesP2", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepP3", "medium"), ("near:AlarmOneDoorUnlocked:Key0EdgesP3", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepP4", "medium"), ("near:AlarmOneDoorUnlocked:Key0EdgesP4", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepP5", "medium"), ("near:AlarmOneDoorUnlocked:Key0EdgesP5", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepAbove", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepBelow", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepLeft", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepRight", "medium"), ("near:AlarmOneDoorUnlocked:Gate", "medium"), ("near:AlarmOneDoorUnlocked:GrownDoor", "medium"), ("near:ThermoSmall", "small"), ("near:ThermoSmall:Edges0", "small"), ("near:ThermoSmall:P2", "small"), ("near:ThermoSmall:P3", "small"), ("near:ThermoSmall:P4", "small"), ("near:ThermoSmall:P5", "small"), ("near:ThermoSmall:Key0SweepP1", "small"), ("near:ThermoSmall:Key0EdgesP1", "small"), ("near:ThermoSmall:Key0SweepP2", "small"), ("near:ThermoSmall:Key0EdgesP2", "small"), ("near:ThermoSmall:Key0SweepP3", "small"), ("near:ThermoSmall:Key0EdgesP3", "small"), ("near:ThermoSmall:Key0SweepP4", "small"), ("near:ThermoSmall:Key0EdgesP4", "small"), ("near:ThermoSmall:Key0SweepP5", "small"), ("near:ThermoSmall:Key0EdgesP5", "small"), ("near:ThermoSmall:Key1SweepP1", "small"), ("near:ThermoSmall:Key1EdgesP1", "small"), ("near:ThermoSmall:Key1SweepP2", "small"), ("near:ThermoSmall:Key1EdgesP2", "small"), ("near:ThermoSmall:Key1SweepP3", "small"), ("near:ThermoSmall:Key1EdgesP3", "small"), ("near:ThermoSmall:Key1SweepP4", "small"), ("near:ThermoSmall:Key1EdgesP4", "small"), ("near:ThermoSmall:Key1SweepP5", "small"), ("near:ThermoSmall:Key1EdgesP5", "small"), ("near:ThermoSmall:Gate", "small"), ("near:ThermoMedium", "medium"), ("near:ThermoMedium:Edges0", "medium"), ("near:ThermoMedium:P2", "medium"), ("near:ThermoMedium:P3", "medium"), ("near:ThermoMedium:P4", "medium"), ("near:ThermoMedium:P5", "medium"), ("near:ThermoMedium:Key0SweepP1", "medium"), ("near:ThermoMedium:Key0EdgesP1", "medium"), ("near:ThermoMedium:Key0SweepP2", "medium"), ("near:ThermoMedium:Key0EdgesP2", "medium"), ("near:ThermoMedium:Key0SweepP3", "medium"), ("near:ThermoMedium:Key0EdgesP3", "medium"), ("near:ThermoMedium:Key0SweepP4", "medium"), ("near:ThermoMedium:Key0EdgesP4", "medium"), ("near:ThermoMedium:Key0SweepP5", "medium"), ("near:ThermoMedium:Key0EdgesP5", "medium"), ("near:ThermoMedium:Key1SweepP1", "medium"), ("near:ThermoMedium:Key1EdgesP1", "medium"), ("near:ThermoMedium:Key1SweepP2", "medium"), ("near:ThermoMedium:Key1EdgesP2", "medium"), ("near:ThermoMedium:Key1SweepP3", "medium"), ("near:ThermoMedium:Key1EdgesP3", "medium"), ("near:ThermoMedium:Key1SweepP4", "medium"), ("near:ThermoMedium:Key1EdgesP4", "medium"), ("near:ThermoMedium:Key1SweepP5", "medium"), ("near:ThermoMedium:Key1EdgesP5", "medium"), ("near:ThermoMedium:Gate", "medium"), ("near:ThermoMedium:GrownSteps", "medium"), ("near:ThermoMedium:OnMain", "medium"), ("near:LightsMedium", "medium"), ("near:LightsMedium:Edges0", "medium"), ("near:LightsMedium:P2", "medium"), ("near:LightsMedium:P3", "medium"), ("near:LightsMedium:P4", "medium"), ("near:LightsMedium:P5", "medium"), ("near:LightsMedium:Key0SweepP1", "medium"), ("near:LightsMedium:Key0EdgesP1", "medium"), ("near:LightsMedium:Key0SweepP2", "medium"), ("near:LightsMedium:Key0EdgesP2", "medium"), ("near:LightsMedium:Key0SweepP3", "medium"), ("near:LightsMedium:Key0EdgesP3", "medium"), ("near:LightsMedium:Key0SweepP4", "medium"), ("near:LightsMedium:Key0EdgesP4", "medium"), ("near:LightsMedium:Key0SweepP5", "medium"), ("near:LightsMedium:Key0EdgesP5", "medium"), ("near:LightsMedium:Gate", "medium"), ("near:LightsMedium:Idle", "medium"), ("near:LightsLarge", "large"), ("near:LightsLarge:Edges0", "large"), ("near:LightsLarge:P2", "large"), ("near:LightsLarge:P3", "large"), ("near:LightsLarge:P4", "large"), ("near:LightsLarge:P5", "large"), ("near:LightsLarge:Key0SweepP1", "large"), ("near:LightsLarge:Key0EdgesP1", "large"), ("near:LightsLarge:Key0SweepP2", "large"), ("near:LightsLarge:Key0EdgesP2", "large"), ("near:LightsLarge:Key0SweepP3", "large"), ("near:LightsLarge:Key0EdgesP3", "large"), ("near:LightsLarge:Key0SweepP4", "large"), ("near:LightsLarge:Key0EdgesP4", "large"), ("near:LightsLarge:Key0SweepP5", "large"), ("near:LightsLarge:Key0EdgesP5", "large"), ("near:LightsLarge:Gate", "large"), ("near:LightsLarge:OnMain", "large"), ("near:FavouritesMedium", "medium"), ("near:FavouritesMedium:Edges0", "medium"), ("near:FavouritesMedium:P2", "medium"), ("near:FavouritesMedium:P3", "medium"), ("near:FavouritesMedium:P4", "medium"), ("near:FavouritesMedium:P5", "medium"), ("near:FavouritesMedium:Key0SweepP1", "medium"), ("near:FavouritesMedium:Key0EdgesP1", "medium"), ("near:FavouritesMedium:Key0SweepP2", "medium"), ("near:FavouritesMedium:Key0EdgesP2", "medium"), ("near:FavouritesMedium:Key0SweepP3", "medium"), ("near:FavouritesMedium:Key0EdgesP3", "medium"), ("near:FavouritesMedium:Key0SweepP4", "medium"), ("near:FavouritesMedium:Key0EdgesP4", "medium"), ("near:FavouritesMedium:Key0SweepP5", "medium"), ("near:FavouritesMedium:Key0EdgesP5", "medium"), ("near:FavouritesMedium:Idle", "medium"), ("near:FavouritesLarge", "large"), ("near:FavouritesLarge:Edges0", "large"), ("near:FavouritesLarge:P2", "large"), ("near:FavouritesLarge:P3", "large"), ("near:FavouritesLarge:P4", "large"), ("near:FavouritesLarge:P5", "large"), ("near:FavouritesLarge:Key0SweepP1", "large"), ("near:FavouritesLarge:Key0EdgesP1", "large"), ("near:FavouritesLarge:Key0SweepP2", "large"), ("near:FavouritesLarge:Key0EdgesP2", "large"), ("near:FavouritesLarge:Key0SweepP3", "large"), ("near:FavouritesLarge:Key0EdgesP3", "large"), ("near:FavouritesLarge:Key0SweepP4", "large"), ("near:FavouritesLarge:Key0EdgesP4", "large"), ("near:FavouritesLarge:Key0SweepP5", "large"), ("near:FavouritesLarge:Key0EdgesP5", "large"), ("near:QuickMedium", "medium"), ("near:QuickMedium:Edges0", "medium"), ("near:QuickMedium:P2", "medium"), ("near:QuickMedium:P3", "medium"), ("near:QuickMedium:P4", "medium"), ("near:QuickMedium:P5", "medium"), ("near:QuickMedium:Key0SweepP1", "medium"), ("near:QuickMedium:Key0EdgesP1", "medium"), ("near:QuickMedium:Key0SweepP2", "medium"), ("near:QuickMedium:Key0EdgesP2", "medium"), ("near:QuickMedium:Key0SweepP3", "medium"), ("near:QuickMedium:Key0EdgesP3", "medium"), ("near:QuickMedium:Key0SweepP4", "medium"), ("near:QuickMedium:Key0EdgesP4", "medium"), ("near:QuickMedium:Key0SweepP5", "medium"), ("near:QuickMedium:Key0EdgesP5", "medium"), ("near:CarMedium", "medium"), ("near:CarMedium:P2", "medium"), ("near:CarMedium:P3", "medium"), ("near:CarMedium:P4", "medium"), ("near:CarMedium:P5", "medium"), ("near:ActivityMedium", "medium"), ("near:ActivityMedium:P2", "medium"), ("near:ActivityMedium:P3", "medium"), ("near:ActivityMedium:P4", "medium"), ("near:ActivityMedium:P5", "medium"), ("near:ActivityLarge", "large"), ("near:ActivityLarge:P2", "large"), ("near:ActivityLarge:P3", "large"), ("near:ActivityLarge:P4", "large"), ("near:ActivityLarge:P5", "large"), ("near:BatteriesMedium", "medium"), ("near:BatteriesMedium:P2", "medium"), ("near:BatteriesMedium:P3", "medium"), ("near:BatteriesMedium:P4", "medium"), ("near:BatteriesMedium:P5", "medium"), ("near:FavouritesUnavailable", "medium"), ("near:FavouritesUnavailable:P2", "medium"), ("near:FavouritesUnavailable:P3", "medium"), ("near:FavouritesUnavailable:P4", "medium"), ("near:FavouritesUnavailable:P5", "medium"), ("near:QuickUnavailable", "medium"), ("near:QuickUnavailable:P2", "medium"), ("near:QuickUnavailable:P3", "medium"), ("near:QuickUnavailable:P4", "medium"), ("near:QuickUnavailable:P5", "medium"), ("near:AlarmArmed:Read", "medium"), ("near:AlarmMoving:Read", "medium"), ("near:AlarmOneDoor:Read", "medium"), ("near:AlarmOneDoorUnlocked:Read", "medium"), ("near:ThermoLimit:Raise", "medium"), ("near:ThermoLimit:Lower", "medium"), ("near:Working", "medium"), ("near:Working:P2", "medium"), ("near:Working:P3", "medium"), ("near:Working:P4", "medium"), ("near:Working:P5", "medium")]
 
     override func setUp() {
         continueAfterFailure = true
@@ -3803,6 +3803,22 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: ["Front door, 82%", "Batteries"]), "another widget with the marker passed as this one")
         XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: []), "an unread widget passed as this one")
         XCTAssertNil(TapMatrix.identityMissing(nil, labels: []), "a group with no identity was refused")
+        // A second tap while the first command runs: only in time is it judged, and two commands always are.
+        let held = { (sends: [Double], others: [Double], tapping: Double, tapped: Double) in TapMatrix.heldFault(sends: sends, others: others, tapping: tapping, tapped: tapped) }
+        XCTAssertNil(held([100], [99, 110.4], 103, 104), "a second tap in time wasn't judged")
+        XCTAssertNil(held([100, 103.3], [103.2], 103, 104), "a live key's own command was excused as the first one being over")
+        XCTAssertNil(held([100], [103.2], 103, 104), "a read the second tap itself caused was excused (the catcher's count decides)")
+        XCTAssertNil(held([100, 100.2], [], 103, 104), "a first tap that sent twice was excused")
+        XCTAssertNil(held([100, 100], [], 103, 104), "two commands at one moment were excused")
+        XCTAssertNil(held([100, 109.6], [], 109, 109.5), "two commands were excused as too late")
+        XCTAssertNotNil(held([100], [102], 103, 104), "a second tap after the command was over was judged")
+        XCTAssertNotNil(held([100], [], 109, 109.5), "a second tap too late was judged")
+        XCTAssertNotNil(held([], [], 103, 104), "a second tap with no command running was judged")
+        // And not another card of the same widget: "one door" with a garage row is the two-door card.
+        XCTAssertNotNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Garage"]), "a garage's name passed on the one-door card")
+        XCTAssertNotNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Open Garage"]), "a garage's key passed on the one-door card")
+        XCTAssertNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Front Door", "Arm home", "Arm away"]), "the one-door card was refused")
+        XCTAssertNil(TapMatrix.hiddenDrawn([], labels: ["Open Garage"]), "a group that hides nothing was refused")
         // After any tap the card is read live: a cached read by picture never crosses a tap.
         XCTAssertTrue(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: true, sameFrame: true, age: 2), "a same-picture read before any tap wasn't reused")
         XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 4, samePicture: true, sameFrame: true, age: 2), "a cached read crossed a tap")
@@ -3888,6 +3904,39 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertTrue(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "small"))
         XCTAssertFalse(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "medium"), "a small widget fit a medium")
         XCTAssertFalse(TapMatrix.fits(CGRect(x: 0, y: 80, width: 364, height: 170), family: "small"), "a medium widget fit a small")
+    }
+
+    /// QA-177: the near-key rules tap a reading at its point closest to the key, and never nothing.
+    func testSelfNear() {
+        XCTAssertNil(NearPoints.selfTest())
+        // A tap that must reach no key: caught by the card's catcher exactly once, and nothing read (review of c7164d63).
+        XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: 5))
+        XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: 4, now: 5), "a tap that only caused a read passed")
+        XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: 4, now: 4), "a tap on Check again passed")
+        for now in [4, 6, -1] { XCTAssertFalse(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: now), "never landed, or landed twice, or unread: \(now)") }
+        XCTAssertFalse(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: nil), "a count that vanished passed")
+        XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: nil, now: nil), "a build with no catcher: a read still fails")
+        XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: nil, now: nil))
+        // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
+        XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
+        XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))
+        XCTAssertTrue(TapMatrix.staysQuiet(reads: 0, readable: true)); XCTAssertFalse(TapMatrix.staysQuiet(reads: 1, readable: true))
+        XCTAssertFalse(TapMatrix.staysQuiet(reads: 0, readable: false), "an unreadable log passed")
+        // An edge tap's command is its own key's: the neighbour's never passes (review of ca9a52ce).
+        let steps: [String: Any] = ["outcome": "sends", "service": "climate.set_temperature", "calls": [
+            ["key": "^Lower heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": -1.0],
+            ["key": "^Raise heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": 1.0]]]
+        let up = TapMatrix.ownCall(steps, label: "Raise heat setpoint, now 72°") ?? [:]
+        XCTAssertEqual(up["temperature"] as? Double, 73); XCTAssertNil(up["calls"])
+        XCTAssertNil(TapMatrix.ownCall(steps, label: "Mode")); XCTAssertNil(TapMatrix.ownCall(steps, label: "Raise heat setpoint"))
+        XCTAssertNil(TapMatrix.ownCall(["service": "light."], label: "Porch, On"))
+        let hall = "climate.hallway"
+        XCTAssertTrue(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 73]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 71]), "− passed for +")
+        XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": "climate.other", "temperature": 73]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor(["entity": "light.porch"], body: ["entity_id": "light.kitchen"]), "Kitchen passed for Porch")
+        XCTAssertTrue(TapMatrix.sameFrame(CGRect(x: 0, y: 0, width: 40, height: 40), CGRect(x: 0.5, y: 0, width: 40, height: 40)))
+        XCTAssertFalse(TapMatrix.sameFrame(CGRect(x: 0, y: 0, width: 40, height: 40), CGRect(x: 0, y: 8, width: 40, height: 40)))
     }
 
     /// Review C1: OCR finds the words a card draws, and where.
@@ -4151,8 +4200,382 @@ final class TapMatrixTests: XCTestCase {
     func testWidgetState13() throws { try run("testWidgetState13") }
     func testWidgetState14() throws { try run("testWidgetState14") }
     func testWidgetState15() throws { try run("testWidgetState15") }
+    func testWidgetState16() throws { try run("testWidgetState16") }
     func testWidgetSignedOut00() throws { try run("testWidgetSignedOut00") }
     func testWidgetSignedOut01() throws { try run("testWidgetSignedOut01") }
+    func testNearAlarm() throws { try run("testNearAlarm") }
+    func testNearAlarmEdges0() throws { try run("testNearAlarmEdges0") }
+    func testNearAlarmEdges1() throws { try run("testNearAlarmEdges1") }
+    func testNearAlarmP2() throws { try run("testNearAlarmP2") }
+    func testNearAlarmP3() throws { try run("testNearAlarmP3") }
+    func testNearAlarmP4() throws { try run("testNearAlarmP4") }
+    func testNearAlarmP5() throws { try run("testNearAlarmP5") }
+    func testNearAlarmKey0SweepP1() throws { try run("testNearAlarmKey0SweepP1") }
+    func testNearAlarmKey0EdgesP1() throws { try run("testNearAlarmKey0EdgesP1") }
+    func testNearAlarmKey0SweepP2() throws { try run("testNearAlarmKey0SweepP2") }
+    func testNearAlarmKey0EdgesP2() throws { try run("testNearAlarmKey0EdgesP2") }
+    func testNearAlarmKey0SweepP3() throws { try run("testNearAlarmKey0SweepP3") }
+    func testNearAlarmKey0EdgesP3() throws { try run("testNearAlarmKey0EdgesP3") }
+    func testNearAlarmKey0SweepP4() throws { try run("testNearAlarmKey0SweepP4") }
+    func testNearAlarmKey0EdgesP4() throws { try run("testNearAlarmKey0EdgesP4") }
+    func testNearAlarmKey0SweepP5() throws { try run("testNearAlarmKey0SweepP5") }
+    func testNearAlarmKey0EdgesP5() throws { try run("testNearAlarmKey0EdgesP5") }
+    func testNearAlarmKey0SweepAbove() throws { try run("testNearAlarmKey0SweepAbove") }
+    func testNearAlarmKey0SweepBelow() throws { try run("testNearAlarmKey0SweepBelow") }
+    func testNearAlarmKey0SweepLeft() throws { try run("testNearAlarmKey0SweepLeft") }
+    func testNearAlarmKey0SweepRight() throws { try run("testNearAlarmKey0SweepRight") }
+    func testNearAlarmKey1SweepP1() throws { try run("testNearAlarmKey1SweepP1") }
+    func testNearAlarmKey1EdgesP1() throws { try run("testNearAlarmKey1EdgesP1") }
+    func testNearAlarmKey1SweepP2() throws { try run("testNearAlarmKey1SweepP2") }
+    func testNearAlarmKey1EdgesP2() throws { try run("testNearAlarmKey1EdgesP2") }
+    func testNearAlarmKey1SweepP3() throws { try run("testNearAlarmKey1SweepP3") }
+    func testNearAlarmKey1EdgesP3() throws { try run("testNearAlarmKey1EdgesP3") }
+    func testNearAlarmKey1SweepP4() throws { try run("testNearAlarmKey1SweepP4") }
+    func testNearAlarmKey1EdgesP4() throws { try run("testNearAlarmKey1EdgesP4") }
+    func testNearAlarmKey1SweepP5() throws { try run("testNearAlarmKey1SweepP5") }
+    func testNearAlarmKey1EdgesP5() throws { try run("testNearAlarmKey1EdgesP5") }
+    func testNearAlarmKey1SweepAbove() throws { try run("testNearAlarmKey1SweepAbove") }
+    func testNearAlarmKey1SweepBelow() throws { try run("testNearAlarmKey1SweepBelow") }
+    func testNearAlarmKey1SweepLeft() throws { try run("testNearAlarmKey1SweepLeft") }
+    func testNearAlarmKey1SweepRight() throws { try run("testNearAlarmKey1SweepRight") }
+    func testNearAlarmKey2SweepP1() throws { try run("testNearAlarmKey2SweepP1") }
+    func testNearAlarmKey2EdgesP1() throws { try run("testNearAlarmKey2EdgesP1") }
+    func testNearAlarmKey2SweepP2() throws { try run("testNearAlarmKey2SweepP2") }
+    func testNearAlarmKey2EdgesP2() throws { try run("testNearAlarmKey2EdgesP2") }
+    func testNearAlarmKey2SweepP3() throws { try run("testNearAlarmKey2SweepP3") }
+    func testNearAlarmKey2EdgesP3() throws { try run("testNearAlarmKey2EdgesP3") }
+    func testNearAlarmKey2SweepP4() throws { try run("testNearAlarmKey2SweepP4") }
+    func testNearAlarmKey2EdgesP4() throws { try run("testNearAlarmKey2EdgesP4") }
+    func testNearAlarmKey2SweepP5() throws { try run("testNearAlarmKey2SweepP5") }
+    func testNearAlarmKey2EdgesP5() throws { try run("testNearAlarmKey2EdgesP5") }
+    func testNearAlarmKey2SweepAbove() throws { try run("testNearAlarmKey2SweepAbove") }
+    func testNearAlarmKey2SweepBelow() throws { try run("testNearAlarmKey2SweepBelow") }
+    func testNearAlarmKey2SweepLeft() throws { try run("testNearAlarmKey2SweepLeft") }
+    func testNearAlarmKey2SweepRight() throws { try run("testNearAlarmKey2SweepRight") }
+    func testNearAlarmKey3SweepP1() throws { try run("testNearAlarmKey3SweepP1") }
+    func testNearAlarmKey3EdgesP1() throws { try run("testNearAlarmKey3EdgesP1") }
+    func testNearAlarmKey3SweepP2() throws { try run("testNearAlarmKey3SweepP2") }
+    func testNearAlarmKey3EdgesP2() throws { try run("testNearAlarmKey3EdgesP2") }
+    func testNearAlarmKey3SweepP3() throws { try run("testNearAlarmKey3SweepP3") }
+    func testNearAlarmKey3EdgesP3() throws { try run("testNearAlarmKey3EdgesP3") }
+    func testNearAlarmKey3SweepP4() throws { try run("testNearAlarmKey3SweepP4") }
+    func testNearAlarmKey3EdgesP4() throws { try run("testNearAlarmKey3EdgesP4") }
+    func testNearAlarmKey3SweepP5() throws { try run("testNearAlarmKey3SweepP5") }
+    func testNearAlarmKey3EdgesP5() throws { try run("testNearAlarmKey3EdgesP5") }
+    func testNearAlarmKey3SweepAbove() throws { try run("testNearAlarmKey3SweepAbove") }
+    func testNearAlarmKey3SweepBelow() throws { try run("testNearAlarmKey3SweepBelow") }
+    func testNearAlarmKey3SweepLeft() throws { try run("testNearAlarmKey3SweepLeft") }
+    func testNearAlarmKey3SweepRight() throws { try run("testNearAlarmKey3SweepRight") }
+    func testNearAlarmGate() throws { try run("testNearAlarmGate") }
+    func testNearAlarmGrownDoor() throws { try run("testNearAlarmGrownDoor") }
+    func testNearAlarmGrownGarage() throws { try run("testNearAlarmGrownGarage") }
+    func testNearAlarmGrownArmHome() throws { try run("testNearAlarmGrownArmHome") }
+    func testNearAlarmGrownArmAway() throws { try run("testNearAlarmGrownArmAway") }
+    func testNearAlarmOnMain() throws { try run("testNearAlarmOnMain") }
+    func testNearAlarmArmed() throws { try run("testNearAlarmArmed") }
+    func testNearAlarmArmedEdges0() throws { try run("testNearAlarmArmedEdges0") }
+    func testNearAlarmArmedEdges1() throws { try run("testNearAlarmArmedEdges1") }
+    func testNearAlarmArmedP2() throws { try run("testNearAlarmArmedP2") }
+    func testNearAlarmArmedP3() throws { try run("testNearAlarmArmedP3") }
+    func testNearAlarmArmedP4() throws { try run("testNearAlarmArmedP4") }
+    func testNearAlarmArmedP5() throws { try run("testNearAlarmArmedP5") }
+    func testNearAlarmArmedKey0SweepP1() throws { try run("testNearAlarmArmedKey0SweepP1") }
+    func testNearAlarmArmedKey0EdgesP1() throws { try run("testNearAlarmArmedKey0EdgesP1") }
+    func testNearAlarmArmedKey0SweepP2() throws { try run("testNearAlarmArmedKey0SweepP2") }
+    func testNearAlarmArmedKey0EdgesP2() throws { try run("testNearAlarmArmedKey0EdgesP2") }
+    func testNearAlarmArmedKey0SweepP3() throws { try run("testNearAlarmArmedKey0SweepP3") }
+    func testNearAlarmArmedKey0EdgesP3() throws { try run("testNearAlarmArmedKey0EdgesP3") }
+    func testNearAlarmArmedKey0SweepP4() throws { try run("testNearAlarmArmedKey0SweepP4") }
+    func testNearAlarmArmedKey0EdgesP4() throws { try run("testNearAlarmArmedKey0EdgesP4") }
+    func testNearAlarmArmedKey0SweepP5() throws { try run("testNearAlarmArmedKey0SweepP5") }
+    func testNearAlarmArmedKey0EdgesP5() throws { try run("testNearAlarmArmedKey0EdgesP5") }
+    func testNearAlarmArmedKey0SweepAbove() throws { try run("testNearAlarmArmedKey0SweepAbove") }
+    func testNearAlarmArmedKey0SweepBelow() throws { try run("testNearAlarmArmedKey0SweepBelow") }
+    func testNearAlarmArmedKey0SweepLeft() throws { try run("testNearAlarmArmedKey0SweepLeft") }
+    func testNearAlarmArmedKey0SweepRight() throws { try run("testNearAlarmArmedKey0SweepRight") }
+    func testNearAlarmArmedKey1SweepP1() throws { try run("testNearAlarmArmedKey1SweepP1") }
+    func testNearAlarmArmedKey1EdgesP1() throws { try run("testNearAlarmArmedKey1EdgesP1") }
+    func testNearAlarmArmedKey1SweepP2() throws { try run("testNearAlarmArmedKey1SweepP2") }
+    func testNearAlarmArmedKey1EdgesP2() throws { try run("testNearAlarmArmedKey1EdgesP2") }
+    func testNearAlarmArmedKey1SweepP3() throws { try run("testNearAlarmArmedKey1SweepP3") }
+    func testNearAlarmArmedKey1EdgesP3() throws { try run("testNearAlarmArmedKey1EdgesP3") }
+    func testNearAlarmArmedKey1SweepP4() throws { try run("testNearAlarmArmedKey1SweepP4") }
+    func testNearAlarmArmedKey1EdgesP4() throws { try run("testNearAlarmArmedKey1EdgesP4") }
+    func testNearAlarmArmedKey1SweepP5() throws { try run("testNearAlarmArmedKey1SweepP5") }
+    func testNearAlarmArmedKey1EdgesP5() throws { try run("testNearAlarmArmedKey1EdgesP5") }
+    func testNearAlarmArmedKey1SweepAbove() throws { try run("testNearAlarmArmedKey1SweepAbove") }
+    func testNearAlarmArmedKey1SweepBelow() throws { try run("testNearAlarmArmedKey1SweepBelow") }
+    func testNearAlarmArmedKey1SweepLeft() throws { try run("testNearAlarmArmedKey1SweepLeft") }
+    func testNearAlarmArmedKey1SweepRight() throws { try run("testNearAlarmArmedKey1SweepRight") }
+    func testNearAlarmArmedKey2SweepP1() throws { try run("testNearAlarmArmedKey2SweepP1") }
+    func testNearAlarmArmedKey2EdgesP1() throws { try run("testNearAlarmArmedKey2EdgesP1") }
+    func testNearAlarmArmedKey2SweepP2() throws { try run("testNearAlarmArmedKey2SweepP2") }
+    func testNearAlarmArmedKey2EdgesP2() throws { try run("testNearAlarmArmedKey2EdgesP2") }
+    func testNearAlarmArmedKey2SweepP3() throws { try run("testNearAlarmArmedKey2SweepP3") }
+    func testNearAlarmArmedKey2EdgesP3() throws { try run("testNearAlarmArmedKey2EdgesP3") }
+    func testNearAlarmArmedKey2SweepP4() throws { try run("testNearAlarmArmedKey2SweepP4") }
+    func testNearAlarmArmedKey2EdgesP4() throws { try run("testNearAlarmArmedKey2EdgesP4") }
+    func testNearAlarmArmedKey2SweepP5() throws { try run("testNearAlarmArmedKey2SweepP5") }
+    func testNearAlarmArmedKey2EdgesP5() throws { try run("testNearAlarmArmedKey2EdgesP5") }
+    func testNearAlarmArmedKey2SweepAbove() throws { try run("testNearAlarmArmedKey2SweepAbove") }
+    func testNearAlarmArmedKey2SweepBelow() throws { try run("testNearAlarmArmedKey2SweepBelow") }
+    func testNearAlarmArmedKey2SweepLeft() throws { try run("testNearAlarmArmedKey2SweepLeft") }
+    func testNearAlarmArmedKey2SweepRight() throws { try run("testNearAlarmArmedKey2SweepRight") }
+    func testNearAlarmArmedGate() throws { try run("testNearAlarmArmedGate") }
+    func testNearAlarmArmedGrownDoor() throws { try run("testNearAlarmArmedGrownDoor") }
+    func testNearAlarmArmedGrownGarage() throws { try run("testNearAlarmArmedGrownGarage") }
+    func testNearAlarmArmedGrownDisarm() throws { try run("testNearAlarmArmedGrownDisarm") }
+    func testNearAlarmMoving() throws { try run("testNearAlarmMoving") }
+    func testNearAlarmMovingEdges0() throws { try run("testNearAlarmMovingEdges0") }
+    func testNearAlarmMovingP2() throws { try run("testNearAlarmMovingP2") }
+    func testNearAlarmMovingP3() throws { try run("testNearAlarmMovingP3") }
+    func testNearAlarmMovingP4() throws { try run("testNearAlarmMovingP4") }
+    func testNearAlarmMovingP5() throws { try run("testNearAlarmMovingP5") }
+    func testNearAlarmMovingKey0SweepP1() throws { try run("testNearAlarmMovingKey0SweepP1") }
+    func testNearAlarmMovingKey0EdgesP1() throws { try run("testNearAlarmMovingKey0EdgesP1") }
+    func testNearAlarmMovingKey0SweepP2() throws { try run("testNearAlarmMovingKey0SweepP2") }
+    func testNearAlarmMovingKey0EdgesP2() throws { try run("testNearAlarmMovingKey0EdgesP2") }
+    func testNearAlarmMovingKey0SweepP3() throws { try run("testNearAlarmMovingKey0SweepP3") }
+    func testNearAlarmMovingKey0EdgesP3() throws { try run("testNearAlarmMovingKey0EdgesP3") }
+    func testNearAlarmMovingKey0SweepP4() throws { try run("testNearAlarmMovingKey0SweepP4") }
+    func testNearAlarmMovingKey0EdgesP4() throws { try run("testNearAlarmMovingKey0EdgesP4") }
+    func testNearAlarmMovingKey0SweepP5() throws { try run("testNearAlarmMovingKey0SweepP5") }
+    func testNearAlarmMovingKey0EdgesP5() throws { try run("testNearAlarmMovingKey0EdgesP5") }
+    func testNearAlarmMovingKey0SweepAbove() throws { try run("testNearAlarmMovingKey0SweepAbove") }
+    func testNearAlarmMovingKey0SweepBelow() throws { try run("testNearAlarmMovingKey0SweepBelow") }
+    func testNearAlarmMovingKey0SweepLeft() throws { try run("testNearAlarmMovingKey0SweepLeft") }
+    func testNearAlarmMovingKey0SweepRight() throws { try run("testNearAlarmMovingKey0SweepRight") }
+    func testNearAlarmMovingGate() throws { try run("testNearAlarmMovingGate") }
+    func testNearAlarmMovingGrownGarage() throws { try run("testNearAlarmMovingGrownGarage") }
+    func testNearAlarmOneDoor() throws { try run("testNearAlarmOneDoor") }
+    func testNearAlarmOneDoorEdges0() throws { try run("testNearAlarmOneDoorEdges0") }
+    func testNearAlarmOneDoorP2() throws { try run("testNearAlarmOneDoorP2") }
+    func testNearAlarmOneDoorP3() throws { try run("testNearAlarmOneDoorP3") }
+    func testNearAlarmOneDoorP4() throws { try run("testNearAlarmOneDoorP4") }
+    func testNearAlarmOneDoorP5() throws { try run("testNearAlarmOneDoorP5") }
+    func testNearAlarmOneDoorKey0SweepP1() throws { try run("testNearAlarmOneDoorKey0SweepP1") }
+    func testNearAlarmOneDoorKey0EdgesP1() throws { try run("testNearAlarmOneDoorKey0EdgesP1") }
+    func testNearAlarmOneDoorKey0SweepP2() throws { try run("testNearAlarmOneDoorKey0SweepP2") }
+    func testNearAlarmOneDoorKey0EdgesP2() throws { try run("testNearAlarmOneDoorKey0EdgesP2") }
+    func testNearAlarmOneDoorKey0SweepP3() throws { try run("testNearAlarmOneDoorKey0SweepP3") }
+    func testNearAlarmOneDoorKey0EdgesP3() throws { try run("testNearAlarmOneDoorKey0EdgesP3") }
+    func testNearAlarmOneDoorKey0SweepP4() throws { try run("testNearAlarmOneDoorKey0SweepP4") }
+    func testNearAlarmOneDoorKey0EdgesP4() throws { try run("testNearAlarmOneDoorKey0EdgesP4") }
+    func testNearAlarmOneDoorKey0SweepP5() throws { try run("testNearAlarmOneDoorKey0SweepP5") }
+    func testNearAlarmOneDoorKey0EdgesP5() throws { try run("testNearAlarmOneDoorKey0EdgesP5") }
+    func testNearAlarmOneDoorKey0SweepAbove() throws { try run("testNearAlarmOneDoorKey0SweepAbove") }
+    func testNearAlarmOneDoorKey0SweepBelow() throws { try run("testNearAlarmOneDoorKey0SweepBelow") }
+    func testNearAlarmOneDoorKey0SweepLeft() throws { try run("testNearAlarmOneDoorKey0SweepLeft") }
+    func testNearAlarmOneDoorKey0SweepRight() throws { try run("testNearAlarmOneDoorKey0SweepRight") }
+    func testNearAlarmOneDoorGate() throws { try run("testNearAlarmOneDoorGate") }
+    func testNearAlarmOneDoorGrownDoor() throws { try run("testNearAlarmOneDoorGrownDoor") }
+    func testNearAlarmOneDoorOnMain() throws { try run("testNearAlarmOneDoorOnMain") }
+    func testNearAlarmOneDoorUnlocked() throws { try run("testNearAlarmOneDoorUnlocked") }
+    func testNearAlarmOneDoorUnlockedEdges0() throws { try run("testNearAlarmOneDoorUnlockedEdges0") }
+    func testNearAlarmOneDoorUnlockedP2() throws { try run("testNearAlarmOneDoorUnlockedP2") }
+    func testNearAlarmOneDoorUnlockedP3() throws { try run("testNearAlarmOneDoorUnlockedP3") }
+    func testNearAlarmOneDoorUnlockedP4() throws { try run("testNearAlarmOneDoorUnlockedP4") }
+    func testNearAlarmOneDoorUnlockedP5() throws { try run("testNearAlarmOneDoorUnlockedP5") }
+    func testNearAlarmOneDoorUnlockedKey0SweepP1() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepP1") }
+    func testNearAlarmOneDoorUnlockedKey0EdgesP1() throws { try run("testNearAlarmOneDoorUnlockedKey0EdgesP1") }
+    func testNearAlarmOneDoorUnlockedKey0SweepP2() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepP2") }
+    func testNearAlarmOneDoorUnlockedKey0EdgesP2() throws { try run("testNearAlarmOneDoorUnlockedKey0EdgesP2") }
+    func testNearAlarmOneDoorUnlockedKey0SweepP3() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepP3") }
+    func testNearAlarmOneDoorUnlockedKey0EdgesP3() throws { try run("testNearAlarmOneDoorUnlockedKey0EdgesP3") }
+    func testNearAlarmOneDoorUnlockedKey0SweepP4() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepP4") }
+    func testNearAlarmOneDoorUnlockedKey0EdgesP4() throws { try run("testNearAlarmOneDoorUnlockedKey0EdgesP4") }
+    func testNearAlarmOneDoorUnlockedKey0SweepP5() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepP5") }
+    func testNearAlarmOneDoorUnlockedKey0EdgesP5() throws { try run("testNearAlarmOneDoorUnlockedKey0EdgesP5") }
+    func testNearAlarmOneDoorUnlockedKey0SweepAbove() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepAbove") }
+    func testNearAlarmOneDoorUnlockedKey0SweepBelow() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepBelow") }
+    func testNearAlarmOneDoorUnlockedKey0SweepLeft() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepLeft") }
+    func testNearAlarmOneDoorUnlockedKey0SweepRight() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepRight") }
+    func testNearAlarmOneDoorUnlockedGate() throws { try run("testNearAlarmOneDoorUnlockedGate") }
+    func testNearAlarmOneDoorUnlockedGrownDoor() throws { try run("testNearAlarmOneDoorUnlockedGrownDoor") }
+    func testNearThermoSmall() throws { try run("testNearThermoSmall") }
+    func testNearThermoSmallEdges0() throws { try run("testNearThermoSmallEdges0") }
+    func testNearThermoSmallP2() throws { try run("testNearThermoSmallP2") }
+    func testNearThermoSmallP3() throws { try run("testNearThermoSmallP3") }
+    func testNearThermoSmallP4() throws { try run("testNearThermoSmallP4") }
+    func testNearThermoSmallP5() throws { try run("testNearThermoSmallP5") }
+    func testNearThermoSmallKey0SweepP1() throws { try run("testNearThermoSmallKey0SweepP1") }
+    func testNearThermoSmallKey0EdgesP1() throws { try run("testNearThermoSmallKey0EdgesP1") }
+    func testNearThermoSmallKey0SweepP2() throws { try run("testNearThermoSmallKey0SweepP2") }
+    func testNearThermoSmallKey0EdgesP2() throws { try run("testNearThermoSmallKey0EdgesP2") }
+    func testNearThermoSmallKey0SweepP3() throws { try run("testNearThermoSmallKey0SweepP3") }
+    func testNearThermoSmallKey0EdgesP3() throws { try run("testNearThermoSmallKey0EdgesP3") }
+    func testNearThermoSmallKey0SweepP4() throws { try run("testNearThermoSmallKey0SweepP4") }
+    func testNearThermoSmallKey0EdgesP4() throws { try run("testNearThermoSmallKey0EdgesP4") }
+    func testNearThermoSmallKey0SweepP5() throws { try run("testNearThermoSmallKey0SweepP5") }
+    func testNearThermoSmallKey0EdgesP5() throws { try run("testNearThermoSmallKey0EdgesP5") }
+    func testNearThermoSmallKey1SweepP1() throws { try run("testNearThermoSmallKey1SweepP1") }
+    func testNearThermoSmallKey1EdgesP1() throws { try run("testNearThermoSmallKey1EdgesP1") }
+    func testNearThermoSmallKey1SweepP2() throws { try run("testNearThermoSmallKey1SweepP2") }
+    func testNearThermoSmallKey1EdgesP2() throws { try run("testNearThermoSmallKey1EdgesP2") }
+    func testNearThermoSmallKey1SweepP3() throws { try run("testNearThermoSmallKey1SweepP3") }
+    func testNearThermoSmallKey1EdgesP3() throws { try run("testNearThermoSmallKey1EdgesP3") }
+    func testNearThermoSmallKey1SweepP4() throws { try run("testNearThermoSmallKey1SweepP4") }
+    func testNearThermoSmallKey1EdgesP4() throws { try run("testNearThermoSmallKey1EdgesP4") }
+    func testNearThermoSmallKey1SweepP5() throws { try run("testNearThermoSmallKey1SweepP5") }
+    func testNearThermoSmallKey1EdgesP5() throws { try run("testNearThermoSmallKey1EdgesP5") }
+    func testNearThermoSmallGate() throws { try run("testNearThermoSmallGate") }
+    func testNearThermoMedium() throws { try run("testNearThermoMedium") }
+    func testNearThermoMediumEdges0() throws { try run("testNearThermoMediumEdges0") }
+    func testNearThermoMediumP2() throws { try run("testNearThermoMediumP2") }
+    func testNearThermoMediumP3() throws { try run("testNearThermoMediumP3") }
+    func testNearThermoMediumP4() throws { try run("testNearThermoMediumP4") }
+    func testNearThermoMediumP5() throws { try run("testNearThermoMediumP5") }
+    func testNearThermoMediumKey0SweepP1() throws { try run("testNearThermoMediumKey0SweepP1") }
+    func testNearThermoMediumKey0EdgesP1() throws { try run("testNearThermoMediumKey0EdgesP1") }
+    func testNearThermoMediumKey0SweepP2() throws { try run("testNearThermoMediumKey0SweepP2") }
+    func testNearThermoMediumKey0EdgesP2() throws { try run("testNearThermoMediumKey0EdgesP2") }
+    func testNearThermoMediumKey0SweepP3() throws { try run("testNearThermoMediumKey0SweepP3") }
+    func testNearThermoMediumKey0EdgesP3() throws { try run("testNearThermoMediumKey0EdgesP3") }
+    func testNearThermoMediumKey0SweepP4() throws { try run("testNearThermoMediumKey0SweepP4") }
+    func testNearThermoMediumKey0EdgesP4() throws { try run("testNearThermoMediumKey0EdgesP4") }
+    func testNearThermoMediumKey0SweepP5() throws { try run("testNearThermoMediumKey0SweepP5") }
+    func testNearThermoMediumKey0EdgesP5() throws { try run("testNearThermoMediumKey0EdgesP5") }
+    func testNearThermoMediumKey1SweepP1() throws { try run("testNearThermoMediumKey1SweepP1") }
+    func testNearThermoMediumKey1EdgesP1() throws { try run("testNearThermoMediumKey1EdgesP1") }
+    func testNearThermoMediumKey1SweepP2() throws { try run("testNearThermoMediumKey1SweepP2") }
+    func testNearThermoMediumKey1EdgesP2() throws { try run("testNearThermoMediumKey1EdgesP2") }
+    func testNearThermoMediumKey1SweepP3() throws { try run("testNearThermoMediumKey1SweepP3") }
+    func testNearThermoMediumKey1EdgesP3() throws { try run("testNearThermoMediumKey1EdgesP3") }
+    func testNearThermoMediumKey1SweepP4() throws { try run("testNearThermoMediumKey1SweepP4") }
+    func testNearThermoMediumKey1EdgesP4() throws { try run("testNearThermoMediumKey1EdgesP4") }
+    func testNearThermoMediumKey1SweepP5() throws { try run("testNearThermoMediumKey1SweepP5") }
+    func testNearThermoMediumKey1EdgesP5() throws { try run("testNearThermoMediumKey1EdgesP5") }
+    func testNearThermoMediumGate() throws { try run("testNearThermoMediumGate") }
+    func testNearThermoMediumGrownSteps() throws { try run("testNearThermoMediumGrownSteps") }
+    func testNearThermoMediumOnMain() throws { try run("testNearThermoMediumOnMain") }
+    func testNearLightsMedium() throws { try run("testNearLightsMedium") }
+    func testNearLightsMediumEdges0() throws { try run("testNearLightsMediumEdges0") }
+    func testNearLightsMediumP2() throws { try run("testNearLightsMediumP2") }
+    func testNearLightsMediumP3() throws { try run("testNearLightsMediumP3") }
+    func testNearLightsMediumP4() throws { try run("testNearLightsMediumP4") }
+    func testNearLightsMediumP5() throws { try run("testNearLightsMediumP5") }
+    func testNearLightsMediumKey0SweepP1() throws { try run("testNearLightsMediumKey0SweepP1") }
+    func testNearLightsMediumKey0EdgesP1() throws { try run("testNearLightsMediumKey0EdgesP1") }
+    func testNearLightsMediumKey0SweepP2() throws { try run("testNearLightsMediumKey0SweepP2") }
+    func testNearLightsMediumKey0EdgesP2() throws { try run("testNearLightsMediumKey0EdgesP2") }
+    func testNearLightsMediumKey0SweepP3() throws { try run("testNearLightsMediumKey0SweepP3") }
+    func testNearLightsMediumKey0EdgesP3() throws { try run("testNearLightsMediumKey0EdgesP3") }
+    func testNearLightsMediumKey0SweepP4() throws { try run("testNearLightsMediumKey0SweepP4") }
+    func testNearLightsMediumKey0EdgesP4() throws { try run("testNearLightsMediumKey0EdgesP4") }
+    func testNearLightsMediumKey0SweepP5() throws { try run("testNearLightsMediumKey0SweepP5") }
+    func testNearLightsMediumKey0EdgesP5() throws { try run("testNearLightsMediumKey0EdgesP5") }
+    func testNearLightsMediumGate() throws { try run("testNearLightsMediumGate") }
+    func testNearLightsMediumIdle() throws { try run("testNearLightsMediumIdle") }
+    func testNearLightsLarge() throws { try run("testNearLightsLarge") }
+    func testNearLightsLargeEdges0() throws { try run("testNearLightsLargeEdges0") }
+    func testNearLightsLargeP2() throws { try run("testNearLightsLargeP2") }
+    func testNearLightsLargeP3() throws { try run("testNearLightsLargeP3") }
+    func testNearLightsLargeP4() throws { try run("testNearLightsLargeP4") }
+    func testNearLightsLargeP5() throws { try run("testNearLightsLargeP5") }
+    func testNearLightsLargeKey0SweepP1() throws { try run("testNearLightsLargeKey0SweepP1") }
+    func testNearLightsLargeKey0EdgesP1() throws { try run("testNearLightsLargeKey0EdgesP1") }
+    func testNearLightsLargeKey0SweepP2() throws { try run("testNearLightsLargeKey0SweepP2") }
+    func testNearLightsLargeKey0EdgesP2() throws { try run("testNearLightsLargeKey0EdgesP2") }
+    func testNearLightsLargeKey0SweepP3() throws { try run("testNearLightsLargeKey0SweepP3") }
+    func testNearLightsLargeKey0EdgesP3() throws { try run("testNearLightsLargeKey0EdgesP3") }
+    func testNearLightsLargeKey0SweepP4() throws { try run("testNearLightsLargeKey0SweepP4") }
+    func testNearLightsLargeKey0EdgesP4() throws { try run("testNearLightsLargeKey0EdgesP4") }
+    func testNearLightsLargeKey0SweepP5() throws { try run("testNearLightsLargeKey0SweepP5") }
+    func testNearLightsLargeKey0EdgesP5() throws { try run("testNearLightsLargeKey0EdgesP5") }
+    func testNearLightsLargeGate() throws { try run("testNearLightsLargeGate") }
+    func testNearLightsLargeOnMain() throws { try run("testNearLightsLargeOnMain") }
+    func testNearFavouritesMedium() throws { try run("testNearFavouritesMedium") }
+    func testNearFavouritesMediumEdges0() throws { try run("testNearFavouritesMediumEdges0") }
+    func testNearFavouritesMediumP2() throws { try run("testNearFavouritesMediumP2") }
+    func testNearFavouritesMediumP3() throws { try run("testNearFavouritesMediumP3") }
+    func testNearFavouritesMediumP4() throws { try run("testNearFavouritesMediumP4") }
+    func testNearFavouritesMediumP5() throws { try run("testNearFavouritesMediumP5") }
+    func testNearFavouritesMediumKey0SweepP1() throws { try run("testNearFavouritesMediumKey0SweepP1") }
+    func testNearFavouritesMediumKey0EdgesP1() throws { try run("testNearFavouritesMediumKey0EdgesP1") }
+    func testNearFavouritesMediumKey0SweepP2() throws { try run("testNearFavouritesMediumKey0SweepP2") }
+    func testNearFavouritesMediumKey0EdgesP2() throws { try run("testNearFavouritesMediumKey0EdgesP2") }
+    func testNearFavouritesMediumKey0SweepP3() throws { try run("testNearFavouritesMediumKey0SweepP3") }
+    func testNearFavouritesMediumKey0EdgesP3() throws { try run("testNearFavouritesMediumKey0EdgesP3") }
+    func testNearFavouritesMediumKey0SweepP4() throws { try run("testNearFavouritesMediumKey0SweepP4") }
+    func testNearFavouritesMediumKey0EdgesP4() throws { try run("testNearFavouritesMediumKey0EdgesP4") }
+    func testNearFavouritesMediumKey0SweepP5() throws { try run("testNearFavouritesMediumKey0SweepP5") }
+    func testNearFavouritesMediumKey0EdgesP5() throws { try run("testNearFavouritesMediumKey0EdgesP5") }
+    func testNearFavouritesMediumIdle() throws { try run("testNearFavouritesMediumIdle") }
+    func testNearFavouritesLarge() throws { try run("testNearFavouritesLarge") }
+    func testNearFavouritesLargeEdges0() throws { try run("testNearFavouritesLargeEdges0") }
+    func testNearFavouritesLargeP2() throws { try run("testNearFavouritesLargeP2") }
+    func testNearFavouritesLargeP3() throws { try run("testNearFavouritesLargeP3") }
+    func testNearFavouritesLargeP4() throws { try run("testNearFavouritesLargeP4") }
+    func testNearFavouritesLargeP5() throws { try run("testNearFavouritesLargeP5") }
+    func testNearFavouritesLargeKey0SweepP1() throws { try run("testNearFavouritesLargeKey0SweepP1") }
+    func testNearFavouritesLargeKey0EdgesP1() throws { try run("testNearFavouritesLargeKey0EdgesP1") }
+    func testNearFavouritesLargeKey0SweepP2() throws { try run("testNearFavouritesLargeKey0SweepP2") }
+    func testNearFavouritesLargeKey0EdgesP2() throws { try run("testNearFavouritesLargeKey0EdgesP2") }
+    func testNearFavouritesLargeKey0SweepP3() throws { try run("testNearFavouritesLargeKey0SweepP3") }
+    func testNearFavouritesLargeKey0EdgesP3() throws { try run("testNearFavouritesLargeKey0EdgesP3") }
+    func testNearFavouritesLargeKey0SweepP4() throws { try run("testNearFavouritesLargeKey0SweepP4") }
+    func testNearFavouritesLargeKey0EdgesP4() throws { try run("testNearFavouritesLargeKey0EdgesP4") }
+    func testNearFavouritesLargeKey0SweepP5() throws { try run("testNearFavouritesLargeKey0SweepP5") }
+    func testNearFavouritesLargeKey0EdgesP5() throws { try run("testNearFavouritesLargeKey0EdgesP5") }
+    func testNearQuickMedium() throws { try run("testNearQuickMedium") }
+    func testNearQuickMediumEdges0() throws { try run("testNearQuickMediumEdges0") }
+    func testNearQuickMediumP2() throws { try run("testNearQuickMediumP2") }
+    func testNearQuickMediumP3() throws { try run("testNearQuickMediumP3") }
+    func testNearQuickMediumP4() throws { try run("testNearQuickMediumP4") }
+    func testNearQuickMediumP5() throws { try run("testNearQuickMediumP5") }
+    func testNearQuickMediumKey0SweepP1() throws { try run("testNearQuickMediumKey0SweepP1") }
+    func testNearQuickMediumKey0EdgesP1() throws { try run("testNearQuickMediumKey0EdgesP1") }
+    func testNearQuickMediumKey0SweepP2() throws { try run("testNearQuickMediumKey0SweepP2") }
+    func testNearQuickMediumKey0EdgesP2() throws { try run("testNearQuickMediumKey0EdgesP2") }
+    func testNearQuickMediumKey0SweepP3() throws { try run("testNearQuickMediumKey0SweepP3") }
+    func testNearQuickMediumKey0EdgesP3() throws { try run("testNearQuickMediumKey0EdgesP3") }
+    func testNearQuickMediumKey0SweepP4() throws { try run("testNearQuickMediumKey0SweepP4") }
+    func testNearQuickMediumKey0EdgesP4() throws { try run("testNearQuickMediumKey0EdgesP4") }
+    func testNearQuickMediumKey0SweepP5() throws { try run("testNearQuickMediumKey0SweepP5") }
+    func testNearQuickMediumKey0EdgesP5() throws { try run("testNearQuickMediumKey0EdgesP5") }
+    func testNearCarMedium() throws { try run("testNearCarMedium") }
+    func testNearCarMediumP2() throws { try run("testNearCarMediumP2") }
+    func testNearCarMediumP3() throws { try run("testNearCarMediumP3") }
+    func testNearCarMediumP4() throws { try run("testNearCarMediumP4") }
+    func testNearCarMediumP5() throws { try run("testNearCarMediumP5") }
+    func testNearActivityMedium() throws { try run("testNearActivityMedium") }
+    func testNearActivityMediumP2() throws { try run("testNearActivityMediumP2") }
+    func testNearActivityMediumP3() throws { try run("testNearActivityMediumP3") }
+    func testNearActivityMediumP4() throws { try run("testNearActivityMediumP4") }
+    func testNearActivityMediumP5() throws { try run("testNearActivityMediumP5") }
+    func testNearActivityLarge() throws { try run("testNearActivityLarge") }
+    func testNearActivityLargeP2() throws { try run("testNearActivityLargeP2") }
+    func testNearActivityLargeP3() throws { try run("testNearActivityLargeP3") }
+    func testNearActivityLargeP4() throws { try run("testNearActivityLargeP4") }
+    func testNearActivityLargeP5() throws { try run("testNearActivityLargeP5") }
+    func testNearBatteriesMedium() throws { try run("testNearBatteriesMedium") }
+    func testNearBatteriesMediumP2() throws { try run("testNearBatteriesMediumP2") }
+    func testNearBatteriesMediumP3() throws { try run("testNearBatteriesMediumP3") }
+    func testNearBatteriesMediumP4() throws { try run("testNearBatteriesMediumP4") }
+    func testNearBatteriesMediumP5() throws { try run("testNearBatteriesMediumP5") }
+    func testNearFavouritesUnavailable() throws { try run("testNearFavouritesUnavailable") }
+    func testNearFavouritesUnavailableP2() throws { try run("testNearFavouritesUnavailableP2") }
+    func testNearFavouritesUnavailableP3() throws { try run("testNearFavouritesUnavailableP3") }
+    func testNearFavouritesUnavailableP4() throws { try run("testNearFavouritesUnavailableP4") }
+    func testNearFavouritesUnavailableP5() throws { try run("testNearFavouritesUnavailableP5") }
+    func testNearQuickUnavailable() throws { try run("testNearQuickUnavailable") }
+    func testNearQuickUnavailableP2() throws { try run("testNearQuickUnavailableP2") }
+    func testNearQuickUnavailableP3() throws { try run("testNearQuickUnavailableP3") }
+    func testNearQuickUnavailableP4() throws { try run("testNearQuickUnavailableP4") }
+    func testNearQuickUnavailableP5() throws { try run("testNearQuickUnavailableP5") }
+    func testNearReadCards() throws { try run("testNearReadCards") }
+    func testNearThermoLimitRaise() throws { try run("testNearThermoLimitRaise") }
+    func testNearThermoLimitLower() throws { try run("testNearThermoLimitLower") }
+    func testNearWorking() throws { try run("testNearWorking") }
+    func testNearChargePoint() throws { try run("testNearChargePoint") }
+    func testNearWorkingP2() throws { try run("testNearWorkingP2") }
+    func testNearChargePointP2() throws { try run("testNearChargePointP2") }
+    func testNearWorkingP3() throws { try run("testNearWorkingP3") }
+    func testNearChargePointP3() throws { try run("testNearChargePointP3") }
+    func testNearWorkingP4() throws { try run("testNearWorkingP4") }
+    func testNearChargePointP4() throws { try run("testNearChargePointP4") }
+    func testNearWorkingP5() throws { try run("testNearWorkingP5") }
+    func testNearChargePointP5() throws { try run("testNearChargePointP5") }
     func testDeepLinks() throws { try run("testDeepLinks") }
     func testApp() throws { try run("testApp") }
     func testAppScreens00() throws { try run("testAppScreens00") }

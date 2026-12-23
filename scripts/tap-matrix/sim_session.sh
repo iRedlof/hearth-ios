@@ -60,9 +60,13 @@ print(sorted(rs,key=lambda r:r["version"])[-1]["identifier"])')"
 stub)
   # Not a heavy step, and run OUTSIDE the locks: a background child of a locked step would inherit
   # the lock's descriptor and hold the build lock for the whole run.
+  # Which cards count the taps their catcher takes, from the source this run was built from (#290 adds the widgets').
+  catchers=""; for c in widget:WidgetTapCatcher chargePoint:CpWidgetTapCatcher; do
+    grep -qs 'blankTaps"' "$here/../../Shared/${c#*:}.swift" && catchers="$catchers,${c%%:*}"
+  done
   port=$(( 18400 + RANDOM % 400 ))
   nohup python3 -I "$here/stub_server.py" --port "$port" --cert "$certs/server.pem" --key "$certs/server.key" \
-    --data "$data" --log "$evidence/stub-log.jsonl" --stage B-idle --udid "$udid" > "$work/stub.out" 2>&1 < /dev/null &
+    --data "$data" --log "$evidence/stub-log.jsonl" --stage B-idle --udid "$udid" --catchers "$catchers" > "$work/stub.out" 2>&1 < /dev/null &
   echo $! > "$work/stub.pid"
   for i in $(seq 1 20); do
     curl -s --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/health" >/dev/null && break
@@ -71,6 +75,14 @@ stub)
   done
   curl -s --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/health" >/dev/null || { log "stub didn't start in 10 s"; cat "$work/stub.out"; exit 1; }
   echo "https://127.0.0.1:$port" > "$work/stub.url"
+  # A card's blank-tap count must be readable from the start (0 before the first), or no tap beside a key is ever
+  # proven: the wording `defaults` uses for "no such key" changes with the system, so it is checked once, here.
+  counts="$(curl -s --max-time 60 --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/blank-taps")"
+  python3 -I -c 'import json, sys
+c = json.loads(sys.argv[1]); want = [k for k in sys.argv[2].split(",") if k]
+sys.exit(0 if all(type(c.get(k)) is int for k in want) else 1)' "$counts" "$catchers" 2>/dev/null \
+    || { log "the blank-tap count can't be read, so no tap could be proven: $counts"; kill "$(cat "$work/stub.pid")" 2>/dev/null; exit 1; }
+  log "blank taps so far: $counts"
   ;;
 method)
   m="$2"; stub="$(cat "$work/stub.url")"
