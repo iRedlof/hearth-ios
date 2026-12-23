@@ -134,6 +134,8 @@ CP_KEYS = {
     "01-joined-no-place": [("CPW-01-LEAVE", key("Leave"), LEAVE_STEP)],
     "02-in-line": [("CPW-02-LEAVE", key("Leave"), LEAVE_STEP)],
     "02-in-line-long-levels": [("CPW-02-LEAVE", key("Leave"), LEAVE_STEP)],
+    # The in-line card with six levels (the exported stage is its base: the "leave-asks" part of its name is only a caption).
+    "02-in-line-6levels-leave-asks": [("CPW-02-LEAVE", key("Leave"), LEAVE_STEP)],
     "03-in-line-auto-off": [("CPW-03-LEAVE", key("Leave"), LEAVE_STEP)],
     "04-offer": [("CPW-04-ACCEPT", key("Accept now"), ACCEPT_STEP), ("CPW-04-SNOOZE", key("Snooze"), SNOOZE_STEP)],
     "04-offer-check-failed": [("CPW-04-ACCEPT", key("Accept now"), ACCEPT_STEP), ("CPW-04-SNOOZE", key("Snooze"), SNOOZE_STEP)],
@@ -159,7 +161,8 @@ CP_KEYS = {
     # Tap-matrix stages (the app's -tapMatrixExport, intent table §1c).
     "X-offer-no-deadline": [("CPW-X-OFFERNODEADLINE-CHECK", key("Check again", nth=1), expect("reads")),   # nth 0 is the ↻
                             ("CPW-X-OFFERNODEADLINE-LEAVE", key("Leave"), LEAVE_STEP)],
-    "X-snooze-now": [("CPW-X-SNOOZENOW", key("Snooze now"), SNOOZE_STEP)],
+    # Its second key is the offer's own Accept: same key, command and step as CPW-04-ACCEPT (coordinator, 2026-12-22, ruling b).
+    "X-snooze-now": [("CPW-X-SNOOZENOW", key("Snooze now"), SNOOZE_STEP), ("CPW-04-ACCEPT", key("Accept now"), ACCEPT_STEP)],
     "X-lapsed": [("CPW-X-LAPSED-SIGNIN", key("Sign in"), expect("opensUrl", url="hearth://brain-page")),
                  ("CPW-X-LAPSED-OPEN", key(OPEN), OPEN_CP)],
     "X-canstop-false": [("CPW-X-CANSTOPFALSE", key(OPEN), OPEN_CP)],
@@ -195,15 +198,44 @@ CP_FLOWS = {
         ("CPW-02A-NOTYET", ANSWER("Leave", "Not yet"), expect("closes")),
         ("CPW-02A-LEAVE", ANSWER("Leave", "Leave"), expect("sends", command="leave")),
     ],
-    "23-charging": [("CPW-23-STOPANS", ANSWER("Stop", "Stop"), expect("sends", command="stop"))],
-    "19-snoozed": [("CPW-X-REJOIN-STEP", ANSWER("Rejoin", "Rejoin"), expect("sends", command="unsnooze"))],
+    # The table names the six-level stage on both answers (CPW-02A: "+6levels").
+    "02-in-line-6levels-leave-asks": [
+        ("CPW-02A-NOTYET", ANSWER("Leave", "Not yet"), expect("closes")),
+        ("CPW-02A-LEAVE", ANSWER("Leave", "Leave"), expect("sends", command="leave")),
+    ],
+    # Auto off: the key and its answer both say "Accept".
+    "05-offer-auto-off": [
+        ("CPW-11-NOTYET", ANSWER("Accept", "Not yet"), expect("closes")),
+        ("CPW-11-ACCEPT", ANSWER("Accept", "Accept"), expect("sends", command="accept")),
+    ],
+    "23-charging": [("CPW-23-STOPANS", ANSWER("Stop", "Stop"), expect("sends", command="stop")),
+                    ("CPW-X-STOP-STEP", ANSWER("Stop", "Not yet"), expect("closes"))],
+    "19-snoozed": [("CPW-X-REJOIN-STEP", ANSWER("Rejoin", "Rejoin"), expect("sends", command="unsnooze")),
+                   ("CPW-X-REJOIN-STEP", ANSWER("Rejoin", "Not yet"), expect("closes"))],
+    # "opens in-widget step …, then sends `done`".
+    "21-not-charging": [("CPW-21-DONE", ANSWER("I'm done", "I'm done"), expect("sends", command="done")),
+                        ("CPW-21-DONE", ANSWER("I'm done", "Not yet"), expect("closes"))],
+    # After Auto's failed snooze the snooze is the owner's own: the step's cancel and one answer again.
+    "X-snooze-now": [("CPW-16-NOTYET", ANSWER("Snooze now", "Not yet"), expect("closes")),
+                     ("CPW-16-10", ANSWER("Snooze now", "10 min"), expect("sends", command="snooze", minutes=10))],
 }
-# Failed and unanswered answers: the stub's command modes.
-BEACON_FAIL_FLOWS = {
-    "hang": [("CPB-STEP-LOADING", flow(TAP("Join"), WAIT(1.6), TAP("Join"), WAIT(1.5), SENT("join"), {"tapText": "…$"}), expect("noop"))],
-    "fail": [("CPB-STEP-FAILED", flow(TAP("Join"), WAIT(1.6), TAP("Join"), WAIT(9), TAP("Try again")),
-              expect("sends", command="join", count=2))],
+# The kept card while the brain doesn't answer (CPW-X-STALE-KEYS): every key a kept card can draw, once each, does what it
+# does on the live stage. The set-up is the card's own ↻ against a brain that answers 503 (its plug check is the one send).
+KEPT = [{"stub": {"probe": 503}}, {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs")]
+KEPT_KEY = lambda label, e, nth=None: ("CPW-X-STALE-KEYS", flow(*KEPT, TAP(label) if nth is None else {"tapNth": [label, nth]}), e)
+CPW_STALE = {
+    "04-offer": [KEPT_KEY("Snooze", SNOOZE_STEP)],   # Accept now: with the stage's own cases
+    "05-offer-auto-off": [KEPT_KEY("Accept", ACCEPT_STEP_OFF)],
+    "07-offer-no-snoozes": [KEPT_KEY("Leave", LEAVE_STEP)],
+    "19-snoozed": [KEPT_KEY("Rejoin", REJOIN_STEP)],
+    "20-on-hold": [KEPT_KEY(OPEN, OPEN_CP)],
+    "21-not-charging": [KEPT_KEY("Keep charging", expect("sends", command="still")), KEPT_KEY("I'm done", DONE_STEP)],
+    "23-charging": [KEPT_KEY("Stop", STOP_STEP)],
+    "X-offer-no-deadline": [KEPT_KEY("Check again", expect("reads"), nth=1)],
+    "X-lapsed": [KEPT_KEY("Sign in", expect("opensUrl", url="hearth://brain-page"))],
+    "X-snooze-now": [KEPT_KEY("Snooze now", SNOOZE_STEP)],
 }
+# Failed, unanswered and slow answers: the stub's command modes.
 # A command with no answer is drawn as running until CpBrainCommandFeedback.pendingFor (resultWindow 60 + 5), and only then as
 # "No answer yet" (a card draws one or the other, never both). So: still running at 30 s, no answer 3 s past the app's own time,
 # and what was sent by then is one `accept` (SENT); what the next tap sends is counted from there.
@@ -226,6 +258,31 @@ CP_FAIL_FLOWS = {
              ("CPW-13-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(3), SENT("accept"), {"tapText": "…$"}), working(ring=True))],
 }
 
+# The other commands' working word, failure and no answer: the row of the answer each one repeats (same key, command and
+# outcome); its working word is CPW-ALL-WORKING's. (stage, the key, its answer, command, minutes, the retry key, the rows)
+# A failed snooze's retry says "Try again" (it has no key word of its own: one of three lengths).
+CPW_COMMANDS = [
+    ("04-offer", "Snooze", "10 min", "snooze", 10, "Try again", "CPW-16-10", "CPW-16-NOTYET"),
+    ("07-offer-no-snoozes", "Leave", "Leave", "leave", None, "Leave", "CPW-17-LEAVE", "CPW-17-NOTYET"),
+    ("19-snoozed", "Rejoin", "Rejoin", "unsnooze", None, "Rejoin", "CPW-X-REJOIN-STEP", "CPW-X-REJOIN-STEP"),
+    ("23-charging", "Stop", "Stop", "stop", None, "Stop", "CPW-23-STOPANS", "CPW-X-STOP-STEP"),
+    ("21-not-charging", "I'm done", "I'm done", "done", None, "I'm done", "CPW-21-DONE", "CPW-21-DONE"),
+]
+
+
+def command_flows(mode, answer, command, minutes, retry, retry_row, close_row, key_):
+    """One command's cases in one of the stub's modes. Every one starts by opening the step and answering it."""
+    sent = [TAP(key_), WAIT(1.6), TAP(answer)]
+    again = expect("sends", command=command, **({"minutes": minutes} if minutes else {}))
+    if mode == "slow":    # it runs SLOW s, then goes through: the word is tapped while it runs
+        return [("CPW-ALL-WORKING", flow(*sent, WAIT(3), SENT(command), {"tapText": "…$"}), working(ring=True))]
+    if mode == "fail":
+        settled = [WAIT(9), {"waitText": "try again$"}, SENT(command)]
+    else:
+        settled = [WAIT(30), {"waitText": "…$"}, WAIT(NO_ANSWER_AFTER + 3 - 30), WAIT_DRAWN("No answer yet · may still go through"), SENT(command)]
+    return [(retry_row, flow(*sent, *settled, TAP(retry)), again), (close_row, flow(*sent, *settled, TAP("Not yet")), expect("closes"))]
+
+
 # --- the Beacon card's states (section 2), on the stub (exported B-* stages and brain probes) ------
 BEACON_RULES = [
     {"match": "^Check again$", "type": "button", "row": "CPB-ALL-REFRESH", "expect": expect("reads")},
@@ -233,6 +290,9 @@ BEACON_RULES = [
     {"blank": True, "row": "CPB-ALL-BLANK", "expect": expect("noop")},
     {"edge": True, "row": "CPB-ALL-EDGE", "expect": expect("noop")},
 ]
+JOIN_STEP = step("Join the waitlist?", "Cancel", "Auto-run", "Join")
+AUTO_JOIN_STEP = step("Start auto-run?", "Cancel", "Join & start auto")
+PILL_JOIN = "Auto off. Join and start Auto"
 BEACON = {
     "B-idle": [("CPB-IDLE-JOIN", key("Join"), step("Join the waitlist?", "Cancel", "Auto-run", "Join")),
                ("CPB-IDLE-JOINAUTO", key("Join and start Auto"), step("Start auto-run?", "Cancel", "Join & start auto")),
@@ -241,24 +301,75 @@ BEACON = {
                ("CPB-JOINSTEP-AUTORUN", ANSWER("Join", "Auto-run"), expect("sends", command="joinAuto")),
                ("CPB-AUTOSTEP-CANCEL", ANSWER("Join and start Auto", "Cancel"), expect("closes")),
                ("CPB-AUTOSTEP-GO", ANSWER("Join and start Auto", "Join & start auto"), expect("sends", command="joinAuto")),
-               ("CPB-STEP-TEXT", flow(TAP("Join"), STEP_OPEN("Join the waitlist?", "Cancel"), {"tapText": "^Join the waitlist\\?$"}), expect("noop")),
-               ("CPB-IDLE-PILL", key("Auto off. Join and start Auto"),
-                dict(step("Start auto-run?", "Cancel", "Join & start auto"), sameStepAs="CPB-IDLE-JOINAUTO"))],
-    "B-idle-auto": [("CPB-RUN-PILL", key("Auto on. Stop Auto"), step("Stop auto-run?", "Cancel", "Stop auto"))],
-    "B-idle-open": [("CPB-IDLE-OPEN", key(OPEN), OPEN_CP)],
+               # The step closes by itself 10 s after it opened, so each text has an opening of its own.
+               *[("CPB-STEP-TEXT", flow(TAP("Join"), STEP_OPEN("Join the waitlist?", "Cancel"), at), expect("noop"))
+                 for at in ({"tapText": "^Join the waitlist\\?$"}, {"tapText": "^ChargePoint · "}, {"tapText": "^Join the line"},
+                            {"tapPoint": [0.5, 0.013]}, {"tapPoint": [0.5, 0.68]})],   # the orange bar (its 4 pt), the blank over the keys
+               ("CPB-IDLE-PILL", key(PILL_JOIN), dict(AUTO_JOIN_STEP, sameStepAs="CPB-IDLE-JOINAUTO")),
+               ("CPB-AUTOSTEP-CANCEL", ANSWER(PILL_JOIN, "Cancel"), expect("closes")),
+               ("CPB-AUTOSTEP-GO", ANSWER(PILL_JOIN, "Join & start auto"), expect("sends", command="joinAuto"))],
+    # Auto on, not in line: Join, Open app and the pill. Open app is drawn only where Auto can't be started by joining, so
+    # CPB-IDLE-OPEN is judged here and on B-idle-paused. (There is no B-idle-open group: that stage is B-idle's card in every
+    # field, which draws Join + Auto in its place; HearthKit's WidgetPageStatusTests pin the rule.)
+    "B-idle-auto": [("CPB-RUN-PILL", key("Auto on. Stop Auto"), step("Stop auto-run?", "Cancel", "Stop auto")),
+                    ("CPB-IDLE-JOIN", key("Join"), JOIN_STEP),
+                    ("CPB-IDLE-OPEN", key(OPEN), OPEN_CP),
+                    ("CPB-AUTOSTEP-CANCEL", ANSWER("Auto on. Stop Auto", "Cancel"), expect("closes")),
+                    # One `autoOff`, and the card then says what the brain has: Auto off.
+                    ("CPB-AUTOSTEP-GO", ANSWER("Auto on. Stop Auto", "Stop auto"), expect("sends", command="autoOff", then=[PILL_JOIN]))],
     # F-105 Q7 (glimpse-82, 2026-12-20): today's rule exists, so before the line opens Join is the idle
     # Join (the brain and iOS have no opens-later state; coverage.py fails if CpWaitlist gains one, and
     # the row is then re-ruled). B-soon is what the brain sends before the line opens: the idle card.
-    "B-soon": [("CPB-SOON-JOIN", key("Join"), dict(step("Join the waitlist?", "Cancel", "Auto-run", "Join"),
-                                                   sameStepAs="CPB-IDLE-JOIN"))],
-    "B-idle-paused": [("CPB-PAUSED-PILL", key("Auto off. Resume Auto"), step("Resume auto-run?", "Cancel", "Resume auto"))],
-    "B-zero": [("CPB-ZERO", key("Excluded chargers"), expect("opensApp", screen="chargePointPage"))],
+    "B-soon": [("CPB-SOON-JOIN", key("Join"), dict(JOIN_STEP, sameStepAs="CPB-IDLE-JOIN")),
+               ("CPB-IDLE-JOINAUTO", key("Join and start Auto"), AUTO_JOIN_STEP),
+               ("CPB-IDLE-PILL", key(PILL_JOIN), dict(AUTO_JOIN_STEP, sameStepAs="CPB-IDLE-JOINAUTO"))],
+    "B-idle-paused": [("CPB-PAUSED-PILL", key("Auto off. Resume Auto"), step("Resume auto-run?", "Cancel", "Resume auto")),
+                      ("CPB-IDLE-JOIN", key("Join"), JOIN_STEP),
+                      ("CPB-IDLE-OPEN", key(OPEN), OPEN_CP),
+                      ("CPB-AUTOSTEP-CANCEL", ANSWER("Auto off. Resume Auto", "Cancel"), expect("closes")),
+                      ("CPB-AUTOSTEP-GO", ANSWER("Auto off. Resume Auto", "Resume auto"), expect("sends", command="autoOn", then=["Auto on. Stop Auto"]))],
+    # Every charger excluded: only what is certain (coordinator, 2026-12-22, ruling c): the first tap opens the step and
+    # sends nothing, its Cancel sends nothing. Its yes-answer is NOT tapped: a product question, listed as such.
+    "B-zero": [("CPB-ZERO", key("Excluded chargers"), expect("opensApp", screen="chargePointPage")),
+               ("CPB-IDLE-JOINAUTO", key("Join and start Auto"), AUTO_JOIN_STEP),
+               ("CPB-IDLE-PILL", key(PILL_JOIN), dict(AUTO_JOIN_STEP, sameStepAs="CPB-IDLE-JOINAUTO")),
+               ("CPB-AUTOSTEP-CANCEL", ANSWER("Join and start Auto", "Cancel"), expect("closes")),
+               ("CPB-AUTOSTEP-CANCEL", ANSWER(PILL_JOIN, "Cancel"), expect("closes"))],
     "X-update-hearth": [("CPB-UPDATE", key(OPEN), expect("opensUrl", url="itms-beta://"))],
     "X-update-brain": [("CPB-UPDATE", key(OPEN), expect("opensUrl", url="hearth://brain-page"))],
     "X-waiting": [("CPB-WAITING", key(OPEN), OPEN_CP)],
     "B-signed-out": [("CPB-SIGNEDOUT", key("Open Hearth Brain"), expect("opensUrl", url="hearth://brain-page")),
                      ("CPB-SIGNEDOUT-PILL", key("Auto off. Sign in to start Auto"), expect("opensUrl", url="hearth://brain-page"))],
     "B-setup": [("CPB-SETUP", key("Open Hearth Brain"), expect("opensUrl", url="hearth://brain-page"))],
+}
+# What the brain's state is once a command went through, where the case looks at the card afterwards (stub "after").
+BEACON_AFTER = {"B-idle-auto": {"autoOff": "B-idle"}, "B-idle-paused": {"autoOn": "B-idle-auto"}}
+# (stage, the key, its answer, the command, what else the step draws)
+BEACON_COMMANDS = [("B-idle", "Join", "Join", "join", ["Cancel", "Auto-run"]),
+                   ("B-idle", "Join and start Auto", "Join & start auto", "joinAuto", ["Cancel"]),
+                   ("B-idle-auto", "Auto on. Stop Auto", "Stop auto", "autoOff", ["Cancel"]),
+                   ("B-idle-paused", "Auto off. Resume Auto", "Resume auto", "autoOn", ["Cancel"])]
+
+
+def beacon_command_flows(mode, key_, answer, command, others):
+    sent = [TAP(key_), WAIT(1.6), TAP(answer)]
+    if mode == "slow":    # CPB-STEP-LOADING, "any key": the working one (by its "…") and each other, still drawn and nothing sent
+        busy = lambda at: ("CPB-STEP-LOADING", flow(*sent, WAIT(3), SENT(command), at), expect("busy", all=[f"{o}, unavailable" for o in others], keysSame=True))
+        said = [("CPB-STEP-STOPWORDS", flow(*sent, WAIT(3), SENT(command), {"tapKey": "…$"}), expect("busy", all=["Stopping Auto…"], keysSame=True))]
+        return [busy({"tapKey": "…$"})] + [busy(TAP(f"{o}, unavailable")) for o in others] + (said if command == "autoOff" else [])
+    settled = [WAIT(9 if mode == "fail" else NO_ANSWER_AFTER + 3), WAIT_DRAWN("Try again"), SENT(command)]
+    return [("CPB-STEP-FAILED", flow(*sent, *settled, TAP("Try again")), expect("sends", command=command)),
+            ("CPB-STEP-FAILED", flow(*sent, *settled, TAP("Cancel")), expect("closes"))] + (
+           # QA-209, on cases of their own: the wrong words fail these, not the keys' cases.
+           [("CPB-STEP-STOPWORDS", flow(*sent, *settled, {"waitText": "^Couldn't stop Auto"}, TAP("Cancel")), expect("closes"))]
+           if command == "autoOff" and mode == "fail" else [])
+
+
+# The kept idle card while the brain doesn't answer, by CPW-X-STALE-KEYS (coordinator, 2026-12-22, ruling f).
+CPB_STALE = {
+    "B-idle": [KEPT_KEY("Join", JOIN_STEP), KEPT_KEY("Join and start Auto", AUTO_JOIN_STEP), KEPT_KEY(PILL_JOIN, AUTO_JOIN_STEP)],
+    "B-idle-auto": [KEPT_KEY(OPEN, OPEN_CP), KEPT_KEY("Auto on. Stop Auto", step("Stop auto-run?", "Cancel", "Stop auto"))],
+    "B-idle-paused": [KEPT_KEY("Auto off. Resume Auto", step("Resume auto-run?", "Cancel", "Resume auto"))],
 }
 BEACON_PROBES = {  # brain answers the phone turns into notice cards (CpBrainNotice)
     403: [("CPB-NOTALLOWED", key(OPEN), OPEN_CP)],
@@ -323,6 +434,41 @@ LA_KEYS = {
     "X-canstop-false": [("LA-X-CANSTOPFALSE", key(LA_OPEN), OPEN_CP)],
     "X-prompt-up": [("LA-X-PROMPTUP", key(LA_OPEN), OPEN_CP)],
 }
+# The stages the rows above name without a case, and those no row names (coordinator, 2026-12-22, ruling b: judged by the row
+# with the same key, command and outcome). Each key, one text and one blank; the other texts and blanks and the edge are NOT
+# tapped (ruling e: the edge once per layout, and one key or two are the layouts, on la:02-in-line and la:04-offer).
+LA_MORE = {
+    "01-joined-no-place": [("LA-01-LEAVE", "Leave", LEAVE_STEP)],
+    "02-in-line-long-levels": [("LA-01-LEAVE", "Leave", LEAVE_STEP)],
+    "02-in-line-6levels-leave-asks": [("LA-01-LEAVE", "Leave", LEAVE_STEP)],   # the exported stage is its base: six levels, no step
+    "03-in-line-auto-off": [("LA-01-LEAVE", "Leave", LEAVE_STEP)],
+    "04-offer-check-failed": [("LA-04-ACCEPT", "Accept now", ACCEPT_STEP), ("LA-04-SNOOZE", "Snooze", SNOOZE_STEP)],   # no row names it: 04-offer's keys
+    "05-offer-auto-off": [("LA-04-ACCEPT", "Accept", ACCEPT_STEP_OFF), ("LA-04-SNOOZE", "Snooze", SNOOZE_STEP)],
+    "06-offer-shared-busy": [("LA-04-ACCEPT", "Accept now", ACCEPT_STEP), ("LA-04-SNOOZE", "Snooze", SNOOZE_STEP)],
+    "09-offer-no-level": [("LA-04-ACCEPT", "Accept now", ACCEPT_STEP), ("LA-04-SNOOZE", "Snooze", SNOOZE_STEP)],
+    "22-unplugged": [("LA-21-KEEP", "Keep charging", expect("sends", command="still")), ("LA-21-DONE", "I'm done", DONE_STEP)],
+    "24-charging-slowed": [("LA-23-STOP", "Stop", STOP_STEP)],
+    "25-charging-no-numbers": [("LA-23-STOP", "Stop", STOP_STEP)],
+    "26-charging-numbers-unavailable": [("LA-23-STOP", "Stop", STOP_STEP)],
+    "28-overdue": [("LA-27-OPEN", LA_OPEN, OPEN_CP)],
+    "X-hold-up": [("LA-18-OPEN", LA_OPEN, OPEN_CP), ("LA-18-LEAVE", "Leave", LEAVE_STEP)],     # no row names it: time ran out, as 18
+    "X-snooze-up": [("LA-18-OPEN", LA_OPEN, OPEN_CP), ("LA-18-LEAVE", "Leave", LEAVE_STEP)],   # no row names it: time ran out, as 18
+    "X-pending": [("LA-01-LEAVE", "Leave", LEAVE_STEP)],   # no row names it: in line, as 01
+    # Auto's snooze failed: Snooze comes first and says "now" (CpCardModel: the same `snooze`, so the same liveAsk and step).
+    "X-snooze-now": [("LA-X-SNOOZENOW", "Snooze now", SNOOZE_STEP), ("LA-04-ACCEPT", "Accept now", ACCEPT_STEP)],
+}
+LA_MORE_POINTS = ["body", "top-right"]
+# The answers of the steps the rows describe ("opens in-card step …, then sends …"), once per step.
+LA_KEYS["05-offer-auto-off"] = [("LA-11-ACCEPT", LA_ANSWER("Accept", ACCEPT_STEP_OFF), expect("sends", command="accept")),
+                                ("LA-11-NOTYET", ANSWER("Accept", "Not yet"), expect("closes"))]
+LA_KEYS["19-snoozed"] += [("LA-19-REJOIN", LA_ANSWER("Rejoin", REJOIN_STEP), expect("sends", command="unsnooze")),
+                          ("LA-19-REJOIN", ANSWER("Rejoin", "Not yet"), expect("closes"))]
+LA_KEYS["21-not-charging"] += [("LA-21-DONE", LA_ANSWER("I'm done", DONE_STEP), expect("sends", command="done")),
+                               ("LA-21-DONE", ANSWER("I'm done", "Not yet"), expect("closes"))]
+LA_KEYS["23-charging"] += [("LA-23-STOP", LA_ANSWER("Stop", STOP_STEP), expect("sends", command="stop")),
+                           ("LA-23-STOP", ANSWER("Stop", "Not yet"), expect("closes"))]
+for sid_, items_ in LA_MORE.items():
+    LA_KEYS[sid_] = [(row, key(label), e) for row, label, e in items_] + LA_KEYS.get(sid_, [])
 # The step's own expiry: an open step reverts to the keys by itself (CpLiveContent.stepUntil).
 LA_EXPIRED = [TAP("Accept now"), WAIT(1.6), SEEN(ACCEPT_STEP["all"][0], "Not yet"), WAIT(40)]
 LA_STALE = [("LA-X-STALE", flow(*LA_EXPIRED), dict(expect("closes"), absent=[ACCEPT_STEP["all"][0]])),
@@ -330,8 +476,27 @@ LA_STALE = [("LA-X-STALE", flow(*LA_EXPIRED), dict(expect("closes"), absent=[ACC
             # opens Hearth and one that still answers the expired step (it would send `accept`) all fail.
             ("LA-X-STALE", flow(*LA_EXPIRED, TAP("Accept now")), ACCEPT_STEP),
             ("LA-X-STALE", flow(*LA_EXPIRED, TAP("Snooze")), SNOOZE_STEP)]
+# The same on every other key a card with an expired step can draw (a stage none of whose keys asks can have no step: X-lapsed,
+# 27-complete). (stage, the key whose step runs out, that step, the key then tapped, its row's expectation)
+LA_EXPIRED_MORE = [("07-offer-no-snoozes", "Leave", LEAVE_STEP, "Leave", LEAVE_STEP),
+                   ("05-offer-auto-off", "Accept", ACCEPT_STEP_OFF, "Accept", ACCEPT_STEP_OFF),
+                   ("19-snoozed", "Rejoin", REJOIN_STEP, "Rejoin", REJOIN_STEP),
+                   ("20-on-hold", "Snooze", SNOOZE_STEP, LA_OPEN, OPEN_CP),
+                   ("21-not-charging", "I'm done", DONE_STEP, "Keep charging", expect("sends", command="still")),
+                   ("21-not-charging", "I'm done", DONE_STEP, "I'm done", DONE_STEP),
+                   ("23-charging", "Stop", STOP_STEP, "Stop", STOP_STEP),
+                   ("X-offer-no-deadline", "Leave", LEAVE_STEP, "Check again", expect("reads"))]
+
+
+def la_expired(first, step_, then, e):
+    return ("LA-X-STALE", flow(TAP(first), WAIT(1.6), SEEN(step_["all"][0], "Not yet"), WAIT(40), SENT(), TAP(then)), e)
+
+
 # An activity whose origin was dropped (the seam's -cpCardStage stages carry none): its keys are inert.
 LA_INERT = [("LA-ALL-INERT", key(k), expect("noop")) for k in ("Accept now", "Snooze")]
+# Every key that is inert without an origin (Open app, Check again and Sign in need none, so they still act: not this row's).
+LA_INERT_MORE = {"05-offer-auto-off": ["Accept"], "07-offer-no-snoozes": ["Leave"], "19-snoozed": ["Rejoin"],
+                 "21-not-charging": ["Keep charging", "I'm done"], "23-charging": ["Stop"]}
 # The failed step keeps the asking step's keys ("Not yet", "Accept now"): only its caption tells it from them (cpCardFailedCaption).
 LA_FAILED = SEEN("try again", "Not yet")
 LA_UNANSWERED = [WAIT(30), SEEN("Accepting"), WAIT(NO_ANSWER_AFTER + 3 - 30), SEEN("No answer yet", "Not yet")]
@@ -343,6 +508,26 @@ LA_FAIL = {
               expect("sends", command="accept")),
              ("LA-15-NOTYET", flow(*LA_OPENED("Accept now", ACCEPT_STEP), TAP("Accept now"), *LA_UNANSWERED, SENT("accept"), TAP("Not yet")), expect("closes"))],
 }
+# The other commands, as CPW_COMMANDS: (stage, key, its step, its answer, command, minutes, retry key, rows).
+LA_COMMANDS = [
+    ("04-offer", "Snooze", SNOOZE_STEP, "10 min", "snooze", 10, "Try again", "LA-16-10", "LA-16-NOTYET"),
+    ("07-offer-no-snoozes", "Leave", LEAVE_STEP, "Leave", "leave", None, "Leave", "LA-17-LEAVE", "LA-17-NOTYET"),
+    ("19-snoozed", "Rejoin", REJOIN_STEP, "Rejoin", "unsnooze", None, "Rejoin", "LA-19-REJOIN", "LA-19-REJOIN"),
+    ("23-charging", "Stop", STOP_STEP, "Stop", "stop", None, "Stop", "LA-23-STOP", "LA-23-STOP"),
+    ("21-not-charging", "I'm done", DONE_STEP, "I'm done", "done", None, "I'm done", "LA-21-DONE", "LA-21-DONE"),
+]
+
+
+def la_command_flows(mode, key_, step_, answer, command, minutes, retry, retry_row, close_row):
+    sent = [*LA_OPENED(key_, step_), TAP(answer)]
+    if mode == "slow":   # LA-ALL-WORKING: the word by its "…" alone (the table names only "Accepting…"), still drawn, nothing sent
+        return [("LA-ALL-WORKING", flow(*sent, WAIT(3), SENT(command), {"tapWorking": True}), expect("busy", all=["…"]))]
+    again = expect("sends", command=command, **({"minutes": minutes} if minutes else {}))
+    settled = [WAIT(9), SEEN("Couldn't", "Not yet"), SENT(command)] if mode == "fail" else \
+        [WAIT(NO_ANSWER_AFTER + 3), SEEN("No answer yet", "Not yet"), SENT(command)]
+    return [(retry_row, flow(*sent, *settled, TAP(retry)), again), (close_row, flow(*sent, *settled, TAP("Not yet")), expect("closes"))]
+
+
 # The Lock Screen card's key row per stage, in order (the one key rule, cpCardCommands): the engine
 # taps by position because the Lock Screen exposes no labels (probe P2).
 LA_STAGE_KEYS = {
@@ -352,6 +537,7 @@ LA_STAGE_KEYS = {
     "21-not-charging": ["Keep charging", "I'm done"], "23-charging": ["Stop"], "27-complete": [LA_OPEN],
     "X-offer-no-deadline": ["Check again", "Leave"], "X-lapsed": ["Sign in", LA_OPEN], "X-canstop-false": [LA_OPEN],
     "X-prompt-up": [LA_OPEN],
+    **{sid: [label for _, label, _ in items] for sid, items in LA_MORE.items()},
 }
 ISLAND_RULES = [
     {"type": "text", "row": "DI-X-ALL-TEXT", "expect": expect("noop")},
@@ -467,7 +653,7 @@ WIDGETS = {
         {"match": "^Lights( ›)?$", "row": "W-LIGHTS-TITLE", "expect": expect("opensApp", screen="allLights")},
         {"match": "^(Previous|Next) page$", "type": "button", "row": "W-LIGHTS-PAGE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
-        {"match": tiles(DEMO_LIGHTS, r"On( · [0-9]+%)?|Off"), "type": "button", "row": "W-LIGHTS-TILE", "expect": expect("sends", service="light.")},
+        {"match": tiles(DEMO_LIGHTS, r"On( · [0-9]+%)?|Off"), "type": "button", "row": "W-LIGHTS-TILE", "expect": expect("sends", service="light.turn_", turns=True)},
         STAMP,
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
@@ -475,7 +661,7 @@ WIDGETS = {
     "Favourites": {"family": "medium", "marker": "Coffee", "identity": ["^Favourites$"], "rules": [
         {"match": r"^\+[0-9]+ more$", "row": "W-ALL-MORE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
-        {"match": tiles(DEMO_FAVOURITES, "On|Off"), "type": "button", "row": "W-FAV-TILE", "expect": expect("sends", service=".turn_")},
+        {"match": tiles(DEMO_FAVOURITES, "On|Off"), "type": "button", "row": "W-FAV-TILE", "expect": expect("sends", service=".turn_", turns=True)},
         STAMP,
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
@@ -517,8 +703,6 @@ WIDGET_CASES = {
                    # The thermostat screen needs the widget's own ticket (ThermostatNavigation), so it starts here.
                    ("APP-THERMO", flow(TAP("Readings ›"), WAIT(3), MARK, {"appTap": "Raise"}),
                     expect("appSends", service="climate.set_temperature"))],
-    "Lights": [("W-LIGHTS-TILE-PENDING", flow({"tapWaiting": {"match": "^Kitchen, ", "after": 0.4}}),
-                expect("sends", service="light.", count=1, exact=True))],
 }
 # Home Assistant signed out (the stub answers 401): the setup keys, and rails that promise a tap.
 SETUP_RULES = [
@@ -605,6 +789,13 @@ WIDGET_STATES = [
         ("W-THERMO-SECOND", flow({"tapHeld": "^Raise heat setpoint, now 72°$", "service": "climate/set_temperature",
                                   "refusal": "Climate heatUp not started: the store refused the operation"}),
          expect("sends", service="climate.set_temperature", temperature=73.0, count=1))]),
+    # #296: a second tap while the tile says "Turning off…" sends nothing (the tile is no key then, #290). The house confirms after the pending time
+    # (lightPendingTTL, 10 s) is over, and the second tap must come before that, or it is a new tap.
+    ("lights-pending", "Lights", "medium", "Kitchen", {"confirmAfter": 20}, [
+        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tapPending": "Kitchen, Turning off…", "within": 9.0}),
+         expect("sends", service="light.turn_off", count=1))]),
+    ("thermo-limit-low", "Thermostat", "medium", "Hallway", {"haPatch": {HALLWAY: {"attributes": {"temperature": 45}}}}, [
+        ("W-ALL-DISABLED", flow({"tapText": "^Lower heat setpoint, now 45°, unavailable$", "atRest": True}), expect("noop"))]),
 ]
 
 # --- near a key (section 6e, QA-177) ---------------------------------------------------------------
@@ -881,7 +1072,7 @@ DEEP = [
     ("DL-LIGHTS", "hearth://lights", expect("opensApp", screen="allLights")),
     ("DL-DETAILS", "hearth://chargepoint-details", expect("opensApp", screen="chargePointDetails", absentText="isn't set up on this iPhone")),
     ("DL-EXCLUDED", "hearth://chargepoint-excluded", expect("opensApp", screen="chargePointPage")),
-    ("DL-HOME", "hearth://home", expect("opensApp", screen="home")),
+    ("DL-HOME", "hearth://home", expect("opensApp", screen="chargePointPage")),   # #298, Home Assistant connected
     ("DL-THERMO", "hearth://thermostat-readings/unavailable", expect("opensApp", screen="thermostat", absentText="Live tab")),
     ("DL-CAR", "hearth://car-readings/unavailable", expect("opensApp", screen="car")),
     ("DL-BRAIN", "hearth://brain-page", expect("opensUrl", url="https://127.0.0.1")),
@@ -889,6 +1080,13 @@ DEEP = [
 
 # --- the app (section 8): taps from Home on the stub's demo house ---------------------------------
 A = lambda *steps, **opts: dict(flow(*steps), **opts)   # an app flow; opts: args (launch), stage, background
+TYPED = "Zq"   # in no word the app draws
+SWIPE_DOWN = {"sheetDown": "Cancel"}
+RENAMED = lambda *steps: A({"appTap": "Rename"}, {"type": ["Widget name", TYPED]}, *steps, args=["-widgetPage", "alarm"])
+# The sheet is gone without a question, and the page behind it has the name it had.
+RENAME_CLOSED = expect("appAbsent", all=["Discard changes?", "Widget name", TYPED], still=["Home Alarm", "Card style"])
+EXCLUDED_BACK = lambda *steps: A({"appTap": "ChargePoint"}, {"appTap": "Excluded chargers"}, {"appSwitch": "HBR7-14"}, MARK,
+                                 {"appTapId": "cp.excluded.back"}, *steps, link="bound")
 APP_EXTRA = [
     ("APP-HOME-STRIP", A({"appTap": "Alarm"}), expect("opensApp", screen="widgetPage")),
     # Backs the approved substitute: on Debug / the Simulator the footer draws no update control at all.
@@ -917,29 +1115,41 @@ APP_EXTRA = [
     ("APP-EVERYDAY-*", A({"appTap": "Leave-by"}), expect("opensApp", screen="leaveBy")),
     ("APP-EVERYDAY-*", A({"appTap": "Safety alerts"}), expect("opensApp", screen="safetyAlerts")),
     ("APP-PICKS", A({"appTap": "Skip"}, args=["-devicePicks"]), expect("opensApp", screen="home")),
-    ("APP-HOUSECONFIRM", A(MARK, {"appTap": "Confirm"}, args=["-houseConfirm"]), expect("appSends", service="")),
-    ("APP-TEXT-DISCARD", A({"appTap": "Rename"}, {"type": ["Widget name", "x"]}, {"appTap": "Cancel"}, args=["-widgetPage", "alarm"]),
-     expect("appShows", all=["Discard changes?"])),
+    # #295 (A10, coordinator ruling 2026-12-22): Cancel closes and never asks; a swipe with a changed text asks.
+    ("APP-TEXT-DISCARD", RENAMED({"appTap": "Cancel"}), RENAME_CLOSED),
+    ("APP-TEXT-DISCARD-ASK", RENAMED(MARK, SWIPE_DOWN), expect("appShows", all=["Discard changes?"])),
+    ("APP-TEXT-DISCARD-YES", RENAMED(SWIPE_DOWN, {"wait": 1}, {"appTap": "Discard"}), RENAME_CLOSED),
+    ("APP-TEXT-DISCARD-KEEP", RENAMED(SWIPE_DOWN, {"wait": 1}, {"appTap": "Keep editing"}),
+     expect("appAbsent", all=["Discard changes?"], still=["Widget name", TYPED])),
     ("APP-WIDGET-REMOVE", A(args=["-widgetPage", "alarm"]), expect("appAbsent", all=["Remove from home screen"])),
-    ("APP-GOODNIGHT-ADDALARM", A({"appTap": "Add Alarm"}, args=["-tapMatrixStubOff", "-goodnight"]), expect("opensApp", screen="widgetPage")),
+    ("APP-GOODNIGHT-ADDALARM", A({"appTap": "Add Alarm"}, args=["-tapMatrixStubOff", "-goodnight"]), expect("opensApp", screen="homeAssistantPage")),   # #301: Home Assistant first while it isn't connected
     ("APP-SIGNIN-GO", A({"appTap": "Our Home"}, args=["-tapMatrixStubOff", "-haDiscoverFixture", "two"]),
      expect("systemAlert", contains="Wants to Use")),
     ("APP-CPB-*", A({"appTap": "ChargePoint"}, {"appTap": "Watch-only"}, link="bound"),
      expect("appShows", all=["Let Hearth Brain act on your account?"])),
     ("APP-CPB-*", A({"appTap": "ChargePoint"}, {"appTap": "Excluded chargers"}, link="bound"), expect("appShows", all=["Save"])),
-    ("APP-CPEXCLUDED-BACK", A({"appTap": "ChargePoint"}, {"appTap": "Excluded chargers"}, {"appSwitch": "HBR7-14"},
-                              {"appTapId": "BackButton"}, link="bound"), expect("appShows", all=["Discard changes?"])),
-    # DL-CONFIRM (legacy link; QA-101): the sheet's answer sends, and the sheet shows the result.
-    ("DL-CONFIRM", A({"confirmLink": "join"}, {"wait": 2}, MARK, {"appTap": "Join"}),
-     dict(expect("appSends", command="join"), resultAny=["Joined", "In line", "Sent", "wasn't sent", "Couldn't", "No answer"])),
+    # #301: with unsaved switches the page has its own Back, and it asks; each answer does what it says.
+    ("APP-CPEXCLUDED-BACK", EXCLUDED_BACK(), expect("appShows", all=["Discard changes?"])),
+    ("APP-CPEXCLUDED-BACK", EXCLUDED_BACK({"wait": 1}, {"appTap": "Discard"}),
+     expect("appAbsent", all=["Discard changes?", "HBR7-14"], still=["Excluded chargers"])),
+    ("APP-CPEXCLUDED-BACK", EXCLUDED_BACK({"wait": 1}, {"appTap": "Keep editing"}),
+     expect("appAbsent", all=["Discard changes?"], still=["HBR7-14"])),
+    # DL-CONFIRM (legacy link; #298): the answer sends; it says nothing when done, and the reason when it failed.
+    ("DL-CONFIRM", A({"confirmLink": "join"}, {"wait": 2}, MARK, {"appTap": "Join"}), expect("appSends", command="join", noAlert=True)),
+    ("DL-CONFIRM", A({"stub": {"id": "B-idle", "commandMode": "fail"}}, {"confirmLink": "join"}, {"wait": 2}, MARK, {"appTap": "Join"}),
+     expect("appSends", command="join", resultAny=["ChargePoint didn't accept it"], wait=20)),
+    # DL-HOME (#298): connected is in DEEP; Home Assistant refusing the saved sign-in, and none saved.
+    ("DL-HOME", A({"stub": {"id": "B-idle", "ha": 401}}, {"pull": True}, {"wait": 5}, {"url": "hearth://home"}), expect("opensApp", screen="reconnect")),
+    ("DL-HOME", A({"url": "hearth://home"}, args=["-tapMatrixSignedOut"]), expect("opensApp", screen="homeAssistantPage")),
     ("APP-HOME-TOAST", A({"wait": 6}, {"appTap": "OK"}, args=["-tapMatrixSignedOut", "-tapMatrixSignInAfter", "3"]),
      expect("appAbsent", all=["widgets live again"])),
     ("N-CP-BRAIN", A({"push": {"aps": {"alert": {"title": "Your turn", "body": "I'll accept your charger at the deadline."},
                                         "thread-id": "cp", "sound": "default"}}}, background=True, stage="04-offer"),
-     expect("opensApp", screen="chargePointPage")),
+     expect("opensApp", screen="chargePointDetails")),   # #292: every ChargePoint alert opens the details sheet
+    # As the app's own alert: by its thread, which CpNotify.post sets on every one (test_cases.sh reads that source).
     ("N-CP-LOCAL", A({"push": {"aps": {"alert": {"title": "Your turn again", "body": "Accept before the deadline."},
-                                        "sound": "default"}}}, background=True, stage="04-offer"),
-     expect("opensApp", screen="chargePointPage")),
+                                        "thread-id": "cp", "sound": "default"}}}, background=True, stage="04-offer"),
+     expect("opensApp", screen="chargePointDetails")),
     ("N-SAFETY", A({"push": {"aps": {"alert": {"title": "Garage didn't close", "body": "Tap to check"}, "sound": "default"}}},
                    background=True), expect("opensApp", screen="home")),
 ]
@@ -961,7 +1171,6 @@ APP_SHEETS = [
     SHEET("travelDays", "Travel days", args=["-travelDays"]),
     SHEET("safetyAlerts", "Safety alerts", args=["-safetyAlerts"]),
     SHEET("goodnight", "Goodnight key", args=["-goodnight"]),
-    SHEET("houseConfirm", "Leaving for Event?", args=["-houseConfirm"]),
     SHEET("devicePicks", "Done", args=["-devicePicks"]),
     SHEET("allLights", "All lights", {"url": "hearth://lights"}),
     SHEET("thermostat", "Thermostat", {"url": "hearth://thermostat-readings/unavailable"}),
@@ -1021,7 +1230,6 @@ def reads_not_judged(groups):
 NOT_AUTOMATED = {
     "DL-CPOPEN": ("decided by probe P7 and the Open app key rows (CPW-*-OPEN, LA-*-OPEN): a system open of chargepoint:// never reaches Hearth", True),
     "CPW-ALL-DOT": ("covered by CPW-ALL-REFRESH on 04-offer-check-failed (the dot overlays the ↻ button)", True),
-    "CPW-X-STOP-STEP": ("covered by CPW-23-STOPANS (the same Stop step)", True),
     "CPB-ZERO-STEP": ("SUBSTITUTE: the widget's zero-included key opens Excluded chargers directly (CPB-ZERO); the step with that choice is only the app's confirm sheet (DL-CONFIRM)", True),
     "CPB-SIGNEDOUT-PHONE": ("SUBSTITUTE (platform limit): phone-mode ChargePoint is legacy and refused on the Simulator and in Debug (CpSignInView)", True),
     "CPB-UNREACH": ("SUBSTITUTE: the no-prior-card notice is the same notice view and Open key as CPB-NOTALLOWED (probe 403) with other words; the kept-card case is CPW-X-STALE-KEYS", True),
@@ -1064,7 +1272,7 @@ APPROVED = {
     "W-DOORS-RUN": "approved as N/A on iOS",
     "CPL-CIRC": "approved (not shipped)", "CPL-INLINE": "approved (not shipped)", "CPL-RECT": "approved (not shipped)",
     "CPS-ALL": "approved (not shipped)", "W-DBG-CARPROBE": "approved (DEBUG only)", "W-DBG-READABLE": "approved (DEBUG only)",
-    "CPW-ALL-DOT": "approved", "CPW-X-STOP-STEP": "approved", "LA-02A-NOTYET": "approved", "DL-CPOPEN": "approved",
+    "CPW-ALL-DOT": "approved", "LA-02A-NOTYET": "approved", "DL-CPOPEN": "approved",
     "APP-HOME-UPDATE": ("approved with source tests instead of a device check: the Link's destination is itms-beta:// "
                         "(UpdateSourceTests), the control is drawn only when UpdateSource reports TestFlight (coverage.py), and "
                         "on Debug / the Simulator it isn't drawn and no tap target exists (the live case APP-HOME-UPDATE)"),
@@ -1153,7 +1361,7 @@ def cases():
                                                                      "caption": "Tap Accept now again to confirm"}, [])
     # First, on the fresh Simulator before any widget is placed: Home's Get started card shows only then.
     add_group("app:first-run", "testAppFirstRun", "app", {},
-              [("APP-HOME-GETSTARTED", A({"appTap": "How"}), expect("appShows", all=["Hide"]))])
+              [("APP-HOME-GETSTARTED", A({"appTap": "Step 1 of 1"}), expect("appShows", all=["Tap Edit, then Add Widget"]))])   # #297: the current step is the key
     # ChargePoint widget: one group per stage; two stages per test method (each seed is a launch).
     stages = sorted(set(CP_KEYS) | set(CP_FLOWS))
     for i, sid in enumerate(stages):
@@ -1166,22 +1374,50 @@ def cases():
     add_group("cpb:placeholder", "testCpPlaceholder", "cp-widget", {"stage": "B-idle", "placeholder": True},
               [("CPB-PLACEHOLDER", {"kind": "point", "x": x, "y": y}, expect("noop"))
                for x, y in ((0.5, 0.5), (0.15, 0.2), (0.85, 0.2), (0.15, 0.85), (0.85, 0.85), (0.3, 0.5))])
-    for mode, items in BEACON_FAIL_FLOWS.items():
-        add_group(f"cpb:B-idle:{mode}", f"testCpBeaconFail{mode.title()}", "cp-widget",
-                  {"stage": "B-idle", "commandMode": mode}, items)
+    # The other commands' working word, failure and no answer, a method per mode and command (each case is two launches at most).
+    for sid, key_, answer, command, minutes, retry, retry_row, close_row in CPW_COMMANDS:
+        for mode in ("slow", "fail", "lost"):
+            add_group(f"cpw:{sid}:{mode}:{command}", f"testCpWidget{mode.title()}{command.title()}", "cp-widget",
+                      {"stage": sid, "commandMode": mode}, command_flows(mode, answer, command, minutes, retry, retry_row, close_row, key_))
+    for i, (sid, items) in enumerate(CPW_STALE.items()):
+        add_group(f"cpw:{sid}:stale", f"testCpWidgetStale{i // 3:02d}", "cp-widget", {"stage": sid}, items)
+    for sid, key_, answer, command, others in BEACON_COMMANDS:
+        for mode in ("slow", "fail", "lost"):
+            add_group(f"cpb:{sid}:{mode}:{command}", f"testCpBeacon{mode.title()}{command[0].upper() + command[1:]}", "cp-widget",
+                      {"stage": sid, "commandMode": mode}, beacon_command_flows(mode, key_, answer, command, others))
+    for sid, items in CPB_STALE.items():
+        add_group(f"cpb:{sid}:stale", "testCpBeaconStale", "cp-widget", {"stage": sid}, items)
     for i, (sid, items) in enumerate(BEACON.items()):
-        add_group(f"cpb:{sid}", f"testCpBeacon{i:02d}", "cp-widget", {"stage": sid}, items, BEACON_RULES)
+        add_group(f"cpb:{sid}", f"testCpBeacon{i:02d}", "cp-widget", {"stage": sid, **({"after": BEACON_AFTER[sid]} if sid in BEACON_AFTER else {})},
+                  items, BEACON_RULES)
     for code, items in BEACON_PROBES.items():
         add_group(f"cpb:probe-{code}", f"testCpBeaconProbe{code}", "cp-widget", {"stage": "B-idle", "probe": code},
                   items, BEACON_RULES)
     for i, (sid, items) in enumerate(LA_KEYS.items()):
-        add_group(f"la:{sid}", f"testLiveActivity{i:02d}", "cp-lock", {"stage": sid, "keys": LA_STAGE_KEYS[sid]}, items,
+        add_group(f"la:{sid}", f"testLiveActivity{i:02d}", "cp-lock",
+                  {"stage": sid, "keys": LA_STAGE_KEYS[sid], **({"points": LA_MORE_POINTS} if sid in LA_MORE else {})}, items,
                   LA_RULES, extra={"gated": lock_keys(f"la:{sid}", LA_STAGE_KEYS[sid], items)})   # the Lock Screen engine taps these rows at fixed card points (no labels there)
     add_group("la:04-offer:stale", "testLiveActivityStale", "cp-lock",
               {"stage": "04-offer", "keys": LA_STAGE_KEYS["04-offer"]}, LA_STALE)
     add_group("la:04-offer:inert", "testLiveActivityInert", "cp-lock",
               {"stage": "04-offer", "keys": LA_STAGE_KEYS["04-offer"], "liveSeam": True}, LA_INERT,
               extra={"gated": lock_keys("la:04-offer:inert", LA_STAGE_KEYS["04-offer"], LA_INERT)})
+    expired = {}
+    for sid, *case in LA_EXPIRED_MORE:
+        expired.setdefault(sid, []).append(la_expired(*case))
+    for i, (sid, items) in enumerate(expired.items()):
+        add_group(f"la:{sid}:stale", f"testLiveActivityStale{i // 3:02d}", "cp-lock", {"stage": sid, "keys": LA_STAGE_KEYS[sid], "points": []}, items)
+    for sid, labels in LA_INERT_MORE.items():
+        add_group(f"la:{sid}:inert", f"testLiveActivityInert{list(LA_INERT_MORE).index(sid) // 3:02d}", "cp-lock",
+                  {"stage": sid, "keys": LA_STAGE_KEYS[sid], "liveSeam": True, "points": []}, [("LA-ALL-INERT", key(k), expect("noop")) for k in labels])
+    add_group("la:04-offer:slow:accept", "testLiveActivitySlowAccept", "cp-lock",
+              {"stage": "04-offer", "commandMode": "slow", "keys": LA_STAGE_KEYS["04-offer"], "points": []},
+              la_command_flows("slow", "Accept now", ACCEPT_STEP, "Accept now", "accept", None, None, None, None))
+    for sid, key_, step_, answer, command, minutes, retry, retry_row, close_row in LA_COMMANDS:
+        for mode in ("slow", "fail", "lost"):
+            add_group(f"la:{sid}:{mode}:{command}", f"testLiveActivity{mode.title()}{command.title()}", "cp-lock",
+                      {"stage": sid, "commandMode": mode, "keys": LA_STAGE_KEYS[sid], "points": []},
+                      la_command_flows(mode, key_, step_, answer, command, minutes, retry, retry_row, close_row))
     for mode, items in LA_FAIL.items():
         add_group(f"la:04-offer:{mode}", FAIL_METHOD("testLiveActivityFail", mode), "cp-lock",
                   {"stage": "04-offer", "commandMode": mode, "keys": LA_STAGE_KEYS["04-offer"]}, items)
@@ -1566,6 +1802,10 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertTrue(pass("closes", changed: false, draws: every, open: true), "a proven close failed")
         XCTAssertFalse(pass("early", draws: none), "Tap again not drawn, but early passed")
         XCTAssertFalse(pass("noop", changed: true, draws: every), "a no-op that changed the card passed")
+        // A command running on the Lock Screen: its word alone in the key row, and nothing sent or opened.
+        for word in ["Accepting…", "Accepting...", "Keeping on…"] {{ XCTAssertTrue(TapMatrix.lockBusy(quiet: true, row: [word]), word) }}
+        XCTAssertFalse(TapMatrix.lockBusy(quiet: false, row: ["Accepting…"]), "a tap that sent or opened something passed")
+        for row in [[], ["Accept now"], ["Accepting…", "Snooze"], ["27:45"], ["Accepting… now"]] {{ XCTAssertFalse(TapMatrix.lockBusy(quiet: true, row: row), "\\(row)") }}
         // Re-review C-1: keys are whole lines, phrases whole words.
         XCTAssertFalse(ScreenText.isKey("1 snooze left", label: "Snooze"), "'1 snooze left' counted as the Snooze key")
         XCTAssertFalse(ScreenText.isKey("Tap Leave again to give up your place", label: "Leave"), "a caption counted as the Leave key")
@@ -1615,6 +1855,19 @@ final class TapMatrixTests: XCTestCase {{
         for label in ["27:45", "0:09", "1:02:03"] {{ XCTAssertTrue(TapMatrix.isCountdown(label), label) }}
         for label in ["9:27 AM", "By 9:27 AM", "27:45 left", "Time's up", "27", "Accepting\u2026 0:12", "0/11", ""] {{ XCTAssertFalse(TapMatrix.isCountdown(label), label) }}
         // The rest of a covered point's rule: a text's tap that sends, opens or changes a key or a word fails.
+        // After a command: each key the brain's state draws, once, and the step gone (a card still on its step, or drawn twice, fails).
+        XCTAssertTrue(TapMatrix.afterSend(["Auto on. Stop Auto": 1, "Not yet": 0, "Cancel": 0], then: ["Auto on. Stop Auto"]))
+        for bad in [["Auto on. Stop Auto": 0, "Not yet": 0, "Cancel": 0], ["Auto on. Stop Auto": 2, "Not yet": 0, "Cancel": 0],
+                    ["Auto on. Stop Auto": 1, "Not yet": 0, "Cancel": 1], ["Auto on. Stop Auto": 1, "Not yet": -1, "Cancel": 0],
+                    ["Auto on. Stop Auto": 1, "Not yet": 0], [:]] {{
+            XCTAssertFalse(TapMatrix.afterSend(bad, then: ["Auto on. Stop Auto"]), "\\(bad)")
+        }}
+        XCTAssertFalse(TapMatrix.afterSend(["Not yet": 0, "Cancel": 0], then: []))
+        // A working step: as many keys after the tap as before it, both read, and quiet.
+        XCTAssertTrue(TapMatrix.busyStill(true, keysBefore: 3, keysNow: 3))
+        for (quiet, a, b) in [(false, 3, 3), (true, nil, 3), (true, 3, nil), (true, 3, 2), (true, 0, 0)] as [(Bool, Int?, Int?)] {{
+            XCTAssertFalse(TapMatrix.busyStill(quiet, keysBefore: a, keysNow: b), "\\(quiet) \\(String(describing: a)) \\(String(describing: b))")
+        }}
         XCTAssertFalse(TapMatrix.noopPass(quiet: false, changed: false, keysBefore: ["Accept now": 1], keysAfter: ["Accept now": 1],
                                           sigBefore: ["t:27"], sigAfter: ["t:27"]), "a text tap that sent or opened something passed")
         XCTAssertFalse(TapMatrix.noopPass(quiet: true, changed: false, keysBefore: ["Accept now": 1], keysAfter: ["Accept now": 0],
@@ -1708,6 +1961,32 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNotNil(TapMatrix.appKeyFault(CGRect(x: 16, y: 818, width: 370, height: 62), screen: phone), "a key centred at y 849 of 874, on the home indicator, would be tapped")
         XCTAssertNil(TapMatrix.appKeyFault(CGRect(x: 16, y: 800, width: 370, height: 62), screen: phone), "a key above the home indicator was refused")
         XCTAssertNotNil(TapMatrix.appKeyFault(CGRect(x: 1504, y: 194, width: 174, height: 139), screen: phone), "an app key off screen would be asked")
+        // A tile that was switched must say so; one that keeps its old state fails.
+        XCTAssertEqual(TapMatrix.turned("Coffee maker, Off"), "Coffee maker, On"); XCTAssertEqual(TapMatrix.turned("Kitchen, On · 80%"), "Kitchen, Off")
+        XCTAssertNil(TapMatrix.turned("Movie time, Never run"), "a label with no on or off state")
+        // A tile's time: each look takes 0.1 s, each pause 0.2 s; drawn from `on` until `off`.
+        func watch(_ drawn: @escaping (Double) -> Bool) -> TapMatrix.TileTurn {{
+            var t = 0.0
+            return TapMatrix.watchTile(now: {{ t }}, drawn: {{ let d = drawn(t); t += 0.1; return d }}, pause: {{ t += 0.2 }})
+        }}
+        let slow = watch {{ $0 >= 6 }}
+        XCTAssertEqual(slow.seconds ?? 0, 6.1, accuracy: 0.3); XCTAssertEqual(slow.notYet ?? 0, 5.8, accuracy: 0.3); XCTAssertFalse(slow.wentBack)
+        XCTAssertEqual(watch {{ _ in true }}.seconds ?? 9, 0.1, accuracy: 0.01, "drawn at once: the first look's time, not the end of the wait")
+        XCTAssertNil(watch {{ _ in false }}.seconds, "never drawn"); XCTAssertNil(watch {{ $0 >= 14.9 }}.seconds, "first seen after the limit")
+        let back = watch {{ ($0 >= 1 && $0 < 2) || $0 >= 7 }}
+        XCTAssertEqual(back.seconds ?? 0, 7.1, accuracy: 0.3, "the state that stays counts, not the one that went back"); XCTAssertTrue(back.wentBack)
+        XCTAssertNil(watch {{ $0 >= 1 && $0 < 2 }}.seconds, "drawn for a moment only")
+        XCTAssertEqual(TapMatrix.tileNote(.init(seconds: 6.12, notYet: 5.8)), " new state drawn 6.1 s after the command (not yet at 5.8 s)")
+        // The strip a card's taps are compared with after an app was in front: the first one, or one that holds still.
+        func strips(_ drawn: [(until: TimeInterval, strip: String)]) -> String {{
+            var clock: TimeInterval = 0
+            return TapMatrix.retakenBase(first: "home", now: {{ clock }}, read: {{ clock += 0.5; return drawn.first {{ clock <= $0.until }}?.strip ?? "" }}, pause: {{ clock += 0.5 }}).base
+        }}
+        XCTAssertEqual(strips([(99, "home")]), "home"); XCTAssertEqual(strips([(6, "zooming"), (99, "home")]), "home", "a strip still moving after 3 s was taken")
+        XCTAssertEqual(strips([(9.4, "zooming"), (99, "home")]), "home", "the first strip, drawn again at the end, was refused")
+        XCTAssertEqual(strips([(2, "zooming"), (99, "dots")]), "dots", "a strip that holds still was refused")
+        XCTAssertEqual(strips([(9.4, "zooming"), (99, "late")]), "", "a strip that had just changed was taken"); XCTAssertEqual(strips([]), "", "no picture was taken for a strip")
+        XCTAssertEqual(TapMatrix.lateNote(["a"], ["a"]), ""); XCTAssertTrue(TapMatrix.lateNote([], ["checkPlugs"]).contains("checkPlugs"), "a send after the first reading isn't told")
         // The app's one key: a row and its own title are one; any other two are ambiguous.
         func match(_ kind: String, _ l: String, _ x: CGFloat, width: CGFloat = 50, inside: [TapMatrix.AppMatch] = []) -> TapMatrix.AppMatch {{
             TapMatrix.AppMatch(kind: kind, label: l, frame: CGRect(x: x, y: 0, width: width, height: 20), isText: kind == "Text", inside: inside)
@@ -1745,6 +2024,12 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertTrue((drag([at(818)]) ?? 0) < -100, "a key on the home indicator wasn't scrolled away from it")
         XCTAssertNil(drag([at(800)]), "a key on the screen was scrolled before any scroll was needed")
         XCTAssertNil(drag([at(400)], true), "the scroll went on past the key")
+        // A row on the home indicator with its own title above it is scrolled to; any other text on the screen stops that.
+        let low = TapMatrix.AppMatch(kind: "Button", label: "Card style, Classic", frame: CGRect(x: 16, y: 818, width: 370, height: 62), isText: false, inside: [at(790, kind: "Text")])
+        XCTAssertEqual(TapMatrix.toScroll(found: [at(790, kind: "Text")], refused: [low]), [low], "a row's own title stopped the scroll to it")
+        XCTAssertEqual(TapMatrix.toScroll(found: [], refused: [low]), [low]); XCTAssertNotNil(drag(TapMatrix.toScroll(found: [at(790, kind: "Text")], refused: [low])))
+        XCTAssertEqual(TapMatrix.toScroll(found: [at(300, kind: "Text")], refused: [low]), [], "another text was taken for the row's title")
+        XCTAssertEqual(TapMatrix.toScroll(found: [at(300)], refused: [low]), [], "a second key was scrolled past")
         // Only the key that was sought is tapped after the scroll: its label, kind, x and size.
         let sought = at(1124)
         XCTAssertTrue(TapMatrix.sameKey(sought, at(400)), "the key itself, higher on the page, was refused")
@@ -1947,6 +2232,11 @@ final class TapMatrixTests: XCTestCase {{
         let both = TapMatrix.StubLog(entries: [recheck, snapshot])
         XCTAssertEqual(both.reads, 1, "the snapshot re-read wasn't counted")
         XCTAssertFalse(TapMatrix.StubLog(entries: [recheck, join]).commandsBesidesRecheck.isEmpty, "a join beside the re-check passed as a read")
+        // The stub is put back for the next app case after anything that changed its house or brain.
+        XCTAssertTrue(TapMatrix.leavesState(TapMatrix.StubLog(entries: [snapshot, ["method": "POST", "path": "/api/services/light/turn_off", "t": 5.0]])), "a switched light was left for the next case")
+        XCTAssertTrue(TapMatrix.leavesState(TapMatrix.StubLog(entries: [join]))); XCTAssertTrue(TapMatrix.leavesState(TapMatrix.StubLog(entries: [], readable: false)))
+        XCTAssertFalse(TapMatrix.leavesState(TapMatrix.StubLog(entries: [snapshot, recheck])), "a read counted as a change")
+        XCTAssertEqual(TapMatrix.StubLog(entries: [snapshot, ["method": "POST", "path": "/api/services/light/turn_off", "t": 5.0]]).serviceTimes, [5.0])
         XCTAssertFalse(TapMatrix.StubLog(entries: [recheck]).matches(["command": "join"]), "a re-check matched a join")
         XCTAssertFalse(TapMatrix.StubLog(entries: [recheck, join]).matches(["command": "join"]), "a join with a re-check beside it matched exactly")
         // Round-4 check: the judges' quiet and in-app verdicts see brain commands too.
@@ -2064,7 +2354,7 @@ final class TapMatrixTests: XCTestCase {{
                                          ("alarm-progress-lock_timed", "^Locking…$", .init(ring: true, line: {json.dumps(LOCK_LINE, ensure_ascii=False)})),
                                          ("chargepoint-working_accept", "^Accepting…$", .init(ring: true, line: []))] {{
             let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
-            func look(_ moving: TapMatrix.Moving?) throws -> TapMatrix.CardPicture {{
+            func look(_ moving: TapMatrix.Moving?, before pattern: String = pattern) throws -> TapMatrix.CardPicture {{
                 let texts = TapMatrix.drawnTexts(try app.snapshot()), names = texts.map(\\.name)
                 let card = texts.reduce(CGRect.null) {{ $0.union($1.at) }}.insetBy(dx: -4, dy: -4)
                 var parts: [TapMatrix.Part] = []
@@ -2097,7 +2387,11 @@ final class TapMatrixTests: XCTestCase {{
             if moving.ring {{
                 XCTAssertNotNil(TapMatrix.pictureDiffers(before: bare, after: later), "\\(state): nothing moved, so nothing was proven")
             }} else {{
-                XCTAssertNotNil(TapMatrix.pictureDiffers(before: try look(.init(ring: true, line: [])), after: try look(.init(ring: true, line: []))), "\\(state): a ring was found where the app draws none")
+                // The arm key keeps its icon where a ring would be. Compared whole, above, the card held still: a ring there
+                // would have moved. Before the time nothing is drawn, so a case that names a ring there must fail.
+                XCTAssertEqual(first.working, [], "\\(state): a part of a still card was left out")
+                let empty = TapMatrix.Moving(ring: true, line: []), time = "^9:41"
+                XCTAssertEqual(TapMatrix.pictureDiffers(before: try look(empty, before: time), after: try look(empty, before: time)), "no ring is drawn before the word", state)
             }}
             app.terminate()
         }}

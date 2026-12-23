@@ -4,7 +4,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
-mkdir -p "$t/repo/docs/tap-matrix" "$t/repo/scripts/tap-matrix"; cp "$here"/{record,symptoms}.py "$t/repo/scripts/tap-matrix/"
+mkdir -p "$t/repo/docs/tap-matrix" "$t/repo/scripts/tap-matrix"; cp "$here"/{record,symptoms,tile_times}.py "$t/repo/scripts/tap-matrix/"
 # This test's own symptom rule in place of the real rows' (symptoms.py itself is tested in test_cases.sh).
 cat >> "$t/repo/scripts/tap-matrix/symptoms.py" <<'P'
 APPROVAL = "TF-1"
@@ -297,4 +297,22 @@ printf "$m" 3 > "$s/w/methods.jsonl"; printf '%s\n%s\n' "$d" "$o" > "$s/r.jsonl"
 printf '%s\n%s\n%s\n' "$d" "$o" '{"method":"testW","n":3,"group":"w","row":"R-OK","resu' > "$s/r.jsonl"; alone "a cut line is refused, not skipped" "a line that doesn"
 printf '{"method":"testW","rc":0,"watchdog":false}\n' > "$s/w/methods.jsonl"; printf '%s\n%s\n' "$d" "$o" > "$s/r.jsonl"; alone "a method whose results were never counted is refused" "None results stored"
 printf '{"method":"testW","rc":0,"watchdog":false,"stored":2,"faults":1}\n' > "$s/w/methods.jsonl"; printf '%s\n%s\n' "$d" "$o" > "$s/r.jsonl"; alone "a method the session found a fault in is refused" "2 here, 1 faults"
+# Each tile's measured time is in the record, and one over 5 s is named in the summary though it passed.
+python3 -I - "$here" <<'P'
+import subprocess, sys, tempfile, json
+sys.path.insert(0, sys.argv[1]); import tile_times as tt
+r = lambda target, s, m="m1": {"method": m, "group": "g", "row": "W-FAV-TILE", "target": target, "result": "passed", "facts": {"tile": {"seconds": s, "notYet": 0.1}}}
+got = [r("quick", 1.24), r("edge", 5.0), r("slow", 6.13, "m2"), r("never", None, "m2"), {"row": "R", "facts": {"sent": []}}, {"row": "RESET"}]
+times = tt.tile_times(got); assert [t["target"] for t in times] == ["never", "slow", "edge", "quick"], times
+said = tt.lines(times)
+assert said == ["tiles: 3 of 4 drew their new state, 1.2 to 6.1 s after the command; 2 over 5 s",
+                "  SLOW TILE g never: not drawn in time", "  SLOW TILE g slow: 6.1 s"], said
+assert tt.lines([]) == []
+with tempfile.NamedTemporaryFile("w", suffix=".jsonl") as f:
+    f.write("".join(json.dumps(x) + "\n" for x in got) + '{"cut'); f.flush()
+    out = subprocess.run([sys.executable, "-I", sys.argv[1] + "/tile_times.py", f.name, "m1"], capture_output=True, text=True, check=True).stdout
+assert out.strip() == "tiles: 2 of 2 drew their new state, 1.2 to 5.0 s after the command; 0 over 5 s", out
+P
+python3 -I -c 'import json,sys; assert json.load(open(sys.argv[1]))["tileTimes"] == [], "no tile times in the record"' "$t/out.json"
+echo "ok   tile times: measured, slowest first; over 5 s or never drawn is named"
 echo "record: all writer tests passed"

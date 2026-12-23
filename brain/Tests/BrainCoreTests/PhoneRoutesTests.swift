@@ -58,7 +58,9 @@ import Testing
         try await everyRoute(client, prefix: "/v1/phone", headers: phone(install))
     }
 
-    static func everyRoute(_ client: any TestClientProtocol, prefix: String, headers: HTTPFields) async throws -> [Int] {
+    /// `seed`: the caller's phone's own push tokens (two phones never share one, QA-48).
+    static func everyRoute(_ client: any TestClientProtocol, prefix: String, headers: HTTPFields,
+                           seed: Character = "1") async throws -> [Int] {
         var codes: [Int] = []
         func call(_ uri: String, _ method: HTTPRequest.Method, _ body: [String: Any]? = nil) async throws {
             codes.append(try await client.execute(uri: uri, method: method, headers: headers,
@@ -72,7 +74,10 @@ import Testing
         try await call("\(prefix)/locations?lat=37.39&lon=-122.03", .get)
         // A phone registers itself (its own install id); the admin's route takes any phone.
         let device = headers[values: .init("X-Hearth-Install")!].first ?? PushFixtures.deviceA
-        try await call("\(prefix)/push/register", .post, BrainPushAPITests.registration(["deviceId": device]))
+        try await call("\(prefix)/push/register", .post, BrainPushAPITests.registration([
+            "deviceId": device, "alertToken": PushFixtures.token(seed),
+            "pushToStartToken": PushFixtures.token(seed, length: 160),
+            "activityTokens": [PushFixtures.token(seed, length: 128)]]))
         try await call("\(prefix)/credentials", .post, ["email": "other@example.invalid", "password": "fake-pass-2"])
         try await call("\(prefix)/credentials", .delete)
         return codes
@@ -94,11 +99,11 @@ import Testing
         let a = try #require(h.accounts[Self.accountA])
         let b = try #require(h.accounts[Self.accountB])
 
-        for (actor, other, install) in [(a, b, Self.installA), (b, a, Self.installB)] {
+        for (actor, other, install, seed) in [(a, b, Self.installA, Character("1")), (b, a, Self.installB, "2")] {
             let untouched = try await Footprint.of(other)
             let before = try await Footprint.of(actor)
             let (prefix, headers) = route(actor.runtime.id, install)
-            let codes = try await h.test { try await Self.everyRoute($0, prefix: prefix, headers: headers) }
+            let codes = try await h.test { try await Self.everyRoute($0, prefix: prefix, headers: headers, seed: seed) }
             #expect(codes == [200, 200, 202, 200, 502, 204, 204, 204], "every route answered on its own account")
             // The queued signIn runs on the caller's own queue only.
             let queue = try #require(h.accounts.queue(actor.runtime.id))

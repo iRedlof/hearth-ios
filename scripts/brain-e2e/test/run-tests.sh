@@ -11,6 +11,7 @@ set -euo pipefail
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 E2E_DIR="$(cd "$TEST_DIR/.." && pwd)"
 SCRIPT="$(cd "$E2E_DIR/.." && pwd)/brain-e2e.sh"
+LEAVE_NOW="$(cd "$E2E_DIR/.." && pwd)/brain-leave-now.sh"
 FAKE_TOKEN="fake-ha-token-0123456789"
 FAKE_EMAIL="sandbox.tester@example.invalid"
 FAKE_DIGEST="sha256:$(printf 'ab%.0s' $(seq 32))"
@@ -75,8 +76,9 @@ launch_fake() { # launch_fake <scenario> <nonce or empty>
     : >"$REQUEST_LOG"
     FAKE_NONCE="$2"
     if [ -n "$FAKE_NONCE" ]; then
+        # shellcheck disable=SC2086 # FAKE_PACE is plain words or nothing
         python3 -I "$TEST_DIR/fake_ha.py" --scenario "$1" --request-log "$REQUEST_LOG" \
-            --port-file "$CASE_DIR/port" --nonce "$FAKE_NONCE" &
+            --port-file "$CASE_DIR/port" --nonce "$FAKE_NONCE" ${FAKE_PACE:-} &
     else
         python3 -I "$TEST_DIR/fake_ha.py" --scenario "$1" --request-log "$REQUEST_LOG" \
             --port-file "$CASE_DIR/port" &
@@ -160,16 +162,46 @@ production_snapshot_reads() { count_requests '.path == "/api/hearth_brain/produc
 registry_never_sees_ha_token() {
     [ "$(count_requests '((.path == "/token") or (.path | startswith("/v2/"))) and .ha_token')" -eq 0 ]
 }
+fake_is() { fake_state | jq -e "$1"; }
 watch_only_on() { [ "$(fake_state | jq -r .watchOnly)" = "true" ]; }
 auto_off() { [ "$(fake_state | jq -r .auto)" = "false" ]; }
 not_in_line() { [ "$(fake_state | jq -r .inLine)" = "false" ]; }
 # No autoOn while watch-only is off, and no watchOnlyOff while Auto is on (the fake counts both).
 no_violations() { [ "$(fake_state | jq -r .violations)" = "0" ]; }
 run_ended() { [ "$(fake_state | jq -r .runActive)" = "false" ]; }
+# The leaves sent, in order: the target each one named, or null.
+leave_targets() { jq -sc '[.[] | select(.body.command == "leave") | .body.target]' "$REQUEST_LOG"; }
+# Seconds from the first leave posted to the second (999 when there is no second).
+leave_to_leave() {
+    jq -s '[.[] | select(.body.command == "leave") | .t] | if length > 1 then .[1] - .[0] else 999 end' "$REQUEST_LOG"
+}
 # Seconds from the first join posted to the first leave posted (999 when either is missing).
 join_to_leave() {
     jq -s '([.[] | select(.body.command == "join")][0].t) as $j | ([.[] | select(.body.command == "leave")][0].t) as $l
         | if $j and $l then ($l - $j) else 999 end' "$REQUEST_LOG"
+}
+# Seconds from the first join posted to the last leave posted (999 when either is missing).
+join_to_last_leave() {
+    jq -s '([.[] | select(.body.command == "join")][0].t) as $j | ([.[] | select(.body.command == "leave")] | last | .t) as $l
+        | if $j and $l then ($l - $j) else 999 end' "$REQUEST_LOG"
+}
+# Reads of production between the last watch-only off and the last leave, and after that leave.
+production_reads_on_the_way_out() {
+    jq -s '([.[] | select(.body.command == "watchOnlyOff")] | last | .t) as $off | ([.[] | select(.body.command == "leave")] | last | .t) as $l
+        | [.[] | select((.path | contains("/production/")) and .t > $off and .t < $l)] | length' "$REQUEST_LOG"
+}
+production_reads_after_the_leave() {
+    jq -s '([.[] | select(.body.command == "leave")] | last | .t) as $l
+        | [.[] | select((.path | contains("/production/")) and .t > $l)] | length' "$REQUEST_LOG"
+}
+log_reads_before_the_leave() {
+    jq -s '([.[] | select(.body.command == "leave")] | last | .t) as $l
+        | [.[] | select((.path | endswith("/logs")) and .t < $l)] | length' "$REQUEST_LOG"
+}
+# The call right before the last leave, as METHOD:<last word of its path>.
+call_before_last_leave() {
+    jq -rs '([.[] | select(.body.command == "leave")] | last | .t) as $l
+        | [.[] | select(.method != "WS" and .t < $l)] | last | .method + ":" + (.path | split("/") | last)' "$REQUEST_LOG"
 }
 leave_within() { awk -v d="$(join_to_leave)" -v m="$1" 'BEGIN { exit !(d <= m) }'; }
 
@@ -201,6 +233,9 @@ expect "a missing test email makes no request" no_requests
 
 echo "- a loopback server that is not the fake gets every real-mode guard"
 start_real ok
+EXTRA_ENV="BRAIN_E2E_STATE_DIR= BRAIN_E2E_RELEASES_DIR= BRAIN_E2E_REGISTRY_URL= BRAIN_E2E_LOCKS_DIR=/nowhere" run_e2e
+expect "the quiet-Mac check can't be pointed elsewhere (78)" rc_is 78
+expect "it names the override" out_has "BRAIN_E2E_LOCKS_DIR is only for the tests"
 run_e2e
 expect "the test overrides are refused (78)" rc_is 78
 expect "it names the override" out_has "BRAIN_E2E_STATE_DIR is only for the tests"
@@ -322,7 +357,10 @@ expect "the commands ran in the approved order" \
         '["checkPlugs","watchOnlyOff","join","watchOnlyOn","autoOn","autoOff","watchOnlyOff","leave","watchOnlyOn"]' ]
 expect "Auto was on only while watch-only was on" no_violations
 expect "the run ended" run_ended
-expect "the leave was sent within 25 s of the join" leave_within 25
+expect "the leave was sent within 17 s of the join" leave_within 17
+expect "the leave named the snapshot's own target, whole (QA-183)" \
+    [ "$(leave_targets)" = '[{"phase":"WAITING","stationIds":[1,2],"deviceId":null,"port":null,"startMs":null}]' ]
+expect "it says the leave named its target" out_has "the leave named the place it was shown"
 expect "the isolation probe used a random install" \
     [ "$(count_requests '.path == "/api/hearth_brain/sandbox/phone/snapshot" and (.install | test("^[0-9a-f-]{36}$"))')" -eq 1 ]
 expect "production is only read at admin/brain" production_read_only
@@ -452,8 +490,57 @@ expect "watch-only is back on" watch_only_on
 expect "Auto is off" auto_off
 expect "a failed join writes no record" no_record
 
-expect "a failed join sends no leave (no place in line)" \
-    [ "$(count_requests '.body.command == "leave"')" -eq 0 ]
+echo "- a join that failed, was dropped or went unanswered may hold a place: it is left all the same (review of #324)"
+left_after_a_lost_join() { # left_after_a_lost_join <name>
+    expect "$1: exits 1" rc_is 1
+    expect "$1: one leave is sent" [ "$(leave_targets)" = '[null]' ]
+    expect "$1: ... at once" leave_within 3
+    expect "$1: not in line afterwards" not_in_line
+    expect "$1: ATTENTION says what to do" out_has "ATTENTION: the join isn't known to have finished"
+    expect "$1: watch-only is back on" watch_only_on
+    expect "$1: no record" no_record
+}
+start_fake join-fails
+run_e2e --write-record
+left_after_a_lost_join "a join that took no place"
+start_fake join-lost
+run_e2e --write-record
+left_after_a_lost_join "a join ChargePoint took, its reply lost and its place not shown"
+expect "... and the place was really held" fake_is '.place.joined and .place.left'
+start_fake join-dropped
+run_e2e --write-record
+left_after_a_lost_join "the brain restarted during the join"
+expect "... and the place was really held" fake_is '.place.joined and .place.left'
+start_fake join-unanswered
+run_e2e --write-record
+expect "a join answered 502 but taken: one leave is sent" [ "$(leave_targets)" = '[null]' ]
+expect "... not in line afterwards" not_in_line
+expect "... it exits 1 with watch-only back on" watch_only_on
+start_fake join-lost-blind
+EXTRA_ENV="BRAIN_E2E_LEAVE_BY_SECONDS=5" run_e2e --write-record
+expect "the snapshot can't be read after the join: a leave is sent all the same" [ "$(leave_targets)" = '[null]' ]
+expect "... by the limit" leave_within 5
+expect "... not in line afterwards" not_in_line
+expect "... and ATTENTION, since nothing shows it" out_has "ATTENTION: could not restore the sandbox test account: leave-sent-but-not-confirmed"
+# A leave that fails because ChargePoint can't be read proves nothing, though no place shows.
+unproved_leave() { # unproved_leave <name>
+    expect "$1: exits 1" rc_is 1
+    expect "$1: both leaves are sent" [ "$(leave_targets)" = '[null,null]' ]
+    expect "$1: ATTENTION, in the brain's own words" out_has "still-in-line(the leave ended failed: Couldn't check ChargePoint first; nothing was sent)"
+    expect "$1: it says what to run" out_has "A place may be held even if the dashboard shows none. Run scripts/brain-leave-now.sh now"
+    expect "$1: the place is really still held" fake_is '.inLine and .watchOnly'
+}
+start_fake join-lost-down
+run_e2e --write-record
+unproved_leave "a lost join, and ChargePoint can't be read"
+start_fake join-unseen-down
+run_e2e --write-record
+unproved_leave "a join that finished with no place shown, and ChargePoint can't be read"
+start_fake join-lost-back
+run_e2e --write-record
+expect "ChargePoint can be read again: a second leave goes" [ "$(leave_targets)" = '[null,null]' ]
+expect "... not in line afterwards" not_in_line
+expect "... ATTENTION for the join says how the leave ended" out_has "A leave was sent (it ended finished"
 
 echo "- brain 0.3.12+: a join's row ends before its re-read; the run waits for the place"
 start_fake reread-after
@@ -471,6 +558,7 @@ expect "the clean-up leaves once the join settles" [ "$(count_requests '.body.co
 expect "not in line afterwards" not_in_line
 expect "watch-only is back on" watch_only_on
 expect "a slow join writes no record" no_record
+expect "no ATTENTION: the snapshot shows the slow join finished" out_lacks "ATTENTION"
 start_fake join-stuck
 run_e2e
 expect "a join that never settles fails the run" rc_is 1
@@ -505,6 +593,291 @@ expect "it raises ATTENTION for the run" out_has "ATTENTION"
 expect "a lingering run: watch-only is on" watch_only_on
 expect "a lingering run: no record" no_record
 
+echo "- a leave that names its target and is refused: a plain leave at once, and the step fails (QA-183)"
+for case in target-wrong target-now-offer target-400 target-500; do
+    start_fake "$case"
+    run_e2e --write-record
+    expect "$case: the run fails" rc_is 1
+    expect "$case: it fails leave-and-clean, naming the target" out_has "FAIL  leave-and-clean: the leave naming its target"
+    expect "$case: exactly two leaves, the second with no target" \
+        [ "$(leave_targets | jq -c '[length, .[0] != null, .[1] == null]')" = '[2,true,true]' ]
+    expect "$case: the plain leave follows within 2 s" awk -v d="$(leave_to_leave)" 'BEGIN { exit !(d <= 2) }'
+    expect "$case: one join only" [ "$(count_requests '.body.command == "join"')" -eq 1 ]
+    expect "$case: not in line afterwards" not_in_line
+    expect "$case: nothing left for ATTENTION" out_lacks "ATTENTION"
+    expect "$case: watch-only is back on" watch_only_on
+    expect "$case: no Auto/watch-only violation" no_violations
+    expect "$case: no record" no_record
+done
+start_fake target-wrong
+run_e2e
+expect "a wrong target: the brain's own words are reported" out_has "The offer changed — check again"
+start_fake target-wrong
+EXTRA_ENV="BRAIN_E2E_POLL_SECONDS=4" run_e2e
+expect "a refusal is seen at the in-line pace, not the slower one after a leave" \
+    awk -v d="$(leave_to_leave)" 'BEGIN { exit !(d <= 3.5) }'
+start_fake target-missing
+run_e2e --write-record
+expect "no target to name while in line fails the step" out_has "FAIL  leave-and-clean: the snapshot named no target"
+expect "no target: one plain leave" [ "$(leave_targets)" = '[null]' ]
+expect "no target: not in line afterwards" not_in_line
+expect "no target: watch-only is back on" watch_only_on
+expect "no target: no record" no_record
+start_fake no-leave-target
+run_e2e
+expect "a brain that takes no target is left as before (passes)" rc_is 0
+expect "... with one plain leave" [ "$(leave_targets)" = '[null]' ]
+expect "... and the run says so" out_has "this brain takes no target with a leave"
+
+echo "- nothing but the sandbox's own role may stop the plain leave (review of #324)"
+# refused-*: the target is refused first. line-*: the run stops before check 9.
+for case in line-502 line-502-once refused-502 refused-502-once refused-hangs refused-role-502 refused-role-hangs; do
+    start_fake "$case"
+    run_e2e --write-record
+    expect "$case: the run fails" [ "$RC" -ne 0 ]
+    expect "$case: not in line afterwards" not_in_line
+    expect "$case: the last leave is plain" [ "$(leave_targets | jq -c 'length > 0 and .[-1] == null')" = true ]
+    expect "$case: the plain leave goes within 8 s of the join" \
+        awk -v d="$(join_to_last_leave)" 'BEGIN { exit !(d <= 8) }'
+    expect "$case: nothing left for ATTENTION" out_lacks "ATTENTION"
+    expect "$case: watch-only is back on" watch_only_on
+    expect "$case: Auto is off" auto_off
+    expect "$case: no Auto/watch-only violation" no_violations
+    expect "$case: production is only read" production_read_only
+    expect "$case: no record" no_record
+done
+start_fake refused-502
+run_e2e
+expect "production is not read from watch-only off to the last leave" [ "$(production_reads_on_the_way_out)" = 0 ]
+expect "... and is read again after it" [ "$(production_reads_after_the_leave)" -ge 1 ]
+expect "the sandbox's role is read right before the plain leave" [ "$(call_before_last_leave)" = GET:brain ]
+start_fake refused-role-502
+run_e2e
+expect "a role that can't be read is asked for again in the same step (1, not 65)" rc_is 1
+start_fake refused-role-gone
+run_e2e
+expect "a role that can't be read at all stops the plain leave" [ "$(leave_targets | jq -c '[length, .[0] != null]')" = '[1,true]' ]
+expect "... and raises ATTENTION" out_has "ATTENTION"
+start_fake refused-role-production
+run_e2e
+expect "a role that is no longer sandbox stops the plain leave" \
+    [ "$(leave_targets | jq -c '[length, .[0] != null]')" = '[1,true]' ]
+expect "... and raises ATTENTION" out_has "ATTENTION"
+
+echo "- a leave that finished but did not take is sent again, and only a place seen gone counts"
+start_fake leave-ignored-once
+run_e2e --write-record
+expect "the run fails" rc_is 1
+expect "it says the place stayed" out_has "FAIL  leave-and-clean: the leave finished, but the place is still there"
+expect "a second, plain leave goes" [ "$(leave_targets | jq -c '[length, .[0] != null, .[1] == null]')" = '[2,true,true]' ]
+expect "not in line afterwards" not_in_line
+expect "nothing left for ATTENTION" out_lacks "ATTENTION"
+expect "watch-only is back on" watch_only_on
+expect "no record" no_record
+start_fake leave-ignored
+run_e2e
+expect "a place that never goes raises ATTENTION" out_has "still-in-line"
+expect "... after two more leaves, no more" [ "$(leave_targets | jq -c length)" = 3 ]
+expect "... with watch-only back on" watch_only_on
+
+echo "- a leave naming its target that doesn't end is waited for only until the plain leave is due"
+start_fake target-hangs
+EXTRA_ENV="BRAIN_E2E_WAIT_SECONDS=60 BRAIN_E2E_LEAVE_BY_SECONDS=11" run_e2e
+expect "the plain leave is sent by then, and not much sooner" awk -v d="$(join_to_last_leave)" 'BEGIN { exit !(d >= 9 && d <= 11) }'
+expect "the check fails as not tested" out_has "FAIL  leave-and-clean: NOT TESTED: the leave naming its target"
+expect "the target was named first" [ "$(leave_targets | jq -c '[length, .[0] != null, .[1] == null]')" = '[2,true,true]' ]
+expect "not in line afterwards" not_in_line
+start_fake ok
+EXTRA_ENV="BRAIN_E2E_LEAVE_BY_SECONDS=5" run_e2e
+expect "too late for two leaves: the plain one goes at once" [ "$(leave_targets)" = '[null]' ]
+expect "... and the check fails, saying why" out_has "FAIL  leave-and-clean: NOT TESTED: too late after the join"
+expect "... not in line afterwards" not_in_line
+
+echo "- out of line within 30 s of the join, with the real limits, at 20 ms, 150 ms and 1 s per call"
+# ChargePoint's own times are the slowest seen live: a join 5.9 s, a leave 5.9 s, a re-read 2.5 s. At
+# 1 s the calls slow down with the join: a Home Assistant that slow before it is not joined on at all.
+SLOW_FROM_JOIN="--delay 1 --delay-from join"
+IN_TIME_CASES="ok target-wrong target-now-offer target-hangs target-400 target-missing no-leave-target offer-after-join
+line-502 refused-502 refused-role-502 leave-ignored-once autoon-fails-then-prod-hold join-takes-9.7 snapshot-hangs
+join-lost join-dropped"
+
+# timed_run <scenario> <pace words>: one run at the real limits in its own shell; writes $TIMED/<name>.
+timed_run() (
+    trap stop_fake EXIT
+    FAKE_PID=""
+    local scenario="$1" join=5.9
+    [ "$scenario" = join-takes-9.7 ] && scenario=ok && join=9.7
+    FAKE_PACE="$2 --live-times $join 5.9 2.5"
+    start_fake "$scenario"
+    EXTRA_ENV="BRAIN_E2E_POLL_SECONDS=5 BRAIN_E2E_WAIT_SECONDS=60" run_e2e
+    {
+        printf '%s\n' "$OUT"
+        printf 'RC %s\n' "$RC"
+        printf 'STATE %s\n' "$(fake_state)"
+        printf 'SENT %s\n' "$(jq -sc '([.[] | select(.body.command == "join")][0].t) as $j | {join: $j,
+            plain: [.[] | select(.body.command == "leave" and .body.target == null) | .t - $j],
+            named: [.[] | select(.body.target != null) | .t - $j]}' "$REQUEST_LOG")"
+    } >"$3"
+)
+
+wait_all() { # wait_all <pids>
+    local pid
+    for pid in $1; do wait "$pid" || true; done
+}
+timed_state() { sed -n 's/^STATE //p' <<<"$OUT" | jq -e "$1"; }
+timed_sent() { sed -n 's/^SENT //p' <<<"$OUT" | jq -e "$1"; }
+left_after_join() { # seconds from the join sent to the place gone at ChargePoint, for the messages
+    jq -n --argjson s "$(sed -n 's/^STATE //p' <<<"$OUT")" --argjson j "$(timed_sent .join)" '(($s.place.left // 1e12) - $j) * 10 | round / 10'
+}
+
+for pace in "--delay 0.02" "--delay 0.15" "$SLOW_FROM_JOIN" "--delay 1 --delay-from leave"; do
+    TIMED="$(mktemp -d "$WORK/timed.XXXXXX")"
+    # Four side by side: each takes about 30 s, nearly all of it waiting. More would slow each other down.
+    TIMED_JOBS=""
+    for case in $IN_TIME_CASES; do
+        timed_run "$case" "$pace" "$TIMED/$case" &
+        TIMED_JOBS="$TIMED_JOBS $!"
+        [ "$(wc -w <<<"$TIMED_JOBS")" -lt 4 ] || { wait_all "$TIMED_JOBS"; TIMED_JOBS=""; }
+    done
+    wait_all "$TIMED_JOBS"
+    for case in $IN_TIME_CASES; do
+        OUT="$(cat "$TIMED/$case")"
+        name="$pace, $case"
+        echo "       $name: left $(left_after_join) s after the join; sent $(timed_sent '{plain, named}' | jq -c 'map_values(map(. * 10 | round / 10))')"
+        expect "$name: a join was sent" timed_sent '.join != null'
+        # At 1 s a call from the join on there is no time for a target: the plain leave is the first one.
+        # One that ChargePoint confirms and ignores is only seen too late for a second to end in time.
+        if [ "$case" = leave-ignored-once ] && [ "$pace" = "$SLOW_FROM_JOIN" ]; then
+            expect "$name: a second leave goes, and it is out" timed_sent '.plain | length == 2'
+            continue
+        fi
+        expect "$name: out of line within 30 s of the join" awk -v d="$(left_after_join)" 'BEGIN { exit !(d <= 30) }'
+        expect "$name: not in line, watch-only on, Auto off, never both" \
+            timed_state '(.inLine | not) and .watchOnly and (.auto | not) and .violations == 0'
+        # (One sent because a leave ChargePoint had confirmed didn't take is later; 30 s above still holds.)
+        [ "$case" = leave-ignored-once ] ||
+            expect "$name: the first plain leave, if any, is sent by 17 s" timed_sent '(.plain | length) == 0 or .plain[0] <= 17'
+        expect "$name: a target is only named by 12 s" timed_sent '.named | all(. <= 12)'
+        case "$case" in
+            snapshot-hangs) ;; # Out of line, and it says it couldn't see it.
+            join-lost | join-dropped) expect "$name: ATTENTION for the join" out_has "ATTENTION: the join isn't known to have finished" ;;
+            *) expect "$name: nothing left for ATTENTION" out_lacks "ATTENTION" ;;
+        esac
+    done
+done
+
+echo "- the usual live times: a leave naming its target passes; calls over 1 s: no join at all"
+FAKE_PACE="--delay 0.15 --live-times 5.9 4.6 2.5"
+start_fake ok
+EXTRA_ENV="BRAIN_E2E_POLL_SECONDS=5 BRAIN_E2E_WAIT_SECONDS=60" run_e2e --write-record
+expect "it passes" rc_is 0
+expect "with one leave, naming its target" [ "$(leave_targets | jq -c '[length, .[0] != null]')" = '[1,true]' ]
+FAKE_PACE="--delay 1.1"
+start_fake ok
+EXTRA_ENV="BRAIN_E2E_WAIT_SECONDS=60" run_e2e --write-record
+FAKE_PACE=""
+expect "over 1 s a call: the run fails" rc_is 1
+expect "... saying it does not join, and why" out_has "not joining: a snapshot took"
+expect "... and no join is sent" [ "$(count_requests '.body.command == "join" or .body.command == "leave"')" -eq 0 ]
+expect "... with watch-only back on" watch_only_on
+
+echo "- brain-leave-now.sh: the place of a run that was killed"
+# held_place <scenario> [seconds since the join]: the fake as a killed run leaves it, in line, watch-only
+# off ("auto": watch-only on and Auto on).
+held_place() {
+    FAKE_PACE="--live-times 1 1 1"
+    start_fake "$1"
+    FAKE_PACE=""
+    local word words="watchOnlyOff join" wait="${2:-2.5}"
+    [ "$wait" = auto ] && words="$words watchOnlyOn autoOn" && wait=3
+    for word in $words; do
+        curl -sS --noproxy '*' -o /dev/null -H "Authorization: Bearer $FAKE_TOKEN" -H 'Content-Type: application/json' \
+            -d "$(jq -cn --arg c "$word" --arg id "$(python3 -I -c 'import uuid; print(uuid.uuid4())')" \
+                '{command: $c, source: "dashboard", requestId: $id} + (if $c == "watchOnlyOff" then {confirmed: true} else {} end)')" \
+            "$FAKE_URL/api/hearth_brain/sandbox/admin/accounts/acc_7K3M9QZP/command"
+    done
+    sleep "$wait"
+    : >"$REQUEST_LOG"
+}
+leave_by_hand() {
+    set +e
+    OUT="$(env -i PATH="$PATH" HOME="$CASE_DIR" TMPDIR="$CASE_DIR" HEARTH_HA_URL="$FAKE_URL" HEARTH_HA_TOKEN="$FAKE_TOKEN" \
+        BRAIN_LEAVE_NOW_WAIT_SECONDS=6 BRAIN_LEAVE_NOW_RETRY_SECONDS=2 bash "$LEAVE_NOW" 2>&1)"
+    RC=$?
+    set -e
+}
+sent_words() { jq -sc '[.[] | select(.body.command) | .body.command]' "$REQUEST_LOG"; }
+# Seconds between the last two snapshots before watch-only went on, and that no earlier one was trusted.
+last_looks_apart() {
+    jq -s '([.[] | select(.body.command == "watchOnlyOn")][0].t) as $on
+        | [.[] | select((.path | endswith("/snapshot")) and .t < $on) | .t] | .[-1] - .[-2]' "$REQUEST_LOG"
+}
+held_place ok
+leave_by_hand
+expect "it exits 0" rc_is 0
+expect "it says OUT OF LINE" out_has "OUT OF LINE"
+expect "... and to look once in the ChargePoint app" out_has "Look once in the ChargePoint app too"
+expect "Auto off, watch-only off, leave, watch-only on" [ "$(sent_words)" = '["autoOff","watchOnlyOff","leave","watchOnlyOn"]' ]
+expect "the last two looks are 3 s apart" awk -v d="$(last_looks_apart)" 'BEGIN { exit !(d >= 3) }'
+expect "not in line, watch-only on" fake_is '(.inLine | not) and .watchOnly'
+expect "production gets nothing" [ "$(count_requests '.path | contains("/production/")')" -eq 0 ]
+expect "the token is never shown" out_lacks "$FAKE_TOKEN"
+held_place join-slow 0
+leave_by_hand
+expect "a join still running: its leave waits behind it, and it is out" rc_is 0
+expect "... really out of line" fake_is '(.inLine | not) and .watchOnly and .place.left > .place.joined'
+held_place leave-ignored-once
+leave_by_hand
+expect "a leave that didn't take is sent again" [ "$(sent_words)" = '["autoOff","watchOnlyOff","leave","watchOnlyOff","leave","watchOnlyOn"]' ]
+expect "... then it is out" rc_is 0
+held_place leave-blinks
+leave_by_hand
+expect "one look without the place is not enough: it leaves again" [ "$(leave_targets)" = '[null,null]' ]
+expect "... then it is out" fake_is '.inLine | not'
+held_place leave-ignored
+leave_by_hand
+expect "a place that stays is NOT CONFIRMED (1)" rc_is 1
+expect "... it says so" out_has "NOT CONFIRMED"
+expect "... with what to do next" out_has "/dashboard/brain-sandbox"
+expect "... never OUT OF LINE" out_lacks "OUT OF LINE,"
+expect "... after 3 leaves, with watch-only on" fake_is '.watchOnly and .inLine'
+held_place join-lost-down
+leave_by_hand
+expect "a lost join, and ChargePoint can't be read: exits 1" rc_is 1
+expect "... STILL UNKNOWN, in the brain's own words" out_has "STILL UNKNOWN: no leave could show whether the place is gone. The last of 3 ended failed: Couldn't check ChargePoint first; nothing was sent"
+expect "... never OUT OF LINE" out_lacks "OUT OF LINE,"
+expect "... with what to do next" out_has "Wait 2 minutes and run this script again"
+expect "... after 3 leaves, 2 s apart here" [ "$(jq -s '[.[] | select(.body.command == "leave") | .t] | length == 3 and .[1] - .[0] >= 2 and .[2] - .[1] >= 2' "$REQUEST_LOG")" = true ]
+expect "... the place is really still held, watch-only on" fake_is '.inLine and .watchOnly'
+held_place join-lost-back
+leave_by_hand
+expect "ChargePoint can be read again: OUT OF LINE after the second leave" rc_is 0
+expect "... two leaves" [ "$(leave_targets)" = '[null,null]' ]
+expect "... really out of line" fake_is '(.inLine | not) and .watchOnly'
+held_place join-fails
+leave_by_hand
+expect "nothing held: the brain's \"Not in line\" is enough" rc_is 0
+expect "... after one leave" [ "$(leave_targets)" = '[null]' ]
+held_place leave-stuck
+leave_by_hand
+expect "a leave that never ends is NOT CONFIRMED" out_has "NOT CONFIRMED: the leave is not known to have ended"
+expect "... and watch-only stays off, or it would stop that leave" fake_is '.watchOnly | not'
+expect "... which it says" out_has "Watch-only is OFF"
+held_place autooff-fails auto
+leave_by_hand
+expect "Auto that won't turn off: no watch-only off, no leave" [ "$(sent_words)" = '["autoOff","autoOff"]' ]
+expect "... NOT CONFIRMED" out_has "NOT CONFIRMED: Auto did not turn off"
+for case in role-production role-missing; do
+    held_place "$case"
+    leave_by_hand
+    expect "$case: exits 65" rc_is 65
+    expect "$case: sends nothing" no_commands
+done
+held_place not-test
+leave_by_hand
+expect "not one test account: NOT CONFIRMED" out_has "NOT CONFIRMED"
+expect "... and sends nothing" no_commands
+
 echo "- the clean-up's watch-only off runs every guard first, and a held place is still left"
 start_fake autoon-fails-then-prod-hold
 run_e2e --write-record
@@ -514,6 +887,7 @@ expect "the clean-up still turns watch-only off once, Auto being off" \
     [ "$(count_requests '.body.command == "watchOnlyOff"')" -eq 2 ]
 expect "the clean-up still leaves the place (one leave)" [ "$(count_requests '.body.command == "leave"')" -eq 1 ]
 expect "the clean-up leaves the line" not_in_line
+expect "it leaves before checks 10 and 11 read anything" [ "$(log_reads_before_the_leave)" = 0 ]
 expect "with the line left, nothing is left for ATTENTION" out_lacks "ATTENTION"
 expect "it says production is held" out_has "STOP: production reports"
 expect "it writes the hold marker" hold_marked
@@ -529,9 +903,9 @@ env -i PATH="$PATH" HOME="$CASE_DIR" TMPDIR="$CASE_DIR" HEARTH_HA_URL="$FAKE_URL
     BRAIN_E2E_REGISTRY_URL="$FAKE_URL" BRAIN_E2E_POLL_SECONDS="0.1" BRAIN_E2E_WAIT_SECONDS="5" \
     BRAIN_E2E_FAKE_NONCE="$FAKE_NONCE" bash "$SCRIPT" >"$TERM_OUT" 2>&1 &
 TERM_PID=$!
-# The checks end ("E2E FAILED"), then the exit trap waits up to 5 s for the slow join: TERM then.
+# The step fails, then the clean-up waits up to 5 s for the slow join: TERM then.
 tries=0
-until grep -q "E2E FAILED" "$TERM_OUT" 2>/dev/null || [ "$tries" -gt 300 ]; do
+until grep -q "FAIL  join-and-auto-on-off" "$TERM_OUT" 2>/dev/null || [ "$tries" -gt 300 ]; do
     sleep 0.1
     tries=$((tries + 1))
 done
@@ -543,7 +917,8 @@ set +e
 wait "$TERM_PID"
 set -e
 OUT="$(cat "$TERM_OUT")"
-expect "the clean-up was reached before the TERM" out_has "E2E FAILED"
+expect "the clean-up was reached before the TERM" out_has "FAIL  join-and-auto-on-off"
+expect "the TERM came before its end" out_lacks "E2E FAILED"
 expect "the clean-up still left the line" not_in_line
 expect "the clean-up still turned watch-only back on" watch_only_on
 expect "the last command was watchOnlyOn" \
@@ -561,10 +936,14 @@ expect "an offer: not in line afterwards" not_in_line
 expect "an offer: watch-only is back on" watch_only_on
 expect "an offer: no Auto/watch-only violation" no_violations
 expect "an offer: no record" no_record
+start_fake offer-before-auto
+run_e2e
+expect "an offer while Auto on is still queued: watch-only goes off only after both ran" no_violations
+expect "... and it is out of line" not_in_line
 start_fake spot-late
 EXTRA_ENV="BRAIN_E2E_LEAVE_BY_SECONDS=2" run_e2e --write-record
 expect "a slow step past the leave-by time fails the run" rc_is 1
-expect "it says it is leaving at the time limit" out_has "LEAVING NOW: in line"
+expect "it says it is leaving at the time limit" out_has "LEAVING NOW: time to leave"
 expect "it leaves within 2 s (+1.5 s) of the join" leave_within 3.5
 expect "a slow step: not in line afterwards" not_in_line
 expect "a slow step: watch-only is back on" watch_only_on
@@ -661,9 +1040,122 @@ run_e2e
 expect "the third run in an hour exits 75" rc_is 75
 expect "the third run makes no request" no_requests
 
+echo "- only on a quiet Mac: load under 10, no build lock held, no quiet time"
+LOCKS="$WORK/locks"
+mkdir "$LOCKS"
+: >"$LOCKS/xcodebuild.lock"
+: >"$LOCKS/xcodebuild.who"
+quiet_run() { EXTRA_ENV="BRAIN_E2E_LOCKS_DIR=$LOCKS BRAIN_E2E_LOAD=$1" run_e2e; } # quiet_run <load>
+refused_as_busy() { # refused_as_busy <name> <words>
+    expect "$1: exits 75" rc_is 75
+    expect "$1: says why" out_has "$2"
+    expect "$1: makes no request" no_requests
+    expect "$1: is not counted as a run" [ ! -e "$CASE_DIR/state/runs" ]
+}
+start_fake ok
+quiet_run 10
+refused_as_busy "a load of 10" "the load is 10"
+start_fake ok
+hold_locks() { # hold_locks <lock files>: until free_locks
+    : >"$WORK/holder"
+    python3 -I -c 'import fcntl, sys, time
+held = [open(p) for p in sys.argv[1:]]
+for f in held: fcntl.flock(f, fcntl.LOCK_EX)
+print("held", flush=True); time.sleep(600)' "$@" >"$WORK/holder" &
+    HOLDER=$!
+    until [ -s "$WORK/holder" ]; do sleep 0.1; done
+}
+free_locks() {
+    kill "$HOLDER" 2>/dev/null || true
+    wait "$HOLDER" 2>/dev/null || true
+}
+hold_locks "$LOCKS/xcodebuild.lock"
+quiet_run 1
+refused_as_busy "a held build lock" "xcodebuild.lock is held"
+start_fake ok
+echo "tap-matrix $HOLDER (held 13:53:49)" >"$LOCKS/xcodebuild.who"
+quiet_run 1
+refused_as_busy "a lock somebody else holds" "xcodebuild.lock is held"
+start_fake ok
+echo "trial $HOLDER (held 15:00:00)" >"$LOCKS/xcodebuild.who"
+quiet_run 1
+expect "a lock held for the trial itself doesn't refuse it" rc_is 0
+LET_GO="$HOLDER"
+free_locks
+hold_locks "$LOCKS/xcodebuild.lock"
+for who in "trial $LET_GO (held 15:00:00)" "trial $$ (held 15:00:00)" "trial (held 15:00:00)"; do
+    start_fake ok
+    echo "$who" >"$LOCKS/xcodebuild.who"
+    quiet_run 1
+    name="another's lock under the name of a trial that let go"
+    [ "$who" = "trial $$ (held 15:00:00)" ] && name="... of a process that doesn't have it open"
+    [ "$who" = "trial (held 15:00:00)" ] && name="... of no process"
+    refused_as_busy "$name" "xcodebuild.lock is held"
+done
+mkdir "$WORK/slow"
+printf '#!/bin/sh\nexec sleep 20\n' >"$WORK/slow/lsof"
+chmod +x "$WORK/slow/lsof"
+start_fake ok
+echo "trial $HOLDER (held 15:00:00)" >"$LOCKS/xcodebuild.who"
+SECONDS=0
+PATH="$WORK/slow:$PATH" quiet_run 1
+refused_as_busy "a lock whose holder can't be looked up" "xcodebuild.lock is held"
+expect "... within 15 s" [ "$SECONDS" -lt 15 ]
+free_locks
+start_fake ok
+: >"$LOCKS/portal.lock"
+hold_locks "$LOCKS/xcodebuild.lock" "$LOCKS/portal.lock"
+echo "trial $HOLDER (held 15:00:00)" >"$LOCKS/xcodebuild.who"
+quiet_run 1
+free_locks
+refused_as_busy "the trial's own lock and another's" "not quiet: portal.lock is held"
+start_fake ok
+hold_locks "$LOCKS/xcodebuild.lock"
+echo "trial $HOLDER (held 15:00:00)" >"$LOCKS/xcodebuild.who"
+quiet_run 10
+free_locks
+refused_as_busy "the trial's own lock at a load of 10" "the load is 10"
+start_fake ok
+HEARTH_LOCKS_DIR="$LOCKS" python3 -I "$E2E_DIR/hold-mac.py" sim-03 >"$WORK/hold-mac" &
+HOLDER=$!
+until grep -q HELD "$WORK/hold-mac"; do sleep 0.1; done
+quiet_run 1
+expect "hold-mac.py holds the locks for the trial" rc_is 0
+expect "... all three" [ "$(cat "$LOCKS"/{portal,sim-03,xcodebuild}.who | grep -c "^trial $HOLDER ")" -eq 3 ]
+# shellcheck disable=SC2016 # its own shell's $1
+expect "... really held" bash -c '! python3 -I -c "import fcntl, sys; fcntl.flock(open(sys.argv[1]), fcntl.LOCK_EX | fcntl.LOCK_NB)" "$1" 2>/dev/null' _ "$LOCKS/portal.lock"
+free_locks
+expect "... and takes its name off when it lets go" [ -z "$(cat "$LOCKS"/{portal,sim-03,xcodebuild}.who)" ]
+hold_refused() { # hold_refused <locks folder>: it stops by itself within 10 s, saying REFUSED
+    ! HEARTH_LOCKS_DIR="$1" perl -e 'alarm 10; exec @ARGV' python3 -I "$E2E_DIR/hold-mac.py" >"$WORK/hold-mac" 2>&1 && grep -q REFUSED "$WORK/hold-mac"
+}
+echo "not to be touched" >"$WORK/elsewhere"
+mv "$LOCKS/portal.who" "$LOCKS/portal.was"
+ln -s "$WORK/elsewhere" "$LOCKS/portal.who"
+expect "a .who that is a link is refused" hold_refused "$LOCKS"
+expect "... and what it links to is untouched" grep -qx "not to be touched" "$WORK/elsewhere"
+mv "$LOCKS/portal.was" "$LOCKS/portal.who"
+ln -s "$LOCKS" "$WORK/linked-locks"
+expect "a locks folder that is a link is refused" hold_refused "$WORK/linked-locks"
+start_fake ok
+: >"$LOCKS/RECORDED"
+quiet_run 1
+rm "$LOCKS/RECORDED"
+refused_as_busy "quiet time" "quiet time is on"
+start_fake ok
+quiet_run nonsense
+refused_as_busy "a load that can't be read" "could not be read"
+start_fake ok
+quiet_run 9.9
+expect "a load under 10 with every lock free runs" rc_is 0
+real_check() { # what a real run asks for, whatever the test overrides say
+    BRAIN_E2E_LOAD=1 BRAIN_E2E_LOCKS_DIR=/nowhere bash -c '. "$1"; TEST_HARNESS=0; PYTHON=echo; refuse_if_busy' _ "$E2E_DIR/lib/guard.sh" 2>&1 || true
+}
+expect "a real run reads this Mac's own load and /tmp/hearth-locks" grep -q -- "-I - 10 /tmp/hearth-locks\. Run" <<<"$(real_check | sed 's/  */ /g; s/ \././')"
+
 echo "- shellcheck"
 # -x follows brain-e2e.sh into every lib/ and checks/ file, so they are checked together.
-SHELL_FILES="$SCRIPT $TEST_DIR/run-tests.sh"
+SHELL_FILES="$SCRIPT $LEAVE_NOW $TEST_DIR/run-tests.sh"
 # shellcheck disable=SC2016 # a literal $E2E_DIR in the pattern
 expect "every checks/ file is sourced by brain-e2e.sh" \
     [ "$(find "$E2E_DIR/checks" -name '*.sh' | wc -l | tr -d ' ')" -eq "$(grep -c '^\. "\$E2E_DIR/checks/' "$SCRIPT")" ]

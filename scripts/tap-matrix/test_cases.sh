@@ -59,12 +59,12 @@ import fnmatch, json, os, subprocess, tempfile, scope_rows
 docs = sys.argv[1] + "/../../docs/tap-matrix/"
 table = [r["id"] for r in json.load(open(docs + "intent-table.json"))["rows"]]
 # No scope is approved now, so on a made-up one ("s"), with the made-up symptom rules on made-up rows of its table.
-import shutil, symptoms, symptoms_example
+import shutil, symptoms, symptoms_example, time
 assert symptoms.APPROVAL is None and not symptoms.RULES and not symptoms.SOURCES and not symptoms.LIMITS and not json.load(open(docs + "known-failing.json"))["rows"]
 print("ok   no scope is approved: no row may fail")
 pats, made = ["CPW-*", "LA-*", "W-ALL-STAMP", "EX-*"], tempfile.mkdtemp(); mdocs, mtool = made + "/docs/tap-matrix/", made + "/scripts/tap-matrix/"
 os.makedirs(mdocs); os.makedirs(mtool); table += sorted(symptoms_example.RULES)
-for f in ("scope_rows", "record", "symptoms", "symptoms_example"): shutil.copy(f"{sys.argv[1]}/{f}.py", mtool)
+for f in ("scope_rows", "record", "symptoms", "symptoms_example", "tile_times"): shutil.copy(f"{sys.argv[1]}/{f}.py", mtool)
 open(mtool + "symptoms.py", "a").write("\nimport sys, symptoms_example\nsymptoms_example.install(sys.modules[__name__])\n")
 json.dump({"rows": [{"id": r} for r in table]}, open(mdocs + "intent-table.json", "w"))
 json.dump({"s": {"rows": pats, "approval": {"id": symptoms_example.APPROVAL, "text": "made up"}}}, open(mdocs + "scopes.json", "w"))
@@ -134,6 +134,34 @@ assert "Self.placed(add:" in r and "page: $0" in r, "only the gallery's first si
 assert add.index("guard found else") < add.index("'Add Widget'\")"), "a widget is added from a page that isn't the one asked for"
 assert add.index("let tapped = add.exists") < add.index("add.tap()") and "return tapped" in add and "return add.exists" not in add, "whether it was added is read after the gallery closed"
 print("ok   rerun L: a widget's other sizes are tried until the one the group needs is on the Home Screen")
+b = eng[eng.index("private func runApp("):]; b = b[:b.index("\n    }\n")]
+assert b.index("lastSeq = seq") < b.index("guard perform(target") and b.index("Self.leavesState(stubLog(since: lastSeq))") < b.index("let seeded ="), "a case's service call is left for the next one"
+print("ok   an app case after one that switched something gets the stage's own house again")
+# What the merged fixes promise, read from the app's own source (coordinator rulings, 2026-12-22).
+root = sys.argv[1] + "/../../"
+swift = {os.path.relpath(os.path.join(d, f), root): open(os.path.join(d, f), encoding="utf-8").read()
+         for top in ("Hearth", "Shared", "HearthWidgets", "HearthKit/Sources") for d, _, fs in os.walk(root + top) for f in fs if f.endswith(".swift")}
+assert len(swift) > 50, "the app's sources weren't found"
+# APP-HOUSECONFIRM went with its screen (QA-100, #303): nothing can open it, and no sheet exists without a case.
+back = [f for f, t in swift.items() if re.search("houseConfirm", t, re.I)]
+assert not back, ("a house confirm is back without its row", back)
+enum = swift["Hearth/HearthApp.swift"]; enum = enum[enum.index("private enum HearthSheet"):]; enum = enum[:enum.index("var screenID")]
+drawn, tested = set(re.findall(r"^    case (\w+)", enum, re.M)), {c[2]["screen"] for c in cases.APP_SHEETS}
+assert drawn == tested and len(drawn) > 15, ("sheets with no case, or cases with no sheet", drawn ^ tested)
+print("ok   nothing in the app opens a house confirm, and APP-SHEETS has every sheet the app can present")
+# N-CP-LOCAL's push carries the thread the app's own ChargePoint alerts carry: every place that makes an alert is known.
+makers = {f: t.count("UNMutableNotificationContent()") for f, t in swift.items() if "UNMutableNotificationContent()" in t}
+assert makers == {"Shared/CpNotify.swift": 1, "Shared/HouseNotify.swift": 3}, ("a new place makes alerts: does its tap open what it's about?", makers)
+assert "content.threadIdentifier = CpBrainPushAlerts.thread" in swift["Shared/CpNotify.swift"], "a phone-made ChargePoint alert has no thread: its tap opens nothing"
+thread = re.search(r'static let thread = "(\w+)"', "".join(t for t in swift.values() if "enum CpBrainPushAlerts" in t)).group(1)
+pushes = {r: t["steps"][0]["push"]["aps"].get("thread-id") for r, t, _ in cases.APP_EXTRA if r.startswith("N-")}
+assert pushes == {"N-CP-BRAIN": thread, "N-CP-LOCAL": thread, "N-SAFETY": None}, pushes
+print("ok   every ChargePoint alert the phone makes has the thread its tap needs, and the test pushes carry it")
+# W-LIGHTS-TILE-PENDING: the second tap is inside the pending time, and the house confirms only after it.
+ttl = float(re.search(r"lightPendingTTL: TimeInterval = (\d+)", swift["HearthKit/Sources/HearthKit/LightsPending.swift"]).group(1))
+light = next(w for w in cases.WIDGET_STATES if w[0] == "lights-pending")
+assert light[5][0][1]["steps"][-1]["within"] < ttl < light[4]["confirmAfter"], "the second tap isn't on a pending light"
+print("ok   the pending light: tapped again within its pending time, confirmed after it")
 # Review of d140f8d2: where the evidence rules (tested in testSelfEvidence) are used.
 def fun(name): b = eng[eng.index(f"func {name}("):]; return b[:b.index("\n    }\n")]
 for f in ("judge", "judgeLock", "judgeApp"):   # every verdict that can pass a tap: one rule, after the last read of the log
@@ -206,7 +234,7 @@ for gid, g in seeds.items():
         assert unseen(steps) == ([2] if early else []), (gid, c["row"], steps)
         if early: assert steps[1] == {"wait": 0.3} and (c["expect"]["outcome"] == "early" if len(steps) == 3 else steps[3] == {"wait": 1.6} and "Tap again" in steps[4]["expectDrawn"]), c
         again += len([s for s in steps if "tap" in s]) > len({s["tap"] for s in steps if "tap" in s})
-assert again == 11, again
+assert again == 41, again
 tap, wait, seen_ = {"tap": "Leave"}, {"wait": 1.6}, {"expectDrawn": ["Tap Leave again", "Not yet"]}
 assert unseen([tap, wait, tap]) == [2] and unseen([tap, seen_, tap, wait, tap]) == [4] and unseen([tap, wait, seen_, tap]) == []
 # An engine skips a step it doesn't know, in silence: every step type must be one that its surface's own engine reads.
@@ -216,11 +244,12 @@ def reads(name):
     body = engine[engine.index(f"    private func {name}("):]; body = body[:body.index("\n    }\n")]
     return set(re.findall(r'step\["(\w+)"\]', body))
 lock, other = reads("runLiveActivity"), reads("perform")
-assert lock == {"tap", "wait", "mark", "expectDrawn"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
+assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
 for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
+            if "within" in s: assert g["surface"] != "cp-lock" and set(s) in ({"tap", "within"}, {"tapPending", "within"}) and i, ("within limits a tap after another", gid, c["row"]); s = {k: v for k, v in s.items() if k != "within"}
             kind = set(s) - {"sent"} - ({"above"} if "tapText" in s and g["surface"] == "cp-widget" else set()) - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
@@ -233,7 +262,7 @@ drawn_open = re.search(r'cpOpenAppKeyLabel = "([^"]+)"', source("HearthCore/Sour
 body = source("HearthKit/Sources/HearthKit/CpCard/CpCardModel.swift")
 body = body[body.index("func cpCardKeyTitle"):]; titles = set(re.findall(r'"([A-Z][^"]*)"', body[:body.index("default: nil")])) | {drawn_open}
 for sid, keys in cases.LA_STAGE_KEYS.items(): assert set(keys) <= titles, (sid, set(keys) - titles)
-assert sum(drawn_open in keys for keys in cases.LA_STAGE_KEYS.values()) == 6
+assert sum(drawn_open in keys for keys in cases.LA_STAGE_KEYS.values()) == 9
 for gid, g in seeds.items():
     if gid.startswith("la:"): assert cases.OPEN not in json.dumps(g), gid
 # No answer: at the app's own time, never before; and what was sent by then is one command.
@@ -273,6 +302,61 @@ with tempfile.TemporaryDirectory() as d:
     call("/_stub/stage", {"id": "s", "commandMode": "lost"}); stub.LOG.clear(); accept("c"); assert sent() == ["accept"], "each case starts anew"
     call("/_stub/stage", {"id": "s", "commandMode": "hang"}); stub.LOG.clear(); accept("a"); accept("b")
     assert rows() == [("a", "running"), ("b", "running")] and sent() == ["accept", "accept"]
+    # A switched entity reads as it was switched, everywhere the app reads it, until the next stage; nothing else changes.
+    lights = [{"entity_id": "light.a", "state": "on", "since": "x"}, {"entity_id": "light.b", "state": "off", "since": "x"}]
+    stub.DATA["ha"] = {"states": [{"entity_id": e, "state": v, "attributes": {}} for e, v in (("switch.c", "off"), ("light.a", "on"), ("light.b", "off"), ("lock.d", "unlocked"), ("switch.gone", "unavailable"))],
+                       "templates": {"lights": json.dumps(lights)}}
+    def state(e): return call("/api/states/" + e)[1]["state"]
+    def card(): return {l["entity_id"]: l["state"] for l in call("/api/template", {"template": "{{ states.light }}"})[1]}
+    call("/_stub/stage", {"id": "s"})
+    call("/api/services/switch/turn_on", {"entity_id": "switch.c"}); call("/api/services/light/turn_off", {"entity_id": ["light.a"]})
+    call("/api/services/lock/lock", {"entity_id": "lock.d"}); call("/api/services/switch/turn_on", {"entity_id": "switch.gone"}); call("/api/services/switch/turn_on", {"entity_id": "light.b"})
+    assert (state("switch.c"), state("light.a"), state("light.b"), state("lock.d"), state("switch.gone")) == ("on", "off", "off", "unlocked", "unavailable")
+    assert card() == {"light.a": "off", "light.b": "off"}, card()
+    call("/api/services/switch/toggle", {"entity_id": "switch.c"}); assert state("switch.c") == "off"
+    call("/_stub/stage", {"id": "s"}); assert (state("light.a"), card()["light.a"]) == ("on", "on"), "the next stage puts the house back"
+    # Confirmed later (the pending light): accepted at once, read as it was until then, and never into a later stage.
+    call("/_stub/stage", {"id": "s", "confirmAfter": 0.5}); call("/api/services/light/turn_off", {"entity_id": "light.a"})
+    assert (state("light.a"), card()["light.a"]) == ("on", "on"), "confirmed at once"
+    time.sleep(0.9); assert (state("light.a"), card()["light.a"]) == ("off", "off"), "never confirmed"
+    call("/_stub/stage", {"id": "s", "confirmAfter": 0.5}); call("/api/services/light/turn_off", {"entity_id": "light.a"}); call("/_stub/stage", {"id": "s"})
+    time.sleep(0.9); assert state("light.a") == "on", "an earlier stage's tap changed this one"
+    call("/api/services/light/turn_off", {"entity_id": "light.a"}); assert state("light.a") == "off", "the delay outlived its stage"
+    # slow: it runs, then goes through; "after": the brain is then in that stage, once the command it names is done, and only then.
+    def now_stage(): return call(phone + "snapshot")[1].get("which")
+    def until(ok):
+        for _ in range(100):
+            if ok(): return True
+            time.sleep(0.05)
+    open(d + "/stages/t.json", "w").write('{"now": "2026-12-22T00:00:00Z", "which": "t"}')
+    stub.SLOW = 2; call("/_stub/stage", {"id": "s", "commandMode": "slow", "after": {"accept": "t"}}); accept("a")
+    assert rows() == [("a", "running")] and now_stage() is None, "a slow command wasn't still running at once: a very busy Mac, or it went through early"
+    assert until(lambda: rows() == [("a", "finished")]) and now_stage() == "t"
+    call("/_stub/stage", {"id": "s", "after": {"leave": "t"}}); accept("a"); assert until(lambda: rows() == [("a", "finished")]) and now_stage() is None
+    call("/_stub/stage", {"id": "s", "commandMode": "fail", "after": {"accept": "t"}}); accept("a"); assert until(lambda: rows() == [("a", "failed")]) and now_stage() is None
+    call("/_stub/stage", {"id": "s", "commandMode": "slow", "after": {"accept": "t"}}); accept("a"); call("/_stub/stage", {"id": "s"}); time.sleep(2.5)
+    assert rows() == [] and now_stage() is None and stub.STATE["after"] == {}, "a stage posted again takes nothing of the last one"
+    server.shutdown(); server.server_close()
+# One connection that says nothing keeps nobody out, and is never "nothing was sent": it is counted while it is open and logged when it ends.
+import socket, ssl, subprocess, time
+with tempfile.TemporaryDirectory() as d:
+    subprocess.run(["bash", "scripts/tap-matrix/mkcert.sh", d], check=True, stdout=subprocess.DEVNULL)
+    trust = ssl.create_default_context(cafile=d + "/ca.pem"); own = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); own.load_cert_chain(d + "/server.pem", d + "/server.key")
+    stub.LOG.clear(); server = stub.StubServer(("127.0.0.1", 0), stub.Handler, tls=own); threading.Thread(target=server.serve_forever, daemon=True).start()
+    def ask(path, body=None):
+        req = urllib.request.Request(f"https://127.0.0.1:{server.server_port}{path}", data=None if body is None else json.dumps(body).encode())
+        with urllib.request.urlopen(req, timeout=5, context=trust) as r: return json.load(r)
+    def kinds(): a = ask("/_stub/log?since=0"); return [e["kind"] for e in a["entries"]], a["waiting"]
+    def soon(want):
+        end = time.time() + 5
+        while kinds() != want and time.time() < end: time.sleep(0.05)
+        assert kinds() == want, (kinds(), want)
+    assert kinds() == ([], 0), "a question about the log counted itself"
+    before_tls = socket.create_connection(("127.0.0.1", server.server_port)); soon(([], 1))
+    after_tls = trust.wrap_socket(socket.create_connection(("127.0.0.1", server.server_port)), server_hostname="127.0.0.1"); soon(([], 2))
+    ask("/api/services/lock/lock", {"entity_id": "lock.d"}); ask("/_stub/probe", {"id": "p"}); soon((["request", "probe"], 2))
+    before_tls.close(); soon((["request", "probe", "noRequest"], 1)); after_tls.close(); soon((["request", "probe", "noRequest", "noRequest"], 0))
+    stub.SILENT_S = 0.3; quiet = socket.create_connection(("127.0.0.1", server.server_port)); soon((["request", "probe"] + ["noRequest"] * 3, 0)); quiet.close()
     server.shutdown(); server.server_close()
 # One connection that says nothing keeps nobody out, and is never "nothing was sent": it is counted while it is open and logged when it ends.
 import socket, ssl, subprocess, time
@@ -297,6 +381,35 @@ with tempfile.TemporaryDirectory() as d:
     server.shutdown(); server.server_close()
 twins = seeds["w:Home Alarm:ha-401"]["cases"]
 assert [(c["row"], c["target"]["label"], c["target"]["nth"], c["expect"]["screen"]) for c in twins] == [("W-ALL-SETUP", "Sign in", n, "reconnect") for n in (0, 1)]
+assert 50 < window + extra and "SLOW = 50.0\n" in source("scripts/tap-matrix/stub_server.py"), "slow ends before the phone gives up"
+print("ok   the stub's slow command goes through, and leaves the brain where the case says, once")
+# Every command of the card and the Beacon has its working, failed and unanswered cases, on the row of the answer it repeats.
+answers = {}
+for gid, g in seeds.items():
+    if not gid.startswith(("cpw:", "cpb:")) or gid.count(":") != 1: continue
+    for c in g["cases"]:
+        if c["expect"]["outcome"] == "sends" and c["target"]["kind"] == "flow": answers.setdefault((gid[:3], c["expect"]["command"]), set()).add(c["row"])
+assert {k[1] for k in answers if k[0] == "cpw"} == {"accept", "snooze", "leave", "unsnooze", "stop", "done"}
+assert {k[1] for k in answers if k[0] == "cpb"} == {"join", "joinAuto", "autoOff", "autoOn"}
+modes = {}
+for gid, g in seeds.items():
+    mode = g["seed"].get("commandMode")
+    if gid.startswith(("cpw:", "cpb:")) and mode: modes.setdefault((gid[:3], gid.split(":")[3] if gid.count(":") == 3 else "accept"), {})[mode] = g["cases"]
+assert set(modes) == set(answers), set(modes) ^ set(answers)
+for (surface, command), by in modes.items():
+    assert set(by) == ({"fail", "lost", "hang"} if command == "accept" else {"fail", "lost", "slow"}), (surface, command)
+    for mode, cs in by.items():
+        for c in cs:
+            names = [n for s in c["target"]["steps"] for n in s.get("sent", [])]
+            assert names in ([command], []) and (names or c["expect"].get("count") == 2), (surface, command, mode)
+            if c["expect"]["outcome"] == "sends":
+                assert c["expect"]["command"] == command and (surface == "cpb" or command == "accept" or c["row"] in answers[surface, command]), (command, c["row"])
+print("ok   every ChargePoint widget command: working, failed and unanswered, each sent once")
+# B-zero (ruling c): its yes-answer is never tapped.
+zero = [s.get("tap") for c in seeds["cpb:B-zero"]["cases"] for s in c["target"].get("steps", [])]
+assert "Join & start auto" not in zero and "Join" not in zero and zero.count("Cancel") == 2, zero
+print("ok   the stub switches what it's told to switch, and only that, until the next stage")
+print("ok   a delayed confirmation comes after its time, and never into a later stage")
 print("ok   the stub's lost command: accepted, no row, and a retry under a new id is a send no case declares")
 print("ok   review of 7f18434f: each widget by its own identity; every Lock Screen key and every stamp is required")
 # The send rule, on the examples the harness's self-test judges too, and against the real cases.
@@ -351,19 +464,23 @@ assert "liveTextLabels(in: frame()).contains(word)" in covered and "changed && w
 # What moves in each working case, and where the app draws it: its own rings, sizes and words.
 moving = {(g["id"], c["row"]): c["expect"]["moving"] for g in groups for c in g["cases"] if c["expect"].get("moving")}
 assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []},
-                  ("ws:lock-held", "W-ALL-WORKING"): {"ring": True, "line": ["Locking front door…", "Waiting for the lock…"]}}, moving
+                  ("ws:lock-held", "W-ALL-WORKING"): {"ring": True, "line": ["Locking front door…", "Waiting for the lock…"]},
+                  **{(f"cpw:{sid}:slow:{command}", "CPW-ALL-WORKING"): {"ring": True, "line": []} for sid, _, _, command, *_ in cases.CPW_COMMANDS}}, moving
 key, alarm, row = source("Shared/Panels/BeaconPanelKey.swift"), source("Shared/AlarmBeaconView.swift"), source("Shared/AlarmCompactDoorRow.swift")
 assert "ringSize: CGFloat = 13\n" in key and "keyIconGap: CGFloat = 5\n" in source("Shared/Panels/PanelMetrics.swift") and all("ringGap: CGFloat = 5\n" in f for f in (alarm, row))
 assert "var size: CGFloat = 13\n" in source("Shared/WidgetProgressViews.swift") and "size: layout.buttonTextSize)" in row and "buttonTextSize = 12.0\n" in source("HearthKit/Sources/HearthKit/AlarmDoorRowsLayout.swift")
 assert "static let ringGap: CGFloat = 5, ringSize: CGFloat = 13\n" in eng
 label = alarm[alarm.index("private func actionLabel("):]; assert "ring" not in label[:label.index("\n    }\n")], "the arm keys draw a ring now"
+assert "icon: armIcon(action)" in label[:label.index("\n    }\n")], "the arm keys lost the icon that stands where a ring would"
 steps_ = source("HearthKit/Sources/HearthKit/WidgetProgress.swift")
 assert 'case .lock: "Locking \\(name.lowercased())…"' in steps_ and 'case .lock, .unlock: "Waiting for the lock…"' in steps_
 print("ok   every tapped text expects nothing to happen: the one result the engine can pass there")
 # An open step is watched until 3 s after the tap (review of a03c60a3): a redraw shows ~2 s late.
-assert app.count("Self.watchOpenStep(") == 1 and "static let stepWatch: TimeInterval = 3\n" in eng and "guard watched >= stepWatch else {" in eng
-text = next(c for c in seeds["cpb:B-idle"]["cases"] if c["row"] == "CPB-STEP-TEXT")["target"]["steps"]
-assert [next(iter(x)) for x in text] == ["tap", "stepOpen", "tapText"] and text[1]["stepOpen"] == ["Join the waitlist?", "Cancel"], text
+assert app.count("readOpenStep(frame)") == 2 and "Self.watchOpenStep(" in fun("readOpenStep") and "static let stepWatch: TimeInterval = 3\n" in eng and "guard watched >= stepWatch else {" in eng
+texts = [c["target"]["steps"] for c in seeds["cpb:B-idle"]["cases"] if c["row"] == "CPB-STEP-TEXT"]
+assert [[next(iter(x)) for x in t] for t in texts] == [["tap", "stepOpen", "tapText"]] * 3 + [["tap", "stepOpen", "tapPoint"]] * 2, texts
+assert all(t[1]["stepOpen"] == ["Join the waitlist?", "Cancel"] for t in texts)
+point = app[app.index('step["tapPoint"]'):]; assert point.index("guard openStep != nil") < point.index("liveElement(at: p") < point.index("textTapped = true") < point.index("tap(p)")
 assert "Self.isQuiet(front: front, log) && log.reads == 0 && fault == nil" in judge[judge.index("if let open = openStep {"):]
 assert "guard scope != nil else { return [] }" in fun("countdownFrames"), "the island leaves something out of its picture"
 print("ok   the engine asks only a key whether it takes a tap, reads it again before the tap, and judges a text as a covered point")
@@ -550,7 +667,7 @@ assert 'catcher = "chargePoint"' in fn("runCard") and 'catcher = "widget"' in fn
 left, reads = cases.not_proven_landed(groups), cases.reads_not_judged(groups)
 assert {"LA-ALL-EDGE", "LA-ALL-BLANK", "LA-ALL-INERT", "DI-X-ALL-BLANK", "DI-X-INLINE", "DI-X-CHARGING", "DI-X-WORKING"} <= set(left), left
 assert {r for r in left if r.startswith(("W-", "CPW-", "CPB-"))} == {r for r, s, how in cases.off_key_rows(groups) if how == "key" and s in ("widget", "cp-widget")}, left
-assert set(reads) == {"CPB-STEP-TEXT", "CPB-STEP-LOADING", "CPW-13-WORKING", "W-ALL-WORKING"}, reads
+assert set(reads) == {"CPB-STEP-TEXT", "CPW-ALL-WORKING", "CPW-13-WORKING", "W-ALL-WORKING"}, reads
 # A second tap while the first one's command runs (coordinator's ruling 2026-12-22): the case's only step, in a home that holds
 # the command, on its own row; exactly one command in all, the card's count unmoved, and the app's own refusal line. An app
 # log that can't be read is a fault, never a pass, and two commands are judged before that log is asked for.
@@ -576,7 +693,7 @@ early = row.replace("17:51:40", "17:39:59"); assert applog(0, early + '{"count":
 for bad in ((1, "", "no device"), (0, ""), (0, row), (0, row + '{"count":2,"finished":1}\n'), (0, '{"count":0,"finished":0}\n'), (0, "not json\n" + '{"count":1,"finished":1}\n')):
     assert applog(*bad)["lines"] is None, bad
 print("ok   the second tap: refused by the app, one command, and an unread app log is no pass")
-assert sum(c["row"] == "W-ALL-DISABLED" and any(x.get("atRest") for x in c["target"].get("steps", [])) for g in groups for c in g["cases"]) == 4
+assert sum(c["row"] == "W-ALL-DISABLED" and any(x.get("atRest") for x in c["target"].get("steps", [])) for g in groups for c in g["cases"]) == 5
 rest = {r for r, s, how in cases.off_key_rows(groups) if how == "atRest"}
 assert rest == {"W-LIGHTS-UNAVAIL", "W-THERMO-FAILED", "W-THERMO-LITKEY", "W-TILE-UNAVAIL", "W-ALL-DISABLED"}, rest
 doc = json.load(open(docs + "cases.json")); assert doc["notProvenLanded"] == left and doc["readsNotJudged"] == reads

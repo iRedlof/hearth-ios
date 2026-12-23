@@ -201,21 +201,17 @@ public func cpOwnedObservation(statusJson: String, inlineJson: String? = nil,
               let duration = cpOwnedInteger(state?["duration"]), duration >= 0 else {
             throw CpObservationError.malformed
         }
-        let sum = start.addingReportingOverflow(duration)
-        let startMillis = start.multipliedReportingOverflow(by: 1_000)
-        let deadlineMillis = sum.partialValue.multipliedReportingOverflow(by: 1_000)
-        guard !sum.overflow, !startMillis.overflow, !deadlineMillis.overflow else {
+        guard let times = CpNumberLimits.offerTimes(start: start, length: duration) else {
             throw CpObservationError.malformed
         }
         if start > 0, duration > 0 {
-            startMs = startMillis.partialValue; deadlineMs = deadlineMillis.partialValue
+            startMs = times.startMs; deadlineMs = times.untilMs
         }
     }
     if let requested = details.allowanceToken, requested != token { throw CpObservationError.detailsChanged }
     let allowance: Int?
     if details.allowanceToken != nil, let json = details.allowanceJson, let root = cpOwnedObject(json),
-       root["error"] == nil, root["error_message"] == nil, let response = root["response"] as? [String: Any],
-       response["error"] == nil, response["error_message"] == nil {
+       !cpSaysError(root), let response = root["response"] as? [String: Any], !cpSaysError(response) {
         if let returned = response["token"] as? String, returned != token { throw CpObservationError.detailsChanged }
         allowance = cpOwnedInteger(response["remainingSnoozeCount"]).flatMap { $0 >= 0 ? Int(exactly: $0) : nil }
     } else { allowance = nil }
@@ -263,8 +259,7 @@ private func cpOwnedCharging(sessionID: Int64?, details: CpDetailEvidence) throw
     if let requested = details.chargingSessionID, requested != sessionID { throw CpObservationError.detailsChanged }
     guard let sessionID else { return nil }
     if details.chargingSessionID == sessionID, let json = details.chargingJson, let root = cpOwnedObject(json),
-       root["error"] == nil, root["error_message"] == nil, let charging = root["charging_status"] as? [String: Any],
-       charging["error"] == nil, charging["error_message"] == nil {
+       !cpSaysError(root), let charging = root["charging_status"] as? [String: Any], !cpSaysError(charging) {
         guard cpOwnedInteger(charging["session_id"]) == sessionID else { throw CpObservationError.detailsChanged }
         for key in ["session_time", "charging_time"] {
             if let number = charging[key] as? NSNumber {

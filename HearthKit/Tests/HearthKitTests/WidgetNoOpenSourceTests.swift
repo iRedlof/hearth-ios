@@ -78,33 +78,51 @@ struct WidgetNoOpenSourceTests {
 
     /// iOS's waiting look takes the touch from the catcher under the card, and iOS then gives the tap to a key close by:
     /// a tap on the Alarm card's stamp unlocked the front door (2026-12-23). So it is used only through `waitingLook`,
-    /// which lays the catcher over it, or it is listed here with the reason.
-    static let bareWaitingLook = [
-        "Shared/WaitingLook.swift": "the one place that uses it, with the catcher over it",
-        "Shared/Panels/LightsTile.swift": "a waiting tile is its own key's label: a catcher over it would take the key's tap",
-    ]
-
+    /// which lays the catcher over it (coverage.py checks which catcher at every use).
     @Test("iOS's waiting look always comes with the catcher over it")
     func waitingLookHasItsCatcher() throws {
         let look = try Self.source("Shared/WaitingLook.swift")
         #expect(look.contains("if isOn { invalidatableContent().overlay { catcher() } } else { self }"))
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        var bare: Set<String> = []
+        var users: Set<String> = []
         for folder in ["Shared", "HearthWidgets", "Hearth", "HearthKit/Sources"] {
             let files = try #require(FileManager.default.enumerator(atPath: root.appendingPathComponent(folder).path))
             for case let file as String in files where file.hasSuffix(".swift") {
                 let code = try Self.source("\(folder)/\(file)").components(separatedBy: "\n")
-                    .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-                if code.contains(where: { $0.contains("invalidatableContent(") }) { bare.insert("\(folder)/\(file)") }
+                    .map { $0.components(separatedBy: "//")[0] }
+                if code.contains(where: { $0.contains("invalidatableContent") }) { users.insert("\(folder)/\(file)") }
             }
         }
-        #expect(bare == Set(Self.bareWaitingLook.keys))
+        #expect(users == ["Shared/WaitingLook.swift"])
         for (path, catcher) in [("Shared/BeaconFreshness.swift", ".waitingLook(interactionsEnabled) { stampCatcher }"),
                                 ("Shared/CpCard/CpCardView.swift", ".waitingLook(card.surface == .widget) { CpWidgetTapCatcher() }"),
+                                ("Shared/Panels/LightsTile.swift", ".waitingLook(pending) { WidgetTapCatcher(kind: LightsPageStore.widgetKind) }"),
                                 ("Shared/CpConfirmStepView.swift", ".waitingLook { CpWidgetTapCatcher() }")] {
             #expect(try Self.source(path).contains(catcher), "\(path)")
         }
+        // A waiting tile is no key (a catcher over a key's label would take its tap), so the timeline ends its wait.
+        #expect(try Self.source("Shared/Panels/LightsPagedPanelView.swift").contains("if tile.tile.live && !tile.pending {"))
+        #expect(try Self.source("HearthWidgets/HearthWidgetBundle.swift").contains("lightsRedrawDates(remaining: result.remaining, after: now)"))
+    }
+
+    /// A system timer lets a tap reach a key close by as well: one on the garage's travel bar armed the home (2026-12-23).
+    @Test("The door rows' moving bar and ticking line lie under the widget's catcher, and under no key's touch area")
+    func movingTimersAreCaught() throws {
+        let row = try Self.source("Shared/AlarmCompactDoorRow.swift")
+        #expect(row.contains("WidgetTravelBar(range: travel, tint: ink).overlay { WidgetTapCatcher(kind: LockStepRuntime.kind) }"))
+        let line = try #require(row.range(of: "WidgetFormsText(forms: stepLine"))
+        #expect(row[line.upperBound...].prefix(400).contains(".overlay { WidgetTapCatcher(kind: LockStepRuntime.kind) }"))
+        for (path, moving) in [("Shared/AlarmHouseRail.swift", ".overlay { WidgetTapCatcher(kind: LockStepRuntime.kind) }"),
+                               ("Shared/AlarmGarageRowView.swift", "ring: progress.ring).overlay { WidgetTapCatcher(kind: Self.kind) }"),
+                               ("Shared/AlarmBeaconView.swift", "ring: progress.ring).overlay { WidgetTapCatcher(kind: Self.kind) }"),
+                               ("Shared/CpCard/CpCardView.swift", ".overlay { if isCountdown, card.surface == .widget { CpWidgetTapCatcher() } }"),
+                               ("Shared/CpCard/CpCardView.swift", ".overlay { if card.surface == .widget { CpWidgetTapCatcher() } }")] {
+            #expect(try Self.source(path).contains(moving), "\(path)")
+        }
+        // Behind the row's content: over it, it would take the lower edge of Stop's touch area.
+        let back = try #require(row.range(of: "        .background {")), bar = try #require(row.range(of: "WidgetTravelBar("))
+        #expect(back.lowerBound < bar.lowerBound && !row.contains(".allowsHitTesting("))
     }
 
     @Test("The ↻ ring holds no invalidatable content (it would lose its tap to the catcher, #284)")

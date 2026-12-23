@@ -90,6 +90,27 @@ struct LightsPendingTests {
         #expect(lightsNextReload(remaining: remaining, now: t) == t.addingTimeInterval(2))
     }
 
+    /// A waiting tile takes no tap, so without an answer the widget must draw it live again by itself.
+    @Test("The widget redraws when each waiting tap runs out, and the tile is a key again then",
+          arguments: [0, 0.1, 0.3, 1.0 / 3, 0.7777777, 123.456789])
+    func redrawsWhenTheWaitRunsOut(offset: TimeInterval) {
+        let now = t.addingTimeInterval(offset)
+        let lights = [light("light.desk", on: false), light("light.porch", on: false), light("light.hall", on: false)]
+        let pending = ["light.desk": LightPending(turnOn: true, at: now.addingTimeInterval(-3)),
+                       "light.porch": LightPending(turnOn: true, at: now.addingTimeInterval(-1)),
+                       "light.hall": LightPending(turnOn: true, at: now.addingTimeInterval(-1))]
+        let dates = lightsRedrawDates(remaining: pending, after: now)
+        #expect(dates.count == 2)   // two taps of one moment: one redraw
+        #expect(zip(dates, [7.0, 9.0]).allSatisfy { abs($0.timeIntervalSince(now) - $1) < 0.1 })
+        #expect(applyLightPending(lights, pending: pending, now: dates[0]).pendingIds == ["light.porch", "light.hall"])
+        #expect(applyLightPending(lights, pending: pending, now: dates[1]).pendingIds.isEmpty)
+    }
+
+    @Test func noRedrawIsPlannedWithoutAWaitingTap() {
+        #expect(lightsRedrawDates(remaining: [:], after: t).isEmpty)
+        #expect(lightsRedrawDates(remaining: ["light.desk": LightPending(turnOn: true, at: t.addingTimeInterval(-60))], after: t).isEmpty)
+    }
+
     @Test func pendingRecordRoundTripsThroughJSON() throws {
         let all = ["light.desk": LightPending(turnOn: true, at: t)]
         let data = try JSONEncoder().encode(all)

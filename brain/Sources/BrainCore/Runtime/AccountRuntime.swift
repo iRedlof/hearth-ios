@@ -121,6 +121,8 @@ public actor AccountRuntime {
     /// When the map was last read (the loop's or a command's re-read): an owner's refresh this
     /// recent pulls nothing forward (`LiveReadPolicy.refreshGap`).
     var lastMapReadAt: Date?
+    /// The owner's last refresh, when the run's last reading answered it (the snapshot's `refreshed`).
+    var refreshAnswer: RefreshAnswer?
     /// Until when the brain's Auto ownership holds with no further read (F-83, `AutoLease.swift`).
     var autoLeaseUntil: Date?
     /// The lease the latest usable map read vouches for: its next planned read + 60 s (F-83a).
@@ -157,6 +159,7 @@ public actor AccountRuntime {
     var runRecord: RunRecord? {
         didSet {
             pushes.runPhone.set(runRecord?.deviceId)
+            context.runs.set(id, running: runRecord != nil)
             journalRunChange(from: oldValue)
         }
     }
@@ -172,6 +175,10 @@ public actor AccountRuntime {
     var heldRunStart: RunRecord?
     /// What the journal last logged of the readings (`JournalReading`).
     var journalReading: JournalReading?
+    /// Readings in a row, mid-charge, still CHARGING but with no session (QA-56).
+    var journalSessionMissing = 0
+    /// Status replies in a row that did not map (`journalUnreadable`).
+    var unreadableReplies = 0
     /// Whether boot has loaded settings.json and run.json; until then they are not changed.
     var keptFilesLoaded = false
     /// Watch-only on was asked for before boot: applied right after the files are loaded.
@@ -191,6 +198,13 @@ public actor AccountRuntime {
     /// What the owner was last told. A sign-in alert ends with its cause (`clearSignInAlert`).
     var lastAlert: String?
     var bootedAt: Date?
+    /// The brain's heartbeat, and whether this account was there before this start (QA-127; the host's).
+    var uptime: BrainUptime?
+    var wasHereBefore = false
+    /// The outage the owner is still to be told of (`outage.json`), and when to try again.
+    var outage: AccountOutage?
+    var outageRetryAt = Date.distantPast
+    var outageTries = 0
     /// When the "waiting for the clock" warning was last logged (it repeats hourly).
     var waitingForClockLoggedAt: Date?
     /// New sessions the map host refused in a row (the map read backs off while it does).
@@ -259,6 +273,11 @@ public actor AccountRuntime {
     var widgetMoment: WidgetMoment?
     /// The place-only widget pushes of the last day (`WidgetPlacePolicy`, 0.3.23).
     var widgetPlaceBudget = WidgetPlaceBudget()
+    /// When the last pushed "numbers unavailable" was pushed away again (`WidgetNumbersPolicy`).
+    var widgetNumbersBackAt: Date?
+    /// A phone may show "numbers unavailable" with no push of its own: it read the view, or another widget
+    /// push went out, while the words were true (`phonesMayDraw`). Their going is then pushed too.
+    var widgetNumbersDrawn = false
     /// This runtime's copy of the station-detail book for the saved site (0.3.9), refreshed each
     /// step: the views read it without waiting on the shared book.
     var sharedKnown: [String: StationInfoEntry] = [:]
@@ -287,6 +306,10 @@ public actor AccountRuntime {
     var powerKeptOnDisk: PowerKept?
     /// The live session's empty charging-detail replies (QA-45, `StaleNumbersWatch`).
     var staleNumbers = StaleNumbersWatch()
+    /// Whether the surfaces say the live session's numbers cannot be had (QA-181).
+    var numbersWords = ChargingNumbersWords()
+    /// What the live charge shows of its ChargePoint session's age (QA-181).
+    var chargeSession = ChargeSessionWatch()
     /// This account's last sign-in for stale charging numbers (stale-sign-in.json, F-67).
     var staleSignIn: StaleSignInMark?
 
@@ -379,6 +402,7 @@ public actor AccountRuntime {
         let now = clock.now()
         guard !retired else { return now + ReadPolicy.mapEvery }
         guard await bootIfReady(at: now) else { return now + ClockSyncPolicy.recheck }
+        await tellOutageIfOwed(at: now)
         // A paused account makes no ChargePoint call, nor does a dormant one of its own accord:
         // only the prune runs (`AccountHost`, `DormancyPolicy`).
         guard !context.pause.isOn, !isDormant(at: now) else {
@@ -451,6 +475,9 @@ public actor AccountRuntime {
         await journal.close()
         wakeEarly()
     }
+
+    /// The account is gone: its run is no other account's concern (`ActiveRuns`).
+    func forgetRun() { context.runs.set(id, running: false) }
 
     /// Whether `retire` has run.
     public var isRetired: Bool { retired }

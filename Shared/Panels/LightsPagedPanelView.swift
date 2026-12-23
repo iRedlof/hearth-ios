@@ -109,7 +109,8 @@ struct LightsPagedPanelView: View {
 }
 
 /// One page of tiles in fixed-size cells, top-aligned: a short last page keeps its cells
-/// cell-sized. Each live tile toggles its light (`LightToggleIntent`); a last-known one takes no tap.
+/// cell-sized. Each live tile toggles its light (`LightToggleIntent`); a last-known one takes no tap, nor does one
+/// still waiting for Home Assistant, until it answers or the wait runs out (`lightsRedrawDates`).
 private struct LightsTileGrid: View {
     let panel: LightsPagedPanel
     let slot: LightsSlot
@@ -149,7 +150,7 @@ private struct LightsTileGrid: View {
     }
 
     @ViewBuilder private func cell(_ tile: LightsTile) -> some View {
-        if tile.tile.live {
+        if tile.tile.live && !tile.pending {
             Button(intent: LightToggleIntent(tile.tile.id, on: tile.tile.turnOn)) { tile }.buttonStyle(.plain)
         } else {
             tile

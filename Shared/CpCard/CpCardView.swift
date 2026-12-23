@@ -174,6 +174,8 @@ struct CpCardView: View {
         .frame(width: isCountdown ? fit.heroWidth : nil, alignment: .leading)
         .fixedSize(horizontal: !isCountdown, vertical: false)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // A countdown is a system timer: a tap on one can reach a key (the Alarm card's armed the home, 2026-12-23).
+        .overlay { if isCountdown, card.surface == .widget { CpWidgetTapCatcher() } }
         .cpProbeElement("railHero", CpCardFit.railHeroText(card)) {
             Text(CpCardFit.railHeroText(card)).font(.system(size: fit.heroSize, weight: .heavy)).monospacedDigit()
                 .tracking(PanelMetrics.heroTracking)
@@ -359,6 +361,7 @@ struct CpCardView: View {
                 // One working pattern: the working key and its spinner, nothing else to tap.
                 BeaconPanelKey(title: working.title, style: .plain, spinner: true, ring: working.ring,
                                measured: fit.workingKey, spinnerFits: fit.workingSpinner)
+                    .overlay { if card.surface == .widget { CpWidgetTapCatcher() } }   // its ring moves
             } else if !card.keys.isEmpty {
                 HStack(spacing: PanelMetrics.keySpacing) {
                     ForEach(Array(card.keys.enumerated()), id: \.offset) { index, key in
@@ -427,6 +430,7 @@ struct CpCardKeyButton<Label: View>: View {
         case .location: Button(intent: CpSetupIntent("location")) { label() }.buttonStyle(.plain)
         case .brainPage: Link(destination: cpBrainPageLink) { label() }
         case .openHearth: Link(destination: cpHearthHomeLink) { label() }
+        case .updateHearth: Link(destination: cpUpdateHearthLink) { label() }
         case .excludedChargers: Link(destination: cpExcludedChargersLink) { label() }
         case .off: label()
         }

@@ -92,6 +92,9 @@ struct PacedRead<Key: Sendable & Equatable, Value: Sendable>: Sendable {
     private(set) var key: Key?
     private(set) var value: Value?
     private(set) var attemptedAt: Date?
+    /// What the next attempt's wait is counted from: the attempt, or the start of the map read it
+    /// followed (`AccountRuntime.paceTime`, QA-54).
+    private(set) var pacedAt: Date?
     private(set) var wait: TimeInterval = 0
     private(set) var blocks = 0
     private(set) var good: Value? = nil
@@ -112,33 +115,34 @@ struct PacedRead<Key: Sendable & Equatable, Value: Sendable>: Sendable {
     /// Whether a read for `key` should be made at `now`. A new key is due at once, unless a block's
     /// back-off holds: that holds for every key (the host blocked the brain, not one key).
     func due(_ key: Key, at now: Date) -> Bool {
-        guard let attemptedAt else { return true }
-        if blocks > 0, now < attemptedAt || now.timeIntervalSince(attemptedAt) < wait { return false }
-        guard self.key == key, now >= attemptedAt else { return true }
-        return now.timeIntervalSince(attemptedAt) >= wait
+        guard let pacedAt else { return true }
+        if blocks > 0, now < pacedAt || now.timeIntervalSince(pacedAt) < wait { return false }
+        guard self.key == key, now >= pacedAt else { return true }
+        return now.timeIntervalSince(pacedAt) >= wait
     }
 
     /// The pace pulled forward so the read for `key` is due at `now` (an owner's refresh); nil when
     /// it may not be: during a block's back-off, within `gap` of the last attempt, for another key,
     /// or when it is due already (nothing to pull).
     func pulledForward(_ key: Key, at now: Date, gap: TimeInterval) -> PacedRead? {
-        guard let attemptedAt, self.key == key, now >= attemptedAt, blocks == 0, !due(key, at: now) else { return nil }
-        let elapsed = now.timeIntervalSince(attemptedAt)
-        guard elapsed >= gap else { return nil }
+        guard let attemptedAt, let pacedAt, self.key == key, now >= attemptedAt, blocks == 0,
+              !due(key, at: now) else { return nil }
+        guard now.timeIntervalSince(attemptedAt) >= gap else { return nil }
         var next = self
-        next.wait = elapsed
+        next.wait = now.timeIntervalSince(pacedAt)
         return next
     }
 
     /// The kept good reply for `key`, while its read is not due.
     func kept(_ key: Key) -> Value? { self.key == key ? value : nil }
 
-    /// After an attempt for `key` at `now`; the next one waits `pace` (a block, its back-off).
+    /// After an attempt for `key` at `now`; the next one waits `pace` from `pacedAt` (`now` when not
+    /// given), or, after a block, its back-off from `now`.
     func after(_ reply: SideReply<Value>, for key: Key, at now: Date,
-               pace: TimeInterval = ReadPolicy.mapEvery) -> PacedRead {
+               pace: TimeInterval = ReadPolicy.mapEvery, pacedAt: Date? = nil) -> PacedRead {
         let sameKey = self.key == key
         // The block ladder survives a key change and a failure (a timeout); only a good reply resets it.
-        var next = PacedRead(key: key, value: nil, attemptedAt: now, wait: pace, blocks: blocks,
+        var next = PacedRead(key: key, value: nil, attemptedAt: now, pacedAt: pacedAt ?? now, wait: pace, blocks: blocks,
                              good: sameKey ? good : nil, goodAt: sameKey ? goodAt : nil)
         switch reply {
         case .ok(let value):
@@ -150,6 +154,7 @@ struct PacedRead<Key: Sendable & Equatable, Value: Sendable>: Sendable {
         case .blocked:
             next.blocks = blocks + 1
             next.wait = ReadPolicy.mapBackoff(refusals: next.blocks)
+            next.pacedAt = now
         }
         return next
     }

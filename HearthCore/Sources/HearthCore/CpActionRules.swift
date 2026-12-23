@@ -32,9 +32,16 @@ public func cpPermits(_ action: CpOwnedAction, observation: CpObservation, now: 
         // echo portNo/duration in the state block. The display still hides an elapsed offer.
         if action == .accept { return identity.phase == "ACCEPT_PENDING" }
         return ["ACCEPT_PENDING", "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"].contains(identity.phase) &&
-            (observation.provider.snoozesLeft ?? 0) > 0
+            cpSnoozeMayBeLeft(observation.provider.snoozesLeft)
     }
 }
+
+/// Whether a snooze count leaves a snooze to try (QA-104, F-105 Q5; the 0.2.11 rule). A count
+/// ChargePoint left out (nil) is unknown, not 0: the snooze is tried and ChargePoint has the last
+/// word (a refusal is an ordinary refused reply). Only an explicit 0 says none is left. The ONE
+/// rule for the admission (`cpPermits`), the widget's keys (`cpManualKeys`), the Live Activity's
+/// (`CpLiveContent.keys`) and the card's, so a drawn Snooze is always one the admission lets go.
+public func cpSnoozeMayBeLeft(_ snoozesLeft: Int?) -> Bool { (snoozesLeft ?? 1) > 0 }
 
 /// Whether `observation` names a waitlist entry an action may target. Idle counts only when it
 /// names no queue (join targets the saved location's own stations). Any other entry must name a
