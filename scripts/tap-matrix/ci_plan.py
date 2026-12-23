@@ -34,6 +34,7 @@ DEFAULT_SECONDS = 600   # about the measured hosted median (shard-weights.json)
 MAX_SHARDS = 40
 JOB_MINUTES = 345            # the shard job's timeout-minutes (tap-matrix-sim.yml)
 SETTLE_MINUTES = 40          # the longest wait for a calm machine: machine_check.sh once, then settle.sh before every method
+BEFORE_BOOT_MINUTES = 10     # machine_check.sh: the machine's own start-up, before its Simulator's
 SETUP_MINUTES = 10           # a hosted shard's Simulator, app and stub: 370 s measured
 MAC_PART_SECONDS = 45 * 60   # how long a part of the Mac's is meant to be: sizes the plan, stops nothing
 MAC_START_LESS = 300         # shard-weights.json is hosted: its restart and start-up are about this much longer
@@ -89,7 +90,7 @@ def split(methods, n, weights, first=0.0):
 
 def longest_minutes(methods, seconds):
     """A shard's job with every wait for a calm machine at its longest: what has to fit in JOB_MINUTES."""
-    return SETUP_MINUTES + SETTLE_MINUTES * (len(methods) + 1) + seconds / 60
+    return BEFORE_BOOT_MINUTES + SETUP_MINUTES + SETTLE_MINUTES * (len(methods) + 1) + seconds / 60
 
 
 def mac_parts(methods, weights, single=frozenset(), early=frozenset()):

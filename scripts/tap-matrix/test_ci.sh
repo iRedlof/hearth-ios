@@ -994,7 +994,8 @@ assert limit(settle) == limit(read(at + "machine_check.sh")) == "40" and "sudo" 
 assert int(re.search(r'looks="\$\{3:-(\d+)\}"', settle)[1]) == ci_plan.SETTLE_MINUTES == int(re.search(r'machine_check.sh "\$RUNNER_TEMP/machine" (\d+)', shard)[1])
 assert int(re.search(r"timeout-minutes: (\d+)", shard)[1]) == ci_plan.JOB_MINUTES
 names = ["testApp", "testAppScreens02", "testAppScreens07", "testWidgetState15"]   # GitHub's part beside the Mac's
-assert ci_plan.longest_minutes(names, 4 * ci_plan.DEFAULT_SECONDS) == 10 + 40 * 5 + 40 < ci_plan.JOB_MINUTES < ci_plan.longest_minutes(names * 3, 12 * 600)
+assert ci_plan.longest_minutes(names, 4 * ci_plan.DEFAULT_SECONDS) == 10 + 10 + 40 * 5 + 40 < ci_plan.JOB_MINUTES < ci_plan.longest_minutes(names * 3, 12 * 600)
+assert int(re.search(r"for look in \$\(seq 0 (\d+)\)", read(at + "machine_check.sh"))[1]) == ci_plan.BEFORE_BOOT_MINUTES
 assert not any('settle' in line for f in ("run.sh", "mac_parts.sh") for line in read(at + f).splitlines())
 PY
 echo "ci: all tests passed"
