@@ -276,6 +276,10 @@ for gid, g in seeds.items():
 assert again == 41, again
 tap, wait, seen_ = {"tap": "Leave"}, {"wait": 1.6}, {"expectDrawn": ["Tap Leave again", "Not yet"]}
 assert unseen([tap, wait, tap]) == [2] and unseen([tap, seen_, tap, wait, tap]) == [4] and unseen([tap, wait, seen_, tap]) == []
+# Lock and Unlock swapped in the card would be seen only by what each key sends: each has a case that taps it and judges its command.
+for row, label, service in (("W-LOCK-LOCK", "Lock Front Door", "lock.lock"), ("W-LOCK-UNLOCK", "Unlock Front Door", "lock.unlock")):
+    assert any(c["row"] == row and c["target"].get("steps") == [{"tap": label}] and c["expect"].get("outcome") == "sends" and c["expect"].get("service") == service
+               for g in seeds.values() for c in g["cases"]), f"no case taps {label} and judges {service}"
 # An engine skips a step it doesn't know, in silence: every step type must be one that its surface's own engine reads.
 import re
 engine = open("HearthTapMatrixTests/TapMatrixEngine.swift", encoding="utf-8").read()

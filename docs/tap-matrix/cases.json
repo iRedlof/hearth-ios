@@ -17760,9 +17760,26 @@
    "cases": [
     {
      "expect": {
-      "outcome": "reads"
+      "count": 1,
+      "outcome": "sends",
+      "service": "lock.lock"
      },
      "id": "ws:lock-held#0",
+     "row": "W-LOCK-LOCK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Lock Front Door"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "ws:lock-held#1",
      "row": "W-LOCK-CHECK",
      "target": {
       "kind": "flow",
@@ -17796,7 +17813,7 @@
       },
       "outcome": "noop"
      },
-     "id": "ws:lock-held#1",
+     "id": "ws:lock-held#2",
      "row": "W-ALL-WORKING",
      "target": {
       "kind": "flow",
@@ -17841,10 +17858,27 @@
    "cases": [
     {
      "expect": {
+      "count": 1,
       "outcome": "sends",
       "service": "lock.unlock"
      },
      "id": "ws:lock-jammed#0",
+     "row": "W-LOCK-UNLOCK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Unlock Front Door"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "sends",
+      "service": "lock.unlock"
+     },
+     "id": "ws:lock-jammed#1",
      "row": "W-LOCK-RETRY",
      "target": {
       "kind": "flow",

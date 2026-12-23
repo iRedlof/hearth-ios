@@ -770,9 +770,11 @@ WIDGET_STATES = [
     ("alarm-nodoor", "Home Alarm", "medium", "No door selected", {"args": ["-tapMatrixNoDoor"]}, [
         ("W-ALARM-NODOOR", flow({"tapKey": "^No door selected"}), expect("opensApp", screen="widgetPage"))]),
     ("lock-held", "Home Alarm", "medium", "Front door", {"haPatch": unlocked}, [
+        ("W-LOCK-LOCK", flow(TAP("Lock Front Door")), expect("sends", service="lock.lock", count=1)),   # its own case: the card is locked where the discovery runs
         ("W-LOCK-CHECK", flow(TAP("Lock Front Door"), WAIT(33), SENT("lock.lock"), TAP("Check again Front Door")), expect("reads")),
         ("W-ALL-WORKING", flow(TAP("Lock Front Door"), WAIT(1.5), SENT("lock.lock"), {"tapText": "^Locking…$"}), working(ring=True, line=LOCK_LINE))]),
     ("lock-jammed", "Home Alarm", "medium", "Front door", {}, [
+        ("W-LOCK-UNLOCK", flow(TAP("Unlock Front Door")), expect("sends", service="lock.unlock", count=1)),
         ("W-LOCK-RETRY", flow(TAP("Unlock Front Door"), WAIT(2), STUB(haPatch={LOCK: {"state": "jammed"}}), WAIT(31), SENT("lock.unlock"),
                               TAP("Try again, Unlock Front Door")), expect("sends", service="lock.unlock"))]),
     ("garage-moving", "Home Alarm", "medium", "Front door", {}, [
