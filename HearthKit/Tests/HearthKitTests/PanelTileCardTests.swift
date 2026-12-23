@@ -261,6 +261,25 @@ struct PanelTileCardTests {
         #expect(moved > 0 && stayed > 0)
     }
 
+    @Test("A blank tap or a shared read draws the kept timeline: moved tiles still wait their 3 s, and nothing is recorded (QA-94)")
+    func movedTilesWaitInAKeptTimeline() throws {
+        struct Entry { let date: Date, waiting: Set<String> }
+        let rig = try #require(Rig.all([.favourites], texts: [1], sets: [Rig.nameSets[0]]).first), t = Self.t, slot = "\(rig.widget)|systemMedium"
+        let memory = TileCardHistoryTests.Memory(), store = TileCardHistoryStore(storage: memory), kept = WidgetKeptTimelines()
+        _ = store.draw(failing(rig), slot: slot, now: t.addingTimeInterval(-60)) { true }
+        #expect(kept.admit(slot, now: t, stamp: "read", as: Entry.self) { _ in } == .read)
+        let history = store.draw(rig.panel(), slot: slot, now: t) { true }, recorded = memory.data
+        let entries = ([t] + history.redrawDates([], after: t)).map { Entry(date: $0, waiting: rig.card(rig.panel(at: $0, history: history)).drawing().waiting) }
+        _ = kept.finish(entries, nextReload: t.addingTimeInterval(900), for: slot, at: t, stamp: "read")
+        // Asked 2 s later: after a blank tap, or by WidgetKit's own duplicate.
+        #expect(kept.admit(slot, now: t.addingTimeInterval(2), stamp: "read", as: Entry.self) { _ in } == .recent)
+        let handed = try #require(kept.kept(slot, unchangedAt: "read", as: Entry.self)).entries
+        func waiting(_ after: TimeInterval) -> Set<String>? { handed.last { $0.date <= t.addingTimeInterval(after) }?.waiting }
+        #expect(waiting(0)?.isEmpty == false && waiting(2.9) == waiting(0))
+        #expect(waiting(3) == [])
+        #expect(memory.data == recorded)
+    }
+
     @Test("With nothing known of what was drawn, every tile waits")
     func unknownWaits() {
         for rig in Rig.all(texts: [1, 2]) {
