@@ -96,9 +96,9 @@ parts = [q["methods"] for q in json.load(open(sys.argv[1]))["mac"]["parts"]]
 sys.exit(0 if parts[-2:] == [["testNearAlarmGate"], ["testNearLightsLargeGate"]] and not any("Gate" in m for q in parts[:-2] for m in q) and sum(map(len, parts)) == 8 + 4 else 1)
 PY
 # run-first.json: the order of the Mac's parts, and nothing else.
-echo '{"methods": ["testWidgetState22", "testNearAlarmGate", "testDeepLinks", "testCpWidget09A"]}' > "$t/first.json"; echo '{"methods": ["testNoSuchMethod"]}' > "$t/first-gone.json"
+echo '{"methods": ["testWidgetState22", "testNearAlarmGate", "testDeepLinks", "testCpWidgetStale00"]}' > "$t/first.json"; echo '{"methods": ["testNoSuchMethod"]}' > "$t/first-gone.json"
 python3 -I "$here/ci_plan.py" --sha "$sha" --shards 1 --mac-surfaces widget,cp-widget,app,app-ask --first "$t/first.json" --out "$t/first-plan.json" >/dev/null 2>&1
-[ "$(python3 -I -c 'import json,sys; q=json.load(open(sys.argv[1]))["mac"]["parts"][0]["methods"]; print([m for m in q if not m.startswith("testSelf")])' "$t/first-plan.json")" = "['testCpWidget09A', 'testWidgetState22']" ] \
+[ "$(python3 -I -c 'import json,sys; q=json.load(open(sys.argv[1]))["mac"]["parts"][0]["methods"]; print([m for m in q if not m.startswith("testSelf")])' "$t/first-plan.json")" = "['testCpWidgetStale00', 'testWidgetState22']" ] \
   && ok "the plan reads run-first.json: its methods of this run are the first part, after the self-tests" || fail "run-first.json isn't read"
 python3 -I - "$here" <<'PY' && ok "what is named to run first is in the first parts, each Gate still alone, every method once and the self-tests once at the start" || fail "the order of the Mac's parts"
 import collections, sys

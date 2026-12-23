@@ -1564,6 +1564,7 @@ final class TapMatrix {
         let said = { (due: Double?) in due.map { String(format: "%.1f", $0) } ?? "none" }
         NSLog("TAPMATRIX-EMPTY tap %.1f, card due before %@, after %@, launches %d of %d", lastTap.timeIntervalSince1970, said(dueAtTap), said(after),
               launches, Render.maxLaunchesPerTest)
+        dueAtTap = nil   // a tap that never asked mustn't show an earlier one's
     }
 
     /// Before the next tap: that read is over, or 35 s have passed since the tap. It is never excused, only waited for.
