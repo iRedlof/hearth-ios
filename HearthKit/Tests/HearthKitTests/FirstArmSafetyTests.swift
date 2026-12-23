@@ -166,6 +166,16 @@ struct FirstArmSafetyTests {
         #expect(house.phone.posts == 0 && house.phone.due == nil)
     }
 
+    @Test("A reading from while the Arm may still have run decides nothing, however late it is looked at")
+    func keptReadingFromDuringTheStep() async throws {
+        let house = House(), arm = try await house.tap()
+        try house.send(arm)
+        await house.read("disarmed", at: 60, now: 200)
+        #expect(house.phone.posts == 0 && house.phone.due != nil)
+        await house.read("disarmed", at: 151, now: 200)
+        #expect(house.phone.showing == "Home alarm won't arm (Away)" && house.phone.posts == 1)
+    }
+
     @Test("Armed after all: a shown failure goes, and the card's line with it")
     func armedAfterAll() async throws {
         for retried in [false, true] {
@@ -252,6 +262,15 @@ struct FirstArmSafetyTests {
         #expect(house.phone.showing == "Home alarm won't arm (Away)" && house.phone.posts == 1)
     }
 
+    @Test("Only an Arm gets a check: the store refuses a Disarm by itself too")
+    func disarmHasNoCheck() async throws {
+        let house = House(), disarm = try await house.tap("disarm")
+        try house.send(disarm)
+        #expect(try !house.store.beginFirstArmCheck(expectedScope: "home", operationID: disarm.id, now: Self.now + 1))
+        #expect(try house.store.snapshot().armCheck == nil)
+        #expect(house.phone.due == nil)
+    }
+
     @Test("Arm, then Disarm at once: the Arm's alert goes and stays away")
     func armThenDisarm() async throws {
         let house = House(), arm = try await house.tap()
@@ -290,6 +309,18 @@ struct FirstArmSafetyTests {
         let house = House(), arm = try await house.tap()
         try house.send(arm)
         house.phone.notifier.superseded(scope: "home", store: house.store)
+        #expect(await !house.phone.notifier.begin(arm, sent: true, scope: "home", store: house.store, first: true, now: Self.now + 25))
+        #expect(house.phone.due == nil && house.phone.posts == 0)
+        #expect(try house.store.snapshot().armCheck == nil)
+    }
+
+    @Test("A reading showed it armed while the step still ran: its late failure starts no retry and no alert")
+    func settledBeforeTheFailure() async throws {
+        let house = House(), arm = try await house.tap()
+        try house.send(arm)
+        await house.read("armed_away", at: 5, changed: 3)
+        #expect(try house.store.snapshot().armCheck == nil)
+        #expect(try house.store.snapshot().alarmOperation?.id == arm.id, "the step still runs")
         #expect(await !house.phone.notifier.begin(arm, sent: true, scope: "home", store: house.store, first: true, now: Self.now + 25))
         #expect(house.phone.due == nil && house.phone.posts == 0)
         #expect(try house.store.snapshot().armCheck == nil)

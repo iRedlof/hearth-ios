@@ -11,16 +11,17 @@ struct LockSafetyTests {
     /// The phone's notifications under the Lock's one id.
     final class Phone: @unchecked Sendable {
         private let lock = NSLock()
-        private var _due: Date?, _showing: String?, _posts = 0, _removes = 0
+        private var _due: Date?, _showing: String?, _posts = 0, _removes = 0, _schedules = 0
         var enabled = true
         var due: Date? { lock.withLock { _due } }
         var showing: String? { lock.withLock { _showing } }
         var posts: Int { lock.withLock { _posts } }
         var removes: Int { lock.withLock { _removes } }
+        var schedules: Int { lock.withLock { _schedules } }
         func pass() { lock.withLock { if _due != nil { _due = nil; _showing = "Couldn't confirm Front Door locked" } } }
 
         var notifier: LockSafetyNotifier {
-            LockSafetyNotifier(schedule: { _, date in self.lock.withLock { self._due = date } },
+            LockSafetyNotifier(schedule: { _, date in self.lock.withLock { self._due = date; self._schedules += 1 } },
                                post: { alert in self.lock.withLock { self._due = nil; self._showing = alert.title; self._posts += 1 } },
                                cancelScheduled: { self.lock.withLock { self._due = nil } },
                                remove: { self.lock.withLock { self._due = nil; self._showing = nil; self._removes += 1 } },
@@ -164,6 +165,16 @@ struct LockSafetyTests {
             await house.read("locked", at: look + 1, changed: 4)
             #expect(house.phone.posts == 0 && house.phone.due == nil && house.phone.showing == nil)
         }
+    }
+
+    @Test("A reading from while the step may still have run decides nothing, however late it is looked at", arguments: ["unlocked", "jammed"])
+    func keptReadingFromDuringTheStep(_ state: String) async throws {
+        let house = House(), lock = try await house.tap()
+        try house.send(lock)
+        await house.read(state, at: 60, now: 200)
+        #expect(house.phone.posts == 0 && house.phone.due != nil)
+        await house.read(state, at: 151, now: 200)
+        #expect(house.phone.showing == "Front Door didn't lock" && house.phone.posts == 1)
     }
 
     @Test("Not locked counts from 30 s after the last send")
@@ -368,7 +379,7 @@ struct LockSafetyTests {
         let house = House()
         house.phone.enabled = false
         let lock = try await house.tap()
-        #expect(house.phone.due == nil)
+        #expect(house.phone.due == nil && house.phone.schedules == 0, "not even for a moment")
         #expect(try house.store.snapshot().lockCheck == nil)
         try house.send(lock)
         house.end(.wontLock, lock)
