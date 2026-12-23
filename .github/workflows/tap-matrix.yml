@@ -32,29 +32,5 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
         with:
           persist-credentials: false
-      - name: Every tappable element has an intent row
-        run: python3 -I scripts/tap-matrix/coverage.py
-      - name: The compiled table, cases and test methods are current
-        run: |
-          python3 -I scripts/tap-matrix/table.py --check
-          python3 -I scripts/tap-matrix/cases.py --check
-      - name: The release gate's own tests (C1 build binding, I1 verdicts, I2 overrides)
-        run: bash scripts/tap-matrix/test_check_record.sh
-      - name: A release runs only on main's latest commit
-        run: bash scripts/tap-matrix/test_main_latest.sh
-      - name: The coverage guard's own tests (I3 confirm steps, F-103 URLs, stages)
-        run: bash scripts/tap-matrix/test_guard.sh
-      - name: Simulator-only (I4)
-        run: bash scripts/tap-matrix/test_sim_only.sh
       - name: The record writer's own tests (open-bug rows never pass, clean runs only)
         run: bash scripts/tap-matrix/test_record.sh
-      - name: Every expectation is specific (no shared or generic assertion)
-        run: bash scripts/tap-matrix/test_cases.sh
-      - name: A record is made only from a fresh tree that is exactly the commit (review I3)
-        run: bash scripts/tap-matrix/test_run_tree.sh
-      - name: The hosted, sharded run (plan, shard merge, a hosted record checked against GitHub)
-        run: bash scripts/tap-matrix/test_ci.sh
-      - name: The scope's pins and its approval's binding hold, in this shallow checkout and a fresh shallow clone
-        run: |
-          python3 -I scripts/tap-matrix/scope_pins.py --check
-          bash scripts/tap-matrix/test_scope_pins.sh

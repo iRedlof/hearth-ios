@@ -332,8 +332,8 @@ printf '#!/bin/bash\necho "{ $LOAD 1 1 }"\n' > "$bin/sysctl"; chmod +x "$bin/sys
 python3 -I "$s/play.py" "$play" fine; LOAD=500 session testW
 [ "$code" = 0 ] && ! grep -q settle <<<"$out" && echo "ok   settle: this Mac's runs don't wait, at any load" || { echo "FAIL settle on this Mac: $code $out"; exit 1; }
 rm -f "$s/settle.jsonl" "$s/w/test-testW.log"; LOAD=500 session testW "$s/settle.jsonl"
-[ "$code" = 75 ] && [ ! -s "$s/w/methods.jsonl" ] && [ ! -s "$s/r.jsonl" ] && [ ! -e "$s/w/test-testW.log" ] && [ "$(wc -l < "$s/settle.jsonl" | tr -d ' ')" = 26 ] \
-  && echo "ok   settle: a machine that isn't calm: 25 looks, then no test is started and nothing is recorded as a result" || { echo "FAIL settle, restless: $code $out"; exit 1; }
+[ "$code" = 75 ] && [ ! -s "$s/w/methods.jsonl" ] && [ ! -s "$s/r.jsonl" ] && [ ! -e "$s/w/test-testW.log" ] && [ "$(wc -l < "$s/settle.jsonl" | tr -d ' ')" = 41 ] \
+  && echo "ok   settle: a machine that isn't calm: 40 looks, then no test is started and nothing is recorded as a result" || { echo "FAIL settle, restless: $code $out"; exit 1; }
 rm -f "$s/settle.jsonl"; LOAD=12 session testW "$s/settle.jsonl"
 [ "$code" = 0 ] && grep -q "testW: 2 passed" <<<"$out" && grep -q '"settled":true,"looks":2' "$s/settle.jsonl" && echo "ok   settle: a calm one runs its test as ever" || { echo "FAIL settle, calm: $code $out"; exit 1; }
 [ "$(grep -c '"method":"testW","during":true,"at":[0-9]*,"load":"12"' "$s/settle.jsonl")" = 1 ] && tail -1 "$s/settle.jsonl" | grep -q during && echo "ok   settle: the load as the tests start is kept" || { echo "FAIL settle, during: $(cat "$s/settle.jsonl")"; exit 1; }
