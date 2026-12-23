@@ -41,16 +41,16 @@ struct CardDisarmTests {
 
         /// The Disarm's own notification, until a Goodnight tells it (QA-224).
         private var own: [String] = []
-        /// iOS is slow: each show waits until it is let go.
+        /// iOS is slow: each show waits until it is let go, and then the oldest comes last, over the newer ones.
         var iosIsSlow = false { didSet { lock.withLock { held = iosIsSlow } } }
         private var held = false
         func iosTakesThem() async throws {
             lock.withLock { held = false }
-            for _ in 0..<1_000 where lock.withLock({ waiting }) > 0 { try await Task.sleep(for: .milliseconds(5)) }
+            for _ in 0..<1_000 where lock.withLock({ !waiting.isEmpty }) { try await Task.sleep(for: .milliseconds(5)) }
             try await Task.sleep(for: .milliseconds(50))
-            for _ in 0..<1_000 where lock.withLock({ waiting }) > 0 { try await Task.sleep(for: .milliseconds(5)) }
+            for _ in 0..<1_000 where lock.withLock({ !waiting.isEmpty }) { try await Task.sleep(for: .milliseconds(5)) }
         }
-        private var waiting = 0
+        private var (waiting, shows) = (Set<Int>(), 0)
         var safetyAlerts = true
         let ownRuns: GoodnightRunStore
         var ownLog: [String] { lock.withLock { own } }
@@ -58,9 +58,9 @@ struct CardDisarmTests {
         private func addOwn(_ line: String) { lock.withLock { own.append(line) } }
         var ownAlert: GoodnightAlert {
             var alert = GoodnightAlert(show: {
-                self.lock.withLock { self.waiting += 1 }
-                defer { self.lock.withLock { self.waiting -= 1 } }
-                while self.lock.withLock({ self.held }) { try? await Task.sleep(for: .milliseconds(2)) }
+                let mine = self.lock.withLock { self.shows += 1; self.waiting.insert(self.shows); return self.shows }
+                defer { _ = self.lock.withLock { self.waiting.remove(mine) } }
+                for _ in 0..<2_500 where self.lock.withLock({ self.held || self.waiting.max() != mine }) { try? await Task.sleep(for: .milliseconds(2)) }     // never for ever
                 self.addOwn("\($1 == nil ? "now" : "later"): \($0.title) / \($0.body)")
             }, remove: { self.addOwn("removed") })
             if iosIsSlow { alert.scheduleLimit = .milliseconds(20) }
@@ -891,6 +891,37 @@ struct CardDisarmTests {
         #expect(phone.ownNotice == (tells ? nil : "later: " + Self.failed))
         #expect(phone.log.contains("now: " + Self.failed) == tells)
         #expect(try (phone.ownRuns.check() == nil) == tells)
+    }
+
+    /// In the exit delay, with Goodnight's notification already waiting to tell it: never two at a time.
+    @Test func whileGoodnightTellsItItHasNoneOfItsOwn() async throws {
+        let phone = Self.phone(60)
+        _ = await phone.goodnight()
+        phone.house.ignored = [House.panel]
+        phone.house.onItsWay = {
+            guard $0 == Self.disarmPath else { return }
+            #expect(phone.notice == Self.couldnt && phone.ownNotice == nil, "\(phone.ownLog)")
+        }
+        _ = await phone.disarm()
+        #expect(phone.house.services() == [Self.arm, Self.disarm])
+        #expect(phone.notice != nil && phone.ownNotice == nil)
+    }
+
+    /// iOS ends the Goodnight right after it kept what it will tell, before it took this one away: the card does.
+    @Test(arguments: [false, true]) func aGoodnightEndedBeforeItTookItAway(answers: Bool) async throws {
+        let phone = Self.armed("armed_night")
+        let id = try #require(try phone.runs.begin(now: House.tap)).id
+        phone.house.ignored = [House.panel]
+        phone.house.onItsWay = {
+            guard $0 == Self.disarmPath else { return }
+            #expect(phone.ownNotice == Self.couldnt)
+            let arm = GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: House.tap), home: "home", untold: nil, now: House.tap)
+            _ = try? phone.runs.end(id, check: nil, arm: arm, confirmed: false, now: phone.house.clock().now)
+            if !answers { phone.house.status = ["/api/states/" + House.panel: 502] }
+        }
+        _ = await phone.disarm()
+        #expect(try phone.runs.check()?.disarm != nil, "Goodnight's tells it")
+        #expect(try phone.ownNotice == nil && phone.ownRuns.check() == nil, "\(phone.ownLog)")
     }
 
     /// Tapped while Goodnight still reads the house: that run leaves the alarm alone, so its coming Arm takes nothing away.
