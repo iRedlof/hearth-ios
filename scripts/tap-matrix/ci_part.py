@@ -12,6 +12,7 @@
   ci_part.py ready --plan P --part mac-K --dir DIR   exit 0 only if the Mac may run part K now; DIR/mac-*/attempt-* are its parts so far
   ci_part.py state --part mac-K --dir DIR            "finished", "new", "stopped N", "repeat N…: <why>" (repeats.py), or
                                                    "failed: <what failed in a stopped attempt>"
+  ci_part.py room --plan P                         "<the Mac's parts in all> <those that need more room, comma separated, or ->" (LONG_RUNS)
   ci_part.py repeat --part mac-K --dir DIR --attempt N   writes attempt N's repeat.json, if it repeats a finished one
 
 A part is finished when every method it was given has an exit status in DIR/methods.jsonl. A red tap doesn't
@@ -21,6 +22,8 @@ stopped says so itself. Nothing here judges a tap. Standard library only.
 import argparse, datetime, glob, json, os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# They wait through whole pauses of the cards' own reads, about 80 minutes for both and 140 at worst, so their Simulator grows beyond the usual 7 GB.
+LONG_RUNS = {"testNearThermoMedium", "testNearLightsLarge"}
 sys.path.insert(0, HERE)
 
 
@@ -149,7 +152,7 @@ def put(d, part):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["methods", "products", "write", "local", "ready", "state", "repeat"])
+    ap.add_argument("what", choices=["methods", "products", "write", "local", "ready", "state", "repeat", "room"])
     ap.add_argument("--plan"); ap.add_argument("--void", action="store_true")
     for a in ("--part", "--build", "--dd", "--dir", "--attempt", "--run-id", "--toolchain", "--runtime", "--device", "--host",
               "--overrides", "--tree-clean", "--started", "--expected", "--sha"):
@@ -165,6 +168,9 @@ def main():
     if a.what == "repeat":
         write_repeat(a.dir, a.part, a.attempt); return 0
     plan = json.load(open(a.plan, encoding="utf-8"))
+    if a.what == "room":
+        parts = (plan.get("mac") or {}).get("parts") or []
+        print(len(parts), ",".join(str(p["index"]) for p in parts if LONG_RUNS & set(p["methods"])) or "-"); return 0
     if a.what == "methods":
         print("\n".join(methods_of(plan, a.part))); return 0
     if a.what == "ready":
