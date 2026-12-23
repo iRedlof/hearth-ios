@@ -151,7 +151,17 @@ assert drawn == tested and len(drawn) > 15, ("sheets with no case, or cases with
 print("ok   nothing in the app opens a house confirm, and APP-SHEETS has every sheet the app can present")
 # N-CP-LOCAL's push carries the thread the app's own ChargePoint alerts carry: every place that makes an alert is known.
 makers = {f: t.count("UNMutableNotificationContent()") for f, t in swift.items() if "UNMutableNotificationContent()" in t}
-assert makers == {"Shared/CpNotify.swift": 1, "Shared/HouseNotify.swift": 3}, ("a new place makes alerts: does its tap open what it's about?", makers)
+assert makers == {"Shared/CpNotify.swift": 1, "Shared/HouseNotify.swift": 4}, ("a new place makes alerts: does its tap open what it's about?", makers)
+# The fourth, `replace` (#336), is for these only. Goodnight's notice is about the doors and the alarm: its tap opens the
+# Alarm page, which reads them again. The lock's and the alarm's open Hearth, as every safety alert (N-SAFETY).
+replaced = [i for t in swift.values() for i in re.findall(r"HouseNotify\.replace\(id: ([\w.]+)", t)]
+assert "GoodnightAlert.id" in replaced and set(replaced) <= {"GoodnightAlert.id", "LockSafetyText.alertID", "ArmSafetyText.alertID"}, ("an alert with no known tap", replaced)
+assert sum(t.count("HouseNotify.replace(") for t in swift.values()) == len(replaced), "an alert is shown under an id this check can't read"
+tapped = swift["Hearth/CpPushCenter.swift"]; tapped = tapped[tapped.index("didReceive response: UNNotificationResponse"):]
+assert re.search(r"UNNotificationDefaultActionIdentifier, request\.identifier == GoodnightAlert\.id \{\s*await MainActor\.run \{ AlarmPageRequest\.shared\.request = UUID\(\) \}\s*return", tapped), "a tap on Goodnight's notice doesn't ask for the Alarm page"
+opened = swift["Hearth/HearthApp.swift"]; opened = opened[opened.index(".onChange(of: alarmPage.request, initial: true) {"):]; opened = opened[:opened.index("\n        }\n")]
+assert "presentedSheet = .widgetPage(.alarm, UUID())" in opened, "a tap on Goodnight's notice doesn't open the Alarm page"
+print("ok   every alert shown in another's place is known, and a tap on Goodnight's notice opens the Alarm page")
 assert "content.threadIdentifier = CpBrainPushAlerts.thread" in swift["Shared/CpNotify.swift"], "a phone-made ChargePoint alert has no thread: its tap opens nothing"
 thread = re.search(r'static let thread = "(\w+)"', "".join(t for t in swift.values() if "enum CpBrainPushAlerts" in t)).group(1)
 pushes = {r: t["steps"][0]["push"]["aps"].get("thread-id") for r, t, _ in cases.APP_EXTRA if r.startswith("N-")}
