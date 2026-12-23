@@ -232,6 +232,7 @@ extension AccountRuntime {
         await journalReadingIfChanged(JournalReading(identity: observation?.identity, spot: next),
                                       mapped: observation != nil)
         journalUnreadable(observation == nil)
+        await logStationsWithoutState(cpStationsWithoutState(body))
         if !checkOnly { auto.pending = observation }
         await observePhone(statusJson: body, inline: inline, placeSkipped: placeSkipped, keptOnly: checkOnly)
         // F-98b: only a reading that mapped is a good one: it ends the lapse's warning (and its kept start).

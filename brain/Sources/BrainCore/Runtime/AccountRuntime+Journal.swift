@@ -85,6 +85,15 @@ extension AccountRuntime {
 
     private static let unreadableTold = 3
 
+    /// How often ChargePoint names stations without a state isn't known (QA-268): a line at the first such
+    /// reply and one with the count when they end. Nothing of the reply itself.
+    func logStationsWithoutState(_ seen: Bool) async {
+        let before = stationsWithoutState
+        stationsWithoutState = seen ? before + 1 : 0
+        if seen, before == 0 { await log.info("Reply shape stations-without-state: 1") }
+        if !seen, before > 0 { await log.info("Reply shape stations-without-state: ended after \(before)") }
+    }
+
     /// Whether the run has a phone to push to, as `runPushDevice` would find it, read-only: it never
     /// chooses or ties a phone, and never writes run.json (a log line must change nothing).
     private func hasRunPhone(_ record: RunRecord) async -> Bool {

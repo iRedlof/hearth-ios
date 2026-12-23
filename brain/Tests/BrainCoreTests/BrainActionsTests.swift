@@ -250,6 +250,24 @@ import Testing
         #expect(await h.runtime.spot == nil)
     }
 
+    /// The shape's real rate isn't known: the log says when it starts and how many replies it lasted, and
+    /// nothing of what they named.
+    @Test func stationsWithoutAStateAreCountedInTheLog() async throws {
+        let h = try await actingHarness()
+        defer { h.cleanup() }
+        func told() -> [String] { h.logs.lines.filter { $0.contains("stations-without-state") } }
+        #expect(told().isEmpty, "an ordinary reply says nothing")
+        for _ in 0..<3 { await h.runtime.observe(.ok(code: 200, body: Self.stationsWithoutState)) }
+        #expect(told().count == 1)
+        await h.runtime.observe(.ok(code: 200, body: StubBodies.idle))
+        await h.runtime.observe(.ok(code: 200, body: StubBodies.idle))
+        let lines = told()
+        try #require(lines.count == 2)
+        #expect(lines[0].hasSuffix("Reply shape stations-without-state: 1"))
+        #expect(lines[1].hasSuffix("Reply shape stations-without-state: ended after 3"))
+        #expect(!lines.contains { $0.contains("13104611") || $0.contains("MG") })
+    }
+
     /// Chargers named in line, with no word on the state.
     private static let stationsWithoutState =
         #"{"user_status":{"waitlist":{"stations":[{"deviceId":13104611,"name":"MG MG-7 P2"}]}}}"#
