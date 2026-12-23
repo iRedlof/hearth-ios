@@ -147,7 +147,7 @@ refuses "zero shards are refused" "must be 1.." -- --shards 0
 # 2. A shard, in chunks, on stand-ins for the Simulator and the products (the real script, in a throwaway repo).
 r="$t/repo"; mkdir -p "$r/docs/tap-matrix" "$r/scripts/tap-matrix"
 cp "$here/record.py" "$here/symptoms.py" "$here/tile_times.py" "$here/ci_assemble.py" "$here/ci_plan.py" "$here/ci_part.py" "$here/ci_provenance.py" "$here/ci_runs.py" "$here/release_xcode.py" "$here/ci_shard.sh" \
-   "$here/publish_part.sh" "$here/build_identity.py" "$here/repeats.py" "$here/fullrun.py" "$r/scripts/tap-matrix/"
+   "$here/publish_part.sh" "$here/build_identity.py" "$here/repeats.py" "$here/fullrun.py" "$here/mac_only.py" "$r/scripts/tap-matrix/"
 cat > "$r/scripts/tap-matrix/sim_session.sh" <<'SH'
 #!/bin/bash
 # What the shard asked for, in $SEEN; mB finds something, $DROP is stopped half way.
