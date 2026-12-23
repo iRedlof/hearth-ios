@@ -73,7 +73,7 @@ private func carEnvelope(context: HaStoreSnapshot, result: CarFetchResult,
     else if result.setup { status = .setup }
     else if result.error != nil {
         let unauthorized: Bool
-        if case .failure(let error) = requestReply { unauthorized = error.code == 401 }
+        if case .failure(let error) = requestReply { unauthorized = haSignedOut(error) }
         else { unauthorized = false }
         status = unauthorized || beaconNeedsSignIn(result.error) ? .authenticationFailure : .failed
     } else if identity?.found == false { status = .noCar }

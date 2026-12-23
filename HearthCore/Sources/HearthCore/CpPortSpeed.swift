@@ -24,7 +24,7 @@ public enum CpOtherPort: String, Sendable, Equatable, Codable {
 /// "6.6" from 6.6, "6" from 6.0: one decimal at most, as ChargePoint shows power.
 public func cpKwText(_ kw: Double) -> String {
     let tenths = (kw * 10).rounded() / 10
-    return tenths == tenths.rounded() ? String(Int(tenths)) : String(format: "%.1f", tenths)
+    return String(format: tenths == tenths.rounded() ? "%.0f" : "%.1f", tenths)
 }
 
 /// Half of a port's power, rounded to 0.1 kW: what each port of a shared charger gets with both

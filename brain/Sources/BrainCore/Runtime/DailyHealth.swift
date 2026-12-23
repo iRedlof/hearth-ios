@@ -14,6 +14,9 @@ public enum DailyHealthBudget {
     public static let plugInDetectMs = 75_000
     /// The charging numbers are read at least this often while charging.
     public static let chargingDetailGapMs = 330_000
+    /// A gap ChargePoint's end of the session explains may last this long in all: one allowed gap and
+    /// one more read (#312's review). Longer is the day's grade, whatever explains its parts.
+    static let chargingDetailSignInGapMs = chargingDetailGapMs + Int(LiveReadPolicy.chargingDetailEvery * 1000)
     /// join, joinAuto, leave, accept and snooze end within this, 9 times in 10.
     public static let commandP90Ms = 10_000
     /// More password sign-ins than this in a day is unexpected.
@@ -35,6 +38,10 @@ public enum DailyHealthBudget {
     /// the wire alone is over `slowCallMs` and it waited less than this for the gate. Any other slow
     /// call is the brain's: it queued this long or more, or the queue tipped it over the budget.
     public static let queuedCallMs = 1000
+    /// The brain may be off this many minutes a day (updates, restarts) before a P2 (QA-127).
+    public static let brainDownMinPerDay = 15
+    /// This many calls in a row with no reply, to two hosts or more, is no internet (QA-127).
+    static let offlineCalls = 3
     /// The commands whose latency is followed (QA-75: the widget's joinAuto too).
     static let timedCommands = ["join", "joinAuto", "leave", "accept", "snooze"]
     /// A phone intent run (the phone's own record, 0.3.26) longer than this, or timed out, is a P1.
@@ -101,6 +108,8 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
     public var plugIns = 0
     public var plugInDetectMs = DailyHealthStat([])
     public var chargingDetailGapMs = DailyHealthStat([])
+    /// QA-55: the gaps ChargePoint's own end of the session explains (a 401, then a sign-in), apart.
+    public var chargingDetailSignInGapMs = DailyHealthStat([])
     public var commandMs: [String: DailyHealthStat] = [:]
     public var cpCalls = 0
     public var http401 = 0
@@ -109,6 +118,11 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
     /// calls with no reply (QA-36).
     public var http403 = 0
     public var unreachable = 0
+    /// QA-127: of `unreachable`, the calls made while no host answered at all (likely no internet at
+    /// home, not ChargePoint).
+    public var unreachableOffline = 0
+    /// QA-127: how long the brain itself was off in the day, in minutes (`downtime` lines).
+    public var brainDownMin = 0
     /// Calls slower than `DailyHealthBudget.slowCallMs` (the gate's wait and ChargePoint's answer).
     public var slowCalls = 0
     /// QA-85: of `slowCalls`, ChargePoint's alone (`DailyHealthBudget.queuedCallMs`), and the brain's.
@@ -128,6 +142,8 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
     public var pushesSent = 0
     public var pushesFailed = 0
     public var errors = 0
+    /// QA-181: each charge's ChargePoint session and first numbers.
+    public var charges: [DailyCharge] = []
     /// What the phone's own record (0.3.26) says of the day; nil when the phone sent none.
     public var phone: DailyPhoneMetrics?
 
@@ -147,12 +163,15 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
         plugIns = c.value(.plugIns, plugIns)
         plugInDetectMs = c.value(.plugInDetectMs, plugInDetectMs)
         chargingDetailGapMs = c.value(.chargingDetailGapMs, chargingDetailGapMs)
+        chargingDetailSignInGapMs = c.value(.chargingDetailSignInGapMs, chargingDetailSignInGapMs)
         commandMs = c.value(.commandMs, commandMs)
         cpCalls = c.value(.cpCalls, cpCalls)
         http401 = c.value(.http401, http401)
         http504 = c.value(.http504, http504)
         http403 = c.value(.http403, http403)
         unreachable = c.value(.unreachable, unreachable)
+        unreachableOffline = c.value(.unreachableOffline, unreachableOffline)
+        brainDownMin = c.value(.brainDownMin, brainDownMin)
         slowCalls = c.value(.slowCalls, slowCalls)
         slowCallsExternal = c.value(.slowCallsExternal, slowCallsExternal)
         slowCallsBrain = c.value(.slowCallsBrain, slowCallsBrain)
@@ -168,6 +187,7 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
         pushesSent = c.value(.pushesSent, pushesSent)
         pushesFailed = c.value(.pushesFailed, pushesFailed)
         errors = c.value(.errors, errors)
+        charges = c.value(.charges, charges)
         phone = try c.decodeIfPresent(DailyPhoneMetrics.self, forKey: .phone)
     }
 }
@@ -207,16 +227,21 @@ public struct DailyPhoneMetrics: Codable, Sendable, Equatable {
 /// Computes a day's report. `lines` are the day's journal lines; `after` are the next day's, read
 /// only to see what followed a late event (a push just after midnight).
 enum DailyHealth {
+    /// `bounds` is the day itself: only the part of an outage inside it counts (nil: all of it).
     /// `phone` are the phone's lines whose phone time is in the day (they may arrive the day after).
     static func report(day: String, lines: [JournalEntry], after: [JournalEntry], partial: Bool,
-                       at now: Date, phone: [JournalEntry] = []) -> DailyHealthReport {
+                       at now: Date, phone: [JournalEntry] = [],
+                       bounds: DateInterval? = nil) -> DailyHealthReport {
         let all = lines + after
         var m = DailyHealthMetrics()
         let sent = all.filter { $0.kind == .push && $0.outcome == "sent" }
         countCalls(lines, into: &m)
+        m.unreachableOffline = offlineCalls(lines)
+        m.brainDownMin = brainDownMinutes(all, in: bounds)
         followCommands(lines, all: all, sent: sent, partial: partial, now: now, into: &m)
         followOffers(lines, sent: sent, into: &m)
         followCharging(lines, into: &m)
+        m.charges = DailyCharge.all(lines, after: after)
         followRuns(lines, sent: sent, partial: partial, now: now, into: &m)
         if !phone.isEmpty { m.phone = followPhone(phone) }
         let findings = Self.findings(m)
@@ -262,6 +287,36 @@ enum DailyHealth {
                 break
             }
         }
+    }
+
+    /// The calls that failed while no host answered at all (QA-127): `offlineCalls` or more in a row
+    /// with no reply, to two hosts or more. One host down while another answers is ChargePoint's.
+    private static func offlineCalls(_ lines: [JournalEntry]) -> Int {
+        var total = 0
+        var hosts: [String] = []
+        func close() {
+            if hosts.count >= DailyHealthBudget.offlineCalls, Set(hosts).count > 1 { total += hosts.count }
+            hosts = []
+        }
+        for line in lines where line.kind == .cpCall {
+            switch line.outcome {
+            case "unreachable": hosts.append(line.host ?? "")
+            case "held", "cancelled": continue // never sent, or never waited for: says nothing
+            default: close()
+            }
+        }
+        close()
+        return total
+    }
+
+    /// How long the brain was off inside `bounds`: each `downtime` line's time off ends at the line.
+    private static func brainDownMinutes(_ lines: [JournalEntry], in bounds: DateInterval?) -> Int {
+        let seconds = lines.filter { $0.kind == .downtime }.reduce(0.0) { sum, line in
+            let off = DateInterval(start: line.t - Double(Swift.max(0, line.ms ?? 0)) / 1000, end: line.t)
+            guard let bounds else { return sum + off.duration }
+            return sum + (off.intersection(with: bounds)?.duration ?? 0)
+        }
+        return Int(seconds / 60)
     }
 
     /// Each phone or dashboard command: did a push follow its end within the budget; how long it
@@ -344,12 +399,42 @@ enum DailyHealth {
                     detects.append(Int((seen.timeIntervalSince(before) * 1000).rounded()))
                 }
             }
-            charging = now
+            // Ended only once out of CHARGING: one odd reply inside it is no end, so what follows it
+            // is no plug-in (QA-56; an older brain journaled both).
+            charging = now || (charging && line.to == "CHARGING")
         }
         m.plugInDetectMs = DailyHealthStat(detects)
+        followDetails(lines, into: &m)
+    }
+
+    /// The charging numbers' read gaps, those ChargePoint's end of the session explains apart (QA-55).
+    private static func followDetails(_ lines: [JournalEntry], into m: inout DailyHealthMetrics) {
         let details = lines.filter { $0.kind == .cpCall && $0.call == "chargingDetail" }.map(\.t)
-        let gaps = zip(details, details.dropFirst()).map { Int(($1.timeIntervalSince($0) * 1000).rounded()) }
-        m.chargingDetailGapMs = DailyHealthStat(gaps.filter { $0 <= DailyHealthBudget.chargingDetailSpanMs })
+        let refusals = lines.filter { $0.kind == .cpCall && $0.http == 401 }.map(\.t)
+        let signIns = lines.filter { $0.kind == .signIn && $0.outcome == "ok" }.map(\.t)
+        func within(_ from: Date, _ to: Date) -> Bool { !overDetailBudget(Int(to.timeIntervalSince(from) * 1000)) }
+        let longest = DailyHealthBudget.chargingDetailSignInGapMs / 1000
+        var own: [Int] = []
+        var signIn: [Int] = []
+        for (last, next) in zip(details, details.dropFirst()) {
+            let ms = Int((next.timeIntervalSince(last) * 1000).rounded())
+            guard ms <= DailyHealthBudget.chargingDetailSpanMs else { continue }
+            // Refused, signed in again, then read: each step within the budget of the one before, and
+            // the whole wait within its own.
+            let explained = refusals.first { $0 >= last && $0 < next }.map { refused in
+                within(last, refused) && signIns.contains {
+                    $0 >= refused && $0 <= next && within(refused, $0) && within($0, next)
+                }
+            } ?? false
+            if explained, ms / 1000 <= longest { signIn.append(ms) } else { own.append(ms) }
+        }
+        m.chargingDetailGapMs = DailyHealthStat(own)
+        m.chargingDetailSignInGapMs = DailyHealthStat(signIn)
+    }
+
+    /// Over the budget in whole seconds, as the finding says it (QA-55: 330 014 ms is no breach).
+    private static func overDetailBudget(_ ms: Int?) -> Bool {
+        (ms ?? 0) / 1000 > DailyHealthBudget.chargingDetailGapMs / 1000
     }
 
     /// Each run's end: was the phone told (its activity ended, or an alert) within the budget.
@@ -426,7 +511,10 @@ enum DailyHealth {
         // A 403 is the account-risk signal (DataDome's first sign): any is a P1 (QA-36).
         add("p1", "http403", m.http403, "\(m.http403) ChargePoint calls were refused with 403")
         add("p2", "unreachable", m.unreachable > DailyHealthBudget.unreachablePerDay ? m.unreachable : 0,
-            "\(m.unreachable) ChargePoint calls had no reply (budget \(DailyHealthBudget.unreachablePerDay))")
+            unreachableText(m))
+        add("p2", "brainDown", m.brainDownMin > DailyHealthBudget.brainDownMinPerDay ? m.brainDownMin : 0,
+            "the brain was off for \(BrainDowntime.words(m.brainDownMin * 60_000)) "
+                + "(budget \(DailyHealthBudget.brainDownMinPerDay) min)")
         // QA-85: the brain's own slow calls grade the day; ChargePoint's alone are told as external.
         add("p2", "slowCalls", m.slowCallsBrain > DailyHealthBudget.slowCallsPerDay ? m.slowCallsBrain : 0,
             "\(m.slowCallsBrain) ChargePoint calls took over \(DailyHealthBudget.slowCallMs / 1000) s with the brain's "
@@ -439,9 +527,11 @@ enum DailyHealth {
         let slowDetects = m.plugInDetectMs.max.map { $0 > DailyHealthBudget.plugInDetectMs ? 1 : 0 } ?? 0
         add("p2", "plugInDetect", slowDetects,
             "a plug-in took up to \((m.plugInDetectMs.max ?? 0) / 1000) s to show (budget \(DailyHealthBudget.plugInDetectMs / 1000) s)")
-        let slowDetail = m.chargingDetailGapMs.max.map { $0 > DailyHealthBudget.chargingDetailGapMs ? 1 : 0 } ?? 0
-        add("p2", "chargingDetailCadence", slowDetail,
+        add("p2", "chargingDetailCadence", overDetailBudget(m.chargingDetailGapMs.max) ? 1 : 0,
             "charging numbers went up to \((m.chargingDetailGapMs.max ?? 0) / 1000) s without a read (budget \(DailyHealthBudget.chargingDetailGapMs / 1000) s)")
+        add(DailyHealthFinding.external, "chargingDetailSignIn", overDetailBudget(m.chargingDetailSignInGapMs.max) ? 1 : 0,
+            "charging numbers waited up to \((m.chargingDetailSignInGapMs.max ?? 0) / 1000) s while ChargePoint had "
+                + "ended the session (expected)")
         for command in DailyHealthBudget.timedCommands {
             guard let p90 = m.commandMs[command]?.p90, p90 > DailyHealthBudget.commandP90Ms else { continue }
             add("p2", "\(command)Latency", 1, "\(command) took \(p90) ms at p90 (budget \(DailyHealthBudget.commandP90Ms) ms)")
@@ -456,6 +546,17 @@ enum DailyHealth {
                 "\(phone.intentsFailed) of \(phone.intents) phone intent runs failed")
         }
         return out
+    }
+
+    /// Whose fault it reads as (QA-127): no internet at home is never put on ChargePoint.
+    private static func unreachableText(_ m: DailyHealthMetrics) -> String {
+        let offline = "no host answered, likely no internet at home"
+        let budget = "(budget \(DailyHealthBudget.unreachablePerDay))"
+        if m.unreachableOffline == 0 { return "\(m.unreachable) ChargePoint calls had no reply \(budget)" }
+        if m.unreachableOffline == m.unreachable {
+            return "\(m.unreachable) calls had no reply: \(offline) \(budget)"
+        }
+        return "\(m.unreachable) ChargePoint calls had no reply, \(m.unreachableOffline) of them while \(offline) \(budget)"
     }
 
     /// "on the wire up to 6.7 s, queued up to 74 ms": one kind of slow call's two parts at their worst.

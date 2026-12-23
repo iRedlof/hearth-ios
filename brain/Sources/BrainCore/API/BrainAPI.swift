@@ -48,8 +48,9 @@ public enum BrainAPIPolicy {
 ///     takes it (else 400). accept, snooze, rejoin, still and done must name the `target` the
 ///     owner was shown, `{phase, stationIds?, deviceId?, port?, startMs?}` (at most 50
 ///     whole-number ids; a key left out is not checked), else 400 (`APIInput.targetRequired`
-///     when it is missing): when ChargePoint shows something else, nothing is sent. `stop` names
-///     its own `{sessionId}`.
+///     when it is missing): when ChargePoint shows something else, nothing is sent. `leave` may
+///     name it (0.3.42, `capabilities.leaveTarget`; checked by `CommandTarget.allowsLeave`). `stop`
+///     names its own `{sessionId}`.
 ///   - `watchOnlyOn` / `watchOnlyOff` are applied at once, before the reply. Off needs the brain
 ///     booted (else 503 `{"error":"brain starting"}`) and signed in with saved credentials
 ///     (else 409 `{"error":"not-signed-in"}`); on before boot is remembered.
@@ -85,7 +86,8 @@ public enum BrainAPIPolicy {
 /// - `POST /v1/push/register` `{deviceId, environment, scope, alertToken?, pushToStartToken?,
 ///   activityTokens?, activityStartedAt?}`: the phone's whole push state (Phase 3b; the start, 0.3.2), 204. Ids and tokens are taken in
 ///   any case and kept in lowercase; no tokens at all forgets the phone. A bad field is 400 naming
-///   the rule only.
+///   the rule only. A phone linked to an account is registered there; under `/v1/accounts/{id}`, another
+///   account's phone is 409.
 /// - `PUT /v1/push/key` `{keyId, teamId, key}` keeps the owner's APNs key and answers 200
 ///   `{"configured":true,"keyId","teamId"}`, never the key; `DELETE /v1/push/key` forgets it (204).
 /// - `POST /v1/phone/diagnostics` (0.3.26, phone scope only): the phone's own record into its
@@ -484,9 +486,10 @@ public struct BrainAPI: Sendable {
             return await refusal(.badRequest, APIInput.phoneDeviceRule)
         }
         do {
-            try await unit.runtime.pushes.register(device, merge: merge)
-            await unit.runtime.noteRegistration()
+            try await host.registerPush(device, merge: merge, on: unit, named: scope != .legacy)
             return Response(status: .noContent)
+        } catch let refused as HostRefusal {
+            return await refusal(refused)
         } catch {
             await log.error("The push tokens of \(device.label) could not be saved: \(error)")
             return await refusal(.internalServerError, "The push tokens could not be saved")

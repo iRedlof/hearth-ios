@@ -524,7 +524,7 @@ public struct HaStateStore: Sendable {
             }
         case .failure(let failure):
             let message = failure.message.isEmpty ? "Couldn't read your home" : failure.message
-            let recoveryMessage = kind == "car" && failure.code == 401 && !beaconNeedsSignIn(message)
+            let recoveryMessage = kind == "car" && haSignedOut(failure) && !beaconNeedsSignIn(message)
                 ? "Sign-in rejected: \(message)" : message
             stored.collectionCaches[kind] = HaCollectionCache(payload: previous?.payload, observedAt: previous?.observedAt,
                 error: recoveryMessage, attemptedAt: now)

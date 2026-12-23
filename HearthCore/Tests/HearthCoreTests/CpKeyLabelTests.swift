@@ -15,7 +15,7 @@ struct CpKeyLabelTests {
     @Test("The key that leaves for the ChargePoint app is short enough for half a row")
     func openKeyIsShort() {
         #expect(cpOpenAppKeyLabel == "Open app")
-        #expect(keys("PENDING_PLUG_IN").map(\.label) == ["Open app", "Leave"])
+        #expect(keys("PENDING_PLUG_IN", snoozes: 0).map(\.label) == ["Open app", "Leave"])
         #expect(keys("DIB_PENDING_PLUG_IN", snoozes: 1).map(\.label) == ["Open app", "Snooze"])
         for phase in ["CHARGING", "PENDING_PLUG_OUT", "OVER_STAYED"] {
             #expect(keys(phase).map(\.label) == ["Open app"])

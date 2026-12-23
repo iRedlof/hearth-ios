@@ -50,12 +50,12 @@ struct CpActionPermitsTests {
         #expect(!cpPermits(.accept, observation: observation("PASS"), now: now))
     }
 
-    @Test("Snooze needs an offer or plug-in phase and a snooze left")
+    @Test("Snooze needs an offer or plug-in phase and no explicit 0 left (QA-104: an unknown count snoozes)")
     func snoozeNeedsAllowance() {
         for phase in ["ACCEPT_PENDING", "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"] {
             #expect(cpPermits(.snooze, observation: observation(phase, snoozesLeft: 1), now: now))
             #expect(!cpPermits(.snooze, observation: observation(phase, snoozesLeft: 0), now: now))
-            #expect(!cpPermits(.snooze, observation: observation(phase), now: now))
+            #expect(cpPermits(.snooze, observation: observation(phase), now: now))
         }
         #expect(!cpPermits(.snooze, observation: observation("IN_QUEUE", snoozesLeft: 2), now: now))
     }

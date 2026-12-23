@@ -202,9 +202,10 @@ extension AccountRuntime {
         var inline: String?
         var placeSkipped = false
         if case .inLine(_, let state, _, _, _) = cpWaitlistFrom(body, nil) {
-            if placeInLineDue(state: state, at: now) {
+            let paced = paceTime(at: now)
+            if placeInLineDue(state: state, at: paced) {
                 inline = await readPlaceInLine()
-                auto.placeInLineReadAt = now
+                auto.placeInLineReadAt = paced
             } else {
                 placeSkipped = true
             }
@@ -222,7 +223,9 @@ extension AccountRuntime {
         if let identity = observation?.identity { await watchHold(identity, charger: next?.offerCharger, held: held) }
         auto.lastIdentity = observation?.identity
         auto.lastIdentityAt = now
-        await journalReadingIfChanged(JournalReading(identity: observation?.identity, spot: next))
+        await journalReadingIfChanged(JournalReading(identity: observation?.identity, spot: next),
+                                      mapped: observation != nil)
+        journalUnreadable(observation == nil)
         auto.pending = observation
         await observePhone(statusJson: body, inline: inline, placeSkipped: placeSkipped)
         // F-98b: only a reading that mapped is a good one: it ends the lapse's warning (and its kept start).
@@ -246,6 +249,16 @@ extension AccountRuntime {
         auto.watchedHold = step.watch
         guard let ended = step.ended else { return }
         await log.warning(HoldWatch.message(ended, held: watched?.charger ?? held))
+    }
+
+    /// What a paced read made at `now`, right after a map read, is timed from (QA-54): the start of
+    /// that map read. The run's map reads start evenly; ChargePoint's replies do not come evenly, and
+    /// timed from the reply, a pace of five reads was as often as not a moment short of over at the
+    /// fifth, and waited a sixth. `now` when no map read started within `LiveReadPolicy.paceSlack`.
+    func paceTime(at now: Date) -> Date {
+        guard let started = lastMapReadAt, started <= now,
+              now.timeIntervalSince(started) <= LiveReadPolicy.paceSlack else { return now }
+        return started
     }
 
     private func placeInLineDue(state: String, at now: Date) -> Bool {

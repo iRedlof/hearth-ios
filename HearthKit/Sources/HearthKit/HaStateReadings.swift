@@ -49,8 +49,8 @@ public func fetchHaStateReadings(_ config: HaConfig, ids: [String],
                     let message = error is CancellationError ? "Refresh interrupted" : friendlyError(error)
                     let reason: HaReadingFailureReason
                     if error is CancellationError { reason = .interrupted }
-                    else if let error = error as? HaError, error.code == 401 { reason = .authentication }
-                    else if let error = error as? HaError, error.code == 404 { reason = .entityNotFound }
+                    else if let error = error as? HaError, error.code == 404, error.message != HaClientText.unavailable { reason = .entityNotFound }
+                    else if haSignedOut(error) { reason = .authentication }
                     else if error is URLError { reason = .transport }
                     else { reason = .other }
                     return (id, old, message, reason)
