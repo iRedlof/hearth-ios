@@ -43,4 +43,20 @@ assert l.unplaced([g for g in groups if g["method"] != "testNearLightsLarge"]) =
 PY
 grep -q 'limit="$(python3 -I "$here/method_limit.py" "$cases_path" "$m")" || limit=3600' "$here/sim_session.sh" && grep -q -- '-gt "$limit" \]' "$here/sim_session.sh" \
   && grep -q 'its limit: $((limit / 60)) min' "$here/sim_session.sh" && echo "ok   the session stops a method at that limit, and says which it was" || { echo "FAIL the session doesn't use the limit"; exit 1; }
+# Safety alerts: off for every method but those whose groups ask for it, set between the Simulator's stop and its start.
+PYTHONPATH="$here" python3 - "$t" "$here" <<'PY' && echo "ok   Safety alerts: on only where a method's groups say so, one key, and set while the Simulator is stopped" || { echo "FAIL safety alerts"; exit 1; }
+import os, plistlib, sys
+import safety_alerts as a
+t, here = sys.argv[1:]; p = os.path.join(t, "Library/Preferences/group.com.rohit.hearth.plist"); held = lambda: plistlib.load(open(p, "rb"))
+assert a.set_switch(t, False) is False and not os.path.exists(p), "a new install is left alone"
+assert a.set_switch(t, True) is False and held() == {a.KEY: True} and a.set_switch(t, True) is True
+plistlib.dump({a.KEY: True, "x": [1]}, open(p, "wb")); assert a.set_switch(t, False) is True and held() == {"x": [1]}
+g = [{"method": "m", "seed": {"safetyAlerts": True}}, {"method": "n", "seed": {}}, {"method": "o"}]
+assert a.wanted(g, "m") and not a.wanted(g, "n") and not a.wanted(g, "o") and not a.wanted(g, "testSelfX")
+try: a.wanted(g + [{"method": "m", "seed": {}}], "m"); raise SystemExit("a method with both was taken")
+except ValueError: pass
+s = open(here + "/sim_session.sh").read(); s = s[s.index("\nmethod)"):]
+assert s.index('simctl shutdown "$udid"') < s.index("safety_alerts.py") < s.rindex('simctl boot "$udid"') < s.index("xcodebuild test-without-building"), "not between the stop and the start"
+assert f'"{a.KEY}"' in open(here + "/../../Shared/HouseFeaturesStore.swift").read(), "the app's own key changed"
+PY
 echo "sim_only: all tests passed"

@@ -209,7 +209,7 @@ rec --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" --out "$t/out2.
 # line by line against the log. sim_session.sh itself runs here, with a stub Simulator and a stub xcodebuild
 # that plays the harness: $PLAY/log is its output, $PLAY/file its result file, $PLAY/rc its exit.
 s="$t/session"; bin="$s/bin"; play="$s/play"; mkdir -p "$bin" "$play" "$s/ev" "$s/w"; export PLAY="$play"
-printf '#!/bin/bash\ncase "$*" in *"list devices"*) echo "{\\"devices\\":{\\"iOS\\":[{\\"udid\\":\\"U-1\\",\\"name\\":\\"tapmatrix-r1\\",\\"state\\":\\"Booted\\",\\"isAvailable\\":true}]}}" ;; esac\nexit 0\n' > "$bin/xcrun"
+printf '#!/bin/bash\ncase "$*" in *"list devices"*) echo "{\\"devices\\":{\\"iOS\\":[{\\"udid\\":\\"U-1\\",\\"name\\":\\"tapmatrix-r1\\",\\"state\\":\\"Booted\\",\\"isAvailable\\":true}]}}" ;; *get_app_container*groups*) printf "group.com.rohit.hearth\\t%%s\\n" "$PLAY/group" ;; esac\nexit 0\n' > "$bin/xcrun"; mkdir -p "$play/group"
 printf '#!/bin/bash\ncat "$PLAY/log"\n[ -f "$PLAY/file" ] && cp "$PLAY/file" "$TEST_RUNNER_TAPMATRIX_RESULTS"\nexit "$(cat "$PLAY/rc")"\n' > "$bin/xcodebuild"
 printf '#!/bin/bash\n[ "$1" = -b ] && shift\nexec "$@"\n' > "$bin/taskpolicy"; printf '#!/bin/bash\n/bin/sleep 0.1\n' > "$bin/sleep"; printf '#!/bin/bash\n' > "$bin/sync"   # the session's 5 s poll and disk sync
 printf '#!/bin/bash\necho "{}"\n' > "$bin/plutil"
@@ -287,6 +287,16 @@ judged launches 1 failed "13 app launches" "results: more app launches than 12 i
 judged end-failed 1 failed "the end line says 1 failed, the results say 0" "results: the end line's failed count must match"
 judged end-old 1 failed "None failed" "results: an end line with no failed count fails the method"
 judged swapped 1 failed "same results" "results: a verdict that differs between log and file fails the method"
+# Safety alerts left on by a method are off again before the next one starts; without the App Group's folder no method starts.
+switch="$play/group/Library/Preferences/group.com.rohit.hearth.plist"; mkdir -p "${switch%/*}"
+python3 -I -c 'import plistlib, sys; plistlib.dump({"houseFeatures.safetyEnabled": True, "widget.blankTaps": 7}, open(sys.argv[1], "wb"))' "$switch"
+python3 -I "$s/play.py" "$play" fine; session testW
+[ "$code" = 0 ] && grep -q "Safety alerts off for this method, left on by an earlier one" <<<"$out" && python3 -I -c 'import plistlib, sys; assert plistlib.load(open(sys.argv[1], "rb")) == {"widget.blankTaps": 7}' "$switch" \
+  && echo "ok   Safety alerts left on by an earlier method are off again, nothing else is touched, and the log says so" || { echo "FAIL safety alerts: $code $out"; exit 1; }
+session testW; [ "$code" = 0 ] && ! grep -q "Safety alerts" <<<"$out" && echo "ok   (control) off already: nothing said" || { echo "FAIL safety alerts, off: $code $out"; exit 1; }
+rm -f "$s/w/test-testW.log"; mv "$play/group" "$play/gone"; session testW; mv "$play/gone" "$play/group"
+[ "$code" = 1 ] && grep -q "NOT STARTED: Safety alerts couldn't be set" <<<"$out" && [ ! -s "$s/w/methods.jsonl" ] && [ ! -s "$s/r.jsonl" ] && [ ! -e "$s/w/test-testW.log" ] \
+  && echo "ok   the switch can't be set: the method isn't started, and has no result" || { echo "FAIL safety alerts, no folder: $code $out"; exit 1; }
 python3 -I "$s/play.py" "$play" none; echo "Test passed" > "$play/log"; session testSelfX
 [ "$code" = 0 ] && grep -q "testSelfX: 0 passed, 0 failed" <<<"$out" && echo "ok   results: a self-test needs no results" || { echo "FAIL self-test: $code $out"; exit 1; }
 # The wait for a calm machine (settle.sh): only when the shard names a record for it, and before the tests, never beside them.

@@ -32,6 +32,9 @@ import json, sys
 print("\n".join(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d.get("name") == sys.argv[1]))' "tapmatrix-$TAPMATRIX_RUN" 2>/dev/null
 }
 
+# Hearth's App Group on the running Simulator: its folder, or nothing.
+app_group() { xcrun simctl get_app_container "$udid" com.rohit.hearth groups 2>/dev/null | awk -F'\t' '$1=="group.com.rohit.hearth"{print $2}'; }
+
 # A case that locked the tiles' record (stub_server.py, lock_tile_record) and never got to free it, as in a stopped run: a folder
 # without write permission can't be deleted with the Simulator.
 free_tiles() {
@@ -99,12 +102,16 @@ method)
   m="$2"; stub="$(cat "$work/stub.url")"
   [ -n "$udid" ] || { log "no Simulator (setup didn't run)"; exit 1; }
   assert_simulator "$udid"
-  xcrun simctl shutdown "$udid" >/dev/null 2>&1; xcrun simctl boot "$udid" >/dev/null 2>&1
+  # Its App Group's folder is told only while it runs. It is the same one after the restart.
+  group="$(app_group)"; [ -n "$group" ] || { xcrun simctl boot "$udid" >/dev/null 2>&1; xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1; group="$(app_group)"; }
+  xcrun simctl shutdown "$udid" >/dev/null 2>&1
+  said="$(python3 -I "$here/safety_alerts.py" "$cases_path" "$m" "$group" 2>&1)" || { log "  $m: NOT STARTED: $said"; exit 1; }
+  [ -z "$said" ] || log "  $m: $said"
+  xcrun simctl boot "$udid" >/dev/null 2>&1
   xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1
   # Each method starts with no brain command in flight: the last one (a hang method's accept, still
   # "working" for 65 s and its "didn't answer" note for 5 min) is the app's record by design, but it
   # leaked into the next method's cards (rerun 3: B-idle drew "Still working…" and lost its Join key).
-  group="$(xcrun simctl get_app_container "$udid" com.rohit.hearth groups 2>/dev/null | awk -F'\t' '$1=="group.com.rohit.hearth"{print $2}')"
   if [ -n "$group" ] && [ -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" ]; then
     rm -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" && log "  $m: the previous method's brain command record cleared"
   fi
