@@ -8,6 +8,9 @@
 # Mac's, on the products that run built, never on a build of this Mac's. It writes no record; publish_part.sh hands
 # the part over, and a joining run on GitHub makes the record.
 #
+# --side b: practice only, a second run beside the first, with its own locks (xcodebuild-b, then sim-04), Simulator, stub and
+# evidence folder. Never recorded, never a part, and never with a Gate or a near-key method: those are timed too closely.
+#
 # To stop it: TERM (or INT) to this script. It ends the running step and starts no other, deletes its
 # Simulator, and only then lets go of the locks. --minutes N does the same by itself (never with a record).
 # Runs on a clean worktree at the commit to record. Mac rules (shared machine):
@@ -103,7 +106,8 @@ sha="$(git rev-parse HEAD)"; short="${sha:0:10}"
 [ "$sha" = "$TAPMATRIX_SHA" ] || { echo "run.sh: the fresh tree is at $sha, not $TAPMATRIX_SHA"; exit 2; }
 # The tree is exactly the commit: nothing changed, nothing untracked (ignored build output aside).
 tree_clean() { [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain --untracked-files=all)" ]; }
-only=""; record=1; keep=0; build=1; scope=""; minutes=""; part=""
+only=""; record=1; keep=0; build=1; scope=""; minutes=""; part=""; side=""
+build_lock=xcodebuild; sim_lock=sim-03
 while [ $# -gt 0 ]; do
   case "$1" in
     --only) only="$2"; shift 2 ;;
@@ -111,6 +115,7 @@ while [ $# -gt 0 ]; do
     --keep) keep=1; shift ;;
     --part) part="$2"; record=0; shift 2 ;;
     --minutes) minutes="$2"; shift 2 ;;
+    --side) side="$2"; shift 2 ;;
     --no-build) build=0; shift ;;   # reuse this commit's DerivedData from an earlier (stopped) run
     # A scoped gate (docs/tap-matrix/scopes.json, owner-approved, one use): only the scope's groups run;
     # every other row is recorded outOfScope. Still a clean gating run.
@@ -137,6 +142,19 @@ if [ -n "$minutes" ]; then
   [ "$record" = 0 ] || { echo "run.sh: a recorded run has no time limit; use --no-record"; exit 2; }
 fi
 tree_clean || { echo "run.sh: the fresh tree isn't exactly $sha"; exit 2; }
+if [ -n "$side" ]; then
+  [ "$side" = b ] || { echo "run.sh: --side takes b, the one second place there is"; exit 2; }
+  # Its evidence never lies beside the first run's, and it builds nothing: the first run's products are tested.
+  if [ "$record" = 1 ] || [ -n "$part$scope" ] || [ "$build" = 1 ] || [ "$keep" = 0 ] || [ -z "$only" ] || [ -z "${TAPMATRIX_EVIDENCE_ROOT:-}" ]; then
+    echo "run.sh: --side b is practice: only with --no-record --no-build --keep, --only and an evidence folder of its own"; exit 2
+  fi
+  python3 -I -c '
+import json, sys
+single = {g["method"] for g in json.load(open(sys.argv[1]))["groups"] if g.get("alone")}
+if bad := [m for m in sys.argv[2].split(",") if m in single or m.startswith("testNear")]: sys.exit("run.sh: %s runs with no other run beside it" % bad[0])' \
+    docs/tap-matrix/cases.json "$only" || exit 2
+  build_lock=xcodebuild-b; sim_lock=sim-04
+fi
 # A Gate needs a Simulator to itself (another card's widget would read while it taps). Each call makes one: a Gate is the only method it names.
 [ -z "$only" ] || python3 -I -c '
 import json, sys
@@ -205,7 +223,7 @@ stop_failed() {   # stop_failed <pid…>
   local who
   log "STOP FAILED: still there 10 s after they were killed:"
   ps -o pid=,ppid=,stat=,args= -p "$(echo "$*" | tr -s ' ' ,)" 2>/dev/null | cut -c1-200 || true
-  for who in xcodebuild sim-03; do
+  for who in "$build_lock" "$sim_lock"; do
     ! grep -q "^tap-matrix.*$short" "/tmp/hearth-locks/$who.who" 2>/dev/null || echo "tap-matrix $short: held by a step that couldn't be ended ($*)" > "/tmp/hearth-locks/$who.who"
   done
 }
@@ -229,7 +247,7 @@ stopped() {
     for i in $(seq 1 20); do kill -0 "$child" 2>/dev/null || break; sleep 0.5; done   # the lock's shell ends, then lockf
     ! kill -0 "$child" 2>/dev/null || stop_tree "$child" || { stop_failed $left; exit 1; }
   fi
-  for who in xcodebuild sim-03; do   # a killed shell can't write that it let go
+  for who in "$build_lock" "$sim_lock"; do   # a killed shell can't write that it let go
     if grep -q "^tap-matrix.*$short" "/tmp/hearth-locks/$who.who" 2>/dev/null; then echo "free (tap-matrix $short stopped $(date +%H:%M:%S))" > "/tmp/hearth-locks/$who.who"; fi
   done
   log "stopped: nothing of this run is left running"
@@ -282,17 +300,17 @@ heavy() {   # heavy <who> <command…>
   # leaves the build lock held by a waiter (2026-12-20: a 2 h rail audit held sim-03 alone).
   local who="$1"; shift
   while :; do
-    waited lockf -k /tmp/hearth-locks/xcodebuild.lock lockf -k -t 0 /tmp/hearth-locks/sim-03.lock bash -c '
-      stopping="$1"; run="$2"; shift 2
+    waited lockf -k "/tmp/hearth-locks/$build_lock.lock" lockf -k -t 0 "/tmp/hearth-locks/$sim_lock.lock" bash -c '
+      stopping="$1"; run="$2"; b="/tmp/hearth-locks/$3.who"; s="/tmp/hearth-locks/$4.who"; shift 4
       [ ! -e "$stopping" ] || exit 143
-      echo "$0 (held $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
+      echo "$0 (held $(date +%H:%M:%S))" | tee "$b" > "$s"
       "$@"; rc=$?
       hold_lock "$stopping" "$run"   # a stop: until the Simulator is deleted
-      echo "free ($0 released $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
+      echo "free ($0 released $(date +%H:%M:%S))" | tee "$b" > "$s"
       [ $rc -eq 75 ] && rc=1   # never mistaken for "the sim lock was busy"
-      exit $rc' "$who" "$stopping" $$ "$@"
+      exit $rc' "$who" "$stopping" $$ "$build_lock" "$sim_lock" "$@"
     local rc=$?
-    [ $rc -eq 75 ] || return $rc   # 75: lockf -t 0 found sim-03 busy
+    [ $rc -eq 75 ] || return $rc   # 75: lockf -t 0 found the sim lock busy
     waited sleep 30
   done
 }
