@@ -4,6 +4,17 @@ import CoreGraphics
 /// is tapped at its point CLOSEST to the key, never at its centre, and the space around a key at set
 /// distances. Pure geometry in screen points, tested by `selfTest` (testSelfNear).
 enum NearPoints {
+    /// Points over a whole tile: just inside its right or lower edge every 3 pt, or its inside every 11 by 14.
+    static func over(_ tile: CGRect, _ what: String) -> [CGPoint] {
+        let across = stride(from: tile.minX + 1, through: tile.maxX - 1, by: 3), down = stride(from: tile.minY + 1, through: tile.maxY - 1, by: 3)
+        switch what {
+        case "right": return down.map { CGPoint(x: tile.maxX - 0.7, y: $0) }
+        case "below": return across.map { CGPoint(x: $0, y: tile.maxY - 0.7) }
+        case "inside": return stride(from: tile.minY + 6, to: tile.maxY, by: 11).flatMap { y in stride(from: tile.minX + 5, to: tile.maxX, by: 14).map { CGPoint(x: $0, y: y) } }
+        default: return []
+        }
+    }
+
     enum Side: String, CaseIterable { case above, below, left, right }
 
     /// How far inside its own edge a point is, so a rounded frame never puts it outside.
@@ -44,6 +55,21 @@ enum NearPoints {
         }
         return CGPoint(x: clamp(key.midX, reading.minX + inset, reading.maxX - inset),
                        y: clamp(key.midY, reading.minY + inset, reading.maxY - inset))
+    }
+
+    /// Points along the reading's side that faces the key, no further than `reach` from it: `most` at the most, about
+    /// `spacing` apart, both ends always. What iOS gives to a key depends on the exact point (2026-12-23: on the Alarm
+    /// card's stamp x 283.7 unlocked and x 274 didn't), so the closest point alone doesn't show that a text is safe.
+    static func facing(in reading: CGRect, to key: CGRect, reach: CGFloat, most: Int, spacing: CGFloat = 10) -> [CGPoint] {
+        let near = nearest(in: reading, to: key), beside = place(of: reading, from: key) == "beside"
+        let low = beside ? max(reading.minY + inset, key.minY - reach) : max(reading.minX + inset, key.minX - reach)
+        let high = beside ? min(reading.maxY - inset, key.maxY + reach) : min(reading.maxX - inset, key.maxX + reach)
+        guard high > low else { return [near] }
+        let count = min(max(2, most), max(2, Int(((high - low) / spacing).rounded()) + 1))
+        return (0..<count).map { n in
+            let along = low + (high - low) * CGFloat(n) / CGFloat(count - 1)
+            return beside ? CGPoint(x: near.x, y: along) : CGPoint(x: along, y: near.y)
+        }
     }
 
     /// The (reading, key) pairs to tap: every one within `limit`; when none is that close, the closest one,
@@ -90,6 +116,18 @@ enum NearPoints {
         let row = CGRect(x: 0, y: 70, width: 100, height: 12)
         guard place(of: row, from: plus) == "beside", nearest(in: row, to: plus) == CGPoint(x: 99, y: 81) else {
             return "a line beside a key isn't tapped at its end"
+        }
+        // The Alarm card's time over Unlock's area: five points along its bottom, x 283.7 (which unlocked) among them.
+        let time = CGRect(x: 262.7, y: 21.7, width: 42, height: 13), door = CGRect(x: 277.3, y: 39, width: 59.3, height: 37.7)
+        let along = facing(in: time, to: door, reach: 15, most: 6)
+        guard along.count == 5, along.allSatisfy({ abs($0.y - 33.7) < 0.01 }), abs(along[2].x - 283.7) < 0.01, abs(along[4].x - 303.7) < 0.01 else {
+            return "the stamp's side facing Unlock isn't tapped along its length: \(along)"
+        }
+        let dense = facing(in: time, to: door, reach: 15, most: 15, spacing: 3).map(\.x)
+        guard dense.count == 14, zip(dense, dense.dropFirst()).allSatisfy({ $1 - $0 < 3.2 }) else { return "a strip 3 pt wide could be missed: \(dense)" }
+        let wide = CGRect(x: 0, y: 40, width: 300, height: 12)
+        guard facing(in: wide, to: plus, reach: 15, most: 3).map(\.x) == [99, 136, 173], facing(in: row, to: plus, reach: 15, most: 3).map(\.x) == [99, 99] else {
+            return "a text's far end is tapped, or a line beside a key not at its end"
         }
         let far = CGRect(x: 0, y: 0, width: 10, height: 10)
         guard chosen([(far, plus), (reading, plus)], limit: 15) == [1] else { return "a far reading was chosen beside a near one" }

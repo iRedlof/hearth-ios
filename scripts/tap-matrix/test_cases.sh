@@ -221,7 +221,7 @@ for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
-            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set())   # each beside the step it qualifies
+            kind = set(s) - {"sent"} - ({"above"} if "tapText" in s and g["surface"] == "cp-widget" else set()) - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {" in open("HearthTapMatrixTests/TapMatrixEngine.swift").read()
@@ -428,7 +428,7 @@ print("ok   QA-177: a rule that finds nothing fails, and a tap is judged before 
 import near_proof as np
 main, head = np.plan("main"), np.plan("head"); known = {g["method"] for g in groups}
 gate, once = np.plan("gate"), np.plan("gate-main"); byMethod = {g["method"]: g for g in near}
-assert set(gate + once) <= known and len(set(gate)) == len(gate) == 23 and len(once) == 4, (len(gate), len(once), set(gate + once) - known)
+assert set(gate + once) <= known and len(set(gate)) == len(gate) == 23 + len(np.faces()) and len(once) == 4, (len(gate), len(once), set(gate + once) - known)
 for sid, st in cases.NEAR.items():   # every card with a safety or thermostat key, and Lights: each key swept and edge-tapped
     if not (st["safety"] or sid.startswith(("Thermo", "Lights"))): assert f"testNear{sid}Gate" not in gate; continue
     g = byMethod[f"testNear{sid}Gate"]["near"]
@@ -439,6 +439,39 @@ assert gate[:3] == ["testNearLightsMediumEdges0", "testNearLightsMediumIdle", "t
 for m in gate[1:3]:
     (r,) = byMethod[m]["near"]; assert r["distances"] == [2] and r["sides"] == ["above"] and r["expect"] == {"outcome": "noop", "noReads": True, "quietFor": 35}, r
 q = fn("judge"); q = q[q.index('expect["quietFor"]'):]; assert q.index("Since(lastTap)") < q.index("log = stubLog(since: seq)") < q.index("Self.staysQuiet(") < q.index("Self.caught("), "the log is read again only once the watch is over"
+# The wrong unlock of 2026-12-23: every card's stamp and texts are tapped along the side that faces a key, before the merge.
+for sid in cases.NEAR:
+    assert f"testNear{sid}Faces" in gate, sid
+    assert [(r["mode"], r["keys"], r["row"], r["most"]) for r in byMethod[f"testNear{sid}Faces"]["near"]] == [("facing", ".", "W-NEAR-STAMP", 6), ("facing", ".", "W-NEAR-TEXT", 3)], sid
+    dense = [r for r in byMethod.get(f"testNear{sid}Spots", {"near": []})["near"]]
+    if sid.startswith("Alarm"): assert [(r["spacing"], r["most"], r["middle"]) for r in dense] == [(3, 15, 5)], sid
+    elif sid.startswith("Lights"): assert [r["middle"] for r in dense] == [3], sid
+assert {g["seed"]["stage"] for g in near if g["method"] == "testNearChargePointFaces"} == set(cases.NEAR_CP)
+for sid, keys in (("B-idle", {"Auto-run", "Cancel", "Join"}), ("01-joined-no-place", {"Not yet", "Leave"})):
+    (g,) = [g for g in near if g["id"] == f"near:ChargePoint-{sid}:Question"]
+    steps = [c["target"]["steps"] for c in g["cases"]]
+    assert {(s[-1]["above"]["key"], s[-1]["above"]["pt"]) for s in steps} == {(k, pt) for k in keys for pt in (1, 2, 5)} and all("stepOpen" in s[1] for s in steps) and all(c["expect"]["outcome"] == "noop" for c in g["cases"]), sid
+held = byMethod["testNearAlarmHeld"]; assert held["seed"]["serviceMode"] == "hang" and all(c["expect"]["service"] == "cover.open_cover" and c["expect"]["exact"] and c["expect"]["count"] == 1 and c["target"]["steps"][0]["tapWaiting"]["caught"] for c in held["cases"])
+for f in ("Medium", "Large"):   # the waiting tile whole, and that it is a key again: with no answer, a quick one and a late one
+    tiles = {n: [c["target"]["steps"][0]["tapTile"] for c in byMethod[f"testNearLights{f}{n}"]["cases"]] for n in ("Waiting", "Answered", "Late")}
+    assert [t["over"] for t in tiles["Waiting"]] == ["right", "below", "inside"] and all(ts[-1]["again"] for ts in tiles.values()), f
+    assert byMethod[f"testNearLights{f}Waiting"]["seed"]["confirmAfter"] > 60 and byMethod[f"testNearLights{f}Answered"]["seed"]["confirmAfter"] < 3, f
+j = fn("judge"); assert "if let was = waitingBlankTaps {" in j and "waitingBlankTaps = nil" in eng and "if taken != was + waitingTaps { pass = false }" in j[j.index("if let was = waitingBlankTaps {"):]
+# What moves (2026-12-23): the bar every 3 pt up to Stop's area, the line, both locks; pictured before and after; one command only.
+xs = lambda m, shows: sorted(x for c in byMethod[m]["cases"] for t in [c["target"]["steps"][0]["tapWaiting"]] if t["shows"] == shows for x in t["across"])
+for m, command in (("testNearAlarmGarageRuns", "cover.open_cover"), ("testNearAlarmArmedGarageRuns", "cover.close_cover")):
+    assert xs(m, "bar") == list(range(1, 136, 3))[:len(xs(m, "bar"))] and max(xs(m, "bar")) >= 130 and len(xs(m, "line")) >= 20, (m, xs(m, "bar"))
+    assert {c["expect"]["service"] for c in byMethod[m]["cases"]} == {command} and not byMethod[m].get("proofOnly"), m
+for m, command in (("testNearAlarmLockRuns", "lock.unlock"), ("testNearAlarmArmedLockRuns", "lock.lock")):
+    assert xs(m, "line") and xs(m, "ring") and {c["expect"]["service"] for c in byMethod[m]["cases"]} == {command} and not byMethod[m].get("proofOnly"), m
+assert all(c["expect"]["exact"] and c["expect"]["count"] == 1 for g in near for c in g["cases"] if c["row"] == "W-NEAR-MOVING")
+stop = byMethod["testNearAlarmStop"]["cases"] + byMethod["testNearAlarmStop2"]["cases"]
+assert len(stop) == 7 and {c["expect"]["service"] for c in stop} == {"cover.stop_cover"} and {c["target"]["steps"][-1]["tapInside"].get("side") for c in stop} == {None, "above", "below", "left", "right"}
+assert eng.count("NOT PROVEN: no ") == 3, "taps count only when what moves was drawn"
+print("ok   QA-177: what moves is tapped densely while it is drawn, and the keys beside it keep their edges")
+# On main a key takes taps where it is drawn, never in the area planned for the fix; on the fix no rule may say so.
+assert all(r.get("drawn") for m in once for r in byMethod[m]["near"]) and {g["method"] for g in near for r in g.get("near", []) if r.get("drawn")} == set(once)
+print("ok   QA-177: every card's texts are tapped along their sides, and main's points are measured from the keys as drawn")
 print("ok   QA-177: before the merge every lock, garage, alarm, thermostat and Lights key is swept and tapped inside its edges")
 assert len(set(main)) == len(main) and len(set(head)) == len(head) and set(main) | set(head) <= known, set(main + head) - known
 count = lambda ms, stem: sum(bool(re.fullmatch(stem + r"(P[0-9])?", m)) for m in ms)

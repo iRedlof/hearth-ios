@@ -42,7 +42,7 @@ def plan(which, sent=frozenset()):
         # The Lights tiles' own taps before all: a tap on a key still acts there, which every "nothing sent" beside one rests on.
         edges = [f"testNear{sid}Edges{i // 2}" for sid in order for i in range(0, len(cases.NEAR[sid]["keys"]), 2)]
         idle = [f"testNear{sid}Idle" for sid in cases.NEAR_IDLE]   # no read in the 35 s after a tap on empty space
-        return edges[:1] + idle + [f"testNear{sid}Gate" for sid in order] + ["testNearWorking"] + edges[1:]
+        return edges[:1] + idle + [f"testNear{sid}Gate" for sid in order] + ["testNearWorking"] + edges[1:] + faces()
     out = []
     for sid, st in cases.NEAR.items():
         times = TIMES[st["safety"]]
@@ -65,6 +65,15 @@ def plan(which, sent=frozenset()):
     elif ("ChargePoint", None) in sent:
         out += cp_methods(first=2)
     return out
+
+
+def faces():
+    """The wrong unlock of 2026-12-23: the exact spots first, what waits, the keys beside the catcher, then every card's texts."""
+    spots = [f"testNear{sid}Spots" for sid in cases.NEAR if cases.spots(sid)]
+    return (["testNearAlarmSpots", "testNearAlarmHeld"] + [f"testNear{sid}{name}" for sid, name in cases.NEAR_MOVING] +
+            ["testNearAlarmStop", "testNearAlarmStop2", "testNearAlarmArmByBar", "testNearAlarmArmedDisarmByBar"] + [m for m in spots if m != "testNearAlarmSpots"] +
+            [*[f"testNearLights{family}{what}" for family in ("Medium", "Large") for what in ("Waiting", "Answered", "Late")], "testNearChargePointQuestionIdle", "testNearChargePointQuestionPlace",
+             "testNearChargePointInside", "testNearRefreshInside"] + [f"testNear{sid}Faces" for sid in cases.NEAR] + ["testNearChargePointFaces"])
 
 
 def cp_methods(first=1):

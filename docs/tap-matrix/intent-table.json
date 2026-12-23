@@ -2071,6 +2071,15 @@
    "today": "the live key's enlarged touch area may take it"
   },
   {
+   "context": "Alarm · while Hearth's own garage or front door command runs, disarmed and armed",
+   "expected": "no-op: only the first command is ever sent",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-MOVING",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the garage's moving bar, the line that ticks and the ring in the pressed key, about every 3 to 8 pt",
+   "today": "on #290 before its fix a tap on the bar or the line armed the home (2026-12-23)"
+  },
+  {
    "context": "every widget and size · each key and tile that sends",
    "expected": "no-op",
    "flag": "NEW (QA-177; measured by the harness)",

@@ -387,7 +387,7 @@ final class TapMatrix {
         if let overlay = systemOverlay() {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
-        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; flowReadsFrom = nil; heldTimes = nil
+        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; tileOpenings = nil; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil
         moving = (expect["moving"] as? [String: Any]).map(Moving.init)
         guard perform(target, frame: f) else {
@@ -494,7 +494,12 @@ final class TapMatrix {
                         if flowBlankTaps == -1 { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
                         if atRest { flowReadsFrom = quietAt }
                     }
-                    guard el.tap() else { return false }
+                    if let above = step["above"] as? [String: Any] {   // the text reaches down to a key: `pt` above that key
+                        guard let name = above["key"] as? String, let pt = above["pt"] as? Double, let key = waitLiveButton(name, in: frame, timeout: 4) else { return false }
+                        tap(CGPoint(x: key.frame.midX, y: key.frame.minY - pt))
+                    } else {
+                        guard el.tap() else { return false }
+                    }
                     if var open = openStep {
                         // A redraw shows ~2 s late (review of a03c60a3): the step is read again and again until 3 s after
                         // the tap, before it closes by itself 10 s after it opened.
@@ -516,6 +521,59 @@ final class TapMatrix {
                     flowBlankTaps = blankTaps()
                     if flowBlankTaps == -1 { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
                     tap(NearPoints.nearest(in: hits[0].frame, to: keys[0].frame))
+                } else if let wait = step["tapWaiting"] as? [String: Any] {
+                    // An element's middle, then a point `inside` its `side` while its command waits: it may be no key by then,
+                    // and no read of the card fits in that, so both points come from the read before.
+                    let items = labels(in: frame), pattern = wait["match"] as? String ?? "$^", hits = items.filter { $0.isButton && $0.label.range(of: pattern, options: .regularExpression) != nil }
+                    guard hits.count == 1 else { lastAmbiguity = "\(hits.count) keys match /\(pattern)/ on the card"; return false }
+                    let key = hits[0].frame, middle = CGPoint(x: key.midX, y: key.midY)
+                    // `text`: the second point is the middle of that text's lower edge instead.
+                    let named = wait["text"] as? String, texts = named.map { t in items.filter { !$0.isButton && $0.label.range(of: t, options: .regularExpression) != nil } }
+                    if let named, texts?.count != 1 { lastAmbiguity = "\(texts?.count ?? 0) texts match /\(named)/ on the card"; return false }
+                    tap(middle)
+                    let next = Date().addingTimeInterval(wait["after"] as? Double ?? 1.5)
+                    if wait["caught"] as? Bool == true {
+                        waitingBlankTaps = blankTaps()
+                        if waitingBlankTaps == -1 { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
+                    }
+                    Thread.sleep(until: next)
+                    let side = (wait["side"] as? String).flatMap(NearPoints.Side.init(rawValue:))
+                    if let over = wait["over"] as? String, let up = wait["up"] as? Double, let across = wait["across"] as? [Double] {
+                        // Points on what lies `up` over another key (the garage's moving bar), each `across` from that key's left.
+                        let below = items.filter { $0.isButton && $0.label.range(of: over, options: .regularExpression) != nil }
+                        guard below.count == 1 else { lastAmbiguity = "\(below.count) keys match /\(over)/ on the card"; return false }
+                        let points = across.map { CGPoint(x: below[0].frame.minX + $0, y: below[0].frame.minY - up) }, shows = wait["shows"] as? String ?? "?"
+                        // What moves must be drawn before the first tap and after the last, or the taps prove nothing.
+                        guard moves(shows, along: points, in: frame, picture: "first") else { lastAmbiguity = "NOT PROVEN: no \(shows) drawn before the taps"; return false }
+                        for p in points { tap(p); Thread.sleep(forTimeInterval: 0.35) }
+                        waitingTaps = points.count
+                        guard moves(shows, along: points, in: frame, picture: "last") else { lastAmbiguity = "NOT PROVEN: no \(shows) drawn after the taps"; return false }
+                        continue
+                    }
+                    waitingTaps = 1
+                    tap(texts.map { CGPoint(x: $0[0].frame.midX, y: $0[0].frame.maxY - NearPoints.inset) } ?? side.flatMap { NearPoints.edges(key: key, sides: [$0], centre: false, inset: wait["inside"] as? Double ?? 1).first?.at } ?? middle)
+                } else if let tile = step["tapTile"] as? [String: Any] {
+                    if let fault = tapTile(tile, in: frame) { lastAmbiguity = fault; return false }
+                } else if let inside = step["tapInside"] as? [String: Any] {
+                    // Just inside one side of a key: what lies beside it must not take that tap.
+                    guard let label = inside["key"] as? String, let el = waitLiveButton(label, in: frame, timeout: 8) else { return false }
+                    var area = el.frame
+                    if catcher != "chargePoint" {   // a key that grows: just inside its planned area (ChargePoint's don't, and its step lasts 10 s)
+                        let items = labels(in: frame), own = items.filter { $0.isButton && $0.label == label }
+                        guard own.count == 1, let planned = Self.touchAreas(own, items: items, card: frame)?.first else {
+                            lastAmbiguity = "\(own.count) keys '\(label)', or it isn't where it is planned"; return false
+                        }
+                        area = planned
+                    }
+                    if let shows = inside["beside"] as? String {   // the key beside what moves: that must be drawn now
+                        let y = area.maxY - 0.7, bar = [CGPoint(x: frame.minX + 150, y: frame.minY + 117.6), CGPoint(x: frame.minX + 200, y: frame.minY + 117.6)]
+                        guard moves(shows, along: bar, in: frame, picture: "key") else { lastAmbiguity = "NOT PROVEN: no \(shows) drawn beside \(label), whose area ends at \(y)"; return false }
+                    }
+                    let side = (inside["side"] as? String).flatMap(NearPoints.Side.init(rawValue:))
+                    if let at = inside["at"] as? [Double], at.count == 2 {
+                        tap(CGPoint(x: area.minX + area.width * at[0], y: area.minY + area.height * at[1])); continue
+                    }
+                    tap(side.map { NearPoints.edges(key: area, sides: [$0], centre: false, inset: NearPoints.inset)[0].at } ?? CGPoint(x: area.midX, y: area.midY))
                 } else if let pattern = step["tapKey"] as? String {
                     // A key whose label carries a live value ("Raise heat setpoint, now 72°"): by pattern, one match only.
                     let hits = labels(in: frame).filter { $0.isButton && $0.label.range(of: pattern, options: .regularExpression) != nil }
@@ -925,6 +983,11 @@ final class TapMatrix {
     /// The catcher's count just before a flow's tap beside a live key (`tapTextNear`); nil: no such tap in this
     /// case, or a build without a catcher.
     private var flowBlankTaps: Int?
+    /// The same just before a flow's tap on an element that waits (`tapWaiting`): that tap is the catcher's, and nothing more is sent.
+    private var waitingBlankTaps: Int?
+    private var waitingTaps = 1
+    /// How often a tile was made to wait (`tapTile`), each time by one command of its own, and how long after each it was a key again.
+    private var tileOpenings: (sent: Int, back: [Double])?
     /// When the first command was sent, and just before and after the second tap (`tapHeld`), all on this Mac's clock;
     /// and whether the app's log shows it refused that tap.
     private var heldTimes: (sent: Double, tapping: Double, tapped: Double, refused: Bool)?
@@ -936,6 +999,70 @@ final class TapMatrix {
     private var catcherRead: (from: Int, tapped: Date)?
     private static let catcherReadLimit: TimeInterval = 35
     private var lastTap = Date.distantPast
+
+    /// A tile that waits for Home Assistant is no key: every point `over` it (its "right" or "below" edge every 3 pt, or its
+    /// "inside") is the catcher's. It waits 10 s, so it is tapped again whenever it is a key again, which is timed each time and
+    /// may take `limit` seconds. `again`: at the end one more tap, which must act. Nil, or what went wrong.
+    private func tapTile(_ tile: [String: Any], in frame: CGRect) -> String? {
+        let name = tile["name"] as? String ?? "?", back = tile["back"] as? String ?? "?", limit = tile["limit"] as? Double ?? 15
+        let hits = labels(in: frame).filter { $0.isButton && $0.label.hasPrefix(name + ", ") }
+        guard hits.count == 1, let scope = scopeFor(frame) else { return "\(hits.count) keys named \(name) on the card" }
+        let key = hits[0].frame, middle = CGPoint(x: key.midX, y: key.midY)
+        var left = (tile["over"] as? String).map { NearPoints.over(key, $0) } ?? []
+        let all = left.count, waits = tile["waits"] as? Bool ?? true
+        if waits {
+            guard let was = blankTaps(), was != -1 else { return "NOT TAPPED: the catcher's count can't be read" }
+            waitingBlankTaps = was; waitingTaps = all
+        }
+        // By the drawn words alone: which kind of element they are is the very thing in question.
+        let waiting = scope.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS 'Turning o'", name + ", "))
+        let live = scope.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", back))
+        var sent = 0, times: [Double] = []
+        repeat {
+            let before = left.count
+            tap(middle); sent += 1
+            let tapped = Date()
+            func passed() -> TimeInterval { Date().timeIntervalSince(tapped) }
+            if waits {
+                while waiting.count == 0, passed() < 8 { Thread.sleep(forTimeInterval: 0.1) }
+                guard waiting.count > 0 else { return "NOT PROVEN: \(name) wasn't drawn waiting within 8 s of tap \(sent)" }
+                while !left.isEmpty, passed() < 8 { tap(left.removeFirst()); Thread.sleep(forTimeInterval: 0.2) }
+                if all > 0, left.count == before { return "NOT PROVEN: \(name) waited too late for a tap on it (\(String(format: "%.1f", passed())) s)" }
+                while waiting.count > 0, passed() < 60 { Thread.sleep(forTimeInterval: 0.1) }
+            }
+            while live.count == 0, passed() < 60 { Thread.sleep(forTimeInterval: 0.1) }
+            times.append(passed())
+            NSLog("TAPMATRIX %@", String(format: "\(name) is a key again %.1f s after its tap", passed()))
+            tileOpenings = (sent, times)
+            guard passed() <= limit else { return String(format: "\(name) was no key again for %.1f s, %.0f are allowed", passed(), limit) }
+        } while !left.isEmpty
+        if tile["again"] as? Bool == true { tap(middle); sent += 1; tileOpenings = (sent, times) }
+        return nil
+    }
+
+    /// Whether the garage's moving "bar" is drawn through `points` (its colour differs from the row's 5 pt above it), or a
+    /// step's "line" or a pressed key's "ring" (their words, by live query). The picture is kept as evidence.
+    private func moves(_ what: String, along points: [CGPoint], in frame: CGRect, picture name: String) -> Bool {
+        let shot = XCUIScreen.main.screenshot()
+        do { try shot.pngRepresentation.write(to: Render.outputDir.appendingPathComponent("tapmatrix__moving__\(Self.slug(currentCase ?? "case"))__\(name).png")) }
+        catch { NSLog("TAPMATRIX %@", "the picture of what moves wasn't saved: \(error)"); return false }
+        guard what == "bar" else {
+            guard let scope = scopeFor(frame) else { return false }
+            let words = what == "ring" ? "label ENDSWITH 'ing…'" : "label CONTAINS 'Waiting for' OR label CONTAINS 'Confirming' OR label CONTAINS ' garage…' OR label CONTAINS ' front door…'"
+            return scope.staticTexts.matching(NSPredicate(format: words)).count > 0
+        }
+        guard let image = shot.image.cgImage, !points.isEmpty else { return false }
+        let scale = shot.image.scale, card = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale).integral
+        guard let crop = image.cropping(to: card),
+              let pic = Self.picture(crop, scale: scale, origin: CGPoint(x: card.minX / scale, y: card.minY / scale), countdowns: [], working: []) else { return false }
+        func colour(_ p: CGPoint) -> [Int] {
+            let x = min(max(Int((p.x - frame.minX) * scale), 0), pic.width - 1), y = min(max(Int((p.y - frame.minY) * scale), 0), pic.height - 1)
+            return (0..<3).map { Int(pic.pixels[(y * pic.width + x) * 4 + $0]) }
+        }
+        return points.allSatisfy { p in
+            zip(colour(p), colour(CGPoint(x: p.x, y: p.y - 5))).map { abs($0 - $1) }.reduce(0, +) >= 12
+        }
+    }
 
     private struct NearTap { let row: String, target: String, offset: CGVector, expect: [String: Any], key: Item, keyAt: CGRect }
 
@@ -976,7 +1103,7 @@ final class TapMatrix {
     }
 
     /// The taps one near-key rule makes on the card `items` (offsets from the card's corner). `mode`:
-    /// reading (each reading, at its point closest to each key), sweep (set distances outside each key)
+    /// reading (each reading, at its point closest to each key), facing (points along the reading's side), sweep (set distances outside each key)
     /// or edges (just inside each key's edges). A key that grows (`NearAreas`) is measured by its planned area: inside
     /// it exactly that key acts, in the gap beside it none does. `reported`: also the middle of the frame iOS reports,
     /// where VoiceOver activates it.
@@ -989,7 +1116,10 @@ final class TapMatrix {
         let unusable = rule["unusable"] as? Bool == true
         let keys = (unusable ? items.filter { !$0.isButton } : buttons).filter { matches(rule["keys"] as? String ?? "$^", $0.label) }
         let sides = (rule["sides"] as? [String])?.compactMap(NearPoints.Side.init(rawValue:)) ?? NearPoints.Side.allCases
-        guard let areas = touchAreas(buttons, items: items, card: f), let keyAreas = touchAreas(keys, items: items, card: f) else { return ([], []) }   // the rule fails
+        // `drawn`: a build whose keys don't grow (main before #290) takes taps where it draws them.
+        let drawn = rule["drawn"] as? Bool == true
+        guard let areas = drawn ? buttons.map(\.frame) : touchAreas(buttons, items: items, card: f),
+              let keyAreas = drawn ? keys.map(\.frame) : touchAreas(keys, items: items, card: f) else { return ([], []) }   // the rule fails
         var taps: [NearTap] = [], skipped: [String] = []
         func add(_ target: String, _ p: CGPoint, _ key: Item, _ wanted: [String: Any]) {
             var expect = wanted
@@ -999,7 +1129,7 @@ final class TapMatrix {
         }
         for (key, area) in zip(keys, keyAreas) {
             switch rule["mode"] as? String {
-            case "reading":
+            case "reading", "facing":
                 let wanted = rule["reading"] as? String ?? ".", places = rule["places"] as? [String] ?? ["above", "beside", "below"]
                 // A control's own words are the control, never a reading, unless the rule says the reading is one
                 // (`links`: #290's small Thermostat draws its room readings as one link).
@@ -1017,9 +1147,16 @@ final class TapMatrix {
                 }
                 if picked.isEmpty { return ([], skipped) }   // a key the rule names has no reading: the rule fails
                 for n in picked {
-                    let r = readings[n]
-                    add("'\(r.label)' \(Int(NearPoints.gap(r.frame, area).rounded())) pt from \(key.label)",
-                        NearPoints.nearest(in: r.frame, to: area), key, expect)
+                    let r = readings[n], name = "'\(r.label)' \(Int(NearPoints.gap(r.frame, area).rounded())) pt from \(key.label)"
+                    guard rule["mode"] as? String == "facing" else { add(name, NearPoints.nearest(in: r.frame, to: area), key, expect); continue }
+                    let most = rule["most"] as? Int ?? 3, beside = NearPoints.place(of: r.frame, from: area) == "beside"
+                    let along = NearPoints.facing(in: r.frame, to: area, reach: within, most: most, spacing: rule["spacing"] as? Double ?? 10)
+                    for (i, p) in along.enumerated() { add("\(name), \(i + 1) of \(along.count) along its side", p, key, expect) }
+                    // The middle of a text over or under a key, again and again (where the stamp unlocked).
+                    if !beside, let again = rule["middle"] as? Int {
+                        let p = CGPoint(x: r.frame.midX, y: NearPoints.nearest(in: r.frame, to: area).y)
+                        for i in 1...again { add("\(name), its middle, tap \(i) of \(again)", p, key, expect) }
+                    }
                 }
             case "sweep":
                 let distances = (rule["distances"] as? [Double] ?? []).map { CGFloat($0) }
@@ -1464,7 +1601,16 @@ final class TapMatrix {
             }
             pass = noSheet && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty && cardStays
         case "sends":
-            pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
+            let want = tileOpenings.map { expect.merging(["count": $0.sent]) { $1 } } ?? expect   // one command for each time it was made to wait
+            pass = front == "springboard" && log.opens.isEmpty && log.matches(want)
+            if let was = waitingBlankTaps {
+                let taken = blankTaps() ?? -1
+                if taken != was + waitingTaps { pass = false }
+                stepDetail = " the \(waitingTaps) taps while it waited taken by the catcher: \(was) → \(taken)"
+            }
+            if let tile = tileOpenings {
+                stepDetail += " \(tile.sent) commands of its own; a key again after " + tile.back.map { String(format: "%.1f", $0) }.joined(separator: ", ") + " s"
+            }
             if let held = heldTimes {   // the second tap: taken by the key, refused by the app
                 let was = flowBlankTaps ?? -1, taken = blankTaps() ?? -1
                 pass = pass && Self.secondTap(log: log, expect: expect, was: was, taken: taken, refused: held.refused)

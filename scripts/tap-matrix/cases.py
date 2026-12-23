@@ -517,7 +517,7 @@ WIDGET_CASES = {
                    # The thermostat screen needs the widget's own ticket (ThermostatNavigation), so it starts here.
                    ("APP-THERMO", flow(TAP("Readings ›"), WAIT(3), MARK, {"appTap": "Raise"}),
                     expect("appSends", service="climate.set_temperature"))],
-    "Lights": [("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen"), WAIT(0.4), TAP("Kitchen")),
+    "Lights": [("W-LIGHTS-TILE-PENDING", flow({"tapWaiting": {"match": "^Kitchen, ", "after": 0.4}}),
                 expect("sends", service="light.", count=1, exact=True))],
 }
 # Home Assistant signed out (the stub answers 401): the setup keys, and rails that promise a tap.
@@ -639,6 +639,12 @@ def reading(row, keys, e, places=("above", "beside", "below"), words=".", links=
     return {"mode": "reading", "row": row, "keys": keys, "least": least, "reading": words, "places": list(places), "within": 20, "links": links, "expect": e}
 
 
+def facing(row, words, most, **more):
+    """Points along the side of each text that faces a key near it, not only the closest one: what iOS gives to a key
+    depends on the exact point (2026-12-23: a tap on the Alarm card's stamp unlocked at one x and not 10 pt beside it)."""
+    return {"mode": "facing", "row": row, "keys": ANY_KEY, "reading": words, "places": ["above", "beside", "below"], "within": 15, "most": most, **more, "expect": NOTHING}
+
+
 def sweep(keys, distances, sides=None):
     return {"mode": "sweep", "row": "W-NEAR-SWEEP", "keys": keys, "distances": distances, "sides": sides or SIDES, "expect": NOTHING}
 
@@ -647,11 +653,19 @@ def edges(keys, e, sides=None):
     return {"mode": "edges", "row": "W-NEAR-EDGE", "keys": keys, "sides": sides or SIDES, "centre": False, "expect": e}
 
 
+TIME_WORDS = r"^[0-9]{1,2}:[0-9]{2}\s[AP]M$"
 STAMP_WORDS = r"^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\s[AP]M)$"
+OTHER_WORDS = r"^(?!Checked$|Checking$|[0-9]{1,2}:[0-9]{2}\s[AP]M$)"
 # On every card: the stamp against every key near it (measured on main: a tap on Lights' time switched the
 # "Porch" tile, 11.8 pt below), then every other text (title, rail, row, notice) against every key near it.
 HEADER = [reading("W-NEAR-STAMP", ANY_KEY, NOTHING, words=STAMP_WORDS)]
-TEXTS = HEADER + [reading("W-NEAR-TEXT", ANY_KEY, NOTHING, words=r"^(?!Checked$|Checking$|[0-9]{1,2}:[0-9]{2}\s[AP]M$)")]
+TEXTS = HEADER + [reading("W-NEAR-TEXT", ANY_KEY, NOTHING, words=OTHER_WORDS)]
+FACES = [facing("W-NEAR-STAMP", STAMP_WORDS, 6), facing("W-NEAR-TEXT", OTHER_WORDS, 3)]
+# The strip that unlocked was under 10 pt wide (x 274 and 304 didn't): over the Alarm card's keys the time is tapped every
+# 3 pt, and its middle, where it unlocked, five times; on Lights, where the middle switched "Porch", three times.
+def spots(sid):
+    if sid.startswith("Alarm"): return [facing("W-NEAR-STAMP", TIME_WORDS, 15, spacing=3, middle=5)]
+    return [facing("W-NEAR-STAMP", TIME_WORDS, 3, middle=3)] if sid.startswith("Lights") else []
 ALARM_SENDS = lambda service: sends("alarm_control_panel." + service, call(".", "alarm_control_panel." + service, ALARM))
 LIGHT_TILES = [(tiles(DEMO_LIGHTS, r"On( · [0-9]+%)?|Off"), sends("light.", *[c for n, e in zip(DEMO_LIGHTS, LIGHT_IDS) for c in TOGGLED(n, e)]))]
 FAV_TILES = [(tiles(DEMO_FAVOURITES, "On|Off"), sends(".turn_", *[c for n, e in zip(DEMO_FAVOURITES, FAV_IDS) for c in TOGGLED(n, e)]))]
@@ -731,6 +745,68 @@ NEAR_WORKING = [
      expect("busy", all=["Locking…"])),
     ("W-NEAR-WORKING", flow(TAP("Arm home"), WAIT(1.5), SENT("alarm_control_panel.alarm_arm_home"), NEAR_TEXT("^Working…", "^Open Garage$")),
      expect("busy", all=["Working…"]))]
+# ChargePoint's question reaches down to its keys: on main a tap 1 to 6 pt above one ran it (joinAuto, 2026-12-23).
+# Tapped on the open question, which must be open and unchanged before and after.
+def question(key, title, keys):
+    return [("CPB-STEP-TEXT", flow(TAP(key), STEP_OPEN(title, *keys), {"tapText": f"^{re.escape(title)}$", "above": {"key": k, "pt": pt}}), expect("noop"))
+            for pt in (1, 2, 5) for k in keys]
+
+
+NEAR_QUESTIONS = {"B-idle": question("Join", "Join the waitlist?", ["Auto-run", "Cancel", "Join"]), "01-joined-no-place": question("Leave", "Tap Leave again to give up your place", ["Not yet", "Leave"])}
+# A waiting Lights tile is no key, and it stands 6 pt from its neighbours: a tap in its middle or by an edge sends nothing more.
+TILE = lambda **o: flow({"tapTile": dict({"name": "Kitchen"}, **o)})
+LIT_AGAIN, OUT = "Kitchen, On", "Kitchen, Off"   # how its key's label begins
+LIGHTS_ONLY = lambda: expect("sends", service="light.", entity="light.kitchen", count=1, exact=True)   # one for each time it was made to wait
+# No answer (Home Assistant shows the change far too late): its own wait ends it after 10 s.
+NEAR_WAITING = [("W-LIGHTS-TILE-PENDING", TILE(over=over, back=LIT_AGAIN, again=over == "inside"), LIGHTS_ONLY()) for over in ("right", "below", "inside")]
+# An answer in 1 s, before the widget has said "Turning off…"; and one in 5 s, after the tap's own 3 s of looking.
+NEAR_ANSWERED = {"Answered": (1, [("W-LIGHTS-TILE-PENDING", TILE(waits=False, back=OUT, limit=8, again=True), LIGHTS_ONLY())]),
+                 "Late": (5, [("W-LIGHTS-TILE-PENDING", TILE(waits=False, back=OUT, limit=30, again=True), LIGHTS_ONLY())])}
+# The stamp while its look is really waiting: the garage's command gets no answer yet (stub "hang"), and the time is tapped at
+# the middle of its lower edge, over Unlock, where it unlocked. Only the garage's own command may be sent.
+NEAR_HELD = [("W-NEAR-STAMP", flow({"tapWaiting": {"match": "^Open Garage$", "text": TIME_WORDS, "after": after, "caught": True}}),
+              expect("sends", service="cover.open_cover", entity=GARAGE, count=1, exact=True)) for after in (1.5, 3, 5)]
+# What lies beside a key must leave the key its own edge: ↻ beside the stamp, the answers under the question.
+INSIDE = lambda key, side: {"tapInside": {"key": key, "side": side}}
+NEAR_INSIDE = [("CPB-JOINSTEP-CANCEL", flow(TAP("Join"), WAIT(1.6), INSIDE("Cancel", "above")), expect("closes")),
+               ("CPB-JOINSTEP-AUTORUN", flow(TAP("Join"), WAIT(1.6), INSIDE("Auto-run", "above")), expect("sends", command="joinAuto", count=1)),
+               ("CPB-JOINSTEP-JOIN", flow(TAP("Join"), WAIT(1.6), INSIDE("Join", "above")), expect("sends", command="join", count=1)),
+               ("CPB-ALL-REFRESH", flow(INSIDE("Check again", "left")), expect("reads"))]
+# While Hearth's own garage command runs, its row draws a moving bar and a line that ticks; the front door's row ticks too. On
+# #290 before its fix, taps on the bar and the line armed the home (x 198, 270 and 176, 2026-12-23). Each opening is tapped
+# about every 1.5 s; the catcher takes every tap, and only the first command is ever sent. `up` is measured from the
+# key below: the arm keys are drawn at 124.3 (the bar's middle is 6.7 pt over them, the line's lower edge 10.9), the garage's
+# key is reported at 80.7. The bar is tapped up to Stop's area, which is Stop's own (NEAR_STOP).
+def moving(key, command, entity, after, below, up, across, shows):
+    return ("W-NEAR-MOVING", flow({"tapWaiting": {"match": key, "after": after, "caught": True, "over": below, "up": up, "across": across, "shows": shows}}),
+            expect("sends", service=command, entity=entity, count=1, exact=True))
+
+
+DENSE = [list(range(1, 134, 6)), list(range(4, 134, 6))]   # together every 3 pt
+LINE = list(range(8, 126, 6)) + [122, 124, 126]            # its lower edge, and again at its end towards the garage's key
+def garage_moving(key, command, below):
+    return [moving(key, command, GARAGE, 4, below, 6.7, xs, "bar") for xs in DENSE] + [moving(key, command, GARAGE, 11, below, 10.9, LINE, "line")]
+def lock_moving(key, command):
+    return [moving(key, command, LOCK, 3.5, "Garage$", 8.7, list(range(-127, -8, 8)), "line"), moving(key, command, LOCK, 3, "Garage$", 21.9, [11, 13, 15] * 2, "ring")]
+def again(x, up, shows):   # the points that leaked, spread over three openings (the count: review of 2026-12-23, 6 / the old build's rate)
+    return [moving("^Open Garage$", "cover.open_cover", GARAGE, 4 if shows == "bar" else 11, "^Arm home$", up, [x] * 20, shows)] * 3
+LEAKS = [(56, 6.7, "bar"), (128, 6.7, "bar"), (34, 10.9, "line")]
+NEAR_MOVING = {
+    ("Alarm", "GarageRuns"): garage_moving("^Open Garage$", "cover.open_cover", "^Arm home$"), ("AlarmArmed", "GarageRuns"): garage_moving("^Close Garage$", "cover.close_cover", "^Disarm"),
+    ("Alarm", "LockRuns"): lock_moving("^Unlock Front Door$", "lock.unlock"), ("AlarmArmed", "LockRuns"): lock_moving("^Lock Front Door$", "lock.lock"),
+    ("Alarm", "Again198"): again(*LEAKS[0]), ("Alarm", "Again270"): again(*LEAKS[1]), ("Alarm", "Again176"): again(*LEAKS[2]),
+    **{("Alarm", f"Single{x + 142}"): [moving("^Open Garage$", "cover.open_cover", GARAGE, t if shows == "bar" else t + 7, "^Arm home$", up, [x], shows) for t in (4, 12, 20)] for x, up, shows in LEAKS},
+}
+# The keys beside what moves still act: Stop (live, with its ring) in its middle, on its ring, just inside each side of its area
+# and where the bar runs under it (x 294); the arm keys just inside their upper edge.
+RUNS = lambda key, command: [TAP(key), WAIT(4), SENT(command)]
+BESIDE = lambda key, **at: {"tapInside": dict({"key": key, "beside": "bar"}, **at)}
+STOPS = expect("sends", service="cover.stop_cover", entity=GARAGE, count=1, exact=True)
+NEAR_STOP = [("W-NEAR-EDGE", flow(*RUNS("Open Garage", "cover.open_cover"), BESIDE("Stop Garage", **at)), STOPS)
+             for at in ({}, {"side": "above"}, {"side": "below"}, {"side": "left"}, {"side": "right"}, {"at": [0.28, 0.98]}, {"at": [0.22, 0.53]})]
+NEAR_ARM_BY_BAR = [("W-NEAR-EDGE", flow(*RUNS("Open Garage", "cover.open_cover"), BESIDE(key, side="above")), expect("sends", service="alarm_control_panel." + service, entity=ALARM, count=1, exact=True))
+                   for key, service in (("Arm home", "alarm_arm_home"), ("Arm away", "alarm_arm_away"))]
+NEAR_DISARM_BY_BAR = [("W-NEAR-EDGE", flow(*RUNS("Close Garage", "cover.close_cover"), BESIDE("Disarm, Disarm", side="above")), expect("sends", service="alarm_control_panel.alarm_disarm", entity=ALARM, count=1, exact=True))]
 NEAR_PASSES = 5   # every reading, edge and sweep can run this often; near_proof.py picks how often each must
 
 
@@ -793,7 +869,10 @@ def near_groups():
         if sid in NEAR_IDLE: add("Idle", [dict(sweep(NEAR_IDLE[sid], [2], ["above"]), expect=dict(NOTHING, quietFor=IDLE_WATCH))])
         for name, inside, gaps in GROWN.get(sid, []):
             add(f"Grown{name}", [sweep(k, [2]) for k in gaps] + [grown(*keys[i]) for i in inside])
-        if sid in NEAR_ON_MAIN: add("OnMain", [sweep(NEAR_ON_MAIN[sid], [4], ["above"])])
+        add("Faces", FACES)
+        if spots(sid): add("Spots", spots(sid))
+        # On main no key grows: the point is measured from the key as drawn.
+        if sid in NEAR_ON_MAIN: add("OnMain", [dict(sweep(NEAR_ON_MAIN[sid], [4], ["above"]), drawn=True)])
     return out
 
 
@@ -1144,6 +1223,23 @@ def cases():
         for sid in NEAR_CP:
             add_group(f"near:ChargePoint-{sid}:{name}" if name else f"near:ChargePoint-{sid}", f"testNearChargePoint{name}", "cp-near",
                       {"stage": sid}, [], extra=dict({"near": TEXTS}, **more))
+    for sid in NEAR_CP:
+        add_group(f"near:ChargePoint-{sid}:Faces", "testNearChargePointFaces", "cp-near", {"stage": sid}, [], extra={"near": FACES, "proofOnly": True})
+    for family in ("Medium", "Large"):
+        seed, own = NEAR[f"Lights{family}"]["seed"], dict({"tellApart": NEAR[f"Lights{family}"]["identity"]}, proofOnly=True)
+        add_group(f"near:Lights{family}:Waiting", f"testNearLights{family}Waiting", "widget", dict(seed, confirmAfter=3600), NEAR_WAITING, extra=own)
+        for name, (seconds, items) in NEAR_ANSWERED.items():
+            add_group(f"near:Lights{family}:{name}", f"testNearLights{family}{name}", "widget", dict(seed, confirmAfter=seconds), items, extra=own)
+    for sid, items in NEAR_QUESTIONS.items():
+        add_group(f"near:ChargePoint-{sid}:Question", f"testNearChargePointQuestion{sid.split('-')[-1].title()}", "cp-widget", {"stage": sid}, items, extra={"proofOnly": True})
+    add_group("near:ChargePoint-B-idle:Inside", "testNearChargePointInside", "cp-widget", {"stage": "B-idle"}, NEAR_INSIDE, extra={"proofOnly": True})
+    for (sid, name), items in {**NEAR_MOVING, ("Alarm", "Stop"): NEAR_STOP[:4], ("Alarm", "Stop2"): NEAR_STOP[4:], ("Alarm", "ArmByBar"): NEAR_ARM_BY_BAR, ("AlarmArmed", "DisarmByBar"): NEAR_DISARM_BY_BAR}.items():
+        add_group(f"near:{sid}:{name}", f"testNear{sid}{name}", "widget", NEAR[sid]["seed"], items, extra=dict({"tellApart": NEAR[sid]["identity"]}, **({"proofOnly": True} if name.startswith(("Again", "Single")) else {})))
+    add_group("near:Alarm:Held", "testNearAlarmHeld", "widget", dict(NEAR["Alarm"]["seed"], serviceMode="hang"), NEAR_HELD,
+              extra=dict({"tellApart": NEAR["Alarm"]["identity"]}, proofOnly=True))
+    for sid in ("Alarm", "ThermoMedium", "LightsMedium", "LightsLarge", "FavouritesMedium", "QuickMedium", "CarMedium", "ActivityMedium", "BatteriesMedium"):
+        add_group(f"near:{sid}:Inside", "testNearRefreshInside", "widget", NEAR[sid]["seed"], [("W-ALL-REFRESH", flow(INSIDE("Check again", "left")), expect("reads"))],
+                  extra=dict({"tellApart": NEAR[sid]["identity"]}, proofOnly=True))
     add_group("dl", "testDeepLinks", "deeplink", {}, [(r, {"kind": "url", "url": u}, e) for r, u, e in DEEP])
     add_group("app", "testApp", "app", {}, [(r, t, e) for r, t, e in APP])
     for i in range(0, len(APP_EXTRA), 6):   # a launch per case, plus one seed per stage change: under ~12
