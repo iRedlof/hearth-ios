@@ -1,10 +1,11 @@
 import CoreGraphics
 
 /// What gives way, and in which order, when a two-panel widget is short of room (a small iPhone,
-/// Larger text, long names). The views offer these to `ViewThatFits` first to last and SwiftUI
-/// takes the first that fits the widget's height, so nothing overflows its box.
+/// Larger text, long names). Tile grids (Favourites, Quick actions) take only their row counts from
+/// here: `panelTilePlan` measures the rest (F-108). Row lists still offer `PanelRowFit` choices.
 
-/// A tile grid (Lights, Quick actions, Favourites).
+/// A tile grid's rows (Quick actions, Favourites): `PanelSize.tileGrids` reads the row counts; the
+/// stacked/compact choice (`roomy`) is now made per tile by `panelTilePlan`.
 public struct PanelTileFit: Sendable, Equatable, Hashable {
     /// Grid rows shown; each holds `PanelLimits.tileColumns` tiles.
     public let rows: Int
@@ -54,47 +55,6 @@ public struct PanelRailFit: Sendable, Equatable, Hashable {
 public func panelRows<Item>(_ items: [Item], columns: Int) -> [[Item]] {
     guard columns > 0 else { return [] }
     return stride(from: 0, to: items.count, by: columns).map { Array(items[$0..<min($0 + columns, items.count)]) }
-}
-
-/// F-106b: what a tile panel draws when a partial read's footer (its notice above its fix key)
-/// shares the body: the tile grid, if any rows fit, and the notice's step (the view's forms: 0 the
-/// full notice, then its short form at smaller type), or none (the key alone).
-public struct PanelTileFooterFit: Sendable, Equatable {
-    /// The grid drawn; nil: no tile rows.
-    public let tiles: PanelTileFit?
-    /// The notice step drawn; nil: no notice (only when nothing else lets the key fit).
-    public let notice: Int?
-
-    public init(tiles: PanelTileFit?, notice: Int?) { self.tiles = tiles; self.notice = notice }
-}
-
-/// The first layout that fits `available`, in the order things give way (F-106b): the notice
-/// shortens, step by step, with the fullest grid; then the rows drop, the notice at its smallest;
-/// then the notice above the key alone; last the key alone, which is never cut. `footerHeight`
-/// measures a step as drawn, nil when that step can't be drawn (the short form needing two lines).
-/// Measured by the view, never tried in `ViewThatFits` (F-100/F-111b).
-public func panelTileFooterFit(available: CGFloat, fits: [PanelTileFit], gap: CGFloat, noticeSteps: Int,
-                               gridHeight: (PanelTileFit) -> CGFloat,
-                               footerHeight: (_ notice: Int?) -> CGFloat?) -> PanelTileFooterFit {
-    let steps = Array(0..<max(noticeSteps, 0))
-    let drawable = steps.filter { footerHeight($0) != nil }
-    let smallest = drawable.last
-    var candidates: [PanelTileFooterFit] = []
-    let firstSteps: [Int?] = drawable.isEmpty ? [nil] : drawable
-    if let first = fits.first { candidates += firstSteps.map { PanelTileFooterFit(tiles: first, notice: $0) } }
-    candidates += fits.dropFirst().map { PanelTileFooterFit(tiles: $0, notice: smallest) }
-    candidates.append(PanelTileFooterFit(tiles: nil, notice: smallest))
-    for candidate in candidates {
-        guard let footer = footerHeight(candidate.notice) else { continue }
-        let grid = candidate.tiles.map { gridHeight($0) + gap } ?? 0
-        if grid + footer <= available { return candidate }
-    }
-    return PanelTileFooterFit(tiles: nil, notice: nil)
-}
-
-/// The grid with no footer: the first that fits `available`, else the barest.
-public func panelTileFit(available: CGFloat, fits: [PanelTileFit], gridHeight: (PanelTileFit) -> CGFloat) -> PanelTileFit {
-    fits.first { gridHeight($0) <= available } ?? fits.last ?? PanelTileFit(rows: 1, roomy: false)
 }
 
 /// A notice's short form (F-106b, QA-154, F-106g, the same on Android): one or two words for

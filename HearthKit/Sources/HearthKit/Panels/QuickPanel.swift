@@ -20,6 +20,7 @@ public func quickPanel(_ snap: QuickSnapshot) -> TilePanel {
     let tiles = panelNamedTiles(snap.keys.map { key in
         quickTile(key, unreachable: unreachable)
             .with(tileRunLook(snap.runs[key.id], on: nil, now: snap.drawnAt, readAt: snap.runsReadAt))
+            .keeping(tileRunKept(snap.runs[key.id], on: nil, now: snap.drawnAt, readAt: snap.runsReadAt))
     })
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !tiles.isEmpty,
                              choice: QuickPanelCopy.choose, empty: QuickPanelCopy.empty,
@@ -28,7 +29,7 @@ public func quickPanel(_ snap: QuickSnapshot) -> TilePanel {
     return TilePanel(rail: quickRail(snap.state, tiles: tiles), prompt: prompt,
                      notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),
                      tiles: tiles, checked: panelHeaderChecked(snap.checkedAt, failed: failed),
-                     fix: panelFix(error: snap.error, prompt: prompt))
+                     fix: panelFix(error: snap.error, prompt: prompt), history: snap.history, drawnAt: snap.drawnAt)
 }
 
 /// An action can run only when its script reported and Home Assistant answered; otherwise the chip
