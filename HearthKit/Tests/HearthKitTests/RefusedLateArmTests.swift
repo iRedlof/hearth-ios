@@ -25,6 +25,7 @@ struct RefusedLateArmTests {
         (["disarmed"], true, AlarmActionResult.refusedUnconfirmed),
         (["disarmed", "disarmed", "armed_night"], true, .refusedUnconfirmed),
         (["disarmed", "armed_night", "disarmed"], true, .confirmed),      // it armed, then went off
+        (["armed_night", "disarmed"], true, .confirmed),                  // the first reading counts too
         (["disarmed"], false, .confirmed),                                // it can't arm any more
     ] as [([String], Bool, AlarmActionResult)])
     func disarm401(_ states: [String], _ mayLand: Bool, _ expected: AlarmActionResult) async throws {
