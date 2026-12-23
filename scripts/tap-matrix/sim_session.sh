@@ -123,14 +123,15 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     > "$work/test-$m.log" 2>&1 &
   xb=$!
   # Watchdog (it holds both locks while it runs): xcodebuild has been seen to linger after its tests
-  # finished (2026-12-20, ~8 min). 5 min after the suite's end line, or 60 min in all, it is stopped.
+  # finished (2026-12-20, ~8 min). 5 min after the suite's end line, or at method_limit, it is stopped.
+  method_limit=6000   # 100 min in all: a Lights Gate has 69 taps at 57 s (60 min stopped it, 2026-12-22)
   started=$(date +%s); ended=""; watchdog=false; lost=""
   while kill -0 "$xb" 2>/dev/null; do
     now=$(date +%s)
     if [ -z "$ended" ] && grep -q "Test Suite 'Selected tests' \(passed\|failed\)" "$work/test-$m.log" 2>/dev/null; then ended=$now; fi
     # 5 min after the suite's end (xcodebuild writes a large result bundle after a long method:
-    # recorded run 1 stopped 6 methods at 60 s), 60 min in all. A stop still fails the record.
-    if { [ -n "$ended" ] && [ $((now - ended)) -gt 300 ]; } || [ $((now - started)) -gt 3600 ]; then
+    # recorded run 1 stopped 6 methods at 60 s), method_limit in all. A stop still fails the record.
+    if { [ -n "$ended" ] && [ $((now - ended)) -gt 300 ]; } || [ $((now - started)) -gt "$method_limit" ]; then
       log "  $m: xcodebuild lingered; stopped by the watchdog"; watchdog=true; kill "$xb" 2>/dev/null; sleep 3; kill -9 "$xb" 2>/dev/null
       break
     fi

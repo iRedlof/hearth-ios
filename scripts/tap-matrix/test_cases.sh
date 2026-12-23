@@ -561,5 +561,9 @@ assert "static let doorIDs = [garageID, " in cat, "the made-up home's Doors no l
 b = seams[seams.index("if arguments.contains(noGarageFlag)"):]; b = b[:b.index("\n        }")]
 assert 'config.garageId = ""' in b and "config.doorIdsJson = " in b and "cover." not in b and "garageID" not in b, "the no-garage seed leaves the garage in Doors"
 print("ok   the no-garage seed takes the garage out of the card's row and of Doors")
+# The longest method (2026-12-22): one near-key Gate plans 69 taps at about a minute each, and a stop at the limit loses all of it.
+limit = re.search(r"^  method_limit=([0-9]+)", session, re.M)
+assert limit and 69 * 60 + 15 * 60 <= int(limit[1]) <= 7200 and '-gt "$method_limit" ]' in session, "the watchdog stops a method that is still tapping"
+print("ok   the watchdog gives the longest method time to finish")
 print("cases lint: all tests passed")
 PY
