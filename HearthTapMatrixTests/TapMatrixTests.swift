@@ -5,6 +5,3243 @@ import XCTest
 
 @MainActor
 final class TapMatrixTests: XCTestCase {
+    /// symptoms_example.py RULES and EXAMPLES.
+    static let symptomExamples = #"""
+{
+ "examples": [
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "the offer without Snooze",
+   "row": "EX-NO-KEY",
+   "symptom": true,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "the same on the Lock Screen",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": true,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "Update opens Hearth",
+   "row": "EX-UPDATE",
+   "symptom": true,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-brain",
+   "name": "the other Update",
+   "row": "EX-UPDATE",
+   "symptom": true,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "a stamp opens Hearth's last screen",
+   "row": "EX-STAMP",
+   "symptom": true,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "the stamp's time",
+   "row": "EX-STAMP",
+   "symptom": true,
+   "target": "text 6:57\u202fAM"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "one of two stamps",
+   "row": "EX-STAMP",
+   "symptom": true,
+   "target": "text Checked (1 of 2)"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "the app's one plug re-check",
+   "row": "EX-STAMP",
+   "symptom": true,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "signed out, the Alarm's stamp opens Hearth",
+   "row": "EX-STAMP",
+   "symptom": true,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "its time",
+   "row": "EX-STAMP",
+   "symptom": true,
+   "target": "text 9:18 AM"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "signed out, the app's one plug re-check",
+   "row": "EX-STAMP",
+   "symptom": true,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "hearth://thermostat-readings/0F0E0D0C-0B0A-4908-8706-050403020100"
+    ],
+    "rechecks": [],
+    "screen": "thermostat",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Thermostat",
+   "name": "the Thermostat stamp opens readings",
+   "row": "EX-STAMP",
+   "symptom": true,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "hearth://car-readings/0F0E0D0C-0B0A-4908-8706-050403020100"
+    ],
+    "rechecks": [],
+    "screen": "car",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Car",
+   "name": "the Car stamp opens readings",
+   "row": "EX-STAMP",
+   "symptom": true,
+   "target": "text Checked"
+  },
+  {
+   "facts": null,
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: a harness fault without facts",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {},
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: no facts",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "fault": "base not shown",
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: a fault",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [
+     "lock.unlock"
+    ],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: the door unlocked",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [
+     "leaveQueue"
+    ],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: a session command",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "com.apple.Maps",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: another app in front",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: tapped or not, the other way",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [
+     "https://example.com/"
+    ],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: a page opened too",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "screen": "alarm",
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: another screen",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:X-other",
+   "name": "EX-NO-KEY: another group",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: another target",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Leave"
+  },
+  {
+   "facts": null,
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: a harness fault without facts",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {},
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: no facts",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "fault": "base not shown",
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: a fault",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [
+     "lock.unlock"
+    ],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: the door unlocked",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [
+     "leaveQueue"
+    ],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: a session command",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "com.apple.Maps",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: another app in front",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": true
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: tapped or not, the other way",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [
+     "https://example.com/"
+    ],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: a page opened too",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "screen": "alarm",
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: another screen",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:X-other",
+   "name": "EX-NO-LOCK-KEY: another group",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: another target",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Leave"
+  },
+  {
+   "facts": null,
+   "group": "cpb:X-update-hearth",
+   "name": "EX-UPDATE: a harness fault without facts",
+   "row": "EX-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {},
+   "group": "cpb:X-update-hearth",
+   "name": "EX-UPDATE: no facts",
+   "row": "EX-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "fault": "base not shown",
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "EX-UPDATE: a fault",
+   "row": "EX-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [
+     "lock.unlock"
+    ],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "EX-UPDATE: the door unlocked",
+   "row": "EX-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [
+     "leaveQueue"
+    ],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "EX-UPDATE: a session command",
+   "row": "EX-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "com.apple.Maps",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "EX-UPDATE: another app in front",
+   "row": "EX-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "EX-UPDATE: tapped or not, the other way",
+   "row": "EX-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "https://example.com/"
+    ],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "EX-UPDATE: a page opened too",
+   "row": "EX-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "alarm",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "EX-UPDATE: another screen",
+   "row": "EX-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpw:X-other",
+   "name": "EX-UPDATE: another group",
+   "row": "EX-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "EX-UPDATE: another target",
+   "row": "EX-UPDATE",
+   "symptom": false,
+   "target": "key Leave"
+  },
+  {
+   "facts": null,
+   "group": "w:Lights",
+   "name": "EX-STAMP: a harness fault without facts",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {},
+   "group": "w:Lights",
+   "name": "EX-STAMP: no facts",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "fault": "base not shown",
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "EX-STAMP: a fault",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [
+     "lock.unlock"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "EX-STAMP: the door unlocked",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [
+     "leaveQueue"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "EX-STAMP: a session command",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "com.apple.Maps",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "EX-STAMP: another app in front",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": false
+   },
+   "group": "w:Lights",
+   "name": "EX-STAMP: tapped or not, the other way",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "https://example.com/"
+    ],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "EX-STAMP: a page opened too",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "alarm",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "EX-STAMP: another screen",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpw:X-other",
+   "name": "EX-STAMP: another group",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "EX-STAMP: another target",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "key Leave"
+  },
+  {
+   "facts": null,
+   "group": "w:Home Alarm:ha-401",
+   "name": "EX-STAMP signed out: a harness fault without facts",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {},
+   "group": "w:Home Alarm:ha-401",
+   "name": "EX-STAMP signed out: no facts",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "fault": "base not shown",
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "EX-STAMP signed out: a fault",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [
+     "lock.unlock"
+    ],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "EX-STAMP signed out: the door unlocked",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [
+     "leaveQueue"
+    ],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "EX-STAMP signed out: a session command",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "com.apple.Maps",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "EX-STAMP signed out: another app in front",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": false
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "EX-STAMP signed out: tapped or not, the other way",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "https://example.com/"
+    ],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "EX-STAMP signed out: a page opened too",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "alarm",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "EX-STAMP signed out: another screen",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpw:X-other",
+   "name": "EX-STAMP signed out: another group",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "EX-STAMP signed out: another target",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "key Leave"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave",
+     "Snooze"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: keys ['Accept now', 'Leave', 'Snooze']",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: keys ['Accept now']",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: keys ['Accept now', 'Accept now', 'Leave']",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leav"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: keys ['Accept now', 'Leav']",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": null,
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: keys None",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": false
+   },
+   "group": "cpw:08-offer-snoozes-unknown",
+   "name": "EX-NO-KEY: a re-check",
+   "row": "EX-NO-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave",
+     "Snooze"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: keys ['Accept now', 'Leave', 'Snooze']",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: keys ['Accept now']",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: keys ['Accept now', 'Accept now', 'Leave']",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leav"
+    ],
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: keys ['Accept now', 'Leav']",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": null,
+    "opens": [],
+    "rechecks": [],
+    "sent": [],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: keys None",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "springboard",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": false
+   },
+   "group": "la:08-offer-snoozes-unknown",
+   "name": "EX-NO-LOCK-KEY: a re-check",
+   "row": "EX-NO-LOCK-KEY",
+   "symptom": false,
+   "target": "key Snooze"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "cpb:X-update-hearth",
+   "name": "Update with a re-check",
+   "row": "EX-UPDATE",
+   "symptom": false,
+   "target": "key Open the ChargePoint app"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     },
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs",
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "two re-checks",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     },
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs",
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "signed out, two re-checks",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Home Alarm:ha-401",
+   "name": "signed out, another text",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Disarmed"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     },
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "one re-check sent, two described",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": false
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "the widget's re-check",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": false,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "a re-check before Hearth came forward",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [
+     {
+      "afterHome": true,
+      "byApp": true
+     }
+    ],
+    "screen": "home",
+    "sent": [
+     "checkPlugs",
+     "lock.unlock"
+    ],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "a re-check and an unlock",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Thermostat#small",
+   "name": "a small Thermostat",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights:ha-401",
+   "name": "signed out",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Lights",
+   "name": "another text",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked in"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Thermostat",
+   "name": "Thermostat opens home",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "thermostat",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Thermostat",
+   "name": "readings without the link",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "hearth://thermostat-readings/0F0E0D0C-0B0A-4908-8706-050403020100",
+     "hearth://thermostat-readings/0F0E0D0C-0B0A-4908-8706-050403020100"
+    ],
+    "rechecks": [],
+    "screen": "thermostat",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Thermostat",
+   "name": "readings opened twice",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "hearth://thermostat-readings/0F0E0D0C-0B0A-4908-8706-050403020100"
+    ],
+    "rechecks": [],
+    "screen": "thermostat",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Car",
+   "name": "the Car stamp opens the Thermostat",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [
+     "hearth://car-readings/0F0E0D0C-0B0A-4908-8706-050403020100/x"
+    ],
+    "rechecks": [],
+    "screen": "car",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "w:Car",
+   "name": "a link with more behind it",
+   "row": "EX-STAMP",
+   "symptom": false,
+   "target": "text Checked"
+  },
+  {
+   "facts": {
+    "front": "hearth",
+    "opens": [],
+    "rechecks": [],
+    "screen": "home",
+    "sent": [],
+    "tapped": true
+   },
+   "group": "cpw:04-offer",
+   "name": "a row with no rule",
+   "row": "CPW-04-ACCEPT",
+   "symptom": false,
+   "target": "key Accept now"
+  },
+  {
+   "facts": null,
+   "group": "w:Lights",
+   "name": "a missing widget",
+   "row": "*",
+   "symptom": false,
+   "target": "locate"
+  }
+ ],
+ "rules": {
+  "EX-NO-KEY": [
+   {
+    "front": "springboard",
+    "groups": [
+     "cpw:08-offer-snoozes-unknown"
+    ],
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "screen": null,
+    "tapped": false,
+    "target": "key Snooze"
+   }
+  ],
+  "EX-NO-LOCK-KEY": [
+   {
+    "front": "springboard",
+    "groups": [
+     "la:08-offer-snoozes-unknown"
+    ],
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "opens": [],
+    "screen": null,
+    "tapped": false,
+    "target": "key Snooze"
+   }
+  ],
+  "EX-STAMP": [
+   {
+    "front": "hearth",
+    "groups": [
+     "w:Home Alarm",
+     "w:Home Alarm:ha-401",
+     "w:Lights",
+     "w:Favourites",
+     "w:Quick",
+     "w:Activity",
+     "w:Batteries"
+    ],
+    "opens": [],
+    "recheck": true,
+    "screen": "home",
+    "tapped": true,
+    "target": "text (Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)( \\([0-9] of [0-9]\\))?"
+   },
+   {
+    "front": "hearth",
+    "groups": [
+     "w:Thermostat"
+    ],
+    "opens": [
+     "hearth://thermostat-readings/[0-9A-Fa-f-]{36}"
+    ],
+    "recheck": true,
+    "screen": "thermostat",
+    "tapped": true,
+    "target": "text (Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)( \\([0-9] of [0-9]\\))?"
+   },
+   {
+    "front": "hearth",
+    "groups": [
+     "w:Car"
+    ],
+    "opens": [
+     "hearth://car-readings/[0-9A-Fa-f-]{36}"
+    ],
+    "recheck": true,
+    "screen": "car",
+    "tapped": true,
+    "target": "text (Checked|Checking|[0-9]{1,2}:[0-9]{2}\\s[AP]M)( \\([0-9] of [0-9]\\))?"
+   }
+  ],
+  "EX-UPDATE": [
+   {
+    "front": "hearth",
+    "groups": [
+     "cpb:X-update-hearth",
+     "cpb:X-update-brain"
+    ],
+    "opens": [],
+    "screen": "home",
+    "tapped": true,
+    "target": "key Open the ChargePoint app"
+   }
+  ]
+ },
+ "sends": [
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page"
+   ],
+   "name": "Sign in opens the brain page",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "leave"
+   ],
+   "name": "Sign in that also leaves the queue",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "app"
+   ],
+   "name": "the app's re-check beside it",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "app",
+    "app"
+   ],
+   "name": "two of the app's re-checks",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "widget"
+   ],
+   "name": "a widget's re-check beside it",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "other"
+   ],
+   "name": "an unknown sender's",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "app-early"
+   ],
+   "name": "the app's before it came forward",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "open hearth://chargepoint-details"
+   ],
+   "name": "another page too",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "open https://apps.apple.com/app/id1"
+   ],
+   "name": "the App Store beside a page of Hearth's own",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "chargepoint://"
+   },
+   "log": [
+    "open chargepoint://",
+    "open chargepoint://",
+    "open https://apps.apple.com/app/id356866743"
+   ],
+   "name": "the missing app's store page",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "chargepoint://"
+   },
+   "log": [
+    "open chargepoint://",
+    "open https://example.com/"
+   ],
+   "name": "another web page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "https://127.0.0.1"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "open https://127.0.0.1/x"
+   ],
+   "name": "a web page reached by its link",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl",
+    "url": "https://127.0.0.1"
+   },
+   "log": [
+    "open hearth://chargepoint-details",
+    "open https://127.0.0.1/x"
+   ],
+   "name": "a web page reached by another link",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [
+    "open hearth://brain-page"
+   ],
+   "name": "no URL named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensApp",
+    "screen": "car"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "one link of Hearth's",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensApp",
+    "screen": "car"
+   },
+   "log": [
+    "open hearth://chargepoint-details",
+    "open hearth://chargepoint-details"
+   ],
+   "name": "two",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "exception",
+    "screen": "car"
+   },
+   "log": [
+    "open tesla://"
+   ],
+   "name": "another app's link",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "widget"
+   ],
+   "name": "the refresh key",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "widget",
+    "widget"
+   ],
+   "name": "the refresh key twice",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "the app's re-check on a refresh key",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "widget",
+    "open hearth://brain-page"
+   ],
+   "name": "a refresh key that opens a page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "join",
+    "outcome": "sends"
+   },
+   "log": [
+    "join"
+   ],
+   "name": "a join",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "join",
+    "outcome": "sends"
+   },
+   "log": [
+    "join",
+    "leave"
+   ],
+   "name": "a join and a leave",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "join",
+    "outcome": "sends"
+   },
+   "log": [
+    "join",
+    "join"
+   ],
+   "name": "a join twice",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "join",
+    "count": 2,
+    "outcome": "sends"
+   },
+   "log": [
+    "join",
+    "join"
+   ],
+   "name": "a join sent twice as declared",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "join",
+    "outcome": "sends"
+   },
+   "log": [
+    "join",
+    "open hearth://brain-page"
+   ],
+   "name": "a join that opens a page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "join",
+    "outcome": "sends"
+   },
+   "log": [],
+   "name": "nothing sent",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "snooze",
+    "minutes": 10,
+    "outcome": "sends"
+   },
+   "log": [
+    "snooze 10"
+   ],
+   "name": "snooze 10",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "snooze",
+    "minutes": 10,
+    "outcome": "sends"
+   },
+   "log": [
+    "snooze 30"
+   ],
+   "name": "30 for 10",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "sends",
+    "service": "light."
+   },
+   "log": [
+    "light.turn_on"
+   ],
+   "name": "a service",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "sends",
+    "service": "light."
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "another service",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appSends",
+    "service": "light."
+   },
+   "log": [
+    "light.turn_on",
+    "app"
+   ],
+   "name": "a service and a re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "all": [
+     "x"
+    ],
+    "outcome": "inPlace"
+   },
+   "log": [],
+   "name": "in place, by its words",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "still",
+    "outcome": "inPlace"
+   },
+   "log": [
+    "still"
+   ],
+   "name": "in place, by its send",
+   "ok": true
+  },
+  {
+   "expect": {
+    "all": [
+     "x"
+    ],
+    "outcome": "inPlace"
+   },
+   "log": [
+    "still"
+   ],
+   "name": "in place, by its words, and a send",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "noop"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "noop: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "noop"
+   },
+   "log": [],
+   "name": "noop: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "noop"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "noop: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "noop"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "noop: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "noop"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "noop: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "noop"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "noop: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "step"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "step: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "step"
+   },
+   "log": [],
+   "name": "step: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "step"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "step: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "step"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "step: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "step"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "step: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "step"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "step: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "early"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "early: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "early"
+   },
+   "log": [],
+   "name": "early: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "early"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "early: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "early"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "early: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "early"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "early: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "early"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "early: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "closes"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "closes: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "closes"
+   },
+   "log": [],
+   "name": "closes: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "closes"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "closes: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "closes"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "closes: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "closes"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "closes: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "closes"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "closes: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "reads: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [],
+   "name": "reads: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "reads: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "reads: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "reads: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "reads"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "reads: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "refused"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "refused: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "refused"
+   },
+   "log": [],
+   "name": "refused: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "refused"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "refused: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "refused"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "refused: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "refused"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "refused: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "refused"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "refused: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "busy"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "busy: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "busy"
+   },
+   "log": [],
+   "name": "busy: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "busy"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "busy: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "busy"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "busy: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "busy"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "busy: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "busy"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "busy: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "drawn"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "drawn: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "drawn"
+   },
+   "log": [],
+   "name": "drawn: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "drawn"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "drawn: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "drawn"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "drawn: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "drawn"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "drawn: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "drawn"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "drawn: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "inPlace"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "inPlace: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "inPlace"
+   },
+   "log": [],
+   "name": "inPlace: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "inPlace"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "inPlace: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "inPlace"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "inPlace: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "inPlace"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "inPlace: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "inPlace"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "inPlace: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "openAppKey: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "openAppKey"
+   },
+   "log": [],
+   "name": "openAppKey: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "openAppKey: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "openAppKey: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "openAppKey: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "openAppKey: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensApp"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "opensApp: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensApp"
+   },
+   "log": [],
+   "name": "opensApp: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensApp"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "opensApp: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensApp"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "opensApp: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensApp"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "opensApp: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "exception"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "exception: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "exception"
+   },
+   "log": [],
+   "name": "exception: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "exception"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "exception: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "exception"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "exception: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "exception"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "exception: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "opensUrl: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [],
+   "name": "opensUrl: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "opensUrl: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "opensUrl: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "opensUrl: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "opensUrl"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "opensUrl: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appShows"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "appShows: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appShows"
+   },
+   "log": [],
+   "name": "appShows: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appShows"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "appShows: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appShows"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "appShows: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appShows"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "appShows: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appShows"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "appShows: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appAbsent"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "appAbsent: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appAbsent"
+   },
+   "log": [],
+   "name": "appAbsent: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appAbsent"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "appAbsent: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appAbsent"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "appAbsent: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appAbsent"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "appAbsent: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appAbsent"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "appAbsent: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "systemAlert"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "systemAlert: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "systemAlert"
+   },
+   "log": [],
+   "name": "systemAlert: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "systemAlert"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "systemAlert: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "systemAlert"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "systemAlert: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "systemAlert"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "systemAlert: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "systemAlert"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "systemAlert: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appReads"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "appReads: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appReads"
+   },
+   "log": [],
+   "name": "appReads: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appReads"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "appReads: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appReads"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "appReads: the app's one re-check",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appReads"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "appReads: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appReads"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "appReads: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appNoSend"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "appNoSend: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appNoSend"
+   },
+   "log": [],
+   "name": "appNoSend: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appNoSend"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "appNoSend: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appNoSend"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "appNoSend: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appNoSend"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "appNoSend: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appNoSend"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "appNoSend: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "anything new"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "anything new: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "anything new"
+   },
+   "log": [],
+   "name": "anything new: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "anything new"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "anything new: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "anything new"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "anything new: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "anything new"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "anything new: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "anything new"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "anything new: Hearth's own page",
+   "ok": false
+  }
+ ]
+}
+"""#
+    /// Every outcome cases.json expects.
+    static let outcomes = ["appAbsent", "appNoSend", "appReads", "appSends", "appShows", "busy", "closes", "drawn", "early", "exception", "noop", "openAppKey", "opensApp", "opensUrl", "reads", "sends", "step", "systemAlert"]
+    /// Every widget group and the size it needs.
+    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
+
     override func setUp() {
         continueAfterFailure = true
         Render.beginTest()
@@ -20,6 +3257,163 @@ final class TapMatrixTests: XCTestCase {
     /// The locator rule (review): a locator that matches more than one element is an error.
     func testSelfResolver() {
         XCTAssertNil(TapMatrix.resolverSelfTest())
+        // Rerun L: every recorded failure fails its method, a missing widget ("*") included; so does no result.
+        XCTAssertNotNil(TapMatrix.methodFault(written: 0, failures: []), "a method with no result passed")
+        XCTAssertNotNil(TapMatrix.methodFault(written: 1, failures: ["w * locate"]), "a method with a failure passed")
+        XCTAssertNil(TapMatrix.methodFault(written: 2, failures: []), "a method with only passes failed")
+        // The one evaluator in two languages: symptoms_example.EXAMPLES, judged here exactly as record.py judges them.
+        guard let table = try? JSONSerialization.jsonObject(with: Data(Self.symptomExamples.utf8)) as? [String: Any],
+              let rules = table["rules"] as? [String: [[String: Any]]], let examples = table["examples"] as? [[String: Any]], examples.count > 20 else {
+            return XCTFail("the symptom examples can't be read")
+        }
+        for e in examples {
+            let row = e["row"] as? String ?? "", gid = e["group"] as? String ?? "", target = e["target"] as? String ?? ""
+            let facts = e["facts"] as? [String: Any], name = e["name"] as? String ?? ""
+            XCTAssertEqual(TapMatrix.failsMethod(row: row, result: "failed", gid: gid, target: target, facts: facts, symptoms: rules),
+                           e["symptom"] as? Bool == false, name)
+            XCTAssertTrue(TapMatrix.failsMethod(row: row, result: "failed", gid: gid, target: target, facts: facts, symptoms: [:]), "a full run allowed: \(name)")
+            XCTAssertFalse(TapMatrix.failsMethod(row: row, result: "passed", gid: gid, target: target, facts: facts, symptoms: rules), name)
+        }
+    }
+
+    /// The stub's log: unread is never "nothing sent", a late send is its own tap's, a reset is only a known
+    /// key's command, a button only a rule for any button covers is unmapped, a gated key not drawn is missing.
+    func testSelfEvidence() {
+        typealias Log = TapMatrix.StubLog
+        let unlock: [String: Any] = ["method": "POST", "path": "/api/services/lock/unlock"]
+        let check: [String: Any] = ["method": "POST", "path": "/v1/phone/command", "t": 20.0, "body": ["command": "checkPlugs", "via": "card"],
+                                    "headers": ["User-Agent": "Hearth/1 CFNetwork"]]
+        XCTAssertTrue(TapMatrix.readLog(["seq": 5, "entries": [[String: Any]]()], since: 5).readable, "an empty log since now")
+        XCTAssertFalse(TapMatrix.readLog(nil, since: 5).readable, "no answer")
+        XCTAssertFalse(TapMatrix.readLog(["seq": 5], since: 5).readable, "no entries")
+        XCTAssertFalse(TapMatrix.readLog(["seq": 7, "entries": [unlock]], since: 5).readable, "an entry missing")
+        XCTAssertFalse(TapMatrix.readLog(["seq": 2, "entries": [[String: Any]]()], since: 5).readable, "the log was cleared")
+        XCTAssertFalse(TapMatrix.readLog(["seq": 0, "entries": [[String: Any]]()], since: -1).readable, "the place wasn't known")
+        let probed: [String: Any] = ["kind": "probe", "id": "p"], silent: [String: Any] = ["kind": "noRequest", "opened": 1.0]
+        XCTAssertNil(TapMatrix.unproven(["entries": [unlock, probed], "waiting": 0], probe: "p"), "the probe came through and nothing is missing")
+        for (answer, why) in [(nil, "no answer"), (["entries": [probed]], "an answer that doesn't count the silent connections"),
+                              (["entries": [unlock], "waiting": 0], "no probe"), (["entries": [["kind": "probe", "id": "q"]], "waiting": 0], "an older probe"),
+                              (["entries": [probed], "waiting": 1], "a connection still silent"),
+                              (["entries": [silent, probed], "waiting": 0], "a connection that ended silent")] as [([String: Any]?, String)] {
+            XCTAssertNotNil(TapMatrix.unproven(answer, probe: "p"), why)
+        }
+        XCTAssertEqual(TapMatrix.logFault(Log(entries: [], unproven: "x")), "x"); XCTAssertNil(TapMatrix.logFault(Log(entries: [])))
+        XCTAssertNotNil(TapMatrix.logFault(Log(entries: [], readable: false)))
+        let none = Log(entries: []), unread = Log(entries: [], readable: false), sent = Log(entries: [unlock]), again = Log(entries: [check])
+        XCTAssertFalse(TapMatrix.isQuiet(front: "springboard", unread), "an unread log was quiet")
+        XCTAssertFalse(TapMatrix.appNoSendPass(unread)); XCTAssertFalse(TapMatrix.appReadsPass(unread))
+        XCTAssertFalse(unread.matches(["command": "x", "count": 0]), "an unread log matched")
+        XCTAssertNil(TapMatrix.sealFault(judged: none, last: none)); XCTAssertNil(TapMatrix.sealFault(judged: sent, last: sent))
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: sent), "a late send")
+        var tapped = check; tapped["body"] = ["command": "checkPlugs", "via": "widget"]
+        let byWidget = Log(entries: [tapped]), own = Log.Rechecks(app: 1, after: 10), key = Log.Rechecks(widget: 1, after: 10)
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: sent, was: own), "a late send, Hearth in front")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: again), "a late re-check on the Home Screen")
+        XCTAssertNil(TapMatrix.sealFault(judged: none, last: again, was: own), "the app's own re-check")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: again, was: .init(app: 1, after: 30)), "the app's, before it came forward")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: again, last: Log(entries: [check, check]), was: own), "the app's second one")
+        XCTAssertNil(TapMatrix.sealFault(judged: again, last: Log(entries: [check, check]), was: own, now: .init(app: 2, after: 10)), "the harness's own launch since")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: byWidget, was: own), "a widget's late re-check excused as the app's")
+        XCTAssertNil(TapMatrix.sealFault(judged: none, last: byWidget, was: key), "a refresh key's own re-check")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: byWidget, last: Log(entries: [tapped, tapped]), was: key), "a refresh key's second one")
+        // The send rule in two languages: symptoms.SEND_EXAMPLES, judged here as record.py and check_record.py judge them.
+        func log(_ names: [String]) -> Log {
+            Log(entries: names.map { name in
+                if name.hasPrefix("open ") { return ["kind": "event", "event": ["url": String(name.dropFirst(5))]] }
+                if name.contains(".") { return ["method": "POST", "path": "/api/services/" + name.replacingOccurrences(of: ".", with: "/")] }
+                switch name {
+                case "app": return check
+                case "app-early": return check.merging(["t": 5.0]) { $1 }
+                case "widget": return tapped
+                case "other": return check.merging(["headers": ["User-Agent": "HearthWidgets/1"]]) { $1 }
+                default:
+                    let parts = name.split(separator: " "), minutes = parts.count > 1 ? Int(parts[1]) : nil
+                    return ["method": "POST", "path": "/v1/phone/command", "body": ["command": String(parts[0]), "minutes": minutes as Any? ?? NSNull()]]
+                }
+            })
+        }
+        let sends = ((try? JSONSerialization.jsonObject(with: Data(Self.symptomExamples.utf8))) as? [String: Any])?["sends"] as? [[String: Any]] ?? []
+        XCTAssertGreaterThan(sends.count, 100)
+        for example in sends {
+            let expect = example["expect"] as? [String: Any] ?? [:], outcome = expect["outcome"] as? String ?? ""
+            let found = TapMatrix.undeclared(outcome: outcome, expect: expect, log: log(example["log"] as? [String] ?? []), after: 10)
+            XCTAssertEqual(found == nil, example["ok"] as? Bool, "\(outcome), \(example["name"] ?? ""): \(found ?? "nothing undeclared")")
+        }
+        for outcome in Self.outcomes {   // every outcome a case may expect: unread is never nothing, an undeclared unlock never passes
+            XCTAssertNotNil(TapMatrix.undeclared(outcome: outcome, expect: [:], log: unread, after: 0), outcome)
+            XCTAssertNotNil(TapMatrix.undeclared(outcome: outcome, expect: ["command": "join"], log: sent, after: 0), outcome)
+        }
+        // A crash after Hearth came forward (review E), and Hearth where its case needs it.
+        XCTAssertNotNil(TapMatrix.crashFault(outcome: "opensApp", front: "hearth", state: .notRunning), "a crash after it came forward")
+        XCTAssertNotNil(TapMatrix.crashFault(outcome: "opensApp", front: "hearth", state: .runningBackground), "it left again")
+        XCTAssertNil(TapMatrix.crashFault(outcome: "opensApp", front: "hearth", state: .runningForeground))
+        XCTAssertNotNil(TapMatrix.crashFault(outcome: "openAppKey", front: "hearth", state: .notRunning))
+        XCTAssertNil(TapMatrix.crashFault(outcome: "openAppKey", front: "hearth", state: .runningBackground))
+        XCTAssertNil(TapMatrix.crashFault(outcome: "noop", front: "springboard", state: .notRunning), "Hearth isn't needed on the Home Screen")
+        // The group's own widget (review D and G): with a leftover beside it, never the wrong one, never a guess.
+        let top = CGRect(x: 26, y: 90, width: 350, height: 164), under = CGRect(x: 26, y: 290, width: 350, height: 164)
+        XCTAssertEqual(TapMatrix.pick([top, under], at: nil, own: [false, true]), .one(1), "a leftover with the marker was taken")
+        XCTAssertEqual(TapMatrix.pick([top], at: nil, own: [false]), TapMatrix.Pick.none, "only the leftover is there")
+        XCTAssertEqual(TapMatrix.pick([top, under], at: nil, own: [true, true]), .several(2), "two candidates match")
+        XCTAssertEqual(TapMatrix.pick([top, under], at: under, own: []), .one(1), "found again where it was")
+        XCTAssertEqual(TapMatrix.pick([top], at: under, own: []), TapMatrix.Pick.none, "it is gone; another stands elsewhere")
+        XCTAssertEqual(TapMatrix.distinct([top.insetBy(dx: -4, dy: -4), top, under]).count, 2, "a widget's own layers are one widget")
+        XCTAssertEqual(TapMatrix.distinct([top.insetBy(dx: -4, dy: -4), top]), [1], "the smallest of its layers")
+        for (pattern, own, other) in [("^Lights( ›)?$", "Lights ›", "All lights off, Unavailable"), ("^Sign in$", "Sign in", "Sign in again"), ("^Raise heat to, now ", "Raise heat to, now 68°", "Raise heat setpoint, now 68")] {
+            let predicate = TapMatrix.identityPredicate(pattern)
+            XCTAssertTrue(predicate.evaluate(with: ["label": own]), pattern); XCTAssertFalse(predicate.evaluate(with: ["label": other]), pattern)
+        }
+        XCTAssertNil(TapMatrix.setupSend(none, declared: [])); XCTAssertNil(TapMatrix.setupSend(sent, declared: ["lock.unlock"])); XCTAssertNil(TapMatrix.setupSend(again, declared: []))
+        XCTAssertNotNil(TapMatrix.setupSend(sent, declared: []), "a set-up step that unlocks"); XCTAssertNotNil(TapMatrix.setupSend(unread, declared: []))
+        XCTAssertNotNil(TapMatrix.setupSend(Log(entries: [unlock, unlock]), declared: ["lock.unlock"])); XCTAssertNotNil(TapMatrix.setupSend(byWidget, declared: []))
+        XCTAssertNotNil(TapMatrix.setupSend(Log(entries: [check, check]), declared: []), "the app's re-check twice before the mark")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: unread)); XCTAssertNotNil(TapMatrix.sealFault(judged: unread, last: none))
+        XCTAssertEqual(again.rechecks(after: 10), [["byApp": true, "afterHome": true]])
+        XCTAssertEqual(again.rechecks(after: 30), [["byApp": true, "afterHome": false]])
+        var widget = check; widget["body"] = ["command": "checkPlugs", "via": "widget"]
+        XCTAssertEqual(Log(entries: [widget]).rechecks(after: 10), [["byApp": false, "afterHome": true]])
+
+        let keys = ["Unlock front": "lock.unlock", "Stay": "alarm_control_panel.alarm_arm_home"]
+        XCTAssertEqual(TapMatrix.operations(of: ["kind": "key", "label": "Stay"], expect: [:], keys: keys), ["alarm_control_panel.alarm_arm_home"])
+        XCTAssertEqual(TapMatrix.operations(of: ["kind": "flow", "steps": [["tap": "Stay"], ["wait": 1.0], ["tap": "Try again: Stay"]]], expect: [:], keys: keys).count, 2)
+        XCTAssertEqual(TapMatrix.operations(of: ["kind": "text", "label": "Checked"], expect: [:], keys: keys), [])
+        XCTAssertTrue(TapMatrix.expected(["lock.unlock"], by: ["lock.unlock"])); XCTAssertFalse(TapMatrix.expected(["lock.unlock"], by: []))
+        XCTAssertFalse(TapMatrix.expected(["lock.unlock", "lock.unlock"], by: ["lock.unlock"]), "sent twice")
+        XCTAssertFalse(TapMatrix.namesItsButton(["kind": "button", "row": "W-ALL-TAP"])); XCTAssertTrue(TapMatrix.namesItsButton(["match": "^Stay$"]))
+        let item = { (label: String, isButton: Bool) in TapMatrix.Item(label: label, isButton: isButton, frame: .zero) }
+        let gated: [[String: Any]] = [["row": "CPW-ALL-REFRESH", "label": "Check again"]]
+        XCTAssertEqual(TapMatrix.gatedMissing(gated, items: [item("Check again", true)]).count, 0)
+        XCTAssertEqual(TapMatrix.gatedMissing(gated, items: [item("Check again", false), item("Stay", true)]).count, 1, "a text is no key")
+        let stamp: [[String: Any]] = [["row": "W-ALL-STAMP", "label": "Checked", "texts": ["Checked", "Checking"]]]
+        XCTAssertEqual(TapMatrix.gatedMissing(stamp, items: [item("Checking", false)]).count, 0)
+        XCTAssertEqual(TapMatrix.gatedMissing(stamp, items: [item("Checked", true), item("6:57 AM", false)]).count, 1, "a widget with no stamp")
+        XCTAssertEqual(TapMatrix.namedTwins([["target": ["kind": "key", "label": "Check again", "nth": 1]], ["target": ["kind": "key", "label": "Leave"]]]),
+                       ["Check again": [1]])
+        XCTAssertEqual(TapMatrix.otherApps(["com.rohit.hearth.tapmatrix.xctrunner", "com.apple.springboard", "com.apple.Maps", "com.rohit.hearth"]), ["com.apple.Maps"])
+        // Placing a widget (check of d140f8d2). Frames as the Simulator gave them (iPhone 17 Pro, 2026-12-22); no
+        // group needs a large one, so its frame is WidgetKit's published size, not measured.
+        let real: [String: [CGSize]] = ["medium": [CGSize(width: 323.7, height: 149.3), CGSize(width: 349.7, height: 164.3)],
+                                        "small": [CGSize(width: 149, height: 148.3)], "large": [CGSize(width: 364, height: 382)]]
+        for (family, sizes) in real {
+            for size in sizes {
+                for asked in real.keys {
+                    XCTAssertEqual(TapMatrix.fits(CGRect(origin: CGPoint(x: 26, y: 90), size: size), family: asked), asked == family, "\(size) as \(asked)")
+                }
+            }
+        }
+        for (gid, family) in Self.widgetFamilies { XCTAssertNotNil(real[family], "\(gid): no frame known for \(family)") }
+        let card = CGRect(x: 39.3, y: 99, width: 323.7, height: 149.3)
+        func place(pages: Int, right: Int?, says: Bool = true) -> (CGRect?, [Int]) {
+            var added: [Int] = []
+            let frame = TapMatrix.placed(add: { if $0 < pages { added.append($0); return says }; return false },
+                                         find: { right.map(added.contains) == true ? card : nil })
+            return (frame, added)
+        }
+        XCTAssertEqual(place(pages: 1, right: 0).0, card, "the only page (Lights)"); XCTAssertEqual(place(pages: 1, right: 0).1, [0])
+        XCTAssertEqual(place(pages: 2, right: 0).1, [0], "the first page is right: no second is added")
+        XCTAssertEqual(place(pages: 2, right: 1).0, card, "the small first, then the medium (Thermostat)")
+        XCTAssertEqual(place(pages: 1, right: 0, says: false).0, card, "added, whatever add said: looked for before giving up")
+        XCTAssertNil(place(pages: 2, right: nil).0, "only wrong sizes"); XCTAssertNil(place(pages: 0, right: nil).0, "not in the gallery")
     }
 
     /// Review C1: on the Lock Screen a step needs its words and a close needs a proven-open step;
@@ -45,6 +3439,10 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertTrue(pass("closes", changed: false, draws: every, open: true), "a proven close failed")
         XCTAssertFalse(pass("early", draws: none), "Tap again not drawn, but early passed")
         XCTAssertFalse(pass("noop", changed: true, draws: every), "a no-op that changed the card passed")
+        // A command running on the Lock Screen: its word alone in the key row, and nothing sent or opened.
+        for word in ["Accepting…", "Accepting...", "Keeping on…"] { XCTAssertTrue(TapMatrix.lockBusy(quiet: true, row: [word]), word) }
+        XCTAssertFalse(TapMatrix.lockBusy(quiet: false, row: ["Accepting…"]), "a tap that sent or opened something passed")
+        for row in [[], ["Accept now"], ["Accepting…", "Snooze"], ["27:45"], ["Accepting… now"]] { XCTAssertFalse(TapMatrix.lockBusy(quiet: true, row: row), "\(row)") }
         // Re-review C-1: keys are whole lines, phrases whole words.
         XCTAssertFalse(ScreenText.isKey("1 snooze left", label: "Snooze"), "'1 snooze left' counted as the Snooze key")
         XCTAssertFalse(ScreenText.isKey("Tap Leave again to give up your place", label: "Leave"), "a caption counted as the Leave key")
@@ -70,10 +3468,336 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(TapMatrix.cardCloses([item("Accept now")], baseKeys: [], absent: absent), "a close with no base keys passed")
         XCTAssertFalse(TapMatrix.cardCloses([item("Accept now", false), item("Snooze")], baseKeys: base, absent: absent),
                        "a key's words drawn as text (not a key) counted as the key being back")
+        // A text's tap: the whole card's picture, less one running countdown's own frame (coordinator, 2026-12-22).
+        func picture(_ countdowns: [CGRect] = [], changed: [(Int, Int)] = []) -> TapMatrix.CardPicture {
+            var pixels = [UInt8](repeating: 0, count: 40 * 20 * 4)
+            for (x, y) in changed { pixels[(y * 40 + x) * 4] = 255 }
+            return TapMatrix.CardPicture(width: 40, height: 20, scale: 1, pixels: pixels, countdowns: countdowns)
+        }
+        let clock = CGRect(x: 10, y: 5, width: 8, height: 4), later = CGRect(x: 11, y: 5, width: 8, height: 4)
+        XCTAssertNil(TapMatrix.pictureDiffers(before: picture(), after: picture()), "the same picture differed")
+        XCTAssertNil(TapMatrix.pictureDiffers(before: picture([clock]), after: picture([later], changed: [(10, 5), (18, 8)])), "a countdown's tick counted as a change")
+        for (x, y) in [(9, 5), (19, 5), (12, 4), (12, 9), (0, 0), (39, 19)] {
+            XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture([clock]), after: picture([later], changed: [(x, y)])), "a change at \(x),\(y), outside the countdown, passed")
+        }
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture(), after: picture(changed: [(12, 6)])), "with no countdown something was left out")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture([clock]), after: picture()), "a countdown that went passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture(), after: picture([clock])), "a countdown that came passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture([clock, CGRect(x: 25, y: 5, width: 8, height: 4)]),
+                                                 after: picture([clock, CGRect(x: 25, y: 5, width: 8, height: 4)])), "two countdowns passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture([clock]), after: picture([CGRect(x: 30, y: 5, width: 8, height: 4)])), "a countdown that moved passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: nil, after: picture()), "no picture before the tap passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: picture(), after: nil), "no picture after the tap passed")
+        XCTAssertNotNil(TapMatrix.pictureDiffers(before: nil, after: nil), "no picture at all passed")
+        for label in ["27:45", "0:09", "1:02:03"] { XCTAssertTrue(TapMatrix.isCountdown(label), label) }
+        for label in ["9:27 AM", "By 9:27 AM", "27:45 left", "Time's up", "27", "Accepting… 0:12", "0/11", ""] { XCTAssertFalse(TapMatrix.isCountdown(label), label) }
+        // The rest of a covered point's rule: a text's tap that sends, opens or changes a key or a word fails.
+        // After a command: each key the brain's state draws, once, and the step gone (a card still on its step, or drawn twice, fails).
+        XCTAssertTrue(TapMatrix.afterSend(["Auto on. Stop Auto": 1, "Not yet": 0, "Cancel": 0], then: ["Auto on. Stop Auto"]))
+        for bad in [["Auto on. Stop Auto": 0, "Not yet": 0, "Cancel": 0], ["Auto on. Stop Auto": 2, "Not yet": 0, "Cancel": 0],
+                    ["Auto on. Stop Auto": 1, "Not yet": 0, "Cancel": 1], ["Auto on. Stop Auto": 1, "Not yet": -1, "Cancel": 0],
+                    ["Auto on. Stop Auto": 1, "Not yet": 0], [:]] {
+            XCTAssertFalse(TapMatrix.afterSend(bad, then: ["Auto on. Stop Auto"]), "\(bad)")
+        }
+        XCTAssertFalse(TapMatrix.afterSend(["Not yet": 0, "Cancel": 0], then: []))
+        // A working step: as many keys after the tap as before it, both read, and quiet.
+        XCTAssertTrue(TapMatrix.busyStill(true, keysBefore: 3, keysNow: 3))
+        for (quiet, a, b) in [(false, 3, 3), (true, nil, 3), (true, 3, nil), (true, 3, 2), (true, 0, 0)] as [(Bool, Int?, Int?)] {
+            XCTAssertFalse(TapMatrix.busyStill(quiet, keysBefore: a, keysNow: b), "\(quiet) \(String(describing: a)) \(String(describing: b))")
+        }
+        XCTAssertFalse(TapMatrix.noopPass(quiet: false, changed: false, keysBefore: ["Accept now": 1], keysAfter: ["Accept now": 1],
+                                          sigBefore: ["t:27"], sigAfter: ["t:27"]), "a text tap that sent or opened something passed")
+        XCTAssertFalse(TapMatrix.noopPass(quiet: true, changed: false, keysBefore: ["Accept now": 1], keysAfter: ["Accept now": 0],
+                                          sigBefore: ["t:27"], sigAfter: ["t:27"]), "a text tap that changed a key passed")
+        XCTAssertFalse(TapMatrix.noopPass(quiet: true, changed: false, keysBefore: ["Accept now": 1], keysAfter: ["Accept now": 1],
+                                          sigBefore: ["t:" + TapMatrix.liveKey("27:45")], sigAfter: ["t:" + TapMatrix.liveKey("Time's up")]),
+                       "a countdown that turned into words passed")
+        // A text of an open step (CPB-STEP-TEXT): the step before the tap is what must still be there after it.
+        let words = ["Join the waitlist?", "Cancel"], open = ["keys": 4, "texts": 9, "b:Cancel": 1, "t:Cancel": 0, "b:Join the waitlist?": 0, "t:Join the waitlist?": 1]
+        func fault(_ before: [String: Int]?, _ after: [String: Int]?, _ seenBefore: Bool = true, _ seenAfter: Bool = true, _ p: String? = nil, words w: [String]? = nil, watched: TimeInterval = 3) -> String? {
+            TapMatrix.openStepFault(words: w ?? words, before: before, after: after, seenBefore: seenBefore, seenAfter: seenAfter, watched: watched, picture: p)
+        }
+        let closed = ["keys": 3, "texts": 8, "b:Cancel": 0, "t:Cancel": 0, "b:Join the waitlist?": 0, "t:Join the waitlist?": 0]
+        XCTAssertNil(fault(open, open), "an open, unchanged step failed")
+        XCTAssertNotNil(fault(open, closed), "a step that closed passed")
+        XCTAssertNotNil(fault(closed, closed), "a step that never opened passed")
+        XCTAssertNotNil(fault(open, open.merging(["texts": 10]) { $1 }), "a text that came passed")
+        XCTAssertNotNil(fault(open, open.merging(["keys": 3]) { $1 }), "a key that went passed")
+        XCTAssertNotNil(fault(open, open, false), "a picture of the closed card before the tap passed")
+        XCTAssertNotNil(fault(open, open, true, false), "a picture of the closed card after the tap passed")
+        XCTAssertNotNil(fault(open, open, true, true, "changed at 1,1"), "a changed picture passed")
+        XCTAssertNotNil(fault(nil, open), "a step not read before the tap passed")
+        XCTAssertNotNil(fault(open, nil), "a step not read after the tap passed")
+        XCTAssertNotNil(fault(open, open, words: []), "a step with no words passed")
+        // A tap that closes the step shows ~2 s late (review of a03c60a3): a step read open once, at once, proves nothing.
+        XCTAssertNotNil(fault(open, open, watched: 0.5), "a step read only 0.5 s after the tap passed")
+        func watch(closesAt: TimeInterval) -> (after: [String: Int]?, watched: TimeInterval) {
+            var clock: TimeInterval = 0
+            return TapMatrix.watchOpenStep(before: open, now: { clock }, read: { clock += 0.3; return clock > closesAt ? closed : open }, pause: { clock += 0.2 })
+        }
+        let late = watch(closesAt: 2), stays = watch(closesAt: 60)
+        XCTAssertNotNil(fault(open, late.after, watched: late.watched), "a step that closed 2 s after the tap passed")
+        XCTAssertNil(fault(open, stays.after, watched: stays.watched), "a step that stayed open failed")
+        XCTAssertTrue(stays.watched >= 3, "the watch ended early")
+        XCTAssertNil(TapMatrix.watchOpenStep(before: open, now: { 0 }, read: { nil }, pause: {}).after, "an unread step was read as open")
+        // A working card: a ring before the word and the waiting line move, each at its place; nothing else does.
+        typealias Part = TapMatrix.Part
+        func working(_ parts: [Part], ink: [(Int, Int)] = []) -> TapMatrix.CardPicture {
+            let p = picture(changed: ink)
+            return TapMatrix.CardPicture(width: p.width, height: p.height, scale: p.scale, pixels: p.pixels, countdowns: [], working: parts)
+        }
+        let ring = Part(name: "ring", at: CGRect(x: 2, y: 2, width: 4, height: 4)), line = Part(name: "line", at: CGRect(x: 8, y: 2, width: 10, height: 4))
+        func differs(_ a: [Part], _ b: [Part], _ before: [(Int, Int)] = [(3, 3)], _ after: [(Int, Int)] = [(4, 4)]) -> String? {
+            TapMatrix.pictureDiffers(before: working(a, ink: before), after: working(b, ink: after))
+        }
+        XCTAssertNil(differs([ring, line], [ring, line]), "a ring that moved failed")
+        XCTAssertNil(differs([ring, line], [ring, Part(name: "line", at: CGRect(x: 8, y: 2, width: 16, height: 4))], [(3, 3)], [(4, 4), (22, 3)]), "a line that grew by its time failed")
+        let right = Part(name: "line", at: CGRect(x: 20, y: 2, width: 10, height: 4)), timed = Part(name: "line", at: CGRect(x: 10, y: 2, width: 20, height: 4))
+        XCTAssertNil(differs([ring, right], [ring, timed], [(3, 3)], [(4, 4), (12, 3)]), "a line set right, from 5 s to 12 s, failed")
+        XCTAssertNotNil(differs([ring, right], [ring, timed], [(3, 3)], [(4, 4), (8, 3)]), "a change beside a line set right passed")
+        XCTAssertNotNil(differs([ring, right], [ring, Part(name: "line", at: CGRect(x: 10, y: 2, width: 15, height: 4))]), "a line that kept neither edge passed")
+        XCTAssertNotNil(differs([ring, right], [ring, Part(name: "line", at: timed.at.offsetBy(dx: 0, dy: 3))]), "a line that moved down passed")
+        XCTAssertNotNil(differs([ring], [Part(name: "ring", at: CGRect(x: 0, y: 2, width: 6, height: 4))]), "a ring that kept only its right edge passed")
+        XCTAssertNotNil(differs([ring, line], [ring, line], [(3, 3)], [(4, 4), (30, 15)]), "a change beside the moving parts passed")
+        XCTAssertNotNil(differs([ring], [ring], [], []), "a case that expects a ring passed with none drawn")
+        XCTAssertNotNil(differs([ring], [ring], [(3, 3)], []), "a ring that went passed")
+        XCTAssertNotNil(differs([ring, line], [ring]), "a line that went away passed")
+        XCTAssertNotNil(differs([ring, ring], [ring, ring]), "two rings passed")
+        XCTAssertNotNil(differs([ring, line], [ring, Part(name: "line", at: line.at.offsetBy(dx: 5, dy: 0))]), "a line that moved passed")
+        XCTAssertNotNil(differs([], [], [(3, 3)], [(4, 4)]), "with no part named, a moving ring was left out")
+        let key = Part(name: "Locking…", at: CGRect(x: 300, y: 60, width: 50, height: 14)), waits = Part(name: "Waiting for the lock…", at: CGRect(x: 20, y: 66, width: 110, height: 13))
+        func parts(_ texts: [Part], _ ring: Bool = true, _ line: [String] = ["Locking front door…", "Waiting for the lock…"]) -> [String]? {
+            TapMatrix.movingParts(texts: texts, word: "Locking…", moving: .init(ring: ring, line: line)).parts?.map(\.name)
+        }
+        XCTAssertEqual(parts([key, waits]), ["ring", "line"]); XCTAssertEqual(parts([key, key, waits]), ["ring", "line"], "one word exposed twice")
+        XCTAssertEqual(parts([key], false, []), [], "the alarm's key has no ring")
+        XCTAssertNil(parts([waits]), "a word that isn't drawn"); XCTAssertNil(parts([key]), "a line that isn't drawn")
+        XCTAssertNil(parts([key, Part(name: "Something else", at: waits.at)]), "a line with other words")
+        XCTAssertNil(parts([key, Part(name: key.name, at: key.at.offsetBy(dx: 0, dy: 40)), waits]), "one of two words was picked")
+        let slot = TapMatrix.ringPlace(before: key.at)
+        XCTAssertTrue(slot.maxX <= key.at.minX && slot.minX > key.at.minX - 22 && slot.midY == key.at.midY, "the ring's place: \(slot)")
+        // Just before a tap: what was read is still there.
+        func live(_ l: String, _ x: CGFloat, key: Bool = true, hittable: Bool = true) -> TapMatrix.Item {
+            TapMatrix.Item(label: l, isButton: key, frame: CGRect(x: x, y: 0, width: 10, height: 10), hittable: hittable)
+        }
+        let place = CGRect(x: 0, y: 0, width: 10, height: 10)
+        XCTAssertNil(TapMatrix.tapFault(label: "Snooze", isButton: true, at: place, live: [live("Snooze", 0)]), "a key still there was refused")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "Snooze", isButton: true, at: place, live: [live("Snooze", 30)]), "a key that moved was tapped")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "Snooze", isButton: true, at: place, live: [live("Accept now", 0)]), "another key at its place was tapped")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "Snooze", isButton: true, at: place, live: [live("Snooze", 0, key: false)]), "a text was tapped as a key")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "Snooze", isButton: true, at: place, live: [live("Snooze", 0, hittable: false)]), "a covered key was tapped")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "Snooze", isButton: true, at: place, live: []), "a key that went was tapped")
+        XCTAssertNil(TapMatrix.tapFault(label: "27:45", isButton: false, at: place, live: [live("27:41", 0, key: false, hittable: false)]), "a ticking text was refused")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "27:45", isButton: false, at: place, live: [live("Time's up", 0, key: false)]), "a countdown that became words was tapped")
+        XCTAssertNotNil(TapMatrix.tapFault(label: "Setpoint, now 72", isButton: true, at: place, live: [live("Setpoint, now 73", 0)]), "a key whose value changed was tapped")
+        // A key with no valid point fails its row, unasked (run O: "ChargePoint, 1 plugs free" at x 1504).
+        let phone = CGRect(x: 0, y: 0, width: 402, height: 874)
+        XCTAssertNotNil(TapMatrix.noHitPoint(CGRect(x: 1504, y: 194, width: 174, height: 139), screen: phone), "a button off screen would be asked")
+        XCTAssertNotNil(TapMatrix.noHitPoint(CGRect(x: 20, y: 20, width: 0, height: 40), screen: phone), "a button with no size would be asked")
+        XCTAssertNil(TapMatrix.noHitPoint(CGRect(x: 16, y: 376, width: 370, height: 74), screen: phone), "a button on screen was refused")
+        XCTAssertNotNil(TapMatrix.appKeyFault(CGRect(x: 16, y: 818, width: 370, height: 62), screen: phone), "a key centred at y 849 of 874, on the home indicator, would be tapped")
+        XCTAssertNil(TapMatrix.appKeyFault(CGRect(x: 16, y: 800, width: 370, height: 62), screen: phone), "a key above the home indicator was refused")
+        XCTAssertNotNil(TapMatrix.appKeyFault(CGRect(x: 1504, y: 194, width: 174, height: 139), screen: phone), "an app key off screen would be asked")
+        // A tile that was switched must say so; one that keeps its old state fails.
+        XCTAssertEqual(TapMatrix.turned("Coffee maker, Off"), "Coffee maker, On"); XCTAssertEqual(TapMatrix.turned("Kitchen, On · 80%"), "Kitchen, Off")
+        XCTAssertNil(TapMatrix.turned("Movie time, Never run"), "a label with no on or off state")
+        // A tile's time: each look takes 0.1 s, each pause 0.2 s; drawn from `on` until `off`.
+        func watch(_ drawn: @escaping (Double) -> Bool) -> TapMatrix.TileTurn {
+            var t = 0.0
+            return TapMatrix.watchTile(now: { t }, drawn: { let d = drawn(t); t += 0.1; return d }, pause: { t += 0.2 })
+        }
+        let slow = watch { $0 >= 6 }
+        XCTAssertEqual(slow.seconds ?? 0, 6.1, accuracy: 0.3); XCTAssertEqual(slow.notYet ?? 0, 5.8, accuracy: 0.3); XCTAssertFalse(slow.wentBack)
+        XCTAssertEqual(watch { _ in true }.seconds ?? 9, 0.1, accuracy: 0.01, "drawn at once: the first look's time, not the end of the wait")
+        XCTAssertNil(watch { _ in false }.seconds, "never drawn"); XCTAssertNil(watch { $0 >= 14.9 }.seconds, "first seen after the limit")
+        let back = watch { ($0 >= 1 && $0 < 2) || $0 >= 7 }
+        XCTAssertEqual(back.seconds ?? 0, 7.1, accuracy: 0.3, "the state that stays counts, not the one that went back"); XCTAssertTrue(back.wentBack)
+        XCTAssertNil(watch { $0 >= 1 && $0 < 2 }.seconds, "drawn for a moment only")
+        XCTAssertEqual(TapMatrix.tileNote(.init(seconds: 6.12, notYet: 5.8)), " new state drawn 6.1 s after the command (not yet at 5.8 s)")
+        // The strip a card's taps are compared with after an app was in front: the first one, or one that holds still.
+        func strips(_ drawn: [(until: TimeInterval, strip: String)]) -> String {
+            var clock: TimeInterval = 0
+            return TapMatrix.retakenBase(first: "home", now: { clock }, read: { clock += 0.5; return drawn.first { clock <= $0.until }?.strip ?? "" }, pause: { clock += 0.5 }).base
+        }
+        XCTAssertEqual(strips([(99, "home")]), "home"); XCTAssertEqual(strips([(6, "zooming"), (99, "home")]), "home", "a strip still moving after 3 s was taken")
+        XCTAssertEqual(strips([(9.4, "zooming"), (99, "home")]), "home", "the first strip, drawn again at the end, was refused")
+        XCTAssertEqual(strips([(2, "zooming"), (99, "dots")]), "dots", "a strip that holds still was refused")
+        XCTAssertEqual(strips([(9.4, "zooming"), (99, "late")]), "", "a strip that had just changed was taken"); XCTAssertEqual(strips([]), "", "no picture was taken for a strip")
+        XCTAssertEqual(TapMatrix.lateNote(["a"], ["a"]), ""); XCTAssertTrue(TapMatrix.lateNote([], ["checkPlugs"]).contains("checkPlugs"), "a send after the first reading isn't told")
+        // The app's one key: a row and its own title are one; any other two are ambiguous.
+        func match(_ kind: String, _ l: String, _ x: CGFloat, width: CGFloat = 50, inside: [TapMatrix.AppMatch] = []) -> TapMatrix.AppMatch {
+            TapMatrix.AppMatch(kind: kind, label: l, frame: CGRect(x: x, y: 0, width: width, height: 20), isText: kind == "Text", inside: inside)
+        }
+        let title = match("Text", "Home Assistant", 82), row = match("Button", "Home Assistant, Our Home", 16, width: 370, inside: [title])
+        XCTAssertEqual(TapMatrix.appKey([row, title]), 0, "a row and its own title")
+        XCTAssertEqual(TapMatrix.appKey([title, row]), 1, "a title, then its row")
+        XCTAssertEqual(TapMatrix.appKey([title]), 0, "the only match")
+        XCTAssertNil(TapMatrix.appKey([row, match("Text", "Home Assistant", 200)]), "a text on the row, but not its child, was taken for its title")
+        XCTAssertNil(TapMatrix.appKey([row, match("Text", "Home Assistant", 390)]), "a text beside the row was taken for its title")
+        let wide = match("Text", "Home Assistant", 370)
+        XCTAssertNil(TapMatrix.appKey([match("Button", "Home Assistant, Our Home", 16, width: 370, inside: [wide]), wide]), "a child that sticks out of the row was taken for its title")
+        XCTAssertNil(TapMatrix.appKey([row, match("Button", "Home Assistant, Second", 16, width: 370, inside: [title]), title]), "a text inside two buttons was resolved")
+        XCTAssertNil(TapMatrix.appKey([row, match("Button", "Home Assistant", 200)]), "one of two buttons was picked")
+        let link = match("Link", "Home Assistant", 82)
+        XCTAssertNil(TapMatrix.appKey([match("Button", "Home Assistant, Our Home", 16, width: 370, inside: [link]), link]), "a link inside a row was taken for its title")
+        XCTAssertNil(TapMatrix.appKey([title, match("Text", "Home Assistant", 200)]), "one of two texts was picked")
+        XCTAssertNil(TapMatrix.appKey([title], refused: [row]), "a refused button's own title was tapped in its place")
+        XCTAssertEqual(TapMatrix.appKey([row, title], refused: [match("Button", "Home Assistant, far", 1504)]), 0, "another button, off screen, blocked the row")
+        XCTAssertNil(TapMatrix.appKey([]), "nothing resolved")
+        // A key below or above what the page shows is scrolled to; one off to the side, covered, or one of two isn't.
+        func at(_ y: CGFloat, x: CGFloat = 16, kind: String = "Button") -> TapMatrix.AppMatch {
+            TapMatrix.AppMatch(kind: kind, label: "Card style", frame: CGRect(x: x, y: y, width: 370, height: 62), isText: kind == "Text")
+        }
+        func drag(_ hits: [TapMatrix.AppMatch], _ scrolling: Bool = false) -> CGFloat? { TapMatrix.scrollTo(hits, screen: phone, scrolling: scrolling)?.drag }
+        XCTAssertTrue((drag([at(1124), at(1137, kind: "Text")]) ?? 0) < -100, "a key below the page wasn't scrolled to")
+        XCTAssertTrue((drag([at(-300)]) ?? 0) > 100, "a key above the page wasn't scrolled to")
+        XCTAssertTrue(abs(drag([at(5000)]) ?? 999) < phone.height / 2, "the drag leaves the page")
+        XCTAssertNil(drag([at(400)]), "a covered key was scrolled")
+        XCTAssertNil(drag([at(1124, x: 1504)]), "a key off to the side was scrolled to")
+        XCTAssertNil(drag([at(1124), at(1300)]), "one of two keys was scrolled to")
+        XCTAssertNil(drag([at(1137, kind: "Text")]), "a text alone was scrolled to")
+        XCTAssertNotNil(drag([at(818)], true), "Card style at y 849 of 874, beside the home indicator, stopped the scroll")
+        XCTAssertNotNil(drag([at(780)], true), "a key near the page's foot, under its bars, stopped the scroll")
+        XCTAssertTrue((drag([at(818)]) ?? 0) < -100, "a key on the home indicator wasn't scrolled away from it")
+        XCTAssertNil(drag([at(800)]), "a key on the screen was scrolled before any scroll was needed")
+        XCTAssertNil(drag([at(400)], true), "the scroll went on past the key")
+        // A row on the home indicator with its own title above it is scrolled to; any other text on the screen stops that.
+        let low = TapMatrix.AppMatch(kind: "Button", label: "Card style, Classic", frame: CGRect(x: 16, y: 818, width: 370, height: 62), isText: false, inside: [at(790, kind: "Text")])
+        XCTAssertEqual(TapMatrix.toScroll(found: [at(790, kind: "Text")], refused: [low]), [low], "a row's own title stopped the scroll to it")
+        XCTAssertEqual(TapMatrix.toScroll(found: [], refused: [low]), [low]); XCTAssertNotNil(drag(TapMatrix.toScroll(found: [at(790, kind: "Text")], refused: [low])))
+        XCTAssertEqual(TapMatrix.toScroll(found: [at(300, kind: "Text")], refused: [low]), [], "another text was taken for the row's title")
+        XCTAssertEqual(TapMatrix.toScroll(found: [at(300)], refused: [low]), [], "a second key was scrolled past")
+        // Only the key that was sought is tapped after the scroll: its label, kind, x and size.
+        let sought = at(1124)
+        XCTAssertTrue(TapMatrix.sameKey(sought, at(400)), "the key itself, higher on the page, was refused")
+        XCTAssertFalse(TapMatrix.sameKey(sought, at(400, kind: "Link")), "another kind")
+        XCTAssertFalse(TapMatrix.sameKey(sought, at(400, x: 30)), "another place across the page")
+        for size in [CGSize(width: 180, height: 62), CGSize(width: 370, height: 40)] {
+            XCTAssertFalse(TapMatrix.sameKey(sought, .init(kind: "Button", label: "Card style", frame: CGRect(origin: CGPoint(x: 16, y: 400), size: size), isText: false)), "another size \(size)")
+        }
+        XCTAssertFalse(TapMatrix.sameKey(sought, .init(kind: "Button", label: "Card style, Thermostat", frame: CGRect(x: 16, y: 400, width: 370, height: 62), isText: false)), "another label")
+        XCTAssertFalse(TapMatrix.samePlace(row, match("Button", "Home Assistant, Our Home", 40)), "a row that moved was tapped")
+        XCTAssertFalse(TapMatrix.samePlace(row, match("Button", "Sign out", 16)), "another key at its place was tapped")
         XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: ["Discard changes?"], drawnNow: true),
                        "a proof already drawn before the action counted")
         XCTAssertFalse(TapMatrix.proofIsNew("Discard changes?", before: [], drawnNow: false), "a proof not drawn (or covered) counted")
         XCTAssertTrue(TapMatrix.proofIsNew("Discard changes?", before: [], drawnNow: true), "a new proof didn't count")
+        // Rerun L: the "on the Home Screen" proof is re-taken only from the Home Screen, with the card on it.
+        XCTAssertTrue(TapMatrix.mayRebaseline(front: "springboard", cardFound: true), "the Home Screen's proof couldn't be re-taken")
+        XCTAssertFalse(TapMatrix.mayRebaseline(front: "hearth", cardFound: true), "an app in front became the Home Screen's proof")
+        XCTAssertFalse(TapMatrix.mayRebaseline(front: "springboard", cardFound: false), "a page without the card became the proof")
+        // A tap that really left an app in front still fails, whatever the proof is re-taken to afterwards.
+        for app in ["hearth", "safari", "appstore", "other"] {
+            XCTAssertFalse(TapMatrix.isQuiet(front: app, TapMatrix.StubLog(entries: [])), "\(app) in front counted as a quiet tap")
+        }
+        XCTAssertTrue(TapMatrix.isQuiet(front: "springboard", TapMatrix.StubLog(entries: [])), "a quiet Home Screen tap failed")
+        // A scoped run skips a row only when its scope lists it as out, and never one it lists as in.
+        XCTAssertTrue(TapMatrix.skips("R-OUT", inScope: ["R-IN"], outOfScope: ["R-OUT"]), "an out-of-scope row was tapped")
+        XCTAssertFalse(TapMatrix.skips("R-IN", inScope: ["R-IN"], outOfScope: ["R-OUT"]), "an in-scope row was skipped")
+        XCTAssertFalse(TapMatrix.skips("R-NEW", inScope: ["R-IN"], outOfScope: ["R-OUT"]), "an unknown row was skipped")
+        XCTAssertFalse(TapMatrix.skips("R-BOTH", inScope: ["R-BOTH"], outOfScope: ["R-BOTH"]), "an undecided row was skipped")
+        for row in ["R-IN", "R-OUT", "R-NEW", "UNMAPPED-BUTTON"] {
+            XCTAssertFalse(TapMatrix.skips(row, inScope: [], outOfScope: []), "a full run skipped \(row)")
+        }
+        // The alarm reset runs after a panel, door or garage command only (its own launches are few).
+        XCTAssertEqual(TapMatrix.leavesOperation(["alarm_control_panel.alarm_arm_away", "light.turn_on", "lock.unlock", "cover.open_cover"]),
+                       ["alarm_control_panel.alarm_arm_away", "lock.unlock", "cover.open_cover"], "the alarm card's commands")
+        // 2026-12-21: a widget step and close are judged by the card's live elements, never by pixels.
+        let step = ["Tap Accept now again to confirm", "Not yet", "Accept now"], all = Set(step)
+        func stepPass(quiet: Bool = true, words: [String] = step, before: Set<String> = ["Accept now"], after: Set<String> = all) -> Bool {
+            TapMatrix.stepPass(quiet: quiet, all: words, baseKeys: base, before: before, after: after)
+        }
+        XCTAssertTrue(stepPass(), "a live-drawn step (its words new since the tap) failed")
+        XCTAssertFalse(stepPass(quiet: false), "a step that sent or opened something passed")
+        XCTAssertFalse(stepPass(after: ["Not yet", "Accept now"]), "a step with its caption not drawn passed")
+        XCTAssertFalse(stepPass(after: ["Tap Accept now again to confirm", "Accept now"]), "a step with no Not yet passed")
+        XCTAssertFalse(stepPass(after: []), "an unread (empty) card passed as a step")
+        XCTAssertFalse(stepPass(before: all), "a step already drawn before the tap passed (the tap didn't cause it)")
+        XCTAssertFalse(stepPass(before: ["Not yet"]), "a step whose Not yet was drawn before the tap passed")
+        XCTAssertFalse(stepPass(words: []), "a step that names no words passed")
+        XCTAssertFalse(stepPass(words: ["Accept now"], after: ["Accept now"]), "a step of base keys only (nothing new drawn) passed")
+        XCTAssertTrue(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 1], absentDrawn: []), "a live close failed")
+        XCTAssertFalse(TapMatrix.liveCloses(keyCounts: [:], absentDrawn: []), "a close with no base keys passed")
+        XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 0], absentDrawn: []), "a close with a key missing passed")
+        XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 2, "Snooze": 1], absentDrawn: []), "a close with a key drawn twice passed")
+        XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": -1, "Snooze": 1], absentDrawn: []), "an unscoped read passed as a close")
+        XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 1], absentDrawn: ["Not yet"]), "a close with Not yet left passed")
+        // Rerun B: a step's own key that isn't a stage key ("10 min") counts as a key; a caption as a text.
+        XCTAssertTrue(TapMatrix.drawnOnce(mustBeKey: false, keys: 1, texts: { 1 }), "the step's own key (10 min) wasn't drawn")
+        XCTAssertTrue(TapMatrix.drawnOnce(mustBeKey: false, keys: 0, texts: { 1 }), "a caption wasn't drawn")
+        XCTAssertFalse(TapMatrix.drawnOnce(mustBeKey: true, keys: 0, texts: { 1 }), "Not yet as text only counted as its key")
+        XCTAssertFalse(TapMatrix.drawnOnce(mustBeKey: false, keys: 2, texts: { 0 }), "a word drawn as two keys counted once")
+        XCTAssertFalse(TapMatrix.drawnOnce(mustBeKey: false, keys: 0, texts: { 2 }), "a caption drawn twice counted once")
+        XCTAssertFalse(TapMatrix.drawnOnce(mustBeKey: false, keys: 0, texts: { 0 }), "a word not drawn counted")
+        // A step and a close are also SEEN, after a re-host (OCR): words, never "some pixels changed".
+        let stepKeys = ["Not yet", "Accept now"]
+        XCTAssertTrue(TapMatrix.stepVisible(all: step, keys: stepKeys, keyCount: { _ in 1 }, drawsAll: { _ in true }), "a seen step failed")
+        XCTAssertFalse(TapMatrix.stepVisible(all: step, keys: stepKeys, keyCount: { _ in 1 }, drawsAll: { _ in false }),
+                       "a step whose caption isn't seen passed")
+        XCTAssertFalse(TapMatrix.stepVisible(all: step, keys: stepKeys, keyCount: { $0 == "Not yet" ? 0 : 1 }, drawsAll: { _ in true }),
+                       "a step whose Not yet isn't seen as a key passed (the caption's words alone)")
+        XCTAssertFalse(TapMatrix.stepVisible(all: step, keys: stepKeys, keyCount: { _ in 2 }, drawsAll: { _ in true }),
+                       "a step with a key seen twice passed")
+        XCTAssertFalse(TapMatrix.stepVisible(all: [], keys: [], keyCount: { _ in 1 }, drawsAll: { _ in true }), "a step with no words passed as seen")
+        let lines = ["accept now", "harbor garage", "snooze"]
+        XCTAssertTrue(TapMatrix.closeVisible(base: lines, after: lines, absentDrawn: false), "a seen close failed")
+        XCTAssertFalse(TapMatrix.closeVisible(base: lines, after: lines, absentDrawn: true), "a close with a step word still seen passed")
+        XCTAssertFalse(TapMatrix.closeVisible(base: lines, after: ["accept now", "harbor garage", "not yet"], absentDrawn: false),
+                       "a close that doesn't draw the base card passed")
+        XCTAssertFalse(TapMatrix.closeVisible(base: [], after: [], absentDrawn: false), "a close with no base read passed as seen")
+        // A no-op is proven by the card's live keys as well as its pixels (which can hold still).
+        let keys = ["Accept now": 1, "Snooze": 1, "Not yet": 0, "Cancel": 0]
+        XCTAssertTrue(TapMatrix.keysUnchanged(before: keys, after: keys), "an unchanged card failed the no-op")
+        XCTAssertFalse(TapMatrix.keysUnchanged(before: nil, after: keys), "a no-op whose keys weren't read before passed")
+        XCTAssertFalse(TapMatrix.keysUnchanged(before: [:], after: [:]), "a no-op with nothing read passed")
+        XCTAssertFalse(TapMatrix.keysUnchanged(before: keys, after: ["Accept now": 1, "Snooze": 1, "Not yet": 1, "Cancel": 0]),
+                       "a tap that opened a step (Not yet drawn) passed as a no-op")
+        XCTAssertFalse(TapMatrix.keysUnchanged(before: keys, after: ["Accept now": 0, "Snooze": 1, "Not yet": 0, "Cancel": 0]),
+                       "a tap that took a key away passed as a no-op")
+        XCTAssertFalse(TapMatrix.keysUnchanged(before: keys.mapValues { _ in -1 }, after: keys.mapValues { _ in -1 }),
+                       "two unscoped reads (the card not found) passed as a no-op")
+        // Review of bf707634: a no-op also needs every key and text unchanged (a text-only change fails).
+        let sig = ["b:Accept now", "b:Snooze", "t:Other port free"]
+        func noop(quiet: Bool = true, changed: Bool = false, after: [String: Int] = keys, sigB: [String]? = sig, sigA: [String]? = sig) -> Bool {
+            TapMatrix.noopPass(quiet: quiet, changed: changed, keysBefore: keys, keysAfter: after, sigBefore: sigB, sigAfter: sigA)
+        }
+        XCTAssertTrue(noop(), "an unchanged card failed the no-op")
+        XCTAssertFalse(noop(sigA: ["b:Accept now", "b:Snooze", "t:Other port in use"]), "a tap that changed only a text passed as a no-op")
+        XCTAssertFalse(noop(sigA: nil), "a no-op whose card wasn't read after passed")
+        XCTAssertFalse(noop(sigB: nil), "a no-op whose card wasn't read before passed")
+        XCTAssertFalse(noop(sigB: [], sigA: []), "a no-op with an empty read passed")
+        XCTAssertFalse(noop(changed: true), "a no-op whose fresh pictures differ passed")
+        XCTAssertFalse(noop(quiet: false), "a no-op that sent or opened something passed")
+        XCTAssertFalse(noop(after: ["Accept now": 1, "Snooze": 1, "Not yet": 1, "Cancel": 0]), "a no-op that opened a step passed")
+        // The early tap: nothing sent or opened, Tap again drawn, and the step's own keys.
+        let earlyKeys = ["Not yet", "Accept now"]
+        XCTAssertTrue(TapMatrix.earlyPass(quiet: true, tapAgain: true, keys: earlyKeys, keysDrawn: true), "an early tap taken failed")
+        XCTAssertFalse(TapMatrix.earlyPass(quiet: false, tapAgain: true, keys: earlyKeys, keysDrawn: true), "an early tap that sent passed")
+        XCTAssertFalse(TapMatrix.earlyPass(quiet: true, tapAgain: false, keys: earlyKeys, keysDrawn: true), "an early tap with no Tap again passed")
+        XCTAssertFalse(TapMatrix.earlyPass(quiet: true, tapAgain: true, keys: earlyKeys, keysDrawn: false),
+                       "a blind tap that opened another step (not the Accept step's keys) passed")
+        XCTAssertFalse(TapMatrix.earlyPass(quiet: true, tapAgain: true, keys: [], keysDrawn: true), "an early tap naming no keys passed")
+        // Discovery's expected labels: keys exact (case aside), the marker inside a text.
+        XCTAssertTrue(TapMatrix.expectedDrawn("Join", label: "join", isMarker: false), "a key in another case wasn't found")
+        XCTAssertFalse(TapMatrix.expectedDrawn("Join", label: "Join and start Auto", isMarker: false), "a key's prefix stood for another key")
+        XCTAssertTrue(TapMatrix.expectedDrawn("Hallway", label: "Hallway · 72°", isMarker: true), "the marker inside its text wasn't found")
+        XCTAssertFalse(TapMatrix.expectedDrawn("Hallway", label: "Kitchen", isMarker: true), "another text counted as the marker")
+        // The widget itself, by a label only it draws (its marker can be another widget's row).
+        XCTAssertNil(TapMatrix.identityMissing("^Arm home$", labels: ["Front Door", "Arm home"]), "the widget's own key wasn't found")
+        XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: ["Front door, 82%", "Batteries"]), "another widget with the marker passed as this one")
+        XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: []), "an unread widget passed as this one")
+        XCTAssertNil(TapMatrix.identityMissing(nil, labels: []), "a group with no identity was refused")
+        // After any tap the card is read live: a cached read by picture never crosses a tap.
+        XCTAssertTrue(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: true, sameFrame: true, age: 2), "a same-picture read before any tap wasn't reused")
+        XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 4, samePicture: true, sameFrame: true, age: 2), "a cached read crossed a tap")
+        XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: false, sameFrame: true, age: 2), "a changed picture reused the read")
+        XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: true, sameFrame: false, age: 2), "a moved card reused the read")
+        XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: true, sameFrame: true, age: 15), "a 15 s old read was reused")
+        // Rerun 3: an element with no hit point is never asked its hittability (that fails the method).
+        let screen = CGRect(x: 0, y: 0, width: 402, height: 874)
+        XCTAssertFalse(TapMatrix.hasHitPoint(.zero, screen: screen), "an empty frame had a hit point")
+        XCTAssertFalse(TapMatrix.hasHitPoint(CGRect(x: 500, y: 10, width: 40, height: 20), screen: screen), "an off-screen frame had a hit point")
+        XCTAssertTrue(TapMatrix.hasHitPoint(CGRect(x: 40, y: 100, width: 60, height: 20), screen: screen), "a drawn frame had no hit point")
     }
 
     /// Round-4 review: the plug re-check is a send (allowed only beside a read) and never the read itself.
@@ -85,9 +3809,27 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertEqual(only.reads, 0, "the plug re-check alone counted as a read")
         XCTAssertEqual(only.commands.map { $0.0 }, ["checkPlugs"], "the plug re-check wasn't counted as a send")
         XCTAssertTrue(only.commandsBesidesRecheck.isEmpty, "the re-check wasn't the one send a read allows")
+        // Placing a widget (run O, testWidget08: the long press landed on a widget of a full page).
+        XCTAssertNil(TapMatrix.placementSent(TapMatrix.StubLog(entries: [snapshot])), "a placed widget's own read failed its group")
+        XCTAssertNotNil(TapMatrix.placementSent(TapMatrix.StubLog(entries: [join])), "a command sent while placing passed")
+        XCTAssertNotNil(TapMatrix.placementSent(only), "a plug re-check sent while placing passed")
+        XCTAssertNotNil(TapMatrix.placementSent(TapMatrix.StubLog(entries: [], readable: false)), "an unread log passed as nothing sent")
+        XCTAssertTrue(TapMatrix.isHearths(["Hearth"]), "Hearth's own widget was refused")
+        for owners in [[], ["Batteries"], ["Smart Stack"], ["Hearth", "Batteries"], ["Hearth", "Hearth"]] {
+            XCTAssertFalse(TapMatrix.isHearths(owners), "\(owners) passed as Hearth's one widget")
+        }
+        XCTAssertTrue(TapMatrixPlacement.isWidgetMenu(remove: 1, edit: 1), "a widget's menu was refused")
+        for (remove, edit) in [(0, 1), (1, 0), (0, 0), (2, 1), (1, 2)] {
+            XCTAssertFalse(TapMatrixPlacement.isWidgetMenu(remove: remove, edit: edit), "\(remove) Remove Widget and \(edit) Edit Home Screen passed as a widget's menu")
+        }
         let both = TapMatrix.StubLog(entries: [recheck, snapshot])
         XCTAssertEqual(both.reads, 1, "the snapshot re-read wasn't counted")
         XCTAssertFalse(TapMatrix.StubLog(entries: [recheck, join]).commandsBesidesRecheck.isEmpty, "a join beside the re-check passed as a read")
+        // The stub is put back for the next app case after anything that changed its house or brain.
+        XCTAssertTrue(TapMatrix.leavesState(TapMatrix.StubLog(entries: [snapshot, ["method": "POST", "path": "/api/services/light/turn_off", "t": 5.0]])), "a switched light was left for the next case")
+        XCTAssertTrue(TapMatrix.leavesState(TapMatrix.StubLog(entries: [join]))); XCTAssertTrue(TapMatrix.leavesState(TapMatrix.StubLog(entries: [], readable: false)))
+        XCTAssertFalse(TapMatrix.leavesState(TapMatrix.StubLog(entries: [snapshot, recheck])), "a read counted as a change")
+        XCTAssertEqual(TapMatrix.StubLog(entries: [snapshot, ["method": "POST", "path": "/api/services/light/turn_off", "t": 5.0]]).serviceTimes, [5.0])
         XCTAssertFalse(TapMatrix.StubLog(entries: [recheck]).matches(["command": "join"]), "a re-check matched a join")
         XCTAssertFalse(TapMatrix.StubLog(entries: [recheck, join]).matches(["command": "join"]), "a join with a re-check beside it matched exactly")
         // Round-4 check: the judges' quiet and in-app verdicts see brain commands too.
@@ -97,7 +3839,9 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(TapMatrix.isQuiet(front: "hearth", readOnly), "Hearth in front counted as quiet")
         XCTAssertTrue(TapMatrix.isQuiet(front: "springboard", readOnly), "a read alone wasn't quiet")
         XCTAssertFalse(TapMatrix.appReadsPass(TapMatrix.StubLog(entries: [snapshot, join])), "an in-app read that fired a join passed")
-        XCTAssertTrue(TapMatrix.appReadsPass(TapMatrix.StubLog(entries: [snapshot, recheck])), "an in-app read with its re-check failed")
+        let own = recheck.merging(["t": 1.0, "body": ["command": "checkPlugs", "via": "card"], "headers": ["User-Agent": "Hearth/1"]]) { $1 }
+        XCTAssertTrue(TapMatrix.appReadsPass(TapMatrix.StubLog(entries: [snapshot, own])), "an in-app read with its re-check failed")
+        XCTAssertFalse(TapMatrix.appReadsPass(TapMatrix.StubLog(entries: [snapshot, recheck])), "an in-app read excused another sender's re-check")
         XCTAssertFalse(TapMatrix.appReadsPass(only), "a re-check alone passed as an in-app read")
         XCTAssertFalse(TapMatrix.appNoSendPass(joinOnly), "an in-app change that fired a join passed as sending nothing")
         XCTAssertFalse(TapMatrix.appNoSendPass(only), "an in-app change that fired a re-check passed as sending nothing")
@@ -111,8 +3855,19 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(TapMatrix.appReadsPass(serviceOnly), "an in-app read that called a service passed")
         XCTAssertFalse(TapMatrix.appNoSendPass(serviceOnly), "an in-app change that called a service passed as sending nothing")
         // Round-4: text is there if it exists, covered or below the fold (never only when hittable).
-        XCTAssertTrue(TapMatrix.hasText([(exists: true, hittable: false)]), "a covered or below-the-fold text counted as absent")
+        XCTAssertTrue(TapMatrix.hasText([false, true]), "a covered or below-the-fold text counted as absent")
         XCTAssertFalse(TapMatrix.hasText([]), "no match counted as text")
+        // Rerun 1: a ticking time is matched by its shape, so its element can't vanish between query and read.
+        XCTAssertEqual(TapMatrix.livePattern("26:50"), "[0-9]+:[0-9]+")
+        XCTAssertEqual(TapMatrix.livePattern("By 1:35 PM"), "By [0-9]+:[0-9]+ PM")
+        XCTAssertTrue(NSPredicate(format: "SELF MATCHES %@", TapMatrix.livePattern("26:50")).evaluate(with: "26:49"), "a ticked countdown no longer matched")
+        XCTAssertFalse(NSPredicate(format: "SELF MATCHES %@", TapMatrix.livePattern("26:50")).evaluate(with: "Snooze"), "a word matched a time")
+        XCTAssertEqual(TapMatrix.livePredicate("Leave").predicateFormat, "label == \"Leave\"", "a label with no digits isn't matched exactly")
+        // Rerun 3: a snapshot is grouped by what the live query matches (P2 with P1, P3, P4).
+        XCTAssertEqual(TapMatrix.liveKey("P2"), TapMatrix.liveKey("P4"), "two levels weren't grouped as the query matches them")
+        XCTAssertNotEqual(TapMatrix.liveKey("P2"), TapMatrix.liveKey("0/11"), "a level and a count were grouped")
+        XCTAssertNotEqual(TapMatrix.liveKey("P"), TapMatrix.liveKey("P2"), "a word and a numbered word were grouped")
+        XCTAssertEqual(TapMatrix.liveKey("Leave"), "Leave", "a label with no digits wasn't its own key")
         // Round-4 minor: a widget's family decides its size.
         XCTAssertTrue(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "small"))
         XCTAssertFalse(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "medium"), "a small widget fit a medium")
@@ -139,8 +3894,95 @@ final class TapMatrixTests: XCTestCase {
         let at = try XCTUnwrap(ScreenText.find("Accept now", in: lines).first)
         XCTAssertGreaterThan(at.midX, 160, "a word found in the wrong place")
         XCTAssertEqual(ScreenText.normalized("I\u{2019}m done\u{2026}"), "i'm done...")
+        // Rerun H: a key's label on two lines ("Not" over "yet") is one key.
+        let small = CGSize(width: 120, height: 80)
+        let two = UIGraphicsImageRenderer(size: small, format: format).image { ctx in
+            UIColor.black.setFill(); ctx.fill(CGRect(origin: .zero, size: small))
+            let a2: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: UIColor.white]
+            ("Not" as NSString).draw(at: CGPoint(x: 40, y: 14), withAttributes: a2)
+            ("yet" as NSString).draw(at: CGPoint(x: 42, y: 36), withAttributes: a2)
+        }
+        let stackedLines = ScreenText.stacked(ScreenText.recognize(try XCTUnwrap(two.cgImage), region: CGRect(origin: .zero, size: small)))
+        XCTAssertEqual(ScreenText.keys("Not yet", in: stackedLines).count, 1, "a two-line key wasn't read as its label: \(ScreenText.describe(stackedLines))")
+        XCTAssertEqual(ScreenText.stacked(lines).count, lines.count, "two keys side by side were joined: \(ScreenText.describe(lines))")
     }
 
+    /// The three working cases on the app's own views (its render fixtures), not on made-up frames: what moves there is
+    /// found, two looks a few seconds apart then agree, and without those parts they don't.
+    func testSelfWorking() throws {
+        for (state, pattern, moving) in [("alarm-pending_arm", "^Working…", TapMatrix.Moving(ring: false, line: [])),
+                                         ("alarm-progress-lock_timed", "^Locking…$", .init(ring: true, line: ["Locking front door…", "Waiting for the lock…"])),
+                                         ("chargepoint-working_accept", "^Accepting…$", .init(ring: true, line: []))] {
+            let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
+            func look(_ moving: TapMatrix.Moving?, before pattern: String = pattern) throws -> TapMatrix.CardPicture {
+                let texts = TapMatrix.drawnTexts(try app.snapshot()), names = texts.map(\.name)
+                let card = texts.reduce(CGRect.null) { $0.union($1.at) }.insetBy(dx: -4, dy: -4)
+                var parts: [TapMatrix.Part] = []
+                if let moving {
+                    let word = try XCTUnwrap(names.first { $0.range(of: pattern, options: .regularExpression) != nil }, "\(state) draws \(names)")
+                    let found = TapMatrix.movingParts(texts: texts, word: word, moving: moving)
+                    parts = try XCTUnwrap(found.parts, "\(state): \(found.fault ?? "") in \(names)")
+                }
+                let shot = XCUIScreen.main.screenshot().image, k = shot.scale
+                let px = CGRect(x: card.minX * k, y: card.minY * k, width: card.width * k, height: card.height * k).integral
+                let crop = try XCTUnwrap(shot.cgImage?.cropping(to: px))
+                NSLog("TAPMATRIX working %@: %@", state, texts.map { "\($0.name) \($0.at)" }.joined(separator: "; "))
+                return try XCTUnwrap(TapMatrix.picture(crop, scale: k, origin: CGPoint(x: px.minX / k, y: px.minY / k),
+                                                       countdowns: texts.filter { TapMatrix.isCountdown($0.name) }.map(\.at), working: parts))
+            }
+            // In the app itself a timer ring may be drawn as the system's bigger spinner, over the same 13 points: up to
+            // the word's own edge is left out here, and only here. The ring's exact place must still have something drawn.
+            func roomy(_ p: TapMatrix.CardPicture) -> TapMatrix.CardPicture {
+                var out = p
+                out.working = p.working.map { $0.name == "ring" ? .init(name: "ring", at: $0.at.insetBy(dx: -4, dy: -4)) : $0 }
+                return out
+            }
+            let first = try look(moving), bare = try look(nil)
+            Render.settle(4)
+            let second = try look(moving), later = try look(nil)
+            for part in first.working + second.working where part.name == "ring" {
+                XCTAssertTrue(TapMatrix.drawsAnything(first, at: part.at) && TapMatrix.drawsAnything(second, at: part.at), "\(state): no ring at \(part.at)")
+            }
+            XCTAssertNil(TapMatrix.pictureDiffers(before: roomy(first), after: roomy(second)), state)
+            if moving.ring {
+                XCTAssertNotNil(TapMatrix.pictureDiffers(before: bare, after: later), "\(state): nothing moved, so nothing was proven")
+            } else {
+                // The arm key keeps its icon where a ring would be. Compared whole, above, the card held still: a ring there
+                // would have moved. Before the time nothing is drawn, so a case that names a ring there must fail.
+                XCTAssertEqual(first.working, [], "\(state): a part of a still card was left out")
+                let empty = TapMatrix.Moving(ring: true, line: []), time = "^9:41"
+                XCTAssertEqual(TapMatrix.pictureDiffers(before: try look(empty, before: time), after: try look(empty, before: time)), "no ring is drawn before the word", state)
+            }
+            app.terminate()
+        }
+        // The lock's line before and after its time shows, where the rail draws it: it grows from its right edge.
+        func line(_ state: String) throws -> TapMatrix.CardPicture {
+            let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
+            defer { app.terminate() }
+            let texts = TapMatrix.drawnTexts(try app.snapshot())
+            let found = TapMatrix.movingParts(texts: texts, word: "Locking…", moving: .init(ring: false, line: ["Locking front door…", "Waiting for the lock…"]))
+            let parts = try XCTUnwrap(found.parts, "\(state): \(found.fault ?? "")")
+            NSLog("TAPMATRIX line %@: %@", state, "\(parts)")
+            return TapMatrix.CardPicture(width: 1, height: 1, scale: 1, pixels: [0, 0, 0, 0], countdowns: [], working: parts)
+        }
+        let early = try line("alarm-progress-lock_named"), timed = try line("alarm-progress-lock_timed")
+        XCTAssertNil(TapMatrix.pictureDiffers(before: early, after: timed), "the line's time moved it: \(early.working), \(timed.working)")
+        XCTAssertTrue((early.working.first?.at.minX ?? 0) > (timed.working.first?.at.minX ?? 0) + 2, "the line didn't grow to the left: \(early.working), \(timed.working)")
+    }
+
+    func testProbeAcceptOnce() throws { try run("testProbeAcceptOnce") }
+    func testProbeRejoinLockOnce() throws { try run("testProbeRejoinLockOnce") }
+    func testProbeLeave01() throws { try run("testProbeLeave01") }
+    func testProbeLeaveSnoozed() throws { try run("testProbeLeaveSnoozed") }
+    func testProbeAcceptControl() throws { try run("testProbeAcceptControl") }
+    func testProbeAcceptControlCp() throws { try run("testProbeAcceptControlCp") }
+    func testProbeAcceptNudge() throws { try run("testProbeAcceptNudge") }
+    func testProbeAcceptLive() throws { try run("testProbeAcceptLive") }
+    func testProbeLeave01Live() throws { try run("testProbeLeave01Live") }
+    func testProbeAcceptNoAX() throws { try run("testProbeAcceptNoAX") }
+    func testProbeAcceptSwipe() throws { try run("testProbeAcceptSwipe") }
+    func testProbeLeave01Swipe() throws { try run("testProbeLeave01Swipe") }
+    func testProbeAcceptLight() throws { try run("testProbeAcceptLight") }
     func testAppFirstRun() throws { try run("testAppFirstRun") }
     func testCpWidget00() throws { try run("testCpWidget00") }
     func testCpWidget01() throws { try run("testCpWidget01") }
@@ -161,8 +4003,38 @@ final class TapMatrixTests: XCTestCase {
     func testCpWidgetFailFail() throws { try run("testCpWidgetFailFail") }
     func testCpWidgetFailHang() throws { try run("testCpWidgetFailHang") }
     func testCpPlaceholder() throws { try run("testCpPlaceholder") }
-    func testCpBeaconFailHang() throws { try run("testCpBeaconFailHang") }
-    func testCpBeaconFailFail() throws { try run("testCpBeaconFailFail") }
+    func testCpWidgetSlowSnooze() throws { try run("testCpWidgetSlowSnooze") }
+    func testCpWidgetFailSnooze() throws { try run("testCpWidgetFailSnooze") }
+    func testCpWidgetLostSnooze() throws { try run("testCpWidgetLostSnooze") }
+    func testCpWidgetSlowLeave() throws { try run("testCpWidgetSlowLeave") }
+    func testCpWidgetFailLeave() throws { try run("testCpWidgetFailLeave") }
+    func testCpWidgetLostLeave() throws { try run("testCpWidgetLostLeave") }
+    func testCpWidgetSlowUnsnooze() throws { try run("testCpWidgetSlowUnsnooze") }
+    func testCpWidgetFailUnsnooze() throws { try run("testCpWidgetFailUnsnooze") }
+    func testCpWidgetLostUnsnooze() throws { try run("testCpWidgetLostUnsnooze") }
+    func testCpWidgetSlowStop() throws { try run("testCpWidgetSlowStop") }
+    func testCpWidgetFailStop() throws { try run("testCpWidgetFailStop") }
+    func testCpWidgetLostStop() throws { try run("testCpWidgetLostStop") }
+    func testCpWidgetSlowDone() throws { try run("testCpWidgetSlowDone") }
+    func testCpWidgetFailDone() throws { try run("testCpWidgetFailDone") }
+    func testCpWidgetLostDone() throws { try run("testCpWidgetLostDone") }
+    func testCpWidgetStale00() throws { try run("testCpWidgetStale00") }
+    func testCpWidgetStale01() throws { try run("testCpWidgetStale01") }
+    func testCpWidgetStale02() throws { try run("testCpWidgetStale02") }
+    func testCpWidgetStale03() throws { try run("testCpWidgetStale03") }
+    func testCpBeaconSlowJoin() throws { try run("testCpBeaconSlowJoin") }
+    func testCpBeaconFailJoin() throws { try run("testCpBeaconFailJoin") }
+    func testCpBeaconLostJoin() throws { try run("testCpBeaconLostJoin") }
+    func testCpBeaconSlowJoinAuto() throws { try run("testCpBeaconSlowJoinAuto") }
+    func testCpBeaconFailJoinAuto() throws { try run("testCpBeaconFailJoinAuto") }
+    func testCpBeaconLostJoinAuto() throws { try run("testCpBeaconLostJoinAuto") }
+    func testCpBeaconSlowAutoOff() throws { try run("testCpBeaconSlowAutoOff") }
+    func testCpBeaconFailAutoOff() throws { try run("testCpBeaconFailAutoOff") }
+    func testCpBeaconLostAutoOff() throws { try run("testCpBeaconLostAutoOff") }
+    func testCpBeaconSlowAutoOn() throws { try run("testCpBeaconSlowAutoOn") }
+    func testCpBeaconFailAutoOn() throws { try run("testCpBeaconFailAutoOn") }
+    func testCpBeaconLostAutoOn() throws { try run("testCpBeaconLostAutoOn") }
+    func testCpBeaconStale() throws { try run("testCpBeaconStale") }
     func testCpBeacon00() throws { try run("testCpBeacon00") }
     func testCpBeacon01() throws { try run("testCpBeacon01") }
     func testCpBeacon02() throws { try run("testCpBeacon02") }
@@ -173,7 +4045,6 @@ final class TapMatrixTests: XCTestCase {
     func testCpBeacon07() throws { try run("testCpBeacon07") }
     func testCpBeacon08() throws { try run("testCpBeacon08") }
     func testCpBeacon09() throws { try run("testCpBeacon09") }
-    func testCpBeacon10() throws { try run("testCpBeacon10") }
     func testCpBeaconProbe403() throws { try run("testCpBeaconProbe403") }
     func testCpBeaconProbe409() throws { try run("testCpBeaconProbe409") }
     func testCpBeaconProbe401() throws { try run("testCpBeaconProbe401") }
@@ -192,8 +4063,46 @@ final class TapMatrixTests: XCTestCase {
     func testLiveActivity12() throws { try run("testLiveActivity12") }
     func testLiveActivity13() throws { try run("testLiveActivity13") }
     func testLiveActivity14() throws { try run("testLiveActivity14") }
+    func testLiveActivity15() throws { try run("testLiveActivity15") }
+    func testLiveActivity16() throws { try run("testLiveActivity16") }
+    func testLiveActivity17() throws { try run("testLiveActivity17") }
+    func testLiveActivity18() throws { try run("testLiveActivity18") }
+    func testLiveActivity19() throws { try run("testLiveActivity19") }
+    func testLiveActivity20() throws { try run("testLiveActivity20") }
+    func testLiveActivity21() throws { try run("testLiveActivity21") }
+    func testLiveActivity22() throws { try run("testLiveActivity22") }
+    func testLiveActivity23() throws { try run("testLiveActivity23") }
+    func testLiveActivity24() throws { try run("testLiveActivity24") }
+    func testLiveActivity25() throws { try run("testLiveActivity25") }
+    func testLiveActivity26() throws { try run("testLiveActivity26") }
+    func testLiveActivity27() throws { try run("testLiveActivity27") }
+    func testLiveActivity28() throws { try run("testLiveActivity28") }
+    func testLiveActivity29() throws { try run("testLiveActivity29") }
+    func testLiveActivity30() throws { try run("testLiveActivity30") }
+    func testLiveActivity31() throws { try run("testLiveActivity31") }
     func testLiveActivityStale() throws { try run("testLiveActivityStale") }
     func testLiveActivityInert() throws { try run("testLiveActivityInert") }
+    func testLiveActivityStale00() throws { try run("testLiveActivityStale00") }
+    func testLiveActivityStale01() throws { try run("testLiveActivityStale01") }
+    func testLiveActivityStale02() throws { try run("testLiveActivityStale02") }
+    func testLiveActivityInert00() throws { try run("testLiveActivityInert00") }
+    func testLiveActivityInert01() throws { try run("testLiveActivityInert01") }
+    func testLiveActivitySlowAccept() throws { try run("testLiveActivitySlowAccept") }
+    func testLiveActivitySlowSnooze() throws { try run("testLiveActivitySlowSnooze") }
+    func testLiveActivityFailSnooze() throws { try run("testLiveActivityFailSnooze") }
+    func testLiveActivityLostSnooze() throws { try run("testLiveActivityLostSnooze") }
+    func testLiveActivitySlowLeave() throws { try run("testLiveActivitySlowLeave") }
+    func testLiveActivityFailLeave() throws { try run("testLiveActivityFailLeave") }
+    func testLiveActivityLostLeave() throws { try run("testLiveActivityLostLeave") }
+    func testLiveActivitySlowUnsnooze() throws { try run("testLiveActivitySlowUnsnooze") }
+    func testLiveActivityFailUnsnooze() throws { try run("testLiveActivityFailUnsnooze") }
+    func testLiveActivityLostUnsnooze() throws { try run("testLiveActivityLostUnsnooze") }
+    func testLiveActivitySlowStop() throws { try run("testLiveActivitySlowStop") }
+    func testLiveActivityFailStop() throws { try run("testLiveActivityFailStop") }
+    func testLiveActivityLostStop() throws { try run("testLiveActivityLostStop") }
+    func testLiveActivitySlowDone() throws { try run("testLiveActivitySlowDone") }
+    func testLiveActivityFailDone() throws { try run("testLiveActivityFailDone") }
+    func testLiveActivityLostDone() throws { try run("testLiveActivityLostDone") }
     func testLiveActivityFailFail() throws { try run("testLiveActivityFailFail") }
     func testLiveActivityFailHang() throws { try run("testLiveActivityFailHang") }
     func testIsland00() throws { try run("testIsland00") }
@@ -218,6 +4127,7 @@ final class TapMatrixTests: XCTestCase {
     func testWidgetState05() throws { try run("testWidgetState05") }
     func testWidgetState06() throws { try run("testWidgetState06") }
     func testWidgetState07() throws { try run("testWidgetState07") }
+    func testWidgetState08() throws { try run("testWidgetState08") }
     func testWidgetSignedOut00() throws { try run("testWidgetSignedOut00") }
     func testWidgetSignedOut01() throws { try run("testWidgetSignedOut01") }
     func testDeepLinks() throws { try run("testDeepLinks") }
@@ -228,6 +4138,7 @@ final class TapMatrixTests: XCTestCase {
     func testAppScreens03() throws { try run("testAppScreens03") }
     func testAppScreens04() throws { try run("testAppScreens04") }
     func testAppScreens05() throws { try run("testAppScreens05") }
+    func testAppScreens06() throws { try run("testAppScreens06") }
     func testAppSheets00() throws { try run("testAppSheets00") }
     func testAppSheets01() throws { try run("testAppSheets01") }
     func testAppSheets02() throws { try run("testAppSheets02") }

@@ -117,6 +117,38 @@ live-join HARD RULE). Hundreds of Join / Accept / Leave taps therefore must not 
   and countdown labels masked. A screenshot of the widget's frame goes into the evidence folder either way.
 - **Commands:** the stub log delta between tap and settle (10 s for a send, 3 s for the rest).
 
+### 2.5a Judging a Home Screen widget's step on the headless Simulator (2026-12-21)
+
+The experiments of 2026-12-21 (evidence in hearth-task-artifacts/tap-matrix/accept-step-probe-2026-12-21/
+and runs/4324d96d83, d22fe52de3, f60bdb1a03, 06ed59ead1-e4a-headless, 1a6a6544a1, e887dc1c1d) showed:
+
+- On the headless iOS 27 Simulator (this Xcode ships no Simulator.app), a Home Screen widget is drawn
+  on the display only at discrete moments: a Home press, a tap on the widget, a page change. Between
+  them nothing redraws, timers included: the card's Text(timerInterval:) countdown held one value for
+  10–21 s on a brand-new Simulator, with or without accessibility queries, in light and dark, and with
+  the timer replaced by static text.
+- Meanwhile WidgetKit works: chronod logs "reload: succeeded" ~0.5 s after the tap, WidgetRenderer logs
+  "View entry update completed" for the step's entry, and the accessibility tree carries the step's
+  "Not yet", caption and answer key ~2 s after the tap. No archival failure and no EXC_RESOURCE.
+- So a "the display is live" precondition (a visibly ticking timer) cannot be met here, and is not used.
+
+The verdict for a widget step (and close) is therefore:
+1. the card's own elements by a live accessibility read (one snapshot of the card's scope): every step
+   word drawn after the tap, its new words absent before it; for a close, each stage key back exactly
+   once and no step word left; never a pixel change, never a read cached across a tap;
+2. AND seen: the card re-hosted (a Home Screen page away and back) and its body, right of the rail, read
+   by OCR: each step key drawn once as a whole key line and the caption's words drawn (a close: each
+   stage key once, no step word). Every such record says "visible(re-host OCR)=…".
+A no-op needs nothing sent or opened, the card's keys unchanged by live read, and its pixels unchanged
+between two fresh pictures: the card is re-hosted before the tap, and the tap itself re-hosts it
+(coordinator ruling (A), 2026-12-22; a stale "before" made a tap that did nothing look like a change).
+Live reads are query counts by exact label (no whole-card snapshot, no element attribute): on this Simulator a
+snapshot or a MATCHES count of a widget with a step up blocked for >12 s, and an element read that misses
+ends the method. An early second tap is placed blind at the base's second key slot (the tree shows a step
+~2 s late, its guard is 1 s) and passes only on "Tap again" plus the Accept step's own keys (coordinator,
+2026-12-22). A key drawn on two lines (the Snooze step's four keys) is read as one label and noted in the
+case's detail ("keys drawn on two lines"); accepted as shipped design, polish filed as QA-163.
+
 ### 2.6 Surfaces XCUITest may not reach, and the documented substitutes
 
 Each is probed on day 1 of Phase 2 (§7 step 0). A substitute is used only if the probe fails, and the
@@ -173,7 +205,7 @@ workflow `iOS checks` (#281) and again as the first step of every gate run.
 
 1. Checks the worktree is clean and at that SHA.
 2. **Build (one heavy job):** `lockf -k /tmp/hearth-locks/xcodebuild.lock taskpolicy -b xcodebuild
-   build-for-testing -scheme HearthTapMatrix -derivedDataPath /tmp/tapmatrix-dd-<sha> -skipMacroValidation`
+   build-for-testing -scheme HearthTapMatrix -derivedDataPath /Volumes/xHome/DevCache/tapmatrix-dd/<sha> -skipMacroValidation`
    (Debug simulator). Then, under the same lock, the Release-config smoke build.
 3. **Simulator:** under `lockf -k /tmp/hearth-locks/sim-03.lock`:
    1. create a private device (`xcrun simctl create tapmatrix-<sha> "iPhone 17 Pro"`), boot it, add the
@@ -181,9 +213,70 @@ workflow `iOS checks` (#281) and again as the first step of every gate run.
    2. start the stub on 127.0.0.1;
    3. `taskpolicy -b xcodebuild test-without-building -only-testing:HearthTapMatrixTests`;
    4. then the Release smoke.
-4. **Cleanup:** shut down and **delete** the Simulator, delete `/tmp/tapmatrix-dd-<sha>`, stop the stub,
+4. **Cleanup:** shut down and **delete** the Simulator, delete `/Volumes/xHome/DevCache/tapmatrix-dd/<sha>`, stop the stub,
    delete the CA. Evidence (xcresult, screenshots, stub log) is kept under
    `hearth-task-artifacts/tap-matrix/runs/<sha>/`.
+
+**The toolchain stays the same (2026-12-22).** The App Store replaced Xcode during a build. `run.sh` now
+reads Xcode's version and build and CoreSimulator's version (`toolchain.py`, from their plists) before the
+build, and again after it, before every test method and at the end. A change voids the run: exit 4,
+`VOID.txt` with both versions, no record, the results set aside, the DerivedData deleted. A void run is
+neither a pass nor a test failure. Before the build, `simctl` must answer within 60 s.
+
+**A scoped run taps only its scope's rows (2026-12-22).** `scope_rows.py` puts every table row in one of two
+lists, by the scope's own patterns. A control is skipped by its row id, after it has been read and given its
+row, and only when that row is in the out-of-scope list. A control with no row, an unknown row and a row in
+both or neither list are never skipped. Each skipped control is written as "outOfScope, not tapped" and
+counted in the record (`outOfScopeNotTapped`), never as passed; a skipped in-scope row fails the record. The
+widget is still placed, read and checked for unmapped controls. A run without `--scope` taps everything.
+
+**The alarm card starts each case clean.** It keeps an unconfirmed command until the next one (QA-174, a product
+bug with its own cases). After a case that sent a panel, door or garage command, the harness clears it with the
+app's DEBUG-only `-tapMatrixStubOff` and seeds again. The record lists each reset and what it cleared (`resets`).
+Any reset fails a scoped run; in a full run it fails unless its commands are what that case expects.
+
+**No result is lost** (rerun L: a missing-widget failure was cut in the log, dropped, and its method counted
+as passed). The harness writes each result whole to its own file, numbered; the log carries only a short line
+for each and an end line with the count. `method_results.py` stores the file and fails the method when the two
+differ, a line doesn't parse, the end line is missing (a crash or a watchdog stop) or there is no result at all
+(only a `testSelf*` may have none); `record.py` counts them again. Any recorded failure, a missing widget
+included, fails its XCTest method; the only exceptions are the approved symptoms below, which are still
+recorded as failed. The end line also carries the failed, unexpected and app-launch counts, all checked (at most
+12 launches). Two exit statuses for one method fail the record.
+
+**A known failure is one exact symptom, not a row (review of d140f8d2).** `known-failing.json` says which rows may
+fail; `symptoms.py` says how: what was tapped, which app and screen came forward, what was opened, which keys were
+drawn, and that nothing was sent. The harness, `record.py` and `check_record.py` each judge it, from the `facts` of
+the result. Any send, harness fault, overlay, crash, untapped control or other screen fails. The rules end with
+their approval, and a full run has none. The one send allowed is `checkPlugs` for W-ALL-STAMP: from the app itself
+(the stub tells it from the widget's by its sender and `via`), once, after Hearth came forward. CPB-UPDATE's also
+needs the source at the tested commit to still map its key to `chargepoint://`, and the record states the limit:
+ChargePoint isn't installed in the Simulator, so `chargepoint://` itself isn't observed.
+
+**One rule says what a tap may send and open (review of 7f18434f).** Every verdict, on a widget, the island, the Lock
+Screen or in the app, ends in `verdictFault`: the case's set-up, Hearth still there if it came forward (a crash fails),
+the log read again, and nothing sent or opened that the case doesn't declare. A step before a case's mark names what it
+sends (`SENT`). A log that can't be read is a fault, never "nothing sent". Plug re-checks are excused by count, sender and
+time: the app's own, once, after it came forward; a ↻ key's own, once. `symptoms.py` holds the same rule
+(`send_problem`), judged on the same examples as the harness. `record.py` applies it to the facts of every pass and
+lists every tap that sent or opened something (`sentOrOpened`); `check_record.py` judges that list again from
+`cases.json` at the tested commit.
+
+**Nothing falls between two cases.** Each case starts at the exact place in the log where the last read ended. Whatever
+was sent after a verdict is recorded as a failure of that tap's row ("after its verdict"); each launch the harness made
+since may re-check the plugs once.
+
+**A widget is found by its own identity.** The marker finds candidates; all of the group's `identity` must be drawn in
+one of them, and only one. Two that match is a fault. Apple's Batteries has our title but no ↻; Quick's "All lights
+off" holds the word "lights". `ws:` groups say what tells them apart (`tellApart`), used only when several match.
+
+**Each card answers for its own gated keys.** `cases.json` lists them per group (`gated`, from the rulings, by size
+and stage). The stamp is required of each of the eight widgets, and every key of a Lock Screen stage must be tapped in that
+stage's group. One that isn't drawn, or has no result in that group, fails. No rule covers "any button": a button no
+rule names is UNMAPPED. `frontmost()` names every installed app, so none in front is taken for the Home Screen.
+
+**Disk.** The build is on `/Volumes/xHome/DevCache/tapmatrix-dd/<sha>`; the Simulator has to stay on the Mac's own disk.
+`run.sh` doesn't start with under 10 GB free there, or under 30 GB on xHome, or with xHome not mounted.
 
 Other rules:
 - Never edit `/Volumes/xHome/Github/hearth-ios`. Worktrees only.

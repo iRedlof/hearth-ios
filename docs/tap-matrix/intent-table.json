@@ -811,6 +811,15 @@
    "today": "Button(intent) that refuses (CpConfirmStepView.swift:150)"
   },
   {
+   "context": "\"Stop auto\" while it runs, and once it failed",
+   "expected": "the step says what was asked: \"Stopping Auto…\", then \"Couldn't stop Auto\"; the working key does nothing, Cancel closes",
+   "flag": "NEW (QA-209: fails until its fix)",
+   "id": "CPB-STEP-STOPWORDS",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "the working key; Cancel",
+   "today": "\"Enabling Auto…\" and \"Couldn't start Auto\" (CpConfirmSending.swift, `.setAuto`)"
+  },
+  {
    "context": "A step that failed or got no answer",
    "expected": "re-sends once / closes",
    "flag": "OK",
@@ -1033,6 +1042,15 @@
    "id": "LA-04-SNOOZE",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
    "target": "Snooze",
+   "today": "`liveAsk(.snooze)`"
+  },
+  {
+   "context": "Offer or hold, Auto's snooze failed (F-99a)",
+   "expected": "opens in-card step \"Snooze for how long?\" (same command, arguments and step as LA-04-SNOOZE)",
+   "flag": "GAP",
+   "id": "LA-X-SNOOZENOW",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Snooze now (first key)",
    "today": "`liveAsk(.snooze)`"
   },
   {
@@ -2009,21 +2027,21 @@
   },
   {
    "context": "`hearth://brain-page`",
-   "expected": "HA `/dashboard/brain` (Safari)",
+   "expected": "HA `/dashboard/brain` (Safari); with no Home Assistant address, Settings › Home Assistant, or the first-screen sign-in stays (#298)",
    "flag": "MISMATCH (QA-101)",
    "id": "DL-BRAIN",
    "section": "7. Deep links: where an allowed app-open must land",
    "target": "",
-   "today": ":243 opens it from the stored config. With no config, **nothing happens** (Hearth comes forward with no feedback)."
+   "today": ":243 opens it from the stored config. With no config, **nothing happened** (Hearth came forward with no feedback) until #298."
   },
   {
    "context": "`hearth://home` (Open Hearth, the HA sign-in and not-linked cards)",
-   "expected": "the HA sign-in (signed out) / Settings › ChargePoint setup (not linked)",
+   "expected": "Home Assistant connected (not linked): Settings › ChargePoint. Refused the saved sign-in: the sign-in sheet. None saved: Settings › Home Assistant. On the first-screen sign-in: stays (#298)",
    "flag": "MISMATCH (QA-101)",
    "id": "DL-HOME",
    "section": "7. Deep links: where an allowed app-open must land",
    "target": "",
-   "today": "matches nothing; Hearth comes forward on its last screen. That's right for signed out (the root is SignInView) and wrong for not linked."
+   "today": "matched nothing until #298; Hearth came forward on its last screen"
   },
   {
    "context": "`hearth://lights`",
@@ -2072,12 +2090,12 @@
   },
   {
    "context": "`hearth://chargepoint/<kind>?origin=…` (legacy, no widget emits it now)",
-   "expected": "the confirm sheet. A choice sends and **shows the result**.",
+   "expected": "the confirm sheet. A choice sends; a refused or failed send **says why** in an alert; done says nothing, the card shows it (#298)",
    "flag": "MISMATCH (QA-101, legacy)",
    "id": "DL-CONFIRM",
    "section": "7. Deep links: where an allowed app-open must land",
    "target": "",
-   "today": "`CpConfirmSheet`. The send result is thrown away (`Task { await … }` :426), so there's no feedback."
+   "today": "`CpConfirmSheet`. The send result was thrown away until #298, so there was no feedback."
   },
   {
    "context": "SignInView (HA not ready)",
@@ -2108,12 +2126,12 @@
   },
   {
    "context": "Home · first run",
-   "expected": "only the current step row is tappable (F-104); it opens the HA page / device picks / the how-to",
+   "expected": "only the current step row is tappable (F-104, #297), read as \"Step 1 of 1, …\"; it opens the HA page / device picks / the how-to",
    "flag": "MISMATCH (QA-103)",
    "id": "APP-HOME-GETSTARTED",
    "section": "8. The app's main screens and sheets",
    "target": "Get-started steps",
-   "today": "as expected"
+   "today": "every step had a key until #297"
   },
   {
    "context": "Home",
@@ -2341,22 +2359,40 @@
    "today": "as expected"
   },
   {
-   "context": "HouseConfirmSheet",
-   "expected": "Confirm actually sends the listed actions (F-105 Q18)",
-   "flag": "MISMATCH (QA-100, latent: DEBUG-only presenter today)",
-   "id": "APP-HOUSECONFIRM",
-   "section": "8. The app's main screens and sheets",
-   "target": "Confirm",
-   "today": "dismiss only"
-  },
-  {
-   "context": "AddressSheet, Rename, the ChargePoint name field, the brain sign-in sheet",
-   "expected": "asks \"Discard changes?\" (F-104)",
+   "context": "Rename (one of the seven edit sheets of #295) with the text changed",
+   "expected": "closes, saves nothing and never asks (A10; coordinator ruling 2026-12-22)",
    "flag": "MISMATCH (QA-103)",
    "id": "APP-TEXT-DISCARD",
    "section": "8. The app's main screens and sheets",
-   "target": "Cancel / swipe down with the text changed",
-   "today": "dismisses with no prompt"
+   "target": "Cancel",
+   "today": "as expected"
+  },
+  {
+   "context": "Rename with the text changed",
+   "expected": "asks \"Discard changes?\" (A10, #295)",
+   "flag": "MISMATCH (QA-121)",
+   "id": "APP-TEXT-DISCARD-ASK",
+   "section": "8. The app's main screens and sheets",
+   "target": "swipe down",
+   "today": "dropped it with no prompt until #295"
+  },
+  {
+   "context": "Rename · \"Discard changes?\"",
+   "expected": "closes and saves nothing; the page keeps the saved name",
+   "flag": "MISMATCH (QA-121)",
+   "id": "APP-TEXT-DISCARD-YES",
+   "section": "8. The app's main screens and sheets",
+   "target": "Discard",
+   "today": "no prompt until #295"
+  },
+  {
+   "context": "Rename · \"Discard changes?\"",
+   "expected": "the question goes, the sheet and the typed text stay",
+   "flag": "MISMATCH (QA-121)",
+   "id": "APP-TEXT-DISCARD-KEEP",
+   "section": "8. The app's main screens and sheets",
+   "target": "Keep editing",
+   "today": "no prompt until #295"
   },
   {
    "context": "WidgetPage",
@@ -2369,21 +2405,21 @@
   },
   {
    "context": "GoodnightPage · no Alarm widget",
-   "expected": "the label matches the effect",
+   "expected": "the Alarm widget's page at its Uses; the Home Assistant page first while it isn't connected (#301)",
    "flag": "MISMATCH (QA-103)",
    "id": "APP-GOODNIGHT-ADDALARM",
    "section": "8. The app's main screens and sheets",
    "target": "\"Add Alarm\"",
-   "today": "opens the HA page"
+   "today": "always the HA page until #301"
   },
   {
    "context": "CpExcludedChargersPage with unsaved switches",
-   "expected": "asks \"Discard changes?\"",
+   "expected": "asks \"Discard changes?\": Discard leaves, Keep editing stays (#301)",
    "flag": "MISMATCH (QA-103)",
    "id": "APP-CPEXCLUDED-BACK",
    "section": "8. The app's main screens and sheets",
    "target": "Back",
-   "today": "drops them silently"
+   "today": "dropped them silently until #301"
   },
   {
    "context": "every app button",
@@ -2396,21 +2432,21 @@
   },
   {
    "context": "a Hearth Brain ChargePoint alert",
-   "expected": "opens app at the ChargePoint page (the relevant card, F-104)",
+   "expected": "opens app at the ChargePoint details sheet (the relevant card, F-104, F-107, #292)",
    "flag": "OK",
    "id": "N-CP-BRAIN",
    "section": "8. The app's main screens and sheets",
    "target": "body tap",
-   "today": "CpPushCenter.swift:481 → CpPageRequest"
+   "today": "the ChargePoint page until #292; now `CpDetailsRequest`"
   },
   {
-   "context": "a phone-made ChargePoint notification (phone mode)",
-   "expected": "opens app at the ChargePoint page",
+   "context": "a phone-made ChargePoint notification (phone mode; its thread is \"cp\", set by `CpNotify.post`)",
+   "expected": "opens app at the ChargePoint details sheet (#292)",
    "flag": "MISMATCH (QA-106)",
    "id": "N-CP-LOCAL",
    "section": "8. The app's main screens and sheets",
    "target": "body tap",
-   "today": "no content target (`opensChargePoint` requires pushed) → last screen"
+   "today": "no content target until #292 → last screen"
   },
   {
    "context": "a safety alert (lock, garage)",
