@@ -116,7 +116,7 @@ struct ArmFollowUpTests {
 
     @Test("Only Safety alerts' own go with the switch: never Goodnight's or another feature's")
     func whichGo() {
-        for id in [ArmSafetyText.alertID, LockSafetyText.cantConfirmID("a"), GarageSafetyText.unconfirmedPrefix + "a"] { #expect(goesWithSafetyAlerts(id)) }
+        for id in [ArmSafetyText.alertID, LockSafetyText.alertID, GarageSafetyText.unconfirmedPrefix + "a"] { #expect(goesWithSafetyAlerts(id)) }
         for id in [GoodnightAlert.id, "leaveby-1", "travel-1"] { #expect(!goesWithSafetyAlerts(id)) }
     }
 

@@ -1,8 +1,8 @@
 import Foundation
 
-/// The one alert a failed Arm still owes (F-106x, QA-213), kept for every process of Hearth's. "Couldn't
-/// confirm the alarm armed" is with the system from the start; the retry or any later good reading
-/// decides it instead. Whoever takes this record away tells the ending, so it is told once.
+/// The one alert an Arm still owes (F-106x, QA-213, QA-233), kept for every process of Hearth's. "Couldn't
+/// confirm the alarm armed" is with the system before the first send; the step, its retry or any later good
+/// reading decides it instead. Whoever takes this record away tells the ending, so it is told once.
 public struct ArmSafetyCheck: Codable, Equatable, Sendable {
     /// After the panel's own exit delay.
     static let slack: TimeInterval = 30
@@ -12,20 +12,44 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
     public let operationID: String
     public let entityID: String
     public let action: String
-    /// When the retry began: only later readings count.
+    /// When the first Arm was tapped, or its retry began: only later readings count.
     public let startedAt: Date
     public private(set) var noticeAt: Date
     private var delayKnown = false
     /// The retry has ended, so nothing more will be sent.
     var retryOver = false
     /// An Arm of this tap left the phone. One that never did is "wasn't sent", never "won't arm".
-    var sent: Bool
+    private(set) var sent: Bool
+    /// The first Arm's: no retry has begun. Only readings from after its send count.
+    private(set) var first: Bool?
+    private var sentAt: Date?
 
-    init(_ operation: AlarmOperation, sent: Bool, now: Date) {
+    /// The first Arm's, before it is sent.
+    init(first operation: AlarmOperation, now: Date) {
+        self.init(operation, sent: operation.dispatchedAt != nil, after: nil, now: now)
+        first = true
+        sentAt = operation.dispatchedAt
+    }
+
+    /// The retry's. `earlier`: the first Arm's, whose alert this one moves, never to an earlier time.
+    init(_ operation: AlarmOperation, sent: Bool, after earlier: ArmSafetyCheck?, now: Date) {
         self.sent = sent
         operationID = operation.id; entityID = operation.entityID; action = operation.action
         startedAt = now
         noticeAt = now.addingTimeInterval(ArmSafetyText.cantConfirmAfter)
+        if let earlier {
+            noticeAt = max(noticeAt, earlier.noticeAt)
+            delayKnown = earlier.delayKnown
+        }
+    }
+
+    /// An Arm leaves, or may.
+    mutating func leaves(now: Date) {
+        sent = true
+        if first == true {
+            sentAt = now
+            sends(now: now)
+        }
     }
 
     /// When the Alarm widget should read, to settle it before its alert.
@@ -35,7 +59,7 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
 
     /// What `reading` says. A panel still arming only moves the alert, once, past its exit delay.
     mutating func settle(_ reading: HaStateReading, now: Date) -> ArmCheckResult {
-        guard reading.checkedAt > startedAt, reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
+        guard let since = first == true ? sentAt : startedAt, reading.checkedAt > since, reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
               let target = AlarmAction(rawValue: action)?.target,
               let panel = alarmObservation(reading, entityID: entityID) else { return .waiting }
         let ending = armEnding(panel.state, target: target)
@@ -54,7 +78,30 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
             // The retry may still send. And a change after the alert was due may be someone's own.
             guard retryOver || now >= startedAt.addingTimeInterval(ArmSafetyText.cantConfirmAfter),
                   panel.lastChanged ?? reading.checkedAt <= noticeAt else { return .waiting }
+            // Changed since the first Arm: it may have armed, and someone turned it off.
+            if first == true, ending == .notArmed, panel.lastChanged ?? reading.checkedAt > since { return .waiting }
             return .ended(ending)
+        }
+    }
+}
+
+/// How the first Arm's own step ended, for its alert.
+public enum FirstArmEnding: Equatable, Sendable {
+    case armed
+    /// Home Assistant refused it, and the panel read as off after that.
+    case refused
+    /// It changed nothing, and the panel isn't off: the card says how it is.
+    case left
+    /// Nothing left the phone: the card says so.
+    case notSent
+    /// No answer, or an error on the way.
+    case unknown
+
+    public init(_ error: any Error) {
+        self = switch widgetSendFailure(error) {
+        case .notSent: .notSent
+        case .refused: .refused
+        case .refusedNotSent, .deliveryUnknown: .unknown
         }
     }
 }
@@ -75,13 +122,38 @@ public func alarmExitDelay(_ json: String) -> TimeInterval? {
 }
 
 extension HaStateStore {
+    /// Before the first Arm is sent. false: it is over or replaced already.
+    func beginFirstArmCheck(expectedScope: String, operationID: String, now: Date) throws -> Bool {
+        try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID,
+                  operation.pending || operation.sendUncertain == true, state.armCheck == nil,
+                  AlarmAction(rawValue: operation.action)?.isArm == true else { return (false, false) }
+            state.armCheck = ArmSafetyCheck(first: operation, now: now)
+            return (true, true)
+        }.value
+    }
+
+    /// The first Arm ended. The check: this caller's to tell, with how. nil: gone, the retry's, or it waits for a
+    /// later reading.
+    func endFirstArmCheck(expectedScope: String, operationID: String, _ ending: FirstArmEnding) throws -> ArmSafetyCheck? {
+        try transactCommands { state -> (changed: Bool, value: ArmSafetyCheck?) in
+            guard state.scope == expectedScope, let check = state.armCheck, check.operationID == operationID, check.first == true,
+                  !(ending == .unknown && check.sent) else { return (false, nil) }
+            state.end(check, armed: ending == .armed)
+            return (true, check)
+        }.value
+    }
+
     /// Before the failed Arm's step ends, so no other command can be in between. false: replaced already.
-    /// `sent`: the failed Arm left the phone.
-    public func beginArmCheck(expectedScope: String, operationID: String, sent: Bool, now: Date = .now) throws -> Bool {
+    /// `sent`: the failed Arm left the phone. `first`: its own check was begun before it. Gone, a Goodnight that arms
+    /// took it, or a reading settled it.
+    public func beginArmCheck(expectedScope: String, operationID: String, sent: Bool, first: Bool = false, now: Date = .now) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID,
                   AlarmAction(rawValue: operation.action)?.isArm == true else { return (false, false) }
-            state.armCheck = ArmSafetyCheck(operation, sent: sent, now: now)
+            let earlier = state.armCheck.flatMap { $0.operationID == operationID ? $0 : nil }
+            guard !first || earlier != nil else { return (false, false) }
+            state.armCheck = ArmSafetyCheck(operation, sent: sent, after: earlier, now: now)
             return (true, true)
         }.value
     }
@@ -101,7 +173,7 @@ extension HaStateStore {
     func armCheckLeaves(operationID: String) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.armCheck?.operationID == operationID else { return (false, false) }
-            state.armCheck?.sent = true
+            state.armCheck?.leaves(now: .now)
             return (true, true)
         }.value
     }

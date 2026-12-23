@@ -1,6 +1,6 @@
 import Foundation
 
-/// Shows and takes away the one alert of an Arm that didn't arm (F-106x, QA-213). `ArmSafetyCheck` in the
+/// Shows and takes away the one alert of an Arm that didn't arm (F-106x, QA-213, QA-233). `ArmSafetyCheck` in the
 /// store says whose it is and when it is due.
 public struct ArmSafetyNotifier: Sendable {
     /// Hands an alert to the system, for later, and returns once the system has it.
@@ -21,14 +21,40 @@ public struct ArmSafetyNotifier: Sendable {
         self.enabled = enabled; self.failed = failed
     }
 
-    /// "Couldn't confirm" is with the system before its check is saved and before the retry starts: wherever iOS
-    /// stops Hearth, there is never a check without its alert. An alert too many is better than silence.
-    /// `sent`: the failed Arm left the phone. false: no retry.
-    public func begin(_ operation: AlarmOperation, sent: Bool, scope: String, store: HaStateStore, now: Date = .now) async -> Bool {
+    /// Before the first Arm is sent (QA-233). The alert is with the system before its check is saved.
+    @discardableResult
+    public func first(_ operation: AlarmOperation, scope: String, store: HaStateStore, now: Date = .now) async -> Bool {
+        guard AlarmAction(rawValue: operation.action)?.isArm == true, enabled() else { return false }
         let due = now.addingTimeInterval(ArmSafetyText.cantConfirmAfter)
         await schedule(ArmSafetyText.cantConfirm, due)
         do {
-            let ours = try store.beginArmCheck(expectedScope: scope, operationID: operation.id, sent: sent, now: now)
+            let ours = try store.beginFirstArmCheck(expectedScope: scope, operationID: operation.id, now: now)
+            try await leaveToTheCheck(store, scheduled: due)
+            return ours
+        } catch {
+            failed(error)   // the alert comes: one too many is better than silence
+            return false
+        }
+    }
+
+    /// The first Arm's own step ended. Without an answer the alert stays due, for a later reading to settle. Once
+    /// the retry has begun this does nothing.
+    public func firstEnded(_ ending: FirstArmEnding, _ operation: AlarmOperation, scope: String, store: HaStateStore) {
+        do {
+            guard let check = try store.endFirstArmCheck(expectedScope: scope, operationID: operation.id, ending) else { return }
+            if ending == .refused, check.sent { tell(.notArmed, check) } else { remove() }
+        } catch { failed(error) }   // the scheduled alert still comes
+    }
+
+    /// "Couldn't confirm" is with the system before its check is saved and before the retry starts: wherever iOS
+    /// stops Hearth, there is never a check without its alert. An alert too many is better than silence.
+    /// `sent`: the failed Arm left the phone. `first`: `first(_:)` saved its check. false: no retry.
+    public func begin(_ operation: AlarmOperation, sent: Bool, scope: String, store: HaStateStore, first: Bool = false,
+                      now: Date = .now) async -> Bool {
+        let due = now.addingTimeInterval(ArmSafetyText.cantConfirmAfter)
+        await schedule(ArmSafetyText.cantConfirm, due)
+        do {
+            let ours = try store.beginArmCheck(expectedScope: scope, operationID: operation.id, sent: sent, first: first, now: now)
             try await leaveToTheCheck(store, scheduled: due)
             return ours && enabled()
         } catch {

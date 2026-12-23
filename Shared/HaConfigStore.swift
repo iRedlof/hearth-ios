@@ -44,6 +44,7 @@ public enum HaConfigStore {
         }
         if saved.scope != before?.scope { CarLiveSnapshot.clear() }
         ArmSafety.notifier.saved(before: before, after: saved)
+        LockSafety.notifier.saved(before: before, after: saved)
         // Kept as a one-time migration source for older installations. Reads use the file context.
         defaults.set(data, forKey: key)
         defaults.set(saved.scope, forKey: scopeKey)
@@ -55,6 +56,7 @@ public enum HaConfigStore {
         guard let saved = try store.editConfig(expectedScope: expectedScope, edit: mutate),
               let config = saved.config else { throw HaError("Your account changed. Reopen Settings to continue.") }
         ArmSafety.notifier.saved(before: before, after: saved)
+        LockSafety.notifier.saved(before: before, after: saved)
         defaults.set(try JSONEncoder().encode(config), forKey: key)
         defaults.set(saved.scope, forKey: scopeKey)
         return config
@@ -72,6 +74,7 @@ public enum HaConfigStore {
         let saved = try store.replaceConfig(nil)
         CarLiveSnapshot.clear()
         ArmSafety.notifier.saved(before: before, after: saved)
+        LockSafety.notifier.saved(before: before, after: saved)
         defaults.removeObject(forKey: key)
         defaults.set(saved.scope, forKey: scopeKey)
     }

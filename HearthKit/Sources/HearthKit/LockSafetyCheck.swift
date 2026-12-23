@@ -1,59 +1,160 @@
 import Foundation
 
-// "Can't confirm" notices (roadmap, all platforms, from Android's P1 review): a Lock whose send's
-// delivery was unknown and that no read after the send answered gets its safety notification
-// deferred, like the garage Close. Two minutes past the window it says "Can't confirm Front Door
-// locked · Check again": a re-read only, never "didn't lock", never Try again. A later definite
-// reading gives the normal "Front Door didn't lock · Try again". It posts with Hearth in the
-// foreground too (`houseSafetyAlertPresentsInForeground`).
+/// The one alert a Lock of the card's still owes (Safety alerts, QA-234), kept for every process of Hearth's.
+/// "Couldn't confirm" is with the system before the Lock is sent. A reading taken after the send decides it
+/// instead. Whoever takes this record away tells the ending, so it is told once.
+public struct LockSafetyCheck: Codable, Equatable, Sendable {
+    public let operationID: String
+    public let entityID: String
+    /// The lock's own name, for the alert.
+    public let name: String
+    public private(set) var noticeAt: Date
+    /// The first Lock left at this time, or may have. nil: nothing was sent.
+    private(set) var sentAt: Date?
+    /// The latest one did.
+    private var lastSentAt: Date?
+    /// Nothing more will be sent.
+    var over = false
 
-/// What a later reading makes of a Lock's deferred notice.
-public enum LockConfirmFollowUp: Equatable, Sendable {
-    /// Nothing yet: keep waiting (the scheduled "Can't confirm" fires at the bound by itself).
-    case waiting
-    /// A reading after the send found it locked: the deferred notice goes, nothing to say.
-    case locked
-    /// A reading after the send found it unlocked, open or jammed: "<name> didn't lock · Try again".
-    case didntLock
-}
+    init(_ operation: AlarmOperation, name: String, now: Date) {
+        operationID = operation.id; entityID = operation.entityID; self.name = name
+        noticeAt = now.addingTimeInterval(LockSafetyText.cantConfirmAfter)
+        sentAt = operation.dispatchedAt; lastSentAt = operation.dispatchedAt
+    }
 
-/// The bound: the Lock's window plus 2 min from its tap, when "Can't confirm" posts.
-public func lockConfirmFollowUpAt(_ operation: AlarmOperation) -> Date? {
-    guard operation.stepAction == .lock else { return nil }
-    return operation.startedAt.addingTimeInterval(WidgetProgressAction.lock.timing.deadline + garageCloseFollowUpFor)
-}
+    /// When the Alarm widget should read, to settle it before its alert.
+    var readAt: Date { noticeAt.addingTimeInterval(-25) }
 
-/// The deferred notice of a Lock of unknown delivery, given the newest reading of the lock. Nil:
-/// none is owed (another action, a known delivery, or it was already decided).
-public func lockConfirmFollowUp(_ operation: AlarmOperation, reading: HaStateReading?) -> LockConfirmFollowUp? {
-    guard operation.stepAction == .lock, operation.sendUncertain == true, operation.confirmFollowUpDone != true,
-          operation.confirmFollowUpUntil != nil else { return nil }
-    guard let reading, let sent = operation.dispatchedAt, reading.checkedAt > sent,
-          let observed = alarmObservation(reading, entityID: operation.entityID) else { return .waiting }
-    switch observed.state {
-    case "locked": return .locked
-    case "unlocked", "open", "jammed": return .didntLock
-    default: return .waiting
+    /// A Lock leaves: the alert comes after the longest wait that can follow it.
+    mutating func sends(now: Date) {
+        sentAt = sentAt ?? now
+        lastSentAt = now
+        noticeAt = max(noticeAt, now.addingTimeInterval(LockSafetyText.afterSend))
+    }
+
+    /// What `reading` says. nil: nothing yet.
+    func ending(_ reading: HaStateReading, now: Date) -> LockSafetyEnding? {
+        guard let sentAt, let lastSentAt, reading.checkedAt > sentAt,
+              reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
+              let door = alarmObservation(reading, entityID: entityID) else { return nil }
+        if door.state == LockAction.lock.target { return .locked }
+        // The step or its repeat may still run, or Home Assistant may not have it yet.
+        guard over || now >= noticeAt, reading.checkedAt > lastSentAt else { return nil }
+        switch door.state {
+        case "jammed": return .didntLock
+        // Changed since: it may have locked, and someone opened it.
+        case "unlocked", "open": return door.lastChanged.map { $0 <= lastSentAt } ?? true ? .didntLock : nil
+        default: return nil
+        }
     }
 }
 
-/// The notices' words, with the lock's own name.
+public enum LockSafetyEnding: Equatable, Sendable {
+    case locked
+    /// A reading after the send shows it isn't locked.
+    case didntLock
+    /// Nor after the repeat.
+    case wontLock
+    /// Nothing left the phone: the card says so.
+    case notSent
+    /// Nothing says how it ended.
+    case unknown
+}
+
+public struct LockSafetyAlert: Equatable, Sendable {
+    public let title: String
+    public let body: String
+}
+
 public enum LockSafetyText {
-    public static func cantConfirm(_ name: String) -> String { "Can't confirm \(name) locked" }
-    public static let cantConfirmBody = "Check again"
-    public static func didntLock(_ name: String) -> String { "\(name) didn't lock" }
-    public static let didntLockBody = "Try again"
-    /// The pending "Can't confirm" notice for this step.
-    public static func cantConfirmID(_ operationID: String) -> String { cantConfirmPrefix + operationID }
-    static let cantConfirmPrefix = "safety-lock-unconfirmed-"
-    public static let didntLockID = "safety-lock-didnt-lock"
+    /// From the tap: the step's 30 s window and 2 min.
+    public static let cantConfirmAfter = WidgetProgressAction.lock.timing.deadline + garageCloseFollowUpFor
+    /// From a send of the repeat, longer than all that can follow it.
+    static let afterSend: TimeInterval = 120
+    /// How long a command waits for iOS to take the alert.
+    public static let scheduleLimit = Duration.seconds(2)
+    /// One id for every alert about the door not locking: a newer one replaces the older.
+    public static let alertID = "safety-lock"
+
+    public static func cantConfirm(_ name: String) -> LockSafetyAlert { LockSafetyAlert(title: "Couldn't confirm \(name) locked", body: "Check the door.") }
+    public static func didntLock(_ name: String) -> LockSafetyAlert { LockSafetyAlert(title: "\(name) didn't lock", body: "Try again") }
+    public static func wontLock(_ name: String) -> LockSafetyAlert { LockSafetyAlert(title: "\(name) won't lock", body: "Tap to check") }
+
+    static func alert(_ ending: LockSafetyEnding, _ name: String) -> LockSafetyAlert? {
+        switch ending {
+        case .didntLock: didntLock(name)
+        case .wontLock: wontLock(name)
+        case .locked, .notSent, .unknown: nil
+        }
+    }
 }
 
 /// What Safety alerts have scheduled, by id: it goes when they are switched off. Not Goodnight's own notice, which
 /// doesn't depend on them.
 public func goesWithSafetyAlerts(_ identifier: String) -> Bool {
-    identifier == ArmSafetyText.alertID || identifier.hasPrefix(LockSafetyText.cantConfirmPrefix) || identifier.hasPrefix(GarageSafetyText.unconfirmedPrefix)
+    identifier == ArmSafetyText.alertID || identifier == LockSafetyText.alertID || identifier.hasPrefix(GarageSafetyText.unconfirmedPrefix)
 }
 
 /// Safety alerts show while Hearth is in the foreground too (their ids start "safety-").
 public func houseSafetyAlertPresentsInForeground(_ identifier: String) -> Bool { identifier.hasPrefix("safety-") }
+
+/// Runs `work` and waits for it, but no longer than `limit`: it then goes on by itself. An alert that iOS is slow
+/// to take never holds a Lock or an Arm up.
+public func waitAtMost(_ limit: Duration, _ work: @escaping @Sendable () async -> Void) async {
+    let (ended, end) = AsyncStream<Void>.makeStream()
+    Task { await work(); end.finish() }
+    let timer = Task { try? await Task.sleep(for: limit); end.finish() }
+    for await _ in ended {}
+    timer.cancel()
+}
+
+extension HaStateStore {
+    /// false: the Lock is over or replaced already.
+    func beginLockCheck(expectedScope: String, operationID: String, name: String, now: Date) throws -> Bool {
+        try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID,
+                  operation.stepAction == .lock,
+                  operation.pending || operation.sendUncertain == true || operation.outcome == .noAnswer else { return (false, false) }
+            state.lockCheck = LockSafetyCheck(operation, name: name, now: now)
+            return (true, true)
+        }.value
+    }
+
+    /// The repeat is about to send: when its alert is due now. nil: the check is gone.
+    func lockCheckSends(expectedScope: String, operationID: String, now: Date) throws -> LockSafetyCheck? {
+        try transactCommands { state -> (changed: Bool, value: LockSafetyCheck?) in
+            guard state.scope == expectedScope, state.lockCheck?.operationID == operationID else { return (false, nil) }
+            state.lockCheck?.sends(now: now)
+            return (true, state.lockCheck)
+        }.value
+    }
+
+    /// The step ended. The check: it is this caller's to tell. `nil`: gone, or it waits for a later reading.
+    func endLockCheck(expectedScope: String, operationID: String, _ ending: LockSafetyEnding) throws -> LockSafetyCheck? {
+        try transactCommands { state -> (changed: Bool, value: LockSafetyCheck?) in
+            guard state.scope == expectedScope, let check = state.lockCheck, check.operationID == operationID else { return (false, nil) }
+            if ending == .unknown, check.sentAt != nil {
+                state.lockCheck?.over = true
+                return (true, nil)
+            }
+            state.lockCheck = nil
+            return (true, check)
+        }.value
+    }
+
+    func settleLockCheck(expectedScope: String, reading: HaStateReading, now: Date) throws -> (LockSafetyEnding, LockSafetyCheck)? {
+        try transactCommands { state -> (changed: Bool, value: (LockSafetyEnding, LockSafetyCheck)?) in
+            guard state.scope == expectedScope, let check = state.lockCheck, let ending = check.ending(reading, now: now) else { return (false, nil) }
+            state.lockCheck = nil
+            return (true, (ending, check))
+        }.value
+    }
+
+    func dropLockCheck(expectedScope: String) throws {
+        _ = try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, state.lockCheck != nil else { return (false, false) }
+            state.lockCheck = nil
+            return (true, true)
+        }
+    }
+}
