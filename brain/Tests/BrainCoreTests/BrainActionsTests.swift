@@ -211,7 +211,7 @@ import Testing
     /// Leave says "Not in line" only when ChargePoint's reply shows an empty line (QA-268). A line it
     /// can't read, or a place beside a charging session (which it may not leave), is never called empty.
     @Test func leaveSaysNotInLineOnlyForAnEmptyLine() async throws {
-        let unknown = "Can't tell if you're in line. Check ChargePoint."
+        let unknown = "Check ChargePoint. You may still be in line."
         let answers: [(String, String, String)] = [
             ("empty", StubBodies.idle, "Not in line"),
             ("charging, the line said to be empty", Self.chargingNotQueued, "Not in line"),

@@ -379,6 +379,20 @@ import Testing
         #expect(try await snapshotAlert(h) == "Couldn’t leave: watch-only is on; nothing was sent to ChargePoint")
     }
 
+    /// A leave that can't tell whether the line is empty says what to do first, in the alert too (QA-268).
+    @Test func aLeaveThatCannotTellSaysToCheckChargePointFirst() async throws {
+        let h = try await actingAPI()
+        defer { h.cleanup() }
+        let consumer = consume(h)
+        defer { consumer.cancel() }
+        h.runtime.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.unknownPhase))
+        let leave = UUID()
+        #expect(try await post(h, body("leave", id: leave.uuidString)).0 == .accepted)
+        #expect(try await runQueued(h, leave).note == "Check ChargePoint. You may still be in line.")
+        #expect(h.runtime.stub.count(.leave) == 0)
+        #expect(try await snapshotAlert(h) == "Couldn’t leave: check ChargePoint. You may still be in line.")
+    }
+
     /// ChargePoint's own plain reason for a refusal is kept; a status code never reaches the owner.
     @Test func aRefusalAfterTheSendKeepsAPlainReason() async throws {
         let h = try await actingAPI()

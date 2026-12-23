@@ -852,7 +852,7 @@ expect "... the place is really still held, watch-only on" fake_is '.inLine and 
 held_place join-lost-unknown
 leave_by_hand
 expect "a state the brain can't read is no proof: exits 1" rc_is 1
-expect "... in the brain's own words" out_has "ended failed: Can't tell if you're in line. Check ChargePoint."
+expect "... in the brain's own words" out_has "ended failed: Check ChargePoint. You may still be in line."
 expect "... never OUT OF LINE" out_lacks "OUT OF LINE,"
 held_place join-lost-back
 leave_by_hand
