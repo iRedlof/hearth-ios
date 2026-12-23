@@ -1825,21 +1825,23 @@ final class TapMatrix {
     }
 
     /// Hearth opened with three favourites, the fourth added while it is in front (`-tapMatrixFourthTile`), then the Home Screen. False: not added.
-    private func threeThenFour() -> Bool {
+    /// `since`: the case's own place in the log; what this opening sends stays in it, to be judged.
+    private func threeThenFour(since seq: Int) -> Bool {
+        func added() -> Int { stubLog(since: seq).entries.filter { ($0["event"] as? [String: Any])?["favourites"] as? String == "4" }.count }
+        let before = added()
         guard postStage(placedSeed) else { return false }
-        let seq = stubSeq()
         let app = launch(["-tapMatrixStub", config.stub.absoluteString] + (placedSeed["args"] as? [String] ?? []), appearance: .dark, demoHouse: false)
         answerHearthPermissions(wait: 0)
         let until = Date().addingTimeInterval(45)
-        var added = false
-        while !added, Date() < until {
+        var done = false
+        while !done, Date() < until {
             Thread.sleep(forTimeInterval: 0.5)
-            added = stubLog(since: seq).entries.contains { ($0["event"] as? [String: Any])?["favourites"] as? String == "4" }
+            done = added() > before
         }
         app.terminate()
         answerHearthPermissions(wait: 1.5)
         home()
-        return added
+        return done
     }
 
     /// The tile `made["tile"]` while it takes no tap, in rounds (review of #304, a86612): each round's few taps, then the controls, the same tap on
@@ -1861,7 +1863,7 @@ final class TapMatrix {
                 guard tries < 4, !waits || launches < Render.maxLaunchesPerTest else { return fault("NOT PROVEN, not run: round \(n + 1) of \(rounds.count) after \(tries) tries") }
                 tries += 1
                 if waits {
-                    guard threeThenFour() else { return fault("NOT TAPPED: the fourth favourite wasn't added") }
+                    guard threeThenFour(since: seq) else { return fault("NOT TAPPED: the fourth favourite wasn't added") }
                     if findWidget(marker: currentMarker ?? "") != nil { rebaselineHome() }
                 }
                 let f = frame()
