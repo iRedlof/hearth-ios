@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import HearthCore
 @testable import HearthKit
 
 /// What #333's review left for right after it: an old line that came back, a damaged check, Safety alerts
