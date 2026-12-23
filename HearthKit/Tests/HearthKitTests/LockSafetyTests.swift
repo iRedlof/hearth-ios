@@ -311,6 +311,17 @@ struct LockSafetyTests {
         let claim = try #require(code.range(of: "try store.claimLockSafetyRetrySend("))
         #expect(moves.upperBound < claim.lowerBound)
         #expect(!code.contains("HouseNotify."))   // only the notifier tells
+        for ending in ["ended(.locked)", "ended(.unknown)", "ended(outcome == .notSent ? .notSent : .unknown)", "ended(.notSent)", "ended(.wontLock,",
+                       "ended(locked.value ? .locked : .unknown,", "LockSafety.notifier.replaced()"] { #expect(code.contains(ending), "\(ending)") }
+        // The alert is with the system when `schedule` returns, not some time after.
+        let alerts = try String(contentsOf: root.appendingPathComponent("Shared/LockSafety.swift"), encoding: .utf8)
+        #expect(alerts.contains("schedule: { await HouseNotify.replace(id: LockSafetyText.alertID,"))
+        let settings = try String(contentsOf: root.appendingPathComponent("Shared/HaConfigStore.swift"), encoding: .utf8)
+        #expect(settings.components(separatedBy: "LockSafety.notifier.saved(before: before, after: saved)").count == 4)   // save, edit, clear
+        let live = try String(contentsOf: root.appendingPathComponent("Shared/AlarmLiveSnapshot.swift"), encoding: .utf8)
+        #expect(live.contains("LockSafety.notifier.settle(merged.readings[config.lockId], scope: merged.scope, store: store)"))
+        let off = try String(contentsOf: root.appendingPathComponent("Shared/ArmSafety.swift"), encoding: .utf8)
+        #expect(off.contains("LockSafety.notifier.switchedOff(scope: scope, store: store)"))
         let goodnight = try String(contentsOf: root.appendingPathComponent("Shared/RunGoodnightIntent.swift"), encoding: .utf8)
         #expect(goodnight.contains("willLock: { LockSafety.superseded() }"))
     }

@@ -147,7 +147,7 @@ struct ArmSafetyRetryTests {
         #expect(lock.lowerBound < begun.lowerBound && begun.lowerBound < gone.lowerBound && gone.lowerBound < reads.lowerBound)
         #expect(runtime.contains("""
                                            enabled: HouseFeaturesStore.safetyEnabled),
-                   await ArmSafety.notifier.begin(operation, sent: outcome == .unconfirmed, scope: scope, store: store) {
+                   await ArmSafety.notifier.begin(operation, sent: outcome == .unconfirmed, scope: scope, store: store, first: checked.value) {
 """))
         let retry = try #require(runtime.components(separatedBy: "private static func safetyRetry(").last)
         #expect(!retry.contains("isCurrent"))
