@@ -858,10 +858,18 @@ WIDGET_STATES = [
     ("quick-running", "Quick", "medium", "Movie", {"serviceMode": "hang"}, [
         ("W-TILE-RUNNING", flow(TAP("Good night, Never run"), {"tap": "Good night, running", "within": 9.0}, TILE_USED), expect("sends", service="script.turn_on", count=1))]),
     ("quick-notconfirmed", "Quick", "medium", "Movie", {"serviceMode": "fail"}, [
-        ("W-TILE-UNCONFIRMED", flow(TAP("All lights off, Never run"), WAIT(4), SENT("script.turn_on"), STUB(), TAP("All lights off may have run; not confirmed.")),
+        ("W-TILE-UNCONFIRMED", flow(TAP("All lights off, Never run"), WAIT(8), SENT("script.turn_on"), STUB(), TAP("All lights off may have run; not confirmed.")),
          expect("sends", service="script.turn_on", count=1))]),
     ("quick-notrun", "Quick", "medium", "Movie", {"serviceMode": "refuse"}, [
         ("W-TILE-NOTRUN", flow(TAP("Clean floor, Never run"), WAIT(4), SENT("script.turn_on"), STUB(), TAP("Clean floor, Didn't run · Try again")),
+         expect("sends", service="script.turn_on", count=1))]),
+    # QA-270: a script answered late (5 s). Its first drawing after the end still rests 3 s, so a tap on it sends nothing. The
+    # end is no earlier than 5 s after the first tap, so a tap within 8 s of that one is inside the rest.
+    ("quick-late", "Quick", "medium", "Movie", {"serviceMode": "late"}, [
+        ("W-TILE-RUNNING", flow(TAP("Movie time, Never run"), WAIT_DRAWN("Movie time, running"), {"readAfter": "script.turn_on"}, WAIT(0.5), {"tap": "Movie time, running", "within": 8.0}, TILE_USED),
+         expect("sends", service="script.turn_on", count=1))]),
+    ("quick-late-fail", "Quick", "medium", "Movie", {"serviceMode": "late-fail"}, [
+        ("W-TILE-UNCONFIRMED", flow(TAP("All lights off, Never run"), WAIT_DRAWN("All lights off may have run; not confirmed."), {"tap": "All lights off may have run; not confirmed.", "within": 8.0}, TILE_USED),
          expect("sends", service="script.turn_on", count=1))]),
 ]
 
@@ -1800,6 +1808,13 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertTrue((drag([at(818)]) ?? 0) < -100, "a key on the home indicator wasn't scrolled away from it")
         XCTAssertNil(drag([at(800)]), "a key on the screen was scrolled before any scroll was needed")
         XCTAssertNil(drag([at(400)], true), "the scroll went on past the key")
+        // QA-270: a read counts only once the late answer to that service is out.
+        let turnOn: [String: Any] = ["path": "/api/services/script/turn_on", "t": 100.0]
+        func reads(_ path: String, at t: Double, _ first: [String: Any]) -> Bool {{ TapMatrix.readAfter("script.turn_on", entries: [first, ["path": path, "t": t]]) }}
+        XCTAssertTrue(reads("/api/states/script.movie_time", at: 105.2, turnOn), "the read after the answer wasn't seen")
+        XCTAssertFalse(reads("/api/states/script.movie_time", at: 104.9, turnOn), "a read before the answer counted")
+        XCTAssertFalse(reads("/api/services/script/turn_on", at: 105.2, turnOn), "another call counted as a read")
+        XCTAssertFalse(reads("/api/states", at: 105.2, ["path": "/api/services/light/turn_on", "t": 100.0]), "a read with no such call counted")
         // "Your widgets": the tile in that row, never the heading's "Add" or the Connections row of the same name.
         let heading = CGRect(x: 32, y: 200, width: 100, height: 16), below = CGRect(x: 32, y: 460, width: 100, height: 16)
         func tile(_ x: CGFloat, y: CGFloat = 230, kind: String = "Button") -> TapMatrix.AppMatch {{

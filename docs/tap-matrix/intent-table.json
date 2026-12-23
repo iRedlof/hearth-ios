@@ -1955,7 +1955,7 @@
   },
   {
    "context": "Quick / Favourites · \"Running…\", \"Turning on…\"",
-   "expected": "no-op: ONE call for two taps, even when the first already ended, and for one script on both widgets; a script's \"Running…\" stays up at least 3 s",
+   "expected": "no-op: ONE call for two taps, even when the first already ended, and for one script on both widgets; a script's \"Running…\" stays up at least 3 s, and 3 s after its end is first drawn (QA-270)",
    "flag": "OK",
    "id": "W-TILE-RUNNING",
    "section": "6b. Widget-specific controls",
@@ -1973,7 +1973,7 @@
   },
   {
    "context": "Quick / Favourites · \"Not confirmed\" (script) / \"No answer · Check again\" (switch)",
-   "expected": "script: runs once, a new tap; switch: re-read only, sends nothing",
+   "expected": "script: 3 s after it is first drawn a tap runs it once, before that nothing (QA-270); switch: re-read only, sends nothing",
    "flag": "OK",
    "id": "W-TILE-UNCONFIRMED",
    "section": "6b. Widget-specific controls",

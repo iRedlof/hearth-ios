@@ -3240,7 +3240,7 @@ final class TapMatrixTests: XCTestCase {
     /// Every outcome cases.json expects.
     static let outcomes = ["appAbsent", "appNoSend", "appReads", "appSends", "appShows", "busy", "closes", "drawn", "early", "exception", "noop", "openAppKey", "opensApp", "opensUrl", "reads", "sends", "step", "systemAlert"]
     /// Every widget group and the size it needs.
-    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:garage-double-open", "medium"), ("ws:garage-double-close", "medium"), ("ws:garage-double-old", "medium"), ("ws:alarm-double-check", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("ws:lights-double", "medium"), ("ws:thermo-greyed", "medium"), ("ws:thermo-greyed-working", "medium"), ("ws:fav-double", "medium"), ("ws:fav-running", "medium"), ("ws:fav-noanswer", "medium"), ("ws:fav-notsent", "medium"), ("ws:quick-double", "medium"), ("ws:quick-running", "medium"), ("ws:quick-notconfirmed", "medium"), ("ws:quick-notrun", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
+    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:garage-double-open", "medium"), ("ws:garage-double-close", "medium"), ("ws:garage-double-old", "medium"), ("ws:alarm-double-check", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("ws:lights-double", "medium"), ("ws:thermo-greyed", "medium"), ("ws:thermo-greyed-working", "medium"), ("ws:fav-double", "medium"), ("ws:fav-running", "medium"), ("ws:fav-noanswer", "medium"), ("ws:fav-notsent", "medium"), ("ws:quick-double", "medium"), ("ws:quick-running", "medium"), ("ws:quick-notconfirmed", "medium"), ("ws:quick-notrun", "medium"), ("ws:quick-late", "medium"), ("ws:quick-late-fail", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
 
     override func setUp() {
         continueAfterFailure = true
@@ -3683,6 +3683,13 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertTrue((drag([at(818)]) ?? 0) < -100, "a key on the home indicator wasn't scrolled away from it")
         XCTAssertNil(drag([at(800)]), "a key on the screen was scrolled before any scroll was needed")
         XCTAssertNil(drag([at(400)], true), "the scroll went on past the key")
+        // QA-270: a read counts only once the late answer to that service is out.
+        let turnOn: [String: Any] = ["path": "/api/services/script/turn_on", "t": 100.0]
+        func reads(_ path: String, at t: Double, _ first: [String: Any]) -> Bool { TapMatrix.readAfter("script.turn_on", entries: [first, ["path": path, "t": t]]) }
+        XCTAssertTrue(reads("/api/states/script.movie_time", at: 105.2, turnOn), "the read after the answer wasn't seen")
+        XCTAssertFalse(reads("/api/states/script.movie_time", at: 104.9, turnOn), "a read before the answer counted")
+        XCTAssertFalse(reads("/api/services/script/turn_on", at: 105.2, turnOn), "another call counted as a read")
+        XCTAssertFalse(reads("/api/states", at: 105.2, ["path": "/api/services/light/turn_on", "t": 100.0]), "a read with no such call counted")
         // "Your widgets": the tile in that row, never the heading's "Add" or the Connections row of the same name.
         let heading = CGRect(x: 32, y: 200, width: 100, height: 16), below = CGRect(x: 32, y: 460, width: 100, height: 16)
         func tile(_ x: CGFloat, y: CGFloat = 230, kind: String = "Button") -> TapMatrix.AppMatch {
@@ -4173,6 +4180,7 @@ final class TapMatrixTests: XCTestCase {
     func testWidgetState13() throws { try run("testWidgetState13") }
     func testWidgetState14() throws { try run("testWidgetState14") }
     func testWidgetState15() throws { try run("testWidgetState15") }
+    func testWidgetState16() throws { try run("testWidgetState16") }
     func testWidgetSignedOut00() throws { try run("testWidgetSignedOut00") }
     func testWidgetSignedOut01() throws { try run("testWidgetSignedOut01") }
     func testDeepLinks() throws { try run("testDeepLinks") }

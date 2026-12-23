@@ -19454,7 +19454,7 @@
         "tap": "All lights off, Never run"
        },
        {
-        "wait": 4
+        "wait": 8
        },
        {
         "mark": true,
@@ -19531,6 +19531,104 @@
     "gallery": "Quick",
     "marker": "Movie",
     "serviceMode": "refuse"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Quick actions$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "script.turn_on"
+     },
+     "id": "ws:quick-late#0",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Movie time, Never run"
+       },
+       {
+        "waitDrawn": "Movie time, running"
+       },
+       {
+        "readAfter": "script.turn_on"
+       },
+       {
+        "wait": 0.5
+       },
+       {
+        "tap": "Movie time, running",
+        "within": 8.0
+       },
+       {
+        "appSaid": [
+         "TileRun",
+         "tile tap sends nothing"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:quick-late",
+   "method": "testWidgetState16",
+   "seed": {
+    "family": "medium",
+    "gallery": "Quick",
+    "marker": "Movie",
+    "serviceMode": "late"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Quick actions$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "script.turn_on"
+     },
+     "id": "ws:quick-late-fail#0",
+     "row": "W-TILE-UNCONFIRMED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "All lights off, Never run"
+       },
+       {
+        "waitDrawn": "All lights off may have run; not confirmed."
+       },
+       {
+        "tap": "All lights off may have run; not confirmed.",
+        "within": 8.0
+       },
+       {
+        "appSaid": [
+         "TileRun",
+         "tile tap sends nothing"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:quick-late-fail",
+   "method": "testWidgetState16",
+   "seed": {
+    "family": "medium",
+    "gallery": "Quick",
+    "marker": "Movie",
+    "serviceMode": "late-fail"
    },
    "surface": "widget",
    "tellApart": [
@@ -22384,5 +22482,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "df207eced184bea9c50b78bfc98748dc944db941cb180510b3681ffbd6b8ccf0"
+ "tableSha256": "bab04bae24cc93375c1eaa30b864294f53a7c9e4a2f820c88ee8799f0f8962e1"
 }

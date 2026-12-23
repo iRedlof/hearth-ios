@@ -483,6 +483,14 @@ final class TapMatrix {
                     if let from = step["gapFrom"] as? String { doubleTapMarks = Self.markGap(written: appSaid(category: words[0], words: from, since: since), starts: at) }
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
+                } else if let service = step["readAfter"] as? String {
+                    // The widget has read Home Assistant again since its late answer (`serviceLate`): the drawing on its way is the
+                    // first one that knows of the end. Not read in 12 s: the case fails, untapped.
+                    let until = Date().addingTimeInterval(12)
+                    while !Self.readAfter(service, entries: stubGet("/_stub/log?since=\(caseSeq)")?["entries"] as? [[String: Any]] ?? []) {
+                        guard Date() < until else { lastAmbiguity = "TIMING: the widget didn't read again after \(service) was answered: not tapped"; return false }
+                        Thread.sleep(forTimeInterval: 0.2)
+                    }
                 } else if let word = step["waitDrawn"] as? String {
                     // The card draws `word` (by live count, up to 12 s) before the flow goes on: a case that
                     // builds on an early tap stands on its "Tap again", never on timing (review of bf707634).
@@ -3129,6 +3137,16 @@ final class TapMatrix {
     static func stripTile(_ hits: [AppMatch], heading: CGRect, next: CGRect) -> AppMatch? {
         let tiles = hits.filter { !$0.isText && $0.frame.minY >= heading.maxY - 1 && $0.frame.maxY <= next.minY + 1 }
         return tiles.count == 1 ? tiles.first : nil
+    }
+
+    /// How long the stub takes over a service in its `late` modes (stub_server.py SERVICE_LATE_S).
+    static let serviceLate: TimeInterval = 5
+
+    /// Whether Home Assistant's states were read once the late answer to `service` was out (pure, self-tested).
+    static func readAfter(_ service: String, entries: [[String: Any]]) -> Bool {
+        let path = "/api/services/" + service.replacingOccurrences(of: ".", with: "/")
+        guard let sent = entries.first(where: { $0["path"] as? String == path })?["t"] as? Double else { return false }
+        return entries.contains { ($0["path"] as? String)?.hasPrefix("/api/states") == true && ($0["t"] as? Double ?? 0) >= sent + serviceLate }
     }
 
     /// How far to drag the row so the tile is wholly on the screen (pure, self-tested); nil: it is.
