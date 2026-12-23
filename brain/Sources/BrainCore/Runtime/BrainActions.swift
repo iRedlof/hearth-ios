@@ -108,7 +108,7 @@ extension AccountRuntime {
             await finishRequest(command.requestId, outcome)
             ownerCommandDone(command)
             // Its end reaches the phone's widget like any command's.
-            if command.source == .iphone { await pushes.enqueueWidgets(urgent: true) }
+            if command.source == .iphone { await pushWidgetsForResult() }
         }
         // F-90: an Auto off, a leave or a join that didn't take may have cleared the owner.
         await announceAutoLeaseIfChanged()
@@ -126,7 +126,7 @@ extension AccountRuntime {
         // re-read pushes once, after it: live on the sandbox (2026-12-15) none of 3 result pushes
         // sent 4–5 s before their place push arrived (APNs kept only the later widget push), so a
         // separate result push only spent WidgetKit's rationed budget (0.3.13).
-        if phone, !reReading { await pushes.enqueueWidgets(urgent: true) }
+        if phone, !reReading { await pushWidgetsForResult() }
         await afterFinishHook?(command.requestId)
         let readAt = clock.now()
         // The request stays named (`readingAfter`) until its words are final: a phone that closes
@@ -142,7 +142,7 @@ extension AccountRuntime {
         // An accept's words name the hold the re-read found ("plug in by …").
         if command.kind == .accept, correction == nil { await tellOutcome(command, outcome) }
         if phone {
-            if let view = phoneView(at: clock.now()) { widgetMoment = WidgetMoment(view) }
+            if let view = phoneView(at: clock.now()) { widgetsCarry(WidgetMoment(view)) }
             await pushes.enqueueWidgets(urgent: true)
         }
     }
@@ -217,7 +217,7 @@ extension AccountRuntime {
         } else {
             await couldNotConfirm(id)
         }
-        if let view = phoneView(at: clock.now()) { widgetMoment = WidgetMoment(view) }
+        if let view = phoneView(at: clock.now()) { widgetsCarry(WidgetMoment(view)) }
         await pushes.enqueueWidgets(urgent: true)
     }
 
@@ -299,7 +299,8 @@ extension AccountRuntime {
             }
             // What the owner was shown must still be what ChargePoint shows (iPhone parity); for
             // Auto, the very offer it decided on.
-            if let target = command.target, !target.matches(observation.identity) {
+            if let target = command.target,
+               !(action == .leave ? target.allowsLeave(of: observation.identity) : target.matches(observation.identity)) {
                 return .failed(ActionNotes.offerChanged)
             }
             if let offer = command.offer, offer.sameTargetKey != observation.identity.sameTargetKey {

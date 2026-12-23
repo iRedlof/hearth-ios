@@ -22,12 +22,20 @@ assert_simulator() {
   python3 -I "$here/sim_only.py" "$1" --name "tapmatrix-$TAPMATRIX_RUN" || { log "REFUSED: $1 is not a Simulator this run created"; exit 3; }
 }
 
+# This run's Simulators by their exact name, "tapmatrix-<run>": never a pattern, other runs have their own.
+made_here() {
+  xcrun simctl list devices -j 2>/dev/null | python3 -I -c '
+import json, sys
+print("\n".join(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d.get("name") == sys.argv[1]))' "tapmatrix-$TAPMATRIX_RUN" 2>/dev/null
+}
+
 case "${1:-}" in
 setup)
   runtime_id="$(xcrun simctl list runtimes -j | python3 -I -c '
 import json,sys; rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"]]
 print(sorted(rs,key=lambda r:r["version"])[-1]["identifier"])')"
   echo "$runtime_id" > "$work/runtime"
+  : > "$work/creating"   # from here one may exist though its id was never saved (a stop in between): teardown looks
   udid="$(xcrun simctl create "tapmatrix-$TAPMATRIX_RUN" "$TAPMATRIX_DEVICE" "$runtime_id")" || { log "simctl create failed"; exit 1; }
   echo "$udid" > "$work/udid"
   assert_simulator "$udid"
@@ -64,50 +72,121 @@ method)
   assert_simulator "$udid"
   xcrun simctl shutdown "$udid" >/dev/null 2>&1; xcrun simctl boot "$udid" >/dev/null 2>&1
   xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1
+  # Each method starts with no brain command in flight: the last one (a hang method's accept, still
+  # "working" for 65 s and its "didn't answer" note for 5 min) is the app's record by design, but it
+  # leaked into the next method's cards (rerun 3: B-idle drew "Still working…" and lost its Join key).
+  group="$(xcrun simctl get_app_container "$udid" com.rohit.hearth groups 2>/dev/null | awk -F'\t' '$1=="group.com.rohit.hearth"{print $2}')"
+  if [ -n "$group" ] && [ -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" ]; then
+    rm -f "$group/Library/Application Support/CPBrain/cp-brain-command.json" && log "  $m: the previous method's brain command record cleared"
+  fi
   # A method whose groups need another text size (W-*-XXXL) runs at it; every other at the default.
   size="$(python3 -I -c '
 import json,sys
 d=json.load(open(sys.argv[1])); s={g["seed"].get("contentSize") for g in d["groups"] if g["method"]==sys.argv[2]}-{None}
 print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   xcrun simctl ui "$udid" content_size "$size" >/dev/null 2>&1 || log "  $m: text size $size not set"
+  # A probe is filmed, and the app's own log around it is kept (which intent ran, 2026-12-21).
+  # A background job of a script ignores SIGINT, so the recorder never finalised its file (no .mp4 on
+  # 2026-12-21): perl restores SIGINT's default before exec'ing it. The host's own framebuffer is also
+  # grabbed once a second (simctl io screenshot), to compare with what the runner's screenshots saw.
+  video=""; frames=""; stream=""
+  if [[ "$m" == testProbe* ]]; then
+    # simctl io can't write to the external evidence volume ("you don't have permission", OSStatus
+    # -12204, 2026-12-21): it writes under the run's /tmp work dir, copied to the evidence after.
+    perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' xcrun simctl io "$udid" recordVideo --codec=h264 --force "$work/$m.mp4" \
+      > "$work/video-$m.log" 2>&1 & video=$!
+    # The chrono subsystem and the widget renderer, streamed live through the probe (coordinator, 2026-12-21).
+    xcrun simctl spawn "$udid" log stream --style compact --level debug \
+      --predicate 'subsystem BEGINSWITH "com.apple.chrono" OR (process == "runningboardd" AND eventMessage CONTAINS "WidgetRenderer")' \
+      > "$work/$m-stream.txt" 2>&1 & stream=$!
+    mkdir -p "$work/$m-frames"
+    ( while :; do xcrun simctl io "$udid" screenshot "$work/$m-frames/$(python3 -I -c 'import time; print("%.2f" % time.time())').png" \
+        > /dev/null 2>&1; sleep 0.5; done ) & frames=$!
+    sleep 2
+  fi
+  # (No diagnostics on a failure: a failed test made xcodebuild collect them for minutes, until the watchdog.)
+  rm -f "$work/runner-$m.jsonl"
+  # Every app that could come to the front, so none is ever taken for the Home Screen (frontmost()).
+  if ! xcrun simctl listapps "$udid" 2>/dev/null | plutil -convert json -o "$work/apps.json" - 2>/dev/null; then
+    log "  $m: the Simulator's apps can't be listed"; rm -f "$work/apps.json"
+  fi
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
-  TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" \
+  TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" TEST_RUNNER_TAPMATRIX_SCOPE_ROWS="${TAPMATRIX_SCOPE_ROWS:-}" \
+  TEST_RUNNER_TAPMATRIX_APPS="$work/apps.json" \
   taskpolicy -b xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
     -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$evidence/$m.xcresult" \
+    -collect-test-diagnostics never \
     > "$work/test-$m.log" 2>&1 &
   xb=$!
   # Watchdog (it holds both locks while it runs): xcodebuild has been seen to linger after its tests
-  # finished (2026-12-20, ~8 min). 60 s after the suite's end line, or 40 min in all, it is stopped.
-  started=$(date +%s); ended=""; watchdog=false
+  # finished (2026-12-20, ~8 min). 5 min after the suite's end line, or 60 min in all, it is stopped.
+  started=$(date +%s); ended=""; watchdog=false; lost=""
   while kill -0 "$xb" 2>/dev/null; do
     now=$(date +%s)
     if [ -z "$ended" ] && grep -q "Test Suite 'Selected tests' \(passed\|failed\)" "$work/test-$m.log" 2>/dev/null; then ended=$now; fi
-    if { [ -n "$ended" ] && [ $((now - ended)) -gt 60 ]; } || [ $((now - started)) -gt 2400 ]; then
+    # 5 min after the suite's end (xcodebuild writes a large result bundle after a long method:
+    # recorded run 1 stopped 6 methods at 60 s), 60 min in all. A stop still fails the record.
+    if { [ -n "$ended" ] && [ $((now - ended)) -gt 300 ]; } || [ $((now - started)) -gt 3600 ]; then
       log "  $m: xcodebuild lingered; stopped by the watchdog"; watchdog=true; kill "$xb" 2>/dev/null; sleep 3; kill -9 "$xb" 2>/dev/null
       break
     fi
     sleep 5
   done
   wait "$xb" 2>/dev/null; rc=$?
-  # Review C2: the method's exit, for the record (a non-zero exit or the watchdog fails the run).
-  printf '{"method":"%s","rc":%d,"watchdog":%s}\n' "$m" "$rc" "$watchdog" >> "$work/methods.jsonl"
-  grep -o 'TAPMATRIX-RESULT {.*}' "$work/test-$m.log" | sed 's/^TAPMATRIX-RESULT //' >> "$TAPMATRIX_RESULTS_FILE"
-  if [[ "$m" != testSelf* ]] && ! grep -q 'TAPMATRIX-RESULT' "$work/test-$m.log"; then   # self-tests answer by exit code
-    printf '{"group":"%s","row":"*","target":"method","result":"failed","detail":"no results (see test-%s.log)"}\n' "$m" "$m" >> "$TAPMATRIX_RESULTS_FILE"
-    cp "$work/test-$m.log" "$evidence/" 2>/dev/null
+  if [ -n "$frames" ]; then kill "$frames" 2>/dev/null; fi
+  if [ -n "${stream:-}" ]; then kill "$stream" 2>/dev/null; cp "$work/$m-stream.txt" "$evidence/" 2>/dev/null; fi
+  if [ -n "$video" ]; then
+    kill -INT "$video" 2>/dev/null
+    for _ in $(seq 1 20); do kill -0 "$video" 2>/dev/null || break; sleep 0.5; done   # the file is finalised on exit
+    kill -0 "$video" 2>/dev/null && { log "  $m: the recorder didn't stop on SIGINT"; kill "$video" 2>/dev/null; }
+    if [ -s "$work/$m.mp4" ]; then cp "$work/$m.mp4" "$evidence/"; else log "  $m: no video ($(tail -1 "$work/video-$m.log" 2>/dev/null))"; fi
+    cp -R "$work/$m-frames" "$evidence/" 2>/dev/null
+    xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
+      --predicate 'subsystem BEGINSWITH "com.rohit.hearth"' > "$evidence/$m-applog.txt" 2>&1
+    # When WidgetKit says the new timeline arrived and was rendered (chronod, SpringBoard's widget
+    # hosting), to set against when the host framebuffer changed.
+    xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
+      --predicate 'process == "chronod" OR (process == "SpringBoard" AND (category CONTAINS[c] "widget" OR eventMessage CONTAINS[c] "timeline" OR eventMessage CONTAINS[c] "reload"))' \
+      > "$evidence/$m-widgetkit.txt" 2>&1
+    # Archival failures and memory kills (the widget's 30 MB limit), anywhere in the last 6 min.
+    xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
+      --predicate 'eventMessage CONTAINS[c] "archival failed" OR eventMessage CONTAINS "EXC_RESOURCE" OR eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "memory limit"' \
+      > "$evidence/$m-archival.txt" 2>&1
   fi
-  log "  $m: $(grep -c '"result":"passed"' "$work/test-$m.log") passed, $(grep -c '"result":"failed"' "$work/test-$m.log") failed (xcodebuild $rc)"
+  # Review C2: the method's exit and its results, for the record. The results come from the harness's own
+  # file, checked against the log line by line: none can be lost, cut or missing (rerun L, 2026-12-22).
+  summary="$(python3 -I "$here/method_results.py" --method "$m" --log "$work/test-$m.log" --runner "$work/runner-$m.jsonl" \
+    --results "$TAPMATRIX_RESULTS_FILE" --methods "$work/methods.jsonl" --rc "$rc" --watchdog "$watchdog" --scope-rows "${TAPMATRIX_SCOPE_ROWS:-}")" || lost=1
+  # Everything this method left goes to the evidence volume now, not at the end (2026-12-22: a power cut
+  # wiped /tmp and a run's logs with it). results.jsonl is there already, one method at a time.
+  mkdir -p "$evidence/logs" && cp "$work/test-$m.log" "$work/methods.jsonl" "$work/expected-methods.txt" "$evidence/logs/" 2>/dev/null \
+    || log "  $m: its log wasn't copied to the evidence"
+  [ ! -f "$work/runner-$m.jsonl" ] || cp "$work/runner-$m.jsonl" "$evidence/logs/"
+  sync
+  log "  ${summary:-$m: its results could not be read}"
+  python3 -I "$here/tile_times.py" "$TAPMATRIX_RESULTS_FILE" "$m" | sed '/^$/d; s/^/  /'   # said now: a stopped run has no record
+  [ "$rc" = 0 ] && [ -n "$lost" ] && rc=1
   exit $rc
   ;;
 teardown)
   [ -f "$work/stub.pid" ] && kill "$(cat "$work/stub.pid")" 2>/dev/null
-  if [ -n "$udid" ]; then
-    runner="$(xcrun simctl get_app_container "$udid" com.rohit.hearth.tapmatrixtests.xctrunner data 2>/dev/null)"
-    [ -n "$runner" ] && [ -d "$runner/Documents/renders" ] && cp -R "$runner/Documents/renders" "$evidence/shots"
-    xcrun simctl shutdown "$udid" >/dev/null 2>&1
-    xcrun simctl delete "$udid" >/dev/null 2>&1
+  # simctl can hang here too (an Xcode swapped mid-run): then the Simulator is named, not waited for.
+  if [ -z "$udid" ] && [ ! -e "$work/creating" ]; then :   # none was ever asked for
+  elif ! python3 -I "$here/toolchain.py" simctl --within 60; then
+    log "simctl doesn't answer: Simulator ${udid:-(id not saved)} (tapmatrix-$TAPMATRIX_RUN) is LEFT; delete it by hand"
+  else
+    if [ -z "$udid" ]; then   # the service may still be making it after simctl was ended
+      for _ in 1 2 3 4; do udid="$(made_here | head -1)"; [ -z "$udid" ] || break; sleep 1.5; done
+      [ -z "$udid" ] || log "Simulator $udid had no saved id; found by this run's name"
+    fi
+    [ -z "$udid" ] || runner="$(xcrun simctl get_app_container "$udid" com.rohit.hearth.tapmatrixtests.xctrunner data 2>/dev/null)"
+    [ -n "${runner:-}" ] && [ -d "$runner/Documents/renders" ] && cp -R "$runner/Documents/renders" "$evidence/shots"
+    for each in $udid $(made_here | grep -vx "${udid:-none}"); do
+      xcrun simctl shutdown "$each" >/dev/null 2>&1
+      xcrun simctl delete "$each" >/dev/null 2>&1 || log "Simulator $each (tapmatrix-$TAPMATRIX_RUN) wasn't deleted: it is LEFT"
+    done
   fi
-  rm -rf "$certs" "$work/udid" "$work/stub.pid" "$work/stub.url"
+  rm -rf "$certs" "$work/creating" "$work/udid" "$work/stub.pid" "$work/stub.url"
   ;;
 *) echo "usage: sim_session.sh setup|stub|method <name>|teardown"; exit 2 ;;
 esac

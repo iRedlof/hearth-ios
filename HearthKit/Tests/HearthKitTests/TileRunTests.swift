@@ -271,6 +271,36 @@ struct TileRunTests {
         #expect(drawn(store, made: made, at: made.addingTimeInterval(3)).readings.isEmpty)
     }
 
+    @Test("A blank tap beside a resting script, a shared read and a read after a change keep its one rest (QA-94, QA-270)")
+    func restsInAKeptTimeline() async throws {
+        struct Entry { let date: Date, look: TileRunLook }
+        let store = self.store(), calls = FakeCalls(), kept = WidgetKeptTimelines(), key = "quick|systemMedium"
+        try await tap(store, script, shown: "", calls: calls, at: t, readTook: 5)
+        func read(at made: Date) -> [Entry] {
+            let runs = store.runs(of: [script], drawnIn: "quick|1", at: made)
+            return ([made] + tileRunRedrawDates(runs, after: made)).map { Entry(date: $0, look: tileRunLook(runs[script], on: nil, now: $0, readAt: made)) }
+        }
+        /// What WidgetKit shows of a timeline at `date`: its last entry that is due.
+        func shown(_ entries: [Entry]?, at date: Date) -> TileRunLook? { entries?.last { $0.date <= date }?.look }
+        let made = t.addingTimeInterval(7), rested = made.addingTimeInterval(3)
+        #expect(kept.admit(key, now: made, stamp: "ended", as: Entry.self) { _ in } == .read)
+        _ = kept.finish(read(at: made), nextReload: made.addingTimeInterval(3600), for: key, at: made, stamp: "ended")
+        // A blank tap beside the resting tile draws the kept timeline. (A tap on the tile is refused, stamped and read again.)
+        let blank = kept.kept(key, unchangedAt: "ended", as: Entry.self)?.entries
+        #expect(kept.admit(key, now: made.addingTimeInterval(2), stamp: "ended", as: Entry.self) { _ in } == .recent)
+        for (after, resting) in [(0, true), (2.0, true), (2.9, true), (3, false), (60, false)] {
+            #expect((shown(blank, at: made.addingTimeInterval(after))?.readings.first == "Running…") == resting, "\(after) s after it was made")
+        }
+        // Something else on the widget changes: it is read again, and the rest still ends when it was going to.
+        #expect(kept.kept(key, unchangedAt: "changed", as: Entry.self) == nil)
+        let again = read(at: made.addingTimeInterval(2))
+        #expect(shown(again, at: made.addingTimeInterval(2.9))?.readings.first == "Running…")
+        #expect(shown(again, at: rested)?.readings.isEmpty == true)
+        // The tap after the rest, from the kept timeline, is one deliberate run.
+        try await tap(store, script, shown: try #require(shown(blank, at: rested)).token, calls: calls, at: rested)
+        #expect(calls.count == 2)
+    }
+
     @Test("Only a script's end just drawn rests: not a run known not sent, a switch, or an old end (QA-270)")
     func whatNeverRests() {
         func run(_ id: String, _ ending: TileRun.Ending?) -> TileRun {
@@ -669,6 +699,22 @@ struct TileRunTests {
         locked.locked = true; full.full = true
         #expect(throws: CocoaError.self) { try store.tap(id: plug, turnOn: true, shown: tile.tapToken, now: now) }
         #expect(plugTile(store, on: false, now: now).reading == "No answer · Check again")
+    }
+
+    @Test("A tap on a resting script that can't be recorded never says it didn't run (QA-270)")
+    func unwrittenTapOnARestingTile() async throws {
+        let storage = LockedStorage(), store = self.store(storage), calls = FakeCalls()
+        storage.locked = false
+        try await tap(store, script, shown: "", calls: calls, at: t, readTook: 5)
+        let made = t.addingTimeInterval(7), now = made.addingTimeInterval(1.5), look = drawn(store, made: made, at: now)
+        #expect(look.readings.first == "Running…")
+        storage.locked = true
+        #expect(throws: (any Error).self) { try store.tap(id: script, turnOn: true, shown: look.token, now: now) }
+        storage.locked = false
+        let after = drawn(store, made: now, at: now)
+        #expect(after.readings.first == "Running…")
+        #expect(try store.tap(id: script, turnOn: true, shown: after.token, now: now).run == nil)
+        #expect(calls.count == 1)
     }
 
     @Test("A script's tap whose lock can't be taken says it didn't run")

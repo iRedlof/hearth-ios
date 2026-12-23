@@ -32,6 +32,9 @@ public let cpExcludedChargersActionLabel = "Excluded chargers"
 /// (`label`): `cpAnswer` names the kind and takes its label from here, so the two can't disagree.
 public enum CpPrimaryAction: String, Codable, Sendable, CaseIterable {
     case join, signIn, location, open, excludedChargers, brainPage, openHearth
+    /// This Hearth can't read the brain's view (QA-105, F-105 Q10): TestFlight, where Hearth is updated.
+    /// Only the phone draws it (`CpBrainNotice.updateHearth`); the brain never sends it.
+    case updateHearth
 
     /// The key's words for this action.
     public var label: String {
@@ -43,6 +46,7 @@ public enum CpPrimaryAction: String, Codable, Sendable, CaseIterable {
         case .excludedChargers: cpExcludedChargersActionLabel
         case .brainPage: "Open Hearth Brain"
         case .openHearth: "Open Hearth"
+        case .updateHearth: "Update Hearth"
         }
     }
 }

@@ -136,7 +136,7 @@ public func cpAutoDecide(_ run: CpRun, state: String, untilMs: Int64?, snoozesLe
     case let s where CP_HELD.contains(s):
         // Android's rule (ChargePointAuto.kt): the session's pass spent, or Drive now already
         // sent, never snoozes. An unknown count (nil) is not 0: the snooze is tried, and its
-        // admission re-read must still show a count above 0 (`cpPermits`). Only a known 0 skips it.
+        // admission re-read must not show an explicit 0 (`cpPermits`, QA-104). Only a known 0 skips it.
         if snoozesLeft != 0 && !run.snoozeUsed && !run.drivePushed {
             var r = run; r.snoozeUsed = true
             return timed(.snooze(r), margin: marginMs)

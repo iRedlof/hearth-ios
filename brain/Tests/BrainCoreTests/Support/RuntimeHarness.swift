@@ -137,12 +137,12 @@ struct RuntimeHarness {
     static func forHost(dir: URL, secrets: SecretRegistry, clock: ManualClock, saved: CpCredentials?,
                         stub: StubChargePoint, role: BrainRole, id: AccountId, admission: any SignInAdmission,
                         transport: @escaping CpClient.Transport, pause: PauseSwitch,
-                        phoneSeenAt: Date? = nil) async throws -> RuntimeHarness {
+                        phoneSeenAt: Date? = nil, runs: ActiveRuns = ActiveRuns()) async throws -> RuntimeHarness {
         let credentials = CredentialStore(path: dir.appendingPathComponent("credentials.json"), secrets: secrets)
         if let saved { _ = try await credentials.save(saved) }
         return try await open(dir: dir, stub: stub, clock: clock, sync: ManualClockSync(true), secrets: secrets,
                               credentials: credentials, role: role, id: id, admission: admission,
-                              transport: transport, pause: pause, phoneSeenAt: phoneSeenAt)
+                              transport: transport, pause: pause, phoneSeenAt: phoneSeenAt, runs: runs)
     }
 
     private static func open(
@@ -151,7 +151,8 @@ struct RuntimeHarness {
         keptFiles: KeptFileOps? = nil, role: BrainRole = .production, id: AccountId = harnessAccount,
         admission: any SignInAdmission = OpenAdmission(), transport: CpClient.Transport? = nil,
         pause: PauseSwitch = PauseSwitch(), phoneSeenAt: Date? = nil, stationInfo: StationInfoBook? = nil,
-        runCadence: RunCadence = .engineTests, uptime: ManualUptime = ManualUptime()
+        runCadence: RunCadence = .engineTests, uptime: ManualUptime = ManualUptime(),
+        runs: ActiveRuns = ActiveRuns()
     ) async throws -> RuntimeHarness {
         let store = try await EventStore(path: dir.appendingPathComponent("brain.sqlite").path,
                                          timeZone: losAngeles, secrets: { await secrets.all() }, now: clock.now())
@@ -172,7 +173,8 @@ struct RuntimeHarness {
                                      phoneSeenAt: phoneSeenAt,
                                      // The brain-wide cache on disk, as production keeps it (a restart reads it).
                                      stationInfo: stationInfo
-                                         ?? StationInfoBook(url: dir.appendingPathComponent("station-info.json")))
+                                         ?? StationInfoBook(url: dir.appendingPathComponent("station-info.json")),
+                                     runs: runs)
         let runtime = AccountRuntime(context: context, config: config)
         return RuntimeHarness(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets, store: store,
                               credentials: credentials, runtime: runtime, logs: logs, apns: apns, pause: pause,

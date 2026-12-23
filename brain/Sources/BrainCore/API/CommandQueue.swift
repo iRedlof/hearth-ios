@@ -32,7 +32,8 @@ public enum BrainCommandKind: String, Sendable, CaseIterable {
     /// The commands that act on ChargePoint (every one is refused while watch-only is on).
     public static let acting: [BrainCommandKind] = allCases.filter { $0.action != nil }
 
-    /// The commands that answer what the owner was shown, so they may name it (`CommandTarget`).
+    /// The commands that answer what the owner was shown, so they must name it (`CommandTarget`); `leave`
+    /// may (QA-183: an older app's names nothing, and is not checked).
     public static let targeted: Set<BrainCommandKind> = [.accept, .snooze, .rejoin, .still, .done]
 
     /// Auto's commands: they arm or disarm the run, and call no ChargePoint endpoint.
@@ -103,6 +104,42 @@ public struct CommandTarget: Sendable, Equatable {
         // The session is not part of an offer's target: `stop` names it in its own (`StopTarget`).
         return deviceId.accepts(identity.deviceID) && port.accepts(identity.port) && startMs.accepts(identity.startMs)
     }
+
+    /// Whether a Leave from a card that showed this may leave what ChargePoint shows now (QA-183): never
+    /// an offer or a held charger the owner had not seen. Looser than `matches`: a changed place, waiting
+    /// state or snooze time is no other entry, nor is an offer accepted since, or one waiting again on
+    /// the same stations. Any other state is left to Leave's own rules.
+    func allowsLeave(of identity: CpObservedIdentity) -> Bool {
+        let now = EntryStage(identity.phase)
+        switch (EntryStage(phase), now) {
+        case (_, .other), (.other, .waiting): return true
+        case (_, .waiting): return sameStations(identity)
+        case (.offered, .offered), (.held, .held), (.offered, .held):
+            guard deviceId.accepts(identity.deviceID), port.accepts(identity.port) else { return false }
+            return phase != identity.phase || startMs.accepts(identity.startMs)
+        case (.waiting, _), (.other, _), (.held, .offered): return false
+        }
+    }
+
+    /// The same stations in any order; none named on either side says nothing.
+    private func sameStations(_ identity: CpObservedIdentity) -> Bool {
+        guard let stationIds, !stationIds.isEmpty, !identity.stationIDs.isEmpty else { return true }
+        return Set(stationIds) == Set(identity.stationIDs)
+    }
+
+    /// What an entry in line gives its owner, from ChargePoint's waitlist state.
+    private enum EntryStage {
+        case waiting, offered, held, other
+
+        init(_ phase: String) {
+            switch phase {
+            case "WAITING", "PENDING", "PASS": self = .waiting
+            case "ACCEPT_PENDING": self = .offered
+            case "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN": self = .held
+            default: self = .other
+            }
+        }
+    }
 }
 
 /// What `stop` names: the charging session the owner was shown (`stopTarget` in the snapshot).
@@ -125,8 +162,8 @@ public struct BrainCommand: Sendable, Equatable {
     public let kind: BrainCommandKind
     /// `snooze` only: one of `snoozeMinutes`.
     public let minutes: Int?
-    /// What the owner was shown (`BrainCommandKind.targeted` only). Required on the wire since
-    /// 0.2.6 (`APIInput.targetRequired`), so nil only for a command built in-process.
+    /// What the owner was shown (`BrainCommandKind.targeted`, and a `leave` that names it). Required for
+    /// the first on the wire since 0.2.6 (`APIInput.targetRequired`).
     public let target: CommandTarget?
     /// `stop` only: the session it stops (required).
     public let stopTarget: StopTarget?

@@ -427,6 +427,7 @@ struct CpCardKeyButton<Label: View>: View {
         case .location: Button(intent: CpSetupIntent("location")) { label() }.buttonStyle(.plain)
         case .brainPage: Link(destination: cpBrainPageLink) { label() }
         case .openHearth: Link(destination: cpHearthHomeLink) { label() }
+        case .updateHearth: Link(destination: cpUpdateHearthLink) { label() }
         case .excludedChargers: Link(destination: cpExcludedChargersLink) { label() }
         case .off: label()
         }

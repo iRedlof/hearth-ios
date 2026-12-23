@@ -12,8 +12,8 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
 - Hearth Brain at /api/hearth_brain/<instance>/phone/…: `snapshot` answers the current stage's
   snapshot (`<data>/stages/<id>.json`, its times moved to now); `command` answers 202 with the request
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
-- Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|hang][, "ha": 401]
-  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|hang]} or {"probe": <http code>} (the brain
+- Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost][, "after": {command: stage id}][, "ha": 401]
+  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|hang][, "confirmAfter": <seconds until a switched entity reads so>]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
   [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
 
@@ -27,11 +27,12 @@ from urllib.parse import parse_qs, urlparse
 LOCK = threading.Lock()
 LOG = []
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "haPatch": {}, "serviceMode": "ok", "link": None}
+         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "posts": 0, "link": None, "lost": {}}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
 SERVICE_HANG_S = 90   # longer than any widget's own hold (it must give up first)
 DELAY = float(os.environ.get("STUB_DELAY", "2"))
+SLOW = 50.0
 DATA = {"dir": None, "ha": {}}
 LOG_FILE = {"path": None}
 
@@ -84,17 +85,21 @@ def load_stage(stage_id):
         return False
     snapshot = json.load(open(path))
     with LOCK:
-        STATE.update(stage=stage_id, snapshot=snapshot, exportNow=parse_iso(snapshot["now"]), probe=200, rows=[],
-                     commandMode="ok", ha=200)
+        # The stage's times move to now ONCE, when it is served first (rerun 2 probes: shifting them on
+        # every read moved the offer's startMs each time, so every read was a "changed card" and the
+        # widget rightly dropped its open step). Like a real brain, an unchanged state reads the same;
+        # only `now` moves, so countdowns count down.
+        STATE.update(stage=stage_id, snapshot=snapshot, exportNow=parse_iso(snapshot["now"]), probe=200, rows=[], lost={},
+                     commandMode="ok", ha=200, delta=time.time() - (parse_iso(snapshot["now"]) or time.time()))
     return True
 
 
 def current_snapshot():
     with LOCK:
         snap, export_now, rows = STATE["snapshot"], STATE["exportNow"], [dict(r) for r in STATE["rows"]]
+        delta = STATE.get("delta", 0.0)
     if snap is None:
         return None
-    delta = time.time() - (export_now or time.time())
     body = shift(snap, delta, export_now or time.time())
     body["now"] = now_iso()
     body["requests"] = rows
@@ -111,20 +116,136 @@ def patched_states(states):
         if o:
             s = dict(s, state=o.get("state", s.get("state")),
                      attributes=dict(s.get("attributes", {}), **o.get("attributes", {})))
+            if o.get("since"):
+                s = dict(s, last_changed=o["since"], last_updated=o["since"])
         out.append(s)
     return out
 
 
+SWITCHED = ("switch", "light", "fan", "input_boolean")
+
+
+def switch(domain, service, body, late=False):
+    """turn_on / turn_off / toggle changes what the next read says, as in a real house, so a tile that keeps its old state
+    is seen (2026-12-22: it changed nothing, and no row could have told). An unavailable entity stays so; the next stage
+    post puts the house back. Alarm, lock, garage, thermostat and scripts answer and never confirm: their own cases
+    ("Didn't arm", "Check again") are about that."""
+    with LOCK:
+        wait, post = STATE["confirmAfter"], STATE["posts"]
+    if wait and not late:   # accepted now, seen later (W-LIGHTS-TILE-PENDING: the tile says "Turning off…" until then)
+        def confirm():
+            with LOCK:
+                same = STATE["posts"] == post
+            if same:   # never into a later stage
+                switch(domain, service, body, late=True)
+        timer = threading.Timer(wait, confirm)
+        timer.daemon = True
+        timer.start()
+        return []
+    if domain not in SWITCHED or service not in ("turn_on", "turn_off", "toggle"):
+        return []
+    ids = (body or {}).get("entity_id") if isinstance(body, dict) else None
+    now = {s.get("entity_id"): s.get("state") for s in patched_states(DATA["ha"].get("states", []))}
+    done = []
+    for eid in [ids] if isinstance(ids, str) else ids or []:
+        if not eid.startswith(domain + ".") or now.get(eid) not in ("on", "off"):
+            continue
+        state = {"turn_on": "on", "turn_off": "off"}.get(service) or ("off" if now[eid] == "on" else "on")
+        with LOCK:
+            patch = dict(STATE["haPatch"])
+            patch[eid] = dict(patch.get(eid, {}), state=state, since=now_iso())
+            STATE["haPatch"] = patch
+        done.append({"entity_id": eid, "state": state})
+    if done:
+        record({"kind": "control", "switched": done})
+    return done
+
+
+def patched_lights(text):
+    """The Lights card reads its lights from a template: the same changes there."""
+    with LOCK:
+        patch = dict(STATE["haPatch"])
+    try:
+        lights = json.loads(text)
+    except ValueError:
+        return text
+    return json.dumps([dict(l, state=patch[l["entity_id"]]["state"], since=patch[l["entity_id"]].get("since", l.get("since")))
+                       if patch.get(l.get("entity_id"), {}).get("state") else l for l in lights])
+
+
+def lose(rid, command, path):
+    """lost: the brain accepts the request (202) and never shows a row of it. The phone's Try again must then send the
+    SAME request (the brain runs an id once). Which it did is logged; another id is logged as a command of its own
+    name too, so every verdict that counts commands sees one that no case declares."""
+    with LOCK:
+        first = STATE["lost"].setdefault(command, rid)
+    record({"kind": "lost", "command": command, "sameRequest": rid == first})
+    if rid != first:
+        record({"kind": "lost", "method": "POST", "path": path, "body": {"command": f"{command} (a new request id)", "requestId": rid}})
+
+
 def settle(row, mode):
-    """ok: the row finishes after STUB_DELAY; fail: it fails (ChargePoint refused); hang: it never ends."""
+    """ok: the row finishes after STUB_DELAY; slow: after SLOW (the phone still waits: it gives up at 65 s); fail: it fails
+    (ChargePoint refused); hang: it never ends. A command named in the stage's `after` then leaves the brain in that stage."""
     if mode == "hang":
         return
-    time.sleep(DELAY)
+    time.sleep(SLOW if mode == "slow" else DELAY)
     with LOCK:
+        if row not in STATE["rows"]:   # the stage was posted again meanwhile: a late row changes nothing of the new one
+            return
         if mode == "fail":
             row["outcome"], row["note"] = "failed", "ChargePoint didn't accept it (tap-matrix stub)"
         else:
             row["outcome"] = "finished"
+            then = STATE["after"].get(row["command"])
+            if then:
+                STATE["snapshot"] = json.load(open(os.path.join(DATA["dir"], "stages", f"{then}.json")))
+
+
+OPEN = {}   # connections whose request hasn't come yet: the caller's address -> when it connected
+SILENT_S = 20   # a connection may take this long to say what it wants (longer than the app waits for an answer)
+
+
+class StubServer(ThreadingHTTPServer):
+    """Every connection in its own thread, from the first byte. The TLS handshake used to be part of accepting, so one
+    connection that said nothing kept every later request out, and the log then read as if nothing had been sent
+    (2026-12-22). A connection that ends without a request is logged ("noRequest"), and one that is still open without
+    one is counted ("waiting" in the log's answer): nobody can take either for "nothing was sent"."""
+    daemon_threads = True
+    request_queue_size = 128
+
+    def __init__(self, address, handler, tls=None):
+        self.tls = tls
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):   # in the accepting loop: nothing here may wait
+        with LOCK:
+            OPEN[client_address] = time.time()
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            request.settimeout(SILENT_S)
+            if self.tls:
+                request = self.tls.wrap_socket(request, server_side=True)
+            self.finish_request(request, client_address)
+        except OSError:   # it went away or never spoke TLS: logged below if its request never came
+            pass
+        except Exception:
+            self.handle_error(request, client_address)
+        finally:
+            with LOCK:
+                opened = OPEN.get(client_address)
+            if opened is not None:
+                record({"kind": "noRequest", "opened": opened})
+                arrived(client_address)
+            self.shutdown_request(request)
+
+
+def arrived(client_address):
+    """The connection's request is in the log (or was a question about the log): it is no longer waited for."""
+    with LOCK:
+        OPEN.pop(client_address, None)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -174,8 +295,12 @@ class Handler(BaseHTTPRequestHandler):
         p = u.path
         raw, parsed = self.body() if method in ("POST", "PUT") else (b"", None)
         if p.startswith("/_stub/"):
-            return self.control(method, p, u, parsed)
+            if p in ("/_stub/log", "/_stub/probe"):   # the question itself isn't a request that is missing
+                arrived(self.client_address)
+            self.control(method, p, u, parsed)
+            return arrived(self.client_address)
         self.note(raw, parsed)
+        arrived(self.client_address)
         with LOCK:
             ha_code = STATE["ha"]
         if ha_code != 200 and (p.startswith("/api/") or p == "/auth/token"):
@@ -201,7 +326,7 @@ class Handler(BaseHTTPRequestHandler):
             if "_battery_range" in tpl:
                 return self.reply(200, t.get("car", "{}"), "text/plain")
             if "states.light" in tpl:
-                return self.reply(200, t.get("lights", "{}"), "text/plain")
+                return self.reply(200, patched_lights(t.get("lights", "[]")), "text/plain")
             if "device_class == 'battery'" in tpl:
                 return self.reply(200, t.get("battery", "{}"), "text/plain")
             return self.reply(200, "{}", "text/plain")
@@ -214,6 +339,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(500, {"message": "tap-matrix stub service failure"})
             if mode == "hang":
                 time.sleep(SERVICE_HANG_S)
+            else:
+                switch(*(p[len("/api/services/"):].split("/") + [""])[:2], parsed)
             return self.reply(200, [])
         if p == "/auth/token":
             return self.reply(200, {"access_token": "tap-matrix-stub-token", "expires_in": 1800, "token_type": "Bearer"})
@@ -242,6 +369,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, snap)
         if endpoint == "command" and method == "POST":
             rid = (parsed or {}).get("requestId", "")
+            with LOCK:
+                lost = STATE["commandMode"] == "lost"
+            if lost:
+                lose(rid, (parsed or {}).get("command"), urlparse(self.path).path)
+                return self.reply(202, {"requestId": rid})
             row = {"id": rid, "outcome": "running", "command": (parsed or {}).get("command")}
             with LOCK:
                 STATE["rows"].append(row)
@@ -254,8 +386,11 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/_stub/log":
             since = int((parse_qs(u.query).get("since") or ["0"])[0])
             with LOCK:
-                entries = [e for e in LOG if e["seq"] > since]
-                return self.reply(200, {"seq": len(LOG), "stage": STATE["stage"], "entries": entries})
+                answer = {"seq": len(LOG), "stage": STATE["stage"], "entries": [e for e in LOG if e["seq"] > since], "waiting": len(OPEN)}
+            return self.reply(200, answer)   # not under the lock: a reader that stalls must not stop the log
+        if p == "/_stub/probe" and method == "POST":   # proof, after a case's wait, that the stub was taking requests
+            record({"kind": "probe", "id": (parsed or {}).get("id")})
+            return self.reply(200, {"ok": True})
         if p == "/_stub/reset" and method == "POST":
             with LOCK:
                 LOG.clear(); STATE["rows"] = []
@@ -275,8 +410,12 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:   # every stage post sets these (absent = the demo house as is, services answer)
                 STATE["haPatch"] = parsed.get("haPatch") if isinstance(parsed.get("haPatch"), dict) else {}
                 STATE["serviceMode"] = parsed.get("serviceMode") if parsed.get("serviceMode") in ("ok", "fail", "hang") else "ok"
+                wait = parsed.get("confirmAfter")
+                STATE["confirmAfter"] = wait if isinstance(wait, (int, float)) and 0 < wait <= 60 else 0
+                STATE["posts"] += 1
+                STATE["after"] = parsed.get("after") if isinstance(parsed.get("after"), dict) else {}
                 STATE["link"] = "bound" if parsed.get("link") == "bound" else None
-            if parsed.get("commandMode") in ("ok", "fail", "hang"):
+            if parsed.get("commandMode") in ("ok", "fail", "slow", "hang", "lost"):
                 with LOCK:
                     STATE["commandMode"] = parsed["commandMode"]
             record({"kind": "control", "stage": parsed.get("id"), "commandMode": STATE["commandMode"]})
@@ -316,10 +455,9 @@ def main():
     LOG_FILE["path"] = args.log
     if args.stage and not load_stage(args.stage):
         sys.exit(f"stub: no stage {args.stage}")
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)   # loopback only, by construction
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(args.cert, args.key)
-    server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    server = StubServer(("127.0.0.1", args.port), Handler, tls=ctx)   # loopback only, by construction
     print(f"stub listening on https://127.0.0.1:{args.port}", flush=True)
     server.serve_forever()
 

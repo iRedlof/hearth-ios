@@ -283,11 +283,28 @@ final class CpOwnedRuntimeTests: XCTestCase {
         XCTAssertTrue(try store.snapshot(now: clock.now).run.armed)
     }
 
-    func testAutomaticHeldUnknownAllowanceDoesNotSendSnooze() async throws {
+    /// QA-104: an unknown count is not 0, so Auto's snooze of the hold is admitted and sent once
+    /// (until 0.3.41 the admission refused it and nothing was sent).
+    func testAutomaticHeldUnknownAllowanceSendsOneSnooze() async throws {
         let (store, directory) = try configured(armed: true)
         let clock = CpFixtureClock()
         let transport = CpRuntimeTransport()
         transport.status = CpRuntimeTransport.offer.replacingOccurrences(of: "ACCEPT_PENDING", with: "PENDING_PLUG_IN")
+        let runtime = CpOwnedRuntime(store: store, directory: directory, transport: transport, now: { clock.now })
+        _ = try await runtime.refresh()
+        clock.advance(1)
+        _ = try await runtime.refresh()
+        XCTAssertEqual(transport.mutations, 1)
+        XCTAssertTrue(try store.snapshot(now: clock.now).run.snoozeUsed)
+    }
+
+    /// An explicit 0 for the hold is never sent.
+    func testAutomaticHeldZeroAllowanceDoesNotSendSnooze() async throws {
+        let (store, directory) = try configured(armed: true)
+        let clock = CpFixtureClock()
+        let transport = CpRuntimeTransport()
+        transport.status = CpRuntimeTransport.offer.replacingOccurrences(of: "ACCEPT_PENDING", with: "PENDING_PLUG_IN")
+        transport.allowance = 0
         let runtime = CpOwnedRuntime(store: store, directory: directory, transport: transport, now: { clock.now })
         _ = try await runtime.refresh()
         XCTAssertEqual(transport.mutations, 0)

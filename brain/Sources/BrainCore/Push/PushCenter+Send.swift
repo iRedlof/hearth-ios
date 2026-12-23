@@ -50,6 +50,10 @@ extension PushCenter {
             } catch {
                 return await finish(message, device, why: why, ok: false, note: "the APNs key could not be used")
             }
+            // The phone may have moved to another account while a retry waited (QA-48).
+            guard !released.contains(token) else {
+                return await finish(message, device, why: why, ok: false, note: JournalEntry.releasedNote(whole: true))
+            }
             let now = clock.now()
             if let limit = limited(token, at: now) { return await finish(message, device, why: why, ok: false, note: limit) }
             sends[token, default: []].append(now)

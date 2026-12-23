@@ -3,6 +3,8 @@
 # scripts are stubs, every refusal must exit 2 with its own words and before the guard runs; a clean
 # commit must reach the guard (exit 99, the stub's marker) inside the fresh tree. The suite is then
 # run against mutated copies of run.sh: each mutant must make at least one check fail.
+# The second half runs all of run.sh with stub tools (no Xcode, no Simulator, its own locks): the
+# toolchain changing at any point voids the run, and a simctl that hangs stops it before the build.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 t="$(mktemp -d)"
@@ -70,13 +72,269 @@ mutant() {   # mutant <label> <python replace: old> <new>
   python3 -I - "$here/run.sh" "$t/mutant.sh" "$2" "$3" <<'PY'
 import sys; src, dst, old, new = sys.argv[1:]; s = open(src).read(); assert old in s, old; open(dst, "w").write(s.replace(old, new))
 PY
+  [ $? = 0 ] || { echo "FAIL mutant's rule not found in run.sh: $1"; exit 1; }   # else the mutant before it would answer
   suite "$t/mutant.sh" >/dev/null 2>&1; n=$?
   [ "$n" -gt 0 ] && echo "ok   mutant caught ($n checks fail): $1" || { echo "FAIL mutant NOT caught: $1"; exit 1; }
 }
 mutant "the evidence root not an override" 'TAPMATRIX_ONLY|TAPMATRIX_EVIDENCE_ROOT)' 'TAPMATRIX_ONLY)'
 mutant "the caller's untracked files ignored" 'git status --porcelain --untracked-files=all)" ] && ! printf' 'git status --porcelain --untracked-files=no)" ] && ! printf'
-mutant "no cd into the fresh tree" '(cd "$src" && TAPMATRIX_FRESH' '(TAPMATRIX_FRESH'
+mutant "no cd into the fresh tree" '{ cd "$src" && TAPMATRIX_FRESH' '{ TAPMATRIX_FRESH'
 mutant "no SHA check" '[ "$sha" = "$TAPMATRIX_SHA" ] ||' 'true ||'
 mutant "no nonce check" 'if [ "$(cat "/tmp/tapmatrix-fresh-$run_id" 2>/dev/null)" != "$TAPMATRIX_FRESH $(pwd -P)" ]; then' 'if false; then'
 mutant "the run's tree check ignores untracked files" 'tree_clean() { [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain --untracked-files=all)" ]; }' 'tree_clean() { [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain --untracked-files=no)" ]; }'
+
+# --- The toolchain (toolchain.py, 2026-12-22) ---
+bin="$t/bin"; locks="$t/locks"; mkdir -p "$bin" "$locks" "$t/X.app/Contents/Developer"
+plists() {   # plists <xcode build> <CoreSimulator version>
+  python3 -I - "$t" "$1" "$2" <<'PY'
+import plistlib, sys; t, build, sim = sys.argv[1:]
+plistlib.dump({"CFBundleShortVersionString": "27.0", "ProductBuildVersion": build}, open(t + "/X.app/Contents/version.plist", "wb"))
+plistlib.dump({"CFBundleVersion": sim}, open(t + "/coresim.plist", "wb"))
+PY
+}
+stub() { printf '#!/bin/bash\n%s\n' "$2" > "$bin/$1"; chmod +x "$bin/$1"; }
+stub xcodegen 'exit 0'
+stub taskpolicy 'shift; exec "$@"'
+# The build step's own note is overwritten by the next step's, so the lock stub keeps the first.
+stub_lock() { stub lockf 'while :; do case "$1" in -k) shift ;; -t) shift 2 ;; *) break ;; esac; done; shift; "$@"; rc=$?
+[ -f "$T/build.who" ] || cp "$T/locks/xcodebuild.who" "$T/build.who"; exit $rc'; }
+stub_lock
+# For the stops the lock is the real one, on this test's own lock files (review of 49298319): the Mac's lockf, or on CI's
+# Linux a flock that behaves the same (it holds the lock itself, never its child).
+real_lock() {
+  if [ -x /usr/bin/lockf ]; then stub lockf 'exec /usr/bin/lockf "$@"'
+  else stub lockf 'n=""; while :; do case "$1" in -k) shift ;; -t) n="-n"; shift 2 ;; *) break ;; esac; done; exec flock -o -E 75 $n "$@"'; fi
+}
+lock_free() { if [ -x /usr/bin/lockf ]; then /usr/bin/lockf -k -t 0 "$1" true 2>/dev/null; else flock -n "$1" true; fi; }
+# SIMCTL=devices: the Simulators in $T/devices, one "udid name" a line.
+stub xcrun '[ "${SIMCTL:-}" = devices ] && { case "$2" in
+  list) exec python3 -I -c "import json,sys; print(json.dumps({\"runtimes\": [], \"devices\": {\"r\": [dict(zip((\"udid\", \"name\"), l.split())) for l in open(sys.argv[1])]}}))" "$T/devices" ;;
+  delete) grep -v "^$3 " "$T/devices" > "$T/devices.new"; mv "$T/devices.new" "$T/devices" ;; esac; exit 0; }
+[ "${SIMCTL:-}" = hang ] && { sleep 30 & wait; }; [ "${SIMCTL:-}" = fail ] && { echo no simctl; exit 72; }; echo "{\"runtimes\":[]}"'
+stub df 'gb=100; [ "$2" = "${LOW:-}" ] && gb="$LOW_GB"; printf "Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/x 1 1 %s 1%% /\n" $((gb * 1048576))'
+stub swap 'case "$1" in xcode) cp "$T/new.plist" "$T/X.app/Contents/version.plist" ;; sim) cp "$T/new-sim.plist" "$T/coresim.plist" ;; gone) rm "$T/X.app/Contents/version.plist" ;; esac'
+stub xcodebuild 'echo BUILD >> "$T/calls"; [ "${HANG_AT:-}" = build ] && { hang & hang; }; while [ "$1" != -derivedDataPath ]; do shift; done
+mkdir -p "$2/Build/Products/Debug-iphonesimulator/Hearth.app"; [ "${SWAP_AT:-}" = build ] && swap "$SWAP"
+[ -n "${BUILD_FAILS:-}" ] && { echo "error: missing SDK file"; exit 65; }; echo "** TEST BUILD SUCCEEDED **"'
+# A step that never ends: it ignores TERM when asked to, as a stuck xcodebuild may.
+stub hang '[ -z "${DEAF:-}" ] || trap "" TERM; echo $$ >> "$T/hangs"; while :; do sleep 0.2; done'
+plists NEW 2; cp "$t/X.app/Contents/version.plist" "$t/new.plist"; cp "$t/coresim.plist" "$t/new-sim.plist"
+
+full_setup() {   # full_setup <run.sh>: the throwaway repo again, now with every later step stubbed
+  setup "$1"; plists OLD 1; mkdir -p "$t/cache"; rm -rf "$t/calls" "$t/hangs" "$t/build.who" "$t/dd" "$locks"/* "$t/evidence"; : > "$t/calls"; mkdir -p docs/tap-matrix
+  cp scripts/tap-matrix/cases.py scripts/tap-matrix/coverage.py; cp scripts/tap-matrix/cases.py scripts/tap-matrix/build_identity.py
+  printf 'import os\ndef known_allowed(entry, scope): return False\nif __name__ == "__main__": open(os.environ["T"] + "/calls", "a").write("RECORD\\n")\n' > scripts/tap-matrix/record.py
+  cp "$here/scope_rows.py" "$here/symptoms.py" scripts/tap-matrix/
+  printf 'echo "$*" >> "$T/calls"; echo "ROWS=$TAPMATRIX_SCOPE_ROWS" >> "$T/calls"\n[ "${HANG_AT:-}" = "$*" ] && { hang & hang; }\n[ "${SWAP_AT:-}" = "$*" ] && swap "$SWAP"\n[ "$*" = teardown ] && { for p in $(cat "$T/hangs" 2>/dev/null); do ! kill -0 "$p" 2>/dev/null || echo "the Simulator was deleted while the step still ran" >> "$T/early"; done; sleep 1; echo TEARDOWN-DONE >> "$T/calls"; }\n[ "${FAIL_AT:-}" != "$*" ]\n' > scripts/tap-matrix/sim_session.sh
+  echo '{"groups":[{"id":"g","surface":"s","method":"testLast"}]}' > docs/tap-matrix/cases.json; echo '{"rows":[{"id":"R-IN"},{"id":"R-OUT"}]}' > docs/tap-matrix/intent-table.json; echo '{"rows":{}}' > docs/tap-matrix/known-failing.json
+  echo '{"s":{"rows":["R-IN"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}},"none":{"rows":["X-*"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}}}' > docs/tap-matrix/scopes.json
+  # Only paths and the time limit differ from the real files: never the Mac's own locks or DerivedData.
+  python3 -I - "$t" "$here/toolchain.py" <<'PY'
+import sys; t, tool = sys.argv[1:]
+def put(src, dst, *subs):
+    s = open(src).read()
+    for a, b in subs: assert a in s, a; s = s.replace(a, b)
+    open(dst, "w").write(s)
+put("scripts/tap-matrix/run.sh", "scripts/tap-matrix/run.sh", ("/tmp/hearth-locks", t + "/locks"), ("/Volumes/xHome/DevCache/tapmatrix-dd/$short", t + "/dd"), ("/Volumes/xHome/DevCache", t + "/cache"), ("--within 60", "--within 2"), ("minutes * 60", "minutes * 10"), ("$(seq 1 40)", "$(seq 1 6)"))
+put(tool, "scripts/tap-matrix/toolchain.py", ("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/Info.plist", t + "/coresim.plist"),
+    ('os.environ.get("DEVELOPER_DIR")', repr(t + "/X.app/Contents/Developer")))   # not the env: git and python3 are Xcode shims on a Mac
+PY
+  git add -A; git commit -qm full
+}
+full() { env T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh --no-record --keep ${SCOPE:+--scope "$SCOPE"}; }
+expect() {   # expect <label> <command…>: a check on what the last run left
+  local label="$1"; shift
+  if "$@"; then [ -n "${VERBOSE:-}" ] && echo "ok   $label"; else [ -n "${VERBOSE:-}" ] && echo "FAIL $label"; fails=$((fails + 1)); fi
+}
+called() { grep -qx -- "$1" "$t/calls"; }
+not() { ! "$@"; }
+voided() { [ -n "$(find "$t/evidence" -name VOID.txt)" ] && [ -z "$(find "$t/evidence" -name results.jsonl)" ] && [ ! -d "$t/dd" ] && ! called RECORD; }
+toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
+  local total=0   # a mutant's suite stops at its first failure (caught): each is a whole run
+  caught() { [ -z "${VERBOSE:-}" ] && [ $((total + fails)) -gt 0 ] && cd "$here"; }
+  full_setup "$1"; fails=0
+  check "an unchanged toolchain: the run finishes and writes its record" 0 "toolchain: Xcode 27.0 Build version OLD, CoreSimulator 1" "RUN VOID" -- full
+  expect "... it recorded" called RECORD
+  expect "the lock notes hold a time, not a literal \$(date)" bash -c "grep -Eq 'released [0-9:]{8}' '$t/build.who' && ! grep -q 'date +' '$t/build.who' '$locks'/*.who"
+  total=$fails; fails=0; caught && return 1
+  caught && return 1
+  full_setup "$1"
+  check "a full run started with a scope list in its environment finishes" 0 "done (session" - -- full TAPMATRIX_SCOPE_ROWS=/tmp/x.json
+  expect "... and taps everything: no list reaches the tests" bash -c "grep -qx 'ROWS=' '$t/calls' && ! grep -q 'ROWS=.' '$t/calls'"
+  full_setup "$1"; SCOPE=s; check "a scoped run finishes" 0 "1 rows gated, 1 out of scope" - -- full
+  expect "... with its own list" bash -c "grep -q 'ROWS=/tmp/tapmatrix-run-.*/scope-rows.json' '$t/calls'"
+  full_setup "$1"; SCOPE=none; check "a scope that gates no row stops the run" 2 "names no row" - -- full; SCOPE=""
+  expect "... before any Simulator" not called setup
+  total=$((total + fails)); fails=0
+  local at what
+  for at in "build xcode" "build sim" "build gone" "method testSelfResolver xcode" "method testLast xcode" "method testLast sim"; do
+    what="${at##* }"; full_setup "$1"; fails=0
+    check "$what changed at '${at% *}': void, exit 4" 4 "RUN VOID" - -- full SWAP_AT="${at% *}" SWAP="$what"
+    expect "... no record, results set aside, DerivedData deleted" voided
+    case "$at" in
+      build*) expect "... and no Simulator was made" not called setup ;;
+      *testSelfResolver*) expect "... and no later method ran" not called "method testLast"; expect "... torn down" called teardown ;;
+      *) expect "... torn down" called teardown ;;
+    esac
+    total=$((total + fails)); fails=0; caught && return 1
+  done
+  full_setup "$1"; fails=0
+  check "a build that failed because Xcode changed is void, not a build failure" 4 "RUN VOID" "build failed" -- full SWAP_AT=build SWAP=xcode BUILD_FAILS=1
+  caught && return 1
+  full_setup "$1"
+  check "a build failure on the same toolchain is a build failure" 1 "build failed" "RUN VOID" -- full BUILD_FAILS=1
+  caught && return 1
+  full_setup "$1"
+  check "a setup that failed because Xcode changed is void" 4 "RUN VOID" "setup failed" -- full SWAP_AT=setup SWAP=xcode FAIL_AT=setup
+  caught && return 1
+  full_setup "$1"; local began=$SECONDS
+  check "a simctl that hangs stops the run, with what to do" 1 "didn't answer within 2 s.*runFirstLaunch" "TEST BUILD" -- full SIMCTL=hang
+  expect "... within its limit" [ $((SECONDS - began)) -lt 15 ]
+  expect "... before the build" not called BUILD
+  caught && return 1
+  full_setup "$1"
+  check "a simctl that fails stops the run" 1 "simctl failed (exit 72)" "RUN VOID" -- full SIMCTL=fail
+  expect "... before the build" not called BUILD
+  caught && return 1
+  local low
+  for low in "/tmp 9 10" "$t/cache 29 30"; do
+    full_setup "$1"; set -- "$1" $low
+    check "too little free space ($2: $3 GB) stops the run, saying how much it needs" 1 "$2 has $3 GB free, this run needs $4 GB" "TEST BUILD" -- full LOW="$2" LOW_GB="$3"
+    expect "... before the build" not called BUILD
+    # (Only on the real file: a whole run each.)
+    [ -z "${VERBOSE:-}" ] || { full_setup "$1"; check "exactly enough ($2: $4 GB) runs" 0 "done (session" "not started" -- full LOW="$2" LOW_GB="$4"; }
+    caught && return 1
+  done
+  full_setup "$1"; rm -rf "$t/cache"
+  check "the build disk not mounted stops the run" 1 "isn't there" "TEST BUILD" -- full
+  caught && return 1
+  full_setup "$1"; rm "$t/X.app/Contents/version.plist"
+  check "an unreadable Xcode version stops the run" 1 "can't tell which Xcode" - -- full
+  fails=$((total + fails)); cd "$here"; return $fails
+}
+# --- A stop ends the running step AND the script (2026-12-22: it ended only the outer script) ---
+none_left() { local p; [ "$(cat "$t/hangs" 2>/dev/null | wc -l)" -ge 2 ] || return 1; for p in $(cat "$t/hangs"); do ! kill -0 "$p" 2>/dev/null || return 1; done; }
+# A run's processes by their saved ids, never by a name: other lanes run this test and the matrix on the same Mac.
+tree_of() { local c; echo "$1"; for c in $(pgrep -P "$1" 2>/dev/null); do tree_of "$c"; done; }
+left_of() { local q; for q in $(cat "$t/pids" "$t/hangs" 2>/dev/null); do ! kill -0 "$q" 2>/dev/null || echo "$q"; done; }
+tidy() { [ -z "$(git worktree list --porcelain | grep "worktree .*tapmatrix-src")" ] && [ -s "$t/pids" ] && [ -z "$(left_of)" ]; }
+let_go() { grep -q "^free" "$locks/xcodebuild.who" && { [ "$1" = build ] || grep -q "^free" "$locks/sim-03.who"; }; }
+stop_when_running() {   # stop_when_running <signal> <env…>: a whole run, sent the signal once its step hangs
+  local sig="$1" p i; shift
+  # (A script's background job ignores INT and can't take it back: perl gives it the terminal's own.)
+  perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' env T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh --no-record --keep > "$t/out" 2>&1 & p=$!
+  for i in $(seq 1 240); do [ "$(cat "$t/hangs" 2>/dev/null | wc -l)" -ge 2 ] && break; sleep 0.25; done
+  tree_of "$p" > "$t/pids"; kill "-$sig" "$p"
+  # At the first moment each lock is free, the step must be gone and the Simulator deleted.
+  local l both="xcodebuild sim-03"; case " $* " in *" HANG_AT=build "*) both=xcodebuild ;; esac   # the build never holds the Simulator's
+  for l in $both; do ( for i in $(seq 1 300); do lock_free "$locks/$l.lock" && break; sleep 0.05; done
+    for i in $(cat "$t/hangs"); do ! kill -0 "$i" 2>/dev/null || echo "$l was free while the step still ran" >> "$t/early"; done
+    ! grep -q "^setup$" "$t/calls" || grep -q "TEARDOWN-DONE" "$t/calls" || echo "$l was free before the Simulator was deleted" >> "$t/early" ) & done
+  for i in $(seq 1 60); do kill -0 "$p" 2>/dev/null || break; sleep 0.25; done
+  ! kill -0 "$p" 2>/dev/null || { echo "STILL RUNNING"; kill -KILL "$p"; }
+  wait; cat "$t/out"
+}
+both_free() { lock_free "$locks/xcodebuild.lock" && lock_free "$locks/sim-03.lock"; }
+stop_suite() {   # stop_suite <run.sh>: the number of failed checks
+  local total=0 case where
+  for case in "TERM|method testSelfEvidence|" "INT|method testSelfEvidence|" "TERM|method testSelfEvidence|1" "TERM|setup|" "TERM|build|" "limit|method testSelfEvidence|"; do
+    [ -z "${STOP_CASE:-}" ] || [ "$case" = "$STOP_CASE" ] || continue
+    IFS='|' read -r sig where deaf <<< "$case"; full_setup "$1"; real_lock; rm -f "$t/early" "$t/pids"; fails=0
+    if [ "$sig" = limit ]; then
+      check "at the time limit the step and the script end" 143 "limit: 1 minutes" "STILL RUNNING" -- full_limited HANG_AT="$where"
+    else
+      check "a $sig during '$where'${deaf:+ (deaf to TERM)}: stopped" 0 "nothing of this run is left running" "STILL RUNNING" -- stop_when_running "$sig" HANG_AT="$where" DEAF="$deaf"
+    fi
+    expect "... its processes are gone" none_left
+    expect "... in order: the step gone, the Simulator deleted, then the locks free" [ ! -s "$t/early" ]
+    expect "... and both are free now" both_free
+    expect "... no later step ran" not called "method testSelfLockJudge"
+    expect "... no record" not called RECORD
+    expect "... the fresh tree and the scripts are gone" tidy
+    expect "... the locks' notes say free" let_go "$where"
+    [ "$where" = build ] || expect "... torn down" called teardown
+    for p in $(left_of); do kill -KILL "$p" 2>/dev/null; done
+    total=$((total + fails)); [ -z "${VERBOSE:-}" ] && [ "$total" -gt 0 ] && break
+  done
+  fails=$total; cd "$here"; return $fails
+}
+full_limited() {   # its own cap, for a limit that does nothing
+  # (Into a file: what a broken limit leaves running would hold a pipe open, and this test with it.)
+  env T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh --no-record --keep --minutes 1 > "$t/out" 2>&1 & local p=$! i rc
+  for i in $(seq 1 120); do
+    [ -s "$t/pids" ] || [ "$(cat "$t/hangs" 2>/dev/null | wc -l)" -lt 2 ] || tree_of "$p" > "$t/pids"
+    kill -0 "$p" 2>/dev/null || break; sleep 0.25
+  done
+  ! kill -0 "$p" 2>/dev/null || { echo "STILL RUNNING"; kill -KILL "$p"; }
+  wait "$p"; rc=$?; cat "$t/out"; return $rc
+}
+VERBOSE=1 stop_suite "$here/run.sh"; real=$?
+[ "$real" = 0 ] || { echo "run tree: $real stop checks failed on the real run.sh"; exit 1; }
+suite() { stop_suite "$1"; }   # each mutant answers to the one stop it breaks (each is a whole run)
+STOP_CASE="TERM|method testSelfEvidence|"
+mutant "a stop isn't passed to the nested run" 'kill -TERM "$child" 2>/dev/null'"'"' TERM INT' ':'"'"' TERM INT'
+mutant "a stop leaves the running step" '[ -z "$child" ] || end_step "$child"' ':'
+STOP_CASE="TERM|method testSelfEvidence|1"
+mutant "the locks go with the step" '|| end_step "$child"' '|| stop_tree "$child"'
+mutant "the locks go before the Simulator" '  finish || log "stopped: the clean-up failed"
+  rm -f "$stopping"' '  rm -f "$stopping"; sleep 1; finish || log "stopped: the clean-up failed"'
+mutant "a deaf step isn't killed" 'for p in $left; do kill -KILL "$p" 2>/dev/null || true; done' ':'
+STOP_CASE="TERM|method testSelfEvidence|"
+mutant "a stop doesn't tear down" '  finish || log "stopped: the clean-up failed"' ':'
+STOP_CASE="limit|method testSelfEvidence|"
+mutant "the time limit does nothing" 'sleep $((minutes * 60)); kill -TERM $$' 'sleep $((minutes * 60)); :'
+# A stop while it only waits for the lock: it leaves at once, and the lock stays with who has it.
+STOP_CASE=""; full_setup "$here/run.sh"; real_lock; VERBOSE=1; fails=0
+"$bin/lockf" -k "$locks/xcodebuild.lock" sleep 60 & holder=$!
+env T="$t" PATH="$bin:$PATH" bash scripts/tap-matrix/run.sh --no-record --keep > "$t/out" 2>&1 & p=$!
+for i in $(seq 1 80); do grep -q "waiting for the build lock" "$t/out" && break; sleep 0.25; done
+sleep 1; kill -TERM "$p"; for i in $(seq 1 32); do kill -0 "$p" 2>/dev/null || break; sleep 0.25; done
+expect "a stop while waiting for the lock ends it" not kill -0 "$p" 2>/dev/null
+expect "... the lock is still the other's" not lock_free "$locks/xcodebuild.lock"
+expect "... and nothing was built" not called BUILD
+for q in $(tree_of "$p") $(tree_of "$holder"); do kill -KILL "$q" 2>/dev/null; done; wait 2>/dev/null
+sed -n 's/^TAPMATRIX-DIR //p' "$t/out" >> "$made"; cd "$here"
+[ "$fails" = 0 ] || { echo "run tree: the stop while waiting failed"; exit 1; }
+stub_lock
+VERBOSE=1 toolchain_suite "$here/run.sh"; real=$?
+[ "$real" = 0 ] || { echo "run tree: $real toolchain checks failed on the real run.sh"; exit 1; }
+suite() { toolchain_suite "$1"; }   # the mutants below answer to the toolchain checks
+mutant "no check after the build" 'same_toolchain "after the build"' 'true'
+mutant "no check between methods" 'same_toolchain "before $m"' 'true'
+mutant "no check at the end" 'same_toolchain "at the end"' 'true'
+mutant "a failed setup not checked" 'same_toolchain "at the Simulator setup"; ' ''
+mutant "a void run keeps its DerivedData" '  rm -rf "$dd"
+  exit 4' '  exit 4'
+mutant "a void run exits like a failure" 'exit 4' 'exit 1'
+mutant "a scope list from outside reaches a full run" 'TAPMATRIX_SCOPE_ROWS=""' ':'
+mutant "the Mac's own disk not checked" 'enough_space /tmp 10 && ' ''
+mutant "the build disk not checked" '&& enough_space /Volumes/xHome/DevCache 30 ' ''
+mutant "a build disk that isn't mounted" '[ -d /Volumes/xHome/DevCache ] ||' 'true ||'
+mutant "simctl not checked" 'toolchain.py simctl --within 60 ||' 'toolchain.py versions --within 60 ||'
+mutant "the lock note's literal date" 'echo \"free (tap-matrix $short released \$(date +%H:%M:%S))\"' "echo 'free (tap-matrix \$short released \\\$(date +%H:%M:%S))'"
+# Teardown (the real sim_session.sh) with a simctl that hangs: it names the Simulator and returns.
+w="$t/w"; mkdir -p "$w" "$t/s"; echo UDID-1 > "$w/udid"; cp "$here/toolchain.py" "$t/s/"
+sed 's/--within 60/--within 2/' "$here/sim_session.sh" > "$t/s/sim_session.sh"
+VERBOSE=1; fails=0; began=$SECONDS
+check "a teardown whose simctl hangs names the Simulator left" 0 "UDID-1 (tapmatrix-r1) is LEFT" - -- \
+  env PATH="$bin:$PATH" T="$t" SIMCTL=hang TAPMATRIX_WORK="$w" TAPMATRIX_EVIDENCE="$t" TAPMATRIX_RUN=r1 bash "$t/s/sim_session.sh" teardown
+expect "... within its limit" [ $((SECONDS - began)) -lt 15 ]
+[ "$fails" = 0 ] || { echo "run tree: the teardown check failed"; exit 1; }
+# A stop between simctl create and the saved id: teardown finds the Simulator by this run's exact name, and only that.
+teardown() { env PATH="$bin:$PATH" T="$t" SIMCTL=devices TAPMATRIX_WORK="$w" TAPMATRIX_EVIDENCE="$t" TAPMATRIX_RUN=r1 bash "${1:-$here/sim_session.sh}" teardown; }
+others='B tapmatrix-r11
+C tapmatrix-r2
+D xtapmatrix-r1
+E iPhone'
+devices_are() { [ "$(cat "$t/devices")" = "$1" ]; }
+printf 'A tapmatrix-r1\n%s\n' "$others" > "$t/devices"; rm -f "$w"/*; : > "$w/creating"; teardown > /dev/null
+expect "a Simulator whose id was never saved is deleted by its exact name; others stay" devices_are "$others"
+printf 'A tapmatrix-r1\n%s\n' "$others" > "$t/devices"; rm -f "$w"/*; echo A > "$w/udid"; : > "$w/creating"; teardown > /dev/null
+expect "... and by its saved id" devices_are "$others"
+printf 'A tapmatrix-r1\n%s\n' "$others" > "$t/devices"; rm -f "$w"/*; before="$(cat "$t/devices")"; teardown > /dev/null
+expect "... and none is looked for when none was made" devices_are "$before"
+sed 's/d.get("name") == sys.argv\[1\]/str(d.get("name")).startswith(sys.argv[1])/' "$here/sim_session.sh" > "$t/s/wide.sh"; cp "$here/toolchain.py" "$t/s/"
+printf 'A tapmatrix-r1\n%s\n' "$others" > "$t/devices"; rm -f "$w"/*; : > "$w/creating"; teardown "$t/s/wide.sh" > /dev/null
+if devices_are "$others"; then echo "FAIL mutant NOT caught: a name that only begins like it"; exit 1; else echo "ok   mutant caught: a name that only begins like it"; fi
+[ "$fails" = 0 ] || { echo "run tree: the teardown by name failed"; exit 1; }
 echo "run tree: all tests passed"

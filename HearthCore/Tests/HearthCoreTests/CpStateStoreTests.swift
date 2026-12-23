@@ -368,7 +368,8 @@ final class CpStateStoreTests: XCTestCase {
         XCTAssertEqual(choose.autoControl, .disabled)
     }
 
-    func testUnknownAndExhaustedSnoozeAllowanceNeverExposeSnooze() throws {
+    /// QA-104: an unknown allowance exposes Snooze; only an exhausted one (0) exposes Leave instead.
+    func testOnlyAnExhaustedSnoozeAllowanceHidesSnooze() throws {
         for allowance in [Int?.none, .some(0), .some(1)] {
             let store = try store()
             let before = try store.bootstrap(legacy: CpStoreFixture.legacy, now: CpStoreFixture.now)
@@ -382,8 +383,8 @@ final class CpStateStoreTests: XCTestCase {
                 observedAt: CpStoreFixture.now, now: CpStoreFixture.now))
             XCTAssertEqual(saved.reading?.provider.snoozesLeft, allowance)
             let display = try saved.displaySnapshot(now: CpStoreFixture.now)
-            XCTAssertEqual(display.keys.contains(where: { $0.command == "snooze" }), allowance == 1)
-            XCTAssertEqual(display.keys.contains(where: { $0.command == "leave" }), allowance != 1)
+            XCTAssertEqual(display.keys.contains(where: { $0.command == "snooze" }), allowance != 0)
+            XCTAssertEqual(display.keys.contains(where: { $0.command == "leave" }), allowance == 0)
         }
     }
 
