@@ -16,8 +16,8 @@ public enum PanelSize: Sendable, Equatable {
         }
     }
 
-    /// The tile grids offered to `ViewThatFits`, fullest first. Large tries four rows of two, then
-    /// three, before the medium card's own layouts (Larger text, long names).
+    /// The tile grids' row counts, fullest first (`tileGrids` reads them for `panelTilePlan`). Large
+    /// tries four rows of two, then three, before the medium card's own.
     public var tileChoices: [PanelTileFit] {
         switch self {
         case .medium: PanelTileFit.choices

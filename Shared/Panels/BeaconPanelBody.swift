@@ -25,6 +25,11 @@ struct BeaconPanelBody<Items: View>: View {
     /// QA-154: the least height the items need to still be drawn (one row), measured; the notice
     /// takes its full form only while that is left, else its short form. Nil: none.
     var itemsMinimum: ((PanelTextMeasurer) -> CGFloat)? = nil
+    /// The title with how many items there are ("Favourites · 4"), for the size left for the items; nil:
+    /// the title alone. Drawn only when it fits without changing the header otherwise (F-108e).
+    var countedTitle: ((CGSize) -> String?)? = nil
+    /// The header keeps the "Checked" stamp's room whether or not there is one, so the items never move for it.
+    var keepsStampRoom = false
     @ViewBuilder let items: () -> Items
     @Environment(\.cardStyle) private var cardStyle
     @Environment(\.cardTextScale) private var textScale
@@ -49,10 +54,7 @@ struct BeaconPanelBody<Items: View>: View {
     /// not even that fits.
     private func noticeFit(_ notice: String, width: CGFloat, height: CGFloat) -> PanelNoticeFit? {
         let measure = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
-        let header = BeaconHeaderMeasure(title: title, checked: checked, inFlight: false,
-                                         showsFreshness: prompt?.keyOnly != true, linked: titleLink != nil,
-                                         textScale: textScale, dynamicType: dynamicType,
-                                         smallPrint: cardStyle.smallPrint, growth: panelSize.growth)
+        let header = headerMeasure(title)
         let left = height - PanelMetrics.bodyTopPadding - PanelMetrics.bodyBottomPadding - header.height(width: width)
             - PanelMetrics.noticeGap - itemsGap
         let least = itemsMinimum?(measure) ?? 0
@@ -64,14 +66,32 @@ struct BeaconPanelBody<Items: View>: View {
         }
     }
 
+    private func headerMeasure(_ title: String) -> BeaconHeaderMeasure {
+        BeaconHeaderMeasure(title: title, checked: checked, inFlight: false,
+                            showsFreshness: prompt?.keyOnly != true, linked: titleLink != nil,
+                            textScale: textScale, dynamicType: dynamicType,
+                            smallPrint: cardStyle.smallPrint, growth: panelSize.growth, keepsStampRoom: keepsStampRoom)
+    }
+
+    /// `countedTitle` when it fits the header on one line at the title's own size, the stamp unchanged.
+    private func headerTitle(width: CGFloat, height: CGFloat) -> String {
+        guard prompt == nil, let countedTitle else { return title }
+        let plain = headerMeasure(title)
+        let room = height - PanelMetrics.bodyTopPadding - PanelMetrics.bodyBottomPadding - plain.height(width: width) - itemsGap
+        guard let counted = countedTitle(CGSize(width: width, height: max(room, 0))) else { return title }
+        return plain.canCount(as: counted, width: width) ? counted : title
+    }
+
     private func column(headerWidth: CGFloat, height: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // Not connected yet: nothing to check, so no stamp and no reload.
-            BeaconPanelHeader(title: title, kind: kind, checked: checked, ink: ink,
+            BeaconPanelHeader(title: headerTitle(width: headerWidth, height: height), kind: kind, checked: checked, ink: ink,
                               interactionsEnabled: interactionsEnabled, thermostatSelection: thermostatSelection)
                 .freshness(inFlight: false, shown: prompt?.keyOnly != true)
                 .linked(to: titleLink)
                 .within(width: headerWidth)
+                .keepingStampRoom(keepsStampRoom)
+                .spoken(as: title)
                 // Never wider than the body: a header that can't fit (AX5's stamp on the smallest
                 // medium) must not widen the column, or the items below it, a fix key with them,
                 // would run past the card's edge (F-106b).

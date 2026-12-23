@@ -92,12 +92,11 @@ public func panelPagedTileTextCount(size: PanelSize) -> Int {
     lightsPageSize(size) * PanelTextBudget.textsPerTile + PanelTextBudget.pagedHeader
 }
 
-/// Text views a tile grid of `items` builds at `size`.
+/// Text views a tile grid of `items` builds at `size`: the one planned layout (`panelTilePlan`, no
+/// layouts offered to `ViewThatFits`), at most its largest grid's tiles and "+N more".
 public func panelTileTextCount(items: Int, size: PanelSize) -> Int {
-    size.tileChoices.reduce(0) { total, fit in
-        let shown = min(items, fit.tileLimit)
-        return total + shown * PanelTextBudget.textsPerTile + (items > shown ? PanelTextBudget.moreLine : 0)
-    }
+    let shown = min(items, size.tileGrids.map(\.capacity).max() ?? 0)
+    return shown * PanelTextBudget.textsPerTile + (items > shown ? PanelTextBudget.moreLine : 0)
 }
 
 /// Text views a row list of `items` builds at `size`.

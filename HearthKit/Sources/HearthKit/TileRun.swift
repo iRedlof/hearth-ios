@@ -72,14 +72,23 @@ extension TileRun {
     /// What the tile says at `now`, from a record read at `readAt` (nil: just now). A wall clock moved
     /// back past the tap ends it at once.
     public func phase(now: Date, readAt: Date? = nil) -> TileRunPhase {
+        let lasting = lastingPhase(now: now, readAt: readAt)
+        guard lasting == .notSent || lasting == .unconfirmed else { return lasting }
+        return now < ended.addingTimeInterval(tileRunEndingShownFor) ? lasting : .idle
+    }
+
+    /// When it ended: as recorded, or at its bound.
+    var ended: Date { endedAt ?? startedAt.addingTimeInterval(ending == nil ? tileRunBound : 0) }
+
+    /// `phase`, with an ending that doesn't pass: its time stands still while a notice covers its tile.
+    func lastingPhase(now: Date, readAt: Date? = nil) -> TileRunPhase {
         let since = now.timeIntervalSince(endedAt ?? startedAt)
         guard since >= -widgetDispatchSkewTolerance else { return .idle }
         switch ending {
         case .done?: return isScript && (ranRecently(now) || rests(now)) ? .running : .idle
-        case .notSent?: return since < tileRunEndingShownFor ? .notSent : .idle
-        case .unconfirmed?: return since < tileRunEndingShownFor ? .unconfirmed : .idle
+        case .notSent?: return .notSent
+        case .unconfirmed?: return .unconfirmed
         case nil:
-            guard since < tileRunBound + tileRunEndingShownFor else { return .idle }
             // Read after the send deadline and never claimed: it was not sent. An entry drawn ahead comes
             // from a record read while it still could be claimed, and nothing runs when iOS shows it, so
             // that one can't say so.
@@ -187,7 +196,9 @@ public func tileTapDecision(shown: String, last: TileRun?, now: Date) -> TileTap
     let settled = token.phase == .idle && (phase == .unconfirmed || phase == .notSent) && !last.isScript
     // "Not confirmed" drawn ahead for a script now known not to have run.
     let known = token.phase == .unconfirmed && phase == .notSent && last.isScript
-    guard token.phase == phase || settled || known else { return .used }
+    // An ending a notice covered is shown for its full time afterwards (`PanelTileCard`): its key still works, once.
+    let covered = token.phase != .idle && token.phase == last.lastingPhase(now: now)
+    guard token.phase == phase || settled || known || covered else { return .used }
     switch token.phase {
     case .running: return .used
     case .idle, .notSent: return .start
@@ -223,7 +234,20 @@ private enum TileRunCopy {
 /// `on`: the switch as just read (nil for a script). Copy: F-64 (scripts), F-65 (switches).
 func tileRunLook(_ run: TileRun?, on: Bool?, now: Date, readAt: Date? = nil) -> TileRunLook {
     guard let run else { return .untouched }
-    var phase = run.phase(now: now, readAt: readAt)
+    return tileRunLook(run, phase: run.phase(now: now, readAt: readAt), on: on, now: now)
+}
+
+/// How `run` ended, however long ago; nil: it didn't fail, or its switch is as asked for.
+func tileRunKept(_ run: TileRun?, on: Bool?, now: Date, readAt: Date? = nil) -> PanelKeptMessage? {
+    guard let run else { return nil }
+    let phase = run.lastingPhase(now: now, readAt: readAt)
+    guard phase == .notSent || phase == .unconfirmed else { return nil }
+    let look = tileRunLook(run, phase: phase, on: on, now: now)
+    return look.readings.isEmpty ? nil : PanelKeptMessage(look: look, ended: run.ended)
+}
+
+private func tileRunLook(_ run: TileRun, phase: TileRunPhase, on: Bool?, now: Date) -> TileRunLook {
+    var phase = phase
     if phase == .unconfirmed || phase == .notSent, !run.isScript, on == run.turnOn { phase = .idle }
     // A resting key says what it says; its tap is one made while the script ran.
     let token = TileTapToken(run: run, phase: phase != .notSent && run.rests(now) ? .running : phase).encoded
@@ -244,6 +268,11 @@ func tileRunLook(_ run: TileRun?, on: Bool?, now: Date, readAt: Date? = nil) -> 
 /// When a widget showing `runs` must redraw, soonest first.
 public func tileRunRedrawDates(_ runs: [String: TileRun], after now: Date) -> [Date] {
     Array(Set(runs.values.flatMap { $0.redrawDates(after: now) })).sorted()
+}
+
+/// When each of `runs` that didn't go through ended.
+public func tileRunEndings(_ runs: [String: TileRun]) -> [Date] {
+    runs.values.filter { $0.ending != .done }.map(\.ended)
 }
 
 /// When a widget showing `runs` should next read, at `normal` at the latest.

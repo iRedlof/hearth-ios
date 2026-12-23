@@ -16,8 +16,10 @@ enum TileParityInputs {
         }
     }
 
-    private static func raw(_ id: String, name: String, state: String) -> String {
-        let object: [String: Any] = ["entity_id": id, "state": state, "attributes": ["friendly_name": name]]
+    private static func raw(_ id: String, name: String, state: String, lastTriggered: Date? = nil) -> String {
+        var attributes = ["friendly_name": name]
+        if let lastTriggered { attributes["last_triggered"] = ISO8601DateFormatter().string(from: lastTriggered) }
+        let object: [String: Any] = ["entity_id": id, "state": state, "attributes": attributes]
         return String(data: try! JSONSerialization.data(withJSONObject: object), encoding: .utf8)!
     }
 
@@ -25,23 +27,47 @@ enum TileParityInputs {
     /// not set up, and unreachable with every favourite kept as Unavailable. As Android's
     /// `TileFixtures`: every other favourite is on, and the twelve are `switch.fixture_1…12`
     /// (their names repeat, so the ids are what tells them apart), so both read "6 on of 12".
-    static let favouriteStates = ["ready", "off", "overflow", "long_names", "setup", "failed", "many12"]
+    /// QA-116: `emoji` (names that start with an emoji, whose line is taller than Roboto's) and
+    /// `cjk` (Chinese, Japanese and Thai names, which have no spaces to break at).
+    /// #304: `symbols` (names with a hyphen, a slash, "#" and "&"), `giant` (one name no tile can
+    /// hold among three that fit) and `fix6` (six favourites, one missing: a notice, and its fix key).
+    /// `long_one` and `long_word`: one long word among short names. It fits only a full-width tile on
+    /// the narrow cards or at larger text (`long_one`), or on every medium card (`long_word`).
+    static let favouriteStates = ["ready", "off", "overflow", "long_names", "setup", "failed", "many12", "emoji", "cjk",
+                                  "symbols", "giant", "fix6", "long_one", "long_word"]
     private static let favouriteNames = ["Coffee maker", "Bedroom fan", "Corner lamp", "Guest mode"]
+    static let emojiFavouriteNames = ["🛋️ Living room lamp", "🎄 Tree lights", "☕️ Coffee maker", "🌙 Night light"]
+    static let cjkFavouriteNames = ["客厅灯", "主卧室床头阅读灯", "キッチンの照明", "ไฟห้องนั่งเล่น"]
+    static let symbolFavouriteNames = ["Wi-Fi router plug", "A/C bedroom", "Fan #2", "Porch & patio lights"]
+    static let giantFavouriteNames = [String(repeating: "Dehumidifier", count: 6), "Bedroom fan", "Corner lamp", "Guest mode"]
+    static let longOneFavouriteNames = ["Dehumidifier", "Fan", "Lamp", "Desk"]
+    static let longWordFavouriteNames = ["Wohnzimmerbeleuchtung", "Fan", "Lamp", "Desk"]
+    static let sixFavouriteNames = favouriteNames + ["Porch light", "Desk lamp"]
+    /// The one `fix6` item Home Assistant no longer has (the third, so it is among the tiles shown).
+    private static let missingIndex = 2
+    private static let missing = HaError("Not found: check the entity", code: 404)
+    /// The states that only change the names, and their names.
+    private static let namedFavourites = ["emoji": emojiFavouriteNames, "cjk": cjkFavouriteNames,
+                                          "symbols": symbolFavouriteNames, "giant": giantFavouriteNames,
+                                          "long_one": longOneFavouriteNames, "long_word": longWordFavouriteNames]
     private static let longFavouriteName = "Upstairs primary bedroom reading lamp"
     private static let overflowFavouriteCount = 12
 
     static func favourites(_ state: String) -> FavSnapshot {
         precondition(favouriteStates.contains(state))
         var config = base
+        let names = namedFavourites[state] ?? (state == "fix6" ? sixFavouriteNames : favouriteNames)
         let ids = state == "overflow" || state == "many12"
             ? (1...overflowFavouriteCount).map { "switch.fixture_\($0)" }
-            : fixtureIDs(domain: "switch", names: favouriteNames, count: favouriteNames.count)
+            : namedFavourites[state] != nil ? (1...names.count).map { "switch.\(state)_\($0)" }
+            : fixtureIDs(domain: "switch", names: names, count: names.count)
         config.favouriteIdsJson = String(data: try! JSONEncoder().encode(ids), encoding: .utf8)!
         let replies = Dictionary(uniqueKeysWithValues: ids.enumerated().map { index, id in
             (id, state == "failed" ? Result<String, HaError>.failure(HaError(unreachable)) :
+                state == "fix6" && index == missingIndex ? .failure(missing) :
                 .success(raw(id, name: state == "long_names" ? longFavouriteName
                     : state == "many12" ? manyLightNames(overflowFavouriteCount)[index]
-                    : favouriteNames[index % favouriteNames.count],
+                    : names[index % names.count],
                              state: state != "off" && index.isMultiple(of: 2) ? "on" : "off")))
         })
         return mapFavouritesSnapshot(state == "setup" ? nil : config, replies: replies, now: now)
@@ -121,7 +147,10 @@ enum TileParityInputs {
 
     /// Quick actions fixtures: four actions (calm), every other one unavailable, six ("+2 more"),
     /// long names, not set up, and unreachable with every action kept as Unavailable.
-    static let quickStates = ["ready", "unavailable", "overflow", "long_names", "setup", "failed"]
+    /// #304: `glyphs` (TV, fan and power glyphs, the wide ones, beside a time) and `fix6` (six
+    /// actions, one missing: a notice, and its fix key).
+    static let quickStates = ["ready", "unavailable", "overflow", "long_names", "setup", "failed", "glyphs", "fix6"]
+    private static let glyphQuickNames = ["TV time", "Bedroom fan", "Power down", "Music in the den"]
     private static let quickNames = ["Movie time", "Good night", "All lights off", "Clean floor"]
     private static let longQuickName = "Upstairs primary bedroom lighting routine"
     private static let overflowQuickCount = 6
@@ -129,13 +158,16 @@ enum TileParityInputs {
     static func quick(_ state: String) -> QuickSnapshot {
         precondition(quickStates.contains(state))
         var config = base
-        let ids = fixtureIDs(domain: "script", names: quickNames,
-                             count: state == "overflow" ? overflowQuickCount : quickNames.count)
+        let names = state == "glyphs" ? glyphQuickNames : quickNames
+        let ids = fixtureIDs(domain: "script", names: names,
+                             count: state == "overflow" || state == "fix6" ? overflowQuickCount : names.count)
         config.scriptIdsJson = String(data: try! JSONEncoder().encode(ids), encoding: .utf8)!
         let replies = Dictionary(uniqueKeysWithValues: ids.enumerated().map { index, id in
             (id, state == "failed" ? Result<String, HaError>.failure(HaError(unreachable)) :
-                .success(raw(id, name: state == "long_names" ? longQuickName : quickNames[index % quickNames.count],
-                             state: state == "unavailable" && index % 2 == 1 ? "unavailable" : "off")))
+                state == "fix6" && index == missingIndex ? .failure(missing) :
+                .success(raw(id, name: state == "long_names" ? longQuickName : names[index % names.count],
+                             state: state == "unavailable" && index % 2 == 1 ? "unavailable" : "off",
+                             lastTriggered: state == "glyphs" ? now.addingTimeInterval(-3_600) : nil)))
         })
         return mapQuickSnapshot(state == "setup" ? nil : config, replies: replies, now: now)
     }

@@ -774,9 +774,10 @@ struct TileRunTests {
     func shortLines() {
         func tile(_ tie: String?) -> PanelTile {
             PanelTile(id: script, name: "Movie", reading: "Didn't run · Try again", icon: "", lit: true, live: true, turnOn: true,
-                      tieBreaker: tie, shortReadings: ["Didn't run · Retry", "Didn't run"])
+                      tieBreaker: tie, shortReadings: ["Didn't run · Retry", "Didn't run"], showsTap: true)
         }
         #expect(tile(nil).readingLines == ["Didn't run · Try again", "Didn't run · Retry", "Didn't run"])
-        #expect(tile("2").readingLines == ["Didn't run · Try again · 2", "Didn't run · Retry · 2", "Didn't run · 2", "2"])
+        #expect(tile("2").readingLines == ["Didn't run · Try again · 2", "Didn't run · Retry · 2", "Didn't run · 2", "Didn't run"],
+                "the message is never given up for the tie-breaker (F-108e)")
     }
 }

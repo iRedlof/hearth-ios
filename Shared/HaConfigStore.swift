@@ -42,7 +42,7 @@ public enum HaConfigStore {
         catch let error as CocoaError where error.code == .fileReadCorruptFile {
             saved = try store.replaceConfig(config)
         }
-        if saved.scope != before?.scope { CarLiveSnapshot.clear() }
+        if saved.scope != before?.scope { CarLiveSnapshot.clear(); TileCardRuntime.clear() }
         ArmSafety.notifier.saved(before: before, after: saved)
         LockSafety.notifier.saved(before: before, after: saved)
         // Kept as a one-time migration source for older installations. Reads use the file context.
@@ -73,6 +73,7 @@ public enum HaConfigStore {
         let before = context()
         let saved = try store.replaceConfig(nil)
         CarLiveSnapshot.clear()
+        TileCardRuntime.clear()
         ArmSafety.notifier.saved(before: before, after: saved)
         LockSafety.notifier.saved(before: before, after: saved)
         defaults.removeObject(forKey: key)
