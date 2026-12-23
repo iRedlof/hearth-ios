@@ -110,7 +110,9 @@ enum AlarmActionRuntime {
                     panel.saw(alarmObservation(reading, entityID: entityID)?.state)
                     disarm?.saw(reading)
                     // Its exit delay may move the alert.
-                    await ArmSafety.notifier.settle(reading, scope: scope, store: store)
+                    await waitAtMost(ArmSafetyText.scheduleLimit) {
+                        await ArmSafety.notifier.settle(reading, scope: scope, store: store)
+                    }
                     guard let accepted = try store.observeAlarmOperation(expectedScope: scope,
                             operationID: operation.id, reading: reading),
                           accepted.alarmRevision == started.alarmRevision else { return }
