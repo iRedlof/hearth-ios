@@ -963,7 +963,7 @@ APP = [
     ("APP-HOME-CONN", flow({"appTap": "Home Assistant"}), expect("opensApp", screen="homeAssistantPage")),
     ("APP-HOME-ADD", flow({"appTapId": "plus"}), expect("opensApp", screen="addWidgetGallery")),
     ("APP-HOME-LOOK", flow({"appTap": "Card style"}), expect("opensApp", screen="cardStylePage")),
-    ("APP-HOME-EVERYDAY", flow({"appTap": "Goodnight"}), expect("opensApp", screen="goodnight")),
+    ("APP-HOME-EVERYDAY", flow({"appTap": "Goodnight key"}), expect("opensApp", screen="goodnight")),
     ("APP-THERMO-SETTINGS", flow({"url": "hearth://thermostat-readings/unavailable"}, {"appTap": "Open Settings"}),
      expect("opensApp", screen="widgetPage")),
 ]

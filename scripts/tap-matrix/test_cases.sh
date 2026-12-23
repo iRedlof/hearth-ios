@@ -291,6 +291,16 @@ for gid, g in seeds.items():
             assert set(s) - {"sent"} <= (lock if g["surface"] == "cp-lock" else other) and len(set(s) - {"sent"}) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {" in open("HearthTapMatrixTests/TapMatrixEngine.swift").read()
+# A label tapped in the app is one the app's source has ("Goodnight" was tapped where the row says "Goodnight key").
+import glob
+words = "".join(open(f, encoding="utf-8").read() for d in ("Hearth", "HearthKit/Sources", "HearthCore/Sources", "Shared") for f in glob.glob(f"{d}/**/*.swift", recursive=True))
+MADE = {"3 AM", "HBR7-14", "Step 1 of 1"}   # put together as the app runs: a time, the stub's station, a count
+for gid, g in seeds.items():
+    for c in g["cases"]:
+        for s in c["target"].get("steps") or []:
+            for label in (s.get("appTap"), s.get("appSwitch")):
+                assert not label or label in MADE or f'"{label}"' in words, ("no source has this label", gid, c["row"], label)
+print("ok   every label the cases tap in the app is one of its own words")
 print("ok   a key's word is tapped again only once its step is seen drawn (the early taps: then 'Tap again')")
 # The Lock Screen's words are the drawn ones, from the app's own source (testLiveActivity12, 2026-12-22: it looked for the spoken one).
 def source(path): return open(path, encoding="utf-8").read()
