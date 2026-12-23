@@ -83,6 +83,12 @@ refuses() {   # refuses <label> <words> -- args…
 refuses "two Gates on one Simulator are refused" "testNearAlarmGate needs a Simulator to itself" -- --shards 1 --only testNearAlarmGate,testNearLightsLargeGate
 refuses "... and a Gate beside another method" "needs a Simulator to itself" -- --shards 1 --only testNearAlarmGate,testApp
 python3 -I "$here/ci_plan.py" --sha "$sha" --shards 1 --only testNearAlarmGate --out "$t/alone.json" >/dev/null 2>&1 && ok "one Gate by itself is planned, with the self-tests" || fail "a Gate alone was refused"
+python3 -I "$here/ci_plan.py" --sha "$sha" --shards 3 --only testDeepLinks,testApp,testNearAlarmGate --out "$t/alone.json" >/dev/null 2>&1
+python3 -I - "$t/alone.json" <<'PY' && ok "on GitHub it gets a shard of its own, after the others" || fail "on GitHub a Gate shares its shard"
+import json, sys
+shards = [[m for m in s["methods"] if not m.startswith("testSelf")] for s in json.load(open(sys.argv[1]))["shards"]]
+sys.exit(0 if len(shards) == 3 and shards[-1] == ["testNearAlarmGate"] and sorted(m for s in shards[:-1] for m in s) == ["testApp", "testDeepLinks"] else 1)
+PY
 python3 -I "$here/ci_plan.py" --sha "$sha" --shards 1 --only testDeepLinks,testApp,testNearAlarmGate,testNearLightsLargeGate,testNearAlarm --mac-surfaces testApp,widget --out "$t/alone.json" >/dev/null 2>&1
 python3 -I - "$t/alone.json" <<'PY' && ok "on the Mac each Gate is a part of its own, after the others" || fail "a Gate shares its part"
 import json, sys

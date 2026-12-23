@@ -304,7 +304,7 @@ for gid, g in seeds.items():
             if "tapTwice" in s: assert set(s) - {"nth"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
             if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
             if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
-            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar", "asks", "to"} if "settingTap" in s else set()) - ({"is"} if "settingRead" in s else set())   # each beside the step it qualifies
+            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar", "notifies", "asks", "to"} if "settingTap" in s else set()) - ({"is"} if "settingRead" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 # A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges by one function, and only once
@@ -323,9 +323,17 @@ for host in set(re.findall(r'"([a-z-]+)"', links.split("= [", 1)[1])) & {"thermo
 assert not set(re.findall(r'"([A-Za-z-]+)": \[', links)) & {"reconnect", "homeAssistantPage", "widgetPage"}, "an intent opens these: no link comes"
 print("ok   a page's own link is waited for once the page is there, in both judges; nothing else is")
 # A setting (QA-340): read before and after its tap and on its page opened again, once by its switch and once by its row's words.
-kept = [c for gid, g in seeds.items() for c in g["cases"] if "kept" in c["expect"] and not gid.startswith("app:switches:")]
+kept = [c for gid, g in seeds.items() for c in g["cases"] if "kept" in c["expect"] and not gid.startswith(("app:switches:", "app:notify-ask"))]
 assert [(c["row"], c["expect"]["kept"], [min(set(s) - {"part"}) for s in c["target"]["steps"]]) for c in kept] == [
     (r, k, ["mark", "settingTap", "appTap", "wait", "appTap", "settingRead"]) for r, k in (("APP-WIDGETPAGE-SAFETY", "changed"), ("APP-WIDGETPAGE-SAFETY-WORDS", "same"))], kept
+# The one ask for notifications: a Simulator to itself, no brain (its launch would ask), no launch before the case's own, and nobody else answers.
+ask = seeds["app:notify-ask"]; first, then = ask["cases"]
+assert ask["alone"] is ask["neverAsked"] is True and ask["surface"] == "app-ask" and [g["id"] for g in seeds.values() if g.get("neverAsked") or g["surface"] == "app-ask"] == ["app:notify-ask"], ask
+assert [g["id"] for g in seeds.values() if g["method"] == ask["method"]] == ["app:notify-ask"] and all(c["target"]["probe"] == 501 for c in ask["cases"]), ask
+assert [[s["notifies"] for s in c["target"]["steps"] if "notifies" in s] for c in (first, then)] == [["Don\u2019t Allow"], ["none"]], ask
+assert all(c["expect"] == {"outcome": "appNoSend", "kept": "changed", "words": ["Notifications are off for Hearth"]} for c in (first, then)), ask
+for said in ('if !mine.contains(where: { $0["neverAsked"] as? Bool == true }) { answerHearthPermissions(wait: 1) }', "let seeded = fresh ? postStage(seed)", "if !fresh { answerHearthPermissions(wait: 0.5) }",
+             "if fresh, springboard.alerts.matching(Self.notificationsAsk).firstMatch.exists {"): assert engine.count(said) == 1, said
 # Every switch of Settings the Simulator can reach: tapped on the switch, its page left and opened again. One that stays on this phone goes
 # both ways, so no later widget's card changes; one saved in the brain says exactly what arrives there.
 moved = {}

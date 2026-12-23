@@ -1349,7 +1349,7 @@ def not_proven_landed(groups):
     """{row: why}. Every other tap off a key on a Home Screen card is proven by the count (`expectCaught`, `flowBlankTaps`)."""
     out = {}
     for row, surface, how in off_key_rows(groups):
-        if surface in ("app", "deeplink", "probe"): continue
+        if surface in ("app", "app-ask", "deeplink", "probe"): continue
         if surface in NO_COUNT: out[row] = NO_COUNT[surface]
         elif how == "key": out[row] = INERT_KEY
     return dict(sorted(out.items()))
@@ -1570,6 +1570,16 @@ def cases():
                ("APP-SWITCH-COMMUTE-DAYS", A(*PAGE("Days"), MARK, *days(WEEK[:1], "Off"), **MORNINGS), expect("appNoSend")),
                ("APP-SWITCH-COMMUTE-DAYS", A(*PAGE("Days"), MARK, *shown((*WEEK, "Friday"), "On"), *shown(WEEKEND, "Off"), args=["-morningCommute"]), expect("appNoSend"))])
     add_group("app:switches:travel", "testAppSwitches04", "app", {}, calendar("APP-SWITCH-TRAVEL", "Travel days", "Travel days", "-travelDays"))
+    # The one ask for notifications in an install's life, refused, then a switch that needs them with nothing left to ask. A surface of its own and
+    # a Simulator to itself (`alone`): everywhere else Hearth's asks are allowed at the first launch. The stub has no brain here (501): with one, the launch asks.
+    NOTIFY = dict(args=["-safetyAlerts"], probe=501)
+    refused = switch("Safety alerts", back=[DONE], again=PAGE("Safety alerts"), **NOTIFY)
+    refused["steps"][1]["notifies"] = "Don\u2019t Allow"
+    again = switch("Safety alerts", {"settingTap": "Safety alerts", "part": "switch", "to": "Off"}, back=[DONE], again=PAGE("Safety alerts"), **NOTIFY)
+    again["steps"][2]["notifies"] = "none"
+    OFF = expect("appNoSend", kept="changed", words=["Notifications are off for Hearth"])
+    add_group("app:notify-ask", "testAppNotifyAsk", "app-ask", {}, [("APP-NOTIFY-ASK-REFUSED", refused, OFF), ("APP-NOTIFY-REFUSED", again, OFF)],
+              extra={"alone": True, "neverAsked": True})
     # ChargePoint widget: one group per stage; two stages per test method (each seed is a launch).
     stages = sorted(set(CP_KEYS) | set(CP_FLOWS))
     for i, sid in enumerate(stages):

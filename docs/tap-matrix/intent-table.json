@@ -2719,6 +2719,24 @@
    "today": "read in the code: as expected"
   },
   {
+   "context": "SafetyAlertsPage",
+   "expected": "iOS asks once; the switch goes on and stays on when opened again, and the page says \"Notifications are off for Hearth\"; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-NOTIFY-ASK-REFUSED",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Safety alerts\" switch on a phone never asked about notifications, answered \"Don’t Allow\"",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "SafetyAlertsPage",
+   "expected": "nothing is asked again; it stays on when opened again, and the page says \"Notifications are off for Hearth\"; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-NOTIFY-REFUSED",
+   "section": "8. The app's main screens and sheets",
+   "target": "the same switch off and on again, notifications refused before",
+   "today": "read in the code: as expected"
+  },
+  {
    "context": "AddWidgetGallery",
    "expected": "the widget page / the HA page",
    "flag": "OK",

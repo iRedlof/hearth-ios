@@ -1787,6 +1787,101 @@
    "surface": "app"
   },
   {
+   "alone": true,
+   "cases": [
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend",
+      "words": [
+       "Notifications are off for Hearth"
+      ]
+     },
+     "id": "app:notify-ask#0",
+     "row": "APP-NOTIFY-ASK-REFUSED",
+     "target": {
+      "args": [
+       "-safetyAlerts"
+      ],
+      "kind": "flow",
+      "probe": 501,
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "notifies": "Don’t Allow",
+        "part": "switch",
+        "settingTap": "Safety alerts"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Safety alerts"
+       },
+       {
+        "settingRead": "Safety alerts"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend",
+      "words": [
+       "Notifications are off for Hearth"
+      ]
+     },
+     "id": "app:notify-ask#1",
+     "row": "APP-NOTIFY-REFUSED",
+     "target": {
+      "args": [
+       "-safetyAlerts"
+      ],
+      "kind": "flow",
+      "probe": 501,
+      "steps": [
+       {
+        "part": "switch",
+        "settingTap": "Safety alerts",
+        "to": "Off"
+       },
+       {
+        "mark": true
+       },
+       {
+        "notifies": "none",
+        "part": "switch",
+        "settingTap": "Safety alerts"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Safety alerts"
+       },
+       {
+        "settingRead": "Safety alerts"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:notify-ask",
+   "method": "testAppNotifyAsk",
+   "neverAsked": true,
+   "seed": {},
+   "surface": "app-ask"
+  },
+  {
    "cases": [
     {
      "expect": {
@@ -48610,5 +48705,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "e29309c77d84a47e6c33edda1eed4129c2083b1317139af0d19497c6b3a2acc7"
+ "tableSha256": "549dc3869d17d3440f510fe59c1a0972c44c1387c7908780d63c119688f63f4e"
 }

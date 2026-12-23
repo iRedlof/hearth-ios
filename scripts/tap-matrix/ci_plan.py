@@ -148,7 +148,12 @@ def main():
         mac["parts"], mac["repeats"] = mac_parts(there, weights, alone(cases)), repeats.LIMIT
     hosted = [m for m in methods if not mac or m not in mac["methods"]]
     n = min(a.shards, len(hosted))
-    parts, loads = split(hosted, n, weights)
+    single = [m for m in hosted if m in alone(cases)]
+    if len(single) < n:   # each of them on a shard of its own, after the others
+        parts, loads = split([m for m in hosted if m not in single], n - len(single), weights)
+        parts, loads = parts + [[m] for m in single], loads + [float(weights.get(m, DEFAULT_SECONDS)) for m in single]
+    else:
+        parts, loads = split(hosted, n, weights)
     shared = crowded(parts, alone(cases))
     if shared:
         print(f"ci_plan: {shared} needs a Simulator to itself: give it to the Mac (--mac-surfaces), or name it alone"); return 2

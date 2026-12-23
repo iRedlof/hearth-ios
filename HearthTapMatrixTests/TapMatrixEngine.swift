@@ -94,7 +94,7 @@ final class TapMatrix {
         }
         let mine = groups.filter { $0["method"] as? String == method }
         XCTAssertFalse(mine.isEmpty, "cases.json has no group for \(method)")
-        answerHearthPermissions(wait: 1)
+        if !mine.contains(where: { $0["neverAsked"] as? Bool == true }) { answerHearthPermissions(wait: 1) }   // there the ask is the case's own
         for group in mine { runGroup(group) }
     }
 
@@ -206,7 +206,7 @@ final class TapMatrix {
         case "cp-compact": runCompact(group, gid: gid, seed: seed)
         case "widget": runWidget(group, gid: gid, seed: seed)
         case "deeplink": runDeepLinks(group, gid: gid)
-        case "app": runApp(group, gid: gid)
+        case "app", "app-ask": runApp(group, gid: gid)
         case "probe": runProbe(group, gid: gid, seed: seed)
         default: XCTFail("unknown surface \(surface) in \(gid)")
         }
@@ -642,7 +642,7 @@ final class TapMatrix {
                 } else if let label = step["settingTap"] as? String {
                     // A setting tapped on its switch, or on its row's words (`part`): read before and after, by what the switch draws.
                     guard let part = step["part"] as? String, ["switch", "words"].contains(part) else { lastAmbiguity = "no part of the row named"; return false }
-                    guard settingRow(label, then: { self.tapSetting($0, on: part, name: "'\(label)'", movesIn: step["movesIn"] as? Double ?? 0, answer: step["calendar"] as? String,
+                    guard settingRow(label, then: { self.tapSetting($0, on: part, name: "'\(label)'", movesIn: step["movesIn"] as? Double ?? 0, answer: step["calendar"] as? String, notifies: step["notifies"] as? String,
                                                                            asks: step["asks"] as? [String], to: step["to"] as? String) }) else { return false }
                 } else if let label = step["settingRead"] as? String {
                     let kept = switchDrawn, now = settingRow(label, then: { self.readSetting($0, name: "'\(label)'") != nil })
@@ -2623,13 +2623,16 @@ final class TapMatrix {
             if skipped(gid: gid, row: row, target: describe(target)) { continue }
             var seed: [String: Any] = ["stage": target["stage"] as? String ?? "B-idle"]
             if let link = target["link"] { seed["link"] = link }
+            if let probe = target["probe"] { seed["probe"] = probe }
+            // This Simulator was never asked about notifications: no launch before the case's own, and nobody answers for it.
+            let fresh = group["neverAsked"] as? Bool == true && lastSeq == nil
             // Seed only when this case's stage or link differs from the last one: each seed is a launch,
             // and a method has ~12 (rerun 1: testAppScreens00 hit 13 and failed).
-            let seedKey = "\(seed["stage"] ?? "")|\(seed["link"] ?? "")"
+            let seedKey = "\(seed["stage"] ?? "")|\(seed["link"] ?? "")|\(seed["probe"] ?? "")"
             // The same stage after a case that changed the stub mid-case (a probe code, a mode): served again
             // without a launch, so no case inherits another's stub state (review of bf707634).
             if let lastSeq, Self.leavesState(stubLog(since: lastSeq)) { stubDirty = true }   // it switched something: the house is put back
-            let seeded = seedKey != lastAppSeed ? seedStage(seed, foreground: 0.5) : (stubDirty ? postStage(seed) : true)
+            let seeded = fresh ? postStage(seed) : seedKey != lastAppSeed ? seedStage(seed, foreground: 0.5) : (stubDirty ? postStage(seed) : true)
             lastAppSeed = seedKey; stubDirty = false
             guard seeded else {
                 record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: the stub didn't take the stage \(seedKey)")
@@ -2648,9 +2651,13 @@ final class TapMatrix {
                 _ = launch(["-tapMatrixStub", config.stub.absoluteString] + (target["args"] as? [String] ?? []),
                                   appearance: .dark, demoHouse: false)
                 Thread.sleep(forTimeInterval: 2)
-                answerHearthPermissions(wait: 0.5)
+                if !fresh { answerHearthPermissions(wait: 0.5) }
             }
             let seq = caseStart(); lastSeq = seq
+            if fresh, springboard.alerts.matching(Self.notificationsAsk).firstMatch.exists {
+                record(gid: gid, row: row, target: describe(target), pass: false, detail: "NOT TAPPED, not run: Hearth asked for notifications before the switch was tapped")
+                hearth.terminate(); continue
+            }
             markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; lastAmbiguity = nil   // never an earlier case's reason
             switchDrawn = []; switchTook = []
             let ex = c["expect"] as? [String: Any] ?? [:]
@@ -3755,21 +3762,22 @@ final class TapMatrix {
     }
 
     /// `movesIn`: how long the brain, or an answered permission, may take to move it; 0: at once. `answer`: the calendar's ask comes up and gets this.
-    private func tapSetting(_ title: AppMatch, on part: String, name: String, movesIn: Double, answer: String?, asks: [String]?, to: String?) -> Bool {
+    private func tapSetting(_ title: AppMatch, on part: String, name: String, movesIn: Double, answer: String?, notifies: String?, asks: [String]?, to: String?) -> Bool {
         let earlier = switchDrawn
         guard let before = readSetting(title, name: name) else { return false }
         let point = part == "switch" ? before.at : CGPoint(x: title.frame.midX, y: title.frame.midY)
         NSLog("TAPMATRIX %@ tapped on its %@ at %.0f,%.0f; its switch, drawn %@, is at %.0f,%.0f", name, part, point.x, point.y, before.on ? "On" : "Off", before.at.x, before.at.y)
         var began = Date()   // before the tap: XCUITest comes back from it only once the app is idle again
         coordinate(point).tap()
-        if let answer { guard answerCalendar(answer) else { return false }; began = Date() }
+        if let answer { guard answerPermission(Self.calendarAsk, "the calendar", answer) else { return false }; began = Date() }
+        if let notifies { guard answerNotifications(notifies) else { return false }; began = Date() }
         if let asks { guard answerQuestion(asks, switch: before, name: name) else { return false }; began = Date() }
         let tapped = Date(), kept = switchDrawn
         while true {   // the last look is what counts: a switch that never moves is said by `keptFault`
             switchDrawn = kept
             let now = readSetting(title, name: name)
             if let now, now.on != before.on || Date().timeIntervalSince(tapped) >= movesIn {
-                let took = String(format: "%.1f s after %@", Date().timeIntervalSince(began), answer == nil && asks == nil ? "its tap" : "the answer")
+                let took = String(format: "%.1f s after %@", Date().timeIntervalSince(began), answer == nil && asks == nil && notifies == nil ? "its tap" : "the answer")
                 NSLog("TAPMATRIX %@ drawn %@ %@", name, now.on ? "On" : "Off", took)
                 switchTook.append(now.on == before.on ? "\(name) unmoved \(took)" : "\(name) moved \(took)")
                 guard let to else { return true }
@@ -3784,13 +3792,26 @@ final class TapMatrix {
 
     /// Hearth's own ask for the calendar, and nothing else, answered as the case says; no such ask fails the step.
     static let calendarAsk = NSPredicate(format: "label CONTAINS 'Hearth' AND label CONTAINS[c] 'calendar'")
-    private func answerCalendar(_ answer: String) -> Bool {
-        let ask = springboard.alerts.matching(Self.calendarAsk).firstMatch
-        guard ask.waitForExistence(timeout: 8) else { lastAmbiguity = "NOT ASKED: no ask for the calendar came up"; return false }
+    static let notificationsAsk = NSPredicate(format: "label CONTAINS 'Hearth' AND label CONTAINS[c] 'notifications'")
+    private func answerPermission(_ which: NSPredicate, _ what: String, _ answer: String) -> Bool {
+        let ask = springboard.alerts.matching(which).firstMatch
+        guard ask.waitForExistence(timeout: 8) else { lastAmbiguity = "NOT ASKED: no ask for \(what) came up"; return false }
         let key = ask.buttons[answer]
-        guard key.exists else { lastAmbiguity = "the calendar's ask has no '\(answer)': \(ask.buttons.allElementsBoundByIndex.map(\.label))"; return false }
+        guard key.exists else { lastAmbiguity = "the ask for \(what) has no '\(answer)': \(ask.buttons.allElementsBoundByIndex.map(\.label))"; return false }
         key.tap()
         return ask.waitForNonExistence(timeout: 5)
+    }
+
+    /// iOS asks about notifications once in an install's life. `answer` "none": it was refused before, so nothing may come up again.
+    private func answerNotifications(_ answer: String) -> Bool {
+        guard answer == "none" else {
+            if answerPermission(Self.notificationsAsk, "notifications", answer) { return true }
+            if lastAmbiguity?.hasPrefix("NOT ASKED") == true { lastAmbiguity! += ": not run if this Simulator was asked before, else the app never asks" }
+            return false
+        }
+        guard springboard.alerts.matching(Self.notificationsAsk).firstMatch.waitForExistence(timeout: 3) else { return true }
+        lastAmbiguity = "ASKED AGAIN: notifications were refused, and the ask came up once more"
+        return false
     }
 
     /// The app's own question over a switch just tapped, `asks` its title and the key to answer with. While it is up the switch is where it was.
