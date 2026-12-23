@@ -223,16 +223,20 @@ struct CpWidgetTapSourceTests {
         // As the ↻ label's outermost modifier it left WidgetKit no control (the tap fell through and
         // opened Hearth); anywhere in a label it loses the tap to the catcher under the card.
         let card = try Self.source("Shared/CpCard/CpCardView.swift")
-        #expect(!(try Self.buttonLabel(card, intent: "CpWidgetRefreshIntent())")).contains("invalidatableContent"))
+        #expect(!Self.drawsWaitingLook(try Self.buttonLabel(card, intent: "CpWidgetRefreshIntent())")))
         let freshness = try Self.source("Shared/BeaconFreshness.swift")
         // The Beacon card's ↻ ring: no invalidatable content in its label, for every widget (QA-94).
         let ring = try #require(freshness.range(of: "private var refreshLabel: some View {"))
         let ringEnd = try #require(freshness[ring.upperBound...].range(of: "\n    }\n"))
-        #expect(!freshness[ring.upperBound..<ringEnd.lowerBound].contains(".invalidatableContent("), "the Beacon card's ↻ ring")
+        #expect(!Self.drawsWaitingLook(freshness[ring.upperBound..<ringEnd.lowerBound]), "the Beacon card's ↻ ring")
         let step = try Self.source("Shared/CpConfirmStepView.swift")
         let keys = try #require(step.range(of: "ForEach(buttons, id: \\.title) { button in key(button) }"))
         let after = step[keys.upperBound...].prefix(80)
-        #expect(!after.contains("invalidatableContent"), "the step's keys")
+        #expect(!Self.drawsWaitingLook(after), "the step's keys")
+    }
+
+    private static func drawsWaitingLook(_ code: some StringProtocol) -> Bool {
+        code.contains(".invalidatableContent(") || code.contains(".waitingLook")
     }
 
     @Test("The ↻ is a refresh intent that never opens the app")

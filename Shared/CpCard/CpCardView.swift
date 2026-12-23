@@ -217,7 +217,7 @@ struct CpCardView: View {
                 CpLiveCheckedStamp(time: checked, ink: surfaceInk.opacity(PanelMetrics.secondaryOpacity),
                                    word: card.stampWord)
                     // iOS's own waiting look from a ↻ tap until the fresh reading lands.
-                    .invalidatableContent(card.surface == .widget)
+                    .waitingLook(card.surface == .widget) { CpWidgetTapCatcher() }
             }
             if card.surface == .widget { refresh }
         }

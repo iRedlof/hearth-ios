@@ -20,8 +20,10 @@ intent table (`docs/tap-matrix/intent-table.md`), through `docs/tap-matrix/ancho
    MISMATCH row (a filed bug, reported as known-failing).
 5c. Every `.contentShape(` and `.frame(min…:)` (F-109b: an enlarged touch area) is an anchor that
    must map to an EDGE row (taps 3 pt outside the control expect nothing).
-5b. Every `.invalidatableContent()` (QA-89's root cause: on a control's label it lost the tap to the
-   widget's URL) is an anchor naming the rows whose taps it can steal; the harness proves them.
+5b. Every use of iOS's waiting look (QA-89's root cause: on a control's label it lost the tap to the
+   widget's URL) is an anchor naming the rows whose taps it can steal; the harness proves them. It goes
+   through `waitingLook`, which lays the catcher over it, or its file is in BARE_WAITING_LOOK with the
+   reason: bare, it gives a tap on it to a key close by (an unlock, 2026-12-23).
 6. `docs/tap-matrix/intent-table.json` must equal the compiled table (`table.py`).
 
 Usage: coverage.py [--repo DIR] [--list] [--json OUT]
@@ -31,6 +33,10 @@ Exit 0: covered. Exit 1: a gap, with one line per problem.
 import argparse, glob, json, os, re, sys
 
 SCAN_DIRS = ["Shared", "HearthWidgets"]
+WAITING_LOOK = "Shared/WaitingLook.swift"
+BARE_WAITING_LOOK = {
+    "Shared/Panels/LightsTile.swift": "a waiting tile is its own key's label: a catcher over it would take the key's tap",
+}
 # The DEBUG-only harness and probe sources are not shipping UI.
 SKIP_FILES = {"Shared/TapProbe.swift", "Shared/TapMatrixSeams.swift"}
 PATTERNS = [
@@ -158,8 +164,9 @@ def scan(repo):
                         # .contentShape( and frame(min…) is an anchor that must name its EDGE row.
                         if re.search(r"\.contentShape\(|\.frame\(\s*min(Width|Height):", line):
                             hits.append(("hit-shape", "contentShape" if "contentShape" in line else "frameMin"))
-                        if ".invalidatableContent(" in line:
-                            hits.append(("invalidatable-label", "invalidatableContent"))
+                        look = re.search(r"\binvalidatableContent\(|\.waitingLook\b", line)
+                        if look and rel != WAITING_LOOK:
+                            hits.append(("invalidatable-label", look.group(0).strip(".(")))
                         face = KEY_FACES.search(line)
                         if face and not wraps and not OPENERS.search(line[:face.start()]):
                             hits.append(("key-face", face.group(1)))
@@ -257,8 +264,11 @@ def main():
         if a["mechanism"] == "invalidatable-label":
             # It must name the rows whose taps it can steal; the harness proves those rows on the
             # Simulator (QA-89: on the ChargePoint ↻ it sent the tap to the widget's URL).
+            if a["symbol"] != "waitingLook" and a["file"] not in BARE_WAITING_LOOK:
+                problems.append(f"WAITING LOOK {a['file']}:{a['line']}: bare invalidatableContent gives a tap on it to a key close by; "
+                                "use .waitingLook with the widget's catcher")
             for rid in mapped.get(key, []):
-                notes.append(f"prove {rid}: .invalidatableContent() at {a['file']}:{a['line']} (QA-89 root cause)")
+                notes.append(f"prove {rid}: {a['symbol']} at {a['file']}:{a['line']} (QA-89 root cause)")
             continue
         if a["mechanism"] not in ("widget-url", "link", "bare-label", "key-face") or not CP_FILES.match(a["file"]):
             continue
