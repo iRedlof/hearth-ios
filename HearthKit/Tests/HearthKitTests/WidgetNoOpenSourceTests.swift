@@ -76,13 +76,44 @@ struct WidgetNoOpenSourceTests {
         #expect(!more.contains("Button(") && !more.contains("Link("))
     }
 
+    /// iOS's waiting look takes the touch from the catcher under the card, and iOS then gives the tap to a key close by:
+    /// a tap on the Alarm card's stamp unlocked the front door (2026-12-23). So it is used only through `waitingLook`,
+    /// which lays the catcher over it, or it is listed here with the reason.
+    static let bareWaitingLook = [
+        "Shared/WaitingLook.swift": "the one place that uses it, with the catcher over it",
+        "Shared/Panels/LightsTile.swift": "a waiting tile is its own key's label: a catcher over it would take the key's tap",
+    ]
+
+    @Test("iOS's waiting look always comes with the catcher over it")
+    func waitingLookHasItsCatcher() throws {
+        let look = try Self.source("Shared/WaitingLook.swift")
+        #expect(look.contains("if isOn { invalidatableContent().overlay { catcher() } } else { self }"))
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        var bare: Set<String> = []
+        for folder in ["Shared", "HearthWidgets", "Hearth", "HearthKit/Sources"] {
+            let files = try #require(FileManager.default.enumerator(atPath: root.appendingPathComponent(folder).path))
+            for case let file as String in files where file.hasSuffix(".swift") {
+                let code = try Self.source("\(folder)/\(file)").components(separatedBy: "\n")
+                    .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+                if code.contains(where: { $0.contains("invalidatableContent(") }) { bare.insert("\(folder)/\(file)") }
+            }
+        }
+        #expect(bare == Set(Self.bareWaitingLook.keys))
+        for (path, catcher) in [("Shared/BeaconFreshness.swift", ".waitingLook(interactionsEnabled) { stampCatcher }"),
+                                ("Shared/CpCard/CpCardView.swift", ".waitingLook(card.surface == .widget) { CpWidgetTapCatcher() }"),
+                                ("Shared/CpConfirmStepView.swift", ".waitingLook { CpWidgetTapCatcher() }")] {
+            #expect(try Self.source(path).contains(catcher), "\(path)")
+        }
+    }
+
     @Test("The ↻ ring holds no invalidatable content (it would lose its tap to the catcher, #284)")
     func refreshRingIsAControl() throws {
         let freshness = try Self.source("Shared/BeaconFreshness.swift")
         let label = try #require(freshness.range(of: "private var refreshLabel: some View {"))
         let end = try #require(freshness[label.upperBound...].range(of: "\n    }\n"))
-        #expect(!freshness[label.upperBound..<end.lowerBound].contains(".invalidatableContent("))
-        #expect(freshness[..<label.lowerBound].contains(".invalidatableContent()"), "the stamp keeps the waiting look")
+        #expect(!freshness[label.upperBound..<end.lowerBound].contains(".invalidatableContent(") && !freshness[label.upperBound..<end.lowerBound].contains(".waitingLook"))
+        #expect(freshness[..<label.lowerBound].contains(".waitingLook("), "the stamp keeps the waiting look")
         // For every widget, never only ChargePoint's (#284 made it ChargePoint-only; restored here).
         #expect(!freshness.contains(".invalidatableContent(isChargePoint)") && !freshness.contains("isChargePoint"))
         // And the ↻ is a real Button target on every widget: the ring is its label.

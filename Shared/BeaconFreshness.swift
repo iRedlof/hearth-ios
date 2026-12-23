@@ -53,7 +53,7 @@ struct BeaconFreshness: View {
                 .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
                 // iOS's waiting look from a ↻ tap until the fresh reading lands: on the stamp, never
                 // in the ring's label (QA-94, below).
-                .invalidatableContent()
+                .waitingLook(interactionsEnabled) { stampCatcher }
             }
             if interactionsEnabled && kind == CpWidgetRefreshIntent.kind {
                 // ChargePoint's refresh runs in the app's process, so it can update the Live Activity.
@@ -65,6 +65,11 @@ struct BeaconFreshness: View {
                 refreshLabel
             }
         }
+    }
+
+    /// The widget's own catcher, over the stamp (`waitingLook`).
+    @ViewBuilder private var stampCatcher: some View {
+        if kind == CpWidgetRefreshIntent.kind { CpWidgetTapCatcher() } else { WidgetTapCatcher(kind: kind) }
     }
 
     /// The reload control is a pulse ring: a dot inside a ring, nothing that turns (a turning

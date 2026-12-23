@@ -39,6 +39,7 @@ fresh; inject HearthWidgets/CpLiveActivityWidget.swift "struct CpLiveActivityWid
 expect_fail "F-103: a new Live Activity widgetURL fails" "UNMAPPED HearthWidgets/CpLiveActivityWidget.swift"
 fresh; inject Shared/BeaconFreshness.swift "import SwiftUI" "private let injectedFace = Text(\"x\").invalidatableContent()"
 expect_fail "QA-89: a new .invalidatableContent() fails until mapped" "invalidatable-label"
+expect_fail "a bare waiting look fails even when mapped (2026-12-23: a tap on it unlocked)" "WAITING LOOK Shared/BeaconFreshness.swift"
 fresh; python3 -I - "$t/r/CpCardStages/CpCardStageInputs.swift" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()
 s = s.replace('CpCardStageInput(id: "28-overdue"', 'CpCardStageInput(id: "29-injected", title: "", caption: "", state: state(nil, now: now)),\n            CpCardStageInput(id: "28-overdue"', 1)

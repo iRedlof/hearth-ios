@@ -70,7 +70,7 @@
    "W-ALL-REFRESH",
    "W-THERMO-REFRESH-NOORIGIN"
   ],
-  "Shared/BeaconFreshness.swift::BeaconFreshness.body::invalidatable-label::invalidatableContent": [
+  "Shared/BeaconFreshness.swift::BeaconFreshness.body::invalidatable-label::waitingLook": [
    "CPB-ALL-TEXT",
    "W-ALL-STAMP"
   ],
@@ -356,7 +356,7 @@
    "CPB-HASIGNIN",
    "DL-HOME"
   ],
-  "Shared/CpCard/CpCardView.swift::CpCardView.header::invalidatable-label::invalidatableContent": [
+  "Shared/CpCard/CpCardView.swift::CpCardView.header::invalidatable-label::waitingLook": [
    "CPW-ALL-STAMP"
   ],
   "Shared/CpCard/CpCardView.swift::CpCardView.keyRow::key-face::BeaconPanelKey": [
@@ -379,7 +379,7 @@
    "CPB-JOINSTEP-AUTORUN",
    "CPB-STEP-LOADING"
   ],
-  "Shared/CpConfirmStepView.swift::CpConfirmStepView.body::invalidatable-label::invalidatableContent": [
+  "Shared/CpConfirmStepView.swift::CpConfirmStepView.body::invalidatable-label::waitingLook": [
    "CPB-STEP-LOADING",
    "CPB-JOINSTEP-JOIN",
    "CPB-JOINSTEP-AUTORUN"
