@@ -19716,7 +19716,7 @@
         "tap": "All lights off, Never run"
        },
        {
-        "wait": 4
+        "wait": 8
        },
        {
         "mark": true,
@@ -20340,6 +20340,106 @@
    "tellApart": [
     "^Lights( ›)?$",
     "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "script.movie_time",
+      "outcome": "sends",
+      "service": "script.turn_on"
+     },
+     "id": "ws:quick-late#0",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Movie time, Never run"
+       },
+       {
+        "waitDrawn": "Movie time, running"
+       },
+       {
+        "readAfter": "script.turn_on"
+       },
+       {
+        "wait": 0.5
+       },
+       {
+        "tap": "Movie time, running",
+        "within": 8.0
+       },
+       {
+        "appSaid": [
+         "TileRun",
+         "tile tap sends nothing"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:quick-late",
+   "method": "testWidgetState21",
+   "seed": {
+    "family": "medium",
+    "gallery": "Quick",
+    "marker": "Movie",
+    "serviceMode": "late"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Quick actions$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "script.all_lights_off",
+      "outcome": "sends",
+      "service": "script.turn_on"
+     },
+     "id": "ws:quick-late-fail#0",
+     "row": "W-TILE-UNCONFIRMED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "All lights off, Never run"
+       },
+       {
+        "waitDrawn": "All lights off may have run; not confirmed."
+       },
+       {
+        "tap": "All lights off may have run; not confirmed.",
+        "within": 8.0
+       },
+       {
+        "appSaid": [
+         "TileRun",
+         "tile tap sends nothing"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:quick-late-fail",
+   "method": "testWidgetState21",
+   "seed": {
+    "family": "medium",
+    "gallery": "Quick",
+    "marker": "Movie",
+    "serviceMode": "late-fail"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Quick actions$"
    ]
   },
   {
@@ -44253,5 +44353,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "14724a99cd99e3979acbb5c62030e53e65bf3d44f22c60bc96efd80626bf88f1"
+ "tableSha256": "33bf48c27ea53e9962c36fcbb6ff9739ca81dc8b212ce4860a480e97cf5bdc00"
 }

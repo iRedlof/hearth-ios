@@ -13,7 +13,7 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
   snapshot (`<data>/stages/<id>.json`, its times moved to now); `command` answers 202 with the request
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
 - Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost][, "after": {command: stage id}][, "ha": 401]
-  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang][, "home": "big"][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>]} or {"probe": <http code>} (the brain
+  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang|late|late-fail][, "home": "big"][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
   [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
 
@@ -31,6 +31,7 @@ STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
 TARGETED = ("accept", "snooze", "rejoin", "still", "done")   # CpBrainCommandRequest.targetedWords
+SERVICE_LATE_S = 5.0   # late, late-fail: a slow script; under the app's 10 s wait. The engine's `serviceLate` is the same
 SERVICE_HANG_S = 90   # longer than any widget's own hold (it must give up first)
 DELAY = float(os.environ.get("STUB_DELAY", "2"))
 SLOW = 50.0
@@ -464,7 +465,9 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith("/api/services/"):
             with LOCK:
                 mode = STATE["serviceMode"]
-            if mode == "fail":
+            if mode.startswith("late"):
+                time.sleep(SERVICE_LATE_S)
+            if mode in ("fail", "late-fail"):
                 return self.reply(500, {"message": "tap-matrix stub service failure"})
             if mode == "refuse":   # Home Assistant's own "no": known not to have run
                 return self.reply(400, {"message": "tap-matrix stub refuses the service"})
@@ -545,7 +548,7 @@ class Handler(BaseHTTPRequestHandler):
                     STATE["ha"] = parsed["ha"]
             with LOCK:   # every stage post sets these (absent = the demo house as is, services answer)
                 STATE["haPatch"] = parsed.get("haPatch") if isinstance(parsed.get("haPatch"), dict) else {}
-                STATE["serviceMode"] = parsed.get("serviceMode") if parsed.get("serviceMode") in ("ok", "fail", "refuse", "hang") else "ok"
+                STATE["serviceMode"] = parsed.get("serviceMode") if parsed.get("serviceMode") in ("ok", "fail", "refuse", "hang", "late", "late-fail") else "ok"
                 wait = parsed.get("confirmAfter")
                 STATE["confirmAfter"] = wait if isinstance(wait, (int, float)) and 0 < wait <= 60 else 0
                 STATE["posts"] += 1

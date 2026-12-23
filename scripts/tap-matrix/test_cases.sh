@@ -182,11 +182,16 @@ assert 'category: "TileRun"' in run and 'logger.notice("tile tap sends nothing: 
 assert "Application Support/TileRuns" in run and "Application Support/TileRuns" in open("scripts/tap-matrix/stub_server.py").read()
 assert all(f'"{w}"' in look for w in ("Turning on…", ", running", "Not sent · Try again", "Didn't run · Try again", "No answer · Check again", " may have run; not confirmed."))
 tiles_ = {w[0]: w for w in cases.WIDGET_STATES if w[0].startswith(("fav-", "quick-")) and w[0] != "quick-unavailable"}
-assert {r for w in tiles_.values() for r, _, _ in w[5]} == {"W-TILE-RUNNING", "W-TILE-NOTRUN", "W-TILE-UNCONFIRMED"} and len(tiles_) == 8, sorted(tiles_)
+assert {r for w in tiles_.values() for r, _, _ in w[5]} == {"W-TILE-RUNNING", "W-TILE-NOTRUN", "W-TILE-UNCONFIRMED"} and len(tiles_) == 10, sorted(tiles_)
 for w in tiles_.values():
     for r, t, e in w[5]:
         proven = any("appSaid" in s for s in t["steps"])
         assert r != "W-TILE-RUNNING" or proven and e["count"] == 1, ("a tap that sends nothing, with no proof that it landed", w[0])
+late = [(w[0], w[4].get("serviceMode"), w[5][0][1]["steps"], w[5][0][2]) for w in tiles_.values() if w[0].startswith("quick-late")]
+assert {m for _, m, _, _ in late} == {"late", "late-fail"} and all("appSaid" in s[-1] and s[-2].get("within") == 8.0 and e["count"] == 1 for _, _, s, e in late), ("QA-270: a tap right after a late end is proven and sends nothing", late)
+import re as re_
+late_s = float(re_.search(r"SERVICE_LATE_S = ([\d.]+)", open("scripts/tap-matrix/stub_server.py").read())[1])
+assert late_s + 3 == 8.0 and late_s == float(re_.search(r"serviceLate: TimeInterval = ([\d.]+)", open("HearthTapMatrixTests/TapMatrixEngine.swift").read())[1]), "the late answer and the 3 s rest make the 8 s"
 print("ok   the tiles' running, not run and not confirmed cases tap the app's own words, and prove each tap that sends nothing")
 # A run stopped while the record is locked: teardown frees it before it deletes the Simulator, or the folder keeps it from going.
 session = open("scripts/tap-matrix/sim_session.sh", encoding="utf-8").read()
@@ -442,6 +447,7 @@ with tempfile.TemporaryDirectory() as d:
         try: call("/api/services/light/turn_on", {"entity_id": "light.b"}); return 200
         except urllib.error.HTTPError as e: return e.code
     assert (code("refuse"), code("fail"), code("ok"), code("nonsense")) == (400, 500, 200, 200)
+    stub.SERVICE_LATE_S, began = 0.3, time.time(); assert (code("late"), code("late-fail"), code("ok")) == (200, 500, 200) and time.time() - began >= 0.6, "a late service answers late, then as asked"
     line = lambda t, m: json.dumps({"timestamp": f"2026-12-22 13:50:{t:02d}.500000-0800", "eventMessage": m})
     at = 1797976235.0   # 13:50:35 there
     lines = ["Filtering the log data", line(30, "tile tap sends nothing: used"), line(36, "tile tap sends nothing: used"), line(37, "tile command done"), "", '{"count": 3}']

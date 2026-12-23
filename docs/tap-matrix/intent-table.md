@@ -333,9 +333,9 @@ Every row below applies to every family the widget has.
 | W-LIGHTS-TITLE | Lights | "Lights ›" title | opens app at All Lights (an explicit labelled "›" link, F-104a) | `Link(hearth://lights)` | OK |
 | W-FAV-TILE | Favourites · normal | a tile | acts in place: `<domain>.turn_on` / `turn_off` | `FavToggleIntent` | OK |
 | W-QUICK-TILE | Quick · normal | a tile | acts in place: `script.turn_on`; F-61 "Didn't run" / "Not confirmed" | `QuickRunIntent` | OK |
-| W-TILE-RUNNING | Quick / Favourites · "Running…", "Turning on…" | the same tile, or a double tap | no-op: ONE call for two taps, even when the first already ended, and for one script on both widgets; a script's "Running…" stays up at least 3 s | `TileRunRuntime` single-use token (#307) | OK |
+| W-TILE-RUNNING | Quick / Favourites · "Running…", "Turning on…" | the same tile, or a double tap | no-op: ONE call for two taps, even when the first already ended, and for one script on both widgets; a script's "Running…" stays up at least 3 s, and 3 s after its end is first drawn (QA-270; those 3 s are not proven here for a script that succeeded, only in W-TILE-UNCONFIRMED) | `TileRunRuntime` single-use token (#307) | OK |
 | W-TILE-NOTRUN | Quick / Favourites · "Didn't run · Try again" / "Not sent · Try again" (F-64, F-65) | the tile | acts in place: sends exactly one, the same direction as the failed tap; a switch that already reads as asked is drawn plain | `TileRunRuntime` (#307) | OK |
-| W-TILE-UNCONFIRMED | Quick / Favourites · "Not confirmed" (script) / "No answer · Check again" (switch) | the tile | script: runs once, a new tap; switch: re-read only, sends nothing | `TileRunRuntime` (#307) | OK |
+| W-TILE-UNCONFIRMED | Quick / Favourites · "Not confirmed" (script) / "No answer · Check again" (switch) | the tile | script: 3 s after it is first drawn a tap runs it once, before that nothing (QA-270); switch: re-read only, sends nothing | `TileRunRuntime` (#307) | OK |
 | W-TILE-UNAVAIL | Favourites, Quick · unreachable | an "Unavailable" tile | no-op | label → app last screen | MISMATCH (QA-94) |
 | W-ACTIVITY-ROWS | Activity · normal | rows, rail, "+N more" | no-op (read-only widget) | app last screen | MISMATCH (QA-94) |
 | W-BATTERY-ROWS | Batteries · normal | rows, rail | no-op | app last screen | MISMATCH (QA-94) |
