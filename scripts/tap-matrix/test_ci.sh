@@ -120,7 +120,7 @@ ms = [f"t{i}" for i in range(40)]; w = {m: 900 for m in ms}; w.update({m: 360 fo
 w.update(t7=3600 + c.MAC_START_LESS, t8=c.MAC_PART_SECONDS + c.MAC_START_LESS + 1); p = c.mac_parts(ms, w); flat = [m for q in p for m in q["methods"]]
 assert sorted(flat) == sorted(c.SELF_TESTS + ms) and before <= len(p) <= before + 2, (before, len(p))
 long = [q for q in p if q["expectedSeconds"] > c.MAC_PART_SECONDS]
-assert sorted(m for q in long for m in q["methods"]) == ["t7", "t8"], long
+assert sorted(m for q in long for m in q["methods"]) == ["t7", "t8"] and p[0] not in long, long
 PY
 refuses "a list that names a method that is gone is refused" "names no method of cases.json: testNoSuchMethod" -- --shards 1 --mac-surfaces widget --first "$t/first-gone.json"
 refuses "a recorded run with --only is refused (clean runs only)" "a recorded run is a clean run" -- --shards 4 --record --only testApp
