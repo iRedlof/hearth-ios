@@ -18,7 +18,8 @@
 #   8 join-and-auto-on-off   9 leave-and-clean      10 no-secrets-in-log    11 production-untouched
 # 5 also reads the site's station details (0.3.9, "Avoid shared chargers").
 # 8: watch-only off (confirmed), join, watch-only on, Auto on, Auto off. 9: watch-only off, leave,
-# watch-only on, the run ends. Auto is only ever on while watch-only is on.
+# watch-only on, the run ends; the leave names the snapshot's target when the brain takes one, and a
+# plain leave follows at once if that one is refused. Auto is only ever on while watch-only is on.
 # On any exit the test account is put back: Auto off first, then out of line, then watch-only on.
 #
 # --write-record writes ha/releases/<version>.json (Task 5's pass record) only when all 11 passed.
@@ -87,6 +88,15 @@ on_exit() {
     exit "$rc"
 }
 
+# leave_before_more: a step failed with a place maybe held: leave now, before checks 10 and 11, not
+# at the exit. What can't be put back is tried once more there. A hold it met stops the run.
+leave_before_more() {
+    [ "$JOINED" = 1 ] || return 0
+    restore_account || true
+    CLEANING=0
+    [ "$HELD" = 0 ] || exit "$EXIT_DATADOME"
+}
+
 run_checks() { # run_checks <results file>
     local results="$1" entry name fn skipping=0 failed=0
     : >"$results"
@@ -99,8 +109,9 @@ run_checks() { # run_checks <results file>
             continue
         fi
         CHECK_PROBLEM=""
-        # Between steps: production must still show no hold (a hold exits 69 here).
-        if ! guard_production; then
+        # Between steps: production must still show no hold (a hold exits 69 here). Not between the
+        # join and the leave: a place is left whatever production says; the next check reads it.
+        if [ "$JOINED" != 1 ] && ! guard_production; then
             say "  FAIL  $name: $PRODUCTION_PROBLEM"
             printf '%s failed\n' "$name" >>"$results"
             skipping=1
@@ -115,6 +126,7 @@ run_checks() { # run_checks <results file>
             printf '%s failed\n' "$name" >>"$results"
             skipping=1
             failed=1
+            leave_before_more
         fi
     done
     return "$failed"
@@ -127,6 +139,7 @@ main() {
     trap on_exit EXIT
     trap 'exit 130' INT TERM HUP
     refuse_if_held
+    refuse_if_busy
     count_run
     http_setup
     say "Hearth Brain E2E: sandbox only"
