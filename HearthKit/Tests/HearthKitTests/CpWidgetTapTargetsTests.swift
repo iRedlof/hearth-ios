@@ -253,6 +253,26 @@ struct CpWidgetTapSourceTests {
         #expect(!Self.drawsWaitingLook(after), "the step's keys")
     }
 
+    /// The question fills the step down to its keys. With the waiting look on all of it, a tap just above Auto-run
+    /// sent the join (3 of 3 on the Simulator, 2026-12-23): iOS gives a tap on that look to a key close by. The title
+    /// is the question's first line, so the look stays there, far from the keys, in every phase (asking, failed too).
+    @Test("The question's waiting look is on its title alone, never on what reaches the keys (QA-381)")
+    func questionWaitsOnItsTitle() throws {
+        let code = try Self.source("Shared/CpConfirmStepView.swift").components(separatedBy: "\n")
+            .map { $0.components(separatedBy: "//")[0] }.joined(separator: "\n")
+        let start = try #require(code.range(of: "private func question(messageLines: Int) -> some View {"))
+        let end = try #require(code[start.upperBound...].range(of: "\n    }\n"))
+        let question = code[start.upperBound..<end.lowerBound]
+        let title = try #require(question.range(of: "Text(title)"))
+        let message = try #require(question.range(of: "if messageLines > 0 {"))
+        #expect(question[title.upperBound..<message.lowerBound].contains(".waitingLook { CpWidgetTapCatcher() }"), "the title")
+        #expect(code.components(separatedBy: ".waitingLook").count == 2, "one waiting look in the whole step")
+        #expect(!code.contains("invalidatableContent"))
+        // What ticks in the question ("Confirming… 0:12") keeps the catcher it had.
+        let whole = try #require(code.range(of: ".frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)"))
+        #expect(code[whole.upperBound...].prefix(80).contains(".overlay { CpWidgetTapCatcher() }"), "the question")
+    }
+
     private static func drawsWaitingLook(_ code: some StringProtocol) -> Bool {
         code.contains(".invalidatableContent(") || code.contains(".waitingLook")
     }
