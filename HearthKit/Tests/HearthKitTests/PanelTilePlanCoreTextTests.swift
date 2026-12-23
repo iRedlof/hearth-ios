@@ -257,7 +257,8 @@ struct PanelTilePlanCoreTextTests {
                     }
                     #expect(card.frames(plan) == card.frames(calm), label)
                     #expect(!drawn.reading.isEmpty || plan.nameStep.points * drawn.nameScale >= 9, label)
-                    if narrowest { #expect(drawn.tightSides && drawn.nameLines == ["Not confirmed"] && drawn.stacked, label) }
+                    #expect(drawn.tightSides == narrowest, label)
+                    if narrowest { #expect(drawn.nameLines == ["Not confirmed"] && drawn.stacked, label) }
                     #expect(plan.tiles.filter { $0.tile.id != "t\(index)" }.allSatisfy { !$0.tightSides }, label)
                 }
                 // Every other message at normal text keeps the designed side margins.
