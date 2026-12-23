@@ -174,10 +174,12 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
         let label = BeaconPanelTile(planned: planned, spokenLabel: plan.spokenLabel(planned),
                                     nameToken: PanelTextMeasurer.tileNameToken(plan.nameStep),
                                     shape: shape, look: look)
+        // A tile that takes no tap (it waits, or is unavailable) lies under the widget's own catcher, as a waiting Lights
+        // tile does: iOS gave a tap on that one to the tile beside it. VoiceOver reads the tile, never the catcher.
         if planned.tile.live, !waits {
             Button(intent: intent(planned.tile)) { label }.buttonStyle(.plain)
         } else {
-            label
+            label.overlay { WidgetTapCatcher(kind: kind) }
         }
     }
 }
