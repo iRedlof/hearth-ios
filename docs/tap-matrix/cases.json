@@ -22482,5 +22482,5 @@
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
   }
  },
- "tableSha256": "bab04bae24cc93375c1eaa30b864294f53a7c9e4a2f820c88ee8799f0f8962e1"
+ "tableSha256": "b83f74df907bceffda53e8e20cd12a11012d4a7bd89d064c2d4887d964aefd9a"
 }

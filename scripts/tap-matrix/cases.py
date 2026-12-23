@@ -865,6 +865,8 @@ WIDGET_STATES = [
          expect("sends", service="script.turn_on", count=1))]),
     # QA-270: a script answered late (5 s). Its first drawing after the end still rests 3 s, so a tap on it sends nothing. The
     # end is no earlier than 5 s after the first tap, so a tap within 8 s of that one is inside the rest.
+    # quick-late proves no second run around a late end, not the 3 s after it: "running" reads the same before and after the end.
+    # Those 3 s are proven by quick-late-fail only, whose words appear after the end.
     ("quick-late", "Quick", "medium", "Movie", {"serviceMode": "late"}, [
         ("W-TILE-RUNNING", flow(TAP("Movie time, Never run"), WAIT_DRAWN("Movie time, running"), {"readAfter": "script.turn_on"}, WAIT(0.5), {"tap": "Movie time, running", "within": 8.0}, TILE_USED),
          expect("sends", service="script.turn_on", count=1))]),
