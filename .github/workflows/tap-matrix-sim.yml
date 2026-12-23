@@ -238,11 +238,11 @@ jobs:
           xcrun simctl list runtimes | grep -i ios
       # Before anything is tapped. A machine that doesn't settle ends the shard here: not run, never a result.
       - name: This machine can run a Simulator (its load, each minute)
-        # 25 looks, not 10: on 2026-12-22 one settled at the 11th and 12th (run 51231582305: 48 at the 10th, then 31 and 17).
+        # 40 looks: one settled at the 11th and 12th (run 51231582305), one after 17 min, still at 302 after 12 (run 51334868839). Longer, never a higher load.
         # Spotlight's indexing goes off here, on GitHub's machine only, never in the script: that one also runs in tests on a Mac.
         run: |
           sudo -n mdutil -a -i off || echo "::warning::Spotlight's indexing is still on"
-          bash scripts/tap-matrix/machine_check.sh "$RUNNER_TEMP/machine" 25
+          bash scripts/tap-matrix/machine_check.sh "$RUNNER_TEMP/machine" 40
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
