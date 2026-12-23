@@ -749,9 +749,13 @@ TWICE = lambda label: {"tapTwice": label, "apart": 0.4}
 # The garage's double tap (QA-252). A quick second tap lands on whatever is drawn there by then: the old Open/Close key, or
 # the new Stop. Either way one command; both taps are proven by Hearth's own log. SOON is the Stop key tapped the moment it's
 # drawn, the case where the fix has to refuse; REAL_STOP is one tapped 1.5 s after it was seen drawn.
-BOTH_TAPS = {"appSaid": ["StepTiming", "STEP intent.start"], "times": 2}
-STOP_REFUSED = {"appSaid": ["StepTiming", "STEP stop.double-tap"]}
-QUICK = lambda key: flow({"tapTwice": key, "apart": 0.3}, BOTH_TAPS)
+BOTH_TAPS = {"appSaid": ["StepTiming", "STEP intent.start"], "times": 2, "gapFrom": "STEP pending.written"}
+# The second tap was refused as a double tap. Without that line it hit the old key, and says nothing about the new one. One
+# line for every key from fix/qa273-new-key on.
+REFUSED = lambda action: {"appSaid": ["StepTiming", f"STEP {'stop' if action == 'stop' else 'opposite'}.double-tap{'' if action == 'stop' else ' ' + action}|STEP key.double-tap {action}"]}
+STOP_REFUSED = REFUSED("stop")
+QUICK = lambda key: flow({"tapTwice": key, "apart": 0.4}, BOTH_TAPS, STOP_REFUSED, {"waitDrawn": "Stop Garage"})
+ALARM_BACK = [*OLD_READING, STUB(ha=200, haPatch={ALARM: {"state": "armed_home"}}), {"tapTwice": "Check again", "apart": 0.4, "nth": 1}]
 SOON = lambda key: flow(TAP(key), TAP("Stop Garage"), STOP_REFUSED)
 REAL_STOP = lambda key, sent: flow(TAP(key), {"waitDrawn": "Stop Garage"}, WAIT(1.5), SENT(sent), TAP("Stop Garage"))
 TILE_USED = {"appSaid": ["TileRun", "tile tap sends nothing"]}   # Hearth's own log: a tap on a used drawing arrived, once
@@ -767,9 +771,11 @@ WIDGET_STATES = [
     ("alarm-nodoor", "Home Alarm", "medium", "No door selected", {"args": ["-tapMatrixNoDoor"]}, [
         ("W-ALARM-NODOOR", flow({"tapKey": "^No door selected"}), expect("opensApp", screen="widgetPage"))]),
     ("lock-held", "Home Alarm", "medium", "Front door", {"haPatch": unlocked}, [
+        ("W-LOCK-LOCK", flow(TAP("Lock Front Door")), expect("sends", service="lock.lock", count=1)),   # its own case: the card is locked where the discovery runs
         ("W-LOCK-CHECK", flow(TAP("Lock Front Door"), WAIT(33), SENT("lock.lock"), TAP("Check again Front Door")), expect("reads")),
         ("W-ALL-WORKING", flow(TAP("Lock Front Door"), WAIT(1.5), SENT("lock.lock"), {"tapText": "^Locking…$"}), working(ring=True, line=LOCK_LINE))]),
     ("lock-jammed", "Home Alarm", "medium", "Front door", {}, [
+        ("W-LOCK-UNLOCK", flow(TAP("Unlock Front Door")), expect("sends", service="lock.unlock", count=1)),
         ("W-LOCK-RETRY", flow(TAP("Unlock Front Door"), WAIT(2), STUB(haPatch={LOCK: {"state": "jammed"}}), WAIT(31), SENT("lock.unlock"),
                               TAP("Try again, Unlock Front Door")), expect("sends", service="lock.unlock"))]),
     ("garage-moving", "Home Alarm", "medium", "Front door", {}, [
@@ -783,6 +789,17 @@ WIDGET_STATES = [
         ("W-GARAGE-DOUBLETAP", QUICK("Close Garage"), expect("sends", service="cover.close_cover", count=1)),
         ("W-GARAGE-DOUBLETAP", SOON("Close Garage"), expect("sends", service="cover.close_cover", count=1)),
         ("W-GARAGE-STOP", REAL_STOP("Close Garage", "cover.close_cover"), expect("sends", service="cover.stop_cover"))]),
+    # An old card (QA-269): drawn while the garage was open, shut since, not drawn again. Neither tap may send, least of all Open.
+    ("garage-double-old", "Home Alarm", "medium", "Front door", {"haPatch": {GARAGE: {"state": "open"}}}, [
+        ("W-GARAGE-OLDCARD", flow(STUB(haPatch={GARAGE: {"state": "closed"}}), TWICE("Close Garage"), REFUSED("open"), {"waitDrawn": "Open Garage"}),
+         expect("drawn", all=["Shut"], quiet=True)),
+        ("W-GARAGE-OLDCARD", flow(STUB(haPatch={GARAGE: {"state": "closed"}}), TWICE("Close Garage"), REFUSED("open"), {"waitDrawn": "Open Garage"}, WAIT(1.5), SENT(), TAP("Open Garage")),
+         expect("sends", service="cover.open_cover", count=1))]),
+    # "Check again" turning into Disarm under the finger (QA-273): armed, the home gone and back; 0 is the header's ↻, 1 the key.
+    ("alarm-double-check", "Home Alarm", "medium", "Front door", {"haPatch": {ALARM: {"state": "armed_home"}}}, [
+        ("W-ALARM-NEWKEY", flow(*ALARM_BACK, REFUSED("disarm"), {"waitDrawn": "Disarm"}), expect("drawn", all=["Disarm"], quiet=True)),
+        ("W-ALARM-NEWKEY", flow(*ALARM_BACK, REFUSED("disarm"), {"waitDrawn": "Disarm"}, WAIT(1.5), SENT("checkPlugs"), TAP("Disarm")),
+         expect("sends", service="alarm_control_panel.alarm_disarm", count=1))]),
     ("thermo-choices", "Thermostat", "medium", "Hallway", {}, [
         ("W-THERMO-CHOICE", flow(TAP("Mode, Heat"), WAIT(2.5), MARK, TAP("Set mode to Cool")), expect("sends", service="climate.set_hvac_mode")),
         ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Raise heat setpoint, .*, unavailable$", "atRest": True}),
@@ -1627,10 +1644,16 @@ final class TapMatrixTests: XCTestCase {{
     /// key's command, a button only a rule for any button covers is unmapped, a gated key not drawn is missing.
     func testSelfEvidence() {{
         // A double tap is two taps 0.3 to 1 s apart.
+        XCTAssertEqual(TapMatrix.markGap(written: [10], starts: [10.4, 9.9]), " first tap written → second tap's start: 0.400 s")
+        XCTAssertTrue(TapMatrix.markGap(written: [10], starts: [9.9]).hasSuffix("not measured"), "one start is no double tap")
         XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
         let settings = "/api/hearth_brain/sandbox/phone/settings"   // Hearth saves with PUT (HaBrainAccount.swift)
         let saved: [String: Any] = ["method": "PUT", "path": settings], read: [String: Any] = ["method": "GET", "path": settings]
         XCTAssertEqual(TapMatrix.StubLog(entries: [saved, read]).settingsSent, 1, "a saved setting wasn't counted, or a read was")
+        let signIn = "/api/hearth_brain/sandbox/phone/credentials"   // the ChargePoint sign-in sheet: POST saves, DELETE forgets
+        for method in ["POST", "DELETE"] {{
+            XCTAssertEqual(TapMatrix.StubLog(entries: [["method": method, "path": signIn], ["method": "GET", "path": signIn]]).settingsSent, 1, "a ChargePoint sign-in sent with \\(method) wasn't counted, or a read was")
+        }}
         typealias Log = TapMatrix.StubLog
         let unlock: [String: Any] = ["method": "POST", "path": "/api/services/lock/unlock"]
         let check: [String: Any] = ["method": "POST", "path": "/v1/phone/command", "t": 20.0, "body": ["command": "checkPlugs", "via": "card"],

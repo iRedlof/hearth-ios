@@ -458,7 +458,8 @@ final class TapMatrix {
                     flowTaps.append(label); tappedAt = Date(); askedAt = tapping
                 } else if let label = step["tapTwice"] as? String {
                     // A person's double tap: the same point again `apart` s after the first tap, whatever is drawn there by then.
-                    guard let el = waitLiveButton(label, in: frame, timeout: 8) else { return false }
+                    let nth = step["nth"] as? Int
+                    guard let el = nth.map({ button(label, in: frame, nth: $0) }) ?? waitLiveButton(label, in: frame, timeout: 8) else { return false }
                     let at = CGPoint(x: el.frame.midX, y: el.frame.midY)
                     let asked = Date()
                     guard el.tap() else { return false }
@@ -478,15 +479,16 @@ final class TapMatrix {
                     // `times`: 2 for a double tap, where each tap says so.
                     let times = step["times"] as? Int ?? 1
                     let since = askedAt.timeIntervalSince1970, until = Date().addingTimeInterval(20)
-                    var said: Int?
+                    var said: Int?, at: [Double]?
                     repeat {
-                        said = appSaid(category: words[0], words: words[1], since: since)
+                        at = appSaid(category: words[0], words: words[1], since: since); said = at?.count
                         if said ?? 0 < times { Thread.sleep(forTimeInterval: 1) }
                     } while said ?? 0 < times && Date() < until
                     guard said == times else {
                         lastAmbiguity = "LANDING NOT SEEN: Hearth logged '\(words[1])' \(said.map { "\($0) times" } ?? "(its log can't be read)") after the tap, not \(times == 1 ? "once" : "\(times) times")" + (doubleTapGap.map { String(format: "; the two taps were %.2f s apart", $0) } ?? "")
                         return false
                     }
+                    if let from = step["gapFrom"] as? String { doubleTapMarks = Self.markGap(written: appSaid(category: words[0], words: from, since: since), starts: at) }
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
                 } else if let word = step["waitDrawn"] as? String {
@@ -1309,10 +1311,16 @@ final class TapMatrix {
     static func isDoubleTap(_ gap: TimeInterval) -> Bool { doubleTap.contains(gap) }
 
     /// How often Hearth logged `words` since then; nil: the log can't be read.
-    private func appSaid(category: String, words: String, since: Double) -> Int? {
+    private func appSaid(category: String, words: String, since: Double) -> [Double]? {
         var parts = URLComponents()
         parts.queryItems = [URLQueryItem(name: "category", value: category), URLQueryItem(name: "words", value: words), URLQueryItem(name: "since", value: "\(since)")]
-        return stubGet("/_stub/said?" + (parts.percentEncodedQuery ?? ""))?["count"] as? Int
+        return stubGet("/_stub/said?" + (parts.percentEncodedQuery ?? ""))?["at"] as? [Double]
+    }
+
+    /// From the first tap being written down to the second one's start (pure): negative when the second tap came first.
+    static func markGap(written: [Double]?, starts: [Double]?) -> String {
+        guard let first = written?.min(), let starts, starts.count > 1 else { return " first tap written → second tap's start: not measured" }
+        return String(format: " first tap written → second tap's start: %.3f s", starts.sorted()[1] - first)
     }
 
     /// What tile_times.py lists; null: not drawn within the limit.
@@ -1342,7 +1350,7 @@ final class TapMatrix {
         let outcome = expect["outcome"] as? String ?? "noop"
         titleMiss = nil
         var stepDetail = ""
-        defer { stepBefore = nil; keysBefore = nil; sigBefore = nil; blindTap = nil; doubleTapGap = nil; rehostFault = nil; pictureBefore = nil; openStep = nil }   // measured before each tap, used by this judge only
+        defer { stepBefore = nil; keysBefore = nil; sigBefore = nil; blindTap = nil; doubleTapGap = nil; doubleTapMarks = nil; rehostFault = nil; pictureBefore = nil; openStep = nil }   // measured before each tap, used by this judge only
         let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? 12) : 4
         var front = "springboard"
         let judgeStart = Date()
@@ -1557,6 +1565,7 @@ final class TapMatrix {
             let want = expect["all"] as? [String] ?? []
             let scoped = labels(in: frame()).map(\.label)
             pass = front == "springboard" && !want.isEmpty && want.allSatisfy { w in scoped.contains { $0.hasPrefix(w) } }
+            if expect["quiet"] as? Bool == true { pass = pass && log.commandsBesidesRecheck.isEmpty && log.services.isEmpty && log.opens.isEmpty }   // and nothing was sent
         case "inPlace":
             // Acts on the card, proven by what it does (review I10): its words drawn, or its send.
             let want = expect["all"] as? [String] ?? []
@@ -1642,7 +1651,7 @@ final class TapMatrix {
         if sealed != nil { pass = false }
         let fault = readFaults.first ?? rehostFault ?? Self.harnessFault(sealed, last)
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent)\(Self.lateNote(sent, last.commands.map { $0.0 } + last.services)) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
-            + stepDetail + Self.gapNote(doubleTapGap)
+            + stepDetail + Self.gapNote(doubleTapGap) + (doubleTapMarks ?? "")
             + (blindTap.map { " the second tap was blind at the base's '\($0)' key slot (step not yet in AX)" } ?? "")
             + (rehostFault.map { " RE-HOST FAULT: \($0)" } ?? "") + (titleMiss.map { " " + $0 } ?? "")
             + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))") + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
@@ -2973,6 +2982,8 @@ final class TapMatrix {
     private var blindTap: String?
     /// How far apart the case's `tapTwice` came (recorded in its detail).
     private var doubleTapGap: TimeInterval?
+    /// And how that fell between Hearth's own marks (QA-252), in words.
+    private var doubleTapMarks: String?
     /// Labels the last re-host read drew on two lines (recorded: coordinator, 2026-12-22, the Snooze keys).
     private var lastWrapped: [String] = []
 
@@ -4109,8 +4120,13 @@ final class TapMatrix {
                 return p.dropFirst("/api/services/".count).replacingOccurrences(of: "/", with: ".")
             }
         }
-        /// Changes to the brain's settings (Accept offers' Save): no command, so counted by themselves.
-        var settingsSent: Int { entries.filter { ($0["method"] as? String).map { $0 != "GET" } == true && ($0["path"] as? String)?.hasSuffix("/phone/settings") == true }.count }
+        /// What a sheet saves in the brain: its settings (Accept offers' Save) or the ChargePoint sign-in. No command, so counted by themselves.
+        var settingsSent: Int {
+            entries.filter { e in
+                guard let method = e["method"] as? String, method != "GET", let path = e["path"] as? String else { return false }
+                return path.hasSuffix("/phone/settings") || path.hasSuffix("/phone/credentials")
+            }.count
+        }
         /// When each service call reached the stub (its own clock, which is this Mac's).
         var serviceTimes: [Double] {
             entries.filter { $0["method"] as? String == "POST" && ($0["path"] as? String)?.hasPrefix("/api/services/") == true }.compactMap { $0["t"] as? Double }

@@ -17760,9 +17760,26 @@
    "cases": [
     {
      "expect": {
-      "outcome": "reads"
+      "count": 1,
+      "outcome": "sends",
+      "service": "lock.lock"
      },
      "id": "ws:lock-held#0",
+     "row": "W-LOCK-LOCK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Lock Front Door"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "ws:lock-held#1",
      "row": "W-LOCK-CHECK",
      "target": {
       "kind": "flow",
@@ -17796,7 +17813,7 @@
       },
       "outcome": "noop"
      },
-     "id": "ws:lock-held#1",
+     "id": "ws:lock-held#2",
      "row": "W-ALL-WORKING",
      "target": {
       "kind": "flow",
@@ -17841,10 +17858,27 @@
    "cases": [
     {
      "expect": {
+      "count": 1,
       "outcome": "sends",
       "service": "lock.unlock"
      },
      "id": "ws:lock-jammed#0",
+     "row": "W-LOCK-UNLOCK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Unlock Front Door"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "sends",
+      "service": "lock.unlock"
+     },
+     "id": "ws:lock-jammed#1",
      "row": "W-LOCK-RETRY",
      "target": {
       "kind": "flow",
@@ -17977,7 +18011,7 @@
       "kind": "flow",
       "steps": [
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "tapTwice": "Open Garage"
        },
        {
@@ -17985,7 +18019,17 @@
          "StepTiming",
          "STEP intent.start"
         ],
+        "gapFrom": "STEP pending.written",
         "times": 2
+       },
+       {
+        "appSaid": [
+         "StepTiming",
+         "STEP stop.double-tap|STEP key.double-tap stop"
+        ]
+       },
+       {
+        "waitDrawn": "Stop Garage"
        }
       ]
      }
@@ -18010,7 +18054,7 @@
        {
         "appSaid": [
          "StepTiming",
-         "STEP stop.double-tap"
+         "STEP stop.double-tap|STEP key.double-tap stop"
         ]
        }
       ]
@@ -18074,7 +18118,7 @@
       "kind": "flow",
       "steps": [
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "tapTwice": "Close Garage"
        },
        {
@@ -18082,7 +18126,17 @@
          "StepTiming",
          "STEP intent.start"
         ],
+        "gapFrom": "STEP pending.written",
         "times": 2
+       },
+       {
+        "appSaid": [
+         "StepTiming",
+         "STEP stop.double-tap|STEP key.double-tap stop"
+        ]
+       },
+       {
+        "waitDrawn": "Stop Garage"
        }
       ]
      }
@@ -18107,7 +18161,7 @@
        {
         "appSaid": [
          "StepTiming",
-         "STEP stop.double-tap"
+         "STEP stop.double-tap|STEP key.double-tap stop"
         ]
        }
       ]
@@ -18153,6 +18207,266 @@
     "haPatch": {
      "cover.garage_door": {
       "state": "open"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Shut"
+      ],
+      "outcome": "drawn",
+      "quiet": true
+     },
+     "id": "ws:garage-double-old#0",
+     "row": "W-GARAGE-OLDCARD",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "haPatch": {
+          "cover.garage_door": {
+           "state": "closed"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "apart": 0.4,
+        "tapTwice": "Close Garage"
+       },
+       {
+        "appSaid": [
+         "StepTiming",
+         "STEP opposite.double-tap open|STEP key.double-tap open"
+        ]
+       },
+       {
+        "waitDrawn": "Open Garage"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "cover.open_cover"
+     },
+     "id": "ws:garage-double-old#1",
+     "row": "W-GARAGE-OLDCARD",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "haPatch": {
+          "cover.garage_door": {
+           "state": "closed"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "apart": 0.4,
+        "tapTwice": "Close Garage"
+       },
+       {
+        "appSaid": [
+         "StepTiming",
+         "STEP opposite.double-tap open|STEP key.double-tap open"
+        ]
+       },
+       {
+        "waitDrawn": "Open Garage"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Open Garage"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:garage-double-old",
+   "method": "testWidgetState04",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "cover.garage_door": {
+      "state": "open"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Disarm"
+      ],
+      "outcome": "drawn",
+      "quiet": true
+     },
+     "id": "ws:alarm-double-check#0",
+     "row": "W-ALARM-NEWKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "ha": 500,
+         "id": "B-idle"
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "stub": {
+         "ha": 200,
+         "haPatch": {
+          "alarm_control_panel.home_alarm": {
+           "state": "armed_home"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "apart": 0.4,
+        "nth": 1,
+        "tapTwice": "Check again"
+       },
+       {
+        "appSaid": [
+         "StepTiming",
+         "STEP opposite.double-tap disarm|STEP key.double-tap disarm"
+        ]
+       },
+       {
+        "waitDrawn": "Disarm"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "outcome": "sends",
+      "service": "alarm_control_panel.alarm_disarm"
+     },
+     "id": "ws:alarm-double-check#1",
+     "row": "W-ALARM-NEWKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "ha": 500,
+         "id": "B-idle"
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "stub": {
+         "ha": 200,
+         "haPatch": {
+          "alarm_control_panel.home_alarm": {
+           "state": "armed_home"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "apart": 0.4,
+        "nth": 1,
+        "tapTwice": "Check again"
+       },
+       {
+        "appSaid": [
+         "StepTiming",
+         "STEP opposite.double-tap disarm|STEP key.double-tap disarm"
+        ]
+       },
+       {
+        "waitDrawn": "Disarm"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "tap": "Disarm"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-double-check",
+   "method": "testWidgetState05",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_home"
      }
     },
     "marker": "Front door"
@@ -18228,7 +18542,7 @@
     }
    ],
    "id": "ws:thermo-choices",
-   "method": "testWidgetState04",
+   "method": "testWidgetState05",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -18271,7 +18585,7 @@
     }
    ],
    "id": "ws:thermo-failed",
-   "method": "testWidgetState05",
+   "method": "testWidgetState06",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -18303,7 +18617,7 @@
     }
    ],
    "id": "ws:thermo-small-lit",
-   "method": "testWidgetState05",
+   "method": "testWidgetState06",
    "seed": {
     "family": "small",
     "gallery": "Thermostat",
@@ -18330,7 +18644,7 @@
     }
    ],
    "id": "ws:thermo-xxxl",
-   "method": "testWidgetState06",
+   "method": "testWidgetState07",
    "seed": {
     "contentSize": "accessibility-extra-extra-extra-large",
     "family": "medium",
@@ -18376,7 +18690,7 @@
     }
    ],
    "id": "ws:car-xxxl",
-   "method": "testWidgetState06",
+   "method": "testWidgetState07",
    "seed": {
     "contentSize": "accessibility-extra-extra-extra-large",
     "family": "medium",
@@ -18404,7 +18718,7 @@
     }
    ],
    "id": "ws:car-settings",
-   "method": "testWidgetState07",
+   "method": "testWidgetState08",
    "seed": {
     "family": "medium",
     "gallery": "Car",
@@ -18436,7 +18750,7 @@
     }
    ],
    "id": "ws:tiles-unavailable",
-   "method": "testWidgetState07",
+   "method": "testWidgetState08",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -18472,7 +18786,7 @@
     }
    ],
    "id": "ws:quick-unavailable",
-   "method": "testWidgetState08",
+   "method": "testWidgetState09",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -18561,7 +18875,7 @@
     }
    ],
    "id": "ws:lights-unavailable",
-   "method": "testWidgetState08",
+   "method": "testWidgetState09",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -18598,7 +18912,7 @@
     }
    ],
    "id": "ws:lights-pending",
-   "method": "testWidgetState09",
+   "method": "testWidgetState10",
    "seed": {
     "confirmAfter": 20,
     "family": "medium",
@@ -18635,7 +18949,7 @@
     }
    ],
    "id": "ws:lights-double",
-   "method": "testWidgetState09",
+   "method": "testWidgetState10",
    "seed": {
     "family": "medium",
     "gallery": "Lights",
@@ -18799,7 +19113,7 @@
     }
    ],
    "id": "ws:thermo-greyed",
-   "method": "testWidgetState10",
+   "method": "testWidgetState11",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -18841,7 +19155,7 @@
     }
    ],
    "id": "ws:thermo-greyed-working",
-   "method": "testWidgetState10",
+   "method": "testWidgetState11",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -18883,7 +19197,7 @@
     }
    ],
    "id": "ws:fav-double",
-   "method": "testWidgetState11",
+   "method": "testWidgetState12",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -18925,7 +19239,7 @@
     }
    ],
    "id": "ws:fav-running",
-   "method": "testWidgetState11",
+   "method": "testWidgetState12",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -19008,7 +19322,7 @@
     }
    ],
    "id": "ws:fav-noanswer",
-   "method": "testWidgetState12",
+   "method": "testWidgetState13",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -19060,7 +19374,7 @@
     }
    ],
    "id": "ws:fav-notsent",
-   "method": "testWidgetState12",
+   "method": "testWidgetState13",
    "seed": {
     "family": "medium",
     "gallery": "Favourites",
@@ -19100,7 +19414,7 @@
     }
    ],
    "id": "ws:quick-double",
-   "method": "testWidgetState13",
+   "method": "testWidgetState14",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -19142,7 +19456,7 @@
     }
    ],
    "id": "ws:quick-running",
-   "method": "testWidgetState13",
+   "method": "testWidgetState14",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -19192,7 +19506,7 @@
     }
    ],
    "id": "ws:quick-notconfirmed",
-   "method": "testWidgetState14",
+   "method": "testWidgetState15",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -19242,7 +19556,7 @@
     }
    ],
    "id": "ws:quick-notrun",
-   "method": "testWidgetState14",
+   "method": "testWidgetState15",
    "seed": {
     "family": "medium",
     "gallery": "Quick",
@@ -19325,7 +19639,7 @@
     }
    ],
    "id": "ws:thermo-limit",
-   "method": "testWidgetState15",
+   "method": "testWidgetState16",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -19366,7 +19680,7 @@
     }
    ],
    "id": "ws:thermo-working",
-   "method": "testWidgetState15",
+   "method": "testWidgetState16",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -19398,7 +19712,7 @@
     }
    ],
    "id": "ws:thermo-limit-low",
-   "method": "testWidgetState16",
+   "method": "testWidgetState17",
    "seed": {
     "family": "medium",
     "gallery": "Thermostat",
@@ -43157,5 +43471,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "07d43086198d93c30cc60198e9060d5c9e8a2b854aea8ddde6fa357ec522c1f8"
+ "tableSha256": "fc21b4ba914602c44a41e4d48881db80d692fbbd3098c801d8342e371d4e268c"
 }

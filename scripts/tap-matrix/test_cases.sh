@@ -2,6 +2,9 @@
 # cases.py's specificity lint (review item 4): generic or shared assertions fail; the real cases pass.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+# What cases.py and table.py write is what is checked in: a test added only to the written file is lost at the next --write.
+python3 -I "$here/table.py" --check >/dev/null && python3 -I "$here/cases.py" --check >/dev/null || { echo "FAIL a written file is stale: run table.py --write, then cases.py --write"; exit 1; }
+echo "ok   the written files are current"
 python3 -I - "$here" <<'PY'
 import sys; sys.path.insert(0, sys.argv[1]); import cases
 def g(*items): return [{"id": "g", "cases": [{"row": r, "target": t, "expect": e} for r, t, e in items]}]
@@ -162,7 +165,10 @@ asking = {f: t.count(".hearthDiscardGuard(") for f, t in swift.items() if ".hear
 assert sum(asking.values()) == len(cases.EDIT_SHEETS) + 1, ("an edit sheet with no case, or a case with no sheet", asking)
 assert 'noAlarmFlag = "-tapMatrixNoAlarm"' in swift["Hearth/TapMatrixSeams.swift"] and 'arguments.contains(noAlarmFlag) { config.entityId = "" }' in swift["Hearth/TapMatrixSeams.swift"]
 saves = swift["HearthCore/Sources/HearthCore/HaBrainAccount.swift"] if "HearthCore/Sources/HearthCore/HaBrainAccount.swift" in swift else open("HearthCore/Sources/HearthCore/HaBrainAccount.swift", encoding="utf-8").read()
-assert 'accountSend("PUT", .settings,' in saves and '$0 != "GET"' in eng[eng.index("var settingsSent: Int"):][:200], "a setting saved by a closed sheet isn't seen"
+counted = eng[eng.index("var settingsSent: Int"):][:400]
+assert 'accountSend("PUT", .settings,' in saves and 'accountSend("POST", .credentials,' in saves and 'method != "GET"' in counted, "a setting saved by a closed sheet isn't seen"
+endpoints = open("HearthCore/Sources/HearthCore/HaBrain.swift", encoding="utf-8").read()
+assert '/phone/\\(endpoint.phonePath)' in endpoints and all(f'"/phone/{e}"' in counted for e in ("settings", "credentials")), "an account address a sheet saves to isn't counted"
 print("ok   every edit sheet that asks is tapped, both ways out")
 # W-LIGHTS-TILE-PENDING: the second tap is inside the pending time, and the house confirms only after it.
 ttl = float(re.search(r"lightPendingTTL: TimeInterval = (\d+)", swift["HearthKit/Sources/HearthKit/LightsPending.swift"]).group(1))
@@ -273,6 +279,10 @@ for gid, g in seeds.items():
 assert again == 41, again
 tap, wait, seen_ = {"tap": "Leave"}, {"wait": 1.6}, {"expectDrawn": ["Tap Leave again", "Not yet"]}
 assert unseen([tap, wait, tap]) == [2] and unseen([tap, seen_, tap, wait, tap]) == [4] and unseen([tap, wait, seen_, tap]) == []
+# Lock and Unlock swapped in the card would be seen only by what each key sends: each has a case that taps it and judges its command.
+for row, label, service in (("W-LOCK-LOCK", "Lock Front Door", "lock.lock"), ("W-LOCK-UNLOCK", "Unlock Front Door", "lock.unlock")):
+    assert any(c["row"] == row and c["target"].get("steps") == [{"tap": label}] and c["expect"].get("outcome") == "sends" and c["expect"].get("service") == service
+               for g in seeds.values() for c in g["cases"]), f"no case taps {label} and judges {service}"
 # An engine skips a step it doesn't know, in silence: every step type must be one that its surface's own engine reads.
 import re
 engine = open("HearthTapMatrixTests/TapMatrixEngine.swift", encoding="utf-8").read()
@@ -286,9 +296,9 @@ for gid, g in seeds.items():
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
             if "within" in s: assert g["surface"] != "cp-lock" and set(s) == {"tap", "within"} and i, ("within limits a tap after another", gid, c["row"]); s = {"tap": s["tap"]}
-            if "tapTwice" in s: assert set(s) == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and c["expect"].get("count") == 1, ("two taps, one command", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
-            if "times" in s: assert set(s) == {"appSaid", "times"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
-            if "appSaid" in s: assert i == len(steps) - 1 and any(k in steps[i - 1] for k in ("tap", "tapTwice")), ("the app's log is read for the last tap", gid, c["row"])
+            if "tapTwice" in s: assert set(s) - {"nth"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
+            if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
+            if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
             kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service"} if "tapHeld" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
@@ -395,7 +405,7 @@ with tempfile.TemporaryDirectory() as d:
     line = lambda t, m: json.dumps({"timestamp": f"2026-12-22 13:50:{t:02d}.500000-0800", "eventMessage": m})
     at = 1797976235.0   # 13:50:35 there
     lines = ["Filtering the log data", line(30, "tile tap sends nothing: used"), line(36, "tile tap sends nothing: used"), line(37, "tile command done"), "", '{"count": 3}']
-    assert stub.said_since(lines, "tile tap sends nothing", at) == 1 and stub.said_since(lines, "tile tap", at - 10) == 2 and stub.said_since(lines, "none", 0) == 0
+    assert len(stub.said_since(lines, "tile tap sends nothing", at)) == 1 and len(stub.said_since(lines, "tile tap", at - 10)) == 2 and stub.said_since(lines, "none", 0) == [] and len(stub.said_since(lines, "none|tile tap", at - 10)) == 2
     assert stub.lock_tile_record(False) is None and stub.lock_tile_record(True), "with no Simulator nothing can be locked, and it says so"
     assert stub.app_said("TileRun", "x", 0) is None, "with no Simulator its log can't be read"
     server.shutdown(); server.server_close()
