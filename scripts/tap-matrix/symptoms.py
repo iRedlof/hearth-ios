@@ -64,9 +64,9 @@ def own_call(expect, label):
 
 
 def _is_for(expect, call):
-    """TapMatrix.StubLog.isFor: the device the case names, with its temperature or mode; no device named takes none."""
+    """TapMatrix.StubLog.isFor: the device the case names, with its temperature or mode; no device named takes none, nor a mode the case doesn't name."""
     return (isinstance(call, dict) and expect.get("entity") is not None and call.get("entity") == expect["entity"]
-            and all(call.get(k) == expect[k] for k in ("temperature", "mode") if k in expect))
+            and call.get("mode") == expect.get("mode") and ("temperature" not in expect or call.get("temperature") == expect["temperature"]))
 
 
 def _declared(expect, facts):
@@ -229,6 +229,7 @@ def _send_examples():
                (f"{service} on another device", False, e("sends", service=service, entity=right), [f"{service} {wrong}"]))],
            ("one degree up", True, warmer, ["climate.set_temperature climate.hallway t=73"]), ("one down for one up", False, warmer, ["climate.set_temperature climate.hallway t=71"]),
            ("no temperature", False, warmer, ["climate.set_temperature climate.hallway"]), ("the other thermostat", False, warmer, ["climate.set_temperature climate.climate t=73"]),
+           ("one up, with a mode nobody asked for", False, warmer, ["climate.set_temperature climate.hallway t=73 m=cool"]),
            ("the mode's key", True, cool, ["climate.set_hvac_mode climate.hallway m=cool"]), ("another mode", False, cool, ["climate.set_hvac_mode climate.hallway m=heat"]),
            ("no mode", False, cool, ["climate.set_hvac_mode climate.hallway"]),
            *[x for word in TARGETED for x in (

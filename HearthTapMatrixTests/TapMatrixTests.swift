@@ -2481,6 +2481,19 @@ final class TapMatrixTests: XCTestCase {
   {
    "expect": {
     "entity": "climate.hallway",
+    "outcome": "sends",
+    "service": "climate.set_temperature",
+    "temperature": 73.0
+   },
+   "log": [
+    "climate.set_temperature climate.hallway t=73 m=cool"
+   ],
+   "name": "one up, with a mode nobody asked for",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
     "mode": "cool",
     "outcome": "sends",
     "service": "climate.set_hvac_mode"

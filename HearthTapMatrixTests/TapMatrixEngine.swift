@@ -4259,7 +4259,7 @@ final class TapMatrix {
         /// A call to the device (with the temperature or mode) the case names; a case that names no device takes none.
         static func isFor(_ expect: [String: Any], body: [String: Any]) -> Bool {
             guard let entity = expect["entity"] as? String, Self.entity(body) == entity else { return false }
-            if let mode = expect["mode"] as? String, body["hvac_mode"] as? String != mode { return false }
+            if body["hvac_mode"] as? String != expect["mode"] as? String { return false }   // a mode the case doesn't name is no part of it
             if let degrees = expect["temperature"] as? Double, (body["temperature"] as? NSNumber)?.doubleValue != degrees { return false }
             return true
         }
