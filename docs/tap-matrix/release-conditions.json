@@ -1,0 +1,29 @@
+{
+ "conditions": [
+  {
+   "row": "W-ALARM-SAFETY-ARM",
+   "what": "with Safety alerts on and a panel that never confirms, one tap on Arm home sends alarm_arm_home exactly twice, the second 20 to 100 s after the first, and never a third",
+   "service": "alarm_control_panel/alarm_arm_home",
+   "times": 2,
+   "secondAfter": [
+    20,
+    100
+   ],
+   "watch": 95,
+   "by": "glimpse-82",
+   "date": "2026-12-23",
+   "ruling": "Coordinator ruling, 2026-12-23: the night may start without the two Safety cases, but both must pass, unrecorded, on the same app build before the TestFlight goes out."
+  },
+  {
+   "row": "W-ALARM-SAFETY-DISARM",
+   "what": "with Safety alerts on and a panel that never confirms, one tap on Disarm sends alarm_disarm exactly once",
+   "service": "alarm_control_panel/alarm_disarm",
+   "times": 1,
+   "secondAfter": null,
+   "watch": 95,
+   "by": "glimpse-82",
+   "date": "2026-12-23",
+   "ruling": "Coordinator ruling, 2026-12-23: the night may start without the two Safety cases, but both must pass, unrecorded, on the same app build before the TestFlight goes out."
+  }
+ ]
+}

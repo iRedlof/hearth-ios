@@ -192,17 +192,6 @@ light = next(w for w in cases.WIDGET_STATES if w[0] == "lights-pending")
 second, proof = light[5][0][1]["steps"][-2:]
 assert proof == cases.LIGHT_REPEAT and all(f'"{w}"' in swift["Shared/LightToggleIntent.swift"] for w in proof["appSaid"]), "nothing proves that the second tap landed"
 assert second["within"] < ttl < light[4]["confirmAfter"], "the second tap isn't on a pending light"
-# Safety alerts (#333): one case alone may see a command sent twice, that exact number, and it is watched until no Arm can still come. No
-# other alarm, lock or garage command may be sent more than once.
-import symptoms as judge
-twice = [(g, c) for g in cases.cases() for c in g["cases"] if "secondAfter" in c["expect"]]
-assert [(g["id"], c["row"], c["expect"]["count"], c["expect"]["secondAfter"], g["seed"].get("safetyAlerts")) for g, c in twice] == [("ws:alarm-safety-arm", "W-ALARM-SAFETY-ARM", 2, [20, 100], True)], twice
-house = [(c["row"], c["expect"].get("count", 1)) for g in cases.cases() for c in g["cases"] if (c["expect"].get("service") or "").split(".")[0] in ("alarm_control_panel", "lock", "cover")]
-assert [r for r, n in house if n != 1] == ["W-ALARM-SAFETY-ARM"] and ("W-ALARM-SAFETY-DISARM", 1) in house, house
-assert {g["method"] for g in cases.cases() if g["seed"].get("safetyAlerts")} == {"testWidgetSafetyAlerts"} and all(c["target"]["steps"][-1] == {"waitSinceTap": 100} for _, _, items in cases.SAFETY_STATES for c in [{"target": i[1]} for i in items])
-arm = twice[0][1]["expect"]; call = {"service": arm["service"], "entity": arm["entity"]}
-sent = lambda *at, **k: judge.send_problem(arm, dict({"sent": [arm["service"]] * len(at), "opens": [], "rechecks": [], "calls": [call] * len(at), "times": list(at)}, **k))
-assert sent(5.0, 26.0) is None and all(sent(*at) for at in ((5.0,), (5.0, 24.9), (5.0, 105.1), (5.0, 26.0, 47.0))) and sent(5.0, 26.0, times=None), "the second Arm's time"
 print("ok   the pending light: tapped again within its pending time, confirmed after it")
 # The tiles' steps (#307): the words the cases tap and the log lines they rest on are the app's own.
 run, look = swift["Shared/TileRunRuntime.swift"], swift["HearthKit/Sources/HearthKit/TileRun.swift"]
@@ -336,7 +325,6 @@ for gid, g in seeds.items():
             if "within" in s: assert g["surface"] != "cp-lock" and set(s) == {"tap", "within"} and i, ("within limits a tap after another", gid, c["row"]); s = {"tap": s["tap"]}
             if "tapTwice" in s: assert set(s) - {"nth"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
             if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
-            if "alertSaid" in s: assert set(s) == {"alertSaid", "lookFor", "never"} and "tap" in steps[i - 1], ("a notification is looked for right after the tap it is about", gid, c["row"]); s = {"alertSaid": s["alertSaid"]}
             if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
             kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar", "notifies", "asks", "to"} if "settingTap" in s else set()) - ({"is"} if "settingRead" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
@@ -773,9 +761,8 @@ assert all(e.get("calls") or e.get("entity") for e in rules), "a rule that sends
 tried = 0
 for name, want in every:
     if want["outcome"] not in ("sends", "appSends"): continue
-    good, bad = bad_sends(want); at = {"times": [5.0, 26.0]} if "secondAfter" in want else {}   # W-ALARM-SAFETY-ARM: its second send's time is judged too
-    assert symptoms.send_problem(want, dict(symptoms.log_facts(good), **at)) is None, (name, want, good)
-    for log in bad: assert symptoms.send_problem(want, dict(symptoms.log_facts(log), **at)), (name, want, log); tried += 1
+    good, bad = bad_sends(want); assert symptoms.send_problem(want, symptoms.log_facts(good)) is None, (name, want, good)
+    for log in bad: assert symptoms.send_problem(want, symptoms.log_facts(log)), (name, want, log); tried += 1
     old = {k: v for k, v in symptoms.log_facts(good).items() if k not in ("calls", "chargers")}
     assert symptoms.send_problem(want, old), (name, "facts that don't say the target passed")
 print(f"ok   exact targets: every send names its device, charger, temperature or mode; {tried} sends to another one are refused")

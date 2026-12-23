@@ -86,14 +86,6 @@ def _is_for(expect, call):
             and call.get("mode") == expect.get("mode") and ("temperature" not in expect or call.get("temperature") == expect["temperature"]))
 
 
-def _spaced(expect, times):
-    """TapMatrix.StubLog.spacingFault: the second of exactly two calls came within [at least, at most] seconds of the first."""
-    window = expect.get("secondAfter")
-    if window is None:
-        return True
-    return isinstance(times, list) and len(times) == 2 and window[0] <= times[1] - times[0] <= window[1]
-
-
 def _declared(expect, facts):
     """Whether what was sent is exactly what the case declares (TapMatrix.StubLog.matches)."""
     sent, want = facts["sent"], expect.get("count", 1)
@@ -106,8 +98,7 @@ def _declared(expect, facts):
     if expect.get("service") is not None:
         calls = facts.get("calls")
         return (len(services) == want and not commands and all(expect["service"] in s for s in services)
-                and isinstance(calls, list) and [c.get("service") for c in calls] == services and all(_is_for(expect, c) for c in calls)
-                and _spaced(expect, facts.get("times")))
+                and isinstance(calls, list) and [c.get("service") for c in calls] == services and all(_is_for(expect, c) for c in calls))
     return False
 
 

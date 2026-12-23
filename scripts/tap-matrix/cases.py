@@ -849,20 +849,6 @@ def PAGES(*tiles):
     return steps
 
 
-# Safety alerts on (#333): an Arm the panel never confirms is sent once more by Hearth itself; a Disarm never is. The panel stays as it was
-# all the time (the stub confirms nothing). From #333's code: ten looks 2 s apart, then the second Arm at once, so 20 s after the first at
-# the earliest; it may leave up to 90 s after the tap (armRetryMaySend), and its request gives up after 10 s. So 100 s after the tap no Arm
-# can still come, and the log is read after that.
-SAFETY_WATCH = 90 + 10
-SAFETY_STATES = [
-    ("alarm-safety-arm", {}, [
-        ("W-ALARM-SAFETY-ARM", flow(TAP("Arm home"), {"alertSaid": "Home alarm won't arm (Home)", "lookFor": 70, "never": "Couldn't confirm the alarm armed"},
-                                    {"waitSinceTap": SAFETY_WATCH}),
-         ONE("alarm_control_panel.alarm_arm_home", ALARM, count=2, secondAfter=[10 * 2, SAFETY_WATCH], then=["Try again: Arm home"]))]),
-    ("alarm-safety-disarm", {"haPatch": {ALARM: {"state": "armed_home"}}}, [
-        ("W-ALARM-SAFETY-DISARM", flow(TAP("Disarm"), {"waitSinceTap": SAFETY_WATCH}),
-         ONE("alarm_control_panel.alarm_disarm", ALARM, count=1, then=["Try again: Disarm"]))]),
-]
 WIDGET_STATES = [
     # (id, gallery, family, marker, seed extras, cases)
     ("alarm-unconfirmed", "Home Alarm", "medium", "Front door", {}, [
@@ -1682,10 +1668,6 @@ def cases():
         add_group(f"ws:{sid}", f"testWidgetState{i // 2:02d}", "widget",
                   dict({"gallery": gallery, "family": family, "marker": marker}, **extra), items,
                   extra={"tellApart": WIDGETS[gallery + ("#small" if family == "small" else "")]["identity"]})
-    for sid, extra, items in SAFETY_STATES:   # a method of their own: Safety alerts are on for all of it (safety_alerts.py)
-        add_group(f"ws:{sid}", "testWidgetSafetyAlerts", "widget",
-                  dict({"gallery": "Home Alarm", "family": "medium", "marker": "Front door", "safetyAlerts": True}, **extra), items,
-                  extra={"tellApart": WIDGETS["Home Alarm"]["identity"]})
     for i, (title, spec) in enumerate(WIDGETS_SIGNED_OUT.items()):
         add_group(f"w:{title}:ha-401", f"testWidgetSignedOut{i:02d}", "widget",
                   {"gallery": title, "family": "medium", "marker": spec["marker"], "ha": 401}, SIGNED_OUT_CASES.get(title, []), spec["rules"],
@@ -2066,14 +2048,6 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertEqual(TapMatrix.operations(of: ["kind": "key", "label": "Stay"], expect: [:], keys: keys), ["alarm_control_panel.alarm_arm_home"])
         XCTAssertEqual(TapMatrix.operations(of: ["kind": "flow", "steps": [["tap": "Stay"], ["wait": 1.0], ["tap": "Try again: Stay"]]], expect: [:], keys: keys).count, 2)
         XCTAssertEqual(TapMatrix.operations(of: ["kind": "text", "label": "Checked"], expect: [:], keys: keys), [])
-        // The one Arm that Hearth sends again: exactly two, and only where the case says so.
-        let arm = "alarm_control_panel.alarm_arm_home", stay: [String: Any] = ["kind": "flow", "steps": [["tap": "Stay"]]]
-        let two = TapMatrix.operations(of: stay, expect: ["service": arm, "count": 2, "secondAfter": [20.0, 100.0]], keys: keys)
-        XCTAssertEqual(two, [arm, arm]); XCTAssertTrue(TapMatrix.expected([arm, arm], by: two)); XCTAssertFalse(TapMatrix.expected([arm, arm, arm], by: two), "a third Arm")
-        XCTAssertEqual(TapMatrix.operations(of: stay, expect: ["service": arm, "count": 2], keys: keys), [arm], "a count alone allowed a second")
-        let window: [String: Any] = ["secondAfter": [20.0, 100.0]]
-        XCTAssertNil(TapMatrix.StubLog.spacingFault(window, times: [5, 26])); XCTAssertNil(TapMatrix.StubLog.spacingFault([:], times: []))
-        for times in [[5.0, 24.9], [5, 105.1], [5], [5, 26, 47], []] {{ XCTAssertNotNil(TapMatrix.StubLog.spacingFault(window, times: times), "\\(times)") }}
         XCTAssertTrue(TapMatrix.expected(["lock.unlock"], by: ["lock.unlock"])); XCTAssertFalse(TapMatrix.expected(["lock.unlock"], by: []))
         XCTAssertFalse(TapMatrix.expected(["lock.unlock", "lock.unlock"], by: ["lock.unlock"]), "sent twice")
         XCTAssertFalse(TapMatrix.namesItsButton(["kind": "button", "row": "W-ALL-TAP"])); XCTAssertTrue(TapMatrix.namesItsButton(["match": "^Stay$"]))
