@@ -110,11 +110,13 @@ enum HouseNotify {
     /// Useful for clearing all leaveby- or travel- notifications before rescheduling.
     ///
     /// - Parameter prefix: ID prefix to match (e.g., "leaveby-", "travel-")
-    static func cancelAll(prefix: String) async {
+    static func cancelAll(prefix: String) async { await cancelAll { $0.hasPrefix(prefix) } }
+
+    static func cancelAll(where goes: @Sendable (String) -> Bool) async {
         let center = UNUserNotificationCenter.current()
         let pending = await center.pendingNotificationRequests()
         let matching = pending
-            .filter { $0.identifier.hasPrefix(prefix) }
+            .filter { goes($0.identifier) }
             .map { $0.identifier }
         cancel(ids: matching)
     }

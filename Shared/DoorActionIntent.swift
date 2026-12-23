@@ -296,7 +296,6 @@ enum GarageCloseSafety {
     private static let readEvery: TimeInterval = 10
     /// A failed read is tried once more this soon, then the next round waits `readEvery`.
     private static let retryAfter: TimeInterval = 1
-    private static let unconfirmedPrefix = "safety-garage-close-unconfirmed-"
 
     /// The store's record, or nil with the failure logged (callers have a fallback for nil).
     static func snapshot(_ store: HaStateStore) -> HaStoreSnapshot? {
@@ -312,15 +311,15 @@ enum GarageCloseSafety {
         guard HouseFeaturesStore.safetyEnabled, let at = garageCloseUnconfirmedAt(operation) else { return }
         let after = at.timeIntervalSinceNow
         guard after > 0 else { return }
-        HouseNotify.schedule(id: unconfirmedPrefix + operation.id, title: GarageSafetyText.unconfirmed,
+        HouseNotify.schedule(id: GarageSafetyText.unconfirmedPrefix + operation.id, title: GarageSafetyText.unconfirmed,
                              body: GarageSafetyText.unconfirmedBody, after: after)
     }
 
-    static func cancelAllUnconfirmed() async { await HouseNotify.cancelAll(prefix: unconfirmedPrefix) }
+    static func cancelAllUnconfirmed() async { await HouseNotify.cancelAll(prefix: GarageSafetyText.unconfirmedPrefix) }
 
     /// A read found the garage closed, or its definite failure was posted: the bound's alert goes.
     static func cancelUnconfirmed(_ operationID: String) {
-        HouseNotify.cancel(ids: [unconfirmedPrefix + operationID])
+        HouseNotify.cancel(ids: [GarageSafetyText.unconfirmedPrefix + operationID])
     }
 
     /// Posts a Close's owed "Garage didn't close" once (`takeGarageCloseAlert`), from whichever

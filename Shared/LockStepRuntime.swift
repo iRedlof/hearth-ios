@@ -224,13 +224,13 @@ enum LockStepRuntime {
                     send: { command in
                         attempt.preflight(ended: .now)
                         // Each retry send, claimed under the store's lock: still this step's retry.
-                        guard stillOurs(), attempt.inTime(id: id),
+                        guard stillOurs(), HouseFeaturesStore.safetyEnabled, attempt.inTime(id: id),
                               try store.claimLockSafetyRetrySend(expectedScope: scope, operationID: id) else {
                             throw WidgetNotSent()
                         }
                         try await widgetSendClassifying({
                             try await client.callService(domain: command.domain, service: command.service,
-                                entityId: command.entityID, isAuthorized: { stillOurs() && attempt.inTime(id: id) })
+                                entityId: command.entityID, isAuthorized: { stillOurs() && HouseFeaturesStore.safetyEnabled && attempt.inTime(id: id) })
                         }, unknown: { unknown.set() })
                     },
                     wait: { try await Task.sleep(for: .seconds(2)) }, confirmationAttempts: 1)
