@@ -318,6 +318,8 @@ assert set(strip) == set(__import__("re").findall(r'"([^"]+)"', kinds)) - {"Alar
 for tile, want in strip.items(): assert want["title"].rstrip(", ") in words, (tile, want)
 titles_ = [w["title"] for w in strip.values()]
 assert not [(a, b) for a in titles_ for b in titles_ if a is not b and a.startswith(b)], "two tiles share their proof"
+tap = open("HearthTapMatrixTests/TapMatrixEngine.swift", encoding="utf-8").read().split("private func tapStripTile(")[1].split("\n    }\n")[0]
+assert tap.count("tapStill(") == 1 and "return tapStill(at.el, name: name, was: at.match)" in tap, "a tile is tapped only as it was just read: never the heading's own Add"
 print("ok   every label the cases tap in the app is one of its own words")
 print("ok   a key's word is tapped again only once its step is seen drawn (the early taps: then 'Tap again')")
 # The Lock Screen's words are the drawn ones, from the app's own source (testLiveActivity12, 2026-12-22: it looked for the spoken one).

@@ -3159,7 +3159,13 @@ final class TapMatrix {
         while last == nil, Date() < until { Thread.sleep(forTimeInterval: 0.5); last = tile() }
         for _ in 0..<12 {
             guard let at = last else { lastAmbiguity = "NOT IN THE ROW: \(name), once, between 'Your widgets' and 'Connections'"; return false }
-            guard let drag = Self.stripDrag(at.match.frame, screen: springboard.frame) else { return tapStill(at.el, name: name) }
+            guard let drag = Self.stripDrag(at.match.frame, screen: springboard.frame) else {
+                // At rest first (two equal reads), then tapped only as the tile just read: a query's element is looked up
+                // again at the tap, and the heading's own "Add" opens the same page.
+                Thread.sleep(forTimeInterval: 0.3)
+                if let again = tile(), !Self.samePlace(again.match, at.match) { last = again; continue }
+                return tapStill(at.el, name: name, was: at.match)
+            }
             let middle = coordinate(CGPoint(x: springboard.frame.midX - drag / 2, y: at.match.frame.midY))
             middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: drag, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.2)
             Thread.sleep(forTimeInterval: 0.6)
