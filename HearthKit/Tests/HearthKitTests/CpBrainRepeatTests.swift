@@ -67,6 +67,23 @@ import Testing
         #expect(first.sent == [Self.id] && first.reads == 1, "a first tap reads nothing before it is sent")
     }
 
+    /// Two waits on one id: the one without an answer never writes over the end the other one read.
+    @Test(arguments: [CpBrainCommandResult.failed(CpBrainCommandText.timeout), .stillRunning])
+    func aKnownEndStays(late: CpBrainCommandResult) throws {
+        for known in [CpBrainCommandResult.done, .failed("Not in line")] {
+            try store(sent("still"), ended: known) {
+                let kept = $0.latest(scope: F.scope)
+                try $0.finish(requestId: Self.id, result: late, at: F.t0.addingTimeInterval(5))
+                #expect($0.latest(scope: F.scope) == kept && kept != nil)
+            }
+        }
+        // The other way round, the known end is written.
+        try store(sent("still"), ended: late) {
+            try $0.finish(requestId: Self.id, result: .done, at: F.t0.addingTimeInterval(5))
+            #expect($0.latest(scope: F.scope)?.done == true)
+        }
+    }
+
     private func sent(_ word: String, _ target: HaBrainTarget? = C.offerTarget, minutes: Int? = nil) -> CpBrainCommandFeedback.Sent {
         .init(.action(word, snoozeMinutes: minutes)!, target: target)
     }
