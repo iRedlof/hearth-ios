@@ -8,7 +8,7 @@ struct CarReadingsRuntime: Sendable {
     let state: HaStateStore?
     var request: (@Sendable () async throws -> String)?
     var reloadWidget: @MainActor @Sendable () -> String = {
-        WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.car")
+        WidgetReloads.changed(kind: "com.rohit.hearth.car")
         return "Refresh requested. Return to your Home Screen and open the new widget reading."
     }
     #if DEBUG

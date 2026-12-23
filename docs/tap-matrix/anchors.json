@@ -5,15 +5,8 @@
    "DL-DETAILS"
   ],
   "HearthWidgets/HearthWidgetBundle.swift::CompactThermostatEntryView.body::widget-url::thermostatReadingsURL": [
-   "W-THERMO-BLANK",
-   "W-THERMO-LITKEY",
    "W-THERMO-LOCKRECT",
    "W-THERMO-LOCKCIRC",
-   "DL-THERMO"
-  ],
-  "HearthWidgets/HearthWidgetBundle.swift::ThermostatBeaconEntryView.body::widget-url::thermostatReadingsURL": [
-   "W-THERMO-BLANK",
-   "W-THERMO-REFRESH-NOORIGIN",
    "DL-THERMO"
   ],
   "Shared/AlarmBeaconView.swift::AlarmBeaconView.actionLabel::key-face::BeaconPanelKey": [
@@ -54,9 +47,6 @@
   "Shared/AlarmBeaconView.swift::AlarmBeaconView.heldDoorKey::button-intent::LockCheckAgainIntent": [
    "W-LOCK-CHECK"
   ],
-  "Shared/AlarmBeaconView.swift::AlarmBeaconView.recoveryKey::button-intent::HaSetupIntent": [
-   "W-ALL-SETUP"
-  ],
   "Shared/AlarmCompactDoorRow.swift::AlarmCompactDoorLabel.body::hit-shape::frameMin": [
    "W-ALL-EDGE"
   ],
@@ -77,25 +67,30 @@
    "CPB-ALL-REFRESH"
   ],
   "Shared/BeaconFreshness.swift::BeaconFreshness.body::button-intent::WidgetRefreshIntent": [
-   "W-ALL-REFRESH"
+   "W-ALL-REFRESH",
+   "W-THERMO-REFRESH-NOORIGIN"
   ],
-  "Shared/BeaconFreshness.swift::BeaconFreshness.body::invalidatable-label::invalidatableContent": [
+  "Shared/BeaconFreshness.swift::BeaconFreshness.body::invalidatable-label::waitingLook": [
    "CPB-ALL-TEXT",
    "W-ALL-STAMP"
-  ],
-  "Shared/BeaconFreshness.swift::BeaconFreshness.refreshLabel::invalidatable-label::invalidatableContent": [
-   "W-ALL-REFRESH",
-   "CPB-ALL-REFRESH"
   ],
   "Shared/CarBeaconView.swift::CarBeaconView.actionLabel::key-face::BeaconPanelKey": [
    "W-CAR-TESLA",
    "W-ALL-SETUP"
   ],
-  "Shared/CarBeaconView.swift::CarBeaconView.openTesla::button-intent::HaSetupIntent": [
-   "W-ALL-SETUP",
-   "W-CAR-SETTINGS"
-  ],
   "Shared/CarBeaconView.swift::CarBeaconView.openTesla::link::URL(string: \"tesla://\")!": [
+   "W-CAR-TESLA",
+   "DL-TESLA"
+  ],
+  "Shared/CarBeaconView.swift::CarReadableSummary.keys::button-intent::WidgetRefreshIntent": [
+   "W-CAR-XXXL-REFRESH",
+   "W-ALL-REFRESH"
+  ],
+  "Shared/CarBeaconView.swift::CarReadableSummary.keys::hit-shape::frameMin": [
+   "W-ALL-EDGE"
+  ],
+  "Shared/CarBeaconView.swift::CarReadableSummary.keys::link::URL(string: \"tesla://\")!": [
+   "W-CAR-XXXL-REFRESH",
    "W-CAR-TESLA",
    "DL-TESLA"
   ],
@@ -104,9 +99,10 @@
    "W-CAR-XXXL-REFRESH",
    "DL-CAR"
   ],
-  "Shared/CarBeaconView.swift::CarWidgetPresentation.body::widget-url::destination": [
-   "W-CAR-BLANK",
-   "DL-CAR"
+  "Shared/CompactThermostat/CompactThermostatMediumView.swift::CompactThermostatMessageView.key::button-intent::HaSetupIntent": [
+   "W-ALL-SETUP",
+   "W-ALL-TAPTO",
+   "DL-HASETUP"
   ],
   "Shared/CompactThermostat/CompactThermostatParts.swift::CtKey.body::button-intent::intent": [
    "W-THERMO-STEP",
@@ -115,6 +111,13 @@
   ],
   "Shared/CompactThermostat/CompactThermostatParts.swift::CtKey.body::hit-shape::contentShape": [
    "W-ALL-EDGE"
+  ],
+  "Shared/CompactThermostat/CompactThermostatSmallView.swift::CompactThermostatSmallView.reading::hit-shape::contentShape": [
+   "W-ALL-EDGE"
+  ],
+  "Shared/CompactThermostat/CompactThermostatSmallView.swift::CompactThermostatSmallView.reading::link::readingsLink": [
+   "W-THERMO-TITLE",
+   "DL-THERMO"
   ],
   "Shared/CpBeaconView.swift::CpBeaconView.openKey::link::URL(string: \"chargepoint://\")!": [
    "CPB-IDLE-OPEN",
@@ -359,7 +362,7 @@
   "Shared/CpCard/CpCardView.swift::CpCardKeyButton.routed::link::cpUpdateHearthLink": [
    "CPB-UPDATE"
   ],
-  "Shared/CpCard/CpCardView.swift::CpCardView.header::invalidatable-label::invalidatableContent": [
+  "Shared/CpCard/CpCardView.swift::CpCardView.header::invalidatable-label::waitingLook": [
    "CPW-ALL-STAMP"
   ],
   "Shared/CpCard/CpCardView.swift::CpCardView.keyRow::key-face::BeaconPanelKey": [
@@ -382,7 +385,7 @@
    "CPB-JOINSTEP-AUTORUN",
    "CPB-STEP-LOADING"
   ],
-  "Shared/CpConfirmStepView.swift::CpConfirmStepView.body::invalidatable-label::invalidatableContent": [
+  "Shared/CpConfirmStepView.swift::CpConfirmStepView.body::invalidatable-label::waitingLook": [
    "CPB-STEP-LOADING",
    "CPB-JOINSTEP-JOIN",
    "CPB-JOINSTEP-AUTORUN"
@@ -454,11 +457,49 @@
    "CPW-ALL-EDGE",
    "CPB-ALL-EDGE"
   ],
-  "Shared/Panels/BeaconPanelHeader.swift::BeaconPanelHeader.row::hit-shape::frameMin": [
+  "Shared/GrownKey.swift::GrownKey.body::button-intent::intent": [
+   "W-ALARM-ARM",
+   "W-ALARM-DISARM",
+   "W-LOCK-UNLOCK",
+   "W-LOCK-LOCK",
+   "W-GARAGE-OPEN",
+   "W-GARAGE-CLOSE",
+   "W-GARAGE-STOP",
+   "W-THERMO-STEP"
+  ],
+  "Shared/GrownKey.swift::GrownKey.body::hit-shape::contentShape": [
    "W-ALL-EDGE"
   ],
-  "Shared/Panels/BeaconPanelMore.swift::BeaconPanelMore.body::button-intent::HaSetupIntent": [
-   "W-ALL-MORE"
+  "Shared/Panels/BeaconFixKey.swift::BeaconFixKey.body::button-intent::HaSetupIntent": [
+   "W-ALL-SETUP",
+   "W-CAR-SETTINGS",
+   "DL-HASETUP"
+  ],
+  "Shared/Panels/BeaconFixKey.swift::BeaconFixKey.body::key-face::BeaconPanelKey": [
+   "W-ALL-SETUP",
+   "W-CAR-SETTINGS"
+  ],
+  "Shared/Panels/BeaconFixKey.swift::BeaconFixKey.body::key-face::BeaconPanelKey#2": [
+   "W-ALL-SETUP",
+   "W-CAR-SETTINGS"
+  ],
+  "Shared/Panels/BeaconPanelBody.swift::BeaconPanelBody.column::hit-shape::frameMin": [
+   "W-ALL-EDGE"
+  ],
+  "Shared/Panels/BeaconPanelBody.swift::BeaconPanelBody.column::hit-shape::frameMin#2": [
+   "W-ALL-EDGE"
+  ],
+  "Shared/Panels/BeaconPanelHeader.swift::BeaconPanelHeader.linked::hit-shape::contentShape": [
+   "W-ALL-EDGE"
+  ],
+  "Shared/Panels/BeaconPanelHeader.swift::BeaconPanelHeader.linked::link::titleLink": [
+   "W-CAR-TITLE",
+   "W-THERMO-TITLE",
+   "DL-CAR",
+   "DL-THERMO"
+  ],
+  "Shared/Panels/BeaconPanelHeader.swift::BeaconPanelHeader.row::hit-shape::frameMin": [
+   "W-ALL-EDGE"
   ],
   "Shared/Panels/BeaconPanelPrompt.swift::BeaconPanelPrompt.body::button-intent::HaSetupIntent": [
    "W-ALL-SETUP"
@@ -484,8 +525,13 @@
    "W-LIGHTS-PAGE",
    "W-ALL-DISABLED"
   ],
-  "Shared/Panels/LightsTile.swift::PendingContent.body::invalidatable-label::invalidatableContent": [
+  "Shared/Panels/LightsTile.swift::LightsTile.body::invalidatable-label::waitingLook": [
    "W-LIGHTS-TILE-PENDING"
+  ],
+  "Shared/Panels/UsableKey.swift::UsableKey.body::button-intent::intent": [
+   "W-THERMO-STEP",
+   "W-LIGHTS-PAGE",
+   "W-ALL-DISABLED"
   ],
   "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.choiceRow::button-intent::ClimateInlineChoiceIntent": [
    "W-THERMO-CHOICE"
@@ -498,9 +544,6 @@
   ],
   "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.pickerButton::button-intent::ClimatePickerIntent": [
    "APP-THERMO"
-  ],
-  "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.recoveryKey::button-intent::HaSetupIntent": [
-   "W-ALL-SETUP"
   ],
   "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.setpointRow::button-intent::ClimateSetpointIntent": [
    "W-THERMO-STEP",
@@ -523,6 +566,23 @@
   ],
   "Shared/WidgetGalleryView.swift::WidgetGalleryView.selectorLabel::hit-shape::contentShape": [
    "APP-GALLERY",
+   "W-ALL-EDGE"
+  ],
+  "Shared/WidgetTapCatcher.swift::WidgetTapCatcher.body::button-intent::WidgetBlankTapIntent": [
+   "W-ALL-BLANK",
+   "W-CAR-BLANK",
+   "W-THERMO-BLANK",
+   "W-ALL-STAMP",
+   "W-ALL-PLACEHOLDER",
+   "W-ALL-WORKING",
+   "W-ALL-TAPTO",
+   "W-ALL-MORE",
+   "W-THERMO-LITKEY",
+   "W-THERMO-FAILED",
+   "W-LIGHTS-UNAVAIL",
+   "W-TILE-UNAVAIL"
+  ],
+  "Shared/WidgetTapCatcher.swift::WidgetTapCatcher.body::hit-shape::contentShape": [
    "W-ALL-EDGE"
   ]
  },

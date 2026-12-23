@@ -18,6 +18,10 @@ struct LockCheckAgainIntent: AppIntent {
     init(scope: String, operation: String) { self.scope = scope; self.operation = operation }
 
     func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: LockStepRuntime.kind) { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
         guard !scope.isEmpty, !operation.isEmpty, let store = HaConfigStore.store else { return .result() }
         _ = try store.recheckLockOperation(expectedScope: scope, operationID: operation)
         RefreshTurnsStore.bump(kind: LockStepRuntime.kind)
@@ -42,7 +46,7 @@ enum LockStepRuntime {
     }
 
     private static func notify() async {
-        WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        WidgetReloads.changed(kind: kind)
         await MainActor.run { RefreshSignal.shared.bump() }
     }
 

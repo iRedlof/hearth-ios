@@ -22,7 +22,10 @@ public struct ActivityPanelView: View {
             BeaconStatusRail(panel.rail, compactGlyph: true)
         } surface: {
             BeaconPanelBody(title: "Activity", kind: "com.rohit.hearth.activity", checked: panel.checked,
-                            notice: panel.notice, prompt: panel.prompt) {
+                            notice: panel.notice, prompt: panel.prompt,
+                            // QA-154: one row with its one line, as `ActivityPanelRowView` draws it.
+                            itemsMinimum: { $0.lineHeight(token: .footnote, weight: .regular)
+                                + 2 * PanelMetrics.rowVerticalPadding }) {
                 if let note = panel.note {
                     Text(note).font(HearthFont.footnote.font(scale: textScale))
                         .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
@@ -42,8 +45,10 @@ public struct ActivityPanelView: View {
     private func rows(_ all: [ActivityPanelRow], limit: Int, attribution: Bool) -> some View {
         let page = panelRowPage(all, limit: limit)
         return VStack(alignment: .leading, spacing: PanelMetrics.rowSpacing) {
-            ForEach(page.shown) { ActivityPanelRowView(row: $0, ink: ink, showsAttribution: attribution) }
-            if let more = page.moreLabel {
+            // A single row carries the hidden count for VoiceOver; "+N more" is never drawn alone.
+            let unsaid = panelDrawsMore(page) ? "" : page.moreLabel ?? ""
+            ForEach(page.shown) { ActivityPanelRowView(row: $0, ink: ink, showsAttribution: attribution).accessibilityValue(unsaid) }
+            if panelDrawsMore(page), let more = page.moreLabel {
                 BeaconPanelMore(label: more, opensSettings: false, ink: ink).padding(.top, PanelMetrics.moreGap)
             }
         }

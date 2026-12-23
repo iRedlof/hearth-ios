@@ -18,10 +18,11 @@ public enum PanelTone {
 /// Wording shared by every two-panel widget.
 public enum PanelCopy {
     public static let setupWord = "Set up"
-    /// The cards' setup rail (Alarm, Thermostat, Car), as the owner approved it.
-    public static let setupDetail = "Tap to connect"
+    /// The cards' setup rail (Alarm, Thermostat, Car). Never "Tap to …": only the card's Connect,
+    /// Set up or Sign in key opens setup, and the rail is no control (F-104, QA-95).
+    public static let setupDetail = "Not connected"
     /// Home Assistant is connected; only the device is still to choose (Alarm, Thermostat).
-    public static let setupChooseDetail = "Tap to choose"
+    public static let setupChooseDetail = "None chosen"
     /// The two-panel widgets' setup rail: what is missing, said once; the body shows only the key.
     public static let setupConnectDetail = "Connect Home Assistant"
     public static let connectHome = "Connect Home Assistant"

@@ -36,20 +36,29 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
                 status
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: layout.rowHeight)
+            // Text is kept inside the row's height; the key isn't clipped, or its touch area would be (QA-177).
+            .clipShape(AlarmDoorTextClip(side: Metrics.rowHorizontalPadding))
             trailing()
         }
         .padding(.horizontal, Metrics.rowHorizontalPadding)
         .frame(maxWidth: .infinity)
         .frame(height: layout.rowHeight)
-        .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
-        .overlay(alignment: .bottom) {
-            // Flush on the row's bottom edge, under the status's descenders, clipped to its corners.
+        .background {
+            // Clipped to its own shape as well, so its corners are drawn exactly as when the whole row was clipped.
+            Color.clear.background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+                .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+            // Flush on the row's bottom edge, clipped to the row's corners. Under the row's key, so the key keeps its whole
+            // touch area. A system timer gives a tap on it to a key close by, whatever `allowsHitTesting` says (one on this
+            // bar armed the home, 2026-12-23), so the widget's catcher lies on it, as on the step's ticking line below.
             if let travel {
-                WidgetTravelBar(range: travel, tint: ink)
-                    .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+                Color.clear.overlay(alignment: .bottom) {
+                    WidgetTravelBar(range: travel, tint: ink).overlay { WidgetTapCatcher(kind: LockStepRuntime.kind) }
+                        .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityText)
     }
@@ -62,6 +71,7 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
                 WidgetFormsText(forms: stepLine, width: geometry.size.width, pointSize: layout.statusSize)
                     .foregroundStyle(statusColor)
                     .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+                    .overlay { WidgetTapCatcher(kind: LockStepRuntime.kind) }
             }
             .frame(height: layout.statusSize * AlarmDoorRowsMetrics.lineHeightFactor)
         } else {
@@ -78,6 +88,12 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
             }
         }
     }
+}
+
+/// The row's full height, and past the text's sides up to the row's padding, so no glyph's edge is cut.
+private struct AlarmDoorTextClip: Shape {
+    let side: CGFloat
+    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: -side, dy: 0)) }
 }
 
 /// The trailing pill of a compact door row (Unlock / Lock / Open / Close / Stop / Settings).

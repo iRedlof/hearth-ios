@@ -37,7 +37,6 @@ struct BeaconFreshness: View {
     @Environment(\.panelSize) private var panelSize
     /// Nil when there is no check time to print (not set up, never read): never "Checked —".
     private var checkedTime: String? { showsStamp ? panelCheckedTime(checkedAt) : nil }
-    private var isChargePoint: Bool { kind == CpWidgetRefreshIntent.kind }
 
     var body: some View {
         HStack(spacing: PanelMetrics.stampSpacing) {
@@ -52,8 +51,9 @@ struct BeaconFreshness: View {
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
-                // ChargePoint's waiting look is on its stamp, never in the ring's label (F-103).
-                .invalidatableContent(isChargePoint)
+                // iOS's waiting look from a ↻ tap until the fresh reading lands: on the stamp, never
+                // in the ring's label (QA-94, below).
+                .waitingLook(interactionsEnabled) { stampCatcher }
             }
             if interactionsEnabled && kind == CpWidgetRefreshIntent.kind {
                 // ChargePoint's refresh runs in the app's process, so it can update the Live Activity.
@@ -65,6 +65,11 @@ struct BeaconFreshness: View {
                 refreshLabel
             }
         }
+    }
+
+    /// The widget's own catcher, over the stamp (`waitingLook`).
+    @ViewBuilder private var stampCatcher: some View {
+        if kind == CpWidgetRefreshIntent.kind { CpWidgetTapCatcher() } else { WidgetTapCatcher(kind: kind) }
     }
 
     /// The reload control is a pulse ring: a dot inside a ring, nothing that turns (a turning
@@ -91,9 +96,9 @@ struct BeaconFreshness: View {
                                         removal: .opacity))
         }
         .animation(.easeOut(duration: PanelMetrics.reloadRippleSeconds), value: taps)
-        // Not on ChargePoint's: its widget lies on a full-bleed control (`CpWidgetTapCatcher`), and a
-        // label holding invalidatable content loses the tap to it (F-103, proved on the Simulator).
-        .invalidatableContent(!isChargePoint)
+        // No `invalidatableContent` here: the widget lies on a full-bleed control
+        // (`WidgetTapCatcher`, F-104a; ChargePoint's `CpWidgetTapCatcher`, F-103), and a label holding invalidatable content loses its tap to it
+        // (proved on the Simulator, #284). The stamp carries the waiting look.
         .frame(width: PanelMetrics.reloadButtonSize * panelSize.growth, height: PanelMetrics.reloadButtonSize * panelSize.growth)
         .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())
         .accessibilityLabel("Check again")

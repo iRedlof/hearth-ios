@@ -73,7 +73,7 @@ final class CardViewTests: XCTestCase {
 
     func testNotSetUpSaysSo() {
         XCTAssertEqual(cardFor(nil, error: "Set up the widget: tap to open", changedAt: nil, checkedAt: nil, now: now, zone: zone, locale: us),
-                       CardView("Set up", .unknown, "Tap to connect"))
+                       CardView("Set up", .unknown, "Not connected"))
     }
 
     func testStaleOnlyWhileShowingLastKnown() {

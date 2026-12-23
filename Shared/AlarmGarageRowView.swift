@@ -19,6 +19,9 @@ struct AlarmGarageRowView: View {
     private var ink: Color { Color(argb: look.ink) }
     private var needsSignIn: Bool { garage.error.map(beaconNeedsSignIn) == true }
     private var needsSettings: Bool { garage.error.map(beaconNeedsSettings) == true }
+    /// The garage's fix (F-106): Sign in when its read was refused, otherwise Open Settings.
+    private var fix: PanelAction { panelRecoveryAction(setup: false, needsSignIn: needsSignIn) }
+    private static let kind = "com.rohit.hearth.alarm"
     private var hasOrigin: Bool { !scope.isEmpty && !garage.actionRevision.isEmpty }
 
     var body: some View {
@@ -61,39 +64,42 @@ struct AlarmGarageRowView: View {
         if let held = garage.held, held.key == .checkAgain {
             if hasOrigin, let operation = garage.heldOperation {
                 // No answer: Check again re-reads only (never a send).
-                Button(intent: DoorCheckAgainIntent(scope: scope, operation: operation)) {
+                GrownKey(intent: DoorCheckAgainIntent(scope: scope, operation: operation)) {
                     label(checkAgainWord)
-                }.buttonStyle(.plain)
+                }
                     .accessibilityLabel(rowKeyAccessibilityLabel(widgetCheckAgain, on: garage.name))
             } else {
                 label(checkAgainWord)
             }
         } else if let progress = garage.progress, garage.action == nil {
             // Its own step runs on a garage without Stop: the running word with the ring, inert.
-            label(progress.action.keyWord, ring: progress.ring)
+            // Its ring moves, so the catcher lies on it (`AlarmCompactDoorRow`).
+            label(progress.action.keyWord, ring: progress.ring).overlay { WidgetTapCatcher(kind: Self.kind) }
         } else if let action = garage.action {
             if hasOrigin, !DoorActionPolicy.requiresAuthentication(action) {
                 // Close secures the house: it runs in place.
-                Button(intent: DoorCloseIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID)) {
+                GrownKey(intent: DoorCloseIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID)) {
                     label(keyWord(action))
-                }.buttonStyle(.plain)
+                }
                     .accessibilityLabel(rowKeyAccessibilityLabel(keyWord(action) == action.label ? action.label
                                                                  : "\(widgetTryAgain), \(action.label)", on: garage.name))
             } else if hasOrigin {
                 // Open and Stop ask for the iPhone's authentication first.
-                Button(intent: DoorActionIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID,
+                GrownKey(intent: DoorActionIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID,
                     action: action, replacingOperation: action == .stop ? garage.replacingOperation : "")) {
                     label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)
-                }.buttonStyle(.plain)
+                }
                     .accessibilityLabel(rowKeyAccessibilityLabel(keyWord(action) == action.label ? action.label
                                                                  : "\(widgetTryAgain), \(action.label)", on: garage.name))
             } else {
                 label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)
             }
         } else if needsSignIn || needsSettings {
-            Button(intent: HaSetupIntent(reconnect: needsSignIn, kind: "com.rohit.hearth.alarm")) {
-                label(needsSignIn ? "Sign in" : "Settings")
-            }.buttonStyle(.plain)
+            // Sign in / Open Settings in the row's key slot (F-106), spoken with the card.
+            GrownKey(intent: HaSetupIntent(reconnect: fix.reconnect, kind: Self.kind)) {
+                label(fixWord(fix))
+            }
+                .accessibilityLabel(fix.spokenLabel(card: widgetCardName(kindID: Self.kind)))
         }
     }
 
@@ -102,6 +108,11 @@ struct AlarmGarageRowView: View {
         let retry = (garage.commandNotice != nil || garage.held != nil) && (garage.action != nil || garage.held?.key == .checkAgain)
         return AlarmCompactDoorLabel(text: text, ink: retry ? Color(argb: look.heat) : ink,
                                      fill: Color(argb: look.chip), layout: layout, ring: ring)
+    }
+
+    /// "Open Settings", or "Settings" where the whole phrase would leave the row's shortest line no room.
+    private func fixWord(_ fix: PanelAction) -> String {
+        alarmFixWord(fix, rowWidth: rowWidth, layout: layout, shortestStatus: alarmGarageStatusLines(garage).last ?? "")
     }
 
     /// "Check again", or "Check" where the whole phrase would leave the row's shortest line no room.
