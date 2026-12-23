@@ -330,12 +330,15 @@ starts, so there is nothing to judge, and "Re-run failed jobs" gives it another 
 
 **A new run never clears an old one.** `ci_runs.py` lists every other run of the workflow at the commit, from GitHub, and
 the record names each with its result; the gate asks GitHub again. A run that was cancelled, had no machine, or whose
-taps the harness couldn't judge is only listed. One with a failed tap or self-test, whose findings are lost, or that is
+taps the harness couldn't judge is only listed, those taps by name. One with a failed tap or self-test, whose findings are lost, or that is
 still going, stops the release. For the first two a written reason can answer, in `releases/ios/<sha>.reasons.json`
 beside the signed record, in the same PR:
 `{"<run id>": {"attempt": 1, "failed": ["exactly what the gate names"], "reason": "why it isn't the app", "reviewer": "who"}}`.
 A record-only commit holds those two files and nothing else. This Mac's own runs aren't on GitHub: `run.sh` keeps each
 in a folder of its own, and a part takes that list along. A record made on GitHub alone says "local runs not listed".
+A void run (its Xcode was swapped under it) is never a pass, and what it had found before the swap is a failure like any other.
+What this can't see: a run deleted on GitHub before the record was made; the runs of another commit with the same content
+(an empty commit starts with no history); this Mac's runs from before it kept that list.
 
 **What the gate trusts.** `check_record.py` re-verifies a record's committed bytes against GitHub (`ci_provenance.py`): its
 attestation, from this workflow at that commit, for the run and attempt that signed it; that run; and the run whose shards

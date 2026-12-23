@@ -68,7 +68,8 @@ def runs_said(rec, runs):
     if not ci:
         return ["PROOF FOR ONE PR ONLY: a run on the Mac, on its own word. No release counts on it."]
     return [f"Other runs at this commit: {len(runs)}" + ("" if ci.get("mac") else " (local runs not listed)") + ("." if not runs else ":")] \
-        + [f"- {r['runId']} attempt {r['attempt']}: {r['result']}" + (f" ({'; '.join(r['failures'][:5])}), with a written reason" if r.get("failures") else "") for r in runs]
+        + [f"- {r['runId']} attempt {r['attempt']}: {r['result']}" + (f" ({'; '.join(r['failures'][:5])}), with a written reason" if r.get("failures") else "")
+           + (f"; not judged: {'; '.join(r['notJudged'])}" if r.get("notJudged") else "") for r in runs]
 
 
 def hosts(rec):

@@ -340,17 +340,25 @@ local_() {   # local_ <id> <finished> <void> <methods.jsonl> <results.jsonl>
 good='{"method": "mA", "rc": 0, "watchdog": false, "faults": 0}'; bad='{"method": "mA", "rc": 65, "watchdog": false, "faults": 0}'
 tap() { printf '{"method": "mA", "group": "ga", "row": "R-A", "result": "%s", "detail": "%s"}' "$1" "$2"; }
 local_ 1 true false "$good" "$(tap passed x)"; local_ 2 true false "$bad" "$(tap failed "sent [] at /Users/x")"; local_ 3 false false "" ""
-local_ 4 true false "$bad" "$(tap failed "LOG FAULT: not judged: 1 connection(s) to the stub brought no request")"; local_ 5 true true "$bad" "$(tap failed x)"
+local_ 4 true false "$bad" "$(tap failed "LOG FAULT: not judged: 1 connection(s) to the stub brought no request")"; local_ 5 false true "$good" ""
 local_ 6 true false "$bad" "$(tap failed "sent [b]; not judged: x")"; local_ 7 true false "$bad" ""
+# Void: Xcode was swapped under it, so its results were set aside. What it had found before that still counts.
+void_() { local_ "$1" false true "$2" ""; printf '%s' "$3" > "$runs/local-$1/results.void.jsonl"; }
+void_ 8 "$bad" "$(tap failed "it unlocked the door")"; void_ 9 "$good" "$(tap passed x)"; void_ 91 "$bad" ""
+void_ 92 "$bad" "$(tap failed "LOG FAULT: not judged: 1 connection")"
 mkdir -p "$runs/part-70/attempt-1"; cp "$runs"/local-2/* "$runs/part-70/attempt-1/"
 python3 -I "$here/ci_runs.py" history --root "$runs" --run 77 --out "$t/history.json" > "$t/history.txt"
 [ "$(cat "$t/history.txt")" = "mac-local-1 attempt 1: no failure
 mac-local-2 attempt 1: failed (R-A in ga; mA ended with exit 65)
 mac-local-3 attempt 1: nothing was tapped
-mac-local-4 attempt 1: not judged
+mac-local-4 attempt 1: not judged; not judged: R-A in ga
 mac-local-5 attempt 1: not judged
 mac-local-6 attempt 1: failed (R-A in ga; mA ended with exit 65)
 mac-local-7 attempt 1: failed (mA ended with exit 65)
+mac-local-8 attempt 1: failed (R-A in ga; mA ended with exit 65)
+mac-local-9 attempt 1: not judged
+mac-local-91 attempt 1: failed (mA ended with exit 65)
+mac-local-92 attempt 1: not judged; not judged: R-A in ga
 mac-part-70-attempt-1 attempt 1: failed (R-A in ga; mA ended with exit 65)" ] && ! grep -q /Users/ "$t/history.json" \
   && ok "the Mac's other runs of the commit are listed by result and by name, its other parts too, this part not" || fail "the Mac's history: $(cat "$t/history.txt")"
 rm -rf "$runs"/local-* "$runs/part-70"
@@ -490,7 +498,7 @@ gate 1 "a record whose run was run again after it refuses" "was run again after 
 gate 0 "an earlier run that found no failure is listed" "60 attempt 1: no failure" 'older(60)'
 gate 0 "... one that never had a machine" "60 attempt 1: nothing was tapped" 'older(60, ran=False)'
 gate 0 "... one that was cancelled before anything was uploaded" "60 attempt 1: nothing was tapped" 'older(60, uploaded=False, chunk="cancelled")'
-gate 0 "... one whose tap wasn't judged" "60 attempt 1: not judged" 'older(60, [dict(red, detail="LOG FAULT: not judged: 1 connection")], rc=65)'
+gate 0 "... one whose tap wasn't judged, with the row's name" "60 attempt 1: not judged; not judged: R-A in ga" 'older(60, [dict(red, detail="LOG FAULT: not judged: 1 connection")], rc=65)'
 gate 1 "an earlier run with a failed tap refuses: a new run alone never clears it" "run 60 attempt 1 at this commit: failed (R-A in ga; mA ended with exit 65), with no written reason" 'older(60, [red], rc=65)'
 gate 1 "... with a failed self-test too" "failed (mA ended with exit 65), with no written reason" 'older(60, rc=65)'
 gate 1 "... one whose upload is missing" "unknown (shard 1/1: attempt 1's chunk 1 ended" 'older(60, uploaded=False)'

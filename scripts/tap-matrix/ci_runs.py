@@ -8,7 +8,8 @@ clears a failure of an earlier one.
 Every run is listed with its result:
   no failure          what was tapped passed, as far as it got
   nothing was tapped  it was cancelled, or had no machine, before the first method
-  not judged          the harness said so itself, and nothing else failed
+  not judged          the harness said so itself (`notJudged` names each row), or its Xcode was swapped under it, and
+                      nothing else failed. What a run found before the swap is a failure like any other
   failed              a tap or a self-test failed (`failures` names each)
   unknown             GitHub or the Mac no longer has what it found
   not finished        it is still going
@@ -44,7 +45,7 @@ def gh(*args):
 
 
 def failures_in(d):
-    """(the names of what failed in one attempt's files, whether something wasn't judged, how many methods ran)."""
+    """(the names of what failed in one attempt's files, of the rows that weren't judged, how many methods ran)."""
     part = ci_assemble.read_part(d)
     signs = ci_assemble.failure_signs(d, part, (part or {}).get("methods") or [])
     unjudged = {id(s) for s in signs if s["row"] and NOT_JUDGED.match(s["detail"])}
@@ -55,17 +56,17 @@ def failures_in(d):
     # A method that failed only because of such rows failed for no other reason.
     explained = {m for m, all_ in rows.items() if m and all(all_)}
     names = [s["what"] for s in signs if id(s) not in unjudged and not (s["exit"] and s["method"] in explained)]
-    return names, bool(unjudged), len(ci_assemble.read_jsonl(os.path.join(d, "methods.jsonl")))
+    return names, [s["what"] for s in signs if id(s) in unjudged], len(ci_assemble.read_jsonl(os.path.join(d, "methods.jsonl")))
 
 
 def verdict(entry, dirs, faults, void=False):
-    names, unjudged, ran = [], False, 0
+    names, unjudged, ran = [], [], 0
     for d in dirs:
         more, some, count = failures_in(d)
-        names += more; unjudged |= some; ran += count
-    names = sorted(set(names)) + sorted(set(faults))
-    if void:
-        return dict(entry, result="not judged", failures=[], methods=ran)
+        names += more; unjudged += some; ran += count
+    names, entry = sorted(set(names)) + sorted(set(faults)), dict(entry, notJudged=sorted(set(unjudged)))
+    if void:   # never a pass; a failure it had found stays one
+        return dict(entry, result="failed" if names else "not judged", failures=names, methods=ran)
     result = ("unknown" if len(names) == len(set(faults)) else "failed") if names else "not judged" if unjudged else "no failure" if ran else "nothing was tapped"
     return dict(entry, result=result, failures=names, methods=ran)
 
@@ -242,7 +243,8 @@ def main():
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(found, f, indent=1, sort_keys=True)
     for e in found:
-        print(f"{e['runId']} attempt {e['attempt']}: {e['result']}" + (f" ({'; '.join(e['failures'][:5])})" if e["failures"] else ""))
+        print(f"{e['runId']} attempt {e['attempt']}: {e['result']}" + (f" ({'; '.join(e['failures'][:5])})" if e["failures"] else "")
+              + (f"; not judged: {'; '.join(e['notJudged'])}" if e.get("notJudged") else ""))
     return 0
 
 
