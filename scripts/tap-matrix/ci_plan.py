@@ -109,7 +109,8 @@ def mac_parts(methods, weights, single=frozenset(), early=frozenset()):
     n = 1
     while True:
         parts, loads = split(methods, n, cost, own)
-        if max(loads) <= MAC_PART_SECONDS or n > len(methods):   # each method on its own is as small as it gets
+        # A method that is longer than a part by itself has one of its own; the others aren't split for it.
+        if all(load <= MAC_PART_SECONDS or len(ms) <= 1 for ms, load in zip(parts, loads)) or n > len(methods):
             break
         n += 1
     parts[0] = SELF_TESTS + parts[0]

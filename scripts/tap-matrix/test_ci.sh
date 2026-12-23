@@ -112,6 +112,16 @@ own = [m for m in flat if m not in c.SELF_TESTS]; assert set(own[:len(early)]) =
 assert all(len(q["methods"]) == 1 for q in p if set(q["methods"]) & gates) and all(q["expectedSeconds"] <= c.MAC_PART_SECONDS for q in p)
 assert parts(()) == parts({"elsewhere"}) == parts(ms) == c.mac_parts(ms, w, frozenset(gates)) and len(p) <= len(parts(())) + 1, "without the list the plan isn't what it was"
 PY
+python3 -I - "$here" <<'PY' && ok "a method longer than a part has a part of its own, and the others are split no further for it" || fail "a long method splits the plan"
+import sys
+sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
+import ci_plan as c
+ms = [f"t{i}" for i in range(40)]; w = {m: 900 for m in ms}; w.update({m: 360 for m in c.SELF_TESTS}); before = len(c.mac_parts(ms, w))
+w.update(t7=3600 + c.MAC_START_LESS, t8=c.MAC_PART_SECONDS + c.MAC_START_LESS + 1); p = c.mac_parts(ms, w); flat = [m for q in p for m in q["methods"]]
+assert sorted(flat) == sorted(c.SELF_TESTS + ms) and before <= len(p) <= before + 2, (before, len(p))
+long = [q for q in p if q["expectedSeconds"] > c.MAC_PART_SECONDS]
+assert sorted(m for q in long for m in q["methods"]) == ["t7", "t8"], long
+PY
 refuses "a list that names a method that is gone is refused" "names no method of cases.json: testNoSuchMethod" -- --shards 1 --mac-surfaces widget --first "$t/first-gone.json"
 refuses "a recorded run with --only is refused (clean runs only)" "a recorded run is a clean run" -- --shards 4 --record --only testApp
 refuses "a scope with no owner approval is refused" "has no owner approval" -- --shards 4 --scope no-such-scope
