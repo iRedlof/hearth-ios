@@ -156,6 +156,8 @@ struct ArmSafetyRetryTests {
         #expect(!runtime.contains("HouseNotify"))   // only ArmSafety posts, after the store said yes
         #expect(retry.components(separatedBy: "callService(").count == 2 && retry.contains("isAuthorized: allowed)"))
         #expect(runtime.contains("panel.saw(alarmObservation(reading, entityID: entityID)?.state)"))
+        // An Arm that moved the panel is never sent again.
+        #expect(runtime.contains("started = panel.moved\n") && runtime.contains("safetyRetry(operation, moved: started,"))
         // Rejected, so never sent: decided by what the panel read, before any retry.
         let never = try #require(runtime.range(of: "switch armNeverSent(panel.last) {")), begins = try #require(runtime.range(of: "ArmSafety.notifier.begin("))
         #expect(never.lowerBound < begins.lowerBound)
