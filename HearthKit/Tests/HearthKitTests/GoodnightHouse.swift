@@ -52,6 +52,8 @@ final class GoodnightHouse: @unchecked Sendable {
     var signedIn = false
     /// Home Assistant doesn't accept that sign-in any more.
     var renewalRefused = false
+    /// It gives its first token, then can't be renewed just now, which says nothing about the sign-in.
+    var renewalUnavailable = false
     /// Accepted, but nothing happens.
     var ignored: Set<String> = []
     /// What a light becomes when it is switched off, if not `off`.
@@ -140,6 +142,12 @@ final class GoodnightHouse: @unchecked Sendable {
                                           record: { record, _ in self.lock.withLock { self._record = record } })
     }
 
+    private final class Given: @unchecked Sendable {
+        private let lock = NSLock()
+        private var any = false
+        func first() -> Bool { lock.withLock { defer { any = true }; return !any } }
+    }
+
     /// Home Assistant as one of Hearth's processes reaches it. `asking` runs right before a request leaves.
     func client(_ ha: HaConfig, asking: @escaping @Sendable () -> Void = {}) -> HaClient {
         let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
@@ -148,9 +156,10 @@ final class GoodnightHouse: @unchecked Sendable {
             return answer
         }
         guard signedIn else { return HaClient(ha, tokenProvider: { asking(); return "inert" }, transport: transport) }
-        let refused = renewalRefused
+        let refused = renewalRefused, unavailable = renewalUnavailable, given = Given()
         let auth = HaAuth(renew: { _, _ in
             guard !refused else { throw HaError(HaClientText.signedOut, code: 400) }
+            guard given.first() || !unavailable else { throw HaError(HaClientText.unavailable, code: 502) }
             return HaTokens(access: UUID().uuidString, expiresAt: .greatestFiniteMagnitude, refresh: nil)
         }, nowMilliseconds: { 0 })
         return HaClient(ha, auth: auth, transport: transport)
