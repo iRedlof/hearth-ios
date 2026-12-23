@@ -1,29 +1,34 @@
 name: Tap-matrix Simulator run (hosted, sharded)
 
-# The tap matrix's Simulator half (docs/tap-matrix/plan.md §4) on GitHub-hosted macOS runners,
-# split across parallel shards, so it no longer needs the shared Mac (run.sh stays as the fallback).
+# The tap matrix's Simulator half (docs/tap-matrix/plan.md §4.1) on GitHub-hosted macOS runners, in parallel
+# shards; with `mac`, some surfaces are left to the shared Mac (run.sh --part), on the same build.
 #
-#   plan      (Linux)  the guard, then ci_plan.py: which methods run (as run.sh picks them), in N shards.
+#   plan      (Linux)  the guard, then ci_plan.py: which methods run (as run.sh picks them), in N shards and
+#                      perhaps the Mac's part.
 #   build     (macOS)  ONE build-for-testing of the commit, bound to it (tapmatrix-built-from.json) and
-#                      hashed (build_identity.py); the products go to the shards as a tar.
+#                      hashed (build_identity.py); every shard, and the Mac, tests these products.
 #   shard k/N (macOS)  ci_shard.sh: the products checked against the build's hashes, then a private
-#                      `tapmatrix-*` Simulator, the loopback stub (never production) and this shard's
-#                      methods (each self-test runs once, in one shard), through run.sh's sim_session.sh.
-#   assemble  (Linux)  ci_assemble.py merges the shards (every shard's job conclusion, from the API;
-#                      a failed or missing shard fails the record) and record.py writes the record over
-#                      the union (every case exactly once, DISCOVERY, the scope's rules), naming this
-#                      run, its attempt and every shard. The record is then attested (actions/attest):
-#                      check_record.py accepts a hosted record only with that attestation, for its
-#                      commit, run and attempt, and only if GitHub says every shard job passed.
+#                      `tapmatrix-*` Simulator and the loopback stub (never production), in CHUNKS chunks,
+#                      each uploaded as it ends. The job passes when the shard RAN; what it found is in the results.
+#   assemble  (Linux)  ci_assemble.py joins the parts (its rules are listed there; anything wrong fails the
+#                      record) and record.py writes the record over the union. It is then attested
+#                      (actions/attest): check_record.py accepts a hosted record only with that attestation,
+#                      for its commit, run and attempt, and only if GitHub says every shard job passed.
+#
+# A run with `mac` ends without a record. When the Mac's part is handed over (publish_part.sh), dispatch this
+# workflow again at the same commit with `join` (the first run's id) and `mac_part` (the part's commit): it
+# runs `assemble` alone, over the first run's shards and that part.
+#
+# A shard GitHub drops: "Re-run failed jobs" on the run. Only dropped or stopped shards are failed jobs, so
+# nothing that found something is run again; ci_assemble.py refuses it if it is.
 #
 # Every job checks out exactly the dispatched commit (github.sha) and refuses a tree that isn't it.
 # A recorded run is a clean run: `only` refuses. A scope needs its owner approval in scopes.json.
 # To deliver a passing record: scripts/tap-matrix/fetch_ci_record.sh <run id> (it verifies the
 # attestation) and land releases/ios/<sha>.json through a record-only PR, as for a Mac record.
 #
-# Shards: the account runs at most 5 macOS jobs at once, shared with every PR's iOS checks. The default
-# is 4 shards and at most 4 run at a time (max-parallel), so one slot always stays free for PR CI, and
-# one gate run at a time (the concurrency group below), so two gate runs never take 8 slots.
+# The account runs at most 5 macOS jobs at once, shared with every PR's iOS checks: at most 4 shards run at a
+# time (max-parallel), so one slot stays free, and one gate run at a time (the concurrency group below).
 
 on:
   workflow_dispatch:
@@ -43,7 +48,19 @@ on:
       shards:
         description: "Simulator shards (1-40; at most 4 run at once)"
         type: number
-        default: 4
+        default: 8
+      mac:
+        description: "Surfaces the shared Mac runs, comma-separated (cp-lock,cp-island,cp-compact); empty: none"
+        type: string
+        default: ""
+      join:
+        description: "Join only: the id of the run at this commit whose shards to join with the Mac's part"
+        type: string
+        default: ""
+      mac_part:
+        description: "Join only: the commit publish_part.sh printed"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -57,18 +74,23 @@ defaults:
     shell: bash
 
 env:
-  DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
+  # The shared Mac's Xcode, exactly (ci_assemble.py refuses a part from another).
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+  CHUNKS: 6   # the shard job's steps name each one
   SHA: ${{ github.sha }}
   ATTEMPT: ${{ github.run_attempt }}
 
 jobs:
   plan:
     name: plan
+    if: inputs.join == ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       count: ${{ steps.plan.outputs.count }}
+      mac: ${{ steps.plan.outputs.mac }}
+      attempt: ${{ github.run_attempt }}   # its artifacts' name, also when only shards are run again
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
         with:
@@ -94,13 +116,15 @@ jobs:
           SCOPE: ${{ inputs.scope }}
           ONLY: ${{ inputs.only }}
           SHARDS: ${{ inputs.shards }}
+          MAC: ${{ inputs.mac }}
         run: |
           date -u +%Y-%m-%dT%H:%M:%SZ > "$RUNNER_TEMP/plan/started"
           flags=(); [ "$RECORD" = true ] && flags+=(--record)
-          matrix="$(python3 -I scripts/tap-matrix/ci_plan.py --sha "$SHA" --shards "$SHARDS" --scope "$SCOPE" --only "$ONLY" \
+          matrix="$(python3 -I scripts/tap-matrix/ci_plan.py --sha "$SHA" --shards "$SHARDS" --scope "$SCOPE" --only "$ONLY" --mac-surfaces "$MAC" \
                     "${flags[@]}" --out "$RUNNER_TEMP/plan/plan.json")"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "count=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["shardCount"])' "$RUNNER_TEMP/plan/plan.json")" >> "$GITHUB_OUTPUT"
+          echo "mac=$([ -n "$MAC" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tapmatrix-plan-a${{ github.run_attempt }}
@@ -114,6 +138,7 @@ jobs:
     timeout-minutes: 40
     outputs:
       tar: ${{ steps.pack.outputs.tar }}
+      attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
         with:
@@ -152,14 +177,15 @@ jobs:
           import json,sys; b=json.load(open(sys.argv[1]))
           sys.exit(0 if all(isinstance(b.get(k),str) and len(b[k])==64 for k in ("app","widgets","testBundle")) else "a product is missing")' \
             "$RUNNER_TEMP/identity/build.json"
-          xcodebuild -version | tr '\n' ' ' > "$RUNNER_TEMP/identity/xcode.txt"
+          python3 -I scripts/tap-matrix/toolchain.py versions > "$RUNNER_TEMP/identity/toolchain.txt"
       - name: Pack the products
         id: pack
         run: |
           mkdir -p "$RUNNER_TEMP/products"
           tar -C "$RUNNER_TEMP/dd" -cf "$RUNNER_TEMP/products/products.tar" Build/Products tapmatrix-built-from.json
           ls -lh "$RUNNER_TEMP/products/products.tar"
-          echo "tar=$(shasum -a 256 "$RUNNER_TEMP/products/products.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          shasum -a 256 "$RUNNER_TEMP/products/products.tar" | cut -d' ' -f1 > "$RUNNER_TEMP/identity/products.sha256"
+          echo "tar=$(cat "$RUNNER_TEMP/identity/products.sha256")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tapmatrix-identity-a${{ github.run_attempt }}
@@ -170,15 +196,15 @@ jobs:
           name: tapmatrix-products-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/products/products.tar
           compression-level: 1
-          retention-days: 3
+          retention-days: 7   # a dropped shard, or the Mac, may need them days later
           if-no-files-found: error
 
   shard:
     name: shard ${{ matrix.shard }}/${{ needs.plan.outputs.count }}
     needs: [plan, build]
     runs-on: xcode-27
-    # Hosted, a method takes ~9 min (reboot, xcodebuild, test; on the Mac 20 s to 12 min): a 4-shard full run
-    # is ~4 h a shard (docs/tap-matrix/shard-weights.json). GitHub stops a hosted job at 6 h.
+    # Hosted, a method takes ~9 min (reboot, xcodebuild, test; on the Mac 20 s to 12 min; shard-weights.json).
+    # GitHub stops a hosted job at 6 h, so a full run needs more shards than run at once.
     timeout-minutes: 345
     strategy:
       fail-fast: false
@@ -201,15 +227,15 @@ jobs:
           xcrun simctl list runtimes | grep -i ios
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: tapmatrix-plan-a${{ github.run_attempt }}
+          name: tapmatrix-plan-a${{ needs.plan.outputs.attempt }}
           path: ${{ runner.temp }}/plan
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: tapmatrix-identity-a${{ github.run_attempt }}
+          name: tapmatrix-identity-a${{ needs.build.outputs.attempt }}
           path: ${{ runner.temp }}/identity
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: tapmatrix-products-a${{ github.run_attempt }}
+          name: tapmatrix-products-a${{ needs.build.outputs.attempt }}
           path: ${{ runner.temp }}/products
           digest-mismatch: error
       - name: Unpack the build job's products (its tar, by digest)
@@ -220,42 +246,53 @@ jobs:
             || { echo "::error::the products aren't the build job's tar"; exit 1; }
           mkdir -p "$RUNNER_TEMP/dd"; tar -C "$RUNNER_TEMP/dd" -xf "$RUNNER_TEMP/products/products.tar"
           rm -f "$RUNNER_TEMP/products/products.tar"
-      - name: The Simulator run (this shard)
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: |
-          bash scripts/tap-matrix/ci_shard.sh "$RUNNER_TEMP/plan/plan.json" "$SHARD" "$RUNNER_TEMP/dd" \
-            "$RUNNER_TEMP/identity/build.json" "$RUNNER_TEMP/shard"
+      - name: Chunk 1
+        uses: ./.github/actions/tap-matrix-chunk
+        with:
+          chunk: 1
+          shard: ${{ matrix.shard }}
+      - name: Chunk 2
+        uses: ./.github/actions/tap-matrix-chunk
+        with:
+          chunk: 2
+          shard: ${{ matrix.shard }}
+      - name: Chunk 3
+        uses: ./.github/actions/tap-matrix-chunk
+        with:
+          chunk: 3
+          shard: ${{ matrix.shard }}
+      - name: Chunk 4
+        uses: ./.github/actions/tap-matrix-chunk
+        with:
+          chunk: 4
+          shard: ${{ matrix.shard }}
+      - name: Chunk 5
+        uses: ./.github/actions/tap-matrix-chunk
+        with:
+          chunk: 5
+          shard: ${{ matrix.shard }}
+      - name: Chunk 6
+        uses: ./.github/actions/tap-matrix-chunk
+        with:
+          chunk: 6
+          shard: ${{ matrix.shard }}
+      - name: The stub stopped, the Simulator deleted
+        if: always()
+        run: bash scripts/tap-matrix/ci_shard.sh end "$RUNNER_TEMP/shard"
       - name: Per-method times
         if: always()
         run: cat "$RUNNER_TEMP/shard/timings.jsonl" 2>/dev/null || true
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: tapmatrix-shard-${{ matrix.shard }}-a${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/shard/shard.json
-            ${{ runner.temp }}/shard/results.jsonl
-            ${{ runner.temp }}/shard/methods.jsonl
-            ${{ runner.temp }}/shard/timings.jsonl
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: tapmatrix-evidence-${{ matrix.shard }}-a${{ github.run_attempt }}
-          path: ${{ runner.temp }}/shard/evidence/
-          retention-days: 14
-          if-no-files-found: ignore
 
   assemble:
     name: assemble
     needs: [plan, build, shard]
-    if: always() && needs.plan.result == 'success'
+    # A run with a Mac part leaves the record to the run that joins it.
+    if: always() && (inputs.join != '' || (needs.plan.result == 'success' && needs.plan.outputs.mac != 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read          # every shard job's conclusion, from the API
+      actions: read          # every shard job's conclusion and artifact, from the API (also of the run it joins)
       id-token: write        # the attestation's Sigstore certificate
       attestations: write
       artifact-metadata: write
@@ -268,51 +305,80 @@ jobs:
         run: |
           [ "$(git rev-parse HEAD)" = "$SHA" ] && [ -z "$(git status --porcelain --untracked-files=all)" ] \
             || { echo "::error::the checkout isn't exactly $SHA"; exit 1; }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: tapmatrix-plan-a${{ github.run_attempt }}
-          path: ${{ runner.temp }}/plan
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true   # a failed build is a fault below, not a missing step
-        with:
-          name: tapmatrix-identity-a${{ github.run_attempt }}
-          path: ${{ runner.temp }}/identity
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true   # a missing shard is a fault below
-        with:
-          pattern: tapmatrix-shard-*-a${{ github.run_attempt }}
-          path: ${{ runner.temp }}/artifacts
+      - name: Which run's shards, and at which attempt
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          JOIN: ${{ inputs.join }}
+          MAC_PART: ${{ inputs.mac_part }}
+          THIS: ${{ github.run_id }}
+        run: |
+          run="$THIS"; attempt="$ATTEMPT"
+          if [ -n "$JOIN" ]; then
+            [[ "$JOIN" =~ ^[0-9]+$ ]] && [[ "$MAC_PART" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::join takes a run id, and mac_part a full commit"; exit 1; }
+            run="$JOIN"
+            read -r path head status attempt <<< "$(gh api "repos/$REPO/actions/runs/$run" --jq '"\(.path) \(.head_sha) \(.status) \(.run_attempt)"')"
+            [ "$path" = .github/workflows/tap-matrix-sim.yml ] && [ "$head" = "$SHA" ] && [ "$status" = completed ] \
+              || { echo "::error::run $run is $path at $head ($status), not a finished run of this workflow at $SHA"; exit 1; }
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"; echo "attempt=$attempt" >> "$GITHUB_OUTPUT"
+      - name: Its plan, its build's identity and every attempt's uploads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ steps.source.outputs.run }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/plan" "$RUNNER_TEMP/identity" "$RUNNER_TEMP/parts"
+          names="$(gh api --paginate "repos/$REPO/actions/runs/$RUN/artifacts?per_page=100" --jq '.artifacts[] | select(.expired | not) | .name')"
+          latest() { printf '%s\n' "$names" | grep -E "^tapmatrix-$1-a[0-9]+$" | sort -V | tail -1; }
+          gh run download "$RUN" --repo "$REPO" --name "$(latest plan)" --dir "$RUNNER_TEMP/plan"
+          identity="$(latest identity || true)"   # a failed build is a fault below, not a missing step
+          [ -z "$identity" ] || gh run download "$RUN" --repo "$REPO" --name "$identity" --dir "$RUNNER_TEMP/identity"
+          for name in $(printf '%s\n' "$names" | grep -E '^tapmatrix-shard-[0-9]+-a[0-9]+-c[0-9]+$' || true); do
+            gh run download "$RUN" --repo "$REPO" --name "$name" --dir "$RUNNER_TEMP/parts/${name#tapmatrix-}"
+          done
+      - name: The Mac's part, from its commit
+        if: inputs.join != ''
+        env:
+          MAC_PART: ${{ inputs.mac_part }}
+        run: |
+          git fetch -q --depth 1 origin "$MAC_PART"
+          git ls-tree -r --name-only "$MAC_PART" | grep -vE '^mac-a[0-9]+/(part\.json|results\.jsonl|methods\.jsonl)$' \
+            && { echo "::error::$MAC_PART holds more than a part"; exit 1; }
+          git archive "$MAC_PART" | tar -C "$RUNNER_TEMP/parts" -xf -
       - name: The run's jobs, from the API
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RUN: ${{ github.run_id }}
+          RUN: ${{ steps.source.outputs.run }}
+          AT: ${{ steps.source.outputs.attempt }}
         run: |
-          gh api --paginate "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" --jq '.jobs[]' \
+          gh api --paginate "repos/$REPO/actions/runs/$RUN/attempts/$AT/jobs" --jq '.jobs[]' \
             | python3 -I -c 'import json,sys; json.dump([json.loads(l) for l in sys.stdin if l.strip()], open(sys.argv[1],"w"))' "$RUNNER_TEMP/jobs.json"
       - name: Merge the shards and write the record
         id: record
         env:
           REPO: ${{ github.repository }}
-          RUN: ${{ github.run_id }}
-          RECORD: ${{ inputs.record }}
+          RUN: ${{ steps.source.outputs.run }}
+          AT: ${{ steps.source.outputs.attempt }}
+          THIS: ${{ github.run_id }}
+          MAC_PART: ${{ inputs.mac_part }}
         run: |
-          a="$RUNNER_TEMP/artifacts"; mkdir -p "$a" "$RUNNER_TEMP/shards" "$RUNNER_TEMP/out" "$RUNNER_TEMP/record"
-          for d in "$a"/tapmatrix-shard-*-a"$ATTEMPT"; do
-            [ -d "$d" ] || continue
-            k="${d##*/tapmatrix-shard-}"; k="${k%-a"$ATTEMPT"}"; mv "$d" "$RUNNER_TEMP/shards/shard-$k"
-          done
-          mkdir -p "$RUNNER_TEMP/identity"; [ -f "$RUNNER_TEMP/identity/build.json" ] || echo '{}' > "$RUNNER_TEMP/identity/build.json"
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/record"
+          [ -f "$RUNNER_TEMP/identity/build.json" ] || echo '{}' > "$RUNNER_TEMP/identity/build.json"
           tree="$(git rev-parse "$SHA^{tree}")"
           python3 -I scripts/tap-matrix/ci_assemble.py --plan "$RUNNER_TEMP/plan/plan.json" --build "$RUNNER_TEMP/identity/build.json" \
-            --shards "$RUNNER_TEMP/shards" --jobs "$RUNNER_TEMP/jobs.json" --run-id "$RUN" --run-attempt "$ATTEMPT" \
+            --build-toolchain "$(cat "$RUNNER_TEMP/identity/toolchain.txt" 2>/dev/null || echo none)" \
+            --parts "$RUNNER_TEMP/parts" --jobs "$RUNNER_TEMP/jobs.json" --run-id "$RUN" --run-attempt "$AT" \
+            --by-run "$THIS" --by-attempt "$ATTEMPT" --mac-commit "$MAC_PART" \
             --repository "$REPO" --tree "$tree" --out "$RUNNER_TEMP/out"
           o="$RUNNER_TEMP/out"; meta() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$o/meta.json" "$1"; }
           scope="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["scope"])' "$RUNNER_TEMP/plan/plan.json")"
           out="$RUNNER_TEMP/record/$SHA.json"
           python3 -I scripts/tap-matrix/record.py --sha "$SHA" --results "$o/results.jsonl" --coverage "$RUNNER_TEMP/plan/coverage.json" \
             --out "$out" --xcode "$(meta xcode)" --runtime "$(meta runtime)" --device "$(meta device)" \
-            --evidence "https://github.com/$REPO/actions/runs/$RUN/attempts/$ATTEMPT" --started "$(cat "$RUNNER_TEMP/plan/started")" \
+            --evidence "https://github.com/$REPO/actions/runs/$THIS/attempts/$ATTEMPT" --started "$(cat "$RUNNER_TEMP/plan/started")" \
             --configs "Debug-simulator" --build "$RUNNER_TEMP/identity/build.json" --mode "$o/mode.json" --scope "$scope" \
             --methods "$o/methods.jsonl" --expected-methods "$o/expected-methods.txt" \
             --ci "$o/ci.json" --runner "github-actions:.github/workflows/tap-matrix-sim.yml"

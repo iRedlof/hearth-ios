@@ -11,31 +11,46 @@ runners; a method it doesn't name costs DEFAULT_SECONDS), longest first onto the
 A recorded (gating) run is a clean run: --only refuses, as in run.sh. A scope needs its owner
 approval (text and id) in scopes.json.
 
-Usage: ci_plan.py --sha SHA --shards N [--scope NAME] [--only m1,m2] [--record] --out plan.json
+--mac-surfaces cp-lock,cp-island,…: the methods whose every group is on one of these surfaces, and the
+self-tests, go to one more part, the Mac's (`run.sh --part <run id>`), which tests this run's own
+products there; the shards get the rest. The record is then written by a joining run (tap-matrix-sim.yml
+with `join`), never by the run that planned it.
+
+Usage: ci_plan.py --sha SHA --shards N [--scope NAME] [--only m1,m2] [--mac-surfaces s1,s2] [--record] --out plan.json
 Prints the GitHub matrix (JSON list of shard indices) on stdout. Standard library only.
 """
 import argparse, json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
-SELF_TESTS = ["testSelfResolver", "testSelfLockJudge", "testSelfCardJudge", "testSelfStubLog", "testSelfScreenText"]
+SELF_TESTS = ["testSelfResolver", "testSelfEvidence", "testSelfLockJudge", "testSelfCardJudge", "testSelfStubLog", "testSelfScreenText",
+              "testSelfWorking"]
 DEFAULT_SECONDS = 600   # about the measured hosted median (shard-weights.json)
 MAX_SHARDS = 40
 
 
 def select_methods(cases, scope_name, scopes, only):
-    """run.sh's selection, line for line: unique methods in group order, by scope, then by --only."""
-    seen = []
+    """run.sh's selection, line for line: unique methods in group order (a probe only by name), by scope, then by --only."""
+    seen, named = [], [m for m in only.split(",") if m]
     for g in cases["groups"]:
+        if g["surface"] == "probe" and g["method"] not in named:
+            continue
         if g["method"] not in seen:
             seen.append(g["method"])
-    wanted = [m for m in only.split(",") if m]
     if scope_name:
         sc = scopes[scope_name]
         keep = {g["method"] for g in cases["groups"]
                 if g["surface"] in sc.get("surfaces", []) or g["id"] in sc.get("groups", [])}
         seen = [m for m in seen if m in keep]
-    return [m for m in seen if not wanted or m in wanted]
+    return [m for m in named if m in seen] if named else seen   # --only keeps its own order
+
+
+def mac_methods(cases, methods, surfaces):
+    """The methods that go to the Mac: every one of their groups is on one of `surfaces`."""
+    on = {}
+    for g in cases["groups"]:
+        on.setdefault(g["method"], set()).add(g["surface"])
+    return [m for m in methods if m in on and on[m] <= set(surfaces)]
 
 
 def split(methods, n, weights):
@@ -52,6 +67,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sha", required=True); ap.add_argument("--shards", type=int, required=True)
     ap.add_argument("--scope", default=""); ap.add_argument("--only", default="")
+    ap.add_argument("--mac-surfaces", default="")
     ap.add_argument("--record", action="store_true"); ap.add_argument("--out", required=True)
     ap.add_argument("--weights", default=os.path.join(REPO, "docs", "tap-matrix", "shard-weights.json"))
     a = ap.parse_args()
@@ -72,16 +88,28 @@ def main():
         print(f"ci_plan: --only names no method: {', '.join(unknown)}"); return 2
     if not 1 <= a.shards <= MAX_SHARDS:
         print(f"ci_plan: --shards must be 1..{MAX_SHARDS}"); return 2
-    n = min(a.shards, len(methods))
+    mac, surfaces = None, [s for s in a.mac_surfaces.split(",") if s]
+    if surfaces:
+        unknown = set(surfaces) - {g["surface"] for g in cases["groups"]}
+        if unknown:
+            print(f"ci_plan: --mac-surfaces names no surface: {', '.join(sorted(unknown))}"); return 2
+        there = mac_methods(cases, methods, surfaces)
+        mac = {"surfaces": surfaces, "methods": SELF_TESTS + there}
+        if not there or len(mac["methods"]) == len(methods):
+            print("ci_plan: --mac-surfaces leaves the Mac or the shards nothing to run"); return 2
+    hosted = [m for m in methods if not mac or m not in mac["methods"]]
+    n = min(a.shards, len(hosted))
     weights = json.load(open(a.weights, encoding="utf-8")).get("seconds", {}) if os.path.exists(a.weights) else {}
-    parts, loads = split(methods, n, weights)
+    parts, loads = split(hosted, n, weights)
     plan = {"sha": a.sha, "scope": a.scope, "only": a.only, "record": a.record, "shardCount": n,
-            "selfTests": SELF_TESTS, "methods": methods,
+            "selfTests": SELF_TESTS, "methods": methods, "mac": mac,
             "shards": [{"index": k + 1, "methods": parts[k], "expectedSeconds": round(loads[k])} for k in range(n)]}
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(plan, f, indent=1); f.write("\n")
     for s in plan["shards"]:
         print(f"shard {s['index']}/{n}: {len(s['methods'])} methods, ~{s['expectedSeconds'] // 60} min", file=sys.stderr)
+    if mac:
+        print(f"Mac: {len(mac['methods'])} methods", file=sys.stderr)
     print(json.dumps([s["index"] for s in plan["shards"]]))
     return 0
 

@@ -53,6 +53,17 @@ def refuse(msg):
     return 1
 
 
+def hosts(rec):
+    """Where it ran, for the log and the summary: said, never left to be found out."""
+    ci = rec.get("ci")
+    if not ci:
+        return [f"Ran on the Mac ({rec.get('xcode')}, {rec.get('runtime')})."]
+    again = [f"{s.get('job')}: attempt {len(s.get('attempts') or [])}" for s in ci.get("shards") or [] if len(s.get("attempts") or []) > 1]
+    mac = ci.get("mac")
+    return [f"Ran as {ci.get('shardCount')} shards on GitHub" + (f" and {mac.get('methods')} methods on the Mac (its own word, not attested)" if mac else "")
+            + f", all on one build, {rec.get('xcode')}, {rec.get('runtime')}."] + (["Dropped by GitHub and run again: " + "; ".join(again) + "."] if again else [])
+
+
 def summary(sha, x, rec, overrides):
     """I2: every override, by row, in the log and (on Actions) the job summary."""
     scoped = []
@@ -64,7 +75,7 @@ def summary(sha, x, rec, overrides):
                   f"Out-of-scope controls on the gated cards, not tapped: {(rec.get('outOfScopeNotTapped') or {}).get('count', 0)}."]
     lines = scoped + [f"tap-matrix gate: {sha[:12]} is covered by releases/ios/{x}.json "
              f"({rec.get('cases', {}).get('total')} cases, build {str((rec.get('build') or {}).get('app'))[:12]}, "
-             f"{rec.get('endedAt')}).",
+             f"{rec.get('endedAt')}).", *hosts(rec),
              f"Overrides: {len(overrides)} row(s) passed without a live pass:"]
     lines += [f"- {rid}: {kind}: {why}" for rid, kind, why in sorted(overrides)]
     print("\n".join(lines))
@@ -220,6 +231,8 @@ def main():
         if "ci" in rec or str(rec.get("runner", "")).startswith("github-actions"):
             import ci_provenance  # noqa: E402  (here, so a copy of this script alone still runs a Mac record)
             why += ci_provenance.refusals(x, rec, raw, os.environ.get("GITHUB_REPOSITORY", ""))
+            if require_attested and (rec.get("ci") or {}).get("mac"):
+                why.append("part of it ran on the Mac, and attested records are required")
         elif require_attested:
             why.append("it has no hosted-run provenance (a Mac record), and attested records are required")
         if rec.get("sha") != x: why.append("its sha field doesn't match its name")

@@ -1,81 +1,79 @@
 #!/bin/bash
-# One shard of the hosted tap-matrix run (.github/workflows/tap-matrix-sim.yml), on a fresh
-# GitHub-hosted macOS runner: the same Simulator steps as run.sh (sim_session.sh setup, stub, each
-# method on a freshly rebooted private `tapmatrix-*` Simulator, teardown), for this shard's methods.
+# One shard of the hosted tap-matrix run (.github/workflows/tap-matrix-sim.yml), on a fresh GitHub-hosted
+# macOS runner: the same Simulator steps as run.sh (sim_session.sh), for this shard's methods, in chunks, so
+# the workflow can upload what is done between them and a runner that is stopped doesn't lose everything.
 #
-#   ci_shard.sh <plan.json> <shard index> <products dir (DerivedData)> <build.json> <out dir>
+#   ci_shard.sh chunk <c> <of> <plan.json> <shard index> <products dir> <identity dir> <out dir>
+#   ci_shard.sh end <out dir>          the stub stopped, the Simulator deleted (run however the chunks ended)
 #
-# Fails closed before any Simulator step unless:
-# - the checkout is exactly the plan's commit (HEAD, no tracked or untracked change);
-# - the downloaded products are the build job's: build_identity.py over them equals build.json,
-#   which names the plan's commit and its tree.
+# The first chunk fails closed before any Simulator step unless the checkout is exactly the plan's commit
+# and the downloaded products are the build job's (ci_part.py products).
 # The runner is single-tenant and ephemeral, so run.sh's shared-Mac locks don't apply here.
 # Commands only ever reach the loopback stub (127.0.0.1), as on the Mac.
-# Writes <out>/results.jsonl, methods.jsonl, timings.jsonl and shard.json; evidence in <out>/evidence.
+#
+# A chunk's exit says whether its methods were RUN, never what they found: a red tap is in results.jsonl and
+# fails the record, and a finished shard passes its job. So "re-run failed jobs" can only repeat a shard that
+# was dropped or stopped, never one that found something (ci_assemble.py refuses that too).
+# Writes <out>/results.jsonl, methods.jsonl, timings.jsonl and part.json after every method; evidence in <out>/evidence-<c>.
 set -euo pipefail
-plan="$1"; index="$2"; dd="$3"; build_json="$4"; out="$5"
 here="$(cd "$(dirname "$0")" && pwd)"; repo="$(cd "$here/../.." && pwd)"; cd "$repo"
-log() { echo "[tap-matrix shard $index $(date +%H:%M:%S)] $*"; }
+if [ "$1" = end ]; then
+  out="$2"; [ -f "$out/session.env" ] || exit 0   # no Simulator was asked for
+  . "$out/session.env"
+  bash "$here/sim_session.sh" teardown
+  exit 0
+fi
+[ "$1" = chunk ] || { echo "usage: ci_shard.sh chunk … | end …"; exit 2; }
+chunk="$2"; chunks="$3"; plan="$4"; index="$5"; dd="$6"; identity="$7"; out="$8"
+log() { echo "[tap-matrix shard $index, chunk $chunk/$chunks $(date +%H:%M:%S)] $*"; }
 field() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$1" "$2"; }
-sha="$(field "$plan" sha)"; count="$(field "$plan" shardCount)"
+sha="$(field "$plan" sha)"; scope="$(field "$plan" scope)"; device_type="iPhone 17 Pro"   # run.sh's default; no override
 tree_clean() { [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain --untracked-files=all)" ]; }
 tree_clean || { log "the checkout isn't exactly $sha (HEAD $(git rev-parse HEAD), or files changed)"; exit 2; }
-methods="$(python3 -I -c '
-import json,sys
-p=json.load(open(sys.argv[1])); k=int(sys.argv[2])
-s=[x for x in p["shards"] if x["index"]==k]
-if len(s)!=1: sys.exit(f"shard {k} is not in the plan")
-print("\n".join(s[0]["methods"]))' "$plan" "$index")"
-mkdir -p "$out/evidence"; work="$out/work"; mkdir -p "$work"
-python3 -I "$here/build_identity.py" --dd "$dd" --out "$work/build-here.json" >/dev/null
-python3 -I - "$build_json" "$work/build-here.json" "$sha" "$(git rev-parse "$sha^{tree}")" <<'PY' || { log "the products aren't the build job's build of $sha"; exit 2; }
-import json, sys
-want, got = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
-ok = want == got and want.get("builtFrom") == sys.argv[3] and want.get("tree") == sys.argv[4] \
-     and all(isinstance(want.get(k), str) and len(want[k]) == 64 for k in ("app", "widgets", "testBundle"))
-sys.exit(0 if ok else 1)
-PY
+methods="$(python3 -I "$here/ci_part.py" methods --plan "$plan" --part "$index")"
+work="$out/work"; results="$out/results.jsonl"
 overrides="$(env | { grep -E '^(TAPMATRIX_SLOT_|TAPMATRIX_LOCK_LIST_TOP|TAPMATRIX_DEVICE|STUB_DELAY|TAPMATRIX_ONLY|TAPMATRIX_EVIDENCE_ROOT)' || true; } | cut -d= -f1 | tr '\n' ' ')"
-app="$(find "$dd/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name Hearth.app | head -1)"
-xctestrun="$(find "$dd/Build/Products" -maxdepth 1 -name 'HearthTapMatrix_*.xctestrun' | head -1)"
-[ -n "$app" ] && [ -n "$xctestrun" ] || { log "no app or xctestrun in the products"; exit 2; }
-device_type="iPhone 17 Pro"   # run.sh's default; a recorded run takes no override
-results="$out/results.jsonl"; : > "$results"; : > "$out/timings.jsonl"
-started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-export TAPMATRIX_WORK="$work" TAPMATRIX_APP="$app" TAPMATRIX_XCTESTRUN="$xctestrun" TAPMATRIX_RESULTS_FILE="$results" \
-       TAPMATRIX_EVIDENCE="$out/evidence" TAPMATRIX_ONLY="" TAPMATRIX_DEVICE="$device_type" TAPMATRIX_SHORT="${sha:0:10}" \
-       TAPMATRIX_RUN="gh${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-s$index"
-rm -f "$work/methods.jsonl"
-trap 'bash "$here/sim_session.sh" teardown' EXIT
-trap 'bash "$here/sim_session.sh" teardown; trap - EXIT; exit 143' TERM INT
-set +e
-session_rc=0
-log "Simulator setup"
-t0=$(date +%s)
-bash "$here/sim_session.sh" setup || { log "setup failed"; exit 1; }
-bash "$here/sim_session.sh" stub || { log "stub failed"; exit 1; }
-printf '{"step":"setup","seconds":%d}\n' $(( $(date +%s) - t0 )) >> "$out/timings.jsonl"
+if [ "$chunk" = 1 ]; then
+  mkdir -p "$out" "$work"; : > "$results"; : > "$out/timings.jsonl"; : > "$out/methods.jsonl"
+  date -u +%Y-%m-%dT%H:%M:%SZ > "$out/started"; printf '%s\n' $methods > "$work/expected-methods.txt"
+  python3 -I "$here/ci_part.py" products --plan "$plan" --build "$identity/build.json" --dd "$dd" \
+    || { log "the products aren't the build job's build of $sha"; exit 2; }
+  app="$(find "$dd/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name Hearth.app | head -1)"
+  xctestrun="$(find "$dd/Build/Products" -maxdepth 1 -name 'HearthTapMatrix_*.xctestrun' | head -1)"
+  [ -n "$app" ] && [ -n "$xctestrun" ] || { log "no app or xctestrun in the products"; exit 2; }
+  scope_rows=""
+  if [ -n "$scope" ]; then scope_rows="$work/scope-rows.json"; python3 -I "$here/scope_rows.py" "$scope" "$scope_rows"; fi
+  cat > "$out/session.env" <<ENV
+export TAPMATRIX_WORK="$work" TAPMATRIX_APP="$app" TAPMATRIX_XCTESTRUN="$xctestrun" TAPMATRIX_RESULTS_FILE="$results"
+export TAPMATRIX_ONLY="" TAPMATRIX_DEVICE="$device_type" TAPMATRIX_SHORT="${sha:0:10}" TAPMATRIX_SCOPE_ROWS="$scope_rows"
+export TAPMATRIX_RUN="gh${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-s$index" TAPMATRIX_EVIDENCE="$out/evidence-1"
+ENV
+fi
+. "$out/session.env"
+export TAPMATRIX_EVIDENCE="$out/evidence-$chunk"; mkdir -p "$TAPMATRIX_EVIDENCE"
+toolchain="$(python3 -I "$here/toolchain.py" versions)"
+note() {   # part.json as it is now
+  python3 -I "$here/ci_part.py" write --plan "$plan" --part "$index" --build "$identity/build.json" --dir "$out" \
+    --attempt "${GITHUB_RUN_ATTEMPT:-1}" --run-id "${GITHUB_RUN_ID:-}" --toolchain "$toolchain" --runtime "$(cat "$work/runtime-build" 2>/dev/null || echo unknown)" \
+    --device "$device_type" --host "github-actions" --overrides "$overrides" --tree-clean "$(tree_clean && echo true || echo false)" --started "$(cat "$out/started")"
+}
+if [ "$chunk" = 1 ]; then
+  t0=$(date +%s); log "Simulator setup"
+  bash "$here/sim_session.sh" setup || { note; log "setup failed"; exit 1; }
+  bash "$here/sim_session.sh" stub || { note; log "stub failed"; exit 1; }
+  printf '{"step":"setup","seconds":%d}\n' $(( $(date +%s) - t0 )) >> "$out/timings.jsonl"
+  note
+fi
+# This chunk's share: every <of>th method from the <c>th, so each chunk is a like mix of long and short ones.
+at=0; run=0
 for m in $methods; do
+  at=$((at + 1)); [ $(( (at - 1) % chunks + 1 )) = "$chunk" ] || continue
   t0=$(date +%s)
-  bash "$here/sim_session.sh" method "$m" || session_rc=1
+  bash "$here/sim_session.sh" method "$m" || log "$m: failures or faults (in the results; the record judges them)"
+  cp "$work/methods.jsonl" "$out/methods.jsonl.new" 2>/dev/null && mv "$out/methods.jsonl.new" "$out/methods.jsonl"
   printf '{"method":"%s","seconds":%d}\n' "$m" $(( $(date +%s) - t0 )) >> "$out/timings.jsonl"
-  cp "$work/test-$m.log" "$out/evidence/" 2>/dev/null || true   # kept even if the job is stopped later
+  grep -q "\"method\": \"$m\"" "$out/methods.jsonl" || { note; log "$m left no exit status"; exit 1; }
+  note; run=$((run + 1))
 done
-bash "$here/sim_session.sh" teardown; trap - EXIT
-set -e
-cp "$work/methods.jsonl" "$out/methods.jsonl" 2>/dev/null || : > "$out/methods.jsonl"
-runtime="$(sed 's/.*SimRuntime.//' "$work/runtime" 2>/dev/null || echo unknown)"
-python3 -I - "$out/shard.json" <<PY
-import json, sys
-json.dump({"index": $index, "shardCount": $count, "sha": "$sha", "tree": "$(git rev-parse "$sha^{tree}")",
-           "runId": "${GITHUB_RUN_ID:-}", "runAttempt": "${GITHUB_RUN_ATTEMPT:-}",
-           "methods": """$methods""".split(), "build": json.load(open("$work/build-here.json")),
-           "xcode": """$(xcodebuild -version | tr '\n' ' ' | sed 's/ *$//')""", "runtime": "$runtime", "device": "$device_type",
-           "overrides": "${overrides% }", "treeCleanAfter": $(tree_clean && echo True || echo False),
-           "startedAt": "$started", "endedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)", "sessionRc": $session_rc},
-          open(sys.argv[1], "w"), indent=1, sort_keys=True)
-PY
-cp "$work/build-here.json" "$out/evidence/" 2>/dev/null || true
-rm -rf "$work"
-log "done (session exit $session_rc)"
-exit "$session_rc"
+[ "$chunk" = 1 ] || cp "$out/evidence-1/stub-log.jsonl" "$TAPMATRIX_EVIDENCE/" 2>/dev/null || true   # the stub writes one log, all along
+log "done: $run methods"

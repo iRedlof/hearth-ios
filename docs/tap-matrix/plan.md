@@ -285,40 +285,40 @@ Other rules:
 Estimated time is ~60–90 min. One seed serves every no-op and text case of a stage; it is re-seeded
 only after a state-changing tap. The first run measures the real number.
 
-### 4.1 Hosted and sharded (`.github/workflows/tap-matrix-sim.yml`)
+### 4.1 Split over GitHub's Macs, and this one (`.github/workflows/tap-matrix-sim.yml`)
 
-The same Simulator steps on GitHub-hosted `xcode-27` runners, in parallel shards; the Mac (`run.sh`)
-stays as the fallback. Dispatch it with `record`, `scope`, `only` (debug only) and `shards` (default 4,
-at most 4 at once: the account has 5 macOS slots, shared with PR CI; one gate run at a time).
+The same Simulator steps on GitHub-hosted `xcode-27` runners, in parallel shards, and optionally on the shared Mac for
+some surfaces, all on **one build**. `run.sh` alone on the Mac stays as the fallback.
 
-- **plan** (Linux): the guard, then `ci_plan.py` picks run.sh's methods (test_ci.sh proves they're
-  the same, self-tests first) and splits them across N shards by measured seconds
-  (`shard-weights.json`); each runs once, in one shard (one build, its hashes checked in every
-  shard). A recorded run refuses `only`; a scope needs its approval.
-- **build**: one `build-for-testing` at the dispatched commit, bound (`tapmatrix-built-from.json`)
-  and hashed (`build_identity.py`), handed to the shards as a tar with its digest.
-- **shard k/N**: `ci_shard.sh` refuses a checkout that isn't exactly the commit and products whose
-  hashes aren't the build's, then runs `sim_session.sh` on a private `tapmatrix-*` Simulator against
-  the loopback stub.
-- **assemble**: `ci_assemble.py` turns a failed, missing, extra or inconsistent shard into a harness
-  fault, using each shard job's conclusion from the Actions API. Inconsistent means another commit,
-  products, attempt or method set, an override, or a method reported twice or by the wrong shard. `record.py` writes the record over the union of the shards, so every case answers
-  exactly once and DISCOVERY and the scope rules still apply. The record names the run, the attempt,
-  the shard count and each shard's job and conclusion, and is attested with `actions/attest`.
-- **delivery**: `fetch_ci_record.sh <run id>` verifies the attestation and writes
-  `releases/ios/<sha>.json` byte for byte, for the usual record-only PR. `check_record.py` trusts
-  none of it. Through `ci_provenance.py` it re-verifies the committed bytes against GitHub: the
-  attestation must come from this workflow at that commit, for that run and attempt, on a hosted
-  runner. That run attempt must have succeeded, with exactly the record's shard jobs (by id), each
-  successful. `--require-attested` (or `TAPMATRIX_REQUIRE_ATTESTED=1`) also refuses Mac records.
-- Measured (trial run 50860636663, 2026-12-21, cp-surfaces scope, 5 shards): a method takes ~9 min
-  hosted against 20 s to 12 min on the Mac. About 4-5 min of that is per-method overhead (Simulator
-  reboot and xcodebuild start-up), and even the 20 s self-tests take 5-15 min. So a 4-shard full run is
-  about 4 h a shard, not 30 min, and it holds 4 of the account's 5 macOS slots. The slots are shared
-  with PR CI: the trial's jobs queued 5-40 min, its build 33 min. Hosted runs fit only when no release
-  CI needs the slots.
-- Re-running only the failed jobs can't make a record: artifacts are per attempt, so a partial
-  re-run is missing shards. Re-run all jobs instead.
+**A run**
+1. Dispatch the workflow at the commit, with `record`, `shards` and `mac` (the Mac's surfaces: `cp-lock,cp-island,cp-compact`).
+   - **plan** picks run.sh's methods (`test_ci.sh` proves they are the same) and gives each to exactly one part. The
+     Mac's part also gets the self-tests: it is the same build, so they hold for every part.
+   - **build** makes the one build, bound to the commit and hashed.
+   - **shard k/N** tests it, in 6 chunks, and uploads everything it has after each. At most 4 run at once.
+2. When `build` is done: `run.sh --part <run id>` on the Mac, in a worktree at the same commit. It downloads that build and
+   never makes one. Then `publish_part.sh <run id>` hands the results over, on a branch of their own.
+3. Dispatch the workflow again at the same commit, with `join` (the first run) and `mac_part` (the commit
+   publish_part.sh printed). It joins the parts, writes the record and signs it.
+4. `fetch_ci_record.sh <the joining run>`, and the usual record-only PR.
+Without `mac`, step 1 writes the record itself and steps 2 and 3 fall away.
+
+**What counts.** `ci_assemble.py` lists the join's rules; any of them broken fails the record. In short: one commit, one
+build, one Xcode build, one iOS build (27.0, named in `sim_session.sh`), one device; every part there, finished once.
+No rule there judges a tap: that stays the harness's and `record.py`'s, over all the parts together.
+
+**When something is dropped.** A shard's job says whether the shard *ran*. A red tap doesn't fail the job, it fails the
+record. So "Re-run failed jobs" repeats only what GitHub dropped or somebody stopped, and the finished shards are kept.
+A failed tap in a stopped attempt stays a failure, whatever the next attempt finds; a finished part run again fails the
+record. The one thing that can't be known: what a runner that died found since its last upload.
+
+**What the gate trusts.** `check_record.py` re-verifies a record's committed bytes against GitHub (`ci_provenance.py`): its
+attestation, from this workflow at that commit, for the run and attempt that signed it; that run; and the run whose shards
+it holds, with exactly the record's shard jobs (by id), each successful. The Mac's part is the Mac's own word, as a Mac record
+always was, tied to the build by its hashes. The gate's summary says so, and `--require-attested` refuses it.
+
+**Times** (measured: trial run 50860636663, 2026-12-21, and this Mac's kept runs). A method costs about 6 min of restart and
+start-up hosted, about 1 min on the Mac, besides its taps. A full run is about 9 h of taps and waits.
 
 ## 5. The pass record, and gating `ios-release.yml`
 

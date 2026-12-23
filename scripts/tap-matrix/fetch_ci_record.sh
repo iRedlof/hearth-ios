@@ -2,6 +2,7 @@
 # Delivers a hosted run's record (tap-matrix-sim.yml) for its record-only PR (plan.md §5.2):
 #
 #   scripts/tap-matrix/fetch_ci_record.sh <run id>
+# A run split with the Mac: the id of the joining run, which wrote and signed the record.
 #
 # Downloads the run's record artifact, verifies its attestation (this repository's tap-matrix-sim.yml,
 # a GitHub-hosted runner) and writes releases/ios/<sha>.json byte for byte (never overwriting one).
@@ -23,7 +24,9 @@ sha="$(basename "$rec" .json)"
 python3 -I - "$rec" <<'PY'
 import json, sys
 r = json.load(open(sys.argv[1])); c = r["ci"]
-print(f"record {r['sha'][:12]}: {r['result']} · run {c['runId']} attempt {c['runAttempt']} · {c['shardCount']} shards")
+print(f"record {r['sha'][:12]}: {r['result']} · run {c['runId']} attempt {c['runAttempt']} · {c['shardCount']} shards"
+      + (f" of run {c['shardsRunId']}" if c.get("shardsRunId", c["runId"]) != c["runId"] else "")
+      + (" · with the Mac's part" if c.get("mac") else ""))
 PY
 mkdir -p releases/ios
 [ ! -e "releases/ios/$sha.json" ] || { echo "fetch_ci_record: releases/ios/$sha.json exists (a record is never overwritten)"; exit 1; }

@@ -12,6 +12,7 @@
 set -uo pipefail
 work="$TAPMATRIX_WORK"; certs="$work/certs"; data="$work/data"; evidence="$TAPMATRIX_EVIDENCE"
 here="$(cd "$(dirname "$0")" && pwd)"
+ios_version="27.0"   # what the matrix runs on, everywhere; changing it is a change of what was tested
 cases_path="$(cd "$here/../.." && pwd)/docs/tap-matrix/cases.json"
 log() { echo "[tap-matrix sim $(date +%H:%M:%S)] $*"; }
 udid="$(cat "$work/udid" 2>/dev/null || true)"
@@ -31,14 +32,17 @@ print("\n".join(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for
 
 case "${1:-}" in
 setup)
-  # The newest iOS runtime that can run the device (a host may also have device-specific runtimes,
-  # e.g. the hosted image's iOS-27-2-iPhone19-4, which `simctl create` refuses: "Incompatible device").
+  # One iOS version on every host, by name: a host with others (GitHub's image has three) must not pick its own,
+  # and a Mac that loses it doesn't start. Its build goes in the record (runtime-build).
+  # (Among those that can run the device: the hosted image also has device-specific runtimes, which `simctl create` refuses.)
   runtime_id="$(xcrun simctl list runtimes -j | python3 -I -c '
-import json,sys; dev=sys.argv[1]
-rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"]
+import json,sys; dev,want=sys.argv[1:3]
+rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"] and r["version"]==want
     and any(d.get("name")==dev for d in r.get("supportedDeviceTypes",[]))]
-print(sorted(rs,key=lambda r:tuple(int(x) for x in r["version"].split(".")))[-1]["identifier"])' "$TAPMATRIX_DEVICE")" \
-    || { log "no available iOS runtime runs $TAPMATRIX_DEVICE"; exit 1; }
+if len(rs)!=1: sys.exit(f"{len(rs)} runtimes")
+print(rs[0]["identifier"], "%s (%s)" % (rs[0]["version"], rs[0]["buildversion"]))' "$TAPMATRIX_DEVICE" "$ios_version")" \
+    || { log "not exactly one iOS $ios_version runtime here runs $TAPMATRIX_DEVICE"; exit 1; }
+  echo "iOS ${runtime_id#* }" > "$work/runtime-build"; runtime_id="${runtime_id%% *}"
   echo "$runtime_id" > "$work/runtime"
   : > "$work/creating"   # from here one may exist though its id was never saved (a stop in between): teardown looks
   udid="$(xcrun simctl create "tapmatrix-$TAPMATRIX_RUN" "$TAPMATRIX_DEVICE" "$runtime_id")" || { log "simctl create failed"; exit 1; }

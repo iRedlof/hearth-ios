@@ -10,6 +10,10 @@ only if, checked against GitHub here:
 - that run attempt is the workflow's, ran on the record's commit, and concluded `success`;
 - its jobs: `plan`, `build` and `assemble` passed, and exactly the record's `shardCount` shard jobs
   (`shard k/N`) exist, each concluded `success`, the same jobs (ids) the record names.
+A record that also holds a Mac part was signed by a later run of the same workflow (`join`), at the same commit:
+then the run that signed it and the run whose shards it holds are both checked. The Mac's part itself is taken as a
+Mac record always was: from the Mac's own word, bound to the products' hashes. The record names it (`ci.mac`), and
+--require-attested refuses it.
 So nobody can hand-write a record, or reuse one from another commit, run or attempt.
 Standard library only; it calls `gh` (GH_TOKEN, `actions: read`) and git.
 """
@@ -53,27 +57,47 @@ def attestation_refusals(slug, x, ci, raw):
             f"attempt {ci.get('runAttempt')} on a GitHub-hosted runner (found {seen[:3]})"]
 
 
-def run_refusals(slug, x, ci):
-    out = []
-    base = f"repos/{slug}/actions/runs/{ci.get('runId')}/attempts/{ci.get('runAttempt')}"
+def run_jobs(slug, x, run_id, attempt, what):
+    """(the attempt's jobs by name, or None; why it doesn't count): this workflow's, at x, concluded success."""
+    base = f"repos/{slug}/actions/runs/{run_id}/attempts/{attempt}"
     rc, raw, err = _gh("api", base)
     if rc != 0:
-        return [f"its run {ci.get('runId')} attempt {ci.get('runAttempt')} can't be read from GitHub ({err[:120]})"]
-    run = json.loads(raw)
-    if run.get("head_sha") != x: out.append(f"its run is on {str(run.get('head_sha'))[:12]}, not {x[:12]}")
-    if run.get("path") != WORKFLOW: out.append(f"its run is of {run.get('path')!r}, not {WORKFLOW}")
-    if run.get("conclusion") != "success": out.append(f"its run concluded {run.get('conclusion')!r}")
+        return None, [f"its {what} {run_id} attempt {attempt} can't be read from GitHub ({err[:120]})"]
+    run, out = json.loads(raw), []
+    if run.get("head_sha") != x: out.append(f"its {what} is on {str(run.get('head_sha'))[:12]}, not {x[:12]}")
+    if run.get("path") != WORKFLOW: out.append(f"its {what} is of {run.get('path')!r}, not {WORKFLOW}")
+    if run.get("conclusion") != "success": out.append(f"its {what} concluded {run.get('conclusion')!r}")
     rc, raw, err = _gh("api", "--paginate", f"{base}/jobs", "--jq", ".jobs[]")
     if rc != 0:
-        return out + [f"its run's jobs can't be read from GitHub ({err[:120]})"]
-    jobs = [json.loads(line) for line in raw.splitlines() if line.strip()]
+        return None, out + [f"its {what}'s jobs can't be read from GitHub ({err[:120]})"]
     names = {}
-    for j in jobs:
-        names.setdefault(j.get("name"), []).append(j)
-    for name in ("plan", "build", "assemble"):
-        got = names.get(name, [])
-        if len(got) != 1 or got[0].get("conclusion") != "success":
-            out.append(f"its {name} job didn't pass ({[g.get('conclusion') for g in got] or 'missing'})")
+    for line in raw.splitlines():
+        if line.strip():
+            j = json.loads(line); names.setdefault(j.get("name"), []).append(j)
+    return names, out
+
+
+def passed_job(names, name):
+    got = names.get(name, [])
+    if len(got) == 1 and got[0].get("conclusion") == "success":
+        return []
+    return [f"its {name} job didn't pass ({[g.get('conclusion') for g in got] or 'missing'})"]
+
+
+def run_refusals(slug, x, ci):
+    """The run that signed the record, and the run whose shards it holds (the same one, unless a Mac part was joined)."""
+    signed, shards = (ci.get("runId"), ci.get("runAttempt")), (ci.get("shardsRunId"), ci.get("shardsRunAttempt"))
+    names, out = run_jobs(slug, x, *signed, "run")
+    if names is None:
+        return out
+    out += passed_job(names, "assemble")
+    if shards != signed:
+        names, more = run_jobs(slug, x, *shards, "shards' run")
+        out += more
+        if names is None:
+            return out
+    for name in ("plan", "build"):
+        out += passed_job(names, name)
     n = ci.get("shardCount")
     listed = {s.get("index"): s for s in ci.get("shards") or []}
     if not isinstance(n, int) or n < 1 or sorted(listed) != list(range(1, n + 1)) or len(ci.get("shards") or []) != n:
@@ -104,7 +128,7 @@ def refusals(x, rec, raw, slug):
     out = []
     if ci.get("repository") != slug: out.append(f"its run is in {ci.get('repository')!r}, not {slug}")
     if ci.get("workflow") != WORKFLOW: out.append(f"its run is of {ci.get('workflow')!r}, not {WORKFLOW}")
-    if not str(ci.get("runId", "")).isdigit() or not str(ci.get("runAttempt", "")).isdigit():
+    if not all(str(ci.get(k, "")).isdigit() for k in ("runId", "runAttempt", "shardsRunId", "shardsRunAttempt")):
         return out + ["its run id or attempt isn't a number"]
     if (rec.get("mode") or {}).get("runner") != "github-actions": out.append("its run mode doesn't name the hosted runner")
     if out:

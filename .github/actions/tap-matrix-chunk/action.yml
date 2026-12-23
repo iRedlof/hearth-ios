@@ -1,0 +1,36 @@
+name: Tap-matrix chunk
+description: Runs one chunk of a shard's methods, then uploads everything the shard has so far.
+inputs:
+  chunk:
+    description: Which chunk, from 1
+    required: true
+  shard:
+    description: The shard's index
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CHUNK: ${{ inputs.chunk }}
+        SHARD: ${{ inputs.shard }}
+      run: |
+        bash scripts/tap-matrix/ci_shard.sh chunk "$CHUNK" "$CHUNKS" "$RUNNER_TEMP/plan/plan.json" "$SHARD" \
+          "$RUNNER_TEMP/dd" "$RUNNER_TEMP/identity" "$RUNNER_TEMP/shard"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always()   # a stopped chunk's finished methods too
+      with:
+        name: tapmatrix-shard-${{ inputs.shard }}-a${{ github.run_attempt }}-c${{ inputs.chunk }}
+        path: |
+          ${{ runner.temp }}/shard/part.json
+          ${{ runner.temp }}/shard/results.jsonl
+          ${{ runner.temp }}/shard/methods.jsonl
+          ${{ runner.temp }}/shard/timings.jsonl
+        if-no-files-found: warn
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always()
+      with:
+        name: tapmatrix-evidence-${{ inputs.shard }}-a${{ github.run_attempt }}-c${{ inputs.chunk }}
+        path: ${{ runner.temp }}/shard/evidence-${{ inputs.chunk }}/
+        retention-days: 14
+        if-no-files-found: ignore

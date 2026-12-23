@@ -1,0 +1,32 @@
+#!/bin/bash
+# The build a split run made on GitHub (tap-matrix-sim.yml), for the Mac's part of it:
+#
+#   scripts/tap-matrix/fetch_ci_build.sh <run id> <commit> <out dir> <products dir>
+#
+# Writes <out>/plan.json, build.json, toolchain.txt and puts the products in <products dir>. Refuses unless the run is
+# this workflow's at exactly <commit>, the tar has the digest the build job wrote down, the products have the hashes in
+# build.json (ci_part.py products), the plan has a Mac part, and this Mac has the Xcode that built them.
+set -euo pipefail
+run="$1"; sha="$2"; out="$3"; dd="$4"
+here="$(cd "$(dirname "$0")" && pwd)"
+no() { echo "fetch_ci_build: $1"; exit 1; }
+slug="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+[ "$(gh api "repos/$slug/actions/runs/$run" --jq '.path + " " + .head_sha')" = ".github/workflows/tap-matrix-sim.yml $sha" ] \
+  || no "run $run isn't tap-matrix-sim.yml's at $sha"
+mkdir -p "$out/tar"; rm -rf "$dd"; mkdir -p "$dd"
+# The plan and the build are made once, and kept when shards are run again: their names carry their own attempt.
+names="$(gh api --paginate "repos/$slug/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.expired | not) | .name')"
+latest() { printf '%s\n' "$names" | grep -E "^tapmatrix-$1-a[0-9]+$" | sort -V | tail -1; }
+for what in plan identity products; do
+  name="$(latest "$what" || true)"; [ -n "$name" ] || no "run $run has no $what (not built yet, or expired)"
+  dest="$out"; [ "$what" != products ] || dest="$out/tar"
+  gh run download "$run" --repo "$slug" --name "$name" --dir "$dest" || no "$name can't be downloaded"
+done
+[ "$(shasum -a 256 "$out/tar/products.tar" | cut -d' ' -f1)" = "$(cat "$out/products.sha256")" ] || no "the products aren't the build job's tar"
+tar -C "$dd" -xf "$out/tar/products.tar"; rm -rf "$out/tar"
+[ "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha"])' "$out/plan.json")" = "$sha" ] || no "the plan is for another commit"
+python3 -I "$here/ci_part.py" methods --plan "$out/plan.json" --part mac >/dev/null || no "the plan has no Mac part"
+python3 -I "$here/ci_part.py" products --plan "$out/plan.json" --build "$out/build.json" --dd "$dd" || no "the products aren't the build's"
+mine="$(python3 -I "$here/toolchain.py" versions)"; theirs="$(cat "$out/toolchain.txt")"
+[ "${mine%%, CoreSimulator*}" = "${theirs%%, CoreSimulator*}" ] || no "it was built with ${theirs%%, CoreSimulator*}, this Mac has ${mine%%, CoreSimulator*}"
+echo "fetch_ci_build: run $run, $theirs, for $sha"

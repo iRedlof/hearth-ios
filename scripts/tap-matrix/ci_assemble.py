@@ -1,28 +1,38 @@
 #!/usr/bin/env python3
-"""Merges a hosted tap-matrix run's shards into record.py's inputs (tap-matrix-sim.yml, `assemble`).
+"""Joins a split tap-matrix run's parts into record.py's inputs (tap-matrix-sim.yml, `assemble`).
 
-Every check here is about the run's integrity; none changes a verdict. Anything wrong becomes a
-fault in ci.json, which record.py lists as a harness fault, so the record fails:
-- the plan and build jobs passed; there are exactly N shard jobs (`shard k/N`), each concluded
-  `success` (from the Actions API, not from the shard), and each uploaded its results;
-- each shard ran at the plan's commit and tree, in this run and attempt, the build job's exact
-  products (build.json), the plan's methods for it, no override, and its checkout was still exactly
-  the commit afterwards;
-- every planned method (the self-tests too) has at most one exit status, from its own shard (a
-  missing one is record.py's "no exit status" fault);
-- every shard used the same Xcode, Simulator runtime and device.
-Cases answered exactly once across all shards and DISCOVERY are record.py's own checks, over the
-union of the shards' results.
+The parts: GitHub's shards of one run (`shard k/N`), and the Mac's part when the plan has one. Every rule here is
+about the run's integrity; none judges or changes a tap. Anything wrong is a fault in ci.json, which record.py lists
+as a harness fault, so the record fails. The rules:
 
-Usage: ci_assemble.py --plan P --build B --shards DIR --jobs J --run-id ID --run-attempt N
-                      --repository OWNER/REPO --out DIR
-DIR/shard-<k>/ holds shard k's shard.json, results.jsonl and methods.jsonl. J is the run attempt's
-jobs (`gh api .../actions/runs/ID/attempts/N/jobs`, `.jobs` merged across pages).
+ 1. One plan: its commit is the record's, and its parts hold every planned method exactly once.
+ 2. One build: the plan's `build` job made it, from the plan's commit and tree, and every part tested exactly its
+    products (the hashes of build.json). No host builds for itself.
+ 3. The plan and build jobs, and exactly N shard jobs, each concluded `success` (from the Actions API).
+ 4. Every part ran the plan's methods for it, with no override, and its checkout was still exactly the commit.
+ 5. Every part ran on the same Xcode build, iOS build and device, and the Xcode that built the products.
+ 6. A part is finished when each of its methods has an exit status. Exactly one attempt of each part is finished,
+    and it is the last: a missing part, a cancelled one and one finished twice are faults. An attempt that was
+    dropped or stopped may be run again, alone.
+ 7. A failed tap stays: one in an attempt that was then stopped is a fault, whatever the next attempt found. What a
+    stopped attempt passed is not used.
+ 8. Every method's exit status comes from the part the plan gave it to, once. No status: record.py's fault.
+Cases answered exactly once and DISCOVERY are record.py's own checks, over the union of the finished parts.
+
+Usage: ci_assemble.py --plan P --build B --build-toolchain T --parts DIR --jobs J --run-id ID --run-attempt N
+                      --repository OWNER/REPO --tree TREE --out DIR [--mac-commit SHA] [--by-run ID --by-attempt N]
+DIR/<part>-a<attempt>[-c<chunk>]/ holds part.json, results.jsonl, methods.jsonl (part: `shard-<k>` or `mac`; each
+chunk's upload holds all of its attempt so far, so the highest chunk counts). J: the jobs of the shards' run, at its
+last attempt. --by-run: the run that joins and signs, when it isn't the shards' own.
 Writes OUT/results.jsonl, methods.jsonl, expected-methods.txt, mode.json, ci.json, meta.json.
 """
-import argparse, json, os, sys
+import argparse, collections, json, os, re, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ci_part  # noqa: E402
 
 WORKFLOW = ".github/workflows/tap-matrix-sim.yml"
+NAME = re.compile(r"(shard-\d+|mac)-a(\d+)(?:-c(\d+))?")
 
 
 def read_jsonl(path):
@@ -34,12 +44,12 @@ def read_jsonl(path):
                 try:
                     out.append(json.loads(line))
                 except ValueError:
-                    out.append({"_unparsed": line})
+                    out.append({"group": "*", "row": "*", "target": "results", "result": "failed", "detail": f"a line that doesn't parse: {line[:80]}"})
     return out
 
 
 def job_checks(jobs, n, faults):
-    """The jobs' conclusions, from the API: plan, build, and shard 1..n exactly once each."""
+    """Rule 3. The jobs' conclusions, from the API: plan, build, and shard 1..n exactly once each."""
     by_name = {}
     for j in jobs:
         by_name.setdefault(j.get("name"), []).append(j)
@@ -62,85 +72,131 @@ def job_checks(jobs, n, faults):
     return shard_jobs
 
 
-def shard_checks(k, plan, build, tree, s, args, faults):
-    n = plan["shardCount"]
-    want = next(x["methods"] for x in plan["shards"] if x["index"] == k)
-    expect = {"index": k, "shardCount": n, "sha": plan["sha"], "tree": tree,
-              "runId": str(args.run_id), "runAttempt": str(args.run_attempt), "build": build, "methods": want,
-              "overrides": "", "treeCleanAfter": True}
-    for key, v in expect.items():
-        if s.get(key) != v:
-            faults.append(f"shard {k}/{n}: {key} is {str(s.get(key))[:80]!r}, not the plan's {str(v)[:80]!r}")
+def uploads(root, faults):
+    """{part: {attempt: its last upload's directory}}; a name that isn't a part's is a fault."""
+    last = collections.defaultdict(dict)
+    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        m = NAME.fullmatch(name)
+        if not m:
+            faults.append(f"an upload that is no part's: {name}"); continue
+        part, attempt, chunk = m.group(1), int(m.group(2)), int(m.group(3) or 0)
+        if chunk >= last[part].get(attempt, (-1, ""))[0]:
+            last[part][attempt] = (chunk, os.path.join(root, name))
+    return {part: {a: d for a, (_, d) in sorted(of.items())} for part, of in last.items()}
+
+
+def finished_attempt(label, attempts, faults):
+    """Rules 6 and 7: the one attempt that counts (its directory, part.json, number), or None."""
+    seen, done = [], []
+    for number, d in sorted(attempts.items()):
+        path = os.path.join(d, "part.json")
+        part = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else None
+        ok = bool(part and part.get("finished") is True)
+        failed = [r for r in read_jsonl(os.path.join(d, "results.jsonl")) if r.get("result") == "failed"]
+        seen.append({"attempt": number, "finished": ok, "methodsDone": (part or {}).get("done", 0), "failed": len(failed)})
+        if ok:
+            done.append((d, part, number))
+        else:
+            for r in failed:
+                faults.append(f"{label}: attempt {number} was stopped after a failed result, which stays: {r.get('row')} in {r.get('group')} ({str(r.get('detail'))[:100]})")
+    if not done:
+        faults.append(f"{label}: no finished attempt ({'nothing was uploaded' if not seen else 'it was dropped, stopped or cancelled'})")
+    elif len(done) > 1:
+        faults.append(f"{label}: finished in attempts {[n for _, _, n in done]}: a finished part is never run again")
+    elif done[0][2] != max(attempts):
+        faults.append(f"{label}: attempt {done[0][2]} finished, and it was run again after that")
+    return (done[0] if len(done) == 1 else None), seen
+
+
+def part_checks(label, name, part, number, methods, plan, build, tree, run_id, faults):
+    """Rules 2 and 4, for the attempt that counts."""
+    if part.get("build") != build or (part.get("build") or {}).get("tree") != tree:
+        faults.append(f"{label}: it tested other products than the build job's")
+    for key, want in {"part": name.replace("shard-", ""), "attempt": number, "sha": plan["sha"], "runId": str(run_id),
+                      "methods": methods, "overrides": "", "treeClean": True}.items():
+        if part.get(key) != want:
+            faults.append(f"{label}: {key} is {str(part.get(key))[:80]!r}, not the plan's {str(want)[:80]!r}")
 
 
 def main():
     ap = argparse.ArgumentParser()
-    for a in ("--plan", "--build", "--shards", "--jobs", "--run-id", "--run-attempt", "--repository", "--out", "--tree"):
+    for a in ("--plan", "--build", "--build-toolchain", "--parts", "--jobs", "--run-id", "--run-attempt", "--repository", "--out", "--tree"):
         ap.add_argument(a, required=True)
+    ap.add_argument("--mac-commit", default=""); ap.add_argument("--by-run", default=""); ap.add_argument("--by-attempt", default="")
     args = ap.parse_args()
     plan = json.load(open(args.plan, encoding="utf-8"))
     build = json.load(open(args.build, encoding="utf-8"))
     jobs = json.load(open(args.jobs, encoding="utf-8"))
-    n, faults = plan["shardCount"], []
+    n, mac, faults = plan["shardCount"], plan.get("mac"), []
     if build.get("builtFrom") != plan["sha"] or build.get("tree") != args.tree:
         faults.append("the build job's products aren't from the plan's commit and tree")
+    if not all(isinstance(build.get(k), str) and len(build[k]) == 64 for k in ("app", "widgets", "testBundle")):
+        faults.append("the build job's products aren't all hashed")
     shard_jobs = job_checks(jobs, n, faults)
-    owner = {m: x["index"] for x in plan["shards"] for m in x["methods"]}
-    if sorted(owner) != sorted(plan["methods"]) or sum(len(x["methods"]) for x in plan["shards"]) != len(plan["methods"]):
-        faults.append("the plan's shards don't hold every method exactly once")
-    results, statuses, shards, env, overrides = [], {}, [], set(), set()
-    for k in range(1, n + 1):
-        d = os.path.join(args.shards, f"shard-{k}")
-        sj = os.path.join(d, "shard.json")
-        job = shard_jobs.get(k) or {}
-        entry = {"index": k, "job": f"shard {k}/{n}", "jobId": job.get("id"), "conclusion": job.get("conclusion"),
-                 "artifact": os.path.exists(sj)}
-        if not os.path.exists(sj):
-            faults.append(f"shard {k}/{n}: no results uploaded (it crashed, was stopped or never ran)")
-            shards.append(entry); continue
-        s = json.load(open(sj, encoding="utf-8"))
-        shard_checks(k, plan, build, args.tree, s, args, faults)
-        entry.update({"methods": len(s.get("methods") or []), "startedAt": s.get("startedAt"), "endedAt": s.get("endedAt"),
-                      "runtime": s.get("runtime")})
-        shards.append(entry)
-        env.add((s.get("xcode"), s.get("runtime"), s.get("device")))
-        overrides |= set(str(s.get("overrides") or "").split())
+    given = {f"shard-{x['index']}": x["methods"] for x in plan["shards"]}
+    if mac:
+        given["mac"] = mac["methods"]
+    held = collections.Counter(m for ms in given.values() for m in ms)
+    if sorted(held) != sorted(plan["methods"]) or set(held.values()) != {1} or len(plan["shards"]) != n:
+        faults.append("the plan's parts don't hold every method exactly once")
+    here = uploads(args.parts, faults)
+    for stray in sorted(set(here) - set(given)):
+        faults.append(f"{stray}: a part the plan didn't make")
+    if mac and not re.fullmatch(r"[0-9a-f]{40}", args.mac_commit):
+        faults.append("the Mac's part names no commit it was read from")
+    results, statuses, listed, env, overrides, clean_tree = [], {}, {}, {}, set(), True
+    env["the build"] = (args.build_toolchain.split(", CoreSimulator")[0],)
+    for name, methods in given.items():
+        k = int(name.split("-")[1]) if name != "mac" else None
+        label = f"shard {k}/{n}" if k else "the Mac's part"
+        entry, chosen = {"methods": len(methods)}, None
+        if k:
+            job = shard_jobs.get(k) or {}
+            entry.update({"index": k, "job": f"shard {k}/{n}", "jobId": job.get("id"), "conclusion": job.get("conclusion")})
+        chosen, entry["attempts"] = finished_attempt(label, here.get(name, {}), faults)
+        listed[name] = entry
+        if not chosen:
+            continue
+        d, part, number = chosen
+        part_checks(label, name, part, number, methods, plan, build, args.tree, args.run_id, faults)
+        entry.update({key: part.get(key) for key in ("startedAt", "endedAt", "toolchain", "runtime", "device", "host")})
+        env[label] = tuple(ci_part.environment(str(part.get("toolchain")), part.get("runtime"), part.get("device")))
+        overrides |= set(str(part.get("overrides") or "").split()); clean_tree = clean_tree and part.get("treeClean") is True
         results += read_jsonl(os.path.join(d, "results.jsonl"))
         for st in read_jsonl(os.path.join(d, "methods.jsonl")):
             m = st.get("method")
-            if owner.get(m) != k:
-                faults.append(f"shard {k}/{n} reported {m!r}, which the plan gave to shard {owner.get(m)}"); continue
+            if m not in methods:
+                faults.append(f"{label} reported {m!r}, which the plan didn't give it"); continue
             if m in statuses:
                 faults.append(f"{m}: more than one exit status"); continue
             statuses[m] = st
-    merged = []
-    for m in plan["methods"]:
-        if m in statuses:
-            merged.append(statuses[m])   # a missing one is record.py's fault ("no exit status")
-    if len(env) > 1:
-        faults.append(f"the shards ran on different Xcodes, runtimes or devices: {sorted(map(str, env))}")
-    xcode, runtime, device = sorted(env)[0] if len(env) == 1 else ("mixed", "mixed", "mixed")
+    # Rule 5. (The build has an Xcode only.)
+    tested = {v for k, v in env.items() if k != "the build"}
+    if len(tested) > 1 or any(v[0] != env["the build"][0] for v in tested):
+        faults.append("the parts ran on different Xcodes, iOS builds or devices: " + "; ".join(f"{k}: {', '.join(map(str, v))}" for k, v in sorted(env.items())))
+    xcode, runtime, device = sorted(tested)[0] if len(tested) == 1 else ("mixed", "mixed", "mixed")
     os.makedirs(args.out, exist_ok=True)
-    with open(os.path.join(args.out, "results.jsonl"), "w", encoding="utf-8") as f:
-        for r in results:
-            f.write(json.dumps(r, sort_keys=True) + "\n")
-    with open(os.path.join(args.out, "methods.jsonl"), "w", encoding="utf-8") as f:
-        for st in merged:
-            f.write(json.dumps(st, sort_keys=True) + "\n")
+
+    def lines(name, items):
+        with open(os.path.join(args.out, name), "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(i, sort_keys=True) + "\n" for i in items)
+    lines("results.jsonl", results)
+    lines("methods.jsonl", [statuses[m] for m in plan["methods"] if m in statuses])
     with open(os.path.join(args.out, "expected-methods.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(plan["methods"]) + "\n")
-    # run.sh's rule: clean means no --only, a fresh build and no override env. Each job checked out
-    # exactly the commit on a fresh runner (and each shard re-checked it afterwards).
-    clean = not plan["only"] and not overrides
-    mode = {"clean": clean, "only": plan["only"], "noBuild": False, "overrides": " ".join(sorted(overrides)), "scope": plan["scope"],
-            "freshTree": True, "runner": "github-actions"}
+    # run.sh's rule: clean means no --only, a build of exactly the commit and no override env.
+    mode = {"clean": not plan["only"] and not overrides and clean_tree, "only": plan["only"], "noBuild": False,
+            "overrides": " ".join(sorted(overrides)), "scope": plan["scope"], "freshTree": True, "runner": "github-actions"}
     json.dump(mode, open(os.path.join(args.out, "mode.json"), "w"), sort_keys=True)
-    ci = {"runId": str(args.run_id), "runAttempt": str(args.run_attempt), "repository": args.repository,
-          "workflow": WORKFLOW, "shardCount": n, "shards": shards,
+    ci = {"runId": str(args.by_run or args.run_id), "runAttempt": str(args.by_attempt or args.run_attempt),
+          "shardsRunId": str(args.run_id), "shardsRunAttempt": str(args.run_attempt),
+          "repository": args.repository, "workflow": WORKFLOW, "shardCount": n,
+          "shards": [listed[f"shard-{k}"] for k in range(1, n + 1)],
+          "mac": dict(listed["mac"], commit=args.mac_commit, surfaces=mac["surfaces"]) if mac else None,
           "faults": [{"group": "*", "target": "ci", "detail": f} for f in faults]}
     json.dump(ci, open(os.path.join(args.out, "ci.json"), "w"), indent=1, sort_keys=True)
     json.dump({"xcode": xcode, "runtime": runtime, "device": device}, open(os.path.join(args.out, "meta.json"), "w"))
-    print(f"assemble: {n} shards, {len(results)} results, {len(merged)} method statuses, {len(faults)} faults")
+    print(f"assemble: {n} shards{' and the Mac' if mac else ''}, {len(results)} results, {len(statuses)} method statuses, {len(faults)} faults")
     for f in faults:
         print(f"  fault: {f}")
     return 0
