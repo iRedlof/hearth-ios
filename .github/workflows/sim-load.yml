@@ -1,0 +1,84 @@
+# Diagnosis only, on a trial branch, never merged: why a Simulator started alone overloads GitHub's machines (actions/runner-images#15553).
+# No app, no taps, no secrets.
+name: Simulator load diagnosis
+on:
+  push:
+    branches: ["trial/sim-load-*"]
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: xcode-27
+    timeout-minutes: 75
+    env: { DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer }
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, host-quiet, sim-quiet, sim-log-off]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with: { persist-credentials: false }
+      - name: Start measuring in the background
+        run: |
+          mkdir -p "$RUNNER_TEMP/load"; touch "$RUNNER_TEMP/load/samples.txt"
+          RUNNER_TRACKING_ID="" nohup bash scripts/sim-load/measure.sh "${{ matrix.variant }}" "$RUNNER_TEMP/load" > "$RUNNER_TEMP/load/said.txt" 2>&1 &
+      - name: Look 1
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-1", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 2
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-2", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 3
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-3", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 4
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-4", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 5
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-5", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 6
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-6", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 7
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-7", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 8
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-8", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 9
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-9", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 10
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-10", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 11
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-11", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 12
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-12", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 13
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-13", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 14
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-14", path: "${{ runner.temp }}/load", retention-days: 7 }
+      - name: Look 15
+        run: for n in $(seq 1 28); do grep -q "OVER" "$RUNNER_TEMP/load/samples.txt" && break; sleep 10; done; grep "^==" "$RUNNER_TEMP/load/samples.txt"; grep "^--" "$RUNNER_TEMP/load/samples.txt" | tail -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "sim-load-${{ matrix.variant }}-a${{ github.run_attempt }}-15", path: "${{ runner.temp }}/load", retention-days: 7 }
