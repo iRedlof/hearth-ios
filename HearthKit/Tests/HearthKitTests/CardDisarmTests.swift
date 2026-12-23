@@ -121,9 +121,7 @@ struct CardDisarmTests {
             let phone = Self.phone()
             phone.house.before = {
                 guard $0 == at else { return }
-                let done = DispatchSemaphore(value: 0)
-                Thread.detachNewThread { Task { #expect(await phone.disarm() == .confirmed); done.signal() } }
-                done.wait()
+                #expect(await phone.disarm() == .confirmed)
             }
             let answer = await phone.goodnight()
             // Request 4 is the first reading after the Arm. This Goodnight never saw it on, so "disarmed" may be
@@ -176,9 +174,7 @@ struct CardDisarmTests {
             case .afterTheReply:
                 house.before = {
                     guard $0 == 4 else { return }
-                    let done = DispatchSemaphore(value: 0)
-                    Thread.detachNewThread { Task { _ = await phone.disarm(); done.signal() } }
-                    done.wait()
+                    _ = await phone.disarm()
                 }
             case .afterTheRun, .afterAKilledRun: break
             }
@@ -221,9 +217,7 @@ struct CardDisarmTests {
             phone.house.armLands = behind
             phone.house.before = {
                 guard $0 == 4 else { return }
-                let done = DispatchSemaphore(value: 0)
-                Thread.detachNewThread { Task { #expect(await phone.disarm() == .unconfirmed); done.signal() } }
-                done.wait()
+                #expect(await phone.disarm() == .unconfirmed)
             }
             #expect(await phone.goodnight() == "Goodnight didn't finish. " + (behind == 3 ? "The alarm is still armed." : "Couldn't confirm the alarm armed."))
             #expect(phone.house.record == nil)
@@ -288,9 +282,7 @@ struct CardDisarmTests {
         let phone = Self.phone(60)
         phone.house.before = {
             guard $0 == 5 else { return }        // its second reading after the Arm
-            let done = DispatchSemaphore(value: 0)
-            Thread.detachNewThread { Task { #expect(await phone.disarm() == .confirmed); done.signal() } }
-            done.wait()
+            #expect(await phone.disarm() == .confirmed)
         }
         #expect(await phone.goodnight() == "Goodnight didn't finish. The alarm isn't armed.")
         #expect(phone.state == "disarmed" && phone.notice == nil)
@@ -522,9 +514,7 @@ struct CardDisarmTests {
         phone.house.status = [Self.armPath: 401]
         phone.house.before = {
             guard $0 == 4 else { return }
-            let done = DispatchSemaphore(value: 0)
-            Thread.detachNewThread { Task { #expect(await phone.disarm() == .unconfirmed); done.signal() } }
-            done.wait()
+            #expect(await phone.disarm() == .unconfirmed)
         }
         #expect(await phone.goodnight() == "Goodnight didn't finish. Couldn't confirm the alarm armed.")
         #expect(phone.house.services() == [Self.arm, Self.disarm])

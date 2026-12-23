@@ -114,7 +114,7 @@ struct GoodnightArmTests {
         let house = await Self.refusing { _ in }
         let refuse = house.before!
         house.before = {
-            refuse($0)
+            await refuse($0)
             if house.commands.count == 2, house.paths.last == "/api/states/\(GoodnightHouse.panel)" { house.set(GoodnightHouse.panel, "armed_night") }
         }
         #expect(await goodnight(house, .night).completed)

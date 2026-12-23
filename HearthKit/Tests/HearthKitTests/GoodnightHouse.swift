@@ -45,7 +45,7 @@ final class GoodnightHouse: @unchecked Sendable {
     /// Runs while a request is on its way, once Home Assistant has it.
     var onItsWay: (@Sendable (String) async -> Void)?
     /// Runs right before request n leaves (before the last check); a stopped request counts too.
-    var before: (@Sendable (Int) -> Void)?
+    var before: (@Sendable (Int) async -> Void)?
     /// The status a path answers instead; the command isn't done.
     var status: [String: Int] = [:]
     /// Signed in, with a sign-in that renews, not a pasted token.
@@ -128,11 +128,11 @@ final class GoodnightHouse: @unchecked Sendable {
         let ha = ha ?? haConfig()
         let client = client(ha) {
             // Counted here, not by `paths`: a request stopped at the last check never gets there.
-            let hook = self.lock.withLock { () -> ((@Sendable (Int) -> Void)?, Int) in
+            let hook = self.lock.withLock { () -> ((@Sendable (Int) async -> Void)?, Int) in
                 defer { self.asked += 1 }
                 return (self.before, self.asked)
             }
-            hook.0?(hook.1)
+            await hook.0?(hook.1)
         }
         return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, arms: arms, willArm: willArm, client: client,
                                           calendar: calendar, sleep: {
@@ -149,13 +149,13 @@ final class GoodnightHouse: @unchecked Sendable {
     }
 
     /// Home Assistant as one of Hearth's processes reaches it. `asking` runs right before a request leaves.
-    func client(_ ha: HaConfig, asking: @escaping @Sendable () -> Void = {}) -> HaClient {
+    func client(_ ha: HaConfig, asking: @escaping @Sendable () async -> Void = {}) -> HaClient {
         let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
             let answer = try self.answer($0)
             await self.lock.withLock { self.onItsWay }?($0.url!.path)
             return answer
         }
-        guard signedIn else { return HaClient(ha, tokenProvider: { asking(); return "inert" }, transport: transport) }
+        guard signedIn else { return HaClient(ha, tokenProvider: { await asking(); return "inert" }, transport: transport) }
         let refused = renewalRefused, unavailable = renewalUnavailable, given = Given()
         let auth = HaAuth(renew: { _, _ in
             guard !refused else { throw HaError(HaClientText.signedOut, code: 400) }

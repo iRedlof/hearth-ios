@@ -213,10 +213,8 @@ struct GoodnightAlertTests {
             house.before = {
                 guard $0 == at else { return }
                 second.pass(house.elapsed)
-                // On the first run's own thread: a store that made the second wait would hang here.
-                let done = DispatchSemaphore(value: 0)
-                Thread.detachNewThread { Task { answer.set(await phone.goodnight(second)); done.signal() } }
-                done.wait()
+                // The first run goes on only after this: a store that made the second wait would hang here.
+                answer.set(await phone.goodnight(second))
             }
             let summary = await phone.alert.covering(first, home: "home", store: phone.store) { await house.run(clock: first, ours: $0) }
             #expect(answer.value == "Goodnight is already running.")
