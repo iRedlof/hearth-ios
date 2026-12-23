@@ -986,7 +986,7 @@ j = fn("judge"); assert "if let was = waitingBlankTaps {" in j and "waitingBlank
 # A tap on what waits sends nothing, so only the catcher's count shows it landed (a87e8e's review): read before it, unread is no tap.
 pend = fn("perform"); pend = pend[pend.index('step["tapPending"]'):pend.index('step["waitDrawn"]')]
 assert pend.index("Self.countBefore(blankTaps())") < pend.index("waitingBlankTaps = was; waitingTaps = 1") < pend.index("guard Date() < until else") < pend.index("tile.tap()")
-assert eng.count("Self.countBefore(blankTaps())") == 3 and "waitingBlankTaps = blankTaps()" not in eng and "waitingBlankTaps = nil; waitingTaps = 1;" in eng
+assert eng.count("Self.countBefore(blankTaps())") == 4 and "waitingBlankTaps = blankTaps()" not in eng and "waitingBlankTaps = nil; waitingTaps = 1;" in eng
 # What moves (2026-12-23): the bar every 3 pt up to Stop's area, the line, both locks; pictured before and after; one command only.
 runs = lambda m: [c for n in (m, m + "P2", m + "P3") if n in byMethod for c in byMethod[n]["cases"]]
 xs = lambda m, shows: sorted({x for c in runs(m) for t in [c["target"]["steps"][0]["tapWaiting"]] if t.get("shows") == shows and (shows != "bar" or t["up"] == 6.7) for x in t["across"]})
