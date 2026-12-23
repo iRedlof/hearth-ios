@@ -66,6 +66,7 @@ join is in). Watch-only on and off apply at once.
   leave-stuck      a plain leave never ends
   refused-role-502 the target is refused, and the sandbox's own admin/brain then answers 502 twice
   refused-role-gone  ... from then on
+  refused-role-hangs  ... and it takes 10 s to answer, once
   refused-role-production  ... and it then says it is production
   snapshot-hangs   the sandbox's snapshot takes 25 s to answer from the join on
   offer-before-auto  an offer comes while Auto on is still in the brain's queue (3 s)
@@ -186,6 +187,7 @@ class Brain:
         self.prod_snapshot_reads = 0
         self.prod_failures = 0.0  # how many of production's next snapshot reads answer 502
         self.role_failures = 0.0  # the same for the sandbox's own admin/brain
+        self.role_hangs = False  # its next answer takes 10 s
         self.refused_a_target = False
         self.leaves_done = 0
         self.blinks = 0
@@ -296,6 +298,7 @@ class Brain:
             self.refused_a_target = True
             self.prod_failures = {"refused-502": math.inf, "refused-502-once": 1}.get(self.scenario, 0)
             self.role_failures = {"refused-role-502": 2, "refused-role-gone": math.inf}.get(self.scenario, 0)
+            self.role_hangs = self.scenario == "refused-role-hangs"
             return "failed", OFFER_CHANGED
         if target is not None and self.scenario == "target-hangs":
             return "running", None
@@ -505,6 +508,9 @@ def build_app(scenario: str, request_log: Path, nonce: str | None, pace: Pace) -
         return await handler(request)
 
     async def sandbox_brain(_: web.Request) -> web.Response:
+        if brain.role_hangs:
+            brain.role_hangs = False
+            await asyncio.sleep(10)
         if brain.role_failures > 0:
             brain.role_failures -= 1
             return web.json_response({"error": "brain error"}, status=502)

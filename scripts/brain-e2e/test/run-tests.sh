@@ -612,7 +612,7 @@ expect "... and the run says so" out_has "this brain takes no target with a leav
 
 echo "- nothing but the sandbox's own role may stop the plain leave (review of #324)"
 # refused-*: the target is refused first. line-*: the run stops before check 9.
-for case in line-502 line-502-once refused-502 refused-502-once refused-hangs refused-role-502; do
+for case in line-502 line-502-once refused-502 refused-502-once refused-hangs refused-role-502 refused-role-hangs; do
     start_fake "$case"
     run_e2e --write-record
     expect "$case: the run fails" [ "$RC" -ne 0 ]
