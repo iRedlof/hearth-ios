@@ -599,10 +599,11 @@ WIDGET_STATES = [
         ("W-ALL-DISABLED", flow({"tapText": "^Raise heat setpoint, now 95°, unavailable$", "atRest": True}), expect("noop")),
         ("W-THERMO-STEP", flow({"tapKey": "^Lower heat setpoint, now 95°$"}, WAIT(1), STUB(haPatch={HALLWAY: {"attributes": {"temperature": 94}}}),
                                {"tapNth": ["Check again", 0]}, WAIT(5), SENT("climate.set_temperature"), {"tapKey": "^Raise heat setpoint, now 94°$"}), expect("sends", service="climate.set_temperature", temperature=95.0, count=1))]),
-    # A second tap while the first one's command runs: the home must hold that command, or it is over in 0.1 s. One
-    # command in all (73, once), and the card's catcher took the second tap.
+    # A second tap while the first one's command runs: the home must hold that command, or it is over in 0.1 s. iOS redraws
+    # no widget while its action runs, so the key isn't greyed: the app refuses the tap. One command in all (73, once).
     ("thermo-working", "Thermostat", "medium", "Hallway", {"serviceMode": "hang"}, [
-        ("W-ALL-DISABLED", flow({"tapHeld": "^Raise heat setpoint, now 72°$", "service": "climate/set_temperature"}),
+        ("W-THERMO-SECOND", flow({"tapHeld": "^Raise heat setpoint, now 72°$", "service": "climate/set_temperature",
+                                  "refusal": "Climate heatUp not started: the store refused the operation"}),
          expect("sends", service="climate.set_temperature", temperature=73.0, count=1))]),
 ]
 
@@ -1779,6 +1780,34 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNotNil(held([100], [102], 103, 104), "a second tap after the command was over was judged")
         XCTAssertNotNil(held([100], [], 109, 109.5), "a second tap too late was judged")
         XCTAssertNotNil(held([], [], 103, 104), "a second tap with no command running was judged")
+        // The app's own refusal of that second tap: once, in its time, while the first command was still running.
+        let no = "refused", said = {{ (t: Double) in (t: t, text: no) }}
+        let refusal = {{ (lines: [(t: Double, text: String)]?) in TapMatrix.refusal(lines, text: no, sent: 100, tapping: 103, tapped: 104) }}
+        XCTAssertTrue(refusal([(t: 101, text: "another line"), said(103.9)]) == (nil, true), "the app's refusal wasn't seen")
+        XCTAssertTrue(refusal([said(105.9)]).refused, "a refusal just after the tap came back wasn't its own")
+        XCTAssertTrue(refusal([]) == (nil, false), "no refusal line passed")
+        XCTAssertTrue(refusal([said(103.5), said(104)]) == (nil, false), "two refusals passed as one")
+        XCTAssertTrue(refusal([said(102.9)]) == (nil, false), "a refusal from before the second tap passed")
+        XCTAssertTrue(refusal([said(102.9), said(103.5)]) == (nil, false), "a refusal before the tap and one after it passed")
+        XCTAssertTrue(refusal([said(106.1)]) == (nil, false), "a refusal long after the tap passed")
+        XCTAssertNotNil(refusal(nil).fault, "an unread app log was judged")
+        XCTAssertFalse(refusal(nil).refused, "an unread app log passed")
+        XCTAssertNotNil(TapMatrix.refusal([said(109.4)], text: no, sent: 100, tapping: 108, tapped: 108.8).fault, "a refusal after the first command's time was judged")
+        XCTAssertNotNil(TapMatrix.refusal([], text: "", sent: 100, tapping: 103, tapped: 104).fault, "a case that names no refusal was judged")
+        func stepTo(_ to: Int) -> [String: Any] {{ ["method": "POST", "path": "/api/services/climate/set_temperature", "body": ["entity_id": "climate.hallway", "temperature": to]] }}
+        let once: [String: Any] = ["service": "climate.set_temperature", "temperature": 73.0, "count": 1]
+        func second(_ entries: [[String: Any]], was: Int = 1, taken: Int = 1, refused: Bool = true) -> Bool {{
+            TapMatrix.secondTap(log: TapMatrix.readLog(["seq": entries.count, "entries": entries], since: 0), expect: once, was: was, taken: taken, refused: refused)
+        }}
+        XCTAssertTrue(second([stepTo(73)]), "one command and a refusal failed")
+        XCTAssertFalse(second([stepTo(73), stepTo(73)]), "two commands passed")
+        XCTAssertFalse(second([stepTo(73), stepTo(74)]), "a second, further step passed")
+        XCTAssertFalse(second([stepTo(74)]), "74 passed as 73")
+        XCTAssertFalse(second([stepTo(73), ["method": "POST", "path": "/api/services/lock/unlock"]]), "another command passed")
+        XCTAssertFalse(second([]), "no command passed")
+        XCTAssertFalse(second([stepTo(73)], taken: 2), "a second tap the card's blank took passed")
+        XCTAssertFalse(second([stepTo(73)], was: -1, taken: -1), "an unread count passed")
+        XCTAssertFalse(second([stepTo(73)], refused: false), "a second tap with no refusal passed")
         // And not another card of the same widget: "one door" with a garage row is the two-door card.
         XCTAssertNotNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Garage"]), "a garage's name passed on the one-door card")
         XCTAssertNotNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Open Garage"]), "a garage's key passed on the one-door card")

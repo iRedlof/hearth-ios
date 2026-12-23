@@ -221,7 +221,7 @@ for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
-            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service"} if "tapHeld" in s else set())   # each beside the step it qualifies
+            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {" in open("HearthTapMatrixTests/TapMatrixEngine.swift").read()
@@ -518,17 +518,31 @@ left, reads = cases.not_proven_landed(groups), cases.reads_not_judged(groups)
 assert {"LA-ALL-EDGE", "LA-ALL-BLANK", "LA-ALL-INERT", "DI-X-ALL-BLANK", "DI-X-INLINE", "DI-X-CHARGING", "DI-X-WORKING"} <= set(left), left
 assert {r for r in left if r.startswith(("W-", "CPW-", "CPB-"))} == {r for r, s, how in cases.off_key_rows(groups) if how == "key" and s in ("widget", "cp-widget")}, left
 assert set(reads) == {"CPB-STEP-TEXT", "CPB-STEP-LOADING", "CPW-13-WORKING", "W-ALL-WORKING"}, reads
-# A second tap while the first one's command runs: the case's only step, in a home that holds the command, and exactly one
-# command expected in all; the count read just before the second tap, and one more after it.
+# A second tap while the first one's command runs (coordinator's ruling 2026-12-22): the case's only step, in a home that holds
+# the command, on its own row; exactly one command in all, the card's count unmoved, and the app's own refusal line. An app
+# log that can't be read is a fault, never a pass, and two commands are judged before that log is asked for.
 held = [(g, c) for g in groups for c in g["cases"] if any("tapHeld" in x for x in c["target"].get("steps", []))]
 assert [c["id"] for g, c in held] == ["ws:thermo-working#0"], [c["id"] for g, c in held]
 for g, c in held:
     step, want = c["target"]["steps"], c["expect"]
-    assert g["surface"] == "widget" and g["seed"].get("serviceMode") == "hang" and len(step) == 1 and set(step[0]) == {"tapHeld", "service"}, c
+    assert g["surface"] == "widget" and g["seed"].get("serviceMode") == "hang" and len(step) == 1 and set(step[0]) == {"tapHeld", "service", "refusal"} and c["row"] == "W-THERMO-SECOND", c
     assert want["outcome"] == "sends" and want["count"] == 1 and want["service"] == step[0]["service"].replace("/", ".") and "temperature" in want, c
 h = fn("tapHeld"); first = h.index("tap(at)"); second = h.index("tap(at)", first + 1)
 assert first < h.index("sends().first") < h.index("flowBlankTaps = blankTaps()") < h.index("let tapping = Date()") < second < h.index("let tapped = Date()") and h.count("tap(at)") == 2, "the count, then the time, then the second tap"
-assert "taken == was + 1" in fn("judge")
+assert h.index("Self.heldOver") < h.index("Self.heldFault(sends: sent2") < h.index("sent2.count > 1") < h.index("Self.refusal(appLog(since: began)")
+assert "Self.secondTap(" in fn("judge") and "taken == was + 1" not in fn("judge")
+assert float(re.search(r"static let heldOver = ([0-9.]+)", eng)[1]) >= 22 and "tapped + Self.heldOver" in h, "the wait after the second tap"
+def applog(rc, out, err=""):
+    real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: Answer(rc, out, err)
+    try: return stub.app_log("ClimateAction", 1797990000.0)
+    finally: stub.subprocess.run = real
+row = '{"timestamp":"2026-12-22 17:51:40.150952-0800","eventMessage":"Climate heatUp not started"}\n'
+assert applog(0, "getpwuid_r did not find a match for uid 502\n" + row + '{"count":1,"finished":1}\n') == {"lines": [{"t": 1797990700.150952, "text": "Climate heatUp not started"}]}
+assert applog(0, '{"count":0,"finished":1}\n') == {"lines": []} and stub.app_log("x;y", 0.0)["lines"] is None
+early = row.replace("17:51:40", "17:39:59"); assert applog(0, early + '{"count":1,"finished":1}\n') == {"lines": []}, "a line from before the case"
+for bad in ((1, "", "no device"), (0, ""), (0, row), (0, row + '{"count":2,"finished":1}\n'), (0, '{"count":0,"finished":0}\n'), (0, "not json\n" + '{"count":1,"finished":1}\n')):
+    assert applog(*bad)["lines"] is None, bad
+print("ok   the second tap: refused by the app, one command, and an unread app log is no pass")
 assert sum(c["row"] == "W-ALL-DISABLED" and any(x.get("atRest") for x in c["target"].get("steps", [])) for g in groups for c in g["cases"]) == 4
 rest = {r for r, s, how in cases.off_key_rows(groups) if how == "atRest"}
 assert rest == {"W-LIGHTS-UNAVAIL", "W-THERMO-FAILED", "W-THERMO-LITKEY", "W-TILE-UNAVAIL", "W-ALL-DISABLED"}, rest

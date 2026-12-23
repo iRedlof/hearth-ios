@@ -1549,7 +1549,7 @@
    "today": "label only, so it falls through: Alarm → app last screen; compact Thermostat → readings"
   },
   {
-   "context": "Thermostat −/+ while pending or stale; Lights pager ▲/▼ at the first or last page",
+   "context": "Thermostat −/+ at its limit or stale; Lights pager ▲/▼ at the first or last page",
    "expected": "no-op",
    "flag": "measured in probe P6, then expected no-op",
    "id": "W-ALL-DISABLED",
@@ -1772,6 +1772,15 @@
    "section": "6b. Widget-specific controls",
    "target": "− / +",
    "today": "`ClimateSetpointIntent`"
+  },
+  {
+   "context": "Thermostat medium · a change is running",
+   "expected": "no-op: while a change runs, the key isn't greyed; a second tap is refused by the app and sends nothing (coordinator's ruling 2026-12-22, not the owner's; the missing feedback is QA-231)",
+   "flag": "OK",
+   "id": "W-THERMO-SECOND",
+   "section": "6b. Widget-specific controls",
+   "target": "− / + tapped again",
+   "today": "`ClimateSetpointIntent`; the store refuses a second operation"
   },
   {
    "context": "Thermostat medium · normal",

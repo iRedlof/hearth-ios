@@ -123,6 +123,25 @@ def blank_taps(key):
     return int(out.stdout) if out.stdout.strip().isdigit() else f"not a count: {out.stdout[:80]}"
 
 
+def app_log(category, since):
+    """What Hearth itself logged in one category since `since`: {"lines": [{"t", "text"}]}, or None with an error when the
+    log can't be read to its end (then it proves nothing)."""
+    try:
+        if not re.fullmatch(r"[A-Za-z]+", category):
+            raise ValueError("not a category")
+        start = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(since))
+        out = subprocess.run(["xcrun", "simctl", "spawn", DATA["udid"], "log", "show", "--start", start, "--style", "ndjson", "--predicate",
+                              f'subsystem == "com.rohit.hearth" AND category == "{category}"'], capture_output=True, text=True, timeout=20)
+        rows = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+        end = rows.pop() if rows else {}
+        if out.returncode != 0 or end.get("finished") != 1 or end.get("count") != len(rows):
+            raise ValueError(f"exit {out.returncode}, {len(rows)} lines, end {end}: {out.stderr.strip()[:200]}")
+        lines = [{"t": datetime.datetime.strptime(r["timestamp"], "%Y-%m-%d %H:%M:%S.%f%z").timestamp(), "text": r["eventMessage"]} for r in rows]
+        return {"lines": [l for l in lines if l["t"] >= since]}
+    except (subprocess.TimeoutExpired, OSError, TypeError, ValueError, KeyError) as error:
+        return {"lines": None, "error": str(error)[:300]}
+
+
 def patched_states(states):
     """The demo house's states with the group's overrides ({entity_id: {"state": …, "attributes": {…}}})."""
     with LOCK:
@@ -350,6 +369,9 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/_stub/blank-taps":
             return self.reply(200, {kind: blank_taps(key) if kind in DATA["catchers"] else None
                                     for kind, key in (("widget", "widget.blankTaps"), ("chargePoint", "cp.widget.blankTaps"))})
+        if p == "/_stub/app-log":
+            q = parse_qs(u.query)
+            return self.reply(200, app_log(q.get("category", [""])[0], float(q.get("since", ["0"])[0])))
         if p == "/_stub/reset" and method == "POST":
             with LOCK:
                 LOG.clear(); STATE["rows"] = []
