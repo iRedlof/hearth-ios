@@ -93,7 +93,7 @@ struct LastLookTests {
         let step = Step()
         let task = Task { try await Self.run(kind, step) { if $0 == .kept { withUnsafeCurrentTask { $0?.cancel() } } } }
         await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(step.sends == 0 && step.claims == 0)   // the step's one permission to send isn't used up either
+        #expect(step.sends == 0 && step.claims == 0)   // nor is a lock or garage step's one permission to send used up
     }
 
     /// iOS takes the time back while the store lets the garage step send.
@@ -149,23 +149,25 @@ struct LastLookTests {
 
     // MARK: - The app's own files, which only build on a Mac: their text is read
 
+    /// Without its comment lines, so a check that is commented out counts as gone.
     private static func source(_ name: String) throws -> String {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<4 { root.deleteLastPathComponent() }
         return try String(contentsOf: root.appendingPathComponent("Shared/\(name).swift"), encoding: .utf8)
+            .components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
     }
 
-    /// Renewing the sign-in can take a while, so every alarm, lock and garage send, and each retry, asks once more as
-    /// its request leaves: still the chosen device, and still in time.
-    @Test(arguments: [("AlarmActionRuntime", ["isCurrent()", "isCurrent()"]), ("LockStepRuntime", ["isCurrent()", "stillOurs()"]),
-                      ("DoorActionIntent", ["isCurrent()"])])
-    func everySendIsAskedAtTheRequest(file: String, chosen: [String]) throws {
+    /// Renewing the sign-in can take a while, so every send of the cards' alarm, lock and garage steps, and each of
+    /// their retries, asks once more as its request leaves: still the chosen device, and still in time. Goodnight's own
+    /// sends aren't among these.
+    @Test(arguments: [("AlarmActionRuntime", ["isCurrent() && clock.inTime(id: ", "isCurrent() && attempt.inTime(id: "]),
+                      ("LockStepRuntime", ["isCurrent() && clock.inTime(id: ", "stillOurs() && attempt.inTime(id: "]),
+                      ("DoorActionIntent", ["isCurrent() && clock.inTime(id: "])])
+    func everySendIsAskedAtTheRequest(file: String, checks: [String]) throws {
         let sends = try Self.source(file).components(separatedBy: ".callService(").dropFirst()
-        #expect(sends.count == chosen.count)
-        for (send, chosen) in zip(sends, chosen) {
-            let asked = try #require(send.prefix(400).components(separatedBy: "isAuthorized: {").dropFirst().first)
-            let check = asked.prefix { $0 != "}" }
-            #expect(check.contains(chosen) && check.contains(".inTime(id: "))
+        #expect(sends.count == checks.count)
+        for (send, check) in zip(sends, checks) {
+            #expect(send.prefix(400).contains("isAuthorized: { " + check))
         }
     }
 
