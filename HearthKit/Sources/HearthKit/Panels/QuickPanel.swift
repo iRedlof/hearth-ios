@@ -5,7 +5,8 @@ private enum QuickPanelCopy {
     static let keyIcon = "play.fill"
     static let noun = "action"
     static let cantRun = "Can't run"
-    static let tapToRun = "Tap to run"
+    /// Never "Tap to run": the chips run, the rail is no control (QA-95).
+    static let tapToRun = "Ready to run"
     static let none = "No actions"
     static let chooseDetail = "Choose scripts"
     static let chooseKey = "Choose scripts"
@@ -16,14 +17,18 @@ private enum QuickPanelCopy {
 /// The Quick actions widget: "4 actions" on the rail, up to four script chips in the body.
 public func quickPanel(_ snap: QuickSnapshot) -> TilePanel {
     let unreachable = snap.state == .failed
-    let tiles = panelNamedTiles(snap.keys.map { quickTile($0, unreachable: unreachable) })
+    let tiles = panelNamedTiles(snap.keys.map { key in
+        quickTile(key, unreachable: unreachable)
+            .with(tileRunLook(snap.runs[key.id], on: nil, now: snap.drawnAt, readAt: snap.runsReadAt))
+    })
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !tiles.isEmpty,
                              choice: QuickPanelCopy.choose, empty: QuickPanelCopy.empty,
                              chooseKey: QuickPanelCopy.chooseKey)
     let failed = snap.state == .failed
     return TilePanel(rail: quickRail(snap.state, tiles: tiles), prompt: prompt,
                      notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),
-                     tiles: tiles, checked: panelHeaderChecked(snap.checkedAt, failed: failed))
+                     tiles: tiles, checked: panelHeaderChecked(snap.checkedAt, failed: failed),
+                     fix: panelFix(error: snap.error, prompt: prompt))
 }
 
 /// An action can run only when its script reported and Home Assistant answered; otherwise the chip

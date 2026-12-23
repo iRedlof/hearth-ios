@@ -53,6 +53,28 @@ struct PanelTextMeasurer {
         return (text as NSString).size(withAttributes: [.font: font, .kern: tracking]).width.rounded(.up) + Self.slack
     }
 
+    /// One line's height in the system font at a fixed `size` (`Font.system(size:weight:)`).
+    func systemLineHeight(size: CGFloat, weight: Font.Weight) -> CGFloat {
+        UIFont.systemFont(ofSize: size, weight: UIFont.Weight(weight)).lineHeight.rounded(.up)
+    }
+
+    /// An SF Symbol as drawn in the system font at a fixed `size` (`Image(systemName:)` with
+    /// `.font(.system(size:weight:))`).
+    func symbolSize(_ name: String, size: CGFloat, weight: Font.Weight) -> CGSize {
+        symbolSize(name, font: UIFont.systemFont(ofSize: size, weight: UIFont.Weight(weight)))
+    }
+
+    /// An SF Symbol as drawn in a token's font, at the card's text scale and Dynamic Type size.
+    func symbolSize(_ name: String, token: HearthFont, weight: Font.Weight, scale: CGFloat = 1) -> CGSize {
+        symbolSize(name, font: uiFont(token, weight: weight, scale: scale))
+    }
+
+    private func symbolSize(_ name: String, font: UIFont) -> CGSize {
+        let image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(font: font))
+        let size = image?.size ?? CGSize(width: font.pointSize, height: font.lineHeight)
+        return CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+    }
+
     private func uiFont(_ token: HearthFont, weight: Font.Weight, scale: CGFloat) -> UIFont {
         let size = token.pointSize(scale: textScale * scale)
         return PanelFontCache.shared.font(PanelFontKey(token: token, weight: weight, size: size, dynamicType: dynamicType)) {

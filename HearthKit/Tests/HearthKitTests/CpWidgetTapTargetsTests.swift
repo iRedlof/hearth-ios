@@ -225,7 +225,10 @@ struct CpWidgetTapSourceTests {
         let card = try Self.source("Shared/CpCard/CpCardView.swift")
         #expect(!(try Self.buttonLabel(card, intent: "CpWidgetRefreshIntent())")).contains("invalidatableContent"))
         let freshness = try Self.source("Shared/BeaconFreshness.swift")
-        #expect(freshness.contains(".invalidatableContent(!isChargePoint)"), "the Beacon card's ↻ ring")
+        // The Beacon card's ↻ ring: no invalidatable content in its label, for every widget (QA-94).
+        let ring = try #require(freshness.range(of: "private var refreshLabel: some View {"))
+        let ringEnd = try #require(freshness[ring.upperBound...].range(of: "\n    }\n"))
+        #expect(!freshness[ring.upperBound..<ringEnd.lowerBound].contains(".invalidatableContent("), "the Beacon card's ↻ ring")
         let step = try Self.source("Shared/CpConfirmStepView.swift")
         let keys = try #require(step.range(of: "ForEach(buttons, id: \\.title) { button in key(button) }"))
         let after = step[keys.upperBound...].prefix(80)

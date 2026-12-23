@@ -292,11 +292,11 @@ struct CompactThermostatModelTests {
     func setupHasNoKeys() {
         var setup = Self.heat
         setup.setup = true
-        setup.status = "Tap to connect"
+        setup.status = "Not connected"
         let m = Self.model(setup)
         #expect(m.bar == nil)
         #expect(m.modes.isEmpty)
-        #expect(m.message == "Tap to connect")
+        #expect(m.message == "Not connected")
         #expect(m.gauge == nil)
 
         var signIn = Self.heat

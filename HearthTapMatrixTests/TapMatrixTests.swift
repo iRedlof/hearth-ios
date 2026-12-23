@@ -2066,36 +2066,689 @@ final class TapMatrixTests: XCTestCase {
   },
   {
    "expect": {
+    "entity": "light.porch",
     "outcome": "sends",
-    "service": "light."
+    "service": "light.turn_on"
    },
    "log": [
-    "light.turn_on"
+    "light.turn_on light.porch"
    ],
    "name": "a service",
    "ok": true
   },
   {
    "expect": {
+    "entity": "light.porch",
     "outcome": "sends",
-    "service": "light."
+    "service": "light.turn_on"
    },
    "log": [
-    "lock.unlock"
+    "lock.unlock light.porch"
    ],
    "name": "another service",
    "ok": false
   },
   {
    "expect": {
+    "entity": "light.porch",
     "outcome": "appSends",
-    "service": "light."
+    "service": "light.turn_on"
    },
    "log": [
-    "light.turn_on",
+    "light.turn_on light.porch",
     "app"
    ],
    "name": "a service and a re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "sends",
+    "service": "light."
+   },
+   "log": [
+    "light.turn_on light.porch"
+   ],
+   "name": "a case that names no device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "light.porch",
+    "outcome": "sends",
+    "service": "light.turn_on"
+   },
+   "log": [
+    "light.turn_on"
+   ],
+   "name": "a call that names no device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "light.porch",
+    "outcome": "sends",
+    "service": "light.turn_on"
+   },
+   "log": [
+    "light.turn_on light.kitchen"
+   ],
+   "name": "another light",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "light.porch",
+    "outcome": "sends",
+    "service": "light.turn_on"
+   },
+   "log": [
+    "light.turn_off light.porch"
+   ],
+   "name": "off for on",
+   "ok": false
+  },
+  {
+   "expect": {
+    "count": 2,
+    "entity": "light.porch",
+    "outcome": "sends",
+    "service": "light.turn_on"
+   },
+   "log": [
+    "light.turn_on light.porch",
+    "light.turn_on light.kitchen"
+   ],
+   "name": "one light, then another",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "lock.front_door",
+    "outcome": "sends",
+    "service": "lock.lock"
+   },
+   "log": [
+    "lock.lock lock.front_door"
+   ],
+   "name": "lock.lock on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "lock.front_door",
+    "outcome": "sends",
+    "service": "lock.lock"
+   },
+   "log": [
+    "lock.lock lock.stargate_lock"
+   ],
+   "name": "lock.lock on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "lock.front_door",
+    "outcome": "sends",
+    "service": "lock.unlock"
+   },
+   "log": [
+    "lock.unlock lock.front_door"
+   ],
+   "name": "lock.unlock on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "lock.front_door",
+    "outcome": "sends",
+    "service": "lock.unlock"
+   },
+   "log": [
+    "lock.unlock lock.lock"
+   ],
+   "name": "lock.unlock on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "cover.garage_door",
+    "outcome": "sends",
+    "service": "cover.open_cover"
+   },
+   "log": [
+    "cover.open_cover cover.garage_door"
+   ],
+   "name": "cover.open_cover on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "cover.garage_door",
+    "outcome": "sends",
+    "service": "cover.open_cover"
+   },
+   "log": [
+    "cover.open_cover cover.side_gate"
+   ],
+   "name": "cover.open_cover on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "cover.garage_door",
+    "outcome": "sends",
+    "service": "cover.close_cover"
+   },
+   "log": [
+    "cover.close_cover cover.garage_door"
+   ],
+   "name": "cover.close_cover on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "cover.garage_door",
+    "outcome": "sends",
+    "service": "cover.close_cover"
+   },
+   "log": [
+    "cover.close_cover cover.side_gate"
+   ],
+   "name": "cover.close_cover on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "cover.garage_door",
+    "outcome": "sends",
+    "service": "cover.stop_cover"
+   },
+   "log": [
+    "cover.stop_cover cover.garage_door"
+   ],
+   "name": "cover.stop_cover on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "cover.garage_door",
+    "outcome": "sends",
+    "service": "cover.stop_cover"
+   },
+   "log": [
+    "cover.stop_cover cover.trunk"
+   ],
+   "name": "cover.stop_cover on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "alarm_control_panel.home_alarm",
+    "outcome": "sends",
+    "service": "alarm_control_panel.alarm_arm_home"
+   },
+   "log": [
+    "alarm_control_panel.alarm_arm_home alarm_control_panel.home_alarm"
+   ],
+   "name": "alarm_control_panel.alarm_arm_home on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "alarm_control_panel.home_alarm",
+    "outcome": "sends",
+    "service": "alarm_control_panel.alarm_arm_home"
+   },
+   "log": [
+    "alarm_control_panel.alarm_arm_home alarm_control_panel.other"
+   ],
+   "name": "alarm_control_panel.alarm_arm_home on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "alarm_control_panel.home_alarm",
+    "outcome": "sends",
+    "service": "alarm_control_panel.alarm_arm_away"
+   },
+   "log": [
+    "alarm_control_panel.alarm_arm_away alarm_control_panel.home_alarm"
+   ],
+   "name": "alarm_control_panel.alarm_arm_away on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "alarm_control_panel.home_alarm",
+    "outcome": "sends",
+    "service": "alarm_control_panel.alarm_arm_away"
+   },
+   "log": [
+    "alarm_control_panel.alarm_arm_away alarm_control_panel.other"
+   ],
+   "name": "alarm_control_panel.alarm_arm_away on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "alarm_control_panel.home_alarm",
+    "outcome": "sends",
+    "service": "alarm_control_panel.alarm_disarm"
+   },
+   "log": [
+    "alarm_control_panel.alarm_disarm alarm_control_panel.home_alarm"
+   ],
+   "name": "alarm_control_panel.alarm_disarm on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "alarm_control_panel.home_alarm",
+    "outcome": "sends",
+    "service": "alarm_control_panel.alarm_disarm"
+   },
+   "log": [
+    "alarm_control_panel.alarm_disarm alarm_control_panel.other"
+   ],
+   "name": "alarm_control_panel.alarm_disarm on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "button.hallway_resume",
+    "outcome": "sends",
+    "service": "button.press"
+   },
+   "log": [
+    "button.press button.hallway_resume"
+   ],
+   "name": "button.press on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "button.hallway_resume",
+    "outcome": "sends",
+    "service": "button.press"
+   },
+   "log": [
+    "button.press button.other"
+   ],
+   "name": "button.press on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "script.movie_time",
+    "outcome": "sends",
+    "service": "script.turn_on"
+   },
+   "log": [
+    "script.turn_on script.movie_time"
+   ],
+   "name": "script.turn_on on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "script.movie_time",
+    "outcome": "sends",
+    "service": "script.turn_on"
+   },
+   "log": [
+    "script.turn_on script.good_night"
+   ],
+   "name": "script.turn_on on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "switch.coffee_maker",
+    "outcome": "sends",
+    "service": "switch.turn_on"
+   },
+   "log": [
+    "switch.turn_on switch.coffee_maker"
+   ],
+   "name": "switch.turn_on on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "switch.coffee_maker",
+    "outcome": "sends",
+    "service": "switch.turn_on"
+   },
+   "log": [
+    "switch.turn_on switch.sentry_mode"
+   ],
+   "name": "switch.turn_on on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "outcome": "sends",
+    "service": "climate.set_temperature",
+    "temperature": 73.0
+   },
+   "log": [
+    "climate.set_temperature climate.hallway t=73"
+   ],
+   "name": "one degree up",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "outcome": "sends",
+    "service": "climate.set_temperature",
+    "temperature": 73.0
+   },
+   "log": [
+    "climate.set_temperature climate.hallway t=71"
+   ],
+   "name": "one down for one up",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "outcome": "sends",
+    "service": "climate.set_temperature",
+    "temperature": 73.0
+   },
+   "log": [
+    "climate.set_temperature climate.hallway"
+   ],
+   "name": "no temperature",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "outcome": "sends",
+    "service": "climate.set_temperature",
+    "temperature": 73.0
+   },
+   "log": [
+    "climate.set_temperature climate.climate t=73"
+   ],
+   "name": "the other thermostat",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "outcome": "sends",
+    "service": "climate.set_temperature",
+    "temperature": 73.0
+   },
+   "log": [
+    "climate.set_temperature climate.hallway t=73 m=cool"
+   ],
+   "name": "one up, with a mode nobody asked for",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "mode": "cool",
+    "outcome": "sends",
+    "service": "climate.set_hvac_mode"
+   },
+   "log": [
+    "climate.set_hvac_mode climate.hallway m=cool"
+   ],
+   "name": "the mode's key",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "mode": "cool",
+    "outcome": "sends",
+    "service": "climate.set_hvac_mode"
+   },
+   "log": [
+    "climate.set_hvac_mode climate.hallway m=heat"
+   ],
+   "name": "another mode",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "mode": "cool",
+    "outcome": "sends",
+    "service": "climate.set_hvac_mode"
+   },
+   "log": [
+    "climate.set_hvac_mode climate.hallway"
+   ],
+   "name": "no mode",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "accept",
+    "outcome": "sends"
+   },
+   "log": [
+    "accept"
+   ],
+   "name": "accept: the charger on the card",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "accept",
+    "outcome": "sends"
+   },
+   "log": [
+    "accept wrong"
+   ],
+   "name": "accept: another charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "accept",
+    "outcome": "sends"
+   },
+   "log": [
+    "accept none"
+   ],
+   "name": "accept: no charger named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "snooze",
+    "outcome": "sends"
+   },
+   "log": [
+    "snooze"
+   ],
+   "name": "snooze: the charger on the card",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "snooze",
+    "outcome": "sends"
+   },
+   "log": [
+    "snooze wrong"
+   ],
+   "name": "snooze: another charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "snooze",
+    "outcome": "sends"
+   },
+   "log": [
+    "snooze none"
+   ],
+   "name": "snooze: no charger named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "rejoin",
+    "outcome": "sends"
+   },
+   "log": [
+    "rejoin"
+   ],
+   "name": "rejoin: the charger on the card",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "rejoin",
+    "outcome": "sends"
+   },
+   "log": [
+    "rejoin wrong"
+   ],
+   "name": "rejoin: another charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "rejoin",
+    "outcome": "sends"
+   },
+   "log": [
+    "rejoin none"
+   ],
+   "name": "rejoin: no charger named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "still",
+    "outcome": "sends"
+   },
+   "log": [
+    "still"
+   ],
+   "name": "still: the charger on the card",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "still",
+    "outcome": "sends"
+   },
+   "log": [
+    "still wrong"
+   ],
+   "name": "still: another charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "still",
+    "outcome": "sends"
+   },
+   "log": [
+    "still none"
+   ],
+   "name": "still: no charger named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "done",
+    "outcome": "sends"
+   },
+   "log": [
+    "done"
+   ],
+   "name": "done: the charger on the card",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "done",
+    "outcome": "sends"
+   },
+   "log": [
+    "done wrong"
+   ],
+   "name": "done: another charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "done",
+    "outcome": "sends"
+   },
+   "log": [
+    "done none"
+   ],
+   "name": "done: no charger named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "stop",
+    "outcome": "sends"
+   },
+   "log": [
+    "stop"
+   ],
+   "name": "stop: the charger on the card",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "stop",
+    "outcome": "sends"
+   },
+   "log": [
+    "stop wrong"
+   ],
+   "name": "stop: another charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "stop",
+    "outcome": "sends"
+   },
+   "log": [
+    "stop none"
+   ],
+   "name": "stop: no charger named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "leave",
+    "outcome": "sends"
+   },
+   "log": [
+    "leave wrong"
+   ],
+   "name": "a leave that names a charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "snooze",
+    "minutes": 10,
+    "outcome": "sends"
+   },
+   "log": [
+    "snooze 10 wrong"
+   ],
+   "name": "snooze 10 on another charger",
    "ok": false
   },
   {
@@ -3177,6 +3830,65 @@ final class TapMatrixTests: XCTestCase {
   },
   {
    "expect": {
+    "outcome": "appSaves"
+   },
+   "log": [
+    "lock.unlock"
+   ],
+   "name": "appSaves: a tap that unlocks the door",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appSaves"
+   },
+   "log": [],
+   "name": "appSaves: nothing sent",
+   "ok": true
+  },
+  {
+   "expect": {
+    "outcome": "appSaves"
+   },
+   "log": [
+    "open https://example.com/"
+   ],
+   "name": "appSaves: another app's page",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appSaves"
+   },
+   "log": [
+    "app"
+   ],
+   "name": "appSaves: the app's one re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appSaves"
+   },
+   "log": [
+    "app",
+    "app"
+   ],
+   "name": "appSaves: two of them",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "appSaves"
+   },
+   "log": [
+    "open hearth://chargepoint-details"
+   ],
+   "name": "appSaves: Hearth's own page",
+   "ok": false
+  },
+  {
+   "expect": {
     "outcome": "anything new"
    },
    "log": [
@@ -3238,9 +3950,9 @@ final class TapMatrixTests: XCTestCase {
 }
 """#
     /// Every outcome cases.json expects.
-    static let outcomes = ["appAbsent", "appNoSend", "appReads", "appSends", "appShows", "busy", "closes", "drawn", "early", "exception", "noop", "openAppKey", "opensApp", "opensUrl", "reads", "sends", "step", "systemAlert"]
+    static let outcomes = ["appAbsent", "appNoSend", "appReads", "appSaves", "appSends", "appShows", "busy", "closes", "drawn", "early", "exception", "inPlace", "noop", "openAppKey", "opensApp", "opensUrl", "reads", "sends", "step", "systemAlert"]
     /// Every widget group and the size it needs.
-    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
+    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:garage-double-open", "medium"), ("ws:garage-double-close", "medium"), ("ws:garage-double-old", "medium"), ("ws:alarm-double-check", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("ws:lights-double", "medium"), ("ws:thermo-greyed", "medium"), ("ws:thermo-greyed-working", "medium"), ("ws:fav-double", "medium"), ("ws:fav-running", "medium"), ("ws:fav-noanswer", "medium"), ("ws:fav-notsent", "medium"), ("ws:quick-double", "medium"), ("ws:quick-running", "medium"), ("ws:quick-notconfirmed", "medium"), ("ws:quick-notrun", "medium"), ("ws:thermo-limit", "medium"), ("ws:thermo-working", "medium"), ("ws:thermo-limit-low", "medium"), ("ws:lights-page-next", "medium"), ("ws:lights-page-back", "medium"), ("ws:lights-page-last", "medium"), ("ws:lights-page-end", "medium"), ("ws:lights-page-tile", "medium"), ("ws:lights-page-double", "medium"), ("ws:lights-page-large", "large"), ("ws:quick-late", "medium"), ("ws:quick-late-fail", "medium"), ("ws:lights-page-large-back", "large"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium"), ("near:Alarm", "medium"), ("near:Alarm:Edges0", "medium"), ("near:Alarm:Edges1", "medium"), ("near:Alarm:P2", "medium"), ("near:Alarm:P3", "medium"), ("near:Alarm:P4", "medium"), ("near:Alarm:P5", "medium"), ("near:Alarm:Key0SweepP1", "medium"), ("near:Alarm:Key0EdgesP1", "medium"), ("near:Alarm:Key0SweepP2", "medium"), ("near:Alarm:Key0EdgesP2", "medium"), ("near:Alarm:Key0SweepP3", "medium"), ("near:Alarm:Key0EdgesP3", "medium"), ("near:Alarm:Key0SweepP4", "medium"), ("near:Alarm:Key0EdgesP4", "medium"), ("near:Alarm:Key0SweepP5", "medium"), ("near:Alarm:Key0EdgesP5", "medium"), ("near:Alarm:Key0SweepAbove", "medium"), ("near:Alarm:Key0SweepBelow", "medium"), ("near:Alarm:Key0SweepLeft", "medium"), ("near:Alarm:Key0SweepRight", "medium"), ("near:Alarm:Key1SweepP1", "medium"), ("near:Alarm:Key1EdgesP1", "medium"), ("near:Alarm:Key1SweepP2", "medium"), ("near:Alarm:Key1EdgesP2", "medium"), ("near:Alarm:Key1SweepP3", "medium"), ("near:Alarm:Key1EdgesP3", "medium"), ("near:Alarm:Key1SweepP4", "medium"), ("near:Alarm:Key1EdgesP4", "medium"), ("near:Alarm:Key1SweepP5", "medium"), ("near:Alarm:Key1EdgesP5", "medium"), ("near:Alarm:Key1SweepAbove", "medium"), ("near:Alarm:Key1SweepBelow", "medium"), ("near:Alarm:Key1SweepLeft", "medium"), ("near:Alarm:Key1SweepRight", "medium"), ("near:Alarm:Key2SweepP1", "medium"), ("near:Alarm:Key2EdgesP1", "medium"), ("near:Alarm:Key2SweepP2", "medium"), ("near:Alarm:Key2EdgesP2", "medium"), ("near:Alarm:Key2SweepP3", "medium"), ("near:Alarm:Key2EdgesP3", "medium"), ("near:Alarm:Key2SweepP4", "medium"), ("near:Alarm:Key2EdgesP4", "medium"), ("near:Alarm:Key2SweepP5", "medium"), ("near:Alarm:Key2EdgesP5", "medium"), ("near:Alarm:Key2SweepAbove", "medium"), ("near:Alarm:Key2SweepBelow", "medium"), ("near:Alarm:Key2SweepLeft", "medium"), ("near:Alarm:Key2SweepRight", "medium"), ("near:Alarm:Key3SweepP1", "medium"), ("near:Alarm:Key3EdgesP1", "medium"), ("near:Alarm:Key3SweepP2", "medium"), ("near:Alarm:Key3EdgesP2", "medium"), ("near:Alarm:Key3SweepP3", "medium"), ("near:Alarm:Key3EdgesP3", "medium"), ("near:Alarm:Key3SweepP4", "medium"), ("near:Alarm:Key3EdgesP4", "medium"), ("near:Alarm:Key3SweepP5", "medium"), ("near:Alarm:Key3EdgesP5", "medium"), ("near:Alarm:Key3SweepAbove", "medium"), ("near:Alarm:Key3SweepBelow", "medium"), ("near:Alarm:Key3SweepLeft", "medium"), ("near:Alarm:Key3SweepRight", "medium"), ("near:Alarm:Gate", "medium"), ("near:Alarm:GrownDoor", "medium"), ("near:Alarm:GrownGarage", "medium"), ("near:Alarm:GrownArmHome", "medium"), ("near:Alarm:GrownArmAway", "medium"), ("near:Alarm:OnMain", "medium"), ("near:AlarmArmed", "medium"), ("near:AlarmArmed:Edges0", "medium"), ("near:AlarmArmed:Edges1", "medium"), ("near:AlarmArmed:P2", "medium"), ("near:AlarmArmed:P3", "medium"), ("near:AlarmArmed:P4", "medium"), ("near:AlarmArmed:P5", "medium"), ("near:AlarmArmed:Key0SweepP1", "medium"), ("near:AlarmArmed:Key0EdgesP1", "medium"), ("near:AlarmArmed:Key0SweepP2", "medium"), ("near:AlarmArmed:Key0EdgesP2", "medium"), ("near:AlarmArmed:Key0SweepP3", "medium"), ("near:AlarmArmed:Key0EdgesP3", "medium"), ("near:AlarmArmed:Key0SweepP4", "medium"), ("near:AlarmArmed:Key0EdgesP4", "medium"), ("near:AlarmArmed:Key0SweepP5", "medium"), ("near:AlarmArmed:Key0EdgesP5", "medium"), ("near:AlarmArmed:Key0SweepAbove", "medium"), ("near:AlarmArmed:Key0SweepBelow", "medium"), ("near:AlarmArmed:Key0SweepLeft", "medium"), ("near:AlarmArmed:Key0SweepRight", "medium"), ("near:AlarmArmed:Key1SweepP1", "medium"), ("near:AlarmArmed:Key1EdgesP1", "medium"), ("near:AlarmArmed:Key1SweepP2", "medium"), ("near:AlarmArmed:Key1EdgesP2", "medium"), ("near:AlarmArmed:Key1SweepP3", "medium"), ("near:AlarmArmed:Key1EdgesP3", "medium"), ("near:AlarmArmed:Key1SweepP4", "medium"), ("near:AlarmArmed:Key1EdgesP4", "medium"), ("near:AlarmArmed:Key1SweepP5", "medium"), ("near:AlarmArmed:Key1EdgesP5", "medium"), ("near:AlarmArmed:Key1SweepAbove", "medium"), ("near:AlarmArmed:Key1SweepBelow", "medium"), ("near:AlarmArmed:Key1SweepLeft", "medium"), ("near:AlarmArmed:Key1SweepRight", "medium"), ("near:AlarmArmed:Key2SweepP1", "medium"), ("near:AlarmArmed:Key2EdgesP1", "medium"), ("near:AlarmArmed:Key2SweepP2", "medium"), ("near:AlarmArmed:Key2EdgesP2", "medium"), ("near:AlarmArmed:Key2SweepP3", "medium"), ("near:AlarmArmed:Key2EdgesP3", "medium"), ("near:AlarmArmed:Key2SweepP4", "medium"), ("near:AlarmArmed:Key2EdgesP4", "medium"), ("near:AlarmArmed:Key2SweepP5", "medium"), ("near:AlarmArmed:Key2EdgesP5", "medium"), ("near:AlarmArmed:Key2SweepAbove", "medium"), ("near:AlarmArmed:Key2SweepBelow", "medium"), ("near:AlarmArmed:Key2SweepLeft", "medium"), ("near:AlarmArmed:Key2SweepRight", "medium"), ("near:AlarmArmed:Gate", "medium"), ("near:AlarmArmed:GrownDoor", "medium"), ("near:AlarmArmed:GrownGarage", "medium"), ("near:AlarmArmed:GrownDisarm", "medium"), ("near:AlarmMoving", "medium"), ("near:AlarmMoving:Edges0", "medium"), ("near:AlarmMoving:P2", "medium"), ("near:AlarmMoving:P3", "medium"), ("near:AlarmMoving:P4", "medium"), ("near:AlarmMoving:P5", "medium"), ("near:AlarmMoving:Key0SweepP1", "medium"), ("near:AlarmMoving:Key0EdgesP1", "medium"), ("near:AlarmMoving:Key0SweepP2", "medium"), ("near:AlarmMoving:Key0EdgesP2", "medium"), ("near:AlarmMoving:Key0SweepP3", "medium"), ("near:AlarmMoving:Key0EdgesP3", "medium"), ("near:AlarmMoving:Key0SweepP4", "medium"), ("near:AlarmMoving:Key0EdgesP4", "medium"), ("near:AlarmMoving:Key0SweepP5", "medium"), ("near:AlarmMoving:Key0EdgesP5", "medium"), ("near:AlarmMoving:Key0SweepAbove", "medium"), ("near:AlarmMoving:Key0SweepBelow", "medium"), ("near:AlarmMoving:Key0SweepLeft", "medium"), ("near:AlarmMoving:Key0SweepRight", "medium"), ("near:AlarmMoving:Gate", "medium"), ("near:AlarmMoving:GrownGarage", "medium"), ("near:AlarmOneDoor", "medium"), ("near:AlarmOneDoor:Edges0", "medium"), ("near:AlarmOneDoor:P2", "medium"), ("near:AlarmOneDoor:P3", "medium"), ("near:AlarmOneDoor:P4", "medium"), ("near:AlarmOneDoor:P5", "medium"), ("near:AlarmOneDoor:Key0SweepP1", "medium"), ("near:AlarmOneDoor:Key0EdgesP1", "medium"), ("near:AlarmOneDoor:Key0SweepP2", "medium"), ("near:AlarmOneDoor:Key0EdgesP2", "medium"), ("near:AlarmOneDoor:Key0SweepP3", "medium"), ("near:AlarmOneDoor:Key0EdgesP3", "medium"), ("near:AlarmOneDoor:Key0SweepP4", "medium"), ("near:AlarmOneDoor:Key0EdgesP4", "medium"), ("near:AlarmOneDoor:Key0SweepP5", "medium"), ("near:AlarmOneDoor:Key0EdgesP5", "medium"), ("near:AlarmOneDoor:Key0SweepAbove", "medium"), ("near:AlarmOneDoor:Key0SweepBelow", "medium"), ("near:AlarmOneDoor:Key0SweepLeft", "medium"), ("near:AlarmOneDoor:Key0SweepRight", "medium"), ("near:AlarmOneDoor:Gate", "medium"), ("near:AlarmOneDoor:GrownDoor", "medium"), ("near:AlarmOneDoor:OnMain", "medium"), ("near:AlarmOneDoorUnlocked", "medium"), ("near:AlarmOneDoorUnlocked:Edges0", "medium"), ("near:AlarmOneDoorUnlocked:P2", "medium"), ("near:AlarmOneDoorUnlocked:P3", "medium"), ("near:AlarmOneDoorUnlocked:P4", "medium"), ("near:AlarmOneDoorUnlocked:P5", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepP1", "medium"), ("near:AlarmOneDoorUnlocked:Key0EdgesP1", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepP2", "medium"), ("near:AlarmOneDoorUnlocked:Key0EdgesP2", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepP3", "medium"), ("near:AlarmOneDoorUnlocked:Key0EdgesP3", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepP4", "medium"), ("near:AlarmOneDoorUnlocked:Key0EdgesP4", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepP5", "medium"), ("near:AlarmOneDoorUnlocked:Key0EdgesP5", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepAbove", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepBelow", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepLeft", "medium"), ("near:AlarmOneDoorUnlocked:Key0SweepRight", "medium"), ("near:AlarmOneDoorUnlocked:Gate", "medium"), ("near:AlarmOneDoorUnlocked:GrownDoor", "medium"), ("near:ThermoSmall", "small"), ("near:ThermoSmall:Edges0", "small"), ("near:ThermoSmall:P2", "small"), ("near:ThermoSmall:P3", "small"), ("near:ThermoSmall:P4", "small"), ("near:ThermoSmall:P5", "small"), ("near:ThermoSmall:Key0SweepP1", "small"), ("near:ThermoSmall:Key0EdgesP1", "small"), ("near:ThermoSmall:Key0SweepP2", "small"), ("near:ThermoSmall:Key0EdgesP2", "small"), ("near:ThermoSmall:Key0SweepP3", "small"), ("near:ThermoSmall:Key0EdgesP3", "small"), ("near:ThermoSmall:Key0SweepP4", "small"), ("near:ThermoSmall:Key0EdgesP4", "small"), ("near:ThermoSmall:Key0SweepP5", "small"), ("near:ThermoSmall:Key0EdgesP5", "small"), ("near:ThermoSmall:Key1SweepP1", "small"), ("near:ThermoSmall:Key1EdgesP1", "small"), ("near:ThermoSmall:Key1SweepP2", "small"), ("near:ThermoSmall:Key1EdgesP2", "small"), ("near:ThermoSmall:Key1SweepP3", "small"), ("near:ThermoSmall:Key1EdgesP3", "small"), ("near:ThermoSmall:Key1SweepP4", "small"), ("near:ThermoSmall:Key1EdgesP4", "small"), ("near:ThermoSmall:Key1SweepP5", "small"), ("near:ThermoSmall:Key1EdgesP5", "small"), ("near:ThermoSmall:Gate", "small"), ("near:ThermoMedium", "medium"), ("near:ThermoMedium:Edges0", "medium"), ("near:ThermoMedium:P2", "medium"), ("near:ThermoMedium:P3", "medium"), ("near:ThermoMedium:P4", "medium"), ("near:ThermoMedium:P5", "medium"), ("near:ThermoMedium:Key0SweepP1", "medium"), ("near:ThermoMedium:Key0EdgesP1", "medium"), ("near:ThermoMedium:Key0SweepP2", "medium"), ("near:ThermoMedium:Key0EdgesP2", "medium"), ("near:ThermoMedium:Key0SweepP3", "medium"), ("near:ThermoMedium:Key0EdgesP3", "medium"), ("near:ThermoMedium:Key0SweepP4", "medium"), ("near:ThermoMedium:Key0EdgesP4", "medium"), ("near:ThermoMedium:Key0SweepP5", "medium"), ("near:ThermoMedium:Key0EdgesP5", "medium"), ("near:ThermoMedium:Key1SweepP1", "medium"), ("near:ThermoMedium:Key1EdgesP1", "medium"), ("near:ThermoMedium:Key1SweepP2", "medium"), ("near:ThermoMedium:Key1EdgesP2", "medium"), ("near:ThermoMedium:Key1SweepP3", "medium"), ("near:ThermoMedium:Key1EdgesP3", "medium"), ("near:ThermoMedium:Key1SweepP4", "medium"), ("near:ThermoMedium:Key1EdgesP4", "medium"), ("near:ThermoMedium:Key1SweepP5", "medium"), ("near:ThermoMedium:Key1EdgesP5", "medium"), ("near:ThermoMedium:Gate", "medium"), ("near:ThermoMedium:GrownSteps", "medium"), ("near:ThermoMedium:OnMain", "medium"), ("near:LightsMedium", "medium"), ("near:LightsMedium:Edges0", "medium"), ("near:LightsMedium:P2", "medium"), ("near:LightsMedium:P3", "medium"), ("near:LightsMedium:P4", "medium"), ("near:LightsMedium:P5", "medium"), ("near:LightsMedium:Key0SweepP1", "medium"), ("near:LightsMedium:Key0EdgesP1", "medium"), ("near:LightsMedium:Key0SweepP2", "medium"), ("near:LightsMedium:Key0EdgesP2", "medium"), ("near:LightsMedium:Key0SweepP3", "medium"), ("near:LightsMedium:Key0EdgesP3", "medium"), ("near:LightsMedium:Key0SweepP4", "medium"), ("near:LightsMedium:Key0EdgesP4", "medium"), ("near:LightsMedium:Key0SweepP5", "medium"), ("near:LightsMedium:Key0EdgesP5", "medium"), ("near:LightsMedium:Gate", "medium"), ("near:LightsMedium:Idle", "medium"), ("near:LightsLarge", "large"), ("near:LightsLarge:Edges0", "large"), ("near:LightsLarge:P2", "large"), ("near:LightsLarge:P3", "large"), ("near:LightsLarge:P4", "large"), ("near:LightsLarge:P5", "large"), ("near:LightsLarge:Key0SweepP1", "large"), ("near:LightsLarge:Key0EdgesP1", "large"), ("near:LightsLarge:Key0SweepP2", "large"), ("near:LightsLarge:Key0EdgesP2", "large"), ("near:LightsLarge:Key0SweepP3", "large"), ("near:LightsLarge:Key0EdgesP3", "large"), ("near:LightsLarge:Key0SweepP4", "large"), ("near:LightsLarge:Key0EdgesP4", "large"), ("near:LightsLarge:Key0SweepP5", "large"), ("near:LightsLarge:Key0EdgesP5", "large"), ("near:LightsLarge:Gate", "large"), ("near:LightsLarge:OnMain", "large"), ("near:FavouritesMedium", "medium"), ("near:FavouritesMedium:Edges0", "medium"), ("near:FavouritesMedium:P2", "medium"), ("near:FavouritesMedium:P3", "medium"), ("near:FavouritesMedium:P4", "medium"), ("near:FavouritesMedium:P5", "medium"), ("near:FavouritesMedium:Key0SweepP1", "medium"), ("near:FavouritesMedium:Key0EdgesP1", "medium"), ("near:FavouritesMedium:Key0SweepP2", "medium"), ("near:FavouritesMedium:Key0EdgesP2", "medium"), ("near:FavouritesMedium:Key0SweepP3", "medium"), ("near:FavouritesMedium:Key0EdgesP3", "medium"), ("near:FavouritesMedium:Key0SweepP4", "medium"), ("near:FavouritesMedium:Key0EdgesP4", "medium"), ("near:FavouritesMedium:Key0SweepP5", "medium"), ("near:FavouritesMedium:Key0EdgesP5", "medium"), ("near:FavouritesMedium:Idle", "medium"), ("near:FavouritesLarge", "large"), ("near:FavouritesLarge:Edges0", "large"), ("near:FavouritesLarge:P2", "large"), ("near:FavouritesLarge:P3", "large"), ("near:FavouritesLarge:P4", "large"), ("near:FavouritesLarge:P5", "large"), ("near:FavouritesLarge:Key0SweepP1", "large"), ("near:FavouritesLarge:Key0EdgesP1", "large"), ("near:FavouritesLarge:Key0SweepP2", "large"), ("near:FavouritesLarge:Key0EdgesP2", "large"), ("near:FavouritesLarge:Key0SweepP3", "large"), ("near:FavouritesLarge:Key0EdgesP3", "large"), ("near:FavouritesLarge:Key0SweepP4", "large"), ("near:FavouritesLarge:Key0EdgesP4", "large"), ("near:FavouritesLarge:Key0SweepP5", "large"), ("near:FavouritesLarge:Key0EdgesP5", "large"), ("near:QuickMedium", "medium"), ("near:QuickMedium:Edges0", "medium"), ("near:QuickMedium:P2", "medium"), ("near:QuickMedium:P3", "medium"), ("near:QuickMedium:P4", "medium"), ("near:QuickMedium:P5", "medium"), ("near:QuickMedium:Key0SweepP1", "medium"), ("near:QuickMedium:Key0EdgesP1", "medium"), ("near:QuickMedium:Key0SweepP2", "medium"), ("near:QuickMedium:Key0EdgesP2", "medium"), ("near:QuickMedium:Key0SweepP3", "medium"), ("near:QuickMedium:Key0EdgesP3", "medium"), ("near:QuickMedium:Key0SweepP4", "medium"), ("near:QuickMedium:Key0EdgesP4", "medium"), ("near:QuickMedium:Key0SweepP5", "medium"), ("near:QuickMedium:Key0EdgesP5", "medium"), ("near:CarMedium", "medium"), ("near:CarMedium:P2", "medium"), ("near:CarMedium:P3", "medium"), ("near:CarMedium:P4", "medium"), ("near:CarMedium:P5", "medium"), ("near:ActivityMedium", "medium"), ("near:ActivityMedium:P2", "medium"), ("near:ActivityMedium:P3", "medium"), ("near:ActivityMedium:P4", "medium"), ("near:ActivityMedium:P5", "medium"), ("near:ActivityLarge", "large"), ("near:ActivityLarge:P2", "large"), ("near:ActivityLarge:P3", "large"), ("near:ActivityLarge:P4", "large"), ("near:ActivityLarge:P5", "large"), ("near:BatteriesMedium", "medium"), ("near:BatteriesMedium:P2", "medium"), ("near:BatteriesMedium:P3", "medium"), ("near:BatteriesMedium:P4", "medium"), ("near:BatteriesMedium:P5", "medium"), ("near:FavouritesUnavailable", "medium"), ("near:FavouritesUnavailable:P2", "medium"), ("near:FavouritesUnavailable:P3", "medium"), ("near:FavouritesUnavailable:P4", "medium"), ("near:FavouritesUnavailable:P5", "medium"), ("near:QuickUnavailable", "medium"), ("near:QuickUnavailable:P2", "medium"), ("near:QuickUnavailable:P3", "medium"), ("near:QuickUnavailable:P4", "medium"), ("near:QuickUnavailable:P5", "medium"), ("near:AlarmArmed:Read", "medium"), ("near:AlarmMoving:Read", "medium"), ("near:AlarmOneDoor:Read", "medium"), ("near:AlarmOneDoorUnlocked:Read", "medium"), ("near:ThermoLimit:Raise", "medium"), ("near:ThermoLimit:Lower", "medium"), ("near:Working", "medium"), ("near:Working:P2", "medium"), ("near:Working:P3", "medium"), ("near:Working:P4", "medium"), ("near:Working:P5", "medium")]
 
     override func setUp() {
         continueAfterFailure = true
@@ -3279,6 +3991,17 @@ final class TapMatrixTests: XCTestCase {
     /// The stub's log: unread is never "nothing sent", a late send is its own tap's, a reset is only a known
     /// key's command, a button only a rule for any button covers is unmapped, a gated key not drawn is missing.
     func testSelfEvidence() {
+        // A double tap is two taps 0.3 to 1 s apart.
+        XCTAssertEqual(TapMatrix.markGap(written: [10], starts: [10.4, 9.9]), " first tap written → second tap's start: 0.400 s")
+        XCTAssertTrue(TapMatrix.markGap(written: [10], starts: [9.9]).hasSuffix("not measured"), "one start is no double tap")
+        XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
+        let settings = "/api/hearth_brain/sandbox/phone/settings"   // Hearth saves with PUT (HaBrainAccount.swift)
+        let saved: [String: Any] = ["method": "PUT", "path": settings], read: [String: Any] = ["method": "GET", "path": settings]
+        XCTAssertEqual(TapMatrix.StubLog(entries: [saved, read]).settingsSent, 1, "a saved setting wasn't counted, or a read was")
+        let signIn = "/api/hearth_brain/sandbox/phone/credentials"   // the ChargePoint sign-in sheet: POST saves, DELETE forgets
+        for method in ["POST", "DELETE"] {
+            XCTAssertEqual(TapMatrix.StubLog(entries: [["method": method, "path": signIn], ["method": "GET", "path": signIn]]).settingsSent, 1, "a ChargePoint sign-in sent with \(method) wasn't counted, or a read was")
+        }
         typealias Log = TapMatrix.StubLog
         let unlock: [String: Any] = ["method": "POST", "path": "/api/services/lock/unlock"]
         let check: [String: Any] = ["method": "POST", "path": "/v1/phone/command", "t": 20.0, "body": ["command": "checkPlugs", "via": "card"],
@@ -3300,6 +4023,13 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertEqual(TapMatrix.logFault(Log(entries: [], unproven: "x")), "x"); XCTAssertNil(TapMatrix.logFault(Log(entries: [])))
         XCTAssertNotNil(TapMatrix.logFault(Log(entries: [], readable: false)))
         let none = Log(entries: []), unread = Log(entries: [], readable: false), sent = Log(entries: [unlock]), again = Log(entries: [check])
+        // A connection without a request is said wherever it was: beside another failure, before the mark, while placing, after the verdict.
+        let mute = Log(entries: [silent], unproven: "x"), wrong = "UNDECLARED: sent []"
+        XCTAssertEqual(TapMatrix.harnessFault(wrong, mute), "x"); XCTAssertNil(TapMatrix.harnessFault(wrong, none))
+        XCTAssertEqual(TapMatrix.harnessFault("SETUP: y", mute), "SETUP: y")
+        XCTAssertEqual(TapMatrix.silentNote(wrong, mute), " LOG FAULT: x"); XCTAssertEqual(TapMatrix.silentNote("LOG FAULT: x", mute), ""); XCTAssertEqual(TapMatrix.silentNote(wrong, none), "")
+        XCTAssertEqual(TapMatrix.setupSend(mute, declared: []), "SETUP: x"); XCTAssertNotNil(TapMatrix.placementSent(mute)); XCTAssertNil(TapMatrix.placementSent(none))
+        XCTAssertNotNil(TapMatrix.silentSince(judged: none, now: mute)); XCTAssertNil(TapMatrix.silentSince(judged: mute, now: mute))
         XCTAssertFalse(TapMatrix.isQuiet(front: "springboard", unread), "an unread log was quiet")
         XCTAssertFalse(TapMatrix.appNoSendPass(unread)); XCTAssertFalse(TapMatrix.appReadsPass(unread))
         XCTAssertFalse(unread.matches(["command": "x", "count": 0]), "an unread log matched")
@@ -3316,19 +4046,81 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: byWidget, was: own), "a widget's late re-check excused as the app's")
         XCTAssertNil(TapMatrix.sealFault(judged: none, last: byWidget, was: key), "a refresh key's own re-check")
         XCTAssertNotNil(TapMatrix.sealFault(judged: byWidget, last: Log(entries: [tapped, tapped]), was: key), "a refresh key's second one")
+        // An expected page whose link is reported late (the "°" of the small Thermostat, 2026-12-22): the verdict as the judge makes it, from
+        // what the stub's log holds and which page is drawn at each time after the first look (0). A page not named in `pages` is Home.
+        func opened(_ url: String) -> [String: Any] { ["kind": "event", "event": ["kind": "open", "url": url]] }
+        let page: [String: Any] = ["outcome": "opensApp", "screen": "thermostat"], itsLink = opened("hearth://thermostat-readings/unavailable")
+        func verdict(_ expect: [String: Any], front: String = "hearth", pages: [(at: TimeInterval, screen: String)] = [(0, "thermostat")],
+                     _ come: [(at: TimeInterval, [String: Any])], end: TimeInterval = 30) -> Bool {
+            var clock: TimeInterval = 0
+            let outcome = expect["outcome"] as? String ?? "", at = { (t: TimeInterval) in Log(entries: come.filter { $0.at <= t }.map(\.1)) }
+            let landing = TapMatrix.landing(first: at(0), front: front, byLink: true, outcome: outcome, expect: expect,
+                                            screen: { pages.last { $0.at <= clock }?.screen ?? "home" }, now: { clock }, read: { at(clock) }, pause: { clock += 0.3 })
+            let last = at(end), was = TapMatrix.rechecks(outcome, after: 0)
+            let pass = outcome == "noop" ? TapMatrix.isQuiet(front: front, landing.log)
+                : outcome == "opensUrl" ? landing.log.opens.contains { $0.hasPrefix(expect["url"] as? String ?? "?") }
+                : TapMatrix.opensAppPass(front: front, screen: landing.screen, log: landing.log, expect: expect)
+            return pass && !landing.missed && TapMatrix.sealFault(judged: landing.log, last: last, was: was) == nil && TapMatrix.undeclared(outcome: outcome, expect: expect, log: last, after: 0) == nil
+        }
+        XCTAssertTrue(verdict(page, [(0, itsLink)]), "the right page, its link in time"); XCTAssertTrue(verdict(page, [(2, itsLink)]), "the right page, only its link's report late")
+        XCTAssertFalse(verdict(page, [(20, itsLink)]), "a link past the limit was waited for"); XCTAssertFalse(verdict(page, []), "a link that never came")
+        for late in [0.3, 2, 10] as [TimeInterval] {
+            XCTAssertFalse(verdict(page, pages: [(late, "thermostat")], [(late, itsLink)]), "a page and its link, both \(late) s late")
+            XCTAssertFalse(verdict(page, pages: [(0, "car"), (late, "thermostat")], [(late, itsLink)]), "another page first, the right one \(late) s late")
+        }
+        XCTAssertFalse(verdict(page, pages: [(0, "thermostat"), (1, "home")], [(2, itsLink)]), "the page was gone again when its link came")
+        for at in [0, 1, 2, 3, 20] as [TimeInterval] {
+            XCTAssertFalse(verdict(page, [(2, itsLink), (at, unlock)]), "the right page and a device command at \(at) s")
+            XCTAssertFalse(verdict(page, [(2, itsLink), (at, opened("hearth://lights"))]), "the right page and a second link at \(at) s")
+        }
+        XCTAssertFalse(verdict(page, pages: [(0, "car")], [(2, opened("hearth://car-readings/unavailable"))]), "the wrong page, late")
+        XCTAssertFalse(verdict(page, [(2, opened("hearth://car-readings/unavailable"))]), "another page's link, late, under the right page")
+        XCTAssertFalse(verdict(page, pages: [(0, "car")], [(2, itsLink)]), "the wrong page under the right link"); XCTAssertFalse(verdict(page, pages: [], [(2, itsLink)]), "no page")
+        XCTAssertFalse(verdict(page, [(2, opened("tesla://"))]), "another app, late")
+        for at in [0, 0.5, 2, 20] as [TimeInterval] {
+            XCTAssertFalse(verdict(["outcome": "noop"], front: "springboard", [(at, itsLink)]), "an opening at \(at) s on a no-op"); XCTAssertFalse(verdict(["outcome": "noop"], front: "springboard", [(at, unlock)]), "a command at \(at) s on a no-op")
+        }
+        XCTAssertTrue(verdict(["outcome": "noop"], front: "springboard", []))
+        // A hand-off to another app or a website is noted as it happens: late is late. Only the Hearth link it starts with is waited for.
+        for url in ["tesla://", "itms-beta://", "https://127.0.0.1"] {
+            let handOff: [String: Any] = ["outcome": "opensUrl", "url": url]
+            XCTAssertTrue(verdict(handOff, [(0, opened(url))]), url); XCTAssertFalse(verdict(handOff, [(2, opened(url))]), "a late hand-off to \(url)"); XCTAssertFalse(verdict(handOff, []), url)
+        }
+        let brain: [String: Any] = ["outcome": "opensUrl", "url": "hearth://brain-page"], brainLink = opened("hearth://brain-page")
+        XCTAssertTrue(verdict(brain, [(2, brainLink)]), "Hearth's own link, reported late"); XCTAssertFalse(verdict(brain, [(2, opened("hearth://home"))]), "the wrong Hearth link, late")
+        XCTAssertFalse(verdict(brain, [(2, brainLink), (3, unlock)]), "a hand-off and a command")
+        // Nothing is waited for: a page an intent opens, a tap inside Hearth, a no-op; an unread log stays unread.
+        func waits(_ outcome: String, _ expect: [String: Any], byLink: Bool = true, first: Log) -> TapMatrix.Landing {
+            TapMatrix.landing(first: first, front: "hearth", byLink: byLink, outcome: outcome, expect: expect, screen: { expect["screen"] as? String }, now: { 0 },
+                              read: { XCTFail("\(outcome) \(expect) was waited for"); return none }, pause: {})
+        }
+        for screen in ["widgetPage", "reconnect", "homeAssistantPage"] { XCTAssertFalse(waits("opensApp", ["screen": screen], first: none).missed, screen) }
+        XCTAssertFalse(waits("opensApp", page, byLink: false, first: none).missed); XCTAssertFalse(waits("noop", [:], first: none).missed)
+        XCTAssertFalse(waits("opensApp", page, first: unread).log.readable, "an unread log was replaced")
         // The send rule in two languages: symptoms.SEND_EXAMPLES, judged here as record.py and check_record.py judge them.
         func log(_ names: [String]) -> Log {
             Log(entries: names.map { name in
                 if name.hasPrefix("open ") { return ["kind": "event", "event": ["url": String(name.dropFirst(5))]] }
-                if name.contains(".") { return ["method": "POST", "path": "/api/services/" + name.replacingOccurrences(of: ".", with: "/")] }
+                let words = name.split(separator: " ").map(String.init)
+                if words[0].contains(".") {
+                    var body: [String: Any] = [:]
+                    for word in words.dropFirst() {
+                        if word.hasPrefix("t=") { body["temperature"] = Double(word.dropFirst(2)) }
+                        else if word.hasPrefix("m=") { body["hvac_mode"] = String(word.dropFirst(2)) }
+                        else { body["entity_id"] = word }
+                    }
+                    return ["method": "POST", "path": "/api/services/" + words[0].replacingOccurrences(of: ".", with: "/"), "body": body]
+                }
                 switch name {
                 case "app": return check
                 case "app-early": return check.merging(["t": 5.0]) { $1 }
                 case "widget": return tapped
                 case "other": return check.merging(["headers": ["User-Agent": "HearthWidgets/1"]]) { $1 }
                 default:
-                    let parts = name.split(separator: " "), minutes = parts.count > 1 ? Int(parts[1]) : nil
-                    return ["method": "POST", "path": "/v1/phone/command", "body": ["command": String(parts[0]), "minutes": minutes as Any? ?? NSNull()]]
+                    let minutes = words.count > 1 ? Int(words[1]) : nil
+                    let charger = words.dropFirst().first { ["right", "wrong", "none"].contains($0) } ?? (Log.targeted.contains(words[0]) ? "right" : "none")
+                    return ["method": "POST", "path": "/v1/phone/command", "charger": charger,
+                            "body": ["command": words[0], "minutes": minutes as Any? ?? NSNull()]]
                 }
             })
         }
@@ -3442,6 +4234,10 @@ final class TapMatrixTests: XCTestCase {
         // A command running on the Lock Screen: its word alone in the key row, and nothing sent or opened.
         for word in ["Accepting…", "Accepting...", "Keeping on…"] { XCTAssertTrue(TapMatrix.lockBusy(quiet: true, row: [word]), word) }
         XCTAssertFalse(TapMatrix.lockBusy(quiet: false, row: ["Accepting…"]), "a tap that sent or opened something passed")
+        XCTAssertTrue(TapMatrix.isWorkingWord("Stopping Auto...", of: "Stopping Auto…"), "dots read for the mark")
+        for (read, asked) in [("Stopping…", "Stopping Auto…"), ("Stopping Auto…", "Stopping…"), ("Enabling Auto…", "Stopping Auto…"), ("Stopping", "Stopping…")] {
+            XCTAssertFalse(TapMatrix.isWorkingWord(read, of: asked), "'\(read)' passed as '\(asked)'")
+        }
         for row in [[], ["Accept now"], ["Accepting…", "Snooze"], ["27:45"], ["Accepting… now"]] { XCTAssertFalse(TapMatrix.lockBusy(quiet: true, row: row), "\(row)") }
         // Re-review C-1: keys are whole lines, phrases whole words.
         XCTAssertFalse(ScreenText.isKey("1 snooze left", label: "Snooze"), "'1 snooze left' counted as the Snooze key")
@@ -3644,6 +4440,53 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNil(TapMatrix.appKey([title], refused: [row]), "a refused button's own title was tapped in its place")
         XCTAssertEqual(TapMatrix.appKey([row, title], refused: [match("Button", "Home Assistant, far", 1504)]), 0, "another button, off screen, blocked the row")
         XCTAssertNil(TapMatrix.appKey([]), "nothing resolved")
+        // A setting's switch, read from its picture (x 3): on, off, and what isn't one; then what counts as saved.
+        func column(_ parts: [(UInt8, Int)]) -> [UInt8] { parts.flatMap { [UInt8](repeating: $0.0, count: $0.1 * 3) } }
+        let onDrawn = TapMatrix.switchIn(column([(29, 30), (242, 5), (17, 18), (242, 5), (29, 30)]), scale: 3), offDrawn = TapMatrix.switchIn(column([(29, 20), (58, 28), (29, 40)]), scale: 3)
+        XCTAssertEqual(onDrawn?.on, true); XCTAssertEqual(onDrawn?.middle ?? 0, 44, accuracy: 0.01); XCTAssertEqual(offDrawn?.on, false); XCTAssertEqual(offDrawn?.middle ?? 0, 34, accuracy: 0.01)
+        for (parts, why) in [([(29, 88)], "an empty row"), ([(29, 30), (242, 28), (29, 30)], "a light block without a thumb"), ([(29, 30), (58, 12), (29, 46)], "a short grey piece"),
+                             ([(29, 10), (58, 14), (29, 6), (58, 8), (29, 50)], "two grey pieces"), ([(58, 88)], "a grey card"), ([(29, 40), (242, 6), (29, 42)], "a word")] as [([(UInt8, Int)], String)] {
+            XCTAssertNil(TapMatrix.switchIn(column(parts), scale: 3), why)
+        }
+        XCTAssertNil(TapMatrix.keptFault([true, false, false], want: "changed")); XCTAssertNil(TapMatrix.keptFault([true, false, false], want: "same")); XCTAssertNil(TapMatrix.keptFault([true, true, true], want: "same"))
+        XCTAssertNotNil(TapMatrix.keptFault([true, false, true], want: "changed"), "a switch that moved without saving"); XCTAssertNotNil(TapMatrix.keptFault([true, false, true], want: "same"))
+        XCTAssertNotNil(TapMatrix.keptFault([true, true, false], want: "same"), "a setting saved without showing it"); XCTAssertNotNil(TapMatrix.keptFault([true, true, true], want: "changed"), "a dead switch")
+        XCTAssertNil(TapMatrix.keptFault([true, true, true], want: "still")); XCTAssertNotNil(TapMatrix.keptFault([false, true, true], want: "still"), "a switch that is off limits moved")
+        XCTAssertNil(TapMatrix.keptFault([false, false, false], want: "off")); XCTAssertNotNil(TapMatrix.keptFault([false, true, true], want: "off"), "on without its permission")
+        XCTAssertNotNil(TapMatrix.keptFault([false, false, true], want: "off")); XCTAssertNotNil(TapMatrix.keptFault([true, true, true], want: "no such word"))
+        // Behind the app's own question the page is dimmed: a switch still on is told by the same shape, one that is off never as on.
+        func behind(_ k: Double) -> (middle: CGFloat, on: Bool)? { TapMatrix.switchIn(column([(29, 30), (242, 5), (17, 18), (242, 5), (29, 30)]).map { UInt8(Double($0) * k) }, scale: 3, dimmed: true) }
+        XCTAssertEqual(behind(0.52)?.on, true); XCTAssertEqual(behind(0.8)?.on, true); XCTAssertEqual(behind(1)?.on, true); XCTAssertNil(behind(0.3), "too dark to tell")
+        for k in [0.5, 0.8, 1] { XCTAssertNil(TapMatrix.switchIn(column([(29, 20), (58, 28), (29, 40)]).map { UInt8(Double($0) * k) }, scale: 3, dimmed: true), "a switch that is off, dimmed to \(k)") }
+        XCTAssertNil(TapMatrix.switchIn(column([(29, 30), (242, 28), (29, 30)]), scale: 3, dimmed: true), "a light block")
+        // One of several settings a case taps: it has to have been the other way, and to have moved.
+        XCTAssertNil(TapMatrix.movedFault(from: true, now: false, to: "Off")); XCTAssertNil(TapMatrix.movedFault(from: false, now: true, to: "On"))
+        for (from, now, to) in [(true, true, "Off"), (false, false, "Off"), (false, false, "On"), (true, true, "On"), (true, false, "On"), (false, true, "Off"), (true, false, "off")] { XCTAssertNotNil(TapMatrix.movedFault(from: from, now: now, to: to), "\(from) \(now) \(to)") }
+        XCTAssertTrue(TapMatrix.isRowTitle(CGRect(x: 82, y: 412, width: 90, height: 22))); XCTAssertFalse(TapMatrix.isRowTitle(CGRect(x: 20, y: 120, width: 180, height: 41)), "the page's own title was taken for its row's")
+        // What a switch saved in the brain: the one change, exactly, once.
+        func put(_ body: [String: Any], _ to: String = "settings", _ method: String = "PUT") -> [String: Any] { ["method": method, "path": "/api/hearth_brain/sandbox/phone/" + to, "body": body] }
+        let off: [String: Any] = ["alerts": ["offer": false]], log = { TapMatrix.StubLog(entries: $0) }
+        XCTAssertNil(TapMatrix.savesFault(log([put(off)]), want: off)); XCTAssertNil(TapMatrix.savesFault(log([]), want: nil)); XCTAssertNil(TapMatrix.savesFault(log([put([:], "settings", "GET")]), want: nil))
+        for (sent, why) in [([], "nothing was saved"), ([put(off), put(off)], "it was saved twice"), ([put(["alerts": ["offer": true]])], "the wrong value"), ([put(["alerts": ["move": false]])], "another alert"),
+                            ([put(["alerts": ["offer": false], "avoidShared": true])], "more than was meant"), ([put(off, "credentials")], "a sign-in"), ([put(off), put([:], "credentials", "DELETE")], "a sign-in beside it")] as [([[String: Any]], String)] {
+            XCTAssertNotNil(TapMatrix.savesFault(log(sent), want: off), why)
+        }
+        XCTAssertNotNil(TapMatrix.savesFault(log([put(off)]), want: nil), "a setting of the phone's own was sent to the brain"); XCTAssertNotNil(TapMatrix.savesFault(TapMatrix.StubLog(entries: [], readable: false), want: off))
+        XCTAssertTrue(TapMatrix.leavesState(log([put(off)])), "a saved setting was left for the next case")
+        // A day switch says nothing is sent: a save after its mark fails the case though it declares no `kept`, and one before the mark its set-up.
+        XCTAssertNotNil(TapMatrix.settingFault(log([put(off)]), expect: ["outcome": "appNoSend"], switched: true), "a day switch saved a setting in the brain"); XCTAssertNil(TapMatrix.settingFault(log([]), expect: ["outcome": "appNoSend"], switched: true))
+        XCTAssertNotNil(TapMatrix.settingFault(log([put(off)]), expect: ["outcome": "appNoSend", "kept": "still"], switched: false)); XCTAssertNil(TapMatrix.settingFault(log([put(off)]), expect: ["outcome": "appSaves", "setting": off, "kept": "changed"], switched: true))
+        XCTAssertNil(TapMatrix.setupSend(log([]), declared: [])); XCTAssertNotNil(TapMatrix.setupSend(log([put(off)]), declared: []), "a set-up step saved a setting in the brain"); XCTAssertNotNil(TapMatrix.setupSend(log([put(off, "credentials", "POST")]), declared: []))
+        for (ask, own) in [("“Hearth” Would Like Full Access to Your Calendar", true), ("“Hearth” Would Like to Send You Notifications", false), ("“Maps” Would Like Full Access to Your Calendar", false)] {
+            XCTAssertEqual(TapMatrix.calendarAsk.evaluate(with: ["label": ask]), own, ask)
+        }
+        XCTAssertNotNil(TapMatrix.keptFault([true, false], want: "same"), "a page not read again"); XCTAssertNotNil(TapMatrix.keptFault([], want: "same"))
+        // A row's own control: right of its title and level with it, never the next row's, never a button around the row.
+        let rowTitle = CGRect(x: 82, y: 412, width: 90, height: 22)
+        for (key, own) in [(CGRect(x: 324, y: 419, width: 46, height: 28), true), (CGRect(x: 324, y: 437, width: 46, height: 28), true), (CGRect(x: 324, y: 371, width: 46, height: 28), false),
+                           (CGRect(x: 324, y: 475, width: 46, height: 28), false), (CGRect(x: 16, y: 400, width: 370, height: 60), false), (CGRect(x: 20, y: 412, width: 34, height: 34), false), (CGRect(x: 324, y: 419, width: 0, height: 28), false)] {
+            XCTAssertEqual(TapMatrix.isBeside(key, title: rowTitle), own, "\(key)")
+        }
         // A key below or above what the page shows is scrolled to; one off to the side, covered, or one of two isn't.
         func at(_ y: CGFloat, x: CGFloat = 16, kind: String = "Button") -> TapMatrix.AppMatch {
             TapMatrix.AppMatch(kind: kind, label: "Card style", frame: CGRect(x: x, y: y, width: 370, height: 62), isText: kind == "Text")
@@ -3661,6 +4504,29 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertTrue((drag([at(818)]) ?? 0) < -100, "a key on the home indicator wasn't scrolled away from it")
         XCTAssertNil(drag([at(800)]), "a key on the screen was scrolled before any scroll was needed")
         XCTAssertNil(drag([at(400)], true), "the scroll went on past the key")
+        // QA-270: a read counts only once the late answer to that service is out.
+        let turnOn: [String: Any] = ["path": "/api/services/script/turn_on", "t": 100.0]
+        func reads(_ path: String, at t: Double, _ first: [String: Any]) -> Bool { TapMatrix.readAfter("script.turn_on", entries: [first, ["path": path, "t": t]]) }
+        XCTAssertTrue(reads("/api/states/script.movie_time", at: 105.2, turnOn), "the read after the answer wasn't seen")
+        XCTAssertFalse(reads("/api/states/script.movie_time", at: 104.9, turnOn), "a read before the answer counted")
+        XCTAssertFalse(reads("/api/services/script/turn_on", at: 105.2, turnOn), "another call counted as a read")
+        XCTAssertFalse(reads("/api/states", at: 105.2, ["path": "/api/services/light/turn_on", "t": 100.0]), "a read with no such call counted")
+        // "Your widgets": the tile in that row, never the heading's "Add" or the Connections row of the same name.
+        let heading = CGRect(x: 32, y: 200, width: 100, height: 16), below = CGRect(x: 32, y: 460, width: 100, height: 16)
+        func tile(_ x: CGFloat, y: CGFloat = 230, kind: String = "Button") -> TapMatrix.AppMatch {
+            TapMatrix.AppMatch(kind: kind, label: "Add", frame: CGRect(x: x, y: y, width: 174, height: 200), isText: kind == "Text")
+        }
+        let small = TapMatrix.AppMatch(kind: "Button", label: "Add", frame: CGRect(x: 320, y: 192, width: 66, height: 32), isText: false)
+        XCTAssertEqual(TapMatrix.stripTile([small, tile(1504)], heading: heading, next: below), tile(1504), "the heading's Add hid the tile")
+        XCTAssertNil(TapMatrix.stripTile([small], heading: heading, next: below), "the heading's Add was taken for the tile")
+        XCTAssertNil(TapMatrix.stripTile([tile(16, y: 490)], heading: heading, next: below), "a Connections row was taken for the tile")
+        XCTAssertNil(TapMatrix.stripTile([tile(16), tile(202)], heading: heading, next: below), "one of two tiles was picked")
+        XCTAssertNil(TapMatrix.stripTile([tile(16, kind: "Text")], heading: heading, next: below), "a text was taken for the tile")
+        XCTAssertNil(TapMatrix.stripDrag(tile(16).frame, screen: phone), "a tile on the screen was dragged")
+        XCTAssertTrue((TapMatrix.stripDrag(tile(1504).frame, screen: phone) ?? 0) < -100, "a tile to the right wasn't dragged to")
+        XCTAssertTrue((TapMatrix.stripDrag(tile(-600).frame, screen: phone) ?? 0) > 100, "a tile to the left wasn't dragged to")
+        XCTAssertTrue(abs(TapMatrix.stripDrag(tile(5000).frame, screen: phone) ?? 999) < phone.width, "the drag leaves the screen")
+        XCTAssertNotNil(TapMatrix.stripDrag(tile(phone.width - 100).frame, screen: phone), "a tile half off the screen was tapped")
         // A row on the home indicator with its own title above it is scrolled to; any other text on the screen stops that.
         let low = TapMatrix.AppMatch(kind: "Button", label: "Card style, Classic", frame: CGRect(x: 16, y: 818, width: 370, height: 62), isText: false, inside: [at(790, kind: "Text")])
         XCTAssertEqual(TapMatrix.toScroll(found: [at(790, kind: "Text")], refused: [low]), [low], "a row's own title stopped the scroll to it")
@@ -3787,6 +4653,50 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: ["Front door, 82%", "Batteries"]), "another widget with the marker passed as this one")
         XCTAssertNotNil(TapMatrix.identityMissing("^Arm home$", labels: []), "an unread widget passed as this one")
         XCTAssertNil(TapMatrix.identityMissing(nil, labels: []), "a group with no identity was refused")
+        // A second tap while the first command runs: only in time is it judged, and two commands always are.
+        let held = { (sends: [Double], others: [Double], tapping: Double, tapped: Double) in TapMatrix.heldFault(sends: sends, others: others, tapping: tapping, tapped: tapped) }
+        XCTAssertNil(held([100], [99, 110.4], 103, 104), "a second tap in time wasn't judged")
+        XCTAssertNil(held([100, 103.3], [103.2], 103, 104), "a live key's own command was excused as the first one being over")
+        XCTAssertNil(held([100], [103.2], 103, 104), "a read the second tap itself caused was excused (the catcher's count decides)")
+        XCTAssertNil(held([100, 100.2], [], 103, 104), "a first tap that sent twice was excused")
+        XCTAssertNil(held([100, 100], [], 103, 104), "two commands at one moment were excused")
+        XCTAssertNil(held([100, 109.6], [], 109, 109.5), "two commands were excused as too late")
+        XCTAssertNotNil(held([100], [102], 103, 104), "a second tap after the command was over was judged")
+        XCTAssertNotNil(held([100], [], 109, 109.5), "a second tap too late was judged")
+        XCTAssertNotNil(held([], [], 103, 104), "a second tap with no command running was judged")
+        // The app's own refusal of that second tap: once, in its time, while the first command was still running.
+        let no = "refused", said = { (t: Double) in (t: t, text: no) }
+        let refusal = { (lines: [(t: Double, text: String)]?) in TapMatrix.refusal(lines, text: no, sent: 100, tapping: 103, tapped: 104) }
+        XCTAssertTrue(refusal([(t: 101, text: "another line"), said(103.9)]) == (nil, true), "the app's refusal wasn't seen")
+        XCTAssertTrue(refusal([said(105.9)]).refused, "a refusal just after the tap came back wasn't its own")
+        XCTAssertTrue(refusal([]) == (nil, false), "no refusal line passed")
+        XCTAssertTrue(refusal([said(103.5), said(104)]) == (nil, false), "two refusals passed as one")
+        XCTAssertTrue(refusal([said(102.9)]) == (nil, false), "a refusal from before the second tap passed")
+        XCTAssertTrue(refusal([said(102.9), said(103.5)]) == (nil, false), "a refusal before the tap and one after it passed")
+        XCTAssertTrue(refusal([said(106.1)]) == (nil, false), "a refusal long after the tap passed")
+        XCTAssertNotNil(refusal(nil).fault, "an unread app log was judged")
+        XCTAssertFalse(refusal(nil).refused, "an unread app log passed")
+        XCTAssertNotNil(TapMatrix.refusal([said(109.4)], text: no, sent: 100, tapping: 108, tapped: 108.8).fault, "a refusal after the first command's time was judged")
+        XCTAssertNotNil(TapMatrix.refusal([], text: "", sent: 100, tapping: 103, tapped: 104).fault, "a case that names no refusal was judged")
+        func stepTo(_ to: Int) -> [String: Any] { ["method": "POST", "path": "/api/services/climate/set_temperature", "body": ["entity_id": "climate.hallway", "temperature": to]] }
+        let once: [String: Any] = ["service": "climate.set_temperature", "temperature": 73.0, "count": 1]
+        func second(_ entries: [[String: Any]], was: Int = 1, taken: Int = 1, refused: Bool = true) -> Bool {
+            TapMatrix.secondTap(log: TapMatrix.readLog(["seq": entries.count, "entries": entries], since: 0), expect: once, was: was, taken: taken, refused: refused)
+        }
+        XCTAssertTrue(second([stepTo(73)]), "one command and a refusal failed")
+        XCTAssertFalse(second([stepTo(73), stepTo(73)]), "two commands passed")
+        XCTAssertFalse(second([stepTo(73), stepTo(74)]), "a second, further step passed")
+        XCTAssertFalse(second([stepTo(74)]), "74 passed as 73")
+        XCTAssertFalse(second([stepTo(73), ["method": "POST", "path": "/api/services/lock/unlock"]]), "another command passed")
+        XCTAssertFalse(second([]), "no command passed")
+        XCTAssertFalse(second([stepTo(73)], taken: 2), "a second tap the card's blank took passed")
+        XCTAssertFalse(second([stepTo(73)], was: -1, taken: -1), "an unread count passed")
+        XCTAssertFalse(second([stepTo(73)], refused: false), "a second tap with no refusal passed")
+        // And not another card of the same widget: "one door" with a garage row is the two-door card.
+        XCTAssertNotNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Garage"]), "a garage's name passed on the one-door card")
+        XCTAssertNotNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Open Garage"]), "a garage's key passed on the one-door card")
+        XCTAssertNil(TapMatrix.hiddenDrawn(["Garage"], labels: ["Unlock Front Door", "Front Door", "Arm home", "Arm away"]), "the one-door card was refused")
+        XCTAssertNil(TapMatrix.hiddenDrawn([], labels: ["Open Garage"]), "a group that hides nothing was refused")
         // After any tap the card is read live: a cached read by picture never crosses a tap.
         XCTAssertTrue(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 3, samePicture: true, sameFrame: true, age: 2), "a same-picture read before any tap wasn't reused")
         XCTAssertFalse(TapMatrix.cacheUsable(cachedEpoch: 3, epoch: 4, samePicture: true, sameFrame: true, age: 2), "a cached read crossed a tap")
@@ -3809,6 +4719,9 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertEqual(only.reads, 0, "the plug re-check alone counted as a read")
         XCTAssertEqual(only.commands.map { $0.0 }, ["checkPlugs"], "the plug re-check wasn't counted as a send")
         XCTAssertTrue(only.commandsBesidesRecheck.isEmpty, "the re-check wasn't the one send a read allows")
+        // A method's last tap is listened to as long as the others were, and at least as long as a send is waited for.
+        XCTAssertEqual(TapMatrix.lastListen(longest: 0), 12, "a method's only case was judged with nobody listening after it")
+        XCTAssertEqual(TapMatrix.lastListen(longest: 20.5), 20.5, "the last case was listened to for less than the ones before it")
         // Placing a widget (run O, testWidget08: the long press landed on a widget of a full page).
         XCTAssertNil(TapMatrix.placementSent(TapMatrix.StubLog(entries: [snapshot])), "a placed widget's own read failed its group")
         XCTAssertNotNil(TapMatrix.placementSent(TapMatrix.StubLog(entries: [join])), "a command sent while placing passed")
@@ -3872,6 +4785,56 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertTrue(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "small"))
         XCTAssertFalse(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "medium"), "a small widget fit a medium")
         XCTAssertFalse(TapMatrix.fits(CGRect(x: 0, y: 80, width: 364, height: 170), family: "small"), "a medium widget fit a small")
+    }
+
+    /// QA-177: the near-key rules tap a reading at its point closest to the key, and never nothing.
+    func testSelfNear() {
+        XCTAssertNil(NearPoints.selfTest())
+        // A tap that must reach no key: caught by the card's catcher exactly once, and nothing read (review of c7164d63).
+        XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: 5))
+        XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: 4, now: 5), "a tap that only caused a read passed")
+        XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: 4, now: 4), "a tap on Check again passed")
+        for now in [4, 6, -1] { XCTAssertFalse(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: now), "never landed, or landed twice, or unread: \(now)") }
+        XCTAssertFalse(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: nil), "a count that vanished passed")
+        XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: nil, now: nil), "a build with no catcher: a read still fails")
+        XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: nil, now: nil))
+        // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
+        XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
+        XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))
+        XCTAssertTrue(TapMatrix.staysQuiet(reads: 0, readable: true)); XCTAssertFalse(TapMatrix.staysQuiet(reads: 1, readable: true))
+        XCTAssertFalse(TapMatrix.staysQuiet(reads: 0, readable: false), "an unreadable log passed")
+        // An edge tap's command is its own key's: the neighbour's never passes (review of ca9a52ce).
+        let steps: [String: Any] = ["outcome": "sends", "service": "climate.set_temperature", "calls": [
+            ["key": "^Lower heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": -1.0],
+            ["key": "^Raise heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": 1.0]]]
+        let up = TapMatrix.ownCall(steps, label: "Raise heat setpoint, now 72°") ?? [:]
+        XCTAssertEqual(up["temperature"] as? Double, 73); XCTAssertNil(up["calls"])
+        XCTAssertNil(TapMatrix.ownCall(steps, label: "Mode")); XCTAssertNil(TapMatrix.ownCall(steps, label: "Raise heat setpoint"))
+        XCTAssertNil(TapMatrix.ownCall(["service": "light."], label: "Porch, On"))
+        let hall = "climate.hallway"
+        // Named as the app's own screen names it, a list of one; two devices or none are never the case's.
+        XCTAssertTrue(TapMatrix.StubLog.isFor(["entity": hall], body: ["entity_id": [hall]]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor(["entity": hall], body: ["entity_id": [hall, "climate.other"]]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor([:], body: ["entity_id": hall]), "a case that names no device took one")
+        // A key's mode, and a tile's on or off, come from its own words.
+        let modes: [String: Any] = ["calls": [["key": "^Set heat$", "service": "climate.set_hvac_mode", "entity": hall, "mode": "heat"]]]
+        XCTAssertEqual(TapMatrix.ownCall(modes, label: "Set heat")?["mode"] as? String, "heat"); XCTAssertNil(TapMatrix.ownCall(modes, label: "Set cool"))
+        let porch: [String: Any] = ["calls": [["key": "^Porch, On", "service": "light.turn_off", "entity": "light.porch"], ["key": "^Porch, Off", "service": "light.turn_on", "entity": "light.porch"]]]
+        XCTAssertEqual(TapMatrix.ownCall(porch, label: "Porch, On · 80%")?["service"] as? String, "light.turn_off")
+        XCTAssertEqual(TapMatrix.ownCall(porch, label: "Porch, Off")?["service"] as? String, "light.turn_on")
+        // What a verdict's facts say of a call, for the record's own check.
+        let one = TapMatrix.StubLog(entries: [["method": "POST", "path": "/api/services/lock/unlock", "body": ["entity_id": "lock.front_door"]]]).calls
+        XCTAssertEqual(one.count, 1); XCTAssertEqual(one[0]["service"] as? String, "lock.unlock"); XCTAssertEqual(one[0]["entity"] as? String, "lock.front_door")
+        XCTAssertTrue(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 73]))
+        // The island's stage is made anew after a case that sends: by its verdict or on its way, never after one that only opens a step.
+        XCTAssertTrue(TapMatrix.sendsCommand(["target": ["kind": "key"], "expect": ["outcome": "sends"]]))
+        XCTAssertTrue(TapMatrix.sendsCommand(["target": ["steps": [["tap": "a"], ["mark": true, "sent": ["accept"]]]], "expect": ["outcome": "noop"]]))
+        XCTAssertFalse(TapMatrix.sendsCommand(["target": ["steps": [["tap": "a"], ["mark": true, "sent": [String]()]]], "expect": ["outcome": "closes"]]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 71]), "− passed for +")
+        XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": "climate.other", "temperature": 73]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor(["entity": "light.porch"], body: ["entity_id": "light.kitchen"]), "Kitchen passed for Porch")
+        XCTAssertTrue(TapMatrix.sameFrame(CGRect(x: 0, y: 0, width: 40, height: 40), CGRect(x: 0.5, y: 0, width: 40, height: 40)))
+        XCTAssertFalse(TapMatrix.sameFrame(CGRect(x: 0, y: 0, width: 40, height: 40), CGRect(x: 0, y: 8, width: 40, height: 40)))
     }
 
     /// Review C1: OCR finds the words a card draws, and where.
@@ -3984,6 +4947,13 @@ final class TapMatrixTests: XCTestCase {
     func testProbeLeave01Swipe() throws { try run("testProbeLeave01Swipe") }
     func testProbeAcceptLight() throws { try run("testProbeAcceptLight") }
     func testAppFirstRun() throws { try run("testAppFirstRun") }
+    func testAppSafetySwitch() throws { try run("testAppSafetySwitch") }
+    func testAppSwitches00() throws { try run("testAppSwitches00") }
+    func testAppSwitches01() throws { try run("testAppSwitches01") }
+    func testAppSwitches02() throws { try run("testAppSwitches02") }
+    func testAppSwitches03() throws { try run("testAppSwitches03") }
+    func testAppSwitches05() throws { try run("testAppSwitches05") }
+    func testAppSwitches04() throws { try run("testAppSwitches04") }
     func testCpWidget00() throws { try run("testCpWidget00") }
     func testCpWidget01() throws { try run("testCpWidget01") }
     func testCpWidget02() throws { try run("testCpWidget02") }
@@ -4109,6 +5079,18 @@ final class TapMatrixTests: XCTestCase {
     func testIsland01() throws { try run("testIsland01") }
     func testIsland02() throws { try run("testIsland02") }
     func testIsland03() throws { try run("testIsland03") }
+    func testIsland04() throws { try run("testIsland04") }
+    func testIsland05() throws { try run("testIsland05") }
+    func testIsland06() throws { try run("testIsland06") }
+    func testIsland07() throws { try run("testIsland07") }
+    func testIsland08() throws { try run("testIsland08") }
+    func testIsland09() throws { try run("testIsland09") }
+    func testIsland10() throws { try run("testIsland10") }
+    func testIsland11() throws { try run("testIsland11") }
+    func testIsland12() throws { try run("testIsland12") }
+    func testIslandKeys00() throws { try run("testIslandKeys00") }
+    func testIslandKeys01() throws { try run("testIslandKeys01") }
+    func testIslandKeys02() throws { try run("testIslandKeys02") }
     func testWidget00() throws { try run("testWidget00") }
     func testWidget01() throws { try run("testWidget01") }
     func testWidget02() throws { try run("testWidget02") }
@@ -4128,8 +5110,395 @@ final class TapMatrixTests: XCTestCase {
     func testWidgetState06() throws { try run("testWidgetState06") }
     func testWidgetState07() throws { try run("testWidgetState07") }
     func testWidgetState08() throws { try run("testWidgetState08") }
+    func testWidgetState09() throws { try run("testWidgetState09") }
+    func testWidgetState10() throws { try run("testWidgetState10") }
+    func testWidgetState11() throws { try run("testWidgetState11") }
+    func testWidgetState12() throws { try run("testWidgetState12") }
+    func testWidgetState13() throws { try run("testWidgetState13") }
+    func testWidgetState14() throws { try run("testWidgetState14") }
+    func testWidgetState15() throws { try run("testWidgetState15") }
+    func testWidgetState16() throws { try run("testWidgetState16") }
+    func testWidgetState17() throws { try run("testWidgetState17") }
+    func testWidgetState18() throws { try run("testWidgetState18") }
+    func testWidgetState19() throws { try run("testWidgetState19") }
+    func testWidgetState20() throws { try run("testWidgetState20") }
+    func testWidgetState21() throws { try run("testWidgetState21") }
+    func testWidgetState22() throws { try run("testWidgetState22") }
     func testWidgetSignedOut00() throws { try run("testWidgetSignedOut00") }
     func testWidgetSignedOut01() throws { try run("testWidgetSignedOut01") }
+    func testNearAlarm() throws { try run("testNearAlarm") }
+    func testNearAlarmEdges0() throws { try run("testNearAlarmEdges0") }
+    func testNearAlarmEdges1() throws { try run("testNearAlarmEdges1") }
+    func testNearAlarmP2() throws { try run("testNearAlarmP2") }
+    func testNearAlarmP3() throws { try run("testNearAlarmP3") }
+    func testNearAlarmP4() throws { try run("testNearAlarmP4") }
+    func testNearAlarmP5() throws { try run("testNearAlarmP5") }
+    func testNearAlarmKey0SweepP1() throws { try run("testNearAlarmKey0SweepP1") }
+    func testNearAlarmKey0EdgesP1() throws { try run("testNearAlarmKey0EdgesP1") }
+    func testNearAlarmKey0SweepP2() throws { try run("testNearAlarmKey0SweepP2") }
+    func testNearAlarmKey0EdgesP2() throws { try run("testNearAlarmKey0EdgesP2") }
+    func testNearAlarmKey0SweepP3() throws { try run("testNearAlarmKey0SweepP3") }
+    func testNearAlarmKey0EdgesP3() throws { try run("testNearAlarmKey0EdgesP3") }
+    func testNearAlarmKey0SweepP4() throws { try run("testNearAlarmKey0SweepP4") }
+    func testNearAlarmKey0EdgesP4() throws { try run("testNearAlarmKey0EdgesP4") }
+    func testNearAlarmKey0SweepP5() throws { try run("testNearAlarmKey0SweepP5") }
+    func testNearAlarmKey0EdgesP5() throws { try run("testNearAlarmKey0EdgesP5") }
+    func testNearAlarmKey0SweepAbove() throws { try run("testNearAlarmKey0SweepAbove") }
+    func testNearAlarmKey0SweepBelow() throws { try run("testNearAlarmKey0SweepBelow") }
+    func testNearAlarmKey0SweepLeft() throws { try run("testNearAlarmKey0SweepLeft") }
+    func testNearAlarmKey0SweepRight() throws { try run("testNearAlarmKey0SweepRight") }
+    func testNearAlarmKey1SweepP1() throws { try run("testNearAlarmKey1SweepP1") }
+    func testNearAlarmKey1EdgesP1() throws { try run("testNearAlarmKey1EdgesP1") }
+    func testNearAlarmKey1SweepP2() throws { try run("testNearAlarmKey1SweepP2") }
+    func testNearAlarmKey1EdgesP2() throws { try run("testNearAlarmKey1EdgesP2") }
+    func testNearAlarmKey1SweepP3() throws { try run("testNearAlarmKey1SweepP3") }
+    func testNearAlarmKey1EdgesP3() throws { try run("testNearAlarmKey1EdgesP3") }
+    func testNearAlarmKey1SweepP4() throws { try run("testNearAlarmKey1SweepP4") }
+    func testNearAlarmKey1EdgesP4() throws { try run("testNearAlarmKey1EdgesP4") }
+    func testNearAlarmKey1SweepP5() throws { try run("testNearAlarmKey1SweepP5") }
+    func testNearAlarmKey1EdgesP5() throws { try run("testNearAlarmKey1EdgesP5") }
+    func testNearAlarmKey1SweepAbove() throws { try run("testNearAlarmKey1SweepAbove") }
+    func testNearAlarmKey1SweepBelow() throws { try run("testNearAlarmKey1SweepBelow") }
+    func testNearAlarmKey1SweepLeft() throws { try run("testNearAlarmKey1SweepLeft") }
+    func testNearAlarmKey1SweepRight() throws { try run("testNearAlarmKey1SweepRight") }
+    func testNearAlarmKey2SweepP1() throws { try run("testNearAlarmKey2SweepP1") }
+    func testNearAlarmKey2EdgesP1() throws { try run("testNearAlarmKey2EdgesP1") }
+    func testNearAlarmKey2SweepP2() throws { try run("testNearAlarmKey2SweepP2") }
+    func testNearAlarmKey2EdgesP2() throws { try run("testNearAlarmKey2EdgesP2") }
+    func testNearAlarmKey2SweepP3() throws { try run("testNearAlarmKey2SweepP3") }
+    func testNearAlarmKey2EdgesP3() throws { try run("testNearAlarmKey2EdgesP3") }
+    func testNearAlarmKey2SweepP4() throws { try run("testNearAlarmKey2SweepP4") }
+    func testNearAlarmKey2EdgesP4() throws { try run("testNearAlarmKey2EdgesP4") }
+    func testNearAlarmKey2SweepP5() throws { try run("testNearAlarmKey2SweepP5") }
+    func testNearAlarmKey2EdgesP5() throws { try run("testNearAlarmKey2EdgesP5") }
+    func testNearAlarmKey2SweepAbove() throws { try run("testNearAlarmKey2SweepAbove") }
+    func testNearAlarmKey2SweepBelow() throws { try run("testNearAlarmKey2SweepBelow") }
+    func testNearAlarmKey2SweepLeft() throws { try run("testNearAlarmKey2SweepLeft") }
+    func testNearAlarmKey2SweepRight() throws { try run("testNearAlarmKey2SweepRight") }
+    func testNearAlarmKey3SweepP1() throws { try run("testNearAlarmKey3SweepP1") }
+    func testNearAlarmKey3EdgesP1() throws { try run("testNearAlarmKey3EdgesP1") }
+    func testNearAlarmKey3SweepP2() throws { try run("testNearAlarmKey3SweepP2") }
+    func testNearAlarmKey3EdgesP2() throws { try run("testNearAlarmKey3EdgesP2") }
+    func testNearAlarmKey3SweepP3() throws { try run("testNearAlarmKey3SweepP3") }
+    func testNearAlarmKey3EdgesP3() throws { try run("testNearAlarmKey3EdgesP3") }
+    func testNearAlarmKey3SweepP4() throws { try run("testNearAlarmKey3SweepP4") }
+    func testNearAlarmKey3EdgesP4() throws { try run("testNearAlarmKey3EdgesP4") }
+    func testNearAlarmKey3SweepP5() throws { try run("testNearAlarmKey3SweepP5") }
+    func testNearAlarmKey3EdgesP5() throws { try run("testNearAlarmKey3EdgesP5") }
+    func testNearAlarmKey3SweepAbove() throws { try run("testNearAlarmKey3SweepAbove") }
+    func testNearAlarmKey3SweepBelow() throws { try run("testNearAlarmKey3SweepBelow") }
+    func testNearAlarmKey3SweepLeft() throws { try run("testNearAlarmKey3SweepLeft") }
+    func testNearAlarmKey3SweepRight() throws { try run("testNearAlarmKey3SweepRight") }
+    func testNearAlarmGate() throws { try run("testNearAlarmGate") }
+    func testNearAlarmGrownDoor() throws { try run("testNearAlarmGrownDoor") }
+    func testNearAlarmGrownGarage() throws { try run("testNearAlarmGrownGarage") }
+    func testNearAlarmGrownArmHome() throws { try run("testNearAlarmGrownArmHome") }
+    func testNearAlarmGrownArmAway() throws { try run("testNearAlarmGrownArmAway") }
+    func testNearAlarmOnMain() throws { try run("testNearAlarmOnMain") }
+    func testNearAlarmArmed() throws { try run("testNearAlarmArmed") }
+    func testNearAlarmArmedEdges0() throws { try run("testNearAlarmArmedEdges0") }
+    func testNearAlarmArmedEdges1() throws { try run("testNearAlarmArmedEdges1") }
+    func testNearAlarmArmedP2() throws { try run("testNearAlarmArmedP2") }
+    func testNearAlarmArmedP3() throws { try run("testNearAlarmArmedP3") }
+    func testNearAlarmArmedP4() throws { try run("testNearAlarmArmedP4") }
+    func testNearAlarmArmedP5() throws { try run("testNearAlarmArmedP5") }
+    func testNearAlarmArmedKey0SweepP1() throws { try run("testNearAlarmArmedKey0SweepP1") }
+    func testNearAlarmArmedKey0EdgesP1() throws { try run("testNearAlarmArmedKey0EdgesP1") }
+    func testNearAlarmArmedKey0SweepP2() throws { try run("testNearAlarmArmedKey0SweepP2") }
+    func testNearAlarmArmedKey0EdgesP2() throws { try run("testNearAlarmArmedKey0EdgesP2") }
+    func testNearAlarmArmedKey0SweepP3() throws { try run("testNearAlarmArmedKey0SweepP3") }
+    func testNearAlarmArmedKey0EdgesP3() throws { try run("testNearAlarmArmedKey0EdgesP3") }
+    func testNearAlarmArmedKey0SweepP4() throws { try run("testNearAlarmArmedKey0SweepP4") }
+    func testNearAlarmArmedKey0EdgesP4() throws { try run("testNearAlarmArmedKey0EdgesP4") }
+    func testNearAlarmArmedKey0SweepP5() throws { try run("testNearAlarmArmedKey0SweepP5") }
+    func testNearAlarmArmedKey0EdgesP5() throws { try run("testNearAlarmArmedKey0EdgesP5") }
+    func testNearAlarmArmedKey0SweepAbove() throws { try run("testNearAlarmArmedKey0SweepAbove") }
+    func testNearAlarmArmedKey0SweepBelow() throws { try run("testNearAlarmArmedKey0SweepBelow") }
+    func testNearAlarmArmedKey0SweepLeft() throws { try run("testNearAlarmArmedKey0SweepLeft") }
+    func testNearAlarmArmedKey0SweepRight() throws { try run("testNearAlarmArmedKey0SweepRight") }
+    func testNearAlarmArmedKey1SweepP1() throws { try run("testNearAlarmArmedKey1SweepP1") }
+    func testNearAlarmArmedKey1EdgesP1() throws { try run("testNearAlarmArmedKey1EdgesP1") }
+    func testNearAlarmArmedKey1SweepP2() throws { try run("testNearAlarmArmedKey1SweepP2") }
+    func testNearAlarmArmedKey1EdgesP2() throws { try run("testNearAlarmArmedKey1EdgesP2") }
+    func testNearAlarmArmedKey1SweepP3() throws { try run("testNearAlarmArmedKey1SweepP3") }
+    func testNearAlarmArmedKey1EdgesP3() throws { try run("testNearAlarmArmedKey1EdgesP3") }
+    func testNearAlarmArmedKey1SweepP4() throws { try run("testNearAlarmArmedKey1SweepP4") }
+    func testNearAlarmArmedKey1EdgesP4() throws { try run("testNearAlarmArmedKey1EdgesP4") }
+    func testNearAlarmArmedKey1SweepP5() throws { try run("testNearAlarmArmedKey1SweepP5") }
+    func testNearAlarmArmedKey1EdgesP5() throws { try run("testNearAlarmArmedKey1EdgesP5") }
+    func testNearAlarmArmedKey1SweepAbove() throws { try run("testNearAlarmArmedKey1SweepAbove") }
+    func testNearAlarmArmedKey1SweepBelow() throws { try run("testNearAlarmArmedKey1SweepBelow") }
+    func testNearAlarmArmedKey1SweepLeft() throws { try run("testNearAlarmArmedKey1SweepLeft") }
+    func testNearAlarmArmedKey1SweepRight() throws { try run("testNearAlarmArmedKey1SweepRight") }
+    func testNearAlarmArmedKey2SweepP1() throws { try run("testNearAlarmArmedKey2SweepP1") }
+    func testNearAlarmArmedKey2EdgesP1() throws { try run("testNearAlarmArmedKey2EdgesP1") }
+    func testNearAlarmArmedKey2SweepP2() throws { try run("testNearAlarmArmedKey2SweepP2") }
+    func testNearAlarmArmedKey2EdgesP2() throws { try run("testNearAlarmArmedKey2EdgesP2") }
+    func testNearAlarmArmedKey2SweepP3() throws { try run("testNearAlarmArmedKey2SweepP3") }
+    func testNearAlarmArmedKey2EdgesP3() throws { try run("testNearAlarmArmedKey2EdgesP3") }
+    func testNearAlarmArmedKey2SweepP4() throws { try run("testNearAlarmArmedKey2SweepP4") }
+    func testNearAlarmArmedKey2EdgesP4() throws { try run("testNearAlarmArmedKey2EdgesP4") }
+    func testNearAlarmArmedKey2SweepP5() throws { try run("testNearAlarmArmedKey2SweepP5") }
+    func testNearAlarmArmedKey2EdgesP5() throws { try run("testNearAlarmArmedKey2EdgesP5") }
+    func testNearAlarmArmedKey2SweepAbove() throws { try run("testNearAlarmArmedKey2SweepAbove") }
+    func testNearAlarmArmedKey2SweepBelow() throws { try run("testNearAlarmArmedKey2SweepBelow") }
+    func testNearAlarmArmedKey2SweepLeft() throws { try run("testNearAlarmArmedKey2SweepLeft") }
+    func testNearAlarmArmedKey2SweepRight() throws { try run("testNearAlarmArmedKey2SweepRight") }
+    func testNearAlarmArmedGate() throws { try run("testNearAlarmArmedGate") }
+    func testNearAlarmArmedGrownDoor() throws { try run("testNearAlarmArmedGrownDoor") }
+    func testNearAlarmArmedGrownGarage() throws { try run("testNearAlarmArmedGrownGarage") }
+    func testNearAlarmArmedGrownDisarm() throws { try run("testNearAlarmArmedGrownDisarm") }
+    func testNearAlarmMoving() throws { try run("testNearAlarmMoving") }
+    func testNearAlarmMovingEdges0() throws { try run("testNearAlarmMovingEdges0") }
+    func testNearAlarmMovingP2() throws { try run("testNearAlarmMovingP2") }
+    func testNearAlarmMovingP3() throws { try run("testNearAlarmMovingP3") }
+    func testNearAlarmMovingP4() throws { try run("testNearAlarmMovingP4") }
+    func testNearAlarmMovingP5() throws { try run("testNearAlarmMovingP5") }
+    func testNearAlarmMovingKey0SweepP1() throws { try run("testNearAlarmMovingKey0SweepP1") }
+    func testNearAlarmMovingKey0EdgesP1() throws { try run("testNearAlarmMovingKey0EdgesP1") }
+    func testNearAlarmMovingKey0SweepP2() throws { try run("testNearAlarmMovingKey0SweepP2") }
+    func testNearAlarmMovingKey0EdgesP2() throws { try run("testNearAlarmMovingKey0EdgesP2") }
+    func testNearAlarmMovingKey0SweepP3() throws { try run("testNearAlarmMovingKey0SweepP3") }
+    func testNearAlarmMovingKey0EdgesP3() throws { try run("testNearAlarmMovingKey0EdgesP3") }
+    func testNearAlarmMovingKey0SweepP4() throws { try run("testNearAlarmMovingKey0SweepP4") }
+    func testNearAlarmMovingKey0EdgesP4() throws { try run("testNearAlarmMovingKey0EdgesP4") }
+    func testNearAlarmMovingKey0SweepP5() throws { try run("testNearAlarmMovingKey0SweepP5") }
+    func testNearAlarmMovingKey0EdgesP5() throws { try run("testNearAlarmMovingKey0EdgesP5") }
+    func testNearAlarmMovingKey0SweepAbove() throws { try run("testNearAlarmMovingKey0SweepAbove") }
+    func testNearAlarmMovingKey0SweepBelow() throws { try run("testNearAlarmMovingKey0SweepBelow") }
+    func testNearAlarmMovingKey0SweepLeft() throws { try run("testNearAlarmMovingKey0SweepLeft") }
+    func testNearAlarmMovingKey0SweepRight() throws { try run("testNearAlarmMovingKey0SweepRight") }
+    func testNearAlarmMovingGate() throws { try run("testNearAlarmMovingGate") }
+    func testNearAlarmMovingGrownGarage() throws { try run("testNearAlarmMovingGrownGarage") }
+    func testNearAlarmOneDoor() throws { try run("testNearAlarmOneDoor") }
+    func testNearAlarmOneDoorEdges0() throws { try run("testNearAlarmOneDoorEdges0") }
+    func testNearAlarmOneDoorP2() throws { try run("testNearAlarmOneDoorP2") }
+    func testNearAlarmOneDoorP3() throws { try run("testNearAlarmOneDoorP3") }
+    func testNearAlarmOneDoorP4() throws { try run("testNearAlarmOneDoorP4") }
+    func testNearAlarmOneDoorP5() throws { try run("testNearAlarmOneDoorP5") }
+    func testNearAlarmOneDoorKey0SweepP1() throws { try run("testNearAlarmOneDoorKey0SweepP1") }
+    func testNearAlarmOneDoorKey0EdgesP1() throws { try run("testNearAlarmOneDoorKey0EdgesP1") }
+    func testNearAlarmOneDoorKey0SweepP2() throws { try run("testNearAlarmOneDoorKey0SweepP2") }
+    func testNearAlarmOneDoorKey0EdgesP2() throws { try run("testNearAlarmOneDoorKey0EdgesP2") }
+    func testNearAlarmOneDoorKey0SweepP3() throws { try run("testNearAlarmOneDoorKey0SweepP3") }
+    func testNearAlarmOneDoorKey0EdgesP3() throws { try run("testNearAlarmOneDoorKey0EdgesP3") }
+    func testNearAlarmOneDoorKey0SweepP4() throws { try run("testNearAlarmOneDoorKey0SweepP4") }
+    func testNearAlarmOneDoorKey0EdgesP4() throws { try run("testNearAlarmOneDoorKey0EdgesP4") }
+    func testNearAlarmOneDoorKey0SweepP5() throws { try run("testNearAlarmOneDoorKey0SweepP5") }
+    func testNearAlarmOneDoorKey0EdgesP5() throws { try run("testNearAlarmOneDoorKey0EdgesP5") }
+    func testNearAlarmOneDoorKey0SweepAbove() throws { try run("testNearAlarmOneDoorKey0SweepAbove") }
+    func testNearAlarmOneDoorKey0SweepBelow() throws { try run("testNearAlarmOneDoorKey0SweepBelow") }
+    func testNearAlarmOneDoorKey0SweepLeft() throws { try run("testNearAlarmOneDoorKey0SweepLeft") }
+    func testNearAlarmOneDoorKey0SweepRight() throws { try run("testNearAlarmOneDoorKey0SweepRight") }
+    func testNearAlarmOneDoorGate() throws { try run("testNearAlarmOneDoorGate") }
+    func testNearAlarmOneDoorGrownDoor() throws { try run("testNearAlarmOneDoorGrownDoor") }
+    func testNearAlarmOneDoorOnMain() throws { try run("testNearAlarmOneDoorOnMain") }
+    func testNearAlarmOneDoorUnlocked() throws { try run("testNearAlarmOneDoorUnlocked") }
+    func testNearAlarmOneDoorUnlockedEdges0() throws { try run("testNearAlarmOneDoorUnlockedEdges0") }
+    func testNearAlarmOneDoorUnlockedP2() throws { try run("testNearAlarmOneDoorUnlockedP2") }
+    func testNearAlarmOneDoorUnlockedP3() throws { try run("testNearAlarmOneDoorUnlockedP3") }
+    func testNearAlarmOneDoorUnlockedP4() throws { try run("testNearAlarmOneDoorUnlockedP4") }
+    func testNearAlarmOneDoorUnlockedP5() throws { try run("testNearAlarmOneDoorUnlockedP5") }
+    func testNearAlarmOneDoorUnlockedKey0SweepP1() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepP1") }
+    func testNearAlarmOneDoorUnlockedKey0EdgesP1() throws { try run("testNearAlarmOneDoorUnlockedKey0EdgesP1") }
+    func testNearAlarmOneDoorUnlockedKey0SweepP2() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepP2") }
+    func testNearAlarmOneDoorUnlockedKey0EdgesP2() throws { try run("testNearAlarmOneDoorUnlockedKey0EdgesP2") }
+    func testNearAlarmOneDoorUnlockedKey0SweepP3() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepP3") }
+    func testNearAlarmOneDoorUnlockedKey0EdgesP3() throws { try run("testNearAlarmOneDoorUnlockedKey0EdgesP3") }
+    func testNearAlarmOneDoorUnlockedKey0SweepP4() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepP4") }
+    func testNearAlarmOneDoorUnlockedKey0EdgesP4() throws { try run("testNearAlarmOneDoorUnlockedKey0EdgesP4") }
+    func testNearAlarmOneDoorUnlockedKey0SweepP5() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepP5") }
+    func testNearAlarmOneDoorUnlockedKey0EdgesP5() throws { try run("testNearAlarmOneDoorUnlockedKey0EdgesP5") }
+    func testNearAlarmOneDoorUnlockedKey0SweepAbove() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepAbove") }
+    func testNearAlarmOneDoorUnlockedKey0SweepBelow() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepBelow") }
+    func testNearAlarmOneDoorUnlockedKey0SweepLeft() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepLeft") }
+    func testNearAlarmOneDoorUnlockedKey0SweepRight() throws { try run("testNearAlarmOneDoorUnlockedKey0SweepRight") }
+    func testNearAlarmOneDoorUnlockedGate() throws { try run("testNearAlarmOneDoorUnlockedGate") }
+    func testNearAlarmOneDoorUnlockedGrownDoor() throws { try run("testNearAlarmOneDoorUnlockedGrownDoor") }
+    func testNearThermoSmall() throws { try run("testNearThermoSmall") }
+    func testNearThermoSmallEdges0() throws { try run("testNearThermoSmallEdges0") }
+    func testNearThermoSmallP2() throws { try run("testNearThermoSmallP2") }
+    func testNearThermoSmallP3() throws { try run("testNearThermoSmallP3") }
+    func testNearThermoSmallP4() throws { try run("testNearThermoSmallP4") }
+    func testNearThermoSmallP5() throws { try run("testNearThermoSmallP5") }
+    func testNearThermoSmallKey0SweepP1() throws { try run("testNearThermoSmallKey0SweepP1") }
+    func testNearThermoSmallKey0EdgesP1() throws { try run("testNearThermoSmallKey0EdgesP1") }
+    func testNearThermoSmallKey0SweepP2() throws { try run("testNearThermoSmallKey0SweepP2") }
+    func testNearThermoSmallKey0EdgesP2() throws { try run("testNearThermoSmallKey0EdgesP2") }
+    func testNearThermoSmallKey0SweepP3() throws { try run("testNearThermoSmallKey0SweepP3") }
+    func testNearThermoSmallKey0EdgesP3() throws { try run("testNearThermoSmallKey0EdgesP3") }
+    func testNearThermoSmallKey0SweepP4() throws { try run("testNearThermoSmallKey0SweepP4") }
+    func testNearThermoSmallKey0EdgesP4() throws { try run("testNearThermoSmallKey0EdgesP4") }
+    func testNearThermoSmallKey0SweepP5() throws { try run("testNearThermoSmallKey0SweepP5") }
+    func testNearThermoSmallKey0EdgesP5() throws { try run("testNearThermoSmallKey0EdgesP5") }
+    func testNearThermoSmallKey1SweepP1() throws { try run("testNearThermoSmallKey1SweepP1") }
+    func testNearThermoSmallKey1EdgesP1() throws { try run("testNearThermoSmallKey1EdgesP1") }
+    func testNearThermoSmallKey1SweepP2() throws { try run("testNearThermoSmallKey1SweepP2") }
+    func testNearThermoSmallKey1EdgesP2() throws { try run("testNearThermoSmallKey1EdgesP2") }
+    func testNearThermoSmallKey1SweepP3() throws { try run("testNearThermoSmallKey1SweepP3") }
+    func testNearThermoSmallKey1EdgesP3() throws { try run("testNearThermoSmallKey1EdgesP3") }
+    func testNearThermoSmallKey1SweepP4() throws { try run("testNearThermoSmallKey1SweepP4") }
+    func testNearThermoSmallKey1EdgesP4() throws { try run("testNearThermoSmallKey1EdgesP4") }
+    func testNearThermoSmallKey1SweepP5() throws { try run("testNearThermoSmallKey1SweepP5") }
+    func testNearThermoSmallKey1EdgesP5() throws { try run("testNearThermoSmallKey1EdgesP5") }
+    func testNearThermoSmallGate() throws { try run("testNearThermoSmallGate") }
+    func testNearThermoMedium() throws { try run("testNearThermoMedium") }
+    func testNearThermoMediumEdges0() throws { try run("testNearThermoMediumEdges0") }
+    func testNearThermoMediumP2() throws { try run("testNearThermoMediumP2") }
+    func testNearThermoMediumP3() throws { try run("testNearThermoMediumP3") }
+    func testNearThermoMediumP4() throws { try run("testNearThermoMediumP4") }
+    func testNearThermoMediumP5() throws { try run("testNearThermoMediumP5") }
+    func testNearThermoMediumKey0SweepP1() throws { try run("testNearThermoMediumKey0SweepP1") }
+    func testNearThermoMediumKey0EdgesP1() throws { try run("testNearThermoMediumKey0EdgesP1") }
+    func testNearThermoMediumKey0SweepP2() throws { try run("testNearThermoMediumKey0SweepP2") }
+    func testNearThermoMediumKey0EdgesP2() throws { try run("testNearThermoMediumKey0EdgesP2") }
+    func testNearThermoMediumKey0SweepP3() throws { try run("testNearThermoMediumKey0SweepP3") }
+    func testNearThermoMediumKey0EdgesP3() throws { try run("testNearThermoMediumKey0EdgesP3") }
+    func testNearThermoMediumKey0SweepP4() throws { try run("testNearThermoMediumKey0SweepP4") }
+    func testNearThermoMediumKey0EdgesP4() throws { try run("testNearThermoMediumKey0EdgesP4") }
+    func testNearThermoMediumKey0SweepP5() throws { try run("testNearThermoMediumKey0SweepP5") }
+    func testNearThermoMediumKey0EdgesP5() throws { try run("testNearThermoMediumKey0EdgesP5") }
+    func testNearThermoMediumKey1SweepP1() throws { try run("testNearThermoMediumKey1SweepP1") }
+    func testNearThermoMediumKey1EdgesP1() throws { try run("testNearThermoMediumKey1EdgesP1") }
+    func testNearThermoMediumKey1SweepP2() throws { try run("testNearThermoMediumKey1SweepP2") }
+    func testNearThermoMediumKey1EdgesP2() throws { try run("testNearThermoMediumKey1EdgesP2") }
+    func testNearThermoMediumKey1SweepP3() throws { try run("testNearThermoMediumKey1SweepP3") }
+    func testNearThermoMediumKey1EdgesP3() throws { try run("testNearThermoMediumKey1EdgesP3") }
+    func testNearThermoMediumKey1SweepP4() throws { try run("testNearThermoMediumKey1SweepP4") }
+    func testNearThermoMediumKey1EdgesP4() throws { try run("testNearThermoMediumKey1EdgesP4") }
+    func testNearThermoMediumKey1SweepP5() throws { try run("testNearThermoMediumKey1SweepP5") }
+    func testNearThermoMediumKey1EdgesP5() throws { try run("testNearThermoMediumKey1EdgesP5") }
+    func testNearThermoMediumGate() throws { try run("testNearThermoMediumGate") }
+    func testNearThermoMediumGrownSteps() throws { try run("testNearThermoMediumGrownSteps") }
+    func testNearThermoMediumOnMain() throws { try run("testNearThermoMediumOnMain") }
+    func testNearLightsMedium() throws { try run("testNearLightsMedium") }
+    func testNearLightsMediumEdges0() throws { try run("testNearLightsMediumEdges0") }
+    func testNearLightsMediumP2() throws { try run("testNearLightsMediumP2") }
+    func testNearLightsMediumP3() throws { try run("testNearLightsMediumP3") }
+    func testNearLightsMediumP4() throws { try run("testNearLightsMediumP4") }
+    func testNearLightsMediumP5() throws { try run("testNearLightsMediumP5") }
+    func testNearLightsMediumKey0SweepP1() throws { try run("testNearLightsMediumKey0SweepP1") }
+    func testNearLightsMediumKey0EdgesP1() throws { try run("testNearLightsMediumKey0EdgesP1") }
+    func testNearLightsMediumKey0SweepP2() throws { try run("testNearLightsMediumKey0SweepP2") }
+    func testNearLightsMediumKey0EdgesP2() throws { try run("testNearLightsMediumKey0EdgesP2") }
+    func testNearLightsMediumKey0SweepP3() throws { try run("testNearLightsMediumKey0SweepP3") }
+    func testNearLightsMediumKey0EdgesP3() throws { try run("testNearLightsMediumKey0EdgesP3") }
+    func testNearLightsMediumKey0SweepP4() throws { try run("testNearLightsMediumKey0SweepP4") }
+    func testNearLightsMediumKey0EdgesP4() throws { try run("testNearLightsMediumKey0EdgesP4") }
+    func testNearLightsMediumKey0SweepP5() throws { try run("testNearLightsMediumKey0SweepP5") }
+    func testNearLightsMediumKey0EdgesP5() throws { try run("testNearLightsMediumKey0EdgesP5") }
+    func testNearLightsMediumGate() throws { try run("testNearLightsMediumGate") }
+    func testNearLightsMediumIdle() throws { try run("testNearLightsMediumIdle") }
+    func testNearLightsLarge() throws { try run("testNearLightsLarge") }
+    func testNearLightsLargeEdges0() throws { try run("testNearLightsLargeEdges0") }
+    func testNearLightsLargeP2() throws { try run("testNearLightsLargeP2") }
+    func testNearLightsLargeP3() throws { try run("testNearLightsLargeP3") }
+    func testNearLightsLargeP4() throws { try run("testNearLightsLargeP4") }
+    func testNearLightsLargeP5() throws { try run("testNearLightsLargeP5") }
+    func testNearLightsLargeKey0SweepP1() throws { try run("testNearLightsLargeKey0SweepP1") }
+    func testNearLightsLargeKey0EdgesP1() throws { try run("testNearLightsLargeKey0EdgesP1") }
+    func testNearLightsLargeKey0SweepP2() throws { try run("testNearLightsLargeKey0SweepP2") }
+    func testNearLightsLargeKey0EdgesP2() throws { try run("testNearLightsLargeKey0EdgesP2") }
+    func testNearLightsLargeKey0SweepP3() throws { try run("testNearLightsLargeKey0SweepP3") }
+    func testNearLightsLargeKey0EdgesP3() throws { try run("testNearLightsLargeKey0EdgesP3") }
+    func testNearLightsLargeKey0SweepP4() throws { try run("testNearLightsLargeKey0SweepP4") }
+    func testNearLightsLargeKey0EdgesP4() throws { try run("testNearLightsLargeKey0EdgesP4") }
+    func testNearLightsLargeKey0SweepP5() throws { try run("testNearLightsLargeKey0SweepP5") }
+    func testNearLightsLargeKey0EdgesP5() throws { try run("testNearLightsLargeKey0EdgesP5") }
+    func testNearLightsLargeGate() throws { try run("testNearLightsLargeGate") }
+    func testNearLightsLargeOnMain() throws { try run("testNearLightsLargeOnMain") }
+    func testNearFavouritesMedium() throws { try run("testNearFavouritesMedium") }
+    func testNearFavouritesMediumEdges0() throws { try run("testNearFavouritesMediumEdges0") }
+    func testNearFavouritesMediumP2() throws { try run("testNearFavouritesMediumP2") }
+    func testNearFavouritesMediumP3() throws { try run("testNearFavouritesMediumP3") }
+    func testNearFavouritesMediumP4() throws { try run("testNearFavouritesMediumP4") }
+    func testNearFavouritesMediumP5() throws { try run("testNearFavouritesMediumP5") }
+    func testNearFavouritesMediumKey0SweepP1() throws { try run("testNearFavouritesMediumKey0SweepP1") }
+    func testNearFavouritesMediumKey0EdgesP1() throws { try run("testNearFavouritesMediumKey0EdgesP1") }
+    func testNearFavouritesMediumKey0SweepP2() throws { try run("testNearFavouritesMediumKey0SweepP2") }
+    func testNearFavouritesMediumKey0EdgesP2() throws { try run("testNearFavouritesMediumKey0EdgesP2") }
+    func testNearFavouritesMediumKey0SweepP3() throws { try run("testNearFavouritesMediumKey0SweepP3") }
+    func testNearFavouritesMediumKey0EdgesP3() throws { try run("testNearFavouritesMediumKey0EdgesP3") }
+    func testNearFavouritesMediumKey0SweepP4() throws { try run("testNearFavouritesMediumKey0SweepP4") }
+    func testNearFavouritesMediumKey0EdgesP4() throws { try run("testNearFavouritesMediumKey0EdgesP4") }
+    func testNearFavouritesMediumKey0SweepP5() throws { try run("testNearFavouritesMediumKey0SweepP5") }
+    func testNearFavouritesMediumKey0EdgesP5() throws { try run("testNearFavouritesMediumKey0EdgesP5") }
+    func testNearFavouritesMediumIdle() throws { try run("testNearFavouritesMediumIdle") }
+    func testNearFavouritesLarge() throws { try run("testNearFavouritesLarge") }
+    func testNearFavouritesLargeEdges0() throws { try run("testNearFavouritesLargeEdges0") }
+    func testNearFavouritesLargeP2() throws { try run("testNearFavouritesLargeP2") }
+    func testNearFavouritesLargeP3() throws { try run("testNearFavouritesLargeP3") }
+    func testNearFavouritesLargeP4() throws { try run("testNearFavouritesLargeP4") }
+    func testNearFavouritesLargeP5() throws { try run("testNearFavouritesLargeP5") }
+    func testNearFavouritesLargeKey0SweepP1() throws { try run("testNearFavouritesLargeKey0SweepP1") }
+    func testNearFavouritesLargeKey0EdgesP1() throws { try run("testNearFavouritesLargeKey0EdgesP1") }
+    func testNearFavouritesLargeKey0SweepP2() throws { try run("testNearFavouritesLargeKey0SweepP2") }
+    func testNearFavouritesLargeKey0EdgesP2() throws { try run("testNearFavouritesLargeKey0EdgesP2") }
+    func testNearFavouritesLargeKey0SweepP3() throws { try run("testNearFavouritesLargeKey0SweepP3") }
+    func testNearFavouritesLargeKey0EdgesP3() throws { try run("testNearFavouritesLargeKey0EdgesP3") }
+    func testNearFavouritesLargeKey0SweepP4() throws { try run("testNearFavouritesLargeKey0SweepP4") }
+    func testNearFavouritesLargeKey0EdgesP4() throws { try run("testNearFavouritesLargeKey0EdgesP4") }
+    func testNearFavouritesLargeKey0SweepP5() throws { try run("testNearFavouritesLargeKey0SweepP5") }
+    func testNearFavouritesLargeKey0EdgesP5() throws { try run("testNearFavouritesLargeKey0EdgesP5") }
+    func testNearQuickMedium() throws { try run("testNearQuickMedium") }
+    func testNearQuickMediumEdges0() throws { try run("testNearQuickMediumEdges0") }
+    func testNearQuickMediumP2() throws { try run("testNearQuickMediumP2") }
+    func testNearQuickMediumP3() throws { try run("testNearQuickMediumP3") }
+    func testNearQuickMediumP4() throws { try run("testNearQuickMediumP4") }
+    func testNearQuickMediumP5() throws { try run("testNearQuickMediumP5") }
+    func testNearQuickMediumKey0SweepP1() throws { try run("testNearQuickMediumKey0SweepP1") }
+    func testNearQuickMediumKey0EdgesP1() throws { try run("testNearQuickMediumKey0EdgesP1") }
+    func testNearQuickMediumKey0SweepP2() throws { try run("testNearQuickMediumKey0SweepP2") }
+    func testNearQuickMediumKey0EdgesP2() throws { try run("testNearQuickMediumKey0EdgesP2") }
+    func testNearQuickMediumKey0SweepP3() throws { try run("testNearQuickMediumKey0SweepP3") }
+    func testNearQuickMediumKey0EdgesP3() throws { try run("testNearQuickMediumKey0EdgesP3") }
+    func testNearQuickMediumKey0SweepP4() throws { try run("testNearQuickMediumKey0SweepP4") }
+    func testNearQuickMediumKey0EdgesP4() throws { try run("testNearQuickMediumKey0EdgesP4") }
+    func testNearQuickMediumKey0SweepP5() throws { try run("testNearQuickMediumKey0SweepP5") }
+    func testNearQuickMediumKey0EdgesP5() throws { try run("testNearQuickMediumKey0EdgesP5") }
+    func testNearCarMedium() throws { try run("testNearCarMedium") }
+    func testNearCarMediumP2() throws { try run("testNearCarMediumP2") }
+    func testNearCarMediumP3() throws { try run("testNearCarMediumP3") }
+    func testNearCarMediumP4() throws { try run("testNearCarMediumP4") }
+    func testNearCarMediumP5() throws { try run("testNearCarMediumP5") }
+    func testNearActivityMedium() throws { try run("testNearActivityMedium") }
+    func testNearActivityMediumP2() throws { try run("testNearActivityMediumP2") }
+    func testNearActivityMediumP3() throws { try run("testNearActivityMediumP3") }
+    func testNearActivityMediumP4() throws { try run("testNearActivityMediumP4") }
+    func testNearActivityMediumP5() throws { try run("testNearActivityMediumP5") }
+    func testNearActivityLarge() throws { try run("testNearActivityLarge") }
+    func testNearActivityLargeP2() throws { try run("testNearActivityLargeP2") }
+    func testNearActivityLargeP3() throws { try run("testNearActivityLargeP3") }
+    func testNearActivityLargeP4() throws { try run("testNearActivityLargeP4") }
+    func testNearActivityLargeP5() throws { try run("testNearActivityLargeP5") }
+    func testNearBatteriesMedium() throws { try run("testNearBatteriesMedium") }
+    func testNearBatteriesMediumP2() throws { try run("testNearBatteriesMediumP2") }
+    func testNearBatteriesMediumP3() throws { try run("testNearBatteriesMediumP3") }
+    func testNearBatteriesMediumP4() throws { try run("testNearBatteriesMediumP4") }
+    func testNearBatteriesMediumP5() throws { try run("testNearBatteriesMediumP5") }
+    func testNearFavouritesUnavailable() throws { try run("testNearFavouritesUnavailable") }
+    func testNearFavouritesUnavailableP2() throws { try run("testNearFavouritesUnavailableP2") }
+    func testNearFavouritesUnavailableP3() throws { try run("testNearFavouritesUnavailableP3") }
+    func testNearFavouritesUnavailableP4() throws { try run("testNearFavouritesUnavailableP4") }
+    func testNearFavouritesUnavailableP5() throws { try run("testNearFavouritesUnavailableP5") }
+    func testNearQuickUnavailable() throws { try run("testNearQuickUnavailable") }
+    func testNearQuickUnavailableP2() throws { try run("testNearQuickUnavailableP2") }
+    func testNearQuickUnavailableP3() throws { try run("testNearQuickUnavailableP3") }
+    func testNearQuickUnavailableP4() throws { try run("testNearQuickUnavailableP4") }
+    func testNearQuickUnavailableP5() throws { try run("testNearQuickUnavailableP5") }
+    func testNearReadCards() throws { try run("testNearReadCards") }
+    func testNearThermoLimitRaise() throws { try run("testNearThermoLimitRaise") }
+    func testNearThermoLimitLower() throws { try run("testNearThermoLimitLower") }
+    func testNearWorking() throws { try run("testNearWorking") }
+    func testNearChargePoint() throws { try run("testNearChargePoint") }
+    func testNearWorkingP2() throws { try run("testNearWorkingP2") }
+    func testNearChargePointP2() throws { try run("testNearChargePointP2") }
+    func testNearWorkingP3() throws { try run("testNearWorkingP3") }
+    func testNearChargePointP3() throws { try run("testNearChargePointP3") }
+    func testNearWorkingP4() throws { try run("testNearWorkingP4") }
+    func testNearChargePointP4() throws { try run("testNearChargePointP4") }
+    func testNearWorkingP5() throws { try run("testNearWorkingP5") }
+    func testNearChargePointP5() throws { try run("testNearChargePointP5") }
     func testDeepLinks() throws { try run("testDeepLinks") }
     func testApp() throws { try run("testApp") }
     func testAppScreens00() throws { try run("testAppScreens00") }
@@ -4139,6 +5508,10 @@ final class TapMatrixTests: XCTestCase {
     func testAppScreens04() throws { try run("testAppScreens04") }
     func testAppScreens05() throws { try run("testAppScreens05") }
     func testAppScreens06() throws { try run("testAppScreens06") }
+    func testAppScreens07() throws { try run("testAppScreens07") }
+    func testAppScreens08() throws { try run("testAppScreens08") }
+    func testAppScreens09() throws { try run("testAppScreens09") }
+    func testAppScreens10() throws { try run("testAppScreens10") }
     func testAppSheets00() throws { try run("testAppSheets00") }
     func testAppSheets01() throws { try run("testAppSheets01") }
     func testAppSheets02() throws { try run("testAppSheets02") }

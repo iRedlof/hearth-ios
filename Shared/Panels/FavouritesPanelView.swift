@@ -11,6 +11,6 @@ public struct FavouritesPanelView: View {
 
     public var body: some View {
         BeaconTilePanelView(panel: favouritesPanel(snap), title: "Favourites", kind: "com.rohit.hearth.favourites",
-                            shape: .tile) { FavToggleIntent($0.id, turnOn: $0.turnOn) }
+                            shape: .tile) { FavToggleIntent($0.id, turnOn: $0.turnOn, shown: $0.tapToken) }
     }
 }

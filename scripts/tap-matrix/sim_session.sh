@@ -7,11 +7,14 @@
 #   sim_session.sh stub         the loopback stub (outside the locks)
 #   sim_session.sh method <m>   one XCUITest method on a freshly rebooted Simulator (the renderer goes
 #                               black after ~20 launches); its TAPMATRIX-RESULT lines appended
+#   sim_session.sh method <m> <settle.jsonl>   the same on GitHub's Macs: first settle.sh, recorded there. Exit 75:
+#                               the machine didn't get calm, so the method never started and has no result
 #   sim_session.sh teardown     the stub stopped, the screenshots collected, the Simulator deleted
 # State lives in $TAPMATRIX_WORK (udid, stub pid and URL).
 set -uo pipefail
 work="$TAPMATRIX_WORK"; certs="$work/certs"; data="$work/data"; evidence="$TAPMATRIX_EVIDENCE"
 here="$(cd "$(dirname "$0")" && pwd)"
+ios_version="27.0"   # what the matrix runs on, everywhere; changing it is a change of what was tested
 cases_path="$(cd "$here/../.." && pwd)/docs/tap-matrix/cases.json"
 log() { echo "[tap-matrix sim $(date +%H:%M:%S)] $*"; }
 udid="$(cat "$work/udid" 2>/dev/null || true)"
@@ -29,11 +32,25 @@ import json, sys
 print("\n".join(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d.get("name") == sys.argv[1]))' "tapmatrix-$TAPMATRIX_RUN" 2>/dev/null
 }
 
+# A case that locked the tiles' record (stub_server.py, lock_tile_record) and never got to free it, as in a stopped run: a folder
+# without write permission can't be deleted with the Simulator.
+free_tiles() {
+  [ ! -d "$1" ] || find "$1" -type d -name TileRuns ! -perm -200 -exec chmod 700 {} \; || log "a locked tile record in $1 wasn't freed"
+}
+
 case "${1:-}" in
 setup)
+  # One iOS version on every host, by name: a host with others (GitHub's image has three) must not pick its own,
+  # and a Mac that loses it doesn't start. Its build goes in the record (runtime-build).
+  # (Among those that can run the device: the hosted image also has device-specific runtimes, which `simctl create` refuses.)
   runtime_id="$(xcrun simctl list runtimes -j | python3 -I -c '
-import json,sys; rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"]]
-print(sorted(rs,key=lambda r:r["version"])[-1]["identifier"])')"
+import json,sys; dev,want=sys.argv[1:3]
+rs=[r for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"] and r["version"]==want
+    and any(d.get("name")==dev for d in r.get("supportedDeviceTypes",[]))]
+if len(rs)!=1: sys.exit(f"{len(rs)} runtimes")
+print(rs[0]["identifier"], "%s (%s)" % (rs[0]["version"], rs[0]["buildversion"]))' "$TAPMATRIX_DEVICE" "$ios_version")" \
+    || { log "not exactly one iOS $ios_version runtime here runs $TAPMATRIX_DEVICE"; exit 1; }
+  echo "iOS ${runtime_id#* }" > "$work/runtime-build"; runtime_id="${runtime_id%% *}"
   echo "$runtime_id" > "$work/runtime"
   : > "$work/creating"   # from here one may exist though its id was never saved (a stop in between): teardown looks
   udid="$(xcrun simctl create "tapmatrix-$TAPMATRIX_RUN" "$TAPMATRIX_DEVICE" "$runtime_id")" || { log "simctl create failed"; exit 1; }
@@ -54,9 +71,13 @@ print(sorted(rs,key=lambda r:r["version"])[-1]["identifier"])')"
 stub)
   # Not a heavy step, and run OUTSIDE the locks: a background child of a locked step would inherit
   # the lock's descriptor and hold the build lock for the whole run.
+  # Which cards count the taps their catcher takes, from the source this run was built from (#290 adds the widgets').
+  catchers=""; for c in widget:WidgetTapCatcher chargePoint:CpWidgetTapCatcher; do
+    grep -qs 'blankTaps"' "$here/../../Shared/${c#*:}.swift" && catchers="$catchers,${c%%:*}"
+  done
   port=$(( 18400 + RANDOM % 400 ))
   nohup python3 -I "$here/stub_server.py" --port "$port" --cert "$certs/server.pem" --key "$certs/server.key" \
-    --data "$data" --log "$evidence/stub-log.jsonl" --stage B-idle --udid "$udid" > "$work/stub.out" 2>&1 < /dev/null &
+    --data "$data" --log "$evidence/stub-log.jsonl" --stage B-idle --udid "$udid" --catchers "$catchers" > "$work/stub.out" 2>&1 < /dev/null &
   echo $! > "$work/stub.pid"
   for i in $(seq 1 20); do
     curl -s --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/health" >/dev/null && break
@@ -65,6 +86,14 @@ stub)
   done
   curl -s --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/health" >/dev/null || { log "stub didn't start in 10 s"; cat "$work/stub.out"; exit 1; }
   echo "https://127.0.0.1:$port" > "$work/stub.url"
+  # A card's blank-tap count must be readable from the start (0 before the first), or no tap beside a key is ever
+  # proven: the wording `defaults` uses for "no such key" changes with the system, so it is checked once, here.
+  counts="$(curl -s --max-time 60 --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/blank-taps")"
+  python3 -I -c 'import json, sys
+c = json.loads(sys.argv[1]); want = [k for k in sys.argv[2].split(",") if k]
+sys.exit(0 if all(type(c.get(k)) is int for k in want) else 1)' "$counts" "$catchers" 2>/dev/null \
+    || { log "the blank-tap count can't be read, so no tap could be proven: $counts"; kill "$(cat "$work/stub.pid")" 2>/dev/null; exit 1; }
+  log "blank taps so far: $counts"
   ;;
 method)
   m="$2"; stub="$(cat "$work/stub.url")"
@@ -110,10 +139,20 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   if ! xcrun simctl listapps "$udid" 2>/dev/null | plutil -convert json -o "$work/apps.json" - 2>/dev/null; then
     log "  $m: the Simulator's apps can't be listed"; rm -f "$work/apps.json"
   fi
+  # GitHub's Macs only (ci_shard.sh names the file): the last thing before the tests, so nothing above sets the load off
+  # again after it, and outside the watchdog's 60 min.
+  # The tests' own start raises the load again: it is kept too, now and every 30 s while they run, to set beside each result's
+  # time. Only kept: no result depends on it.
+  during() { [ -z "$1" ] || printf '{"method":"%s","during":true,"at":%d,"load":"%s"}\n' "$m" "$(date +%s)" "$(sysctl -n vm.loadavg | awk '{print $2}')" >> "$1"; }
+  if [ -n "${3:-}" ]; then bash "$here/settle.sh" "$m" "$3" || exit 75; fi
+  during "${3:-}"; sampled=$(date +%s)
+  # The shared Mac runs tests at background priority; a GitHub-hosted runner is this run's alone, and
+  # there background throttling only slows every method (scheduling only: nothing tested changes).
+  nice=(taskpolicy -b); [ "${GITHUB_ACTIONS:-}" = true ] && nice=()
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
   TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" TEST_RUNNER_TAPMATRIX_SCOPE_ROWS="${TAPMATRIX_SCOPE_ROWS:-}" \
   TEST_RUNNER_TAPMATRIX_APPS="$work/apps.json" \
-  taskpolicy -b xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
+  ${nice[@]+"${nice[@]}"} xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
     -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$evidence/$m.xcresult" \
     -collect-test-diagnostics never \
     > "$work/test-$m.log" 2>&1 &
@@ -123,6 +162,7 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   started=$(date +%s); ended=""; watchdog=false; lost=""
   while kill -0 "$xb" 2>/dev/null; do
     now=$(date +%s)
+    [ $((now - sampled)) -lt 30 ] || { during "${3:-}"; sampled=$now; }
     if [ -z "$ended" ] && grep -q "Test Suite 'Selected tests' \(passed\|failed\)" "$work/test-$m.log" 2>/dev/null; then ended=$now; fi
     # 5 min after the suite's end (xcodebuild writes a large result bundle after a long method:
     # recorded run 1 stopped 6 methods at 60 s), 60 min in all. A stop still fails the record.
@@ -182,6 +222,7 @@ teardown)
     [ -z "$udid" ] || runner="$(xcrun simctl get_app_container "$udid" com.rohit.hearth.tapmatrixtests.xctrunner data 2>/dev/null)"
     [ -n "${runner:-}" ] && [ -d "$runner/Documents/renders" ] && cp -R "$runner/Documents/renders" "$evidence/shots"
     for each in $udid $(made_here | grep -vx "${udid:-none}"); do
+      free_tiles "$HOME/Library/Developer/CoreSimulator/Devices/$each/data/Containers/Shared/AppGroup"
       xcrun simctl shutdown "$each" >/dev/null 2>&1
       xcrun simctl delete "$each" >/dev/null 2>&1 || log "Simulator $each (tapmatrix-$TAPMATRIX_RUN) wasn't deleted: it is LEFT"
     done

@@ -5,13 +5,16 @@ import HearthKit
 /// type at the bottom, one detail under it. The rail keeps the widget's own state colour and ink
 /// whatever the Card style.
 ///
-/// It always fits its height: the glyph and the answer shrink first, then the detail gives up
-/// lines (`PanelRailFit`). A detail line stays on one line when it can, slightly smaller if that
-/// is all it takes, and wraps otherwise, so it is never cut mid-word.
+/// It always fits its height and width, measured as drawn (F-100, F-108b/c, `panelRailPlan`): the
+/// glyph and the answer step down first, then lines give way WHOLE, lowest priority first (the
+/// tertiary detail, the detail line, then the answer's short form, then the answer smaller to its
+/// floor). A detail line stays on one line when it can, slightly smaller if that is all it takes,
+/// and wraps whole words otherwise; a line that can't be drawn whole is dropped, never "…".
+/// VoiceOver reads every line, drawn or not.
 struct BeaconStatusRail: View {
     let icon: String
     let word: String
-    /// 2: the answer may wrap ("3 not reporting", "Armed home"); 1: it shrinks to stay on its line.
+    /// 2: the answer may wrap ("3 not reporting", "Armed home"); 1: it stays on its line.
     let wordLines: Int
     /// A long answer is set in the smaller of the two answer sizes.
     let longWord: Bool
@@ -29,64 +32,121 @@ struct BeaconStatusRail: View {
     var compactGlyph = false
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.panelSize) private var panelSize
+    @Environment(\.dynamicTypeSize) private var dynamicType
 
     private var ink: Color { Color(argb: inkARGB) }
     private var detailLines: [String] {
         detail.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
     }
+    private var detailWeight: Font.Weight { detailEmphasized ? .semibold : .regular }
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            ForEach(PanelRailFit.choices, id: \.self) { column($0) }
+        GeometryReader { geometry in
+            column(plan(geometry.size))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(BeaconRailBackground(fillARGB: fillARGB, fade: PanelMetrics.railFade))
     }
 
-    private func column(_ fit: PanelRailFit) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Image(systemName: icon)
-                .font(.system(size: (compactGlyph ? min(fit.iconSize, PanelMetrics.railCompactGlyphSize) : fit.iconSize)
-                              * panelSize.growth, weight: .semibold))
-                .foregroundStyle(ink)
+    /// The rail as it fits `size`, measured in the fonts it is drawn in.
+    private func plan(_ size: CGSize) -> PanelRailPlan {
+        let measure = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
+        let growth = panelSize.growth
+        var chrome = PanelRailChrome()
+        chrome.verticalPadding = 2 * PanelMetrics.railVerticalPadding * growth
+        chrome.glyphGap = PanelMetrics.railGlyphGap
+        chrome.detailGap = PanelMetrics.railDetailGap
+        chrome.glyphCap = compactGlyph ? PanelMetrics.railCompactGlyphSize : nil
+        chrome.detailShrink = PanelMetrics.railDetailShrink
+        chrome.lineShrink = detailShrinksBeforeWrapping ? PanelMetrics.railLineShrink : nil
+        let weight = detailWeight
+        let glyph = icon
+        return panelRailPlan(
+            word: word, wordLines: wordLines, longWord: longWord, details: detailLines,
+            width: max(size.width - 2 * PanelMetrics.railHorizontalPadding * growth, 0), height: size.height,
+            textScale: textScale, chrome: chrome,
+            measure: PanelRailMeasure(
+                glyphHeight: { measure.symbolSize(glyph, size: $0 * growth, weight: .semibold).height },
+                wordWidth: { measure.systemWidth($0, size: $1, weight: .heavy, tracking: PanelMetrics.railWordTracking) },
+                wordLineHeight: { measure.systemLineHeight(size: $0, weight: .heavy) },
+                detailWidth: { measure.width($0, token: .footnote, weight: weight, scale: $1) },
+                detailLineHeight: { measure.lineHeight(token: .footnote, weight: weight, scale: $0) }))
+    }
+
+    private func column(_ plan: PanelRailPlan) -> some View {
+        let fit = plan.fit
+        return VStack(alignment: .leading, spacing: 0) {
+            glyph(fit, plan: plan)
             Spacer(minLength: PanelMetrics.railGlyphGap)
-            answer(fit)
-            details(lines: fit.detailLines)
+            if let lines = plan.word { answer(lines, fit: fit, scale: plan.wordScale) }
+            details(plan.details)
         }
         .padding(.horizontal, PanelMetrics.railHorizontalPadding * panelSize.growth)
         .padding(.vertical, PanelMetrics.railVerticalPadding * panelSize.growth)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    private func answer(_ fit: PanelRailFit) -> some View {
-        Text(word)
-            .font(.system(size: (longWord ? fit.longWordSize : fit.wordSize) * textScale, weight: .heavy))
+    /// The glyph; it carries for VoiceOver whatever lines gave way entirely.
+    @ViewBuilder private func glyph(_ fit: PanelRailFit, plan: PanelRailPlan) -> some View {
+        let image = Image(systemName: icon)
+            .font(.system(size: (compactGlyph ? min(fit.iconSize, PanelMetrics.railCompactGlyphSize) : fit.iconSize)
+                          * panelSize.growth, weight: .semibold))
+            .foregroundStyle(ink)
+        let unsaid = [plan.word == nil ? word : nil,
+                      plan.details.isEmpty && !detailLines.isEmpty ? (detailAccessibilityLabel ?? detail) : nil]
+            .compactMap { $0 }
+        if unsaid.isEmpty {
+            image
+        } else {
+            image.accessibilityLabel(unsaid.joined(separator: ", "))
+        }
+    }
+
+    private func answer(_ lines: [String], fit: PanelRailFit, scale: CGFloat) -> some View {
+        let size = (longWord ? fit.longWordSize : fit.wordSize) * textScale * scale
+        let measure = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
+        return Text(verbatim: lines.joined(separator: "\n"))
+            .font(.system(size: size, weight: .heavy))
             .tracking(PanelMetrics.railWordTracking)
             .foregroundStyle(ink)
-            .lineLimit(wordLines).minimumScaleFactor(PanelMetrics.railWordShrink)
+            .lineLimit(lines.count)
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(word)
+            // Its natural width: the measure's one point of fitting slack taken off.
+            .drawnFit(need: (lines.map { measure.systemWidth($0, size: size, weight: .heavy,
+                                                             tracking: PanelMetrics.railWordTracking) }.max() ?? 1) - 1,
+                      drawn: lines)
     }
 
-    /// As many of the detail's lines as `lines` allows. Each may wrap into the lines the others
-    /// leave when they keep to one; if more than one wraps the column is taller, and a rail that
-    /// then does not fit falls to the next `PanelRailFit`.
-    @ViewBuilder private func details(lines: Int) -> some View {
-        let shown = Array(detailLines.prefix(lines))
-        if !shown.isEmpty {
+    /// The detail lines kept, each as broken; VoiceOver reads the whole detail.
+    @ViewBuilder private func details(_ kept: [PanelRailDetailPlan]) -> some View {
+        if !kept.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
-                    detailLine(line, wrapLines: lines - shown.count + 1)
+                ForEach(Array(kept.enumerated()), id: \.offset) { _, line in
+                    detailText(line)
                 }
             }
             .padding(.top, PanelMetrics.railDetailGap)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(detailAccessibilityLabel ?? detail)
+            .drawnFit(need: kept.flatMap { line in line.lines.map { detailWidth($0, scale: line.scale) } }.max() ?? 0,
+                      drawn: kept.flatMap(\.lines))
         }
     }
 
-    private func detailLine(_ line: String, wrapLines: Int) -> some View {
-        BeaconRailDetailLine(line: line, wrapLines: wrapLines, ink: ink, emphasized: detailEmphasized,
-                             shrinksBeforeWrapping: detailShrinksBeforeWrapping)
+    private func detailWidth(_ text: String, scale: CGFloat) -> CGFloat {
+        PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
+            .naturalWidth(text, token: .footnote, weight: detailWeight, scale: scale)
+    }
+
+    private func detailText(_ line: PanelRailDetailPlan) -> some View {
+        let font = HearthFont.footnote.font(scale: textScale * line.scale)
+        return TightEllipsis.text(line.lines.joined(separator: "\n"),
+                                  pointSize: HearthFont.footnote.pointSize(scale: textScale * line.scale))
+            .font(detailEmphasized ? font.weight(.semibold) : font)
+            .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
+            .lineLimit(line.lines.count)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

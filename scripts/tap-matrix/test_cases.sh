@@ -2,6 +2,9 @@
 # cases.py's specificity lint (review item 4): generic or shared assertions fail; the real cases pass.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+# What cases.py and table.py write is what is checked in: a test added only to the written file is lost at the next --write.
+python3 -I "$here/table.py" --check >/dev/null && python3 -I "$here/cases.py" --check >/dev/null || { echo "FAIL a written file is stale: run table.py --write, then cases.py --write"; exit 1; }
+echo "ok   the written files are current"
 python3 -I - "$here" <<'PY'
 import sys; sys.path.insert(0, sys.argv[1]); import cases
 def g(*items): return [{"id": "g", "cases": [{"row": r, "target": t, "expect": e} for r, t, e in items]}]
@@ -157,11 +160,55 @@ thread = re.search(r'static let thread = "(\w+)"', "".join(t for t in swift.valu
 pushes = {r: t["steps"][0]["push"]["aps"].get("thread-id") for r, t, _ in cases.APP_EXTRA if r.startswith("N-")}
 assert pushes == {"N-CP-BRAIN": thread, "N-CP-LOCAL": thread, "N-SAFETY": None}, pushes
 print("ok   every ChargePoint alert the phone makes has the thread its tap needs, and the test pushes carry it")
+# Every edit sheet that asks before a swipe drops a change (#295) is tapped: Rename, and the six in EDIT_SHEETS.
+asking = {f: t.count(".hearthDiscardGuard(") for f, t in swift.items() if ".hearthDiscardGuard(" in t}
+assert sum(asking.values()) == len(cases.EDIT_SHEETS) + 1, ("an edit sheet with no case, or a case with no sheet", asking)
+assert 'noAlarmFlag = "-tapMatrixNoAlarm"' in swift["Hearth/TapMatrixSeams.swift"] and 'arguments.contains(noAlarmFlag) { config.entityId = "" }' in swift["Hearth/TapMatrixSeams.swift"]
+saves = swift["HearthCore/Sources/HearthCore/HaBrainAccount.swift"] if "HearthCore/Sources/HearthCore/HaBrainAccount.swift" in swift else open("HearthCore/Sources/HearthCore/HaBrainAccount.swift", encoding="utf-8").read()
+counted = eng[eng.index("var settingsSent: Int"):][:400]
+assert 'accountSend("PUT", .settings,' in saves and 'accountSend("POST", .credentials,' in saves and 'method != "GET"' in counted, "a setting saved by a closed sheet isn't seen"
+endpoints = open("HearthCore/Sources/HearthCore/HaBrain.swift", encoding="utf-8").read()
+assert '/phone/\\(endpoint.phonePath)' in endpoints and all(f'"/phone/{e}"' in counted for e in ("settings", "credentials")), "an account address a sheet saves to isn't counted"
+print("ok   every edit sheet that asks is tapped, both ways out")
 # W-LIGHTS-TILE-PENDING: the second tap is inside the pending time, and the house confirms only after it.
 ttl = float(re.search(r"lightPendingTTL: TimeInterval = (\d+)", swift["HearthKit/Sources/HearthKit/LightsPending.swift"]).group(1))
 light = next(w for w in cases.WIDGET_STATES if w[0] == "lights-pending")
-assert light[5][0][1]["steps"][-1]["within"] < ttl < light[4]["confirmAfter"], "the second tap isn't on a pending light"
+second = light[5][0][1]["steps"][-1]
+assert second["within"] < ttl < light[4]["confirmAfter"], "the second tap isn't on a pending light"
 print("ok   the pending light: tapped again within its pending time, confirmed after it")
+# The tiles' steps (#307): the words the cases tap and the log lines they rest on are the app's own.
+run, look = swift["Shared/TileRunRuntime.swift"], swift["HearthKit/Sources/HearthKit/TileRun.swift"]
+assert 'category: "TileRun"' in run and 'logger.notice("tile tap sends nothing: ' in run and 'logger.error("tile tap not recorded, not sent: ' in run
+assert "Application Support/TileRuns" in run and "Application Support/TileRuns" in open("scripts/tap-matrix/stub_server.py").read()
+assert all(f'"{w}"' in look for w in ("Turning on…", ", running", "Not sent · Try again", "Didn't run · Try again", "No answer · Check again", " may have run; not confirmed."))
+tiles_ = {w[0]: w for w in cases.WIDGET_STATES if w[0].startswith(("fav-", "quick-")) and w[0] != "quick-unavailable"}
+assert {r for w in tiles_.values() for r, _, _ in w[5]} == {"W-TILE-RUNNING", "W-TILE-NOTRUN", "W-TILE-UNCONFIRMED"} and len(tiles_) == 10, sorted(tiles_)
+for w in tiles_.values():
+    for r, t, e in w[5]:
+        proven = any("appSaid" in s for s in t["steps"])
+        assert r != "W-TILE-RUNNING" or proven and e["count"] == 1, ("a tap that sends nothing, with no proof that it landed", w[0])
+late = [(w[0], w[4].get("serviceMode"), w[5][0][1]["steps"], w[5][0][2]) for w in tiles_.values() if w[0].startswith("quick-late")]
+assert {m for _, m, _, _ in late} == {"late", "late-fail"} and all("appSaid" in s[-1] and s[-2].get("within") == 8.0 and e["count"] == 1 for _, _, s, e in late), ("QA-270: a tap right after a late end is proven and sends nothing", late)
+import re as re_
+late_s = float(re_.search(r"SERVICE_LATE_S = ([\d.]+)", open("scripts/tap-matrix/stub_server.py").read())[1])
+assert late_s + 3 == 8.0 and late_s == float(re_.search(r"serviceLate: TimeInterval = ([\d.]+)", open("HearthTapMatrixTests/TapMatrixEngine.swift").read())[1]), "the late answer and the 3 s rest make the 8 s"
+print("ok   the tiles' running, not run and not confirmed cases tap the app's own words, and prove each tap that sends nothing")
+# A run stopped while the record is locked: teardown frees it before it deletes the Simulator, or the folder keeps it from going.
+session = open("scripts/tap-matrix/sim_session.sh", encoding="utf-8").read()
+end = session[session.index("\nteardown)"):]
+assert end.index("      free_tiles ") < end.index('simctl shutdown "$each"') < end.index('simctl delete "$each"')
+import shutil, subprocess, tempfile
+free = session[session.index("free_tiles() {"):]; free = free[:free.index("\n}\n") + 3]
+with tempfile.TemporaryDirectory() as d:
+    held = os.path.join(d, "group", "Library/Application Support/TileRuns"); os.makedirs(held)
+    open(os.path.join(held, "record"), "w").close(); os.chmod(held, 0o500)
+    shutil.rmtree(d, ignore_errors=True)
+    assert os.path.isdir(held) or os.geteuid() == 0, "the locked folder didn't keep it from going: this test proves nothing"
+    if os.path.isdir(held):
+        assert subprocess.run(["bash", "-c", "log() { echo \"$*\"; }\n" + free + 'free_tiles "$1"; free_tiles "$1/none"', "-", d], capture_output=True, text=True).stdout == ""
+        shutil.rmtree(d)
+    os.makedirs(d, exist_ok=True)
+print("ok   a tile record left locked by a stopped run is freed before its Simulator is deleted")
 # Review of d140f8d2: where the evidence rules (tested in testSelfEvidence) are used.
 def fun(name): b = eng[eng.index(f"func {name}("):]; return b[:b.index("\n    }\n")]
 for f in ("judge", "judgeLock", "judgeApp"):   # every verdict that can pass a tap: one rule, after the last read of the log
@@ -174,7 +221,7 @@ b = fun("verdictFault"); assert all(x in b for x in ("return setupFault ??", "??
 judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
 assert judges == ["judge", "judgeLock", "judgeApp"], judges
 passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
-assert passes == ['"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
+assert passes == ['"DISCOVERY"', '"DISCOVERY"', '"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
 assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 4 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
 print("ok   evidence: the three judges, and only they, pass a tap, each by the one rule for what it may send")
 # Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
@@ -183,7 +230,7 @@ starts = {n: fun(n).count("caseStart()") for n in ("runCase", "discover", "runLi
 assert starts == {"runCase": 1, "discover": 3, "runLiveActivity": 2, "runApp": 1, "runDeepLinks": 1, "finish": 1}, starts
 names = [(m.start(), m.group(1)) for m in re.finditer(r"\n    (?:private |static )*func (\w+)", eng)]
 readers = {[n for at, n in names if at < m.start()][-1] for m in re.finditer(r"stubSeq\(\)", eng)}
-assert readers == {"stubSeq", "seedStage", "caseStart", "sentWhile", "runProbe", "runWidget", "mark", "resetAlarm"}, (readers, "a case that starts at a new read of the log")
+assert readers == {"stubSeq", "quietLog", "seedStage", "caseStart", "sentWhile", "runProbe", "runWidget", "mark", "resetAlarm"}, (readers, "a case that starts at a new read of the log")
 b = fun("caseStart"); assert b.count("stubLog(since: tap.seq)") == 1 and "return now.readable ? now.end : stubSeq()" in b and "record(gid: tap.gid, row: tap.row" in b
 v = fun("verdictFault"); assert v.index("Self.undeclared(") < v.index("?? last.unproven"), "a wrong command could be taken for a case that wasn't judged"
 assert fun("provenLog").index('stubPost("/_stub/probe"') < fun("provenLog").index("/_stub/log?since="), "the log is read before the probe"
@@ -194,7 +241,7 @@ assert "widgetIdentity = group[" in fun("runWidget") and "Self.pick(" in fun("wi
 seeds = {g["id"]: g for g in groups}
 for g in groups:
     if g["surface"] != "widget": continue
-    assert g.get("identity") if g["id"].startswith("w:") else g.get("tellApart"), (g["id"], "nothing tells it from another widget")
+    assert g.get("identity") if g["id"].startswith("w:") or "near" in g else g.get("tellApart"), (g["id"], "nothing tells it from another widget")
 assert seeds["w:Batteries"]["identity"] == ["^Batteries$", "^Check again$"] and "^Sign in$" in seeds["w:Lights:ha-401"]["identity"] and "^Sign in$" in seeds["w:Home Alarm:ha-401"]["identity"]
 assert all(g["seed"]["marker"] != "Home Alarm" for g in groups if g["surface"] == "widget"), "no card draws 'Home Alarm'"
 for sid, keys in cases.LA_STAGE_KEYS.items():
@@ -237,6 +284,10 @@ for gid, g in seeds.items():
 assert again == 41, again
 tap, wait, seen_ = {"tap": "Leave"}, {"wait": 1.6}, {"expectDrawn": ["Tap Leave again", "Not yet"]}
 assert unseen([tap, wait, tap]) == [2] and unseen([tap, seen_, tap, wait, tap]) == [4] and unseen([tap, wait, seen_, tap]) == []
+# Lock and Unlock swapped in the card would be seen only by what each key sends: each has a case that taps it and judges its command.
+for row, label, service in (("W-LOCK-LOCK", "Lock Front Door", "lock.lock"), ("W-LOCK-UNLOCK", "Unlock Front Door", "lock.unlock")):
+    assert any(c["row"] == row and c["target"].get("steps") == [{"tap": label}] and c["expect"].get("outcome") == "sends" and c["expect"].get("service") == service
+               for g in seeds.values() for c in g["cases"]), f"no case taps {label} and judges {service}"
 # An engine skips a step it doesn't know, in silence: every step type must be one that its surface's own engine reads.
 import re
 engine = open("HearthTapMatrixTests/TapMatrixEngine.swift", encoding="utf-8").read()
@@ -250,9 +301,104 @@ for gid, g in seeds.items():
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
             if "within" in s: assert g["surface"] != "cp-lock" and set(s) == {"tap", "within"} and i, ("within limits a tap after another", gid, c["row"]); s = {"tap": s["tap"]}
-            assert set(s) - {"sent"} <= (lock if g["surface"] == "cp-lock" else other) and len(set(s) - {"sent"}) == 1, (gid, c["row"], s)
+            if "tapTwice" in s: assert set(s) - {"nth"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
+            if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
+            if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
+            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar", "asks", "to"} if "settingTap" in s else set()) - ({"is"} if "settingRead" in s else set())   # each beside the step it qualifies
+            assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
+# A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges by one function, and only once
+# the expected page has been read: a page that comes late stays late (review of 1b0b087a). A link that never comes fails, and the log is read again at the seal.
+for name in ("judge", "judgeLock"):
+    body = engine[engine.index(f"    private func {name}("):]; body = body[:body.index("\n    }\n")]
+    assert body.count("= self.landing(log, front: front, byLink: ") == 1 and "currentScreen()" not in body and "if landing.missed { pass = false }" in body, name
+    assert body.index("= self.landing(log,") < body.index("if landing.missed") < body.index("provenLog(since: seq)"), name
+land = engine[engine.index("    static func landing(first:"):]; land = land[:land.index("\n    }\n")]
+assert land.index("screen: front == \"hearth\" ? screen() : nil") < land.index("out.screen == expect[\"screen\"]") < land.index("while out.missed") < land.index("out.screen = screen()"), "the page is read before its link is waited for, and again after"
+links = engine[engine.index("static let pageLinks = ["):]; links = links[:links.index("\n    ]")]
+routes = "".join(open(f"HearthKit/Sources/HearthKit/{f}", encoding="utf-8").read() for f in ("CpConfirm.swift", "CpWidgetKeys.swift", "CpLinkLanding.swift", "ThermostatNavigation.swift")) \
+    + "".join(open(f, encoding="utf-8").read() for f in __import__("glob").glob("**/*.swift", recursive=True) if "LightsLink" in f or "CarReadings" in f)
+for host in set(re.findall(r'"([a-z-]+)"', links.split("= [", 1)[1])) & {"thermostat-readings", "car-readings", "lights", "chargepoint-details", "chargepoint-excluded", "home"}:
+    assert f'hearth://{host}"' in routes or f'"{host}"' in routes, ("the app routes no such link", host)
+assert not set(re.findall(r'"([A-Za-z-]+)": \[', links)) & {"reconnect", "homeAssistantPage", "widgetPage"}, "an intent opens these: no link comes"
+print("ok   a page's own link is waited for once the page is there, in both judges; nothing else is")
+# A setting (QA-340): read before and after its tap and on its page opened again, once by its switch and once by its row's words.
+kept = [c for gid, g in seeds.items() for c in g["cases"] if "kept" in c["expect"] and not gid.startswith("app:switches:")]
+assert [(c["row"], c["expect"]["kept"], [min(set(s) - {"part"}) for s in c["target"]["steps"]]) for c in kept] == [
+    (r, k, ["mark", "settingTap", "appTap", "wait", "appTap", "settingRead"]) for r, k in (("APP-WIDGETPAGE-SAFETY", "changed"), ("APP-WIDGETPAGE-SAFETY-WORDS", "same"))], kept
+# Every switch of Settings the Simulator can reach: tapped on the switch, its page left and opened again. One that stays on this phone goes
+# both ways, so no later widget's card changes; one saved in the brain says exactly what arrives there.
+moved = {}
+for gid, g in seeds.items():
+    if not gid.startswith("app:switches:"): continue
+    assert len(g["cases"]) <= 9, ("a method has 12 launches", gid)
+    for c in g["cases"]:
+        if c["row"] == "APP-SWITCH-COMMUTE-DAYS": continue   # several switches in one case: below
+        steps, e = [s for s in c["target"]["steps"] if "to" not in s], c["expect"]; taps = [s for s in steps if "settingTap" in s]; at = steps.index(taps[0])
+        assert len(taps) == 1 and taps[0]["part"] == "switch" and steps[at - 1] == {"mark": True} and steps[-1] == {"settingRead": taps[0]["settingTap"]} and at < len(steps) - 2, c
+        assert e["kept"] == ("still" if c["row"] in ("APP-SWITCH-COMMUTE-CHECK", "APP-SWITCH-COMMUTE-LASTDAY", "APP-SWITCH-ROUTINES-CANCEL") else "off" if c["row"].endswith("-REFUSED") else "changed"), c
+        assert set(taps[0]) <= {"settingTap", "part", "movesIn", "calendar", "asks"} and taps[0].get("movesIn", 0) <= 12 and all(f'step["{k}"] as?' in engine for k in taps[0]), c
+        assert (e["outcome"] == "appSaves") == ("setting" in e) and ("calendar" in taps[0]) == (c["target"].get("asksCalendar") is True), c
+        moved.setdefault((c["row"], taps[0]["settingTap"]), []).append(e["outcome"])
+assert len({title for _, title in moved}) == 16, sorted(moved)
+once = {k for k, v in moved.items() if len(v) == 1}
+assert {r for r, _ in once} == {"APP-SWITCH-CP-ALERTS", "APP-SWITCH-CP-AVOIDSHARED", "APP-SWITCH-COMMUTE-CHECK", "APP-SWITCH-LEAVEBY-REFUSED", "APP-SWITCH-TRAVEL-REFUSED",
+                                  "APP-SWITCH-ROUTINES-CANCEL", "APP-SWITCH-ROUTINES-FORGET", "APP-SWITCH-COMMUTE-LASTDAY"}, once
+# The commute's days: six of them each off and on, every state read on the page opened again, and Friday tapped while it is the only one left.
+learned = {c["id"].split("#")[1]: c for c in seeds["app:switches:learned"]["cases"]}
+WEEK = {"Monday": True, "Tuesday": True, "Wednesday": True, "Thursday": True, "Friday": True, "Saturday": False, "Sunday": False}   # COMMUTE_WEEKDAYS
+now_, ways = dict(WEEK), []
+for n in ("4", "5", "6"):
+    c = learned[n]; steps = c["target"]["steps"]; assert c["target"]["args"][0] == "-tapMatrixDays", c
+    for s in steps:
+        if "to" in s:
+            assert now_[s["settingTap"]] != (s["to"] == "On"), s; now_[s["settingTap"]] = s["to"] == "On"; ways.append((s["settingTap"], s["to"])); left = False
+        elif "settingTap" in s: assert s["settingTap"] == "Friday" and [d for d in now_ if now_[d]] == ["Friday"], (s, now_)
+        elif s == {"appTap": "Days"}: left = True
+        elif "is" in s: assert left and now_[s["settingRead"]] == (s["is"] == "On"), s
+    if n != "5": assert {s["settingRead"] for s in steps if "is" in s} == set(WEEK) - {"Friday"}, c
+assert now_ == WEEK and sorted(ways) == sorted((d, to) for d in set(WEEK) - {"Friday"} for to in ("On", "Off")), (now_, ways)
+# What those cases and the learned routine change is lent: any launch of another case takes it back, before the widgets are told to read.
+seams = open("Hearth/TapMatrixSeams.swift", encoding="utf-8").read(); apply = seams[seams.index("static func applyLaunchArguments()"):seams.index("private static func lendSettings()")]
+assert seams.startswith("#if DEBUG\n") and seams.rstrip().endswith("#endif") and seams.count("#if DEBUG") == 1, "a launch argument of the tests is in the release app"
+assert apply.count("            lendSettings()\n") == apply.count("\n        lendSettings()\n") == 1 and all(p.index("lendSettings()") < p.index("WidgetReloads.all") for p in apply.split("            return\n        }\n", 1)), "a lent setting is still there when the widgets read"
+assert 'routineFlag = "-tapMatrixRoutine"' in seams and 'daysFlag = "-tapMatrixDays"' in seams and [c["target"]["args"][0] for n, c in sorted(learned.items()) if n < "2"] == ["-tapMatrixRoutine"] * 2
+halfway, back_ = learned["7"]["target"], learned["8"]["target"]   # left changed by one launch, as it was at the next, which doesn't ask for it
+assert [s for s in halfway["steps"] if "settingTap" in s] == halfway["steps"][-1:] == [{"settingTap": "Monday", "part": "switch", "to": "Off"}] and halfway["args"][0] == "-tapMatrixDays", halfway
+assert {s["settingRead"]: s["is"] == "On" for s in back_["steps"] if "is" in s} == WEEK and back_["args"] == ["-morningCommute"] and len(learned) == 9, back_
+assert learned["2"]["target"]["args"] == ["-routines"] and learned["2"]["expect"] == {"outcome": "appNoSend", "kept": "changed", "words": ["Learning..."]}, learned["2"]
+lenders = {g["method"] for g in seeds.values() for c in g["cases"] if {"-tapMatrixRoutine", "-tapMatrixDays"} & set(c["target"].get("args") or [])}
+assert lenders == {"testAppSwitches05"}, lenders
+names = set(re.search(r"alertNames = \[(.*?)\]", saves).group(1).replace('"', "").split(", "))
+assert {n for g in seeds.values() for c in g["cases"] for n in c["expect"].get("setting", {}).get("alerts", {})} == names, "an alert of the brain's has no case"
+assert "switchDrawn = []" in engine[engine.index("    private func runApp("):engine.index("    static func leavesState(")], "a case would judge the case before's switch"
+metrics = open("HearthKit/Sources/HearthKit/Design/HearthMetrics.swift", encoding="utf-8").read()
+for name, points in (("groupInset", 16), ("rowSidePadding", 16), ("switchW", 46), ("switchH", 28), ("switchThumb", 20)): assert f"{name}: CGFloat = {points}\n" in metrics, ("the switch is drawn elsewhere now", name)
+# A row whose title takes no touch: its switch or menu is tapped beside it; Get started's row at its key, and once away from it (F-104).
+titled = {l: [c["row"] for g in seeds.values() for c in g["cases"] for t in c["target"].get("steps") or [] if t.get("appTap") == l] for l in ("Watch-only", "Start hour")}
+assert titled == {"Watch-only": [], "Start hour": []}, titled
+first = {c["row"]: (c["target"]["steps"][0].get("at"), c["expect"]["outcome"], c["expect"].get("screen")) for c in seeds["app:first-run"]["cases"]}
+assert first == {"APP-HOME-GETSTARTED": ([0.9, 0.5], "appShows", None), "APP-HOME-GETSTARTED-ROW": ([0.5, 0.5], "appAbsent", "home")}, first
 assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {" in open("HearthTapMatrixTests/TapMatrixEngine.swift").read()
+# A label tapped in the app is one the app's source has ("Goodnight" was tapped where the row says "Goodnight key").
+import glob
+words = "".join(open(f, encoding="utf-8").read() for d in ("Hearth", "HearthKit/Sources", "HearthCore/Sources", "Shared") for f in glob.glob(f"{d}/**/*.swift", recursive=True))
+MADE = {"3 AM", "HBR7-14", "Step 1 of 1", *WEEK}   # put together as the app runs: a time, the stub's station, a count, a weekday
+for gid, g in seeds.items():
+    for c in g["cases"]:
+        for s in c["target"].get("steps") or []:
+            for label in (s.get("appTap"), s.get("appSwitch"), s.get("appBeside"), s.get("settingTap"), s.get("settingRead"), s.get("stripTap")):
+                assert not label or label in MADE or f'"{label}"' in words, ("no source has this label", gid, c["row"], label)
+# Every tile of "Your widgets" once, and the words that prove its page are the app's own, never what another tile's case proves.
+strip = {c["target"]["steps"][0]["stripTap"]: c["expect"] for g in seeds.values() for c in g["cases"] if "stripTap" in (c["target"].get("steps") or [{}])[0]}
+kinds = open("HearthKit/Sources/HearthKit/Home/HomeWidgetInventory.swift", encoding="utf-8").read().split("var displayName")[1].split("\n    }\n")[0]
+assert set(strip) == set(__import__("re").findall(r'"([^"]+)"', kinds)) - {"Alarm"} | {"Add"}, ("a widget has no tile case", set(strip))
+for tile, want in strip.items(): assert want["title"].rstrip(", ") in words, (tile, want)
+titles_ = [w["title"] for w in strip.values()]
+assert not [(a, b) for a in titles_ for b in titles_ if a is not b and a.startswith(b)], "two tiles share their proof"
+tap = open("HearthTapMatrixTests/TapMatrixEngine.swift", encoding="utf-8").read().split("private func tapStripTile(")[1].split("\n    }\n")[0]
+assert tap.count("tapStill(") == 1 and "return tapStill(at.el, name: name, was: at.match)" in tap, "a tile is tapped only as it was just read: never the heading's own Add"
+print("ok   every label the cases tap in the app is one of its own words")
 print("ok   a key's word is tapped again only once its step is seen drawn (the early taps: then 'Tap again')")
 # The Lock Screen's words are the drawn ones, from the app's own source (testLiveActivity12, 2026-12-22: it looked for the spoken one).
 def source(path): return open(path, encoding="utf-8").read()
@@ -301,6 +447,32 @@ with tempfile.TemporaryDirectory() as d:
     call("/_stub/stage", {"id": "s", "commandMode": "lost"}); stub.LOG.clear(); accept("c"); assert sent() == ["accept"], "each case starts anew"
     call("/_stub/stage", {"id": "s", "commandMode": "hang"}); stub.LOG.clear(); accept("a"); accept("b")
     assert rows() == [("a", "running"), ("b", "running")] and sent() == ["accept", "accept"]
+    # A linked account: its settings are there, each change stays, the rest of them too, and the next stage starts anew.
+    def put(body):
+        req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}{phone}settings", data=json.dumps(body).encode(), method="PUT")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r: return r.status
+        except urllib.error.HTTPError as error: return error.code
+    def linked(): return call(phone + "snapshot")[1].get("settings")
+    call("/_stub/stage", {"id": "s"}); assert linked() is None and put({"avoidShared": True}) == 200 and stub.STATE["settings"] == stub.SETTINGS, "an account that isn't linked kept a setting"
+    call("/_stub/stage", {"id": "s", "link": "bound"}); assert linked() == stub.SETTINGS
+    assert put({"alerts": {"offer": False}}) == put({"avoidShared": True}) == put({"acceptMode": "rightAway"}) == 200
+    assert linked() == {**stub.SETTINGS, "avoidShared": True, "alerts": {**stub.SETTINGS["alerts"], "offer": False}}, linked()
+    kept_ = linked()
+    for bad in ({}, {"alerts": {}}, {"alerts": {"offer": 1}}, {"alerts": {"other": True}}, {"watchOnly": False}, {"avoidShared": "yes"}, {"avoidShared": False, "x": 1}, {"fullSpeedOnly": True}, {"acceptMode": "lastTwoMinutes", "fullSpeedOnly": False}): assert put(bad) == 400 and linked() == kept_, bad
+    call("/_stub/stage", {"id": "s", "link": "bound"}); assert linked() == stub.SETTINGS, "a setting outlived its stage"
+    assert [c["name"] for c in call(phone + "location/stations")[1]["stations"]] == ["HBR7-14", "HBR7-15"]
+    for card_, want in (({"display": {"autoOn": True}, "state": {"waitlist": {"kind": "inLine"}}}, {"active": True, "auto": True}), ({"display": {"autoOn": False}, "state": {"waitlist": {"kind": "inLine"}}}, {"active": True, "auto": False}), ({}, {"active": False, "auto": False})):
+        stub.STATE["snapshot"]["phone"] = card_; assert call(phone + "snapshot")[1]["run"] == want, card_
+    # The app reads each of these: a name it doesn't know would leave the rows out again.
+    reader = source("HearthKit/Sources/HearthKit/CpBrainSnapshotRead.swift")
+    assert set(re.findall(r'settings\["(\w+)"\]', reader)) - set(stub.SETTINGS) == {"fullSpeedOnly"}, "the app reads a setting the stub doesn't send"
+    # The one exception: the brain has it turned off, leaves it out and refuses it (F-44). Turned on, its switch needs its case back.
+    policy = re.findall(r"static let fullSpeedEnabled = (\w+)", source("brain/Sources/BrainCore/Runtime/AutoState.swift"))
+    assert policy == ["false"], ("'Full speed only' is on in the brain now: the stub must send and take it, and its switch needs a case", policy)
+    assert stub.save_settings({"fullSpeedOnly": True}) == "unsupported-setting" and 'unsupportedSetting = "unsupported-setting"' in source("brain/Sources/BrainCore/API/APIInput+Settings.swift")
+    stations_ = source("HearthCore/Sources/HearthCore/HaBrainStations.swift")
+    assert set(re.findall(r'object\["(deviceId|name|level|ports|twoPort|excluded|maxPowerKw)"\]', stations_)) <= {*stub.CHARGERS[0], "excluded"}
     # A switched entity reads as it was switched, everywhere the app reads it, until the next stage; nothing else changes.
     lights = [{"entity_id": "light.a", "state": "on", "since": "x"}, {"entity_id": "light.b", "state": "off", "since": "x"}]
     stub.DATA["ha"] = {"states": [{"entity_id": e, "state": v, "attributes": {}} for e, v in (("switch.c", "off"), ("light.a", "on"), ("light.b", "off"), ("lock.d", "unlocked"), ("switch.gone", "unavailable"))],
@@ -321,6 +493,37 @@ with tempfile.TemporaryDirectory() as d:
     call("/_stub/stage", {"id": "s", "confirmAfter": 0.5}); call("/api/services/light/turn_off", {"entity_id": "light.a"}); call("/_stub/stage", {"id": "s"})
     time.sleep(0.9); assert state("light.a") == "on", "an earlier stage's tap changed this one"
     call("/api/services/light/turn_off", {"entity_id": "light.a"}); assert state("light.a") == "off", "the delay outlived its stage"
+    # The big home: its lights stand on the pages the page cases name, switch like the others, and are gone with the next stage.
+    demo = [("Kitchen", "on"), ("Living Room", "on"), ("Bedroom", "off"), ("Porch", "on"), ("Corner lamp", "off")]
+    usual, stub.DATA["ha"] = stub.DATA["ha"], {"states": [{"entity_id": "light." + n.lower().replace(" ", "_"), "state": v, "attributes": {}} for n, v in demo],
+        "templates": {"lights": json.dumps([{"entity_id": "light." + n.lower().replace(" ", "_"), "name": n, "state": v, "since": "x"} for n, v in demo])}}
+    def pages(size):   # orderedLights: lit first, then by name (no light here has an area)
+        drawn = sorted(call("/api/template", {"template": "{{ states.light }}"})[1], key=lambda l: (l["state"] != "on", l["name"].lower()))
+        return [[f"{l['name']}, {l['state'].capitalize()}" for l in drawn[i:i + size]] for i in range(0, len(drawn), size)]
+    seen = {}
+    for g in json.load(open(os.path.join(root, "docs/tap-matrix/cases.json")))["groups"]:
+        if not g["id"].startswith("ws:lights-page-"): continue
+        call("/_stub/stage", dict({"id": "s"}, **{k: g["seed"][k] for k in ("home", "haPatch") if k in g["seed"]}))
+        lit = (g["seed"]["family"], tuple(sorted(l["entity_id"] for l in call("/api/template", {"template": "{{ states.light }}"})[1] if l["state"] == "on")))
+        assert lit not in seen, f"{g['id']} and {seen[lit]} light the same: one's page stays for the other"
+        seen[lit] = g["id"]
+        now, all_pages = 0, pages(10 if g["seed"]["family"] == "large" else 6)
+        for c in g["cases"]:
+            for step in c["target"]["steps"]:
+                if step.get("tap") in ("Next page", "Previous page"): now += 1 if step["tap"] == "Next page" else -1
+                word = step.get("waitDrawn") or step.get("tap") or step.get("tapTwice")
+                if word and ", O" in word: assert [i for i, page in enumerate(all_pages) if word in page] == [now], (g["id"], word, now, all_pages)
+                if step.get("tapText") == "^Next page, unavailable$": assert now == len(all_pages) - 1, (g["id"], now)
+            for word in c["expect"].get("all", []):
+                if ", O" in word: assert any(t.startswith(word) for t in all_pages[now]) and sum(t.startswith(word) for page in all_pages for t in page) == 1, (g["id"], word)
+                if word.endswith("page, unavailable"): assert now == (0 if word.startswith("Previous") else len(all_pages) - 1), (g["id"], word)
+    assert len(seen) == 8, seen
+    call("/_stub/stage", {"id": "s", "home": "big"}); call("/api/services/light/turn_on", {"entity_id": "light.studio"})
+    assert state("light.studio") == "on" and card()["light.studio"] == "on" and len(card()) == 14
+    call("/_stub/stage", {"id": "s"}); assert len(card()) == 5, "the big home outlived its stage"
+    try: call("/_stub/stage", {"id": "s", "home": "bigger"}); raise SystemExit("an unknown home was served as the usual one")
+    except urllib.error.HTTPError as error: assert error.code == 400
+    stub.DATA["ha"] = usual
     # slow: it runs, then goes through; "after": the brain is then in that stage, once the command it names is done, and only then.
     def now_stage(): return call(phone + "snapshot")[1].get("which")
     def until(ok):
@@ -335,6 +538,62 @@ with tempfile.TemporaryDirectory() as d:
     call("/_stub/stage", {"id": "s", "commandMode": "fail", "after": {"accept": "t"}}); accept("a"); assert until(lambda: rows() == [("a", "failed")]) and now_stage() is None
     call("/_stub/stage", {"id": "s", "commandMode": "slow", "after": {"accept": "t"}}); accept("a"); call("/_stub/stage", {"id": "s"}); time.sleep(2.5)
     assert rows() == [] and now_stage() is None and stub.STATE["after"] == {}, "a stage posted again takes nothing of the last one"
+    # A refused service is Home Assistant's own "no" (4xx), a failed one isn't; and the app's log is counted by words and time.
+    import urllib.error
+    def code(mode):
+        call("/_stub/stage", {"id": "s", "serviceMode": mode})
+        try: call("/api/services/light/turn_on", {"entity_id": "light.b"}); return 200
+        except urllib.error.HTTPError as e: return e.code
+    assert (code("refuse"), code("fail"), code("ok"), code("nonsense")) == (400, 500, 200, 200)
+    stub.SERVICE_LATE_S, began = 0.3, time.time(); assert (code("late"), code("late-fail"), code("ok")) == (200, 500, 200) and time.time() - began >= 0.6, "a late service answers late, then as asked"
+    line = lambda t, m: json.dumps({"timestamp": f"2026-12-22 13:50:{t:02d}.500000-0800", "eventMessage": m})
+    at = 1797976235.0   # 13:50:35 there
+    lines = ["Filtering the log data", line(30, "tile tap sends nothing: used"), line(36, "tile tap sends nothing: used"), line(37, "tile command done"), "", '{"count": 3}']
+    assert len(stub.said_since(lines, "tile tap sends nothing", at)) == 1 and len(stub.said_since(lines, "tile tap", at - 10)) == 2 and stub.said_since(lines, "none", 0) == [] and len(stub.said_since(lines, "none|tile tap", at - 10)) == 2
+    assert stub.lock_tile_record(False) is None and stub.lock_tile_record(True), "with no Simulator nothing can be locked, and it says so"
+    assert stub.app_said("TileRun", "x", 0) is None, "with no Simulator its log can't be read"
+    server.shutdown(); server.server_close()
+# One connection that says nothing keeps nobody out, and is never "nothing was sent": it is counted while it is open and logged when it ends.
+import socket, ssl, subprocess, time
+with tempfile.TemporaryDirectory() as d:
+    subprocess.run(["bash", "scripts/tap-matrix/mkcert.sh", d], check=True, stdout=subprocess.DEVNULL)
+    trust = ssl.create_default_context(cafile=d + "/ca.pem"); own = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); own.load_cert_chain(d + "/server.pem", d + "/server.key")
+    stub.LOG.clear(); server = stub.StubServer(("127.0.0.1", 0), stub.Handler, tls=own); threading.Thread(target=server.serve_forever, daemon=True).start()
+    def ask(path, body=None):
+        req = urllib.request.Request(f"https://127.0.0.1:{server.server_port}{path}", data=None if body is None else json.dumps(body).encode())
+        with urllib.request.urlopen(req, timeout=5, context=trust) as r: return json.load(r)
+    def kinds(): a = ask("/_stub/log?since=0"); return [e["kind"] for e in a["entries"]], a["waiting"]
+    def soon(want):
+        end = time.time() + 5
+        while kinds() != want and time.time() < end: time.sleep(0.05)
+        assert kinds() == want, (kinds(), want)
+    assert kinds() == ([], 0), "a question about the log counted itself"
+    before_tls = socket.create_connection(("127.0.0.1", server.server_port)); soon(([], 1))
+    after_tls = trust.wrap_socket(socket.create_connection(("127.0.0.1", server.server_port)), server_hostname="127.0.0.1"); soon(([], 2))
+    ask("/api/services/lock/lock", {"entity_id": "lock.d"}); ask("/_stub/probe", {"id": "p"}); soon((["request", "probe"], 2))
+    before_tls.close(); soon((["request", "probe", "noRequest"], 1)); after_tls.close(); soon((["request", "probe", "noRequest", "noRequest"], 0))
+    stub.SILENT_S = 0.3; quiet = socket.create_connection(("127.0.0.1", server.server_port)); soon((["request", "probe"] + ["noRequest"] * 3, 0)); quiet.close()
+    server.shutdown(); server.server_close()
+# One connection that says nothing keeps nobody out, and is never "nothing was sent": it is counted while it is open and logged when it ends.
+import socket, ssl, subprocess, time
+with tempfile.TemporaryDirectory() as d:
+    subprocess.run(["bash", "scripts/tap-matrix/mkcert.sh", d], check=True, stdout=subprocess.DEVNULL)
+    trust = ssl.create_default_context(cafile=d + "/ca.pem"); own = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); own.load_cert_chain(d + "/server.pem", d + "/server.key")
+    stub.LOG.clear(); server = stub.StubServer(("127.0.0.1", 0), stub.Handler, tls=own); threading.Thread(target=server.serve_forever, daemon=True).start()
+    def ask(path, body=None):
+        req = urllib.request.Request(f"https://127.0.0.1:{server.server_port}{path}", data=None if body is None else json.dumps(body).encode())
+        with urllib.request.urlopen(req, timeout=5, context=trust) as r: return json.load(r)
+    def kinds(): a = ask("/_stub/log?since=0"); return [e["kind"] for e in a["entries"]], a["waiting"]
+    def soon(want):
+        end = time.time() + 5
+        while kinds() != want and time.time() < end: time.sleep(0.05)
+        assert kinds() == want, (kinds(), want)
+    assert kinds() == ([], 0), "a question about the log counted itself"
+    before_tls = socket.create_connection(("127.0.0.1", server.server_port)); soon(([], 1))
+    after_tls = trust.wrap_socket(socket.create_connection(("127.0.0.1", server.server_port)), server_hostname="127.0.0.1"); soon(([], 2))
+    ask("/api/services/lock/lock", {"entity_id": "lock.d"}); ask("/_stub/probe", {"id": "p"}); soon((["request", "probe"], 2))
+    before_tls.close(); soon((["request", "probe", "noRequest"], 1)); after_tls.close(); soon((["request", "probe", "noRequest", "noRequest"], 0))
+    stub.SILENT_S = 0.3; quiet = socket.create_connection(("127.0.0.1", server.server_port)); soon((["request", "probe"] + ["noRequest"] * 3, 0)); quiet.close()
     server.shutdown(); server.server_close()
 # One connection that says nothing keeps nobody out, and is never "nothing was sent": it is counted while it is open and logged when it ends.
 import socket, ssl, subprocess, time
@@ -389,6 +648,28 @@ assert "Join & start auto" not in zero and "Join" not in zero and zero.count("Ca
 print("ok   the stub switches what it's told to switch, and only that, until the next stage")
 print("ok   a delayed confirmation comes after its time, and never into a later stage")
 print("ok   the stub's lost command: accepted, no row, and a retry under a new id is a send no case declares")
+# Which charger a command named, as the stub writes it beside the command: the one its snapshot shows then, or another.
+was = dict(stub.STATE)
+offer = {"phase": "ACCEPT_PENDING", "deviceId": 1, "port": 1, "stationIds": [1, 2], "startMs": 1797886919985}
+stub.STATE.update(snapshot={"target": offer, "stopTarget": {"sessionId": 7}}, delta=0.0, exportNow=None, rows=[])
+shown = stub.current_snapshot()
+for word in stub.TARGETED:
+    named = lambda t: stub.charger({"command": word, "target": t})
+    assert named(shown["target"]) == "right" and named(None) == "none", word
+    for other in ({"deviceId": 2}, {"port": 2}, {"stationIds": [1]}, {"startMs": 1}, {"phase": "PASS"}):
+        assert named(dict(shown["target"], **other)) == "wrong", (word, other)
+    assert named({k: v for k, v in shown["target"].items() if k != "port"}) == "wrong" and named(shown["stopTarget"]) == "wrong", word
+stop = lambda t: stub.charger({"command": "stop", "target": t})
+assert stop(shown["stopTarget"]) == "right" and stop({"sessionId": 8}) == "wrong" and stop(shown["target"]) == "wrong" and stub.charger({"command": "stop"}) == "none"
+assert stub.charger({"command": "leave"}) == "none" and stub.charger({"command": "leave", "target": shown["target"]}) == "wrong"
+stub.STATE["snapshot"] = {}; assert stub.charger({"command": "accept", "target": offer}) == "wrong", "no offer is shown, and one was named"
+stub.STATE.clear(); stub.STATE.update(was)
+assert set(stub.TARGETED) | {"stop"} == set(symptoms.TARGETED)
+import re as _re
+words = _re.search(r"targetedWords: Set<String> = \[(.*?)\]", open("HearthKit/Sources/HearthKit/CpBrainCommand.swift").read()).group(1)
+assert set(_re.findall(r'"(\w+)"', words)) == set(stub.TARGETED), "the app's own list of commands that name a charger changed"
+assert set(_re.findall(r'"(\w+)"', _re.search(r"static let targeted: Set<String> = \[(.*?)\]", eng).group(1))) == set(symptoms.TARGETED)
+print("ok   exact targets: the stub tells the shown charger from another one, or none, for every command that names one")
 print("ok   review of 7f18434f: each widget by its own identity; every Lock Screen key and every stamp is required")
 # The send rule, on the examples the harness's self-test judges too, and against the real cases.
 for e in symptoms.SEND_EXAMPLES:
@@ -399,7 +680,49 @@ assert symptoms.pass_problem(groups, dict(signin, facts=symptoms.log_facts(["ope
 assert "leave" in symptoms.pass_problem(groups, dict(signin, facts=symptoms.log_facts(["open hearth://brain-page", "leave"])))
 for case in ("la:X-lapsed#99", None): assert symptoms.pass_problem(groups, dict(signin, case=case, facts=symptoms.log_facts([])))
 heat = dict(group="w:Thermostat", row="W-THERMO-STEP", target="button Raise heat setpoint, now 68° (1 of 2)", outcome="sends")
-assert symptoms.pass_problem(groups, dict(heat, facts=symptoms.log_facts(["climate.set_temperature"]))) is None and symptoms.pass_problem(groups, dict(heat, facts=symptoms.log_facts(["lock.unlock"])))
+up = "climate.set_temperature climate.hallway t="
+said = lambda result, *log: symptoms.pass_problem(groups, dict(result, facts=symptoms.log_facts(list(log))))
+assert said(heat, up + "69") is None and said(heat, up + "67") and said(heat, "climate.set_temperature climate.climate t=69") and said(heat, "lock.unlock lock.front_door")
+# The exact target, on the real cases: every send names its device (or its key's own command), and for each of them the same
+# send to another device, charger, temperature or mode is refused.
+def bad_sends(expect):
+    if expect.get("command"):
+        word = expect["command"] + (f" {expect['minutes']}" if expect.get("minutes") else ""); n = expect.get("count", 1)
+        return [word] * n, [[word + (" none" if expect["command"] in symptoms.TARGETED else " wrong")] * n, [word + " wrong"] * n]
+    more = (f" t={expect['temperature']:g}" if "temperature" in expect else "") + (f" m={expect['mode']}" if "mode" in expect else "")
+    call, n = f"{expect['service']} {expect['entity']}{more}", expect.get("count", 1)
+    bad = [[f"{expect['service']} {expect['entity'].split('.')[0]}.another{more}"] * n, [f"{expect['service']}{more}"] * n]
+    if "temperature" in expect: bad += [[f"{expect['service']} {expect['entity']} t={expect['temperature'] - 1:g}"] * n]
+    if "mode" in expect: bad += [[f"{expect['service']} {expect['entity']} m=other"] * n]
+    if ".turn_o" in expect["service"]: bad += [[call.replace(".turn_on ", ".turn_x ").replace(".turn_off ", ".turn_on ").replace(".turn_x ", ".turn_off ")] * n]
+    return [call] * n, bad
+every = [(c["id"], c["expect"]) for g in groups for c in g["cases"]] + [(f"{g['id']} {r['row']}", dict({k: v for k, v in r["expect"].items() if k != "calls"}, **{k: v for k, v in o.items() if k != "key"},
+         **({"temperature": 70.0} if "step" in o else {}))) for g in groups for r in (g.get("discover") or {}).get("rules", []) + (g.get("near") or []) for o in r["expect"].get("calls", [])] \
+    + [(f"{g['id']} {r['row']}", r["expect"]) for g in groups for r in (g.get("discover") or {}).get("rules", []) if r["expect"].get("entity")]
+rules = [r["expect"] for g in groups for r in (g.get("discover") or {}).get("rules", []) + (g.get("near") or []) if r["expect"]["outcome"] in ("sends", "appSends")]
+assert all(e.get("calls") or e.get("entity") for e in rules), "a rule that sends without its keys' exact commands"
+tried = 0
+for name, want in every:
+    if want["outcome"] not in ("sends", "appSends"): continue
+    good, bad = bad_sends(want); assert symptoms.send_problem(want, symptoms.log_facts(good)) is None, (name, want, good)
+    for log in bad: assert symptoms.send_problem(want, symptoms.log_facts(log)), (name, want, log); tried += 1
+    old = {k: v for k, v in symptoms.log_facts(good).items() if k not in ("calls", "chargers")}
+    assert symptoms.send_problem(want, old), (name, "facts that don't say the target passed")
+print(f"ok   exact targets: every send names its device, charger, temperature or mode; {tried} sends to another one are refused")
+# The other lock and the other cover of the test home, beside a tile, a mode key and a near-key tap, by the result's own words.
+door = dict(group="w:Home Alarm", outcome="sends")
+for row, key, service, right, wrong in (("W-LOCK-UNLOCK", "Unlock Front Door", "lock.unlock", "lock.front_door", "lock.stargate_lock"),
+                                        ("W-GARAGE-OPEN", "Open Garage", "cover.open_cover", "cover.garage_door", "cover.side_gate")):
+    assert said(dict(door, row=row, target="button " + key), f"{service} {right}") is None and said(dict(door, row=row, target="button " + key), f"{service} {wrong}"), key
+tile = dict(group="w:Lights", row="W-LIGHTS-TILE", outcome="sends", target="button Porch, On")
+assert said(tile, "light.turn_off light.porch") is None and said(tile, "light.turn_on light.porch") and said(tile, "light.turn_off light.kitchen")
+mode = dict(group="w:Thermostat#small", row="W-THERMO-MODEKEY", outcome="sends", target="button Set auto")
+assert said(mode, "climate.set_hvac_mode climate.hallway m=heat_cool") is None and said(mode, "climate.set_hvac_mode climate.hallway m=heat")
+edge = dict(group="near:Lights:Edges0", row="W-NEAR-EDGE", outcome="sends", target="Porch, On, left edge")
+near_ids = {g["id"] for g in groups if any(r["row"] == "W-NEAR-EDGE" for r in g.get("near") or []) and g["id"].startswith("near:Lights")}
+edge["group"] = sorted(near_ids)[0]
+assert said(edge, "light.turn_off light.porch") is None and said(edge, "light.turn_off light.kitchen") and said(dict(edge, target="Attic, On, left edge"), "light.turn_off light.porch"), edge
+print("ok   exact targets: the other lock, the other cover, another tile, on for off, another mode; a near-key tap by its own key")
 print(f"ok   sends: {len(symptoms.SEND_EXAMPLES)} taps judged by what they sent and opened; Sign in that leaves is refused")
 assert "guard log.readable else" in fun("resetAlarm") and "stubGet" not in fun("judge") + fun("judgeApp") + fun("judgeLock")
 print("ok   evidence: every judge reads the log through the one reader that knows an unread log")
@@ -419,7 +742,7 @@ assert asked and all("hittability: isButton" in l or "hittability: false" in l o
 # Every key and text is read again just before its tap, and an app's key is tapped only once it holds still.
 target = eng[eng.index("struct Target {"):]; target = target[:target.index("\n    }\n")]
 assert target.index("tapFault(") < target.index("engine.tap("), "a target is tapped before it is read again"
-app = eng[eng.index("private func perform("):]; app = app[:app.index("\n    }\n")]; assert app.count("tapAppKey(") == 4 and app.count("tapStill(") == 2 and "query.element" not in app
+app = eng[eng.index("private func perform("):]; app = app[:app.index("\n    }\n")]; assert app.count("tapAppKey(") == 5 and app.count("tapStill(") == 2 and "query.element" not in app
 # An app key below the fold is scrolled to as a person does (run of 3ec9b22e: "Card style" at y 1124 was refused), a few times at most.
 key = fun("tapAppKey"); assert "scrolls: Int = 6" in key and "scrolls: scrolls - 1, sought: key" in key and "if let sought, !Self.sameKey(found[key].match, sought)" in key and key.index("Self.scrollTo(") < key.index('"NOT TAPPABLE:')
 # A text's tap is judged as a covered point: nothing but "nothing happens", nothing read, the whole card's picture.
@@ -444,6 +767,18 @@ moving = {(g["id"], c["row"]): c["expect"]["moving"] for g in groups for c in g[
 assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []},
                   ("ws:lock-held", "W-ALL-WORKING"): {"ring": True, "line": ["Locking front door…", "Waiting for the lock…"]},
                   **{(f"cpw:{sid}:slow:{command}", "CPW-ALL-WORKING"): {"ring": True, "line": []} for sid, _, _, command, *_ in cases.CPW_COMMANDS}}, moving
+# Every command names itself while it runs and once it failed: a case that lets any command's words through hides a mix-up (QA-209).
+words = cases.COMMAND_WORDS
+assert len(set(words.values())) == len(words) - 1 and words["join"] == words["joinAuto"], words   # Auto-run joins first
+def any_words(all_groups):
+    return [(g["id"], c["row"], s) for g in all_groups for c in g["cases"] for s in c["target"].get("steps") or []
+            if s.get("tapText") == "…$" or s.get("waitText") in ("…$", "try again$") or s.get("tapWorking") is True
+            or s.get("tapKey") == "…$" or s.get("expectDrawn") in (["try again", "Not yet"], ["Couldn't", "Not yet"])]
+assert not any_words(groups), any_words(groups)
+for s in ({"tapText": "…$"}, {"waitText": "try again$"}, {"tapWorking": True}, {"tapKey": "…$"}, {"expectDrawn": ["Couldn't", "Not yet"]}):
+    assert any_words([{"id": "g", "cases": [{"row": "R", "target": {"steps": [s]}}]}]), s
+said_by = source("HearthKit/Sources/HearthKit/CpConfirmSending.swift")
+for w in {w for pair in words.values() for w in pair}: assert f'"{w}"' in said_by or f'"{w}"' in source("HearthKit/Sources/HearthKit/CpLiveWorkingStep.swift"), w
 key, alarm, row = source("Shared/Panels/BeaconPanelKey.swift"), source("Shared/AlarmBeaconView.swift"), source("Shared/AlarmCompactDoorRow.swift")
 assert "ringSize: CGFloat = 13\n" in key and "keyIconGap: CGFloat = 5\n" in source("Shared/Panels/PanelMetrics.swift") and all("ringGap: CGFloat = 5\n" in f for f in (alarm, row))
 assert "var size: CGFloat = 13\n" in source("Shared/WidgetProgressViews.swift") and "size: layout.buttonTextSize)" in row and "buttonTextSize = 12.0\n" in source("HearthKit/Sources/HearthKit/AlarmDoorRowsLayout.swift")
@@ -467,5 +802,206 @@ menu = fun("editFromWidgetMenu")
 assert menu.count(".tap()") == 1 and 'springboard.buttons["Edit Home Screen"].tap()' in menu and menu.index("guard isWidgetMenu(") < menu.index("NSLog(") < menu.index(".tap()")
 for runner in ("runCard", "runWidget", "runPlaceholder"): assert "sentWhile" in fun(runner) and "notHearths" in fun(runner), runner
 print("ok   a widget placed on a full page: from the widget's menu only, proven Hearth's, nothing sent while placing")
+# A method's last tap has no next case: it is listened to before the method's end is written, by the same reading as any other.
+end = fun("finish")
+assert end.index("listenAfterTheLast()") < end.index("caseStart()") < end.index("TAPMATRIX-END"), "the last case's late sends are read before they can come"
+assert "Self.lastListen(longest: longestListen)" in fun("listenAfterTheLast") and "tap.gid == runningGroup" in fun("caseStart") and "runningGroup = gid" in fun("runGroup")
+print("ok   a method's last tap is listened to as long as the ones before it")
+# QA-177: the near-key rows (intent table 6e).
+groups = cases.cases(); near = [g for g in groups if g["id"].startswith("near:")]; rules = [(g, r) for g in near for r in g.get("near", [])]
+nearRows = {r for r in table if r.startswith("W-NEAR-")}
+assert nearRows and {r["row"] for g, r in rules if not g.get("proofOnly")} | {c["row"] for g in near if not g.get("proofOnly") for c in g["cases"]} == nearRows, "a W-NEAR row has no tap in a full run"
+flags = {r["id"]: r["flag"] for r in json.load(open(docs + "intent-table.json"))["rows"]}
+assert not any("MISMATCH" in flags[r] for r in nearRows), "a W-NEAR row flagged MISMATCH would fail the record when it passes"
+print("ok   QA-177: every W-NEAR row is tapped in a full run")
+scopes = {k: v for k, v in json.load(open(docs + "scopes.json")).items() if not k.startswith("_")}   # none since ios-train-1 (#329)
+assert not {g["id"] for g in near} & {i for sc in scopes.values() for i in sc.get("groups", [])}
+print("ok   QA-177: no W-NEAR group is in a scope")
+runsh = open(sys.argv[1] + "/run.sh").read()
+pick = re.search(r"python3 -I -c '\n(import json,sys\nd=json.load.*?)' docs/tap-matrix/cases.json", runsh, re.S) or re.search(r"-c '((?:(?!').)*proofOnly(?:(?!').)*)' docs/tap-matrix/cases.json", runsh, re.S)
+def picked(only="", scope=""):
+    return subprocess.run([sys.executable, "-I", "-c", pick.group(1), docs + "cases.json", only, scope, docs + "scopes.json"], capture_output=True, text=True, check=True).stdout.split()
+proof = {g["method"] for g in near if g.get("proofOnly")}; standing = {g["method"] for g in near} - proof
+assert proof and standing <= set(picked()) and not proof & set(picked())
+for sc in scopes: assert not (proof | standing) & set(picked(scope=sc)), sc
+one = sorted(proof)[0]; assert picked(only=one) == [one]
+print("ok   QA-177: run.sh leaves the proof's repeats out of a full run and all of them out of any scope; --only runs one")
+for g, r in rules:
+    o = r["expect"]
+    if r.get("unusable"): assert r["mode"] == "edges" and r["row"] == "W-ALL-DISABLED" and r["centre"] and len(r["sides"]) == 4 and o == {"outcome": "noop", "noReads": True}, g["id"]
+    elif r["mode"] == "edges": assert o["outcome"] == "sends" and o["service"], g["id"]
+    elif r["row"] == "W-NEAR-THERMO-S": assert o == {"outcome": "opensApp", "screen": "thermostat"}, g["id"]
+    else: assert o == dict({"outcome": "noop", "noReads": True}, **({"quietFor": 35} if g["id"].endswith(":Idle") else {})), (g["id"], o)
+print("ok   QA-177: a tap beside a key never expects a command; only a tap inside a key does")
+# Every widget and size has a card with its stamp and texts tapped, and every key of it that sends is swept.
+sizes = {(g["seed"]["gallery"], g["seed"]["family"]) for g in groups if g["surface"] == "widget" and not g["id"].startswith("near:")}
+tapped = {(g["seed"]["gallery"], g["seed"]["family"]) for g, r in rules if g["surface"] == "widget" and not g.get("proofOnly")}
+large = {(w, "large") for w in ("Lights", "Favourites", "Activity")}   # the rest of the matrix taps no large card
+assert sizes | large == tapped, (sizes | large) ^ tapped
+print("ok   QA-177: every widget and size, the three large ones too, is tapped beside its keys")
+for g in near:   # a method has 12 launches: 1 or 2 to seed, 2 per alarm command, 3 kept in reserve
+    sends = sum(len(r["sides"]) + r["centre"] + r.get("reported", False) for r in g.get("near", []) if r["mode"] == "edges")
+    if cases.NEAR.get(g["id"].split(":")[1], {}).get("safety"): assert 1 + 2 * max(sends - 1, 0) + 3 <= 12, (g["id"], sends)
+    if re.search("Sweep(Above|Below|Left|Right)$", g["id"]): assert len(g["near"]) == 1 and len(g["near"][0]["sides"]) == 1, g["id"]
+print("ok   QA-177: each method's commands fit its launches, also where every sweep point sends")
+# The keys that take taps around their drawing: planned by the app's own functions, which count with the app's own numbers.
+kit = sys.argv[1] + "/../../HearthKit/Sources/HearthKit/"; tests = sys.argv[1] + "/../../HearthTapMatrixTests/"
+numbers = lambda path: dict(re.findall(r"public static let (\w+) = ([0-9.]+)$", open(path).read(), re.M))
+app, copy = numbers(kit + "Panels/PanelLayout.swift"), numbers(tests + "PanelNumbers.swift")
+assert len(copy) == 6 and all(app.get(k) == v for k, v in copy.items()), "PanelNumbers.swift differs from the app's PanelLayout"
+yml = open(sys.argv[1] + "/../../project.yml").read()
+assert all("      - path: HearthKit/Sources/HearthKit/" + f in yml for f in ("Panels/KeyTouchArea.swift", "AlarmDoorRowsLayout.swift")), "the areas aren't the app's"
+grown = {r["keys"] for g, r in rules if r.get("reported")}
+assert grown == {k for sid, st in cases.NEAR.items() if st["safety"] or sid == "ThermoMedium" for k, _ in st["keys"]}, "a key that grows has no Grown method"
+assert "key.frame" not in eng[eng.index("static func nearTaps("):eng.index("private static func areaList(")].replace("area == key.frame", "").replace("key.frame.offsetBy", "").replace("x: key.frame.midX, y: key.frame.midY", ""), "a near-key point is measured from a reported frame"
+print("ok   QA-177: a key that grows is tapped by its planned area, counted with the app's own numbers")
+n = fn("near"); assert "if plan.taps.isEmpty, " in n and "pass: false" in n[n.index("if plan.taps.isEmpty, "):], "a rule with nothing to tap passes unseen"
+t = fn("nearTap"); assert t.index("skipped(gid:") < t.index("tap(CGPoint") < t.index("judge(gid:") < t.index("restore(gid:")
+assert "notSent" not in eng
+print("ok   QA-177: a rule that finds nothing fails, and a tap is judged before the card is restored")
+# The proof's plan and its verdict (near_proof.py).
+import near_proof as np
+main, head = np.plan("main"), np.plan("head"); known = {g["method"] for g in groups}
+gate, once = np.plan("gate"), np.plan("gate-main"); byMethod = {g["method"]: g for g in near}
+assert set(gate + once) <= known and len(set(gate)) == len(gate) == 23 and len(once) == 4, (len(gate), len(once), set(gate + once) - known)
+for sid, st in cases.NEAR.items():   # every card with a safety or thermostat key, and Lights: each key swept and edge-tapped
+    if not (st["safety"] or sid.startswith(("Thermo", "Lights"))): assert f"testNear{sid}Gate" not in gate; continue
+    g = byMethod[f"testNear{sid}Gate"]["near"]
+    assert {r["keys"] for r in g if r["mode"] == "sweep" and r["distances"] == [2, 11] and len(r["sides"]) == 4} == {k for k, _ in st["keys"]}, sid
+    assert all(sum(r == x for r in g) == 3 * st["rules"].count(x) for x in st["rules"]), sid
+    assert {r["keys"] for m in gate if m.startswith(f"testNear{sid}Edges") for r in byMethod[m]["near"]} == {k for k, _ in st["keys"]}, sid
+assert gate[:3] == ["testNearLightsMediumEdges0", "testNearLightsMediumIdle", "testNearFavouritesMediumIdle"], gate[:3]
+for m in gate[1:3]:
+    (r,) = byMethod[m]["near"]; assert r["distances"] == [2] and r["sides"] == ["above"] and r["expect"] == {"outcome": "noop", "noReads": True, "quietFor": 35}, r
+q = fn("judge"); q = q[q.index('expect["quietFor"]'):]; assert q.index("Since(lastTap)") < q.index("log = stubLog(since: seq)") < q.index("Self.staysQuiet(") < q.index("Self.caught("), "the log is read again only once the watch is over"
+print("ok   QA-177: before the merge every lock, garage, alarm, thermostat and Lights key is swept and tapped inside its edges")
+assert len(set(main)) == len(main) and len(set(head)) == len(head) and set(main) | set(head) <= known, set(main + head) - known
+count = lambda ms, stem: sum(bool(re.fullmatch(stem + r"(P[0-9])?", m)) for m in ms)
+assert [count(head, "testNearAlarm" + x) for x in ("", "Key0Edges", "Key0Sweep")] == [5, 5, 3]
+assert [count(head, "testNearLightsMedium" + x) for x in ("", "Key0Edges", "Key0Sweep")] == [3, 3, 1]
+assert "testNearAlarmKey0SweepAbove" in main and count(main, "testNearAlarmKey0Edges") == 1
+row = lambda group, r, target, result="failed", sent=(): {"group": group, "row": r, "target": target, "result": result, "facts": {"sent": list(sent)}}
+sent = np.sent_on_main([row("near:LightsMedium", "W-NEAR-STAMP", "x", sent=["light.turn_off"]), row("near:Alarm:Key1SweepAbove", "W-NEAR-SWEEP", "x", sent=["cover.open_cover"]),
+                        row("near:QuickMedium", "W-NEAR-TEXT", "x"), row("near:Alarm:Key2EdgesP1", "W-NEAR-EDGE", "x", sent=["y"])])
+assert sent == {("LightsMedium", None), ("Alarm", 1)}, sent
+assert np.plan("repeat", sent) == ["testNearAlarmKey1SweepP4", "testNearAlarmKey1SweepP5", "testNearLightsMediumP4", "testNearLightsMediumP5"]
+print("ok   QA-177: the proof runs each part as often as ruled, and five times wherever main sent a command")
+gid, m = "near:LightsMedium:P2", "testNearLightsMediumP2"; other, m3 = "near:LightsMedium:P3", "testNearLightsMediumP3"
+def ran(g, points, failed=(), planned=None): return [dict(row(g, "DISCOVERY", "near", "passed"), facts={"planned": [["W-NEAR-STAMP", p] for p in (planned or points)]})] + [
+    row(g, "W-NEAR-STAMP", p, "failed" if p in failed else "passed") for p in points]
+end = lambda method, rc=0, watchdog=False: {"method": method, "rc": rc, "watchdog": watchdog}
+two = ["'9:41 AM' 12 pt from Porch, On", "'Checked' 14 pt from Porch, On"]; later = [t.replace("9:41", "9:52") for t in two]
+problems = lambda rows, runs, methods=(m,): np.verdict(list(methods), rows, runs)[0]
+assert problems(ran(gid, two), [end(m)]) == []
+assert problems(ran(gid, two) + ran(other, later), [end(m), end(m3)], (m, m3)) == [], "the clock in a point's name is no difference"
+for why, rows, runs, methods in [
+        ("one wrong command among passes", ran(gid, two) + ran(other, later, failed=later[:1]), [end(m), end(m3)], (m, m3)),
+        ("a method that stopped after one tap", ran(gid, two[:1], planned=two), [end(m)], (m,)),
+        ("a point tapped in one pass of two", ran(gid, two) + ran(other, later[:1]), [end(m), end(m3)], (m, m3)),
+        ("a failure under the method's name", ran(gid, two) + [row(m, "*", "results")], [end(m)], (m,)),
+        ("a method that failed at its end", ran(gid, two), [end(m, rc=65)], (m,)),
+        ("a method the watchdog stopped", ran(gid, two), [end(m, watchdog=True)], (m,)),
+        ("a clean rerun after a stopped run", ran(gid, two[:1], planned=two) + ran(gid, two), [end(m, rc=65), end(m)], (m,)),
+        ("a method with no end", ran(gid, two), [], (m,)), ("no results at all", [], [end(m)], (m,)),
+        ("a card read and not tapped", ran(gid, [], planned=two), [end(m)], (m,)), ("a plan of nothing", ran(gid, []), [end(m)], (m,)),
+        ("taps with no plan", ran(gid, two)[1:], [end(m)], (m,)), ("no such method", ran(gid, two), [end(m)], (m, "testNope")),
+        ("a pass missing", ran(gid, two), [end(m)], (m, m3))]:
+    assert problems(rows, runs, methods), why
+work = [row("near:Working", "W-NEAR-WORKING", str(i), "passed") for i in range(2)]
+assert problems(work, [end("testNearWorking")], ("testNearWorking",)) == [] and problems(work[:1], [end("testNearWorking")], ("testNearWorking",))
+print("ok   QA-177: the proof fails on a wrong command, an unfinished method, a method's own failure, a missing pass and a missing tap")
+# Every key that sends has one command of its own, by service and entity; a step by its temperature.
+for sid, st in cases.NEAR.items():
+    for pattern, e in st["keys"]:
+        assert e["calls"] and all(c["service"].startswith(e["service"]) or e["service"] in c["service"] for c in e["calls"]), sid
+        assert all(c["entity"].count(".") == 1 for c in e["calls"]), sid
+        if "set_temperature" in e["service"]: assert sorted(c["step"] for c in e["calls"]) == [-1.0, 1.0], sid
+for n in ("near", "nearTap"): assert fn(n)
+t = fn("nearTap"); order = ["quietLog()", "sameFrame(", "expectCaught(&expect)", "caseStart()", "tap(CGPoint"]
+assert [t.index(x) for x in order] == sorted(t.index(x) for x in order), "the key's place, the quiet log and the catcher's count are read before the tap"
+c = fn("expectCaught"); assert c.index("quietLog()") < c.index("blankTaps()") and 'expect["noReads"] = true; expect["blankTaps"] = taken' in c
+j = fn("judge"); assert 'pass = pass && Self.caught(reads: after.reads, noReads: noReads, was: landed?.0, now: landed?.1)\n        case "reads"' in j
+print("ok   QA-177: an edge tap needs its own key's command; a no-op beside a key reads nothing and lands on the catcher")
+import importlib.util
+stub = importlib.util.module_from_spec(importlib.util.spec_from_file_location("stub_server", sys.argv[1] + "/stub_server.py")); stub.__spec__.loader.exec_module(stub)
+class Answer:
+    def __init__(self, rc, out="", err=""): self.returncode, self.stdout, self.stderr = rc, out, err
+def count(answer, group=Answer(0, "/g")):
+    real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: group if a[2] == "get_app_container" else answer
+    try: return stub.blank_taps("widget.blankTaps")
+    finally: stub.subprocess.run = real
+stub.DATA["udid"] = "U"
+assert count(Answer(0, "7\n")) == 7 and count(Answer(1, "", "Error: Could not find key 'widget.blankTaps' in domain '/g/Library'.")) == 0
+assert count(Answer(1, "", "Error: Domain '/g/Library' not found.")) == 0 and count(Answer(1, "", "Could not find key widget.blankTaps in domain /g")) == 0
+assert isinstance(count(Answer(1, "", "Error: Could not find key 'other' in domain '/g'.")), str) and isinstance(count(Answer(1)), str)
+assert isinstance(count(Answer(1, "", "Unable to lookup")), str) and isinstance(count(Answer(0, "x")), str) and isinstance(count(Answer(0, "7"), Answer(2, "", "no device")), str)
+session = open(sys.argv[1] + "/sim_session.sh").read(); block = session[session.index("\nstub)"):session.index("\nmethod)")]
+assert block.index("/_stub/blank-taps") < block.index("no tap could be proven"), "a run whose count can't be read must stop at its start"
+check = re.search(r"python3 -I -c '(import json, sys\nc = .*?)'", block, re.S).group(1)
+readable = lambda counts, want: subprocess.run([sys.executable, "-I", "-c", check, counts, want], capture_output=True).returncode == 0
+assert readable('{"widget": 0, "chargePoint": 3}', ",widget,chargePoint") and readable('{"widget": null, "chargePoint": 0}', ",chargePoint") and readable('{"widget": null}', "")
+assert not readable('{"widget": "not read: x"}', ",widget") and not readable('{"widget": null}', ",widget") and not readable("", ",widget") and not readable('{"widget": true}', "widget")
+p = fn("perform"); assert p.index("flowBlankTaps = blankTaps()") < p.index("NearPoints.nearest(in: hits[0].frame") and "taken != was + 1 { pass = false }" in fn("judge") and "flowBlankTaps = nil" in fn("runCase")
+print("ok   QA-177: the catcher's count is a number, 0 before the first, and never a guess")
+# Off a key on a Home Screen card, every tap needs the catcher's own proof: the edges, the blank points and the texts alike.
+d = fn("discover"); assert d.count("expectCaught(&expect)") == 3, "an edge, blank or text tap isn't proven to have landed"
+for part in (d[d.index('"edge"'):d.index('"blank"] as? Bool')], d[d.index('"blank"] as? Bool'):]):
+    assert part.index("expectCaught(&expect)") < part.index("caseStart()") < part.index("tap(p)") < part.index("expect: expect"), "the log is quiet and the count read before the tap, and judged after it"
+assert "expectCaught(&expect)" in fn("nearTap") and "Self.caught(" in fn("judge")
+assert 'catcher = "chargePoint"' in fn("runCard") and 'catcher = "widget"' in fn("runWidget"), "each card's own catcher is counted"
+left, reads = cases.not_proven_landed(groups), cases.reads_not_judged(groups)
+assert {"LA-ALL-EDGE", "LA-ALL-BLANK", "LA-ALL-INERT", "DI-X-ALL-BLANK", "DI-X-INLINE", "DI-X-CHARGING", "DI-X-WORKING"} <= set(left), left
+assert {r for r in left if r.startswith(("W-", "CPW-", "CPB-"))} == {r for r, s, how in cases.off_key_rows(groups) if how == "key" and s in ("widget", "cp-widget")}, left
+assert set(reads) == {"CPB-STEP-TEXT", "CPW-13-WORKING", "CPW-ALL-WORKING", "W-ALL-DISABLED", "W-ALL-WORKING"}, reads
+# The island: on every stage where it draws keys (cpLiveIslandDrawsKeys: not in line, not charging), each key of the live card is tapped.
+no_keys = {"01-joined-no-place", "02-in-line", "02-in-line-long-levels", "02-in-line-6levels-leave-asks", "03-in-line-auto-off", "X-pending",   # in line
+           "23-charging", "24-charging-slowed", "25-charging-no-numbers", "26-charging-numbers-unavailable", "X-canstop-false", "X-lapsed"}
+for sid, keys in cases.LA_STAGE_KEYS.items():
+    first = {c["target"].get("label") for g in groups if g["id"] == f"di:{sid}" for c in g["cases"]}
+    want = {cases.OPEN if k == cases.LA_OPEN else k for k in keys}
+    assert sid in no_keys or want <= first, ("island keys not tapped", sid, want - first)
+# A stage without discovery has its whole list of keys read before the first tap: an extra or a missing key fails.
+bare = [g for g in groups if g["id"].startswith("di:") and not g.get("discover")]
+assert not [g["id"] for g in groups if g.get("onlyKeys") and g.get("discover")], "a stage's keys are read as a whole list, or discovered: never both"
+assert len(bare) == 9 and all(sorted(g["onlyKeys"]) == sorted(cases.OPEN if k == cases.LA_OPEN else k for k in cases.LA_STAGE_KEYS[g["id"][3:]]) for g in bare), bare
+b = fun("runIsland"); assert "Self.keyListFault(only, drawn: drawn)" in b and b.index("keyListFault") < b.index("runCase("), "the list isn't read before the first tap"
+print("ok   every key the island draws is tapped at least once on its stage")
+# A second tap while the first one's command runs (coordinator's ruling 2026-12-22): the case's only step, in a home that holds
+# the command, on its own row; exactly one command in all, the card's count unmoved, and the app's own refusal line. An app
+# log that can't be read is a fault, never a pass, and two commands are judged before that log is asked for.
+held = [(g, c) for g in groups for c in g["cases"] if any("tapHeld" in x for x in c["target"].get("steps", []))]
+assert [c["id"] for g, c in held] == ["ws:thermo-working#0"], [c["id"] for g, c in held]
+for g, c in held:
+    step, want = c["target"]["steps"], c["expect"]
+    assert g["surface"] == "widget" and g["seed"].get("serviceMode") == "hang" and len(step) == 1 and set(step[0]) == {"tapHeld", "service", "refusal"} and c["row"] == "W-THERMO-SECOND", c
+    assert want["outcome"] == "sends" and want["count"] == 1 and want["service"] == step[0]["service"].replace("/", ".") and "temperature" in want, c
+h = fn("tapHeld"); first = h.index("tap(at)"); second = h.index("tap(at)", first + 1)
+assert first < h.index("sends().first") < h.index("flowBlankTaps = blankTaps()") < h.index("let tapping = Date()") < second < h.index("let tapped = Date()") and h.count("tap(at)") == 2, "the count, then the time, then the second tap"
+assert h.index("Self.heldOver") < h.index("Self.heldFault(sends: sent2") < h.index("sent2.count > 1") < h.index("Self.refusal(appLog(since: began)")
+assert "Self.secondTap(" in fn("judge") and "taken == was + 1" not in fn("judge")
+assert float(re.search(r"static let heldOver = ([0-9.]+)", eng)[1]) >= 22 and "tapped + Self.heldOver" in h, "the wait after the second tap"
+def applog(rc, out, err=""):
+    real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: Answer(rc, out, err)
+    try: return stub.app_log("ClimateAction", 1797990000.0)
+    finally: stub.subprocess.run = real
+row = '{"timestamp":"2026-12-22 17:51:40.150952-0800","eventMessage":"Climate heatUp not started"}\n'
+assert applog(0, "getpwuid_r did not find a match for uid 502\n" + row + '{"count":1,"finished":1}\n') == {"lines": [{"t": 1797990700.150952, "text": "Climate heatUp not started"}]}
+assert applog(0, '{"count":0,"finished":1}\n') == {"lines": []} and stub.app_log("x;y", 0.0)["lines"] is None
+early = row.replace("17:51:40", "17:39:59"); assert applog(0, early + '{"count":1,"finished":1}\n') == {"lines": []}, "a line from before the case"
+for bad in ((1, "", "no device"), (0, ""), (0, row), (0, row + '{"count":2,"finished":1}\n'), (0, '{"count":0,"finished":0}\n'), (0, "not json\n" + '{"count":1,"finished":1}\n')):
+    assert applog(*bad)["lines"] is None, bad
+print("ok   the second tap: refused by the app, one command, and an unread app log is no pass")
+import collections
+greyed = collections.Counter(g["id"] for g in groups for c in g["cases"] if c["row"] == "W-ALL-DISABLED" and any(x.get("atRest") for x in c["target"].get("steps", [])))
+assert greyed == {"ws:thermo-choices": 1, "ws:lights-unavailable": 2, "ws:thermo-greyed": 4, "ws:thermo-limit": 1, "ws:thermo-limit-low": 1, "ws:lights-page-end": 1}, greyed   # #290's and #307's
+rest = {r for r, s, how in cases.off_key_rows(groups) if how == "atRest"}
+assert rest == {"W-LIGHTS-UNAVAIL", "W-THERMO-FAILED", "W-THERMO-LITKEY", "W-TILE-UNAVAIL", "W-ALL-DISABLED"}, rest
+doc = json.load(open(docs + "cases.json")); assert doc["notProvenLanded"] == left and doc["readsNotJudged"] == reads
+r = fn("runCase"); assert r.index("expectCaught(&expect)") < r.index("caseStart()") < r.index("perform(target"), "a point's count is read before its tap"
+t = p[p.index('step["tapText"] as? String'):p.index('step["tapTextNear"]')]
+assert t.index("quietLog()") < t.index("flowBlankTaps = blankTaps()") < t.index("flowReadsFrom = quietAt") < t.index("el.tap()"), "a text's count is read before its tap"
+assert 'expect["blankTaps"] as? Int ?? flowBlankTaps' in j and "flowReadsFrom != nil" in j and 'catcher = "chargePoint"' in fn("runPlaceholder")
+e = fn("ensureBase"); assert e.index("awaitCatcherRead()") < e.index("base.isEmpty") and "noteCaught(landed, seq: seq)" in j, "the next tap doesn't wait for the card's own read"
+print("ok   QA-177: every tap off a key of a Home Screen card proves it landed; the rest are listed as not proven")
 print("cases lint: all tests passed")
 PY

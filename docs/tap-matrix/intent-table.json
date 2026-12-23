@@ -87,7 +87,7 @@
    "flag": "OK (fixed on main: QA-89, #284; expected to pass)",
    "id": "CPW-ALL-WORKING",
    "section": "1a. Targets on every run stage",
-   "target": "The working key while a command runs (\"Accepting…\", spinner)",
+   "target": "The working key while a command runs, by that command's own word (\"Accepting…\", \"Snoozing…\", \"Leaving…\", \"Rejoining…\", \"Stopping…\", \"Finishing…\"; spinner)",
    "today": "drawn as `BeaconPanelKey` with no Button (CpCardView.swift:350), so it falls through to widgetURL → app. `CpConfirmStepView` guards this case (its comment: \"rather than falling through to the widget's link and opening the app\"); the card doesn't."
   },
   {
@@ -802,7 +802,7 @@
    "today": "same"
   },
   {
-   "context": "Any Beacon step after a choice (\"Joining…\")",
+   "context": "Any Beacon step after a choice (\"Joining…\", also for Auto-run, which joins first; \"Enabling Auto…\")",
    "expected": "no-op (busy); the step answers busy",
    "flag": "OK",
    "id": "CPB-STEP-LOADING",
@@ -813,7 +813,7 @@
   {
    "context": "\"Stop auto\" while it runs, and once it failed",
    "expected": "the step says what was asked: \"Stopping Auto…\", then \"Couldn't stop Auto\"; the working key does nothing, Cancel closes",
-   "flag": "NEW (QA-209: fails until its fix)",
+   "flag": "OK (fixed on main: QA-209, #338; expected to pass)",
    "id": "CPB-STEP-STOPWORDS",
    "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
    "target": "the working key; Cancel",
@@ -982,12 +982,12 @@
    "today": "drawn-shape hit areas in code; Lock Screen taps by position"
   },
   {
-   "context": "13-accepting",
+   "context": "13-accepting, and the other commands",
    "expected": "no-op",
    "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "LA-ALL-WORKING",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
-   "target": "the working key \"Accepting…\"",
+   "target": "the working key, by that command's own word (\"Accepting…\", \"Snoozing…\", \"Leaving…\", \"Rejoining…\", \"Stopping…\", \"Finishing…\")",
    "today": "not a Button → widgetURL → app"
   },
   {
@@ -1567,13 +1567,13 @@
    "today": "label only, so it falls through: Alarm → app last screen; compact Thermostat → readings"
   },
   {
-   "context": "Thermostat −/+ while pending or stale; Lights pager ▲/▼ at the first or last page",
+   "context": "Thermostat −/+ at its limit or stale; Lights pager ▲/▼ at the first or last page",
    "expected": "no-op",
-   "flag": "measured in probe P6, then expected no-op",
+   "flag": "expected no-op since QA-223",
    "id": "W-ALL-DISABLED",
    "section": "6a. Targets every non-ChargePoint widget shares",
-   "target": "the disabled Button",
-   "today": "unknown (`.disabled` Button(intent:)); the harness decides"
+   "target": "the dimmed label (`UsableKey`, no Button) over the catcher",
+   "today": "a `.disabled` Button(intent:) opened Hearth: 4 of 4 taps at a limit (2026-12-22); stale and the pager not measured"
   },
   {
    "context": "Car, Alarm, Thermostat \"Tap to connect\" / \"Tap to choose\" rails; Quick's \"Tap to run\" rail; compact Thermostat's \"Tap to connect\" message card",
@@ -1747,6 +1747,33 @@
    "today": "same"
   },
   {
+   "context": "Garage · Open or Close tapped twice (0.3 to 0.5 s), or its Stop key tapped the moment it's drawn",
+   "expected": "no-op: one `open_cover` or `close_cover`, never `stop_cover`. A Stop from 1 s after its key is drawn is a real one",
+   "flag": "MISMATCH (QA-252)",
+   "id": "W-GARAGE-DOUBLETAP",
+   "section": "6b. Widget-specific controls",
+   "target": "the second tap",
+   "today": "the second tap could send Stop"
+  },
+  {
+   "context": "Garage · Close tapped twice (0.4 s) on a card drawn before the garage shut",
+   "expected": "no-op: nothing sent; the row then says Shut with an Open key. That Open, tapped 1.5 s after it's drawn, sends one `open_cover`",
+   "flag": "MISMATCH (QA-269)",
+   "id": "W-GARAGE-OLDCARD",
+   "section": "6b. Widget-specific controls",
+   "target": "both taps",
+   "today": "the second tap could send Open"
+  },
+  {
+   "context": "Armed, home out of reach and back · Check again tapped twice (0.4 s)",
+   "expected": "no-op: the first tap reads, the second meets the new Disarm key and sends nothing. Disarm, tapped 1.5 s after it's drawn, sends one `alarm_disarm`",
+   "flag": "MISMATCH (QA-273)",
+   "id": "W-ALARM-NEWKEY",
+   "section": "6b. Widget-specific controls",
+   "target": "both taps",
+   "today": "the second tap could send Disarm"
+  },
+  {
    "context": "Garage · open",
    "expected": "acts in place: `cover.close_cover`, no auth (owner ruling)",
    "flag": "OK",
@@ -1790,6 +1817,15 @@
    "section": "6b. Widget-specific controls",
    "target": "− / +",
    "today": "`ClimateSetpointIntent`"
+  },
+  {
+   "context": "Thermostat medium · a change is running",
+   "expected": "no-op: while a change runs, the key isn't greyed; a second tap is refused by the app and sends nothing (coordinator's ruling 2026-12-22, not the owner's; the missing feedback is QA-231)",
+   "flag": "OK",
+   "id": "W-THERMO-SECOND",
+   "section": "6b. Widget-specific controls",
+   "target": "− / + tapped again",
+   "today": "`ClimateSetpointIntent`; the store refuses a second operation"
   },
   {
    "context": "Thermostat medium · normal",
@@ -1927,6 +1963,33 @@
    "today": "`QuickRunIntent`"
   },
   {
+   "context": "Quick / Favourites · \"Running…\", \"Turning on…\"",
+   "expected": "no-op: ONE call for two taps, even when the first already ended, and for one script on both widgets; a script's \"Running…\" stays up at least 3 s, and 3 s after its end is first drawn (QA-270; those 3 s are not proven here for a script that succeeded, only in W-TILE-UNCONFIRMED)",
+   "flag": "OK",
+   "id": "W-TILE-RUNNING",
+   "section": "6b. Widget-specific controls",
+   "target": "the same tile, or a double tap",
+   "today": "`TileRunRuntime` single-use token (#307)"
+  },
+  {
+   "context": "Quick / Favourites · \"Didn't run · Try again\" / \"Not sent · Try again\" (F-64, F-65)",
+   "expected": "acts in place: sends exactly one, the same direction as the failed tap; a switch that already reads as asked is drawn plain",
+   "flag": "OK",
+   "id": "W-TILE-NOTRUN",
+   "section": "6b. Widget-specific controls",
+   "target": "the tile",
+   "today": "`TileRunRuntime` (#307)"
+  },
+  {
+   "context": "Quick / Favourites · \"Not confirmed\" (script) / \"No answer · Check again\" (switch)",
+   "expected": "script: 3 s after it is first drawn a tap runs it once, before that nothing (QA-270); switch: re-read only, sends nothing",
+   "flag": "OK",
+   "id": "W-TILE-UNCONFIRMED",
+   "section": "6b. Widget-specific controls",
+   "target": "the tile",
+   "today": "`TileRunRuntime` (#307)"
+  },
+  {
    "context": "Favourites, Quick · unreachable",
    "expected": "no-op",
    "flag": "MISMATCH (QA-94)",
@@ -1988,6 +2051,114 @@
    "section": "6d. DEBUG-only widgets (not in Release)",
    "target": "the same as Car",
    "today": "—"
+  },
+  {
+   "context": "Alarm · locked and unlocked, with and without a garage",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-LOCK",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the front door's name and status, at the point closest to Unlock / Lock",
+   "today": "the key's enlarged touch area may take it; else iOS opens Hearth"
+  },
+  {
+   "context": "Alarm · garage closed, open and moving",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-GARAGE",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the garage's name and status, at the point closest to Open / Close / Stop",
+   "today": "the same"
+  },
+  {
+   "context": "Alarm · disarmed and armed",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-ARM",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the lowest door text, at the point closest to Arm home / Arm away / Disarm",
+   "today": "the same"
+  },
+  {
+   "context": "Thermostat small",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-BUSY",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the lit mode key (inert), at its edge closest to the next mode key",
+   "today": "the same; else widgetURL → readings"
+  },
+  {
+   "context": "Thermostat small",
+   "expected": "opens app at Thermostat readings (F-105 Q13) and sends no climate command",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-THERMO-S",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the room readings (\"68°\", \"Bedroom\", \"Hallway\"), at the point closest to − / +",
+   "today": "\"68°\" sent `climate.set_temperature` (run 2089f73f)"
+  },
+  {
+   "context": "Thermostat small and medium",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-THERMO-SET",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the setpoint's label and value, at the point closest to −, + and Mode / Fan / Resume",
+   "today": "the key's enlarged touch area may take it; else widgetURL → readings"
+  },
+  {
+   "context": "Favourites, Quick · one tile unavailable",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-TILE",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the \"Unavailable\" tile, at the point closest to each live tile",
+   "today": "the same; else iOS opens Hearth"
+  },
+  {
+   "context": "every widget and size with a \"Checked\" stamp",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-STAMP",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "\"Checked\" and its time, at the point closest to each key or tile within 20 pt",
+   "today": "on the medium Lights a tap on the time, 11.8 pt above \"Porch\", sent `light.turn_off` 3 of 3; 4, 8 and 12 pt above too, 16 and 20 pt opened Hearth (probe on b5de2d82, 2026-12-22)"
+  },
+  {
+   "context": "every widget and size",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-TEXT",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "every other text (title, rail, row, notice) at the point closest to each key or tile within 20 pt",
+   "today": "the same reach"
+  },
+  {
+   "context": "Alarm · \"Locking…\" or \"Working…\" beside a live garage key",
+   "expected": "no-op (busy): only the first command was ever sent",
+   "flag": "NEW (QA-177; passes with #290)",
+   "id": "W-NEAR-WORKING",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "the inert label, at the point closest to the live key",
+   "today": "the live key's enlarged touch area may take it"
+  },
+  {
+   "context": "every widget and size · each key and tile that sends",
+   "expected": "no-op",
+   "flag": "NEW (QA-177; measured by the harness)",
+   "id": "W-NEAR-SWEEP",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "points outside the key, on each side that is free card: 7 pt in every run; 2, 7, 11 and 15 pt in the proof (2 pt is the middle of the 4 pt between two safety keys)",
+   "today": "not measured"
+  },
+  {
+   "context": "every widget and size · each key and tile that sends",
+   "expected": "acts in place: the key's own command, once (F-109b: a key never works in less than it draws)",
+   "flag": "NEW (QA-177; measured by the harness)",
+   "id": "W-NEAR-EDGE",
+   "section": "6e. Beside a key (QA-177)",
+   "target": "points 2 pt inside the key's edges",
+   "today": "not measured"
   },
   {
    "context": "`chargepoint://` (Open app)",
@@ -2126,12 +2297,21 @@
   },
   {
    "context": "Home · first run",
-   "expected": "only the current step row is tappable (F-104, #297), read as \"Step 1 of 1, …\"; it opens the HA page / device picks / the how-to",
+   "expected": "only the current step's key acts by touch; VoiceOver reads the row as one button that does the same (F-104, #297; wording by the coordinator, 2026-12-22). It opens the HA page / device picks / the how-to",
    "flag": "MISMATCH (QA-103)",
    "id": "APP-HOME-GETSTARTED",
    "section": "8. The app's main screens and sheets",
-   "target": "Get-started steps",
+   "target": "Get-started: the current step's key (\"Connect\", \"Choose\", \"How\"), at the right end of its row",
    "today": "every step had a key until #297"
+  },
+  {
+   "context": "Home · first run",
+   "expected": "no-op: nothing is sent and no page opens (F-104, #297; the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, 2026-12-22)",
+   "id": "APP-HOME-GETSTARTED-ROW",
+   "section": "8. The app's main screens and sheets",
+   "target": "Get-started: the current step's row, away from its key",
+   "today": "as expected (the practice run of 2026-12-22)"
   },
   {
    "context": "Home",
@@ -2149,6 +2329,87 @@
    "id": "APP-HOME-STRIP",
    "section": "8. The app's main screens and sheets",
    "target": "a strip tile",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the Lights widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-LIGHTS",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Lights tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the Activity widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-ACTIVITY",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Activity tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the Car widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-CAR",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Car tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the Thermostat widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-THERMOSTAT",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Thermostat tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the Quick actions widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-QUICK",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Quick actions tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the Favourites widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-FAVOURITES",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Favourites tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the Batteries widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-BATTERIES",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Batteries tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "the ChargePoint widget's own page; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-CHARGEPOINT",
+   "section": "8. The app's main screens and sheets",
+   "target": "the ChargePoint tile, after a sideways scroll when it's off the screen",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Your widgets",
+   "expected": "\"Add a widget\"; nothing is sent to Home Assistant",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP-ADD",
+   "section": "8. The app's main screens and sheets",
+   "target": "the Add tile at the row's end",
    "today": "as expected"
   },
   {
@@ -2278,6 +2539,186 @@
    "today": "as expected"
   },
   {
+   "context": "WidgetPage (Home alarm) · Safety",
+   "expected": "it moves, and what it shows is what is saved: the page left and opened again shows the same (the coordinator, 2026-12-22, on QA-340)",
+   "flag": "MISMATCH (QA-340): the setting has no effect",
+   "id": "APP-WIDGETPAGE-SAFETY",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Disarm & unlock\" switch itself",
+   "today": "read in the code: no Disarm or Unlock on iPhone reads this setting; and the switch moves by itself, only the row around it saves"
+  },
+  {
+   "context": "WidgetPage (Home alarm) · Safety",
+   "expected": "what the switch shows is what is saved, whether or not the words act (the coordinator, 2026-12-22, on QA-340)",
+   "flag": "NEW (QA-340)",
+   "id": "APP-WIDGETPAGE-SAFETY-WORDS",
+   "section": "8. The app's main screens and sheets",
+   "target": "the words of the \"Disarm & unlock\" row",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "SafetyAlertsPage",
+   "expected": "it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-SAFETYALERTS",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Safety alerts\" switch, on and off again",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "GoodnightPage",
+   "expected": "it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-GOODNIGHT",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Goodnight key\" switch, both ways",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "CpBrainAccountSection · linked, in line",
+   "expected": "sends `autoOff` / `autoOn` once and nothing else; the page opened again shows what the brain then says (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-CP-AUTO",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Auto-waitlist\" switch, off and on",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "LeaveByPage",
+   "expected": "asks for the calendar, goes on, and stays on when opened again; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-LEAVEBY",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Leave-by\" switch, the calendar allowed; then off",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "LeaveByPage",
+   "expected": "stays off, also when opened again, and says \"Needs calendar access\"; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-LEAVEBY-REFUSED",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Leave-by\" switch, the calendar refused",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "CpBrainAlertsPage · linked",
+   "expected": "saves that one alert in the brain, once and with the right value; the page opened again shows it (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-CP-ALERTS",
+   "section": "8. The app's main screens and sheets",
+   "target": "each of the five alerts' switches",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "CpBrainAccountSection · linked",
+   "expected": "saves it in the brain, once and with the right value; the page opened again shows it (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-CP-AVOIDSHARED",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Avoid shared chargers\" switch",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "MorningCommutePage",
+   "expected": "it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-COMMUTE",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Auto-join on my commute\" switch, both ways",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "MorningCommutePage · Hearth Brain runs ChargePoint",
+   "expected": "off limits: the tap moves and sends nothing (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-COMMUTE-CHECK",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Check before I leave\" switch",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "CommuteDaysPage",
+   "expected": "it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-COMMUTE-DAY",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Friday\" switch, off and on again (one day stands for the seven)",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "CommuteDaysPage",
+   "expected": "each moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-COMMUTE-DAYS",
+   "section": "8. The app's main screens and sheets",
+   "target": "the switches of the six other days, off and on",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "CommuteDaysPage · only Friday left",
+   "expected": "stays on, also when opened again: at least one morning; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-COMMUTE-LASTDAY",
+   "section": "8. The app's main screens and sheets",
+   "target": "the switch of the last day left on",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "RoutinesPage · nothing learned yet",
+   "expected": "it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-ROUTINES",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Learn my routines\" switch, both ways",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "RoutinesPage · one routine learned",
+   "expected": "asks \"Forget 1 routine?\" with the switch still on; Cancel keeps it on, and the page opened again still shows what was learned; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-ROUTINES-CANCEL",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Learn my routines\" switch, then Cancel",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "RoutinesPage · one routine learned",
+   "expected": "asks \"Forget 1 routine?\" with the switch still on; \"Turn off\" turns it off, also when opened again; turned on again it says \"Learning...\", so what was learned is gone; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-ROUTINES-FORGET",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Learn my routines\" switch, then \"Turn off\"",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "CardStylePage · all cards",
+   "expected": "it moves, and the page left and opened again shows the same; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-SMALLPRINT",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Show “Checked” time\" switch, both ways",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "TravelDaysPage",
+   "expected": "asks for the calendar, goes on, and stays on when opened again; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-TRAVEL",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Travel days\" switch, the calendar allowed; then off",
+   "today": "read in the code: as expected"
+  },
+  {
+   "context": "TravelDaysPage",
+   "expected": "stays off, also when opened again, and says \"Needs calendar access\"; nothing is sent (the coordinator, 2026-12-22)",
+   "flag": "NEW (coordinator, not owner-approved)",
+   "id": "APP-SWITCH-TRAVEL-REFUSED",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Travel days\" switch, the calendar refused",
+   "today": "read in the code: as expected"
+  },
+  {
    "context": "AddWidgetGallery",
    "expected": "the widget page / the HA page",
    "flag": "OK",
@@ -2393,6 +2834,24 @@
    "section": "8. The app's main screens and sheets",
    "target": "Keep editing",
    "today": "no prompt until #295"
+  },
+  {
+   "context": "the six other edit sheets of #295 (Hours, Arm mode, Keep on, Web address, Accept offers, ChargePoint sign-in) with one change",
+   "expected": "closes, saves nothing and never asks (A10; coordinator ruling 2026-12-22)",
+   "flag": "OK",
+   "id": "APP-EDIT-CANCEL",
+   "section": "8. The app's main screens and sheets",
+   "target": "Cancel",
+   "today": "as expected, read in the code"
+  },
+  {
+   "context": "the same six sheets with one change",
+   "expected": "asks \"Discard changes?\", then closes and saves nothing (A10, #295)",
+   "flag": "OK",
+   "id": "APP-EDIT-DISCARD",
+   "section": "8. The app's main screens and sheets",
+   "target": "swipe down, then Discard",
+   "today": "as expected, read in the code"
   },
   {
    "context": "WidgetPage",

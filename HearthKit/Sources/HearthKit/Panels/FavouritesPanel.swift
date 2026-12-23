@@ -15,14 +15,19 @@ private enum FavouritesPanelCopy {
 /// (or run, for a script).
 public func favouritesPanel(_ snap: FavSnapshot) -> TilePanel {
     let unreachable = snap.state == .failed
-    let tiles = panelNamedTiles(snap.items.map { favouriteTile($0, unreachable: unreachable) })
+    let tiles = panelNamedTiles(snap.items.map { fav in
+        let on = fav.domain == "script" ? nil : fav.on
+        return favouriteTile(fav, unreachable: unreachable)
+            .with(tileRunLook(snap.runs[fav.id], on: on, now: snap.drawnAt, readAt: snap.runsReadAt))
+    })
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !tiles.isEmpty,
                              choice: FavouritesPanelCopy.choose, empty: FavouritesPanelCopy.empty,
                              chooseKey: FavouritesPanelCopy.chooseKey)
     let failed = snap.state == .failed
     return TilePanel(rail: favouritesRail(snap.state, tiles: tiles), prompt: prompt,
                      notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),
-                     tiles: tiles, checked: panelHeaderChecked(snap.checkedAt, failed: failed))
+                     tiles: tiles, checked: panelHeaderChecked(snap.checkedAt, failed: failed),
+                     fix: panelFix(error: snap.error, prompt: prompt))
 }
 
 /// A favourite is live only when it reported and Home Assistant answered; otherwise it is last
