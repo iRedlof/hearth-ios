@@ -200,8 +200,8 @@ print("ok   every edit sheet that asks is tapped, both ways out")
 ttl = float(re.search(r"lightPendingTTL: TimeInterval = (\d+)", swift["HearthKit/Sources/HearthKit/LightsPending.swift"]).group(1))
 light = next(w for w in cases.WIDGET_STATES if w[0] == "lights-pending")
 second = light[5][0][1]["steps"][-1]
-b = fun("perform"); b = b[b.index('step["tapPending"]'):]; b = b[:b.index("} else if let")]
-assert set(second) == {"tapPending", "within"} and "waitingBlankTaps = was; waitingTaps = 1" in b and "Self.allCaught(was: was, taken: taken, taps: waitingTaps)" in fun("judge"), "nothing proves that the second tap landed"
+b = fn("perform"); b = b[b.index('step["tapPending"]'):]; b = b[:b.index("} else if let")]
+assert set(second) == {"tapPending", "within"} and "waitingBlankTaps = was; waitingTaps = 1" in b and "Self.allCaught(was: was, taken: taken, taps: waitingTaps)" in fn("judge"), "nothing proves that the second tap landed"
 assert second["within"] < ttl < light[4]["confirmAfter"], "the second tap isn't on a pending light"
 # Safety alerts (#333): one case alone may see a command sent twice, that exact number, and it is watched until no Arm can still come. No
 # other alarm, lock or garage command may be sent more than once.
