@@ -307,18 +307,21 @@ for gid, g in seeds.items():
             kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
-# A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges, and only once an app is in
-# front; the log is still read again at the seal. The links are those the app routes, and a no-op has none.
+# A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges by one function, and only once
+# the expected page has been read: a page that comes late stays late (review of 1b0b087a). A link that never comes fails, and the log is read again at the seal.
 for name in ("judge", "judgeLock"):
     body = engine[engine.index(f"    private func {name}("):]; body = body[:body.index("\n    }\n")]
-    at = body.index("= withItsLink(log, outcome: outcome, expect: expect, seq: seq) }")
-    assert body.count("withItsLink(") == 1 and 'front != "springboard" {' in body[at - 60:at] and at < body.index("currentScreen()") < body.index("provenLog(since: seq)"), name
+    assert body.count("= self.landing(log, front: front, byLink: ") == 1 and "currentScreen()" not in body and "if landing.missed { pass = false }" in body, name
+    assert body.index("= self.landing(log,") < body.index("if landing.missed") < body.index("provenLog(since: seq)"), name
+land = engine[engine.index("    static func landing(first:"):]; land = land[:land.index("\n    }\n")]
+assert land.index("screen: front == \"hearth\" ? screen() : nil") < land.index("out.screen == expect[\"screen\"]") < land.index("while out.missed") < land.index("out.screen = screen()"), "the page is read before its link is waited for, and again after"
 links = engine[engine.index("static let pageLinks = ["):]; links = links[:links.index("\n    ]")]
 routes = "".join(open(f"HearthKit/Sources/HearthKit/{f}", encoding="utf-8").read() for f in ("CpConfirm.swift", "CpWidgetKeys.swift", "CpLinkLanding.swift", "ThermostatNavigation.swift")) \
     + "".join(open(f, encoding="utf-8").read() for f in __import__("glob").glob("**/*.swift", recursive=True) if "LightsLink" in f or "CarReadings" in f)
 for host in set(re.findall(r'"([a-z-]+)"', links.split("= [", 1)[1])) & {"thermostat-readings", "car-readings", "lights", "chargepoint-details", "chargepoint-excluded", "home"}:
     assert f'hearth://{host}"' in routes or f'"{host}"' in routes, ("the app routes no such link", host)
-print("ok   a page's own link is waited for, in both judges; nothing else is")
+assert not set(re.findall(r'"([A-Za-z-]+)": \[', links)) & {"reconnect", "homeAssistantPage", "widgetPage"}, "an intent opens these: no link comes"
+print("ok   a page's own link is waited for once the page is there, in both judges; nothing else is")
 # A row whose title takes no touch: its switch or menu is tapped beside it; Get started's row at its key, and once away from it (F-104).
 titled = {l: [c["row"] for g in seeds.values() for c in g["cases"] for t in c["target"].get("steps") or [] if t.get("appTap") == l] for l in ("Watch-only", "Start hour")}
 assert titled == {"Watch-only": [], "Start hour": []}, titled

@@ -3988,39 +3988,56 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNil(TapMatrix.sealFault(judged: none, last: byWidget, was: key), "a refresh key's own re-check")
         XCTAssertNotNil(TapMatrix.sealFault(judged: byWidget, last: Log(entries: [tapped, tapped]), was: key), "a refresh key's second one")
         // An expected page whose link is reported late (the "°" of the small Thermostat, 2026-12-22): the verdict as the judge makes it, from
-        // what the stub's log holds at each time after the first read (0); `last` is the log at the seal.
+        // what the stub's log holds and which page is drawn at each time after the first look (0). A page not named in `pages` is Home.
         func opened(_ url: String) -> [String: Any] { ["kind": "event", "event": ["kind": "open", "url": url]] }
         let page: [String: Any] = ["outcome": "opensApp", "screen": "thermostat"], itsLink = opened("hearth://thermostat-readings/unavailable")
-        func verdict(_ expect: [String: Any], screen: String? = "thermostat", front: String = "hearth", _ come: [(at: TimeInterval, [String: Any])], end: TimeInterval = 30) -> Bool {
+        func verdict(_ expect: [String: Any], front: String = "hearth", pages: [(at: TimeInterval, screen: String)] = [(0, "thermostat")],
+                     _ come: [(at: TimeInterval, [String: Any])], end: TimeInterval = 30) -> Bool {
             var clock: TimeInterval = 0
             let outcome = expect["outcome"] as? String ?? "", at = { (t: TimeInterval) in Log(entries: come.filter { $0.at <= t }.map(\.1)) }
-            let judged = TapMatrix.awaitLink(first: at(0), outcome: outcome, expect: expect, now: { clock }, read: { at(clock) }, pause: { clock += 0.3 }).log
+            let landing = TapMatrix.landing(first: at(0), front: front, byLink: true, outcome: outcome, expect: expect,
+                                            screen: { pages.last { $0.at <= clock }?.screen ?? "home" }, now: { clock }, read: { at(clock) }, pause: { clock += 0.3 })
             let last = at(end), was = TapMatrix.rechecks(outcome, after: 0)
-            let pass = outcome == "noop" ? TapMatrix.isQuiet(front: front, judged)
-                : outcome == "opensUrl" ? judged.opens.contains { $0.hasPrefix(expect["url"] as? String ?? "?") }
-                : TapMatrix.opensAppPass(front: front, screen: screen, log: judged, expect: expect)
-            return pass && TapMatrix.sealFault(judged: judged, last: last, was: was) == nil && TapMatrix.undeclared(outcome: outcome, expect: expect, log: last, after: 0) == nil
+            let pass = outcome == "noop" ? TapMatrix.isQuiet(front: front, landing.log)
+                : outcome == "opensUrl" ? landing.log.opens.contains { $0.hasPrefix(expect["url"] as? String ?? "?") }
+                : TapMatrix.opensAppPass(front: front, screen: landing.screen, log: landing.log, expect: expect)
+            return pass && !landing.missed && TapMatrix.sealFault(judged: landing.log, last: last, was: was) == nil && TapMatrix.undeclared(outcome: outcome, expect: expect, log: last, after: 0) == nil
         }
-        XCTAssertTrue(verdict(page, [(0, itsLink)]), "the right page, its link in time"); XCTAssertTrue(verdict(page, [(2, itsLink)]), "the right page, its link late")
-        XCTAssertFalse(verdict(page, [(20, itsLink)]), "a link past the limit was waited for")
+        XCTAssertTrue(verdict(page, [(0, itsLink)]), "the right page, its link in time"); XCTAssertTrue(verdict(page, [(2, itsLink)]), "the right page, only its link's report late")
+        XCTAssertFalse(verdict(page, [(20, itsLink)]), "a link past the limit was waited for"); XCTAssertFalse(verdict(page, []), "a link that never came")
+        for late in [0.3, 2, 10] as [TimeInterval] {
+            XCTAssertFalse(verdict(page, pages: [(late, "thermostat")], [(late, itsLink)]), "a page and its link, both \(late) s late")
+            XCTAssertFalse(verdict(page, pages: [(0, "car"), (late, "thermostat")], [(late, itsLink)]), "another page first, the right one \(late) s late")
+        }
+        XCTAssertFalse(verdict(page, pages: [(0, "thermostat"), (1, "home")], [(2, itsLink)]), "the page was gone again when its link came")
         for at in [0, 1, 2, 3, 20] as [TimeInterval] {
             XCTAssertFalse(verdict(page, [(2, itsLink), (at, unlock)]), "the right page and a device command at \(at) s")
             XCTAssertFalse(verdict(page, [(2, itsLink), (at, opened("hearth://lights"))]), "the right page and a second link at \(at) s")
         }
-        XCTAssertFalse(verdict(page, screen: "car", [(2, opened("hearth://car-readings/unavailable"))]), "the wrong page, late")
+        XCTAssertFalse(verdict(page, pages: [(0, "car")], [(2, opened("hearth://car-readings/unavailable"))]), "the wrong page, late")
         XCTAssertFalse(verdict(page, [(2, opened("hearth://car-readings/unavailable"))]), "another page's link, late, under the right page")
-        XCTAssertFalse(verdict(page, screen: "car", [(2, itsLink)]), "the wrong page under the right link"); XCTAssertFalse(verdict(page, screen: nil, [(2, itsLink)]), "no page")
+        XCTAssertFalse(verdict(page, pages: [(0, "car")], [(2, itsLink)]), "the wrong page under the right link"); XCTAssertFalse(verdict(page, pages: [], [(2, itsLink)]), "no page")
         XCTAssertFalse(verdict(page, [(2, opened("tesla://"))]), "another app, late")
         for at in [0, 0.5, 2, 20] as [TimeInterval] {
             XCTAssertFalse(verdict(["outcome": "noop"], front: "springboard", [(at, itsLink)]), "an opening at \(at) s on a no-op"); XCTAssertFalse(verdict(["outcome": "noop"], front: "springboard", [(at, unlock)]), "a command at \(at) s on a no-op")
         }
         XCTAssertTrue(verdict(["outcome": "noop"], front: "springboard", []))
-        let handOff: [String: Any] = ["outcome": "opensUrl", "url": "tesla://"]
-        XCTAssertTrue(verdict(handOff, [(2, opened("tesla://"))]), "a hand-off, late"); XCTAssertFalse(verdict(handOff, [(2, opened("chargepoint://"))]), "the wrong hand-off, late")
-        XCTAssertFalse(verdict(handOff, [])); XCTAssertFalse(verdict(handOff, [(2, opened("tesla://")), (3, unlock)]), "a hand-off and a command")
-        XCTAssertNil(TapMatrix.awaitLink(first: none, outcome: "opensApp", expect: ["screen": "widgetPage"], now: { 0 }, read: { none }, pause: {}).waited, "a page without a link was waited for")
-        XCTAssertNil(TapMatrix.awaitLink(first: none, outcome: "noop", expect: [:], now: { 0 }, read: { none }, pause: {}).waited, "a no-op waited")
-        XCTAssertFalse(TapMatrix.awaitLink(first: unread, outcome: "opensApp", expect: page, now: { 0 }, read: { none }, pause: {}).log.readable, "an unread log was replaced")
+        // A hand-off to another app or a website is noted as it happens: late is late. Only the Hearth link it starts with is waited for.
+        for url in ["tesla://", "itms-beta://", "https://127.0.0.1"] {
+            let handOff: [String: Any] = ["outcome": "opensUrl", "url": url]
+            XCTAssertTrue(verdict(handOff, [(0, opened(url))]), url); XCTAssertFalse(verdict(handOff, [(2, opened(url))]), "a late hand-off to \(url)"); XCTAssertFalse(verdict(handOff, []), url)
+        }
+        let brain: [String: Any] = ["outcome": "opensUrl", "url": "hearth://brain-page"], brainLink = opened("hearth://brain-page")
+        XCTAssertTrue(verdict(brain, [(2, brainLink)]), "Hearth's own link, reported late"); XCTAssertFalse(verdict(brain, [(2, opened("hearth://home"))]), "the wrong Hearth link, late")
+        XCTAssertFalse(verdict(brain, [(2, brainLink), (3, unlock)]), "a hand-off and a command")
+        // Nothing is waited for: a page an intent opens, a tap inside Hearth, a no-op; an unread log stays unread.
+        func waits(_ outcome: String, _ expect: [String: Any], byLink: Bool = true, first: Log) -> TapMatrix.Landing {
+            TapMatrix.landing(first: first, front: "hearth", byLink: byLink, outcome: outcome, expect: expect, screen: { expect["screen"] as? String }, now: { 0 },
+                              read: { XCTFail("\(outcome) \(expect) was waited for"); return none }, pause: {})
+        }
+        for screen in ["widgetPage", "reconnect", "homeAssistantPage"] { XCTAssertFalse(waits("opensApp", ["screen": screen], first: none).missed, screen) }
+        XCTAssertFalse(waits("opensApp", page, byLink: false, first: none).missed); XCTAssertFalse(waits("noop", [:], first: none).missed)
+        XCTAssertFalse(waits("opensApp", page, first: unread).log.readable, "an unread log was replaced")
         // The send rule in two languages: symptoms.SEND_EXAMPLES, judged here as record.py and check_record.py judge them.
         func log(_ names: [String]) -> Log {
             Log(entries: names.map { name in
