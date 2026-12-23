@@ -21,6 +21,7 @@
 set -euo pipefail
 # Practice only (practice_cases.py): never on GitHub, whose results can count.
 [ -z "${TAPMATRIX_ONLY_CASES+set}" ] || { echo "ci_shard: TAPMATRIX_ONLY_CASES is for practice on the Mac only"; exit 2; }
+[ -z "${TAPMATRIX_TRIAL+set}" ] || { echo "ci_shard: TAPMATRIX_TRIAL is for practice on the Mac only"; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"; repo="$(cd "$here/../.." && pwd)"; cd "$repo"
 if [ "$1" = end ]; then
   out="$2"; [ -f "$out/session.env" ] || exit 0   # no Simulator was asked for

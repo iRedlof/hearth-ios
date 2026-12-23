@@ -3098,6 +3098,19 @@ final class TapMatrixTests: XCTestCase {{
         // ChargePoint's own read, once it is due, is waited for: no tap on nothing is made then, and none is excused.
         XCTAssertTrue(TapMatrix.clearOfRead(due: nil, now: 100, needs: 30)); XCTAssertTrue(TapMatrix.clearOfRead(due: 131, now: 100, needs: 30))
         for due in [130.0, 100, 1] {{ XCTAssertFalse(TapMatrix.clearOfRead(due: due, now: 100, needs: 30), "a tap would meet the read due at \\(due)") }}
+        // TRIAL: a press on Check again at 100 with the card due at 117. It must cause the read, and the next one must be new and far enough.
+        func press(quiet: Bool = true, reads: [TapMatrix.Read] = [(101, true), (103, false)], old: Double = 117, new: Double? = 368, asked: Double = 106, now: Double = 107, was: Int? = 4, taken: Int? = 4) -> String? {{
+            TapMatrix.pressFault(quiet: quiet, reads: reads, tapped: 100, within: 4, old: old, new: new, asked: asked, now: now, needs: 30, was: was, taken: taken)
+        }}
+        XCTAssertNil(press()); XCTAssertNil(press(reads: [(103.9, false)], asked: 107)); XCTAssertNil(press(reads: [(103, true)], old: 101))
+        for (why, got) in [("the old due time taken as new", press(new: 117)), ("a due time that never came", press(new: nil)), ("a late second read", press(reads: [(101, true), (104, false)])), ("a due time from before the last read", press(new: 102)),
+                           ("the catcher took it", press(taken: 5)), ("the count unread", press(taken: -1)), ("no count", press(was: nil)), ("no read", press(reads: [])), ("a read after 10.2 s", press(reads: [(110.2, true)], asked: 114, now: 115)),
+                           ("the card's own read", press(reads: [(102, false)], old: 101)), ("a send", press(quiet: false)), ("due again too soon", press(new: 136)), ("a read before the press", press(reads: [(99, true)]))] {{ XCTAssertNotNil(got, "\\(why) passed") }}
+        func grey(_ v: UInt8, on: UInt8 = 40) -> TapMatrix.CardPicture {{ .init(width: 2, height: 1, scale: 1, pixels: [v, v, v, 255, on, on, on, 255], countdowns: []) }}
+        XCTAssertEqual(TapMatrix.contrast(grey(240)), 200); XCTAssertNil(TapMatrix.contrast(nil))
+        XCTAssertNil(TapMatrix.restFault(grey(240), grey(240), word: 200, wordAtRest: 200)); XCTAssertNil(TapMatrix.restFault(grey(240), grey(240), word: nil, wordAtRest: nil))
+        for (why, got) in [("a card that still changes", TapMatrix.restFault(grey(240), grey(140), word: 200, wordAtRest: 200)), ("a dimmed word", TapMatrix.restFault(grey(240), grey(240), word: 110, wordAtRest: 200)),
+                           ("a word that is gone", TapMatrix.restFault(grey(240), grey(240), word: nil, wordAtRest: 200)), ("no picture", TapMatrix.restFault(nil, nil, word: 200, wordAtRest: 200))] {{ XCTAssertNotNil(got, "\\(why) passed") }}
         XCTAssertTrue(TapMatrix.staysQuiet(reads: 0, readable: true)); XCTAssertFalse(TapMatrix.staysQuiet(reads: 1, readable: true))
         XCTAssertFalse(TapMatrix.staysQuiet(reads: 0, readable: false), "an unreadable log passed")
         // A light's tile is tapped only where that light alone stands, in the state meant (QA-367: an answered light leaves its place).

@@ -18,6 +18,9 @@ final class TapMatrix {
         let apps: URL?
         /// PRACTICE ONLY (practice_cases.py): the cases a ChargePoint sweep's method taps, its sweep left out. Nil: every method runs whole.
         let onlyCases: Set<String>?
+        /// TRIAL ONLY (`TAPMATRIX_TRIAL`): "press": in a ChargePoint sweep a judged tap on "Check again" brings the card's next read, instead of
+        /// waiting for it. Empty: off, as in every counted run.
+        let trial: Set<String>
 
         static func load() -> Config? {
             let env = ProcessInfo.processInfo.environment
@@ -26,7 +29,7 @@ final class TapMatrix {
             return Config(stub: stub, cases: cases, results: env["TAPMATRIX_RESULTS"].map(URL.init(fileURLWithPath:)),
                           scopeRows: env["TAPMATRIX_SCOPE_ROWS"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) },
                           apps: env["TAPMATRIX_APPS"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) },
-                          onlyCases: practiceCases(env["TAPMATRIX_ONLY_CASES"]))
+                          onlyCases: practiceCases(env["TAPMATRIX_ONLY_CASES"]), trial: practiceCases(env["TAPMATRIX_TRIAL"]) ?? [])
         }
 
         /// Pure, self-tested: not set or empty means no switch at all.
@@ -987,6 +990,7 @@ final class TapMatrix {
     private func discover(rules: [[String: Any]], gid: String, frame: () -> CGRect, base: String,
                           skip: Set<String>, reseed: () -> Void) {
         currentCase = nil
+        startSweep(gid: gid, rules: rules); defer { endSweep() }
         // The card at its base first (debug run 3: a step the last case opened was still up, so its
         // "Not yet" read as an unmapped control and the key's words as text).
         guard ensureBase(frame: frame, base: base, reseed: reseed) else {
@@ -1062,6 +1066,7 @@ final class TapMatrix {
         for (item, nth, of) in targets {
             let name = item.label + (nth.map { " (\($0 + 1) of \(of))" } ?? "")
             let zone = item.frame.midX < railEdge ? "rail" : "body"
+            if item.isButton { awaitCatcherRead(now: true) }   // no key is judged while the read of an empty tap before it is still to come
             guard let rule = rules.first(where: { matches($0, item: item, zone: zone) }) else {
                 record(gid: gid, row: item.isButton ? "UNMAPPED-BUTTON" : "UNMAPPED-TEXT", target: name, pass: false,
                        detail: "a drawn \(item.isButton ? "control" : "text") no intent row covers")
@@ -1671,7 +1676,7 @@ final class TapMatrix {
 
     /// The same wait before a no-op's card is even looked at, so that hardly any falls between measuring it and the tap.
     private func waitFirst(_ expect: [String: Any], reseed: () -> Void) -> String? {
-        heldLast = false
+        heldLast = false; pressed = false
         guard expect["outcome"] as? String ?? "noop" == "noop" else { return nil }
         guard catcher == "widget" else { return clearOfCardRead(needs: Self.cardReadAhead, reseed: reseed) }
         return clearOfPlannedReads(watch: PlannedReads.ahead + (expect["quietFor"] as? Double ?? 0), reseed: reseed)
@@ -1701,6 +1706,7 @@ final class TapMatrix {
             let began = Date(), now = began.timeIntervalSince1970
             guard let due, !Self.clearOfRead(due: due, now: now, needs: needs) else { return nil }
             heldLast = true
+            if pressing, emptyMade, sweepHasKey { return pressForRead(due: due, needs: needs) }
             // The draw after the read writes the next time.
             func redrawn(until: Double) -> Bool {
                 while Date().timeIntervalSince1970 < until {
@@ -1750,8 +1756,129 @@ final class TapMatrix {
         return nil
     }
 
+    // MARK: - TRIAL: "Check again" brings the card's next read (off in every counted run)
+
+    /// The sweep that runs, its rules, whether its card draws one "Check again", and whether its first empty tap was made: that one comes
+    /// on an untouched card, so nothing is pressed before it (the worst leak of 2026-12-23 came there).
+    private var sweep: (gid: String, rules: [[String: Any]])?
+    private var sweepHasKey = false, emptyMade = false, emptyTaps = 0
+    /// Whether the empty tap to come has had its one press, and the presses of this sweep.
+    private var pressed = false, presses = 0
+    private var pressing: Bool { config.trial.contains("press") && sweep != nil && catcher == "chargePoint" && currentMarker != "placeholder" }
+
+    private func startSweep(gid: String, rules: [[String: Any]]) {
+        sweep = (gid, rules); emptyMade = false; emptyTaps = 0; pressed = false; presses = 0; sweepHasKey = false
+        guard pressing, let card = cardCache else { return }
+        sweepHasKey = labels(in: card).filter { $0.isButton && $0.label == "Check again" }.count == 1
+        NSLog("TAPMATRIX TRIAL: %@ with a press before an empty tap whose card is due, for no record", gid)
+    }
+
+    private func endSweep() {
+        if pressing {
+            awaitCatcherRead(now: true)
+            NSLog("TAPMATRIX-PRESSES %@: %d empty taps, %d presses%@", sweep?.gid ?? "?", emptyTaps, presses, sweepHasKey ? "" : ", NO SINGLE KEY: today's rule")
+        }
+        sweep = nil
+    }
+
+    /// One read of the card or of the app for it: when it came, and whether the app asked (this key's action runs in the app's process).
+    typealias Read = (at: Double, byApp: Bool)
+
+    /// Why a press doesn't clear the way for an empty tap (pure, self-tested); nil: it caused a read, sent and opened nothing, no catcher took
+    /// it, and the card's next read is a new one, asked for after the last read, more than `needs` seconds from `now`. `old`: the read that was
+    /// due before the press; one by the card from then on may be that one. `asked`: when the new due time was read.
+    static func pressFault(quiet: Bool, reads: [Read], tapped: Double, within: Double, old: Double, new: Double?, asked: Double, now: Double,
+                           needs: Double, was: Int?, taken: Int?) -> String? {
+        guard quiet else { return "the press sent or opened something, or the log can't be read" }
+        guard let was, let taken, was >= 0, taken >= 0 else { return "the catcher's count can't be read" }
+        guard was == taken else { return "the catcher took the press: \(was) → \(taken)" }
+        guard let first = reads.first, let last = reads.last, first.at >= tapped else { return "no read after the press" }
+        guard first.at - tapped <= within else { return String(format: "the first read came %.1f s after the press, at most %.1f are allowed", first.at - tapped, within) }
+        guard first.byApp || first.at < old else { return "the first read may be the card's own, due at that time" }
+        guard let new, new != old, new > last.at else { return "no new time for the card's next read" }
+        guard asked >= last.at + 3 else { return "a read came less than 3 s before the new time was looked up" }
+        guard new > now + needs else { return String(format: "the next read is due %.0f s from now", new - now) }
+        return nil
+    }
+
+    /// Two looks a second apart at the card, and the ink of its "Checked" word: a waiting look dims it (pure, self-tested). Nil: drawn at rest.
+    static func restFault(_ a: CardPicture?, _ b: CardPicture?, word: Double?, wordAtRest: Double?) -> String? {
+        if let why = pictureDiffers(before: a, after: b) { return "the card still changes: \(why)" }
+        guard let wordAtRest else { return nil }   // a card without that word
+        guard let word else { return "the word Checked isn't drawn" }
+        return abs(word - wordAtRest) <= wordAtRest * 0.15 ? nil : String(format: "the word Checked is drawn with %.0f of contrast, %.0f at rest", word, wordAtRest)
+    }
+
+    /// The lightest minus the darkest grey of a picture (pure, self-tested).
+    static func contrast(_ p: CardPicture?) -> Double? {
+        guard let p, !p.pixels.isEmpty else { return nil }
+        var low = 255.0, high = 0.0
+        for i in stride(from: 0, to: p.pixels.count - 3, by: 4) {
+            let grey = (Double(p.pixels[i]) + Double(p.pixels[i + 1]) + Double(p.pixels[i + 2])) / 3
+            low = min(low, grey); high = max(high, grey)
+        }
+        return high - low
+    }
+
+    private func plainPicture(_ rect: CGRect) -> CardPicture? {
+        let image = XCUIScreen.main.screenshot().image, k = image.scale
+        let px = CGRect(x: rect.minX * k, y: rect.minY * k, width: rect.width * k, height: rect.height * k).integral
+        guard let crop = image.cgImage?.cropping(to: px) else { return nil }
+        return Self.picture(crop, scale: k, origin: CGPoint(x: px.minX / k, y: px.minY / k), countdowns: [], working: [])
+    }
+    private func checkedWord(_ card: CGRect) -> CGRect? { labels(in: card).first { !$0.isButton && $0.label.hasPrefix("Checked") }?.frame }
+
+    /// The one press before an empty tap: judged as the key it is, with its own row. The fault, or nil; no second try, and Hearth is never
+    /// opened to save it. Everything about the card is measured again by the caller.
+    private func pressForRead(due old: Double, needs: Double) -> String? {
+        guard !pressed else { return "NOT TAPPED, not run: the card's own read is due again after the one press before this tap" }
+        pressed = true
+        guard let gid = sweep?.gid, let card = cardCache,
+              let row = sweep?.rules.first(where: { $0["type"] as? String == "button" && "Check again".range(of: $0["match"] as? String ?? "$^", options: .regularExpression) != nil })?["row"] as? String
+        else { return "NOT TAPPED: no card or no row for its Check again" }
+        catcherRead = nil   // the read it waited for is judged below: it is no answer to the press
+        guard quietLog() else { return "NOT TAPPED: the card's own reads didn't end in 45 s" }
+        let atRest = checkedWord(card).flatMap { Self.contrast(plainPicture($0)) }, was = blankTaps()
+        guard let key = waitLiveButton("Check again", in: card, timeout: 4) else { return "NOT TAPPED: Check again isn't drawn as a key" }
+        presses += 1
+        let target = "button Check again, press \(presses) before an empty tap", seq = caseStart()
+        tap(CGPoint(x: key.frame.midX, y: key.frame.midY))
+        let tapped = lastTap.timeIntervalSince1970, within = 5.2   // as long as `judge` listens to every tap on this key: 4 s, then 1.2 s more
+        var log = stubLog(since: seq), front = frontmost()
+        while Date().timeIntervalSince1970 < tapped + within, front == "springboard" { Thread.sleep(forTimeInterval: 0.3); log = stubLog(since: seq); front = frontmost() }
+        var new: Double?, asked = 0.0
+        if !log.readTimes.isEmpty, front == "springboard" {   // the draw after the last read writes the next time
+            while Date().timeIntervalSince1970 < tapped + Self.catcherReadLimit {
+                Thread.sleep(forTimeInterval: 1)
+                guard quietLog() else { break }
+                asked = Date().timeIntervalSince1970
+                if case .at(let next?) = cardRead(), next != old { new = next; break }
+            }
+        }
+        log = stubLog(since: seq); front = frontmost()
+        let reads = log.readTimes, taken = blankTaps(), now = Date().timeIntervalSince1970
+        let fault = Self.pressFault(quiet: Self.readsPass(front: front, judged: log) || (reads.isEmpty && Self.isQuiet(front: front, log)), reads: reads, tapped: tapped, within: within,
+                                    old: old, new: new, asked: asked, now: now, needs: needs, was: was, taken: taken)
+        let closed = verdictFault(gid: gid, row: row, target: target, outcome: "reads", expect: ["outcome": "reads"], front: front, judged: log, last: log, seq: seq)
+        let said = String(format: "tap %.1f, first read %@, last read %@, due before %.1f, after %@, count %@ → %@", tapped,
+                          reads.first.map { String(format: "%.1f s later by the %@", $0.at - tapped, $0.byApp ? "app" : "card") } ?? "none",
+                          reads.last.map { String(format: "%.1f s later", $0.at - tapped) } ?? "none", old, new.map { String(format: "%.1f", $0) } ?? "none",
+                          was.map(String.init) ?? "?", taken.map(String.init) ?? "?")
+        let why = fault ?? closed
+        NSLog("TAPMATRIX-PRESS %@", said + (why.map { "; FAILED: \($0)" } ?? ""))
+        record(gid: gid, row: row, target: target, pass: why == nil, detail: (why.map { "\($0); " } ?? "") + said, outcome: "reads",
+               facts: facts(tapped: true, front: front, screen: nil, log: log, fault: why))
+        if let why { return "NOT TAPPED, not run: the press on Check again before it failed: \(why)" }
+        rehost(card)   // a Home Screen can hold an old picture
+        let a = plainPicture(card); Thread.sleep(forTimeInterval: 1)
+        let b = plainPicture(card), word = checkedWord(card).flatMap { Self.contrast(plainPicture($0)) }
+        if labels(in: card).contains(where: { $0.label.hasSuffix("…") }) { return "NOT TAPPED, not run: the card says that something runs after the press" }
+        return Self.restFault(a, b, word: word, wordAtRest: atRest).map { "NOT TAPPED, not run: after the press \($0)" }
+    }
+
     /// A tap ChargePoint's catcher took: its card's own read is still to come. The placeholder entry never reads.
     private func noteCaught(_ landed: (Int, Int)?, seq: Int) {
+        if landed != nil { emptyMade = true; emptyTaps += 1 }
         guard catcher == "chargePoint", currentMarker != "placeholder", let landed, landed.1 > landed.0 else { return }
         catcherRead = (seq, lastTap)
         var after: Double?
@@ -1763,8 +1890,9 @@ final class TapMatrix {
     }
 
     /// Before the next tap: that read is over, or 35 s have passed since the tap. It is never excused, only waited for.
-    private func awaitCatcherRead() {
+    private func awaitCatcherRead(now: Bool = false) {
         guard let due = catcherRead else { return }
+        if pressing, sweepHasKey, !now { return }   // a press before the next empty tap answers it; before a key, or at the sweep's end, it is waited for
         catcherRead = nil
         while !Self.catcherReadOver(widgetReads: stubLog(since: due.from).cardReads, waited: Date().timeIntervalSince(due.tapped)) {
             Thread.sleep(forTimeInterval: 1)
@@ -5525,6 +5653,13 @@ final class TapMatrix {
                     || (e["path"] as? String)?.hasPrefix("/api/states") == true)
             }.count + entries.filter { $0["method"] as? String == "POST" && $0["path"] as? String == "/api/template" }.count
         }
+        /// Each read of ChargePoint, when it came and whether the app's process asked.
+        var readTimes: [Read] {
+            entries.compactMap { e in
+                guard e["method"] as? String == "GET", (e["path"] as? String)?.contains("/phone/snapshot") == true, let at = e["t"] as? Double else { return nil }
+                return (at, ((e["headers"] as? [String: Any])?["User-Agent"] as? String ?? "").hasPrefix("Hearth/"))
+            }
+        }
         /// Any read by the widgets' extension: ChargePoint's snapshot, or Home Assistant's states.
         var cardReads: Int {
             StubLog(entries: entries.filter { ((($0["headers"] as? [String: Any])?["User-Agent"] as? String) ?? "").contains("HearthWidgets") },
@@ -5903,6 +6038,7 @@ final class TapMatrix {
         if let id = currentCase, row != "*", row != "RESET" { entry["case"] = id; currentCase = nil }
         if let facts { entry["facts"] = facts }
         if config.onlyCases != nil { entry["practice"] = "named cases only, no sweep" }   // record.py refuses it
+        else if !config.trial.isEmpty { entry["practice"] = "trial: " + config.trial.sorted().joined(separator: ",") }
         written += 1
         entry["n"] = written
         if result == "failed" { failed += 1 }

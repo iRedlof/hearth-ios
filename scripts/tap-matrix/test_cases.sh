@@ -1150,6 +1150,12 @@ c = fn("expectCaught"); assert c.index("clearOfPlannedReads(") < c.index("if wai
 # ChargePoint's card (#290): its own read, once due, is what the first tap on nothing makes. It is waited for or fetched, never excused.
 assert c.index("clearOfCardRead(needs: Self.cardReadAhead") < c.index("clearOfPlannedReads(")
 assert c.index("let taken = blankTaps()") < c.index("case .at(let due) = cardRead()") < c.index("needs: Self.cardReadAtTap") < c.index('expect["noReads"] = true'), "the time is read last, right before the tap"
+# TRIAL, off by default: a press on Check again instead of the wait. Its own row, one try, no opening of Hearth, and nothing pressed before a sweep's first empty tap.
+trial = fn("pressForRead"); assert "reseed" not in trial and "launch(" not in trial and trial.count("tap(CGPoint(") == 1 and trial.index("guard !pressed else") < trial.index("pressed = true") < trial.index("quietLog()") < trial.index("tap(CGPoint(") < trial.index("Self.pressFault(") < trial.index("verdictFault(") < trial.index("record(gid: gid, row: row") < trial.index("rehost(card)") < trial.index("Self.restFault(")
+assert "if pressing, emptyMade, sweepHasKey { return pressForRead(due: due, needs: needs) }" in fn("clearOfCardRead") and 'config.trial.contains("press") && sweep != nil' in eng and eng.count("pressForRead(") == 2
+assert "if pressing, sweepHasKey, !now { return }" in fn("awaitCatcherRead") and "awaitCatcherRead(now: true)" in fn("endSweep") and "if item.isButton { awaitCatcherRead(now: true) }" in fn("discover")
+assert 'practiceCases(env["TAPMATRIX_TRIAL"]) ?? []' in eng and "!config.trial.isEmpty { entry[\"practice\"]" in eng, "a trial's results say so, and record.py refuses them"
+print("ok   TRIAL: Check again may bring the card's next read, off by default and for no record")
 own = fn("clearOfCardRead"); assert own.index("Self.clearOfRead(due: due, now: now, needs: needs) else { return nil }") < own.index("heldLast = true") < own.index("redrawn(until: max(due, now)") < own.index("launches + 1 + Self.nearLaunchReserve <= Render.maxLaunchesPerTest") < own.index("listenAfterTheLast(); caseStart(); reseed()") and own.count("return nil }") == 2, own
 assert "clearOfCardRead(needs: Self.cardReadAhead" in fn("waitFirst") and '== "point" || restsFirst, let why = waitFirst(' in fn("runCase")
 j = fn("judge"); assert 'pass = pass && Self.caught(reads: after.reads, noReads: noReads, was: landed?.0, now: landed?.1)\n        case "reads"' in j

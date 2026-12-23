@@ -108,6 +108,7 @@ for ms, ids, why in (([], [a], "--only"), ([of[a]], [], "no case"), ([of[a]], [a
     assert why in (fault(g, ms, ids) or ""), (ms, ids, fault(g, ms, ids))
 PY
 code=0; out="$(TAPMATRIX_ONLY_CASES="cpw:04-offer#0" bash "$here/ci_shard.sh" 2>&1)" || code=$?; [ "$code" = 2 ] && grep -q "practice on the Mac only" <<<"$out" && ok "a shard on GitHub refuses the practice switch" || fail "a shard took the practice switch: $out"
+code=0; out="$(TAPMATRIX_TRIAL=press bash "$here/ci_shard.sh" 2>&1)" || code=$?; [ "$code" = 2 ] && grep -q "practice on the Mac only" <<<"$out" && ok "a shard on GitHub refuses the trial switch" || fail "a shard took the trial switch: $out"
 # run-first.json: the order of the Mac's parts, and nothing else.
 echo '{"methods": ["testWidgetState22", "testNearAlarmGate", "testDeepLinks", "testCpWidgetStale00"]}' > "$t/first.json"; echo '{"methods": ["testNoSuchMethod"]}' > "$t/first-gone.json"
 python3 -I "$here/ci_plan.py" --sha "$sha" --shards 1 --mac-surfaces widget,cp-widget,app,app-ask --first "$t/first.json" --out "$t/first-plan.json" >/dev/null 2>&1
