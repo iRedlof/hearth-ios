@@ -39,8 +39,7 @@ WAITING_LOOK = "Shared/WaitingLook.swift"
 # A system timer (a ticking text, bar or ring) gives a tap on it to a key close by as well: one on the garage's travel bar armed
 # the home (2026-12-23). {file: (how many it draws, what keeps a tap on each from a key)}; another one fails until it is here.
 TIMERS = {
-    "Shared/WidgetProgressViews.swift": (3, "WidgetTapCatcher lies on the garage's bar and the rows' ticking line (AlarmCompactDoorRow), on the rail's line "
-                                            "(AlarmHouseRail) and on a pressed key's ring; Stop, live with its ring, takes the tap itself"),
+    "Shared/WidgetProgressViews.swift": (1, "Stop's ring, in the label of the live key, which takes the tap itself"),
     "Shared/CpConfirmStepView.swift": (1, "in the question, under its catcher (waitingLook)"),
     "Shared/CpCard/CpCardView.swift": (1, "CpWidgetTapCatcher on the widget's countdown"),
     "Shared/CpLiveIslandViews.swift": (3, "CpLiveTapCatcher on the clock and the bar; the minimal ring has no key"),
@@ -52,7 +51,7 @@ NO_HIT_TESTING = {
     "HearthWidgets/ReadableConceptWidget.swift": "the concept widget (Debug)",
 }
 # What a `.waitingLook` may lay over its content: a catcher that takes the tap and does nothing.
-CATCHERS = r"\{\s*(?:CpWidgetTapCatcher\(\)|WidgetTapCatcher\(kind: [\w.]+\)|stampCatcher)\s*\}"
+CATCHERS = r"\{\s*(?:CpWidgetTapCatcher\(\)|WidgetTapCatcher\(kind: [\w.]+\))\s*\}"
 # The DEBUG-only harness and probe sources are not shipping UI.
 SKIP_FILES = {"Shared/TapProbe.swift", "Shared/TapMatrixSeams.swift"}
 PATTERNS = [

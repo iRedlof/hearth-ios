@@ -26,8 +26,7 @@ struct WidgetFormsFitTests {
         return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)).rounded(.up) + 1
     }
 
-    /// Every PR-1 line set: the garage's and the lock's held lines, and their working forms
-    /// (measured with the widest elapsed time a step shows, "0:59").
+    /// Every PR-1 line set: the garage's and the lock's held lines, and their working forms.
     private static var heldSets: [[String]] {
         var sets: [[String]] = [[garageStillMoving, "Still moving"]]
         for action in WidgetProgressAction.allCases {
@@ -42,7 +41,7 @@ struct WidgetFormsFitTests {
         WidgetProgressAction.allCases.flatMap { action in
             [0, 4, 59].map { age in
                 let progress = WidgetProgress(action: action, startedAt: tap, name: "Front Door")
-                return widgetProgressForms(progress, now: tap.addingTimeInterval(age)).map { $0.text(now: tap.addingTimeInterval(age)) }
+                return widgetProgressForms(progress, now: tap.addingTimeInterval(age)).map { $0.words }
             }
         }
     }

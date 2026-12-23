@@ -878,7 +878,7 @@ for s in ({"tapText": "…$"}, {"waitText": "try again$"}, {"tapWorking": True},
 said_by = source("HearthKit/Sources/HearthKit/CpConfirmSending.swift")
 for w in {w for pair in words.values() for w in pair}: assert f'"{w}"' in said_by or f'"{w}"' in source("HearthKit/Sources/HearthKit/CpLiveWorkingStep.swift"), w
 key, alarm, row = source("Shared/Panels/BeaconPanelKey.swift"), source("Shared/AlarmBeaconView.swift"), source("Shared/AlarmCompactDoorRow.swift")
-assert "ringSize: CGFloat = 13\n" in key and "keyIconGap: CGFloat = 5\n" in source("Shared/Panels/PanelMetrics.swift") and all("ringGap: CGFloat = 5\n" in f for f in (alarm, row))
+assert "ringSize: CGFloat = 13\n" in key and "keyIconGap: CGFloat = 5\n" in source("Shared/Panels/PanelMetrics.swift") and "ringGap: CGFloat = 5\n" in row and "ringGap" not in alarm
 assert "var size: CGFloat = 13\n" in source("Shared/WidgetProgressViews.swift") and "size: layout.buttonTextSize)" in row and "buttonTextSize = 12.0\n" in source("HearthKit/Sources/HearthKit/AlarmDoorRowsLayout.swift")
 assert "static let ringGap: CGFloat = 5, ringSize: CGFloat = 13\n" in eng
 label = alarm[alarm.index("private func actionLabel("):]; assert "ring" not in label[:label.index("\n    }\n")], "the arm keys draw a ring now"

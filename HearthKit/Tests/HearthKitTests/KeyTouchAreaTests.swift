@@ -199,11 +199,10 @@ struct KeyTouchAreaTests {
         let trailing = try #require(row.range(of: "            trailing()\n        }"))
         let end = try #require(row[trailing.upperBound...].range(of: ".accessibilityLabel(accessibilityText)"))
         let after = row[trailing.upperBound..<end.lowerBound]
-        // Only the background and, in it, the travel bar's layer (behind the key, so it takes none of its area) are clipped, each inside
-        // its own braces: a clip at the row's own indentation would hold the key.
-        #expect(after.components(separatedBy: ".clipShape(").count == 4, "the background's, the bar's and the bar's layer's")
+        // Only the background is clipped, inside its own braces: a clip at the row's own indentation would hold the key.
+        #expect(after.components(separatedBy: ".clipShape(").count == 2, "the background's")
         #expect(!after.contains("\n        .clipShape(") && !after.contains("\n        .clipped("))
-        #expect(after.contains("            if let travel {\n                Color.clear.overlay(alignment: .bottom) {") && !after.contains("\n        .overlay"))
+        #expect(!after.contains("\n        .overlay"))
     }
 
     @Test("The title's own touch area ends with the title, so it never meets a key's (F-109b)")

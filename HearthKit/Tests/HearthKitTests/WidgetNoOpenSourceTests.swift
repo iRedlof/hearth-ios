@@ -95,8 +95,7 @@ struct WidgetNoOpenSourceTests {
             }
         }
         #expect(users == ["Shared/WaitingLook.swift"])
-        for (path, catcher) in [("Shared/BeaconFreshness.swift", ".waitingLook(interactionsEnabled) { stampCatcher }"),
-                                ("Shared/CpCard/CpCardView.swift", ".waitingLook(card.surface == .widget) { CpWidgetTapCatcher() }"),
+        for (path, catcher) in [("Shared/CpCard/CpCardView.swift", ".waitingLook(card.surface == .widget) { CpWidgetTapCatcher() }"),
                                 ("Shared/Panels/LightsTile.swift", ".waitingLook(pending) { WidgetTapCatcher(kind: LightsPageStore.widgetKind) }"),
                                 ("Shared/CpConfirmStepView.swift", ".waitingLook { CpWidgetTapCatcher() }")] {
             #expect(try Self.source(path).contains(catcher), "\(path)")
@@ -106,23 +105,62 @@ struct WidgetNoOpenSourceTests {
         #expect(try Self.source("HearthWidgets/HearthWidgetBundle.swift").contains("lightsRedrawDates(remaining: result.remaining, after: now)"))
     }
 
-    /// A system timer lets a tap reach a key close by as well: one on the garage's travel bar armed the home (2026-12-23).
-    @Test("The door rows' moving bar and ticking line lie under the widget's catcher, and under no key's touch area")
+    /// iOS gives a tap on its own timers and waiting look to a key close by: on the garage's moving bar three taps out of three
+    /// disarmed the home, with a catcher laid over it (QA-370, 2026-12-23). So no card whose keys arm, disarm, lock, unlock, open or
+    /// close draws one outside a key: only the ring in Stop, a real key, moves. Every widget file is read, so a new one anywhere fails
+    /// here until it stands inside a key, or is listed with no such key on its card and its own taps on the Simulator.
+    @Test("No card with a key that arms, locks or opens draws a system timer or waiting look outside a key (QA-370)")
+    func nothingMovesBesideACommandKey() throws {
+        let moving = /ProgressView\(|style: ?\.(timer|relative|offset)|Text\(timerInterval:|TimelineView|invalidatableContent|\.waitingLook/
+        let commandKey = /\b(Alarm|Arm|Disarm|Lock|Unlock|Door|Garage)\w*Intent\(/
+        // How many lines of each file draw one. ChargePoint's and the Lights card's keys do none of the six.
+        let listed = ["Shared/WidgetProgressViews.swift": 1,      // Stop's ring, checked below
+                      "Shared/WaitingLook.swift": 1,              // the look itself
+                      "Shared/Panels/LightsTile.swift": 1,        // a waiting light
+                      "Shared/Panels/BeaconPanelKey.swift": 2,    // inside a key: its ring
+                      "Shared/CpCard/CpCardView.swift": 2, "Shared/CpConfirmStepView.swift": 2, "Shared/CpLiveIslandViews.swift": 3]
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        var found: [String: Int] = [:], rings: [String: Int] = [:], withKeys: Set<String> = []
+        for folder in ["Shared", "HearthWidgets"] {
+            let files = try #require(FileManager.default.enumerator(atPath: root.appendingPathComponent(folder).path))
+            for case let file as String in files where file.hasSuffix(".swift") {
+                let path = "\(folder)/\(file)", lines = try Self.code(path).components(separatedBy: "\n")
+                let count = lines.filter { $0.contains(moving) }.count
+                if count > 0 { found[path] = count }
+                let ring = lines.filter { $0.contains("WidgetProgressRing(") }.count
+                if ring > 0 { rings[path] = ring }
+                if lines.contains(where: { $0.contains(commandKey) }) { withKeys.insert(path) }
+            }
+        }
+        #expect(found == listed)
+        #expect(withKeys.isSuperset(of: ["Shared/AlarmBeaconView.swift", "Shared/AlarmGarageRowView.swift"]))
+        #expect(withKeys.isDisjoint(with: listed.keys), "a timer or waiting look in a file with such a key")
+        // The ring stands in the compact row's key label, and only a real key asks for it: Stop. "Locking…" and a garage that can't
+        // stop are labels, no controls, so they say it in words only.
+        #expect(try Self.block(Self.code("Shared/WidgetProgressViews.swift"), from: "struct WidgetProgressRing").contains("ProgressView(timerInterval: range"))
+        #expect(rings == ["Shared/AlarmCompactDoorRow.swift": 1])
+        #expect(try Self.block(Self.code("Shared/AlarmCompactDoorRow.swift"), from: "struct AlarmCompactDoorLabel").contains("WidgetProgressRing("))
+        let garage = try Self.code("Shared/AlarmGarageRowView.swift")
+        let asks = garage.components(separatedBy: "\n").filter { $0.contains("progress") && $0.contains("ring") }
+        #expect(asks.count == 1 && asks[0].contains("label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)"))
+        let key = try #require(garage.range(of: "GrownKey(intent: DoorActionIntent(")), ring = try #require(garage.range(of: "ring: action == .stop"))
+        #expect(key.upperBound < ring.lowerBound && !garage[key.upperBound..<ring.lowerBound].contains("} else"))
+        #expect(!(try Self.code("Shared/AlarmBeaconView.swift")).contains("ring:"))
+    }
+
+    /// A file's code without its line comments.
+    static func code(_ path: String) throws -> String {
+        try source(path).components(separatedBy: "\n").map { $0.components(separatedBy: "//")[0] }.joined(separator: "\n")
+    }
+
+    /// ChargePoint's countdown and working key still move outside a control: its catcher lies on them.
+    @Test("What still moves outside a control lies under the widget's catcher")
     func movingTimersAreCaught() throws {
-        let row = try Self.source("Shared/AlarmCompactDoorRow.swift")
-        #expect(row.contains("WidgetTravelBar(range: travel, tint: ink).overlay { WidgetTapCatcher(kind: LockStepRuntime.kind) }"))
-        let line = try #require(row.range(of: "WidgetFormsText(forms: stepLine"))
-        #expect(row[line.upperBound...].prefix(400).contains(".overlay { WidgetTapCatcher(kind: LockStepRuntime.kind) }"))
-        for (path, moving) in [("Shared/AlarmHouseRail.swift", ".overlay { WidgetTapCatcher(kind: LockStepRuntime.kind) }"),
-                               ("Shared/AlarmGarageRowView.swift", "ring: progress.ring).overlay { WidgetTapCatcher(kind: Self.kind) }"),
-                               ("Shared/AlarmBeaconView.swift", "ring: progress.ring).overlay { WidgetTapCatcher(kind: Self.kind) }"),
-                               ("Shared/CpCard/CpCardView.swift", ".overlay { if isCountdown, card.surface == .widget { CpWidgetTapCatcher() } }"),
+        for (path, moving) in [("Shared/CpCard/CpCardView.swift", ".overlay { if isCountdown, card.surface == .widget { CpWidgetTapCatcher() } }"),
                                ("Shared/CpCard/CpCardView.swift", ".overlay { if card.surface == .widget { CpWidgetTapCatcher() } }")] {
             #expect(try Self.source(path).contains(moving), "\(path)")
         }
-        // Behind the row's content: over it, it would take the lower edge of Stop's touch area.
-        let back = try #require(row.range(of: "        .background {")), bar = try #require(row.range(of: "WidgetTravelBar("))
-        #expect(back.lowerBound < bar.lowerBound && !row.contains(".allowsHitTesting("))
     }
 
     @Test("The ↻ ring holds no invalidatable content (it would lose its tap to the catcher, #284)")
@@ -131,7 +169,7 @@ struct WidgetNoOpenSourceTests {
         let label = try #require(freshness.range(of: "private var refreshLabel: some View {"))
         let end = try #require(freshness[label.upperBound...].range(of: "\n    }\n"))
         #expect(!freshness[label.upperBound..<end.lowerBound].contains(".invalidatableContent(") && !freshness[label.upperBound..<end.lowerBound].contains(".waitingLook"))
-        #expect(freshness[..<label.lowerBound].contains(".waitingLook("), "the stamp keeps the waiting look")
+        #expect(!(try Self.code("Shared/BeaconFreshness.swift")).contains(".waitingLook"), "nor does the stamp (QA-370)")
         // For every widget, never only ChargePoint's (#284 made it ChargePoint-only; restored here).
         #expect(!freshness.contains(".invalidatableContent(isChargePoint)") && !freshness.contains("isChargePoint"))
         // And the ↻ is a real Button target on every widget: the ring is its label.

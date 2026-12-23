@@ -12,7 +12,6 @@ struct WidgetUnusableKeySourceTests {
         "Shared/WidgetGalleryView.swift",              // the app's own picture of a widget
         "Shared/ParityCatalog.swift",                  // DEBUG pictures in the app
         "HearthWidgets/ReadableConceptWidget.swift",   // a DEBUG-only widget without keys
-        "Shared/AlarmCompactDoorRow.swift",            // the travel bar's own layer, over the row: the key under it takes the tap
     ]
 
     static func code() throws -> [(path: String, lines: [(number: Int, text: String)])] {
