@@ -524,9 +524,10 @@ isn't in the repository, and without it the plan, the assembler and the gate ref
 - **It is no proof that the owner said yes.** `"by": "owner"` is a word in a file. The agents here work through the owner's own GitHub
   account, so neither a commit's author nor an approval by that account shows who decided. The switch prevents accidents, no more. It is
   added only after the owner's own message in the main chat, never on an agent's word.
-- It names one app commit and one TestFlight build number. The tested commit is that app and this file alone; the commit that adds or
-  changes the file changes nothing else. The build number is the release workflow's run number, so a second dispatch is refused.
-- After a failed dispatch a later commit may change the file, and only it, to the next number; the taps stay good.
+- It names one app commit and one TestFlight build number. The tested commit is that app and this file alone; the one commit
+  that writes the file changes nothing else. The build number is the release workflow's run number, so a second dispatch is refused.
+- **No renewal.** The file at the release is the one the taps were made under, to the byte: another TestFlight, app, build or end date is
+  another permission. A failed dispatch is run again as the same run, which keeps its number, or the record is lost.
 - Dates count only as YYYY-MM-DD, for seven days at most, and a committed record without a shard uses the file up.
 
 ### 10.2 Review fixes (independent review of 6df865b1, 2026-12-21)

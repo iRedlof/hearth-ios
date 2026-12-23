@@ -86,8 +86,8 @@ def runs_said(rec, runs):
            + (f"; not judged: {'; '.join(r['notJudged'])}" if r.get("notJudged") else "") for r in runs]
 
 
-def hosts(rec):
-    """Where it ran, for the log and the summary: said, never left to be found out."""
+def hosts(rec, permit=None):
+    """Where it ran, for the log and the summary: said, never left to be found out. `permit`: version B's file in force at this release (mac_only.refusal)."""
     ci, b = rec.get("ci"), rec.get("build") or {}
     built = f"Tested build: {b.get('configuration')}, by {b.get('xcode')}. Release build: {rec.get('releaseBuild')}."
     if not ci:
@@ -100,16 +100,16 @@ def hosts(rec):
     on = {place: (rec.get("ranOn") or {}).get(place) or {} for place in ("github", "mac")}
     said = {place: f"{v.get('cases')} of {(rec.get('cases') or {}).get('total')} cases ran on {name} ({', '.join(v.get('surfaces') or [])})"
             for (place, v), name in zip(on.items(), ("GitHub", "the Mac"))}
-    only = ci.get("macOnly") or {}
     first = [f"NO TAP OF THIS RECORD WAS MADE ON A MACHINE OF GITHUB'S: all of them on our own Mac. docs/tap-matrix/mac-only.json says the owner "
-             f"allowed it for {only.get('testflight')} only, on {only.get('date')}: \"{only.get('ruling')}\". That file is no proof of it."] if ci.get("shardCount") == 0 else []
+             f"allowed it for {permit['testflight']} only, build {permit['build']}, from {permit['date']} until {permit['until']}: \"{permit['ruling']}\". "
+             "That file is no proof of it."] if permit else []
     return first + [(f"A Mac run on GitHub's build: {said['github']}; {said['mac']}, on its own word" if mac else f"A run on GitHub: {said['github']}")
             + f". {ci.get('shardCount')} GitHub shard(s)" + (f" and {len(mac.get('parts') or [])} part(s) of the Mac's" if mac else "")
             + f", all on one build, with {rec.get('xcode')}, {rec.get('runtime')}.", built] + (["Run again: " + "; ".join(again) + "."] if again else []) \
         + (["Repeated after it had finished, because a case could not be judged:", *repeated] if repeated else [])
 
 
-def summary(sha, x, rec, overrides, runs, kept, proven):
+def summary(sha, x, rec, overrides, runs, kept, proven, permit=None):
     """I2: every override, by row, in the log and (on Actions) the job summary."""
     scoped = []
     if rec.get("scope"):
@@ -118,7 +118,7 @@ def summary(sha, x, rec, overrides, runs, kept, proven):
                   f"Not gated: {', '.join(o.get('surfaces', []))} ({o.get('rows')} rows): {o.get('why')}. "
                   "The next release needs the full matrix.",
                   f"Out-of-scope controls on the gated cards, not tapped: {(rec.get('outOfScopeNotTapped') or {}).get('count', 0)}."]
-    where = hosts(rec)   # first: nobody should have to look for how much of it GitHub ran
+    where = hosts(rec, permit)   # first: nobody should have to look for how much of it GitHub ran
     lines = where[:1] + scoped + [f"tap-matrix gate: {sha[:12]} is covered by releases/ios/{x}.json "
              f"({rec.get('cases', {}).get('total')} cases, build {str((rec.get('build') or {}).get('app'))[:12]}, "
              f"{rec.get('endedAt')}).", *where[1:], *runs_said(rec, runs), kept, *proven,
@@ -300,7 +300,7 @@ def main():
         if git(repo, "merge-base", "--is-ancestor", x, sha, check=False).returncode != 0:
             continue
         changed = [f for f in git(repo, "diff", "--no-renames", "-z", "--name-only", x, sha).stdout.split("\0") if f]
-        # (The file of version B may change after the taps, to the next build number: only for a record without a shard, and judged below.)
+        # (A record without a shard whose version-B file changed is refused below, by mac_only.refusal, which says what changed.)
         more = {mac_only.FILE} if mac_only.FILE in changed and no_shard(git(repo, "show", f"{sha}:releases/ios/{x}.json", check=False).stdout) else set()
         if set(changed) <= record_files(x) | more:
             candidates.append(x)
@@ -344,13 +344,13 @@ def main():
     for x in candidates:
         raw = subprocess.run(["git", "-C", repo, "show", f"{sha}:releases/ios/{x}.json"], capture_output=True, check=True).stdout
         rec = json.loads(raw)
-        why, runs = [], []
+        why, runs, permit = [], [], None
         # A hosted run's record: from GitHub, at its exact bytes. A Mac record only as one PR's own proof.
         if "ci" in rec or str(rec.get("runner", "")).startswith("github-actions"):
             import ci_provenance  # noqa: E402  (here, so a copy of this script alone still runs a Mac record)
             alone = isinstance(rec.get("ci"), dict) and rec["ci"].get("shardCount") == 0
             if alone:   # version B: off unless the commit holds its file (mac_only.py)
-                _, no = mac_only.refusal(
+                permit, no = mac_only.refusal(
                     show(x, mac_only.FILE), at_commit(mac_only.FILE), rec["ci"], datetime.datetime.now(datetime.timezone.utc).date(),
                     mac_only.release_build(os.environ), [r for name, _, r in held if name != x],
                     lambda app: mac_only.commit_fault(lambda *a: git(repo, *a, check=False), app, x, sha))
@@ -441,7 +441,7 @@ def main():
                 continue
             why.append(f"row {rid}: verdict {verdict!r} is not allowed")
         if not why:
-            summary(sha, x, rec, overrides, runs, kept, proven)
+            summary(sha, x, rec, overrides, runs, kept, proven, permit)
             return 0
         reasons.append(f"{x[:12]}: " + "; ".join(why[:6]))
     return refuse("no passing record: " + " | ".join(reasons))

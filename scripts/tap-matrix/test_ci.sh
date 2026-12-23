@@ -958,8 +958,10 @@ y = json.load(open(sys.argv[1])); y["app"] = sys.argv[2]; exec(sys.argv[3])
 if y is not None: open("docs/tap-matrix/mac-only.json", "w").write(y if isinstance(y, str) else json.dumps(y))
 PY
 }
+tomorrow="$(python3 -I -c 'import datetime as d; print(d.datetime.now(d.timezone.utc).date() + d.timedelta(1))')"
+yesterday="$(python3 -I -c 'import datetime as d; print(d.datetime.now(d.timezone.utc).date() - d.timedelta(1))')"
 noshard="$joined"'; jobs[2:4]=[{"name": "shard ${{ matrix.shard }}/${{ needs.plan.outputs.count }}", "id": 11, "conclusion": "skipped", "runner_name": "", "runner_group_name": ""}]'
-says="^NO TAP OF THIS RECORD WAS MADE ON A MACHINE OF GITHUB'S: all of them on our own Mac. docs/tap-matrix/mac-only.json says the owner allowed it for TF TEST only, on .*TEST WORDS.*no proof of it"
+says="^NO TAP OF THIS RECORD WAS MADE ON A MACHINE OF GITHUB'S: all of them on our own Mac. docs/tap-matrix/mac-only.json says the owner allowed it for TF TEST only, build 102, from $(date -u +%F) until $(date -u +%F): .TEST WORDS.*no proof of it"
 alone_ pass; gate 0 "version B with its file, for this app and this build: accepted, and the summary says so first" "$says" "$noshard"
 gate 1 "... never where attested records are required" "part of it ran on the Mac" "$noshard" --require-attested
 gate 1 "... not when GitHub's build failed" "its build job didn't pass" "$noshard"'; jobs[1]["conclusion"]="failure"'
@@ -984,11 +986,18 @@ refused_ "... a file that came with another change" "and that file alone" pass "
 refused_ "... a record with other words than the file's" "aren't docs/tap-matrix/mac-only.json's" pass 'r["ci"]["macOnly"]["ruling"]="other"'
 refused_ "... a record that says a tap was GitHub's" "how many of its cases ran where" pass 'r["ranOn"]["github"]["cases"]=1; r["ranOn"]["mac"]["cases"]-=1'
 refused_ "... a second release on such a file" "was for one release, and an earlier record used it" pass "" "" 'python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); r[\"result\"]=\"failed\"; json.dump(r, open(sys.argv[2],\"w\"))" "$t/rec-alone.json" "releases/ios/$(printf "e%.0s" $(seq 1 40)).json"'
-# A dispatch that failed used its number up: the file alone may change to the next one, and the taps stay good.
-alone_ pass "" "" "" 'put_ "y[\"build\"]=\"103\""'; gate 1 "the file changed to the next build: the old number is refused" "is for build 103, and this is build 102" "$noshard"
-export GITHUB_RUN_NUMBER=103; gate 0 "... and the next build is accepted, on the same taps" "$says" "$noshard"
-refused_ "... not when that commit changes something else" "covers" pass "" "" "" 'put_ "y[\"build\"]=\"103\""; echo other > docs/more.txt'
-refused_ "... nor when it is for another app then" "for another app now" pass "" "" "" "put_ 'y[\"build\"]=\"103\"; y[\"app\"]=\"$X0\"'"
+# No renewal: any difference between the file the taps were made under and the one at the release is refused, and named.
+renew_() { refused_ "... no renewal: $1" "$2" pass "" "" "" "$3"; }
+renew_ "another TestFlight" "there is no renewal (testflight: 'TF TEST' then, 'TF OTHER' now)" "put_ 'y[\"testflight\"]=\"TF OTHER\"'"
+renew_ "another app" "there is no renewal (app: '[0-9a-f]*' then, '$X0' now)" "put_ 'y[\"app\"]=\"$X0\"'"
+renew_ "another build" "there is no renewal (build: '102' then, '103' now)" "put_ 'y[\"build\"]=\"103\"'"
+export GITHUB_RUN_NUMBER=103; gate 1 "... not in that build either" "there is no renewal (build: '102' then, '103' now)" "$noshard"; export GITHUB_RUN_NUMBER=102
+renew_ "a later end" "there is no renewal (until: '$(date -u +%F)' then, '$tomorrow' now)" "put_ 'y[\"until\"]=\"$tomorrow\"'"
+renew_ "another first day" "there is no renewal (date: '$(date -u +%F)' then, '$yesterday' now)" "put_ 'y[\"date\"]=\"$yesterday\"'"
+renew_ "other words" "there is no renewal (ruling: 'TEST WORDS' then, 'OTHER' now)" "put_ 'y[\"ruling\"]=\"OTHER\"'"
+renew_ "the same, written differently" "there is no renewal (how it is written)" 'echo >> docs/tap-matrix/mac-only.json'
+renew_ "changed and changed back" "has to be written once, by one commit, and 3 did" 'cp docs/tap-matrix/mac-only.json "$t/was.json"; echo >> docs/tap-matrix/mac-only.json; git commit -qam "there"; cp "$t/was.json" docs/tap-matrix/mac-only.json'
+refused_ "... nor with another change beside it" "covers" pass "" "" "" 'echo >> docs/tap-matrix/mac-only.json; echo other > docs/more.txt'
 refused_ "... nor when the file is gone again" "at least one shard of GitHub's has to succeed" pass "" "" "" 'rm docs/tap-matrix/mac-only.json'
 unset GITHUB_WORKFLOW_REF GITHUB_RUN_NUMBER gate_tool; X="$X0"; Y="$Y0"
 edit 'pass'; git checkout -q -B with-shard "$Y"; echo '{}' > docs/tap-matrix/mac-only.json; git add -A; git commit -qm "a switch beside a record with shards"; Y="$(git rev-parse HEAD)"

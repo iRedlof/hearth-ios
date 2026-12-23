@@ -13,8 +13,10 @@ agent's word, and a reviewer reads it.
  "app": <the full sha of the commit that is released, the one this file is added to>, "build": <its TestFlight build number, "102">}
 
 The tested commit is `app` and this file, nothing else. The build number is the release workflow's own run number, which GitHub gives every step: a
-second dispatch has another one and is refused. A dispatch that failed has used its number up: then a later commit may change this file, and only it,
-to the next number (again on the owner's own message), and the taps stay good.
+second dispatch has another one and is refused.
+
+NO RENEWAL. Once the taps are made the file stays as it is, to the byte: another TestFlight, app, build, date or end is another permission, and that
+takes the owner's word and a new run. So a dispatch that failed is run again as the same run, which keeps its number, or the record is lost.
 
 What stays: GitHub makes the build, the plan and the record, and signs it; its plan, build and assemble jobs have to pass. What is lost: no tap was
 made on a machine that isn't ours. The gate's summary says so first. For one release: a committed record without a shard uses it up.
@@ -77,16 +79,21 @@ def commit_fault(git, app, x, sha):
     if git("merge-base", "--is-ancestor", app, x).returncode != 0 or changed(app, x) != {FILE}:
         return f"the tested commit {x[:12]} isn't {app[:12]}, which {FILE} names, and that file alone"
     log = git("rev-list", "--full-history", f"{app}..{sha}", "--", FILE)
-    if log.returncode != 0 or not log.stdout.split():
-        return f"the commits that wrote {FILE} can't be read"
-    for c in log.stdout.split():
-        if changed(f"{c}^1", c) != {FILE}:
-            return f"{c[:12]} writes {FILE} and changes something else too"
+    wrote = log.stdout.split() if log.returncode == 0 else []
+    if len(wrote) != 1:
+        return f"{FILE} has to be written once, by one commit, and {len(wrote)} did"
+    if changed(f"{wrote[0]}^1", wrote[0]) != {FILE}:
+        return f"{wrote[0][:12]} writes {FILE} and changes something else too"
     return None
 
 
+def differs(was, said):
+    """What the file said when the taps were made and what it says now, by name."""
+    return "; ".join(f"{k}: {was.get(k)!r} then, {said.get(k)!r} now" for k in sorted({*was, *said}) if was.get(k) != said.get(k)) or "how it is written"
+
+
 def refusal(tested, now, ci, today, build, earlier, commits):
-    """(what the file says now, None), or (None, why a record without any shard doesn't count). `tested` and `now`: the file at the record's commit
+    """(the permission in force, which the summary prints, None), or (None, why a record without any shard doesn't count). `tested` and `now`: the file at the record's commit
     and at the release's; `today`: a date (UTC); `build`: release_build(); `earlier`: every other record there ever was, None when they can't be
     read; `commits(app)`: commit_fault's answer."""
     was, why = allowed(tested)
@@ -97,8 +104,8 @@ def refusal(tested, now, ci, today, build, earlier, commits):
         return None, "it has no shard and no part of the Mac's"
     if ci.get("macOnly") != was:
         return None, f"its words on running without GitHub aren't {FILE}'s"
-    if said["app"] != was["app"]:
-        return None, f"{FILE} is for another app now than when it was tested"
+    if tested != now:
+        return None, f"{FILE} isn't the one the taps were made under, and there is no renewal ({differs(was, said)})"
     if fault := commits(said["app"]):
         return None, fault
     if not day(said["date"]) <= today <= day(said["until"]):
