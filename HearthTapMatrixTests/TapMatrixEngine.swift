@@ -1331,24 +1331,26 @@ final class TapMatrix {
             let began = Date(), now = began.timeIntervalSince1970
             guard let due, !Self.clearOfRead(due: due, now: now, needs: needs) else { return nil }
             heldLast = true
-            let from = stubSeq(), until = max(due, now) + Self.catcherReadLimit
-            var came = false
-            func listen(until: Double) {
-                while !came, Date().timeIntervalSince1970 < until { Thread.sleep(forTimeInterval: 1); came = stubLog(since: from).cardReads > 0 }
+            // The draw after the read writes the next time.
+            func redrawn(until: Double) -> Bool {
+                while Date().timeIntervalSince1970 < until {
+                    Thread.sleep(forTimeInterval: 1)
+                    if case .at(let next?) = cardRead(), next != due { return true }
+                }
+                return false
             }
-            listen(until: until)
+            var came = redrawn(until: max(due, now) + Self.catcherReadLimit)
             if !came {
                 guard !opened, launches + 1 + Self.nearLaunchReserve <= Render.maxLaunchesPerTest else {
-                    return "NOT TAPPED, not run: ChargePoint's card didn't read when it was due, nor after Hearth was opened, or there was no launch left for it"
+                    return "NOT TAPPED, not run: ChargePoint's card didn't read when it was due, and Hearth couldn't be opened for it (again)"
                 }
                 opened = true
                 listenAfterTheLast(); caseStart(); reseed()
-                listen(until: Date().timeIntervalSince1970 + 40)
+                came = redrawn(until: Date().timeIntervalSince1970 + 40)
             }
             NSLog("TAPMATRIX-HOLD ChargePoint's own read was due %.0f s from then: %@ after %.0f s%@", due - now, came ? "it came" : "none",
                   Date().timeIntervalSince(began), opened ? ", Hearth was opened for it" : "")
-            guard came || !opened else { return "NOT TAPPED, not run: ChargePoint's card didn't read in 40 s after Hearth was opened" }
-            Thread.sleep(forTimeInterval: 2)   // the draw writes its next time after the read
+            guard came else { return "NOT TAPPED, not run: ChargePoint's card didn't read in 40 s after Hearth was opened" }
         }
         return "NOT TAPPED, not run: ChargePoint's card read three times and was due again each time"
     }
