@@ -97,7 +97,7 @@ public struct GoodnightRuntime: Sendable {
         var doors = GoodnightDoors(haConfig: haConfig, covers: plan.covers, lockedID: lock.outcome == .done ? plan.lockId : nil,
                                    lockName: lockName, names: start.names)
         // Its failure is only said: the Arm is sent whatever it finds.
-        if !doors.isEmpty { doors.look(try? await client.allStatesJson(), closed: Self.closed(garages)) }
+        if !doors.isEmpty { doors.look(await readDoors(), closed: Self.closed(garages)) }
         var alarm = await arm(plan.armMode, start)
         steps.alarm = alarm.outcome
         await tell()
@@ -116,6 +116,16 @@ public struct GoodnightRuntime: Sendable {
                                 keptWentOff: lights.wentOff.map(\.name), untoldLights: lights.untold, rememberedLights: lights.remembered,
                                 openCovers: openCovers, doorNotes: doors.notes, tapsLost: tapsLost(plan),
                                 lockName: lockName), garages.map(\.id) + lights.ids)
+    }
+
+    /// The Arm waits no longer than this for the doors, which only change the words.
+    private static let doorsLimit = Duration.seconds(3)
+
+    /// nil: failed, or not there in time.
+    private func readDoors() async -> String? {
+        let json = Noted<String>()
+        await waitAtMost(Self.doorsLimit) { [client] in json.value = try? await client.allStatesJson() }
+        return json.value
     }
 
     /// The run's doors and alarm, by the names its notification uses. The lights aren't in it.
@@ -224,6 +234,8 @@ public struct GoodnightRuntime: Sendable {
         var outcome: GoodnightOutcome
         /// Not a garage as far as Home Assistant says, and open: only named.
         var untypedOpen = false
+        /// The same, but closing: named if it doesn't end closed.
+        var untyped = false
         /// This run's Close may have arrived, so nobody can say it was left alone.
         var sent = false
         /// Home Assistant took it. Not known, an open garage may only not have heard of it yet.
@@ -272,7 +284,7 @@ public struct GoodnightRuntime: Sendable {
     }
 
     /// A picked cover Home Assistant gives no type: it may be a garage, so it is named if it is open, and
-    /// a step not done if it can't be read. nil: closed, or one of another type.
+    /// a step not done if it can't be read. One already closing has only its end missing. nil: closed, or one of another type.
     private static func untyped(_ id: String, _ json: String) -> GarageStep? {
         let row = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
         let attributes = row?["attributes"] as? [String: Any]
@@ -280,7 +292,8 @@ public struct GoodnightRuntime: Sendable {
         // Always by name: "the garage" is another one.
         var step = GarageStep(id: id, name: attributes?["friendly_name"] as? String ?? doorFallbackName(id), hasOwnName: true, outcome: .unread)
         switch row?["state"] as? String {
-        case "closed", "closing": return nil
+        case "closed": return nil
+        case "closing": (step.outcome, step.untyped) = (.noAnswer, true)
         case "open", "opening": (step.outcome, step.untypedOpen) = (.done, true)
         default: break
         }
@@ -555,6 +568,7 @@ public struct GoodnightRuntime: Sendable {
             var garage = garage
             switch garage.shown {
             case "closing": garage.outcome = .closing
+            case "open" where garage.untyped, "opening" where garage.untyped: (garage.outcome, garage.untypedOpen) = (.done, true)
             // Opened by the person after this run's Close.
             case "open", "opening": if garage.sent, left(garage.id) != nil { garage.outcome = .notDone } else if garage.accepted { garage.outcome = .didntClose }
             default: break

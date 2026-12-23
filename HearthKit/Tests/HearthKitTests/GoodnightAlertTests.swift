@@ -313,10 +313,50 @@ struct GoodnightAlertTests {
             #expect(house.paths.isEmpty)
         }
     }
+    /// Paused with its notice on the way to iOS, and replaced: the newer run gets its own back, also from an old run's end.
+    @Test(arguments: [false, true]) func aReplacedRunsLateWriteGivesTheNewerRunItsNoticeBack(atItsEnd: Bool) async throws {
+        let (house, phone, once) = (House(), Phone(), Counter())
+        let clock = house.clock()
+        @Sendable func replaced() {
+            guard once.next() == 1 else { return }
+            house.pass(31)
+            let id = try! phone.store.begin(now: clock.now)!.id
+            #expect(try! phone.store.shows(id, open: ["Test Door"], dueAt: clock.now.addingTimeInterval(200), now: clock.now))
+        }
+        let alert = GoodnightAlert(show: { notice, after in
+            if !atItsEnd, phone.every.count == 1 { replaced() }
+            await phone.alert.show(notice, after)
+        }, remove: {
+            if atItsEnd, house.isArmed { replaced() }
+            await phone.alert.remove()
+        })
+        _ = await alert.covering(clock, home: "home", store: phone.store, steps: ["the garage", "the alarm"]) { await house.run(clock: clock, ours: $0, open: $1) }
+        #expect(once.next() > 1)
+        #expect(phone.every.last == "in 200: Goodnight may not have finished. Check Test Door.")
+        #expect(try phone.store.current().running, "and it is still going")
+    }
+
+    /// iOS takes no notice until the Arm has gone: the Arm doesn't wait for it, and the late one never comes over the end's.
+    @Test func theArmDoesntWaitForIOSToTakeANotice() async throws {
+        let (house, phone, held) = (House(), Phone(), Counter())
+        house.onItsWay = { if $0.hasSuffix(Self.night) { _ = held.next() } }
+        var alert = GoodnightAlert(show: { notice, after in
+            for _ in 0..<2_000 where held.count == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+            await phone.alert.show(notice, after)
+        }, remove: { await phone.alert.remove() })
+        #expect(alert.scheduleLimit == .seconds(2))
+        alert.scheduleLimit = .milliseconds(20)
+        let clock = house.clock(), began = Date()
+        let answer = await alert.covering(clock, home: "home", store: phone.store, steps: ["the garage", "the alarm"]) { await house.run(clock: clock, ours: $0, open: $1) }
+        #expect(answer == "Goodnight completed successfully." && house.isArmed)
+        #expect(Date().timeIntervalSince(began) < 5)
+        #expect(phone.log == [Self.scheduled, "removed"])
+    }
     private final class Counter: @unchecked Sendable {
         private let lock = NSLock()
-        private var count = 0
-        func next() -> Int { lock.withLock { count += 1; return count } }
+        private var counted = 0
+        var count: Int { lock.withLock { counted } }
+        func next() -> Int { lock.withLock { counted += 1; return counted } }
     }
 
     /// The shared file fails while a run is going: it can't know it is still the one, so nothing more goes.

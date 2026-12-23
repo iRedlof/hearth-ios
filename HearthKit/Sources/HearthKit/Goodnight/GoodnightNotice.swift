@@ -28,7 +28,7 @@ extension GoodnightResult {
         switch alarm {
         case .done: return tapsLost ? .mayNotHaveFinished : nil
         case .disarmed: return nil          // as the person asked
-        case .notDone, .partly, .unread:
+        case .notDone, .partly, .unread, .closing, .didntClose:
             // Nothing says why, so where to look.
             return GoodnightNotice(title: GoodnightNotice.didntArm, body: "Check the alarm.")
         case .armedOther(let line): return .later(line)

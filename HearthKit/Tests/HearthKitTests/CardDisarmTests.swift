@@ -291,6 +291,24 @@ struct CardDisarmTests {
                               "now: Goodnight didn't finish / Door wasn't locked."])
     }
 
+    /// It isn't news again long after the run: by then the door may be locked, and only the alarm is told.
+    @Test(arguments: [(300.0, "now: Goodnight didn't finish / Door wasn't locked."), (7 * 3600, nil)] as [(TimeInterval, String?)])
+    func whatTheRunToldIsntNewsHoursLater(later: TimeInterval, says: String?) async throws {
+        let phone = Self.phone()
+        let id = try #require(try phone.runs.begin(now: House.tap)).id
+        #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
+        _ = try phone.runs.end(id, check: nil, untold: "Door wasn't locked.", confirmed: true, now: House.tap)
+        phone.house.set(House.panel, "armed_night")
+        phone.house.ignored = [House.panel]
+        phone.house.pass(12)
+        _ = await phone.disarm()
+        #expect(phone.notice == "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. Door wasn't locked.")
+        phone.house.pass(later)
+        phone.house.set(House.panel, "disarmed")
+        await phone.alert.settle(by: phone.house.alarmReading, home: "home", store: phone.runs, now: phone.house.clock().now)
+        #expect(phone.notice == says)
+    }
+
     /// One tap, one Disarm (F-63), whatever the panel shows after it, and none after a pause: paused before it
     /// goes, it never does; after it, someone's own Arm stands.
     @Test(arguments: ["armed_night", "arming", "armed_home", "armed_away"], [0.0, 60])

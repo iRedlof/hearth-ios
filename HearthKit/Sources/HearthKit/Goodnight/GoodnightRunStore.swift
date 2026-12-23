@@ -24,12 +24,16 @@ public struct GoodnightRunStore: Sendable {
         var superseded = false
         /// The person's Disarm meanwhile, which came after this run's Arm or stopped it.
         var disarm: GoodnightDisarm?
+        /// What its notice says and when it is due, for a replaced run that wrote over it. nil: not up yet.
+        var open: [String]?
+        var dueAt: Date?
     }
     private struct Stored: Codable {
         var run: Run?
         var check: GoodnightArmCheck?
         /// What the last run's notification says it didn't do, but for the alarm.
         var untold: String?
+        var untoldAt: Date?
         var endings: [String: Int] = [:]
     }
 
@@ -59,6 +63,22 @@ public struct GoodnightRunStore: Sendable {
         }
     }
 
+    /// Run `id` is about to put its notice up. false: another run has taken over, and the notice is that one's.
+    func shows(_ id: UUID, open: [String], dueAt: Date, now: Date) throws -> Bool {
+        try change { stored in
+            guard stored.run?.id == id else { return false }
+            stored.run?.heardAt = now
+            stored.run?.open = open
+            stored.run?.dueAt = dueAt
+            return true
+        }
+    }
+
+    /// The notice of the run that is going. nil: it has none yet.
+    func shown() throws -> (open: [String], dueAt: Date)? {
+        try change { stored in stored.run.flatMap { run in run.open.flatMap { open in run.dueAt.map { (open, $0) } } } }
+    }
+
     /// Whether a run is going, and the alarm still to be confirmed.
     func current() throws -> (running: Bool, check: GoodnightArmCheck?) { try change { ($0.run != nil, $0.check) } }
 
@@ -70,6 +90,8 @@ public struct GoodnightRunStore: Sendable {
         case waits(GoodnightArmCheck?)
         /// The check given no longer applies.
         case dropped
+        /// Another run has taken over: the notification is that one's.
+        case replaced
         /// The card's Disarm after this run's Arm failed: told now, and kept until the alarm is read off.
         case stillOn(GoodnightArmCheck)
     }
@@ -80,9 +102,10 @@ public struct GoodnightRunStore: Sendable {
     func end(_ id: UUID, check: GoodnightArmCheck?, arm: GoodnightArmCheck? = nil, seenOn: GoodnightArm.SeenOn? = nil,
              untold: String? = nil, confirmed: Bool, now: Date) throws -> End {
         try change { stored in
-            guard let run = stored.run, run.id == id else { return .dropped }
+            guard let run = stored.run, run.id == id else { return .replaced }
             stored.run = nil
             stored.untold = untold
+            stored.untoldAt = now
             if confirmed { Self.count(.confirmedInRun, &stored) }
             stored.check = nil
             if run.superseded { return .dropped }
@@ -129,6 +152,7 @@ public struct GoodnightRunStore: Sendable {
             guard stored.run == nil, (stored.check != nil) == alone else { return nil }
             stored.check = GoodnightArmCheck(GoodnightArm(entityID: arm.entityID, target: arm.target, sentAt: arm.sentAt), home: home,
                                              untold: stored.untold, now: now).disarming(.asked, now: now)
+            stored.check?.untoldAt = stored.untoldAt
             return stored.check
         }
     }

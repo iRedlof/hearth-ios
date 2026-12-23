@@ -111,7 +111,7 @@ public struct GoodnightResult: Sendable, Equatable {
     func disarmed(at off: Date) -> GoodnightResult {
         let mayBeOn = switch alarm {
         case .done, .arming, .noAnswer, .armedOther, .leftArmed, .leftBusy: true
-        case .left, .notDone, .partly, .unread, .disarmed: false
+        case .left, .notDone, .partly, .unread, .closing, .didntClose, .disarmed: false
         }
         guard mayBeOn, arm?.seenOn.map({ $0.at <= off }) ?? true else { return self }
         return GoodnightResult(garages: garages, lights: lights, lock: lock, alarm: .disarmed, arm: arm, keptWentOff: keptWentOff,

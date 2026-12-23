@@ -37,6 +37,18 @@ struct GoodnightDoorsTests {
         #expect(house.services() == Self.sent && house.isArmed)
     }
 
+    /// The Arm waits 3 s for the doors, no longer, and what wasn't read in time is never called shut.
+    @Test func theArmDoesntWaitForASlowReadingOfTheDoors() async {
+        let house = House([House.cover(House.garage, "closed")] + House.secure)
+        house.onItsWay = {
+            guard $0 == Self.all, house.services().last == "lock/lock" else { return }
+            for _ in 0..<1_600 where !house.isArmed { try? await Task.sleep(for: .milliseconds(5)) }
+        }
+        let began = Date()
+        #expect(await Self.answer(house, doors: []) == "Couldn't read the doors.")
+        #expect(house.isArmed && Date().timeIntervalSince(began) < 6)
+    }
+
     /// The name it had when the run began, then one made from its id, never the id.
     @Test func aDoorThatIsGoneKeepsItsName() async {
         let named = House(House.usual + [Self.sensor("off")])
