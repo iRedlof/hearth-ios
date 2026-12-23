@@ -44,6 +44,8 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
     }
 
     var body: some View {
+        // The header and the tiles ask for the same plan: made once per drawing (QA-378).
+        let drawing = PanelTileDrawing(measure: tileMeasure) { card($0, measure: $1, hyphens: $2) }
         BeaconTwoPanel {
             BeaconStatusRail(panel.rail, compactGlyph: true)
         } surface: {
@@ -52,22 +54,27 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
             BeaconPanelBody(title: title, kind: kind, checked: panel.checked, notice: nil, prompt: panel.prompt,
                             countedTitle: { panelCountedTitle(title, total: panel.tiles.count, plan: drawing($0).body.plan) },
                             keepsStampRoom: true) {
-                GeometryReader { proxy in items(proxy.size) }
+                GeometryReader { proxy in items(proxy.size, drawing(proxy.size)) }
             }
         }
     }
 
     private var measure: PanelTextMeasurer { PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType) }
 
-    /// The card's body in `size`, planned in one place (`PanelTileCard`), measured as drawn.
-    private func drawing(_ size: CGSize) -> PanelTileCard.Drawing {
+    private var tileMeasure: PanelTileMeasure {
         let measure = measure
         var tileMeasure = measure.tileMeasure
         if shape == .chip { tileMeasure.action = measure.actionMeasure(growth: growth) }
+        return tileMeasure
+    }
+
+    /// The card's body in `size`, planned in one place (`PanelTileCard`), measured as drawn.
+    private func card(_ size: CGSize, measure tileMeasure: PanelTileMeasure, hyphens: @escaping PanelTileDrawing.Hyphens) -> PanelTileCard {
+        let measure = measure
         return PanelTileCard(panel: panel, size: panelSize, body: size, geometry: geometry, measure: tileMeasure,
                              readingScales: PanelMetrics.readingScales, sectionGap: PanelMetrics.sectionGap,
                              countShown: canCount(width: size.width),
-                             footerHeight: { footerHeight($0, step: $1, width: size.width, measure: measure, key: $2) }).drawing()
+                             footerHeight: { footerHeight($0, step: $1, width: size.width, measure: measure, key: $2) }, hyphens: hyphens)
     }
 
     /// The header has room for "Favourites · 4", measured as `BeaconPanelBody` draws it.
@@ -78,8 +85,8 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
             .canCount(as: panelCountedTitle(title, total: panel.tiles.count), width: width)
     }
 
-    @ViewBuilder private func items(_ size: CGSize) -> some View {
-        let drawing = drawing(size), body = drawing.body, measure = measure
+    @ViewBuilder private func items(_ size: CGSize, _ drawing: PanelTileCard.Drawing) -> some View {
+        let body = drawing.body, measure = measure
         if panel.fix != nil || (body.notice != nil && !body.opensHearth) {
             VStack(alignment: .leading, spacing: 0) {
                 grid(body.plan, waiting: drawing.waiting)
