@@ -5,7 +5,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 t="$(mktemp -d)"; o="$(mktemp -d)"; trap 'rm -rf "$t" "$o"' EXIT
 # The gate as it is, with this test's own symptom rule in place of the real rows' (symptoms.py itself is tested in test_cases.sh).
-gate="$o/gate/scripts/tap-matrix"; mkdir -p "$gate"; cp "$here"/{check_record,record,release_xcode,scope_pins,symptoms,tile_times,toolchain,vanished}.py "$gate/"
+gate="$o/gate/scripts/tap-matrix"; mkdir -p "$gate"; cp "$here"/{check_record,record,release_xcode,scope_pins,symptoms,tile_times,toolchain,vanished,conditions}.py "$gate/"
 cat >> "$gate/symptoms.py" <<'P'
 APPROVAL = "TF-1"
 RULES = {"R-1": [dict(HOME, groups=["g"], target="key A")]}
@@ -210,7 +210,7 @@ approve 's["pinned"] = {"mixed.swift": scope_pins.pin(".", "HEAD", "mixed.swift"
 git add -A; git commit -qm pin; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xp="$x"
 rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-pin-ok)" "pinned: a changed mixed file with exactly its approved content is accepted"
 # Mutant: without `f not in pinned` the path check refuses the pinned file, so this test must catch it.
-sed 's/if f and f not in pinned and not any/if f and not any/' "$gate/check_record.py" > "$o/mut.py"; cp "$gate"/{record,release_xcode,scope_pins,symptoms,tile_times,vanished}.py "$o/"
+sed 's/if f and f not in pinned and not any/if f and not any/' "$gate/check_record.py" > "$o/mut.py"; cp "$gate"/{record,release_xcode,scope_pins,symptoms,tile_times,vanished,conditions}.py "$o/"
 grep -q 'if f and not any' "$o/mut.py" || { echo "FAIL the mutant wasn't made"; exit 1; }
 x="$xp"; reset; rec "releases/ios/$x.json" "$SC" "$AP"; ym="$(commit_rec sc-pin-mut)"
 if python3 -I "$o/mut.py" "$ym" --repo "$t" --pr-proof > /dev/null 2>&1; then echo "FAIL mutant (pinned files not exempt from the path check) not caught"; exit 1
@@ -288,7 +288,7 @@ expect_why 1 "$BRK_SHA" "a deleted approval, then a new digest, is refused" "was
 brk "undigested" 'import json; d = json.load(open("docs/tap-matrix/scopes.json")); del d["s"]["approval"]["definitionDigest"]; json.dump(d, open("docs/tap-matrix/scopes.json", "w"))'
 expect_why 1 "$BRK_SHA" "an undigested approval, then a new digest, is refused" "was broken in"
 # Mutant: a break treated as a reset must be caught by the case above.
-mkdir -p "$o/mutb"; cp "$gate"/{check_record,record,release_xcode,symptoms,tile_times,vanished}.py "$o/mutb/"
+mkdir -p "$o/mutb"; cp "$gate"/{check_record,record,release_xcode,symptoms,tile_times,vanished,conditions}.py "$o/mutb/"
 python3 -I - "$here/scope_pins.py" "$o/mutb/scope_pins.py" <<'PY'
 import sys; s = open(sys.argv[1]).read(); old = "            if prev_digest:\n                broken = broken or commit\n            continue"
 assert old in s; open(sys.argv[2], "w").write(s.replace(old, "            prev_digest, prev_entries, broken = None, [], None\n            continue"))
@@ -314,7 +314,7 @@ done
 x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" "$SC" "$AP"; REUSE="$(commit_rec sc-reuse-entry)"
 expect_why 1 "$REUSE" "a re-digest that reuses an earlier reconfirmation (none added in its commit) is refused" "with no reconfirmation added"
-mkdir -p "$o/mutr"; cp "$gate"/{check_record,record,release_xcode,symptoms,tile_times,vanished}.py "$o/mutr/"
+mkdir -p "$o/mutr"; cp "$gate"/{check_record,record,release_xcode,symptoms,tile_times,vanished,conditions}.py "$o/mutr/"
 sed 's/ and e not in prev_entries for e in entries)/ for e in entries)/' "$here/scope_pins.py" > "$o/mutr/scope_pins.py"
 [ "$(grep -c 'e not in prev_entries' "$o/mutr/scope_pins.py")" = 0 ] || { echo "FAIL the mutant wasn't made"; exit 1; }
 if python3 -I "$o/mutr/check_record.py" "$REUSE" --repo "$t" --pr-proof > /dev/null 2>&1; then echo "ok   mutant caught: dropping 'e not in prev_entries' (it would pass the record)"
@@ -474,4 +474,54 @@ assert v.refusals(lambda c, p: None, {"a" * 40: {"result": "passed"}}, ["a" * 40
 assert v.refusals(lambda c, p: None, {"a" * 40: {"result": "passed", "scope": "x"}}, [])[0] == [], "a scoped record is no full list"
 print("ok   a row that left the table, an earlier list that can't be read, and the first record")
 PY
+# What a release waits for besides its record: named in the commit, proven on the record's own build, judged by its commands and their times.
+# waiting <change to the proof `p`, or none> [change to the conditions `c`]: a commit with two conditions, its record and the proof.
+waiting() {
+  reset
+  python3 -I - "${2:-pass}" <<'PY'
+import json, sys
+c = [{"row": "S-ARM", "what": "an Arm twice", "service": "arm", "times": 2, "secondAfter": [20, 100], "watch": 100, "by": "b", "date": "2026-12-23", "ruling": "r"},
+     {"row": "S-DISARM", "what": "a Disarm once", "service": "disarm", "times": 1, "secondAfter": None, "watch": 100, "by": "b", "date": "2026-12-23", "ruling": "r"}]
+exec(sys.argv[1]); json.dump({"conditions": c}, open("docs/tap-matrix/release-conditions.json", "w"))
+PY
+  c="$(commit_rec conditions)"; mkdir -p releases/ios
+  rec "releases/ios/$c.json" "r['sha']=r['build']['builtFrom']='$c'; r['build']['tree']='$(git rev-parse "$c^{tree}")'"
+  [ "$1" = none ] || python3 -I - "$c" "$h64" "$1" <<'PY'
+import json, sys
+x, h = sys.argv[1:3]
+p = {"sha": x, "app": h, "widgets": h, "runner": "b" * 40, "readBy": "reviewer", "readOn": "2026-12-23", "rows": {
+    "S-ARM": {"result": "passed", "tappedAt": 1000.0, "watchedUntil": 1101.0, "sent": [{"service": "arm", "at": 1001.0}, {"service": "arm", "at": 1023.5}]},
+    "S-DISARM": {"result": "passed", "tappedAt": 2000.0, "watchedUntil": 2100.5, "sent": [{"service": "disarm", "at": 2000.5}]}}}
+arm, disarm = p["rows"]["S-ARM"], p["rows"]["S-DISARM"]
+exec(sys.argv[3]); json.dump(p, open(f"releases/ios/{x}.conditions.json", "w"))
+PY
+  commit_rec "record and proof"
+}
+expect 0 "$(waiting pass)" "both conditions proven on the record's build: accepted, the proof beside the record"
+grep -q "Not in the record, proven separately" "$o/summary.md" && grep -q "^- S-ARM: an Arm twice$" "$o/summary.md" && grep -q "^- S-DISARM: a Disarm once$" "$o/summary.md" \
+  && echo "ok   and the summary names both rows as proven separately" || { echo "FAIL the summary doesn't name them"; exit 1; }
+expect_why 1 "$(waiting none)" "a condition without any proof" "release condition S-DISARM: there is no proof that it passed"
+refused() { expect_why 1 "$(waiting "$1" "${4:-pass}")" "$2" "$3"; }
+refused 'del p["rows"]["S-DISARM"]' "one row's proof is missing" "S-DISARM: there is no proof"
+refused 'p["sha"] = "c" * 40' "a proof for another commit" "proof is for cccccccccccc"
+refused 'p["app"] = "b" * 64' "a proof on another app" "proven on another build (its app"
+refused 'del p["widgets"]' "a proof that doesn't say which widgets" "proven on another build (its widgets"
+refused 'arm["sent"].append({"service": "arm", "at": 1060.0})' "three Arms" "arm was sent 3 times, not exactly 2"
+refused 'arm["sent"].pop()' "one Arm" "arm was sent 1 times, not exactly 2"
+refused 'arm["sent"][1]["at"] = 1020.0' "the second Arm too early" "the second arm came 19 s after the first"
+refused 'arm.update(watchedUntil=1200.0); arm["sent"][1]["at"] = 1102.0' "the second Arm too late" "the second arm came 101 s after the first"
+refused 'disarm["sent"].append({"service": "disarm", "at": 2030.0})' "two Disarms" "disarm was sent 2 times, not exactly 1"
+refused 'disarm["sent"].append({"service": "arm", "at": 2030.0})' "another command beside it" "arm was sent too"
+refused 'disarm["watchedUntil"] = 2099.0' "not watched long enough" "watched for 99 s, not 100"
+refused 'arm["sent"][0]["at"] = 999.0' "a command before the tap" "isn't between the tap and the end"
+refused 'arm["result"] = "failed"' "a failed case" "its result is 'failed'"
+refused 'arm["tappedAt"] = True' "a time that is none" "have no time"
+refused 'p["readBy"] = " "' "nobody read it" "who read it and when"
+refused 'p["runner"] = "main"' "no commit for the tests" "which commit's tests ran"
+refused 'p["rows"]["R-1"] = arm' "a row nobody asked for" "names R-1"
+refused pass "a condition that doesn't say who ruled it" "a condition doesn't say its row" 'c[0]["by"] = ""'
+refused pass "two commands without the second one's times" "a second command needs its earliest" 'c[0]["secondAfter"] = None'
+refused pass "the same row twice" "names a row twice" 'c[1] = c[0]'
+refused pass "an empty list" "release-conditions.json can't be read" 'c.clear()'
+git checkout -q "$x"
 echo "check_record: all gate tests passed"

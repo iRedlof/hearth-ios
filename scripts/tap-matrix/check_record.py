@@ -21,6 +21,8 @@ intent table at S (a changed table needs a new run). Checked here, never taken f
 
 - nothing vanished: what any earlier full, passed record in releases/ios/ tapped is still in cases.json at S, or its end
   is written in docs/tap-matrix/removed.json (vanished.py);
+- every condition in docs/tap-matrix/release-conditions.json at S is proven on the record's own build, in
+  releases/ios/<X>.conditions.json (conditions.py);
 - a record made by the hosted, sharded run (tap-matrix-sim.yml; it has a `ci` block) counts only if
   ci_provenance.py verifies it against GitHub: its exact bytes attested by that workflow at X, in
   the run and attempt it names, on a GitHub-hosted runner; that run concluded success, with every
@@ -39,6 +41,7 @@ import datetime, fnmatch, hashlib, json, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import record, release_xcode, symptoms  # noqa: E402  (what a known-failing row may do: one definition)
+import conditions  # noqa: E402  (what the release waits for besides the record)
 import vanished  # noqa: E402  (what an earlier record tapped is still in the list)
 import scope_pins  # noqa: E402  (the pins and the approval's binding: one function for both scripts)
 
@@ -62,8 +65,8 @@ def refuse(msg):
 
 
 def record_files(x):
-    """The only files a record-only commit may add: the signed record, and the reasons beside it."""
-    return {f"releases/ios/{x}.json", f"releases/ios/{x}.reasons.json"}
+    """The only files a record-only commit may add: the signed record, and beside it the reasons and the release conditions' proof."""
+    return {f"releases/ios/{x}.json", f"releases/ios/{x}.reasons.json", conditions.proof_file(x)}
 
 
 def runs_said(rec, runs):
@@ -95,7 +98,7 @@ def hosts(rec):
         + (["Repeated after it had finished, because a case could not be judged:", *repeated] if repeated else [])
 
 
-def summary(sha, x, rec, overrides, runs, kept):
+def summary(sha, x, rec, overrides, runs, kept, proven):
     """I2: every override, by row, in the log and (on Actions) the job summary."""
     scoped = []
     if rec.get("scope"):
@@ -107,7 +110,7 @@ def summary(sha, x, rec, overrides, runs, kept):
     where = hosts(rec)   # first: nobody should have to look for how much of it GitHub ran
     lines = where[:1] + scoped + [f"tap-matrix gate: {sha[:12]} is covered by releases/ios/{x}.json "
              f"({rec.get('cases', {}).get('total')} cases, build {str((rec.get('build') or {}).get('app'))[:12]}, "
-             f"{rec.get('endedAt')}).", *where[1:], *runs_said(rec, runs), kept,
+             f"{rec.get('endedAt')}).", *where[1:], *runs_said(rec, runs), kept, *proven,
              f"Overrides: {len(overrides)} row(s) without a live pass:"]
     lines += [f"- {rid}: {kind}: {why}" for rid, kind, why in sorted(overrides)]
     print("\n".join(lines))
@@ -274,7 +277,7 @@ def main():
             candidates.append(x)
     if not candidates:
         return refuse(f"no record in releases/ios/ covers {sha[:12]} (a record for an ancestor counts only "
-                      "when nothing but its own record and reasons changed since)")
+                      "when nothing but its own record, reasons and conditions' proof changed since)")
     table_ids = json.loads(compiled.stdout)["rows"] if compiled.returncode == 0 else []
     table_ids = [r["id"] for r in table_ids]
     cases = git(repo, "show", f"{sha}:docs/tap-matrix/cases.json", check=False)
@@ -346,6 +349,8 @@ def main():
         if b.get("tree") != x_tree: why.append("its build's tree isn't the commit's tree")
         if not all(isinstance(b.get(k), str) and len(b[k]) == 64 for k in ("app", "widgets", "testBundle")):
             why.append("its build products aren't all hashed")
+        waits, proven = conditions.refusals(at_commit(conditions.FILE), at_commit(conditions.proof_file(x)), x, b)
+        why += waits
         # Test what ships: the matrix's build comes from the Xcode that builds the release.
         other = release_xcode.why_not(b.get("xcode"), at_commit)
         if other: why.append(f"its build: {other}")
@@ -390,7 +395,7 @@ def main():
                 continue
             why.append(f"row {rid}: verdict {verdict!r} is not allowed")
         if not why:
-            summary(sha, x, rec, overrides, runs, kept)
+            summary(sha, x, rec, overrides, runs, kept, proven)
             return 0
         reasons.append(f"{x[:12]}: " + "; ".join(why[:6]))
     return refuse("no passing record: " + " | ".join(reasons))
