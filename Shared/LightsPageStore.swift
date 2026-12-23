@@ -32,5 +32,5 @@ enum LightsPageStore {
         }
     }
 
-    static func reloadWidget() { WidgetCenter.shared.reloadTimelines(ofKind: widgetKind) }
+    static func reloadWidget() { WidgetReloads.changed(kind: widgetKind) }
 }

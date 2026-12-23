@@ -3240,7 +3240,7 @@ final class TapMatrixTests: XCTestCase {
     /// Every outcome cases.json expects.
     static let outcomes = ["appAbsent", "appNoSend", "appReads", "appSends", "appShows", "busy", "closes", "drawn", "early", "exception", "noop", "openAppKey", "opensApp", "opensUrl", "reads", "sends", "step", "systemAlert"]
     /// Every widget group and the size it needs.
-    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
+    static let widgetFamilies = [("w:Home Alarm", "medium"), ("w:Thermostat", "medium"), ("w:Thermostat#small", "small"), ("w:Lights", "medium"), ("w:Favourites", "medium"), ("w:Quick", "medium"), ("w:Car", "medium"), ("w:Activity", "medium"), ("w:Batteries", "medium"), ("w:Home Alarm:ha-401:setup-intent", "medium"), ("ws:alarm-unconfirmed", "medium"), ("ws:alarm-noanswer", "medium"), ("ws:alarm-working", "medium"), ("ws:alarm-nodoor", "medium"), ("ws:lock-held", "medium"), ("ws:lock-jammed", "medium"), ("ws:garage-moving", "medium"), ("ws:thermo-choices", "medium"), ("ws:thermo-failed", "medium"), ("ws:thermo-small-lit", "small"), ("ws:thermo-xxxl", "medium"), ("ws:car-xxxl", "medium"), ("ws:car-settings", "medium"), ("ws:tiles-unavailable", "medium"), ("ws:quick-unavailable", "medium"), ("ws:lights-unavailable", "medium"), ("ws:lights-pending", "medium"), ("ws:thermo-limit", "medium"), ("ws:thermo-limit-low", "medium"), ("w:Home Alarm:ha-401", "medium"), ("w:Lights:ha-401", "medium")]
 
     override func setUp() {
         continueAfterFailure = true
@@ -3911,7 +3911,7 @@ final class TapMatrixTests: XCTestCase {
     /// found, two looks a few seconds apart then agree, and without those parts they don't.
     func testSelfWorking() throws {
         for (state, pattern, moving) in [("alarm-pending_arm", "^Working…", TapMatrix.Moving(ring: false, line: [])),
-                                         ("alarm-progress-lock_timed", "^Locking…$", .init(ring: true, line: ["Locking front door…", "Waiting for the lock…"])),
+                                         ("alarm-progress-lock_timed", "^Locking…$", .init(ring: false, line: [])),   // since the fix nothing moves on it
                                          ("chargepoint-working_accept", "^Accepting…$", .init(ring: true, line: []))] {
             let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
             func look(_ moving: TapMatrix.Moving?, before pattern: String = pattern) throws -> TapMatrix.CardPicture {
@@ -3955,7 +3955,7 @@ final class TapMatrixTests: XCTestCase {
             }
             app.terminate()
         }
-        // The lock's line before and after its time shows, where the rail draws it: it grows from its right edge.
+        // The lock's line in its two wordings, where the rail draws it: the same place, and no time after either.
         func line(_ state: String) throws -> TapMatrix.CardPicture {
             let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
             defer { app.terminate() }
@@ -3966,8 +3966,7 @@ final class TapMatrixTests: XCTestCase {
             return TapMatrix.CardPicture(width: 1, height: 1, scale: 1, pixels: [0, 0, 0, 0], countdowns: [], working: parts)
         }
         let early = try line("alarm-progress-lock_named"), timed = try line("alarm-progress-lock_timed")
-        XCTAssertNil(TapMatrix.pictureDiffers(before: early, after: timed), "the line's time moved it: \(early.working), \(timed.working)")
-        XCTAssertTrue((early.working.first?.at.minX ?? 0) > (timed.working.first?.at.minX ?? 0) + 2, "the line didn't grow to the left: \(early.working), \(timed.working)")
+        XCTAssertNil(TapMatrix.pictureDiffers(before: early, after: timed), "the line moved: \(early.working), \(timed.working)")
     }
 
     func testProbeAcceptOnce() throws { try run("testProbeAcceptOnce") }
@@ -4128,6 +4127,7 @@ final class TapMatrixTests: XCTestCase {
     func testWidgetState06() throws { try run("testWidgetState06") }
     func testWidgetState07() throws { try run("testWidgetState07") }
     func testWidgetState08() throws { try run("testWidgetState08") }
+    func testWidgetState09() throws { try run("testWidgetState09") }
     func testWidgetSignedOut00() throws { try run("testWidgetSignedOut00") }
     func testWidgetSignedOut01() throws { try run("testWidgetSignedOut01") }
     func testDeepLinks() throws { try run("testDeepLinks") }

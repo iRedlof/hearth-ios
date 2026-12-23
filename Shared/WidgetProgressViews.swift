@@ -2,25 +2,20 @@ import SwiftUI
 import UIKit
 import HearthKit
 
-// The drawn parts of a progress step (`WidgetProgress`): its line, the pressed key's ring and the
-// garage's travel bar. Every moving part is timer-driven (`Text(_:style: .timer)`,
-// `ProgressView(timerInterval:)`): WidgetKit animates nothing else between timeline entries.
+// The drawn parts of a progress step (`WidgetProgress`): its line and the pressed key's ring. Only the ring moves
+// (`ProgressView(timerInterval:)`: WidgetKit animates nothing else between timeline entries), and it stands inside a real key (Stop):
+// iOS gives a tap on a timer to a key close by, even with the widget's catcher over it (QA-370).
 
-/// A line to fit (`WidgetFormsText`): its forms, longest first, and the moment a working step's
-/// elapsed time counts from (drawn as a ticking timer at the end of its last line).
+/// A line to fit (`WidgetFormsText`): its forms, longest first.
 struct WidgetLineForms {
     let texts: [String]
-    /// Per form: when its elapsed time counts from; nil for a form with no time.
-    let since: [Date?]
 
     /// A held line ("No answer from the lock · Check again", …).
-    init(held forms: [String]) { texts = forms; since = forms.map { _ in nil } }
+    init(held forms: [String]) { texts = forms }
 
-    /// A working step's forms (`widgetProgressForms`), measured with the time as it reads now.
+    /// A working step's forms (`widgetProgressForms`) at the time it is drawn.
     init(progress: WidgetProgress, drawnAt: Date) {
-        let lines = widgetProgressForms(progress, now: drawnAt)
-        texts = lines.map(\.words)
-        since = lines.map { if case .waitingSince(_, let date) = $0 { date } else { nil } }
+        texts = widgetProgressForms(progress, now: drawnAt).map(\.words)
     }
 }
 
@@ -61,13 +56,7 @@ struct WidgetFormsText: View {
     private func text(_ candidate: WidgetFormCandidate) -> Text {
         let joined = candidate.lines.joined(separator: "\n")
         let size = pointSize * CGFloat(candidate.scale)
-        let body: Text
-        if let since = forms.since[candidate.form] {
-            body = Text("\(TightEllipsis.text(joined, pointSize: size)) \(Text(since, style: .timer).monospacedDigit())")
-        } else {
-            body = TightEllipsis.text(joined, pointSize: size)
-        }
-        return body.font(font(size))
+        return TightEllipsis.text(joined, pointSize: size).font(font(size))
     }
 
     private func font(_ size: CGFloat) -> Font {
@@ -122,6 +111,17 @@ func alarmDoorKeyWord(_ full: String, short: String, rowWidth: CGFloat, layout: 
     return status <= room ? full : short
 }
 
+/// F-106: a door or garage row's fix key: "Sign in", or "Open Settings" where the row keeps room
+/// for its shortest status line beside it, else its short form "Settings" (as Check again's "Check").
+func alarmFixWord(_ fix: PanelAction, rowWidth: CGFloat, layout: AlarmDoorRowsLayout, shortestStatus: String) -> String {
+    guard fix == .openSettings else { return fix.label }
+    return alarmDoorKeyWord(fix.label, short: alarmFixShortWord(fix), rowWidth: rowWidth, layout: layout,
+                            shortestStatus: shortestStatus)
+}
+
+/// A row fix key's short form: "Settings" for Open Settings; Sign in is already short.
+func alarmFixShortWord(_ fix: PanelAction) -> String { fix == .openSettings ? "Settings" : fix.label }
+
 /// The pressed key's moving ring: it fills from the tap to the step's deadline.
 struct WidgetProgressRing: View {
     let range: ClosedRange<Date>
@@ -134,20 +134,4 @@ struct WidgetProgressRing: View {
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
-}
-
-/// A thin bar along the garage row's bottom edge, filling over the usual travel time. Drawn as an
-/// overlay, so the row keeps its size.
-struct WidgetTravelBar: View {
-    let range: ClosedRange<Date>
-    let tint: Color
-
-    var body: some View {
-        ProgressView(timerInterval: range, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-            .progressViewStyle(.linear).tint(tint)
-            .frame(height: Self.height)
-            .accessibilityHidden(true)
-    }
-
-    static let height: CGFloat = 2.5
 }

@@ -54,16 +54,13 @@ struct LightsPagerKey: View {
     let ink: Color
 
     var body: some View {
-        Button(intent: intent) {
+        UsableKey(intent: intent, enabled: enabled, dimmed: LightsMetrics.pagerEndOpacity) {
             Image(systemName: glyph)
                 .font(.system(size: glyphSize, weight: .bold))
                 .foregroundStyle(ink.opacity(PanelMetrics.reloadGlyphOpacity))
                 .frame(width: size, height: size)
                 .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())
         }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : LightsMetrics.pagerEndOpacity)
-        .accessibilityLabel(label)
+        .accessibilityLabel(enabled ? label : "\(label), unavailable")
     }
 }

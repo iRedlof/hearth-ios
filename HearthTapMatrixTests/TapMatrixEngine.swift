@@ -445,6 +445,13 @@ final class TapMatrix {
                     }
                     guard el.tap() else { return false }
                     flowTaps.append(label); tappedAt = Date()
+                } else if let label = step["tapPending"] as? String {
+                    // A tile that waits is no key: its place is tapped as soon as it says so, `within` its wait after the tap before.
+                    let limit = step["within"] as? Double ?? 9, until = tappedAt.addingTimeInterval(limit)
+                    var tile = liveText(label, in: frame)
+                    while tile == nil, Date() < until { Thread.sleep(forTimeInterval: 0.2); tile = liveText(label, in: frame) }
+                    guard let tile, Date() < until else { lastAmbiguity = "TIMING: no waiting '\(label)' within \(limit) s of the tap before: not tapped"; return false }
+                    guard tile.tap() else { return false }
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
                 } else if let word = step["waitDrawn"] as? String {
