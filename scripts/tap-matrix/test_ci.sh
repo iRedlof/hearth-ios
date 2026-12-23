@@ -147,7 +147,7 @@ refuses "zero shards are refused" "must be 1.." -- --shards 0
 # 2. A shard, in chunks, on stand-ins for the Simulator and the products (the real script, in a throwaway repo).
 r="$t/repo"; mkdir -p "$r/docs/tap-matrix" "$r/scripts/tap-matrix"
 cp "$here/record.py" "$here/symptoms.py" "$here/tile_times.py" "$here/ci_assemble.py" "$here/ci_plan.py" "$here/ci_part.py" "$here/ci_provenance.py" "$here/ci_runs.py" "$here/release_xcode.py" "$here/ci_shard.sh" \
-   "$here/publish_part.sh" "$here/build_identity.py" "$here/repeats.py" "$here/fullrun.py" "$r/scripts/tap-matrix/"
+   "$here/publish_part.sh" "$here/build_identity.py" "$here/repeats.py" "$here/fullrun.py" "$here/mac_only.py" "$r/scripts/tap-matrix/"
 cat > "$r/scripts/tap-matrix/sim_session.sh" <<'SH'
 #!/bin/bash
 # What the shard asked for, in $SEEN; mB finds something, $DROP is stopped half way.
@@ -982,6 +982,7 @@ for form in 20261223 2026-W52-3 2026W523 2026-12-23T00:00 " 2026-12-23"; do for 
 refused_ "... a yes without a build number" "doesn't name the app's full commit and the build number" 'del y["build"]'
 refused_ "... a yes for a short commit" "doesn't name the app's full commit" 'y["app"]=y["app"][:12]'
 refused_ "... a yes for another app" "and that file alone" "y['app']='$X0'"
+refused_ "... a file that isn't in the commit right after the app's" "added by the next commit" pass "" 'git commit -q --allow-empty -m "between"'
 refused_ "... a file that came with another change" "and that file alone" pass "" 'echo more > docs/more.txt'
 refused_ "... a record with other words than the file's" "aren't docs/tap-matrix/mac-only.json's" pass 'r["ci"]["macOnly"]["ruling"]="other"'
 refused_ "... a record that says a tap was GitHub's" "how many of its cases ran where" pass 'r["ranOn"]["github"]["cases"]=1; r["ranOn"]["mac"]["cases"]-=1'
