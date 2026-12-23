@@ -26,7 +26,7 @@ done
 [ "$(shasum -a 256 "$out/tar/products.tar" | cut -d' ' -f1)" = "$(cat "$out/products.sha256")" ] || no "the products aren't the build job's tar"
 tar -C "$dd" -xf "$out/tar/products.tar"; rm -rf "$out/tar"
 [ "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha"])' "$out/plan.json")" = "$sha" ] || no "the plan is for another commit"
-python3 -I "$here/ci_part.py" methods --plan "$out/plan.json" --part mac >/dev/null || no "the plan has no Mac part"
+python3 -I "$here/ci_part.py" methods --plan "$out/plan.json" --part mac-1 >/dev/null || no "the plan has no Mac part"
 python3 -I "$here/ci_part.py" products --plan "$out/plan.json" --build "$out/build.json" --dd "$dd" || no "the products aren't the build's"
 python3 -I "$here/release_xcode.py" --built-by "$(cat "$out/toolchain.txt")" || no "the matrix must test what the release's Xcode builds"
 mine="$(python3 -I "$here/toolchain.py" versions)"; theirs="$(cat "$out/run-toolchain.txt")"

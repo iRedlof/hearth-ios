@@ -27,7 +27,7 @@ Cases answered exactly once and DISCOVERY are record.py's own checks, over the u
 Usage: ci_assemble.py --plan P --build B --build-toolchain T --parts DIR --jobs J --run-id ID --run-attempt N
                       --repository OWNER/REPO --tree TREE --other-runs F --out DIR [--mac-commit SHA] [--by-run ID --by-attempt N]
 DIR/<part>-a<attempt>[-c<chunk>]/ holds part.json, results.jsonl, methods.jsonl, and runner-<method>.jsonl, what each
-method wrote as it went (part: `shard-<k>` or `mac`; each
+method wrote as it went (part: `shard-<k>` or `mac-<k>`; each
 chunk's upload holds all of its attempt so far, so the highest chunk counts). J: {attempt: its jobs}, every attempt of
 the shards' run up to N. F: the other runs at the commit (ci_runs.py list); the Mac's own come with its part
 (mac-history.json). They are named in the record; the gate judges them. --by-run: the run that joins and signs, when it isn't the shards' own.
@@ -39,7 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ci_part, ci_provenance, release_xcode  # noqa: E402
 
 WORKFLOW = ".github/workflows/tap-matrix-sim.yml"
-NAME = re.compile(r"(shard-\d+|mac)-a(\d+)(?:-c(\d+))?")
+NAME = re.compile(r"((?:shard|mac)-\d+)-a(\d+)(?:-c(\d+))?")
 
 
 def read_jsonl(path):
@@ -267,7 +267,9 @@ def main():
     shard_jobs = job_checks(jobs.get(args.run_attempt) or [], n, faults)
     given = {f"shard-{x['index']}": x["methods"] for x in plan["shards"]}
     if mac:
-        given["mac"] = mac["methods"]
+        given.update({f"mac-{p['index']}": p["methods"] for p in mac.get("parts") or []})
+        if [p.get("index") for p in mac.get("parts") or []] != list(range(1, len(mac.get("parts") or []) + 1)) or not mac.get("parts"):
+            faults.append("the plan's parts for the Mac aren't numbered from 1 without a gap")
     held = collections.Counter(m for ms in given.values() for m in ms)
     if sorted(held) != sorted(plan["methods"]) or set(held.values()) != {1} or len(plan["shards"]) != n:
         faults.append("the plan's parts don't hold every method exactly once")
@@ -288,14 +290,15 @@ def main():
     if other:
         faults.append(f"the build: {other}")
     for name, methods in given.items():
-        k = int(name.split("-")[1]) if name != "mac" else None
-        label = f"shard {k}/{n}" if k else "the Mac's part"
+        k = int(name.split("-")[1]) if name.startswith("shard-") else None
+        label = f"shard {k}/{n}" if k else f"the Mac's part {name[4:]}/{len(mac['parts'])}"
         entry, chosen = {"methods": len(methods)}, None
         if k:
             job = shard_jobs.get(k) or {}
             entry.update({"index": k, "job": f"shard {k}/{n}", "jobId": job.get("id"), "conclusion": job.get("conclusion")})
             attempts = shard_uploads(label, attempts_run(jobs, k, n, faults), here.get(name, {}), faults)
         else:
+            entry["index"] = int(name[4:])
             attempts = {number: last_of(chunks) for number, chunks in here.get(name, {}).items()}
             if sorted(attempts) != list(range(1, len(attempts) + 1)):
                 faults.append(f"{label}: attempts {sorted(attempts)} were handed over: one is missing")
@@ -317,6 +320,13 @@ def main():
             if m in statuses:
                 faults.append(f"{m}: more than one exit status"); continue
             statuses[m] = st
+    # The Mac's self-tests are its first part's, and no other part starts before that one has ended.
+    first = listed.get("mac-1") or {}
+    for name in [nm for nm in given if nm.startswith("mac-") and nm != "mac-1"]:
+        for number, chunks in here.get(name, {}).items():
+            start = (read_part(last_of(chunks)) or {}).get("startedAt")
+            if not first.get("endedAt") or not start or start < first["endedAt"]:
+                faults.append(f"the Mac's part {name[4:]}/{len(mac['parts'])}: attempt {number} began before the first part, with the self-tests, had ended")
     tested = set(env.values())   # rule 5
     if len(tested) > 1:
         faults.append("the parts ran on different Xcodes, iOS builds or devices: " + "; ".join(f"{k}: {', '.join(map(str, v))}" for k, v in sorted(env.items())))
@@ -338,13 +348,13 @@ def main():
           "shardsRunId": str(args.run_id), "shardsRunAttempt": str(args.run_attempt),
           "repository": args.repository, "workflow": WORKFLOW, "shardCount": n,
           "shards": [listed[f"shard-{k}"] for k in range(1, n + 1)],
-          "mac": dict(listed["mac"], commit=args.mac_commit, surfaces=mac["surfaces"], otherRuns=mac_runs) if mac else None,
+          "mac": dict(commit=args.mac_commit, surfaces=mac["surfaces"], otherRuns=mac_runs, parts=[e for nm, e in listed.items() if nm.startswith("mac-")]) if mac else None,
           "otherRuns": other_runs, "localRuns": "listed with the Mac's part" if mac else "local runs not listed",
           "failures": sorted(set(failed)),
           "faults": [{"group": "*", "target": "ci", "detail": f} for f in faults]}
     json.dump(ci, open(os.path.join(args.out, "ci.json"), "w"), indent=1, sort_keys=True)
     json.dump({"xcode": xcode, "buildXcode": args.build_toolchain.split(", CoreSimulator")[0], "runtime": runtime, "device": device}, open(os.path.join(args.out, "meta.json"), "w"))
-    print(f"assemble: {n} shards{' and the Mac' if mac else ''}, {len(results)} results, {len(statuses)} method statuses, {len(faults)} faults")
+    print(f"assemble: {n} shards{f" and {len(mac['parts'])} parts of the Mac's" if mac else ''}, {len(results)} results, {len(statuses)} method statuses, {len(faults)} faults")
     for f in faults:
         print(f"  fault: {f}")
     return 0

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One part of a split tap-matrix run: a hosted shard (ci_shard.sh) or the Mac's (run.sh --part).
 
-  ci_part.py methods --plan P --part K             its methods, one a line ("mac", or a shard's index)
+  ci_part.py methods --plan P --part K             its methods, one a line ("mac-2", or a shard's index)
   ci_part.py products --plan P --build B --dd DIR  exit 0 only if DIR's products are the build job's, of the plan's commit
   ci_part.py write --plan P --part K --build B --dir DIR --attempt N --run-id ID --toolchain T --runtime R --device D
                    --host NAME --overrides "…" --tree-clean true|false --started ISO
@@ -9,14 +9,17 @@
 
   ci_part.py local --dir DIR --expected F --sha SHA --started ISO [--void]
                                                    DIR/part.json for a run of run.sh that is no part (ci_runs.py history)
+  ci_part.py ready --plan P --part mac-K --dir DIR   exit 0 only if the Mac may run part K now; DIR/mac-*/attempt-* are its parts so far
+  ci_part.py state --part mac-K --dir DIR            "finished", "new", "stopped N", or "failed: <what failed in a stopped attempt>"
 
 A part is finished when every method it was given has an exit status in DIR/methods.jsonl. A red tap doesn't
 unfinish it: the part is finished and the record fails. part.json is written after every method, so a part that is
 stopped says so itself. Nothing here judges a tap. Standard library only.
 """
-import argparse, datetime, json, os, subprocess, sys
+import argparse, datetime, glob, json, os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 
 
 def jsonl(path):
@@ -27,10 +30,11 @@ def jsonl(path):
 
 
 def methods_of(plan, part):
-    if part == "mac":
-        if not plan.get("mac"):
-            raise SystemExit("ci_part: this plan has no Mac part")
-        return plan["mac"]["methods"]
+    if str(part).startswith("mac-"):
+        of = [p for p in (plan.get("mac") or {}).get("parts") or [] if f"mac-{p['index']}" == part]
+        if len(of) != 1:
+            raise SystemExit(f"ci_part: {part} is not in the plan")
+        return of[0]["methods"]
     mine = [s for s in plan["shards"] if str(s["index"]) == str(part)]
     if len(mine) != 1:
         raise SystemExit(f"ci_part: shard {part} is not in the plan")
@@ -57,6 +61,47 @@ def products(plan, build, dd):
     return None
 
 
+def finished(d, part):
+    """The attempt directories of the Mac's part that ran to their end."""
+    out = []
+    for a in sorted(glob.glob(os.path.join(d, part, "attempt-*"))):
+        try:
+            with open(os.path.join(a, "part.json"), encoding="utf-8") as f:
+                out += [a] if json.load(f).get("finished") is True else []
+        except (OSError, ValueError):
+            continue   # not finished
+    return out
+
+
+def not_ready(plan, part, d):
+    """Why the Mac may not run this part now, or None. A finished part is never run again, whatever it found; the later
+    parts wait for the first one, whose self-tests must all have passed."""
+    methods_of(plan, part)
+    if finished(d, part):
+        return f"{part} has already run to its end: a finished part is never run again"
+    if part == "mac-1":
+        return None
+    first = finished(d, "mac-1")
+    if len(first) != 1:
+        return "mac-1 hasn't run to its end: its self-tests come before every other part"
+    exits = {m.get("method"): m for m in jsonl(os.path.join(first[0], "methods.jsonl"))}
+    bad = [m for m in plan["selfTests"] if (exits.get(m) or {}).get("rc") != 0 or exits[m].get("watchdog") is not False or exits[m].get("faults") != 0]
+    return f"mac-1's self-tests didn't all pass ({', '.join(bad)}): no other part starts" if bad else None
+
+
+def state(d, part):
+    """Where the Mac's part stands, by the joining run's own rules (ci_assemble.py)."""
+    import ci_assemble   # here: it imports this file
+    if finished(d, part):
+        return "finished"
+    tries = sorted(glob.glob(os.path.join(d, part, "attempt-*")))
+    failed = []
+    for a in tries:
+        of = ci_assemble.read_part(a)
+        failed += ci_assemble.stopped_faults(a, of, (of or {}).get("methods") or [])
+    return "failed: " + "; ".join(failed) if failed else f"stopped {len(tries)}" if tries else "new"
+
+
 def put(d, part):
     path = os.path.join(d, "part.json")
     with open(path + ".new", "w", encoding="utf-8") as f:
@@ -66,7 +111,7 @@ def put(d, part):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["methods", "products", "write", "local"])
+    ap.add_argument("what", choices=["methods", "products", "write", "local", "ready", "state"])
     ap.add_argument("--plan"); ap.add_argument("--void", action="store_true")
     for a in ("--part", "--build", "--dd", "--dir", "--attempt", "--run-id", "--toolchain", "--runtime", "--device", "--host",
               "--overrides", "--tree-clean", "--started", "--expected", "--sha"):
@@ -77,9 +122,16 @@ def main():
         done = [m.get("method") for m in jsonl(os.path.join(a.dir, "methods.jsonl"))]
         put(a.dir, {"part": "local", "sha": a.sha, "methods": mine, "finished": sorted(done) == sorted(mine), "done": len(done), "void": a.void, "startedAt": a.started})
         return 0
+    if a.what == "state":
+        print(state(a.dir, a.part)); return 0
     plan = json.load(open(a.plan, encoding="utf-8"))
     if a.what == "methods":
         print("\n".join(methods_of(plan, a.part))); return 0
+    if a.what == "ready":
+        why = not_ready(plan, a.part, a.dir)
+        if why:
+            print(f"ci_part: {why}", file=sys.stderr)
+        return 1 if why else 0
     build = json.load(open(a.build, encoding="utf-8"))
     if a.what == "products":
         problem = products(plan, build, a.dd)

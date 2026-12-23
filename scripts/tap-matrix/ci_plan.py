@@ -27,6 +27,8 @@ SELF_TESTS = ["testSelfResolver", "testSelfEvidence", "testSelfLockJudge", "test
               "testSelfWorking"]
 DEFAULT_SECONDS = 600   # about the measured hosted median (shard-weights.json)
 MAX_SHARDS = 40
+MAC_PART_SECONDS = 45 * 60   # how long a part of the Mac's is meant to be: sizes the plan, stops nothing
+MAC_START_LESS = 300         # shard-weights.json is hosted: its restart and start-up are about this much longer
 
 
 def select_methods(cases, scope_name, scopes, only):
@@ -53,14 +55,29 @@ def mac_methods(cases, methods, surfaces):
     return [m for m in methods if m in on and on[m] <= set(surfaces)]
 
 
-def split(methods, n, weights):
-    """Longest-first onto the lightest shard (ties: the lower index); each shard keeps run order."""
+def split(methods, n, weights, first=0.0):
+    """Longest-first onto the lightest shard (ties: the lower index); each shard keeps run order. first: what the first one already has."""
     cost = {m: float(weights.get(m, DEFAULT_SECONDS)) for m in methods}
-    loads, members = [0.0] * n, [set() for _ in range(n)]
+    loads, members = [first] + [0.0] * (n - 1), [set() for _ in range(n)]
     for m in sorted(methods, key=lambda m: (-cost[m], methods.index(m))):
         k = min(range(n), key=lambda i: (loads[i], i))
         loads[k] += cost[m]; members[k].add(m)
     return [[m for m in methods if m in members[k]] for k in range(n)], loads
+
+
+def mac_parts(methods, weights):
+    """The Mac's methods in parts of about MAC_PART_SECONDS, the self-tests all in the first. Fixed here, before any tap:
+    the Mac runs them by number and never splits again. A stopped part costs only itself."""
+    cost = {m: max(60.0, float(weights.get(m, DEFAULT_SECONDS)) - MAC_START_LESS) for m in SELF_TESTS + methods}
+    own = sum(cost[m] for m in SELF_TESTS)
+    n = 1
+    while True:
+        parts, loads = split(methods, n, cost, own)
+        if max(loads) <= MAC_PART_SECONDS or n > len(methods):   # each method on its own is as small as it gets
+            break
+        n += 1
+    parts[0] = SELF_TESTS + parts[0]
+    return [{"index": i, "methods": ms, "expectedSeconds": round(load)} for i, (ms, load) in enumerate(((ms, l) for ms, l in zip(parts, loads) if ms), 1)]
 
 
 def main():
@@ -88,6 +105,7 @@ def main():
         print(f"ci_plan: --only names no method: {', '.join(unknown)}"); return 2
     if not 1 <= a.shards <= MAX_SHARDS:
         print(f"ci_plan: --shards must be 1..{MAX_SHARDS}"); return 2
+    weights = json.load(open(a.weights, encoding="utf-8")).get("seconds", {}) if os.path.exists(a.weights) else {}
     mac, surfaces = None, [s for s in a.mac_surfaces.split(",") if s]
     if surfaces:
         unknown = set(surfaces) - {g["surface"] for g in cases["groups"]}
@@ -97,9 +115,9 @@ def main():
         mac = {"surfaces": surfaces, "methods": SELF_TESTS + there}
         if not there or len(mac["methods"]) == len(methods):
             print("ci_plan: --mac-surfaces leaves the Mac or the shards nothing to run"); return 2
+        mac["parts"] = mac_parts(there, weights)
     hosted = [m for m in methods if not mac or m not in mac["methods"]]
     n = min(a.shards, len(hosted))
-    weights = json.load(open(a.weights, encoding="utf-8")).get("seconds", {}) if os.path.exists(a.weights) else {}
     parts, loads = split(hosted, n, weights)
     plan = {"sha": a.sha, "scope": a.scope, "only": a.only, "record": a.record, "shardCount": n,
             "selfTests": SELF_TESTS, "methods": methods, "mac": mac,
@@ -109,7 +127,7 @@ def main():
     for s in plan["shards"]:
         print(f"shard {s['index']}/{n}: {len(s['methods'])} methods, ~{s['expectedSeconds'] // 60} min", file=sys.stderr)
     if mac:
-        print(f"Mac: {len(mac['methods'])} methods", file=sys.stderr)
+        print(f"Mac: {len(mac['methods'])} methods in {len(mac['parts'])} parts, ~{[p['expectedSeconds'] // 60 for p in mac['parts']]} min", file=sys.stderr)
     print(json.dumps([s["index"] for s in plan["shards"]]))
     return 0
 

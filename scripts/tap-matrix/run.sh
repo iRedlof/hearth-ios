@@ -2,10 +2,10 @@
 # The tap matrix's Simulator run (docs/tap-matrix/plan.md §4) and its pass record (§5).
 #
 #   scripts/tap-matrix/run.sh [--only testMethod[,testMethod…]] [--no-record] [--keep] [--minutes N]
-#   scripts/tap-matrix/run.sh --part <GitHub run id> [--minutes N]
+#   scripts/tap-matrix/run.sh --part <GitHub run id>:<part> [--minutes N]      (all of them: mac_parts.sh <run id>)
 #
-# --part runs the Mac's part of a split run (tap-matrix-sim.yml with `mac`): the methods that run's plan gave the
-# Mac, on the products that run built, never on a build of this Mac's. It writes no record; publish_part.sh hands
+# --part runs the Mac's part of a split run (tap-matrix-sim.yml with `mac`): the methods that run's plan gave that part of the
+# Mac's, on the products that run built, never on a build of this Mac's. It writes no record; publish_part.sh hands
 # the part over, and a joining run on GitHub makes the record.
 #
 # To stop it: TERM (or INT) to this script. It ends the running step and starts no other, deletes its
@@ -115,7 +115,7 @@ while [ $# -gt 0 ]; do
     # A scoped gate (docs/tap-matrix/scopes.json, owner-approved, one use): only the scope's groups run;
     # every other row is recorded outOfScope. Still a clean gating run.
     --scope) scope="$2"; shift 2 ;;
-    *) echo "usage: run.sh [--scope NAME] [--only m1,m2] [--no-record] [--keep] [--no-build] [--minutes N] | --part RUN [--minutes N]"; exit 2 ;;
+    *) echo "usage: run.sh [--scope NAME] [--only m1,m2] [--no-record] [--keep] [--no-build] [--minutes N] | --part RUN:PART [--minutes N]"; exit 2 ;;
   esac
 done
 # Review item 3: a gating (recorded) run takes no debug or tracing modes. --only, --no-build and every
@@ -125,7 +125,8 @@ if [ "$record" = 1 ] && { [ -n "$only" ] || [ "$build" = 0 ] || [ -n "$overrides
   echo "run.sh: a recorded run is a clean run: no --only, no --no-build, no overrides (${overrides:-none}); use --no-record to try"; exit 2
 fi
 if [ -n "$part" ]; then
-  [[ "$part" =~ ^[0-9]+$ ]] || { echo "run.sh: --part takes a GitHub run id"; exit 2; }
+  [[ "$part" =~ ^([0-9]+):([1-9][0-9]*)$ ]] || { echo "run.sh: --part takes a GitHub run id and the number of the Mac's part: 77:1"; exit 2; }
+  part="${BASH_REMATCH[1]}"; mine="mac-${BASH_REMATCH[2]}"
   # It counts for a record, so it is as clean as a recorded run.
   if [ -n "$only$scope$overrides" ] || [ "$build" = 0 ]; then
     echo "run.sh: a part of a run is clean: no --only, no --scope, no --no-build, no overrides (${overrides:-none})"; exit 2
@@ -149,7 +150,7 @@ partdir=""
 if [ -n "$part" ]; then
   # Each attempt keeps its own folder, a stopped one too: the joining run sees them all (ci_assemble.py, rules 6 and 7).
   dd="/Volumes/xHome/DevCache/tapmatrix-dd/part-$part-$run_id"
-  evidence="$evidence/part-$part"; mkdir -p "$evidence"; attempt=1
+  parts_so_far="$evidence/part-$part"; evidence="$parts_so_far/$mine"; mkdir -p "$evidence"; attempt=1
   while ! mkdir "$evidence/attempt-$attempt" 2>/dev/null; do attempt=$((attempt + 1)); done
   evidence="$evidence/attempt-$attempt"; partdir="$evidence"
 fi
@@ -291,6 +292,7 @@ heavy() {   # heavy <who> <command…>
 }
 if [ -n "$part" ]; then
   bash scripts/tap-matrix/fetch_ci_build.sh "$part" "$sha" "$work/run" "$dd" || { log "run $part's build can't be used"; exit 1; }
+  python3 -I scripts/tap-matrix/ci_part.py ready --plan "$work/run/plan.json" --part "$mine" --dir "$parts_so_far" || { log "$mine can't start"; exit 1; }
   scope="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["scope"])' "$work/run/plan.json")"
 elif [ "$build" = 1 ]; then
 xcodegen generate --quiet
@@ -340,13 +342,13 @@ if sys.argv[3]:   # a scope: the methods of its groups (by surface, or named)
 # --only keeps the order it was given (a debug run puts what matters first); a full run keeps the table order.
 print("\n".join([m for m in only if m in seen] if only else seen))' docs/tap-matrix/cases.json "$only" "$scope" docs/tap-matrix/scopes.json)"
 part_note() {   # part.json as it is now (ci_part.py); $1: whether the tree is still exactly the commit
-  [ -z "$partdir" ] || python3 -I scripts/tap-matrix/ci_part.py write --plan "$work/run/plan.json" --part mac --build "$work/run/build.json" \
+  [ -z "$partdir" ] || python3 -I scripts/tap-matrix/ci_part.py write --plan "$work/run/plan.json" --part "$mine" --build "$work/run/build.json" \
     --dir "$partdir" --attempt "$attempt" --run-id "$part" --toolchain "$toolchain" --runtime "$(cat "$work/runtime-build" 2>/dev/null || echo unknown)" \
     --device "$device_type" --host "mac" --overrides "$overrides" --tree-clean "$(tree_clean && echo true || echo false)" --started "$started"
 }
 # The harness's own self-tests run first, every run: a resolver, Lock Screen judge or OCR fault fails it.
 methods="testSelfResolver testSelfEvidence testSelfLockJudge testSelfCardJudge testSelfStubLog testSelfScreenText testSelfWorking $methods"
-if [ -n "$part" ]; then methods="$(python3 -I scripts/tap-matrix/ci_part.py methods --plan "$work/run/plan.json" --part mac)"; fi
+if [ -n "$part" ]; then methods="$(python3 -I scripts/tap-matrix/ci_part.py methods --plan "$work/run/plan.json" --part "$mine")"; fi
 printf '%s\n' $methods > "$work/expected-methods.txt"; rm -f "$work/methods.jsonl"
 [ -z "$partdir" ] || touch "$partdir/results.jsonl" "$partdir/methods.jsonl"   # a missing one later is a fault, not "nothing ran"
 part_note
@@ -370,8 +372,8 @@ runtime="$(cat "$work/runtime" 2>/dev/null | sed 's/.*SimRuntime.//' || echo unk
 if [ -n "$partdir" ]; then
   part_note
   [ "$keep" = 1 ] || rm -rf "$dd"
-  log "part done (session exit $session_rc), attempt $attempt: $partdir"
-  log "hand it over: bash scripts/tap-matrix/publish_part.sh $part"
+  log "$mine of run $part done (session exit $session_rc), attempt $attempt: $partdir"
+  log "when every part is done, hand them over: bash scripts/tap-matrix/publish_part.sh $part"
   exit "$session_rc"
 fi
 

@@ -3,7 +3,7 @@
 #
 #   scripts/tap-matrix/publish_part.sh <run id> [--dry-run]
 #
-# Commits every attempt of the part (part.json, results.jsonl, methods.jsonl, and what each
+# Commits every attempt of every part (part.json, results.jsonl, methods.jsonl, and what each
 # method wrote as it went, runner-<method>.jsonl; no log, no picture) to a branch of its
 # own, tap-matrix-part/<run id>, with no parent and nothing else in it but mac-history.json (this Mac's other runs of
 # the commit, by result: ci_runs.py), and prints the commit the joining run reads.
@@ -17,12 +17,12 @@ root="${TAPMATRIX_PARTS_ROOT:-/Volumes/xHome/Github/hearth-task-artifacts/tap-ma
 [ -d "$root" ] || { echo "publish_part: no part of run $run for ${sha:0:10} ($root)"; exit 1; }
 t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
 export GIT_INDEX_FILE="$t/index"
-for d in "$root"/attempt-*; do
-  n="${d##*/attempt-}"
+for d in "$root"/mac-*/attempt-*; do
+  n="${d##*/attempt-}"; k="${d%/attempt-*}"; k="${k##*/}"
   for f in part.json results.jsonl methods.jsonl $(cd "$d" && ls logs/runner-*.jsonl 2>/dev/null); do
     [ -f "$d/$f" ] || continue   # one that is missing is the joining run's to say
     if grep -qE '/Users/|/Volumes/|/private/' "$d/$f"; then echo "publish_part: $d/$f names a path of this Mac: not published"; exit 1; fi
-    git update-index --add --cacheinfo "100644,$(git hash-object -w "$d/$f"),mac-a$n/${f#logs/}"
+    git update-index --add --cacheinfo "100644,$(git hash-object -w "$d/$f"),$k-a$n/${f#logs/}"
   done
 done
 # What else this Mac ran at this commit, by name and result: GitHub can't list that.
@@ -31,6 +31,6 @@ if grep -qE '/Users/|/Volumes/|/private/' "$t/mac-history.json"; then echo "publ
 git update-index --add --cacheinfo "100644,$(git hash-object -w "$t/mac-history.json"),mac-history.json"
 tree="$(git write-tree)"
 commit="$(git commit-tree "$tree" -m "tap matrix: the Mac's part of run $run at $sha")"
-echo "publish_part: $(git ls-tree -r --name-only "$commit" | wc -l | tr -d ' ') files from $(ls -d "$root"/attempt-* | wc -l | tr -d ' ') attempt(s)"
+echo "publish_part: $(git ls-tree -r --name-only "$commit" | wc -l | tr -d ' ') files from $(ls -d "$root"/mac-*/attempt-* | wc -l | tr -d ' ') attempt(s)"
 [ "$dry" = --dry-run ] || git push -q origin "$commit:refs/heads/tap-matrix-part/$run"
 echo "$commit"

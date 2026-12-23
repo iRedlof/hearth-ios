@@ -170,8 +170,9 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
   expect "... and nothing recorded" not called RECORD
   caught && return 1
   full_setup "$1"
-  check "a part whose build can't be fetched stops" 1 "run 77's build can't be used" - -- env -u TAPMATRIX_EVIDENCE_ROOT T="$t" PATH="$bin:$PATH" bash scripts/tap-matrix/run.sh --part 77
+  check "a part whose build can't be fetched stops" 1 "run 77's build can't be used" - -- env -u TAPMATRIX_EVIDENCE_ROOT T="$t" PATH="$bin:$PATH" bash scripts/tap-matrix/run.sh --part 77:2
   expect "... and is no attempt: nothing was tapped" bash -c "[ -d '$t/evidence' ] && [ -z \"\$(find '$t/evidence' -name 'attempt-*')\" ]"
+  check "a part without its number isn't started" 2 "the number of the Mac's part" - -- env -u TAPMATRIX_EVIDENCE_ROOT T="$t" PATH="$bin:$PATH" bash scripts/tap-matrix/run.sh --part 77
   caught && return 1
   # (Only on the real file: a whole run.) The stub record.py writes no file, so only how far it got is checked.
   [ -z "${VERBOSE:-}" ] || { full_setup "$1"; plists 27A266a 1; recorded > "$t/out" 2>&1; sed -n 's/^TAPMATRIX-DIR //p' "$t/out" >> "$made"

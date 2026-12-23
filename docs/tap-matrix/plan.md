@@ -301,11 +301,15 @@ takes one only with `--pr-proof`, as one PR's own proof, and the release workflo
 **A run**
 1. Dispatch the workflow at the commit, with `record`, `shards` and `mac` (the Mac's surfaces: `cp-lock,cp-island,cp-compact`).
    - **plan** picks run.sh's methods (`test_ci.sh` proves they are the same) and gives each to exactly one part. The
-     Mac's part also gets the self-tests: it is the same build, so they hold for every part.
+     Mac's share also gets the self-tests: it is the same build, so they hold for every part.
    - **build** makes the one build, bound to the commit and hashed.
    - **shard k/N** tests it, in 6 chunks, and uploads everything it has after each. At most 4 run at once.
-2. When `build` is done: `run.sh --part <run id>` on the Mac, in a worktree at the same commit. It downloads that build and
-   never makes one. Then `publish_part.sh <run id>` hands the results over, on a branch of their own.
+2. When the shards are done and their results looked at: `mac_parts.sh <run id>` on the Mac, in a worktree at the same
+   commit. The plan has cut the Mac's share into parts of about 45 minutes, before the first tap; each is a
+   `run.sh --part <run id>:<k>` of its own, which downloads that build, never makes one, and makes its own Simulator. The
+   self-tests are in the first part, and no other starts until they passed. A part that was stopped is repeated whole and none
+   of its passes count; one that ran to its end is never run again, whatever it found. 45 minutes is how the plan sizes a
+   part: nothing stops one at that time. Then `publish_part.sh <run id>` hands every attempt of every part over, on one branch.
 3. Dispatch the workflow again at the same commit, with `join` (the first run) and `mac_part` (the commit
    publish_part.sh printed). It joins the parts, writes the record and signs it.
 4. `fetch_ci_record.sh <the joining run>`, and the usual record-only PR.

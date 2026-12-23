@@ -1,7 +1,7 @@
 name: Tap-matrix Simulator run (hosted, sharded)
 
 # The tap matrix's Simulator half (docs/tap-matrix/plan.md §4.1) on GitHub-hosted macOS runners, in parallel
-# shards; with `mac`, some surfaces are left to the shared Mac (run.sh --part), on the same build.
+# shards; with `mac`, some surfaces are left to the shared Mac (mac_parts.sh, in parts the plan fixes), on the same build.
 #
 #   plan      (Linux)  the guard, then ci_plan.py: which methods run (as run.sh picks them), in N shards and
 #                      perhaps the Mac's part.

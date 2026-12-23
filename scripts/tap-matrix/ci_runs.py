@@ -20,7 +20,7 @@ at_gate() asks GitHub again, so a run made after the record counts too. A list t
 A record made on GitHub alone says that this Mac's runs aren't listed; one with a Mac part lists them.
 Standard library only; `list` and the gate call `gh` (GH_TOKEN, `actions: read`).
 """
-import argparse, json, os, re, subprocess, sys, tempfile
+import argparse, glob, json, os, re, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ci_assemble, ci_provenance  # noqa: E402
@@ -214,14 +214,14 @@ def at_gate(slug, sha, rec, reasons_text):
 
 
 def history(root, run):
-    """This Mac's runs of the commit, besides its part of `run`: run.sh keeps a folder for each (local-*, part-*/attempt-*)."""
+    """This Mac's runs of the commit, besides its part of `run`: run.sh keeps a folder for each (local-*, part-*/mac-*/attempt-*)."""
     out = []
     for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
         d = os.path.join(root, name)
         if name.startswith("local-") and os.path.isdir(d):
             out.append((f"mac-{name}", d))
         elif name.startswith("part-") and name != f"part-{run}":
-            out += [(f"mac-{name}-{a}", os.path.join(d, a)) for a in sorted(os.listdir(d)) if a.startswith("attempt-")]
+            out += [("mac-" + os.path.relpath(a, root).replace(os.sep, "-"), a) for a in sorted(glob.glob(os.path.join(d, "mac-*", "attempt-*")))]
     entries = []
     for rid, d in out:
         part = ci_assemble.read_part(d) or {}

@@ -51,8 +51,13 @@ for x in g: on[x["method"]].add(x["surface"])
 there = {"cp-lock", "cp-island", "cp-compact"}
 want = self_tests + [m for m in p["methods"] if on.get(m) and on[m] <= there]
 c = collections.Counter(p["mac"]["methods"] + [m for s in p["shards"] for m in s["methods"]])
-sys.exit(0 if p["mac"]["methods"] == want and len(want) > len(self_tests) and sorted(c) == sorted(p["methods"]) and set(c.values()) == {1} else 1)
+parts = p["mac"]["parts"]; each = collections.Counter(m for q in parts for m in q["methods"])
+sys.exit(0 if p["mac"]["methods"] == want and len(want) > len(self_tests) and sorted(c) == sorted(p["methods"]) and set(c.values()) == {1}
+         and len(parts) > 1 and [q["index"] for q in parts] == list(range(1, len(parts) + 1)) and sorted(each) == sorted(want) and set(each.values()) == {1}
+         and parts[0]["methods"][:len(self_tests)] == self_tests and all(q["expectedSeconds"] <= 45 * 60 for q in parts) else 1)
 PY
+python3 -I "$here/ci_plan.py" --sha "$sha" --shards 8 --mac-surfaces cp-lock,cp-island,cp-compact --out "$t/plan2.json" >/dev/null 2>&1
+cmp -s "$t/plan.json" "$t/plan2.json" && ok "the same commit is always split the same way" || fail "two plans of one commit differ"
 n="$(python3 -I "$here/ci_plan.py" --sha "$sha" --shards 40 --only testApp,testDeepLinks --out "$t/plan.json" 2>/dev/null)"
 [ "$n" = "[1, 2, 3, 4, 5, 6, 7, 8, 9]" ] && ok "no more shards than methods" || fail "shards beyond the methods: $n"
 python3 -I - "$here" <<'PY' && ok "shards are balanced by weight, longest first" || fail "the split isn't balanced"
@@ -91,6 +96,7 @@ echo 'print("Xcode 27.3 Build version 27C47, CoreSimulator 1")' > "$r/scripts/ta
 cd "$r"; git init -q; git config user.email t@e; git config user.name t
 echo '{"rows":[{"id":"R-A","flag":"OK"},{"id":"R-B","flag":"OK"},{"id":"R-C","flag":"OK"},{"id":"R-L","flag":"OK"}]}' > docs/tap-matrix/intent-table.json
 mkdir -p .github/workflows; cp "$real/docs/tap-matrix/release-xcode.json" docs/tap-matrix/; cp "$real/.github/workflows/ios-release.yml" .github/workflows/; unset GITHUB_WORKFLOW_REF
+echo '{"seconds": {"mL": 3300}}' > docs/tap-matrix/shard-weights.json   # so the Mac has two parts: the self-tests, and mL
 echo table > docs/tap-matrix/intent-table.md; echo '{"rows":{}}' > docs/tap-matrix/known-failing.json; echo '{}' > docs/tap-matrix/scopes.json
 cat > docs/tap-matrix/cases.json <<'J'
 {"groups":[{"id":"ga","surface":"s","method":"mA","discover":{"rules":[{"row":"R-A"}]},"cases":[{"id":"ga#0","row":"R-A"}]},
@@ -148,13 +154,15 @@ def upload(name, ms, host):
             "methods": [{"method": m, "rc": 0, "watchdog": False, "stored": len(case.get(m, [])), "faults": 0} for m in ms]}
 up = {f"shard-{s['index']}-a1-c6": upload(str(s["index"]), s["methods"], "github-actions") for s in plan["shards"]}
 if plan["mac"]:
-    up["mac-a1"] = upload("mac", plan["mac"]["methods"], "mac")
+    for q in plan["mac"]["parts"]:
+        name = f"mac-{q['index']}"; up[f"{name}-a1"] = upload(name, q["methods"], "mac")
+        up[f"{name}-a1"]["part"].update(startedAt=f"2026-12-22T0{q['index']}:00:00Z", endedAt=f"2026-12-22T0{q['index']}:40:00Z")
 ran = {s["index"]: [1] for s in plan["shards"]}   # GitHub's own word, whatever was uploaded: the attempts each shard had a machine in
 ends = {}   # {(shard, attempt): its chunks' conclusions}, where they aren't what the upload says
 history = []   # what else the Mac ran at the commit (None: not said)
 def again(name):
     base, rest = name.split("-a1"); new = f"{base}-a2{rest}"
-    if base != "mac":
+    if not base.startswith("mac-"):
         ran[int(base.split("-")[1])].append(2)
     up[new] = copy.deepcopy(up[name]); up[new]["part"]["attempt"] = 2
     return up[new]
@@ -306,15 +314,30 @@ sys.exit(0 if (c["runId"], c["runAttempt"], c["shardsRunId"], c["shardsRunAttemp
 PY
 part_of_mac=1; plan_; by_run=78
 rules "GitHub and the Mac"
-case_ failed "the Mac's part missing" "the Mac's part: no finished attempt" 'del up["mac-a1"]'
-case_ failed "the Mac's part finished twice" "a finished part is never run again" 'again("mac-a1")'
-case_ passed "the Mac's part stopped and then finished counts" - 'again("mac-a1"); stop("mac-a1", 2)'
-case_ failed "the Mac's part with an attempt left out" "attempts \[2\] were handed over: one is missing" 'again("mac-a1"); del up["mac-a1"]'
+[ "$(python3 -I -c 'import json,sys; print([p["methods"] for p in json.load(open(sys.argv[1]))["mac"]["parts"]] == [sys.argv[2].split(), ["mL"]])' "$t/plan.json" "$SELF")" = True ] || fail "the fixture's Mac doesn't have two parts"
+case_ failed "one of the Mac's parts missing" "the Mac's part 2/2: no finished attempt" 'del up["mac-2-a1"]'
+case_ failed "one of the Mac's parts finished twice" "a finished part is never run again" 'again("mac-2-a1")'
+case_ passed "one of the Mac's parts stopped and then finished counts" - 'again("mac-1-a1"); stop("mac-1-a1", 2)'
+grep -q '"methodsDone": 2' "$t/rec.json" && ok "GitHub and the Mac: ... and its stopped attempt is listed" || fail "the stopped attempt isn't listed"
+case_ failed "a stopped part of the Mac's and nothing after it" "the Mac's part 1/2: no finished attempt" 'stop("mac-1-a1", 2)'
+case_ failed "a failed tap in a stopped part of the Mac's, repeated clean" "the Mac's part 2/2: attempt 1 was stopped after a failure" \
+  'again("mac-2-a1"); up["mac-2-a1"]["part"]["finished"]=False; up["mac-2-a1"]["results"][0].update(result="failed", detail="sent [b]")'
+case_ failed "one of the Mac's parts with an attempt left out" "attempts \[2\] were handed over: one is missing" 'again("mac-2-a1"); del up["mac-2-a1"]'
+case_ failed "a part of the Mac's that the plan doesn't have" "mac-3: a part the plan didn't make" 'up["mac-3-a1"]=copy.deepcopy(up["mac-2-a1"])'
+case_ failed "one of the Mac's parts in place of another" "part is 'mac-1', not the plan's 'mac-2'" 'up["mac-2-a1"]["part"]["part"]="mac-1"'
+case_ failed "one of the Mac's parts for another run" "runId is '78'" 'up["mac-2-a1"]["part"]["runId"]="78"'
+case_ failed "a later part of the Mac's begun before the self-tests had ended" "part 2/2: attempt 1 began before the first part" 'up["mac-2-a1"]["part"]["startedAt"]="2026-12-22T01:39:59Z"'
+case_ failed "... also when only a stopped attempt of it did" "part 2/2: attempt 1 began before the first part" 'again("mac-2-a1"); stop("mac-2-a1", 0); up["mac-2-a1"]["part"]["startedAt"]="2026-12-22T01:00:00Z"'
+cp "$t/plan.json" "$t/plan.good"
+edit_plan() { python3 -I -c 'import json,sys; p=json.load(open(sys.argv[1])); q=p["mac"]["parts"]; exec(sys.argv[2]); json.dump(p,open(sys.argv[1],"w"))' "$t/plan.json" "$1"; }
+edit_plan 'q[0]["methods"].append("mL")'; case_ failed "a method in two of the Mac's parts" "don't hold every method exactly once" ""; cp "$t/plan.good" "$t/plan.json"
+edit_plan 'q[1]["methods"]=[]'; case_ failed "a method in none of the Mac's parts" "don't hold every method exactly once" ""; cp "$t/plan.good" "$t/plan.json"
+edit_plan 'q[1]["index"]=3'; case_ failed "the Mac's parts numbered with a gap" "aren't numbered from 1 without a gap" ""; cp "$t/plan.good" "$t/plan.json"
 case_ failed "the Mac's part that doesn't say what else the Mac ran" "doesn't say what else the Mac ran" 'history=None'
 case_ passed "the Mac's other runs are named in the record" '"runId": "mac-local-1"' 'history=[{"runId": "mac-local-1", "attempt": 1, "result": "failed", "failures": ["R-A in ga"], "methods": 3}]'
-case_ failed "the Mac's part on another iOS build" "different Xcodes, iOS builds or devices" 'up["mac-a1"]["part"]["runtime"]="iOS 27.1 (24A94425)"'
-case_ failed "the Mac's part on a build of its own" "tested other products" 'up["mac-a1"]["part"]["build"]=dict(build, widgets="d"*64)'
-case_ failed "the Mac's part at another commit" "sha is" 'up["mac-a1"]["part"]["sha"]="0"*40'
+case_ failed "the Mac's part on another iOS build" "different Xcodes, iOS builds or devices" 'up["mac-2-a1"]["part"]["runtime"]="iOS 27.1 (24A94425)"'
+case_ failed "the Mac's part on a build of its own" "tested other products" 'up["mac-2-a1"]["part"]["build"]=dict(build, widgets="d"*64)'
+case_ failed "the Mac's part at another commit" "sha is" 'up["mac-2-a1"]["part"]["sha"]="0"*40'
 release="$toolchain"
 toolchain="Xcode 27.3 Build version 27C47, CoreSimulator 1"; case_ failed "products built by another Xcode than the release's" "the release is built with 27A266a" ""
 toolchain="none"; case_ failed "products built by an unknown Xcode" "the release is built with 27A266a" ""
@@ -325,12 +348,12 @@ fixture ""; [ "$(assemble)" = failed ] && grep -q '"clean": false' "$t/out/mode.
 plan_
 
 # The Mac's part, handed over: every attempt, those three files, and nothing that names a path of the Mac.
-root="$t/evidence/${S:0:10}/part-77"; mkdir -p "$root/attempt-1/logs" "$root/attempt-2"; echo log > "$root/attempt-1/logs/x.log"
+root="$t/evidence/${S:0:10}/part-77/mac-1"; mkdir -p "$root/../mac-2/attempt-1"; echo '{"n": 1}' > "$root/../mac-2/attempt-1/part.json"; mkdir -p "$root/attempt-1/logs" "$root/attempt-2"; echo log > "$root/attempt-1/logs/x.log"
 for n in 1 2; do for f in part.json results.jsonl methods.jsonl; do echo "{\"n\": $n}" > "$root/attempt-$n/$f"; done; done; rm "$root/attempt-1/methods.jsonl"
 before="$(git status --porcelain)"
 c="$(TAPMATRIX_PARTS_ROOT="$t/evidence" bash scripts/tap-matrix/publish_part.sh 77 --dry-run | tail -1)"
-[ "$(git ls-tree -r --name-only "$c" | tr '\n' ' ')" = "mac-a1/part.json mac-a1/results.jsonl mac-a2/methods.jsonl mac-a2/part.json mac-a2/results.jsonl mac-history.json " ] \
-  && [ -z "$(git log -1 --format=%P "$c")" ] && [ "$(git status --porcelain)" = "$before" ] && ok "the Mac's part goes out with every attempt, its three files, what else the Mac ran, and no history" || fail "the published part: $(git ls-tree -r --name-only "$c")"
+[ "$(git ls-tree -r --name-only "$c" | tr '\n' ' ')" = "mac-1-a1/part.json mac-1-a1/results.jsonl mac-1-a2/methods.jsonl mac-1-a2/part.json mac-1-a2/results.jsonl mac-2-a1/part.json mac-history.json " ] \
+  && [ -z "$(git log -1 --format=%P "$c")" ] && [ "$(git status --porcelain)" = "$before" ] && ok "the Mac's part goes out with every attempt of every part, its three files, what else the Mac ran, and no history" || fail "the published part: $(git ls-tree -r --name-only "$c")"
 # What else the Mac ran at the commit, by result (ci_runs.py history).
 runs="$t/evidence/${S:0:10}"
 local_() {   # local_ <id> <finished> <void> <methods.jsonl> <results.jsonl>
@@ -349,7 +372,7 @@ void_ 92 "$bad" "$(tap failed "LOG FAULT: not judged: 1 connection")"
 # A void run's results left beside a run that isn't void: they explain nothing it found, and they don't go unseen.
 left_() { void_ "$1" "$2" "$3"; sed -i.bak 's/"void": true/"void": false/' "$runs/local-$1/part.json"; }
 left_ 93 "$bad" "$(tap failed "LOG FAULT: not judged: 1 connection")"; left_ 94 "$good" "$(tap failed "it unlocked the door")"
-mkdir -p "$runs/part-70/attempt-1"; cp "$runs"/local-2/* "$runs/part-70/attempt-1/"
+mkdir -p "$runs/part-70/mac-3/attempt-1"; cp "$runs"/local-2/* "$runs/part-70/mac-3/attempt-1/"
 python3 -I "$here/ci_runs.py" history --root "$runs" --run 77 --out "$t/history.json" > "$t/history.txt"
 [ "$(cat "$t/history.txt")" = "mac-local-1 attempt 1: no failure
 mac-local-2 attempt 1: failed (R-A in ga; mA ended with exit 65)
@@ -364,7 +387,7 @@ mac-local-91 attempt 1: failed (mA ended with exit 65)
 mac-local-92 attempt 1: not judged; not judged: R-A in ga
 mac-local-93 attempt 1: failed (a void run's results are beside this one's, which isn't void; mA ended with exit 65)
 mac-local-94 attempt 1: failed (a void run's results are beside this one's, which isn't void)
-mac-part-70-attempt-1 attempt 1: failed (R-A in ga; mA ended with exit 65)" ] && ! grep -q /Users/ "$t/history.json" \
+mac-part-70-mac-3-attempt-1 attempt 1: failed (R-A in ga; mA ended with exit 65)" ] && ! grep -q /Users/ "$t/history.json" \
   && ok "the Mac's other runs of the commit are listed by result and by name, its other parts too, this part not" || fail "the Mac's history: $(cat "$t/history.txt")"
 rm -rf "$runs"/local-* "$runs/part-70"
 
@@ -373,7 +396,7 @@ git init -q --bare "$t/origin.git"; git remote add origin "$t/origin.git"
 git push -q origin "$c:refs/heads/tap-matrix-part/77" "$c:refs/heads/tap-matrix-part/770"
 other="$(git commit-tree "$c^{tree}" -m other)"; git push -q origin "$other:refs/heads/somebody"
 mac_() { rm -rf "$t/mac"; mkdir "$t/mac"; bash "$here/fetch_mac_part.sh" "$@" "$t/mac" > "$t/mac.txt" 2>&1; }
-mac_ 77 "$c" && [ -f "$t/mac/mac-a2/part.json" ] && [ -f "$t/mac/mac-history.json" ] && ok "the Mac's part is taken from the branch made for its run" || fail "the Mac's part: $(cat "$t/mac.txt")"
+mac_ 77 "$c" && [ -f "$t/mac/mac-1-a2/part.json" ] && [ -f "$t/mac/mac-history.json" ] && ok "the Mac's part is taken from the branch made for its run" || fail "the Mac's part: $(cat "$t/mac.txt")"
 for bad_ in "77 $other" "78 $c" "77 "; do
   if mac_ ${bad_% *} "${bad_#* }"; then fail "a Mac part that isn't its branch's was taken ($bad_)"; fi
   grep -q "isn't the head of refs/heads/tap-matrix-part/" "$t/mac.txt" && [ -z "$(ls "$t/mac")" ] || fail "the part's branch: $(cat "$t/mac.txt")"
@@ -387,6 +410,54 @@ git remote remove origin
 echo '{"detail": "/Users/someone/x"}' > "$root/attempt-2/results.jsonl"
 if TAPMATRIX_PARTS_ROOT="$t/evidence" bash scripts/tap-matrix/publish_part.sh 77 --dry-run > "$t/pub.txt" 2>&1; then fail "a part with a path of this Mac was published"; fi
 grep -q "names a path of this Mac" "$t/pub.txt" && ok "a part that names a path of this Mac isn't published" || fail "the path: $(cat "$t/pub.txt")"
+
+# When the Mac may run a part (run.sh asks before its Simulator).
+part_of_mac=1; plan_; rm -rf "$t/ready"; self_ok="$(for m in $SELF; do printf '{"method": "%s", "rc": 0, "watchdog": false, "faults": 0}\n' "$m"; done)"
+ran_() { mkdir -p "$t/ready/$1"; echo "{\"finished\": $2}" > "$t/ready/$1/part.json"; printf '%s\n' "$3" > "$t/ready/$1/methods.jsonl"; }
+ready() {   # ready <part> <words of the refusal, or - for: it may start> <label>
+  if out="$(python3 -I scripts/tap-matrix/ci_part.py ready --plan "$t/plan.json" --part "$1" --dir "$t/ready" 2>&1)"; then [ "$2" = - ] || fail "$3 (it may start)"
+  else [ "$2" != - ] && grep -q -- "$2" <<< "$out" || fail "$3: $out"; fi; ok "the Mac's parts: $3"
+}
+ready mac-1 - "the first one may start"; ready mac-2 "mac-1 hasn't run to its end" "no other before it"; ready mac-3 "not in the plan" "none the plan doesn't have"
+ran_ mac-1/attempt-1 false "$self_ok"; ready mac-1 - "a stopped one may be repeated"; ready mac-2 "mac-1 hasn't run to its end" "a stopped first one isn't enough"
+ran_ mac-1/attempt-2 true "${self_ok/\"rc\": 0/\"rc\": 65}"; ready mac-2 "self-tests didn't all pass (${SELF%% *})" "a failed self-test stops the rest"; ready mac-1 "already run to its end" "a finished one is never repeated, whatever it found"
+ran_ mac-1/attempt-2 true "$(sed 1d <<< "$self_ok")"; ready mac-2 "self-tests didn't all pass (${SELF%% *})" "a self-test that left no exit status stops the rest"
+ran_ mac-1/attempt-2 true "$self_ok"; ready mac-2 - "the others start once the self-tests passed"
+python3 -I - "$here/run.sh" <<'PY' && ok "the Mac's parts: run.sh asks after it has the plan, before its attempt counts and before its Simulator" || fail "run.sh doesn't ask"
+import sys
+s = open(sys.argv[1]).read(); at = [s.index(w) for w in ("fetch_ci_build.sh \"$part\"", 'ci_part.py ready --plan "$work/run/plan.json" --part "$mine" --dir "$parts_so_far" || {', "\npart_note\n", "\nsession=1 ")]
+sys.exit(at != sorted(at))
+PY
+# All of them, one after another (mac_parts.sh), on a stand-in run.sh: what each start of part k leaves, in $PLAY.
+cp "$here/mac_parts.sh" scripts/tap-matrix/; cat > scripts/tap-matrix/run.sh <<'SH'
+#!/bin/bash
+k="${2#*:}"; echo "$k" >> "$PLAYED"; [ "$k" -le 2 ] || { echo "ci_part: mac-$k is not in the plan"; exit 1; }
+n=$(grep -cx "$k" "$PLAYED"); how="$(sed -n "s/^$k\.$n //p" <<< "$PLAY")"; [ "$how" != none ] || exit 1
+d="$TAPMATRIX_PARTS_ROOT/$(git rev-parse HEAD | cut -c1-10)/part-${2%:*}/mac-$k/attempt-$n"; mkdir -p "$d"; : > "$d/results.jsonl"; : > "$d/methods.jsonl"
+case "$how" in
+stop) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; exit 143 ;;
+broken) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; echo '{"method": "m", "row": "R", "group": "g", "result": "failed", "detail": "sent [b]"}' > "$d/results.jsonl"; exit 143 ;;
+red) echo '{"finished": true, "done": 1, "methods": ["m"]}' > "$d/part.json"; exit 1 ;;
+*) echo '{"finished": true, "done": 1, "methods": ["m"]}' > "$d/part.json" ;;
+esac
+SH
+mkdir -p "$t/dfbin"; printf '#!/bin/bash\necho h; echo "d 1 1 $((${GB:-50} * 1048576)) 1%% /"\n' > "$t/dfbin/df"; chmod +x "$t/dfbin/df"
+all_() {   # all_ <exit> <the parts started> <words> <label> <PLAY>
+  rm -rf "$t/plays" "$t/played"; : > "$t/played"
+  if PLAY="$5" PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1; then got=0; else got=$?; fi
+  [ "$got" = "$1" ] && [ "$(tr '\n' ' ' < "$t/played")" = "$2 " ] && grep -q -- "$3" "$t/all.txt" && ok "mac_parts: $4" || { cat "$t/all.txt"; fail "mac_parts: $4 (exit $got, started $(tr '\n' ' ' < "$t/played"))"; }
+}
+all_ 0 "1 2 3" "all 2 parts are done" "each part once, until the plan has no more" ""
+all_ 0 "1 1 2 3" "all 2 parts are done" "a stopped part is repeated whole, then the next" "1.1 stop"
+all_ 0 "1 2 3" "found failures" "a finished part with a failure isn't repeated, and the others still run" "1.1 red"
+all_ 1 "1" "no repeat clears: R in g" "a part stopped after a failure is not repeated, and nothing more runs" "1.1 broken"
+all_ 1 "1 1 1" "was stopped 3 times" "three stops of a part are enough" "1.1 stop
+1.2 stop
+1.3 stop"
+all_ 1 "1" "didn't start" "a part that made no attempt isn't tried for ever" "1.1 none"
+GB=11; export GB; rm -f "$t/played"; if PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays2" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1; then fail "it started on a full disk"; fi; unset GB
+grep -q "stopped: disk, 11 GB" "$t/all.txt" && [ ! -f "$t/played" ] && ok "mac_parts: too little room on the Mac's own disk stops it" || fail "disk: $(cat "$t/all.txt")"
+git checkout -q -- . ; rm -f scripts/tap-matrix/mac_parts.sh scripts/tap-matrix/run.sh
 
 # 3. The gate: a hosted record, committed, checked against a stand-in GitHub (`gh` on PATH).
 part_of_mac=""; plan_; fixture ""; assemble >/dev/null; cp "$t/rec.json" "$t/rec-hosted.json"
