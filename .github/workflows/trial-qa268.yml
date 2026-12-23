@@ -1,0 +1,58 @@
+name: Trial QA-268 words
+
+# Only on this trial branch, never merged. The new sentence's tests on Linux: red before it, green with it.
+on:
+  push:
+    branches:
+      - trial/qa268-words
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  red:
+    name: Before the change (two tests must fail)
+    runs-on: ubuntu-latest
+    container: swift:6.4-noble
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          ref: 0199110fb37e93d8f9a0d6fa9cd3fea768fd5b0a
+          persist-credentials: false
+      - run: swift build --build-tests --package-path brain
+      - run: |
+          set +e
+          swift test --package-path brain --skip-build --filter 'leaveSaysNotInLineOnlyForAnEmptyLine|aLeaveThatCannotTellSaysToCheckChargePointFirst' 2>&1 | tee red.txt
+          rc=${PIPESTATUS[0]}
+          set -e
+          [ "$rc" != 0 ]
+          grep -E 'leaveSaysNotInLineOnlyForAnEmptyLine.*failed' red.txt
+          grep -E 'aLeaveThatCannotTellSaysToCheckChargePointFirst.*failed' red.txt
+  brain:
+    name: Brain tests (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.4-noble
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+      - run: swift test --package-path brain
+  scripts:
+    name: Script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet "aiohttp==3.12.15"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - run: scripts/brain-e2e/test/run-tests.sh
