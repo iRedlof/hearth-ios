@@ -2669,10 +2669,10 @@ final class TapMatrix {
             }
         default: break
         }
+        if !switchTook.isEmpty { stillMiss += " \(switchTook.joined(separator: ", ")) (the 1 s rest and the page's own read included)" }
         if let want = expect["kept"] as? String {   // a setting: what its switch shows is what was saved
             if let fault = Self.keptFault(switchDrawn, want: want) { pass = false; stillMiss += " \(fault)" }
             else { stillMiss += " its switch: \(switchDrawn.map { $0 ? "On" : "Off" })" }
-            stillMiss += switchTook.isEmpty ? "" : " \(switchTook.joined(separator: ", ")) (the 1 s rest and the page's own read included)"
             let missing = (expect["words"] as? [String] ?? []).filter { !appHasText($0) }
             if !missing.isEmpty { pass = false; stillMiss += " not drawn: \(missing)" }
         }
@@ -2680,7 +2680,8 @@ final class TapMatrix {
         // Read again: what was sent is known, and is still what was judged (the plug re-check aside: the app's own).
         let last = provenLog(since: seq)
         // What a switch saved in the brain, once and nothing else; a setting of this phone's own, or one a command changes, saves none.
-        if expect["kept"] != nil, let fault = Self.savesFault(last, want: expect["setting"] as? [String: Any]) { pass = false; stillMiss += " \(fault)" }
+        if let fault = Self.settingFault(last, expect: expect, switched: !switchTook.isEmpty) { pass = false; stillMiss += " \(fault)" }
+        switchTook = []
         let sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect, front: "hearth", judged: log, last: last, seq: seq)
         if sealed != nil { pass = false }
         let detail = "front=\(frontmost()) services=\(log.services) commands=\(log.commands.map { $0.0 }) reads=\(log.reads) opens=\(log.opens)"
@@ -3771,6 +3772,11 @@ final class TapMatrix {
         return NSDictionary(dictionary: sent[0]).isEqual(to: want) ? nil : "NOT SAVED: sent \(sent[0]), meant \(want)"
     }
 
+    /// A case that taps a setting's switch, or says what it keeps, saves in the brain exactly what it declares; most declare nothing. Pure, self-tested.
+    static func settingFault(_ log: StubLog, expect: [String: Any], switched: Bool) -> String? {
+        expect["kept"] != nil || switched ? savesFault(log, want: expect["setting"] as? [String: Any]) : nil
+    }
+
     /// The one switch or menu of the row whose title is `title`.
     private func tapBeside(_ title: AppMatch, name: String) -> Bool {
         var keys: [(el: XCUIElement, match: AppMatch)] = []
@@ -4728,6 +4734,7 @@ final class TapMatrix {
         guard log.readable else { return "SETUP: the stub's log couldn't be read" }
         var left = declared
         let extra = log.sends(excusing: .init(app: 1)).filter { s in left.firstIndex(of: s).map { left.remove(at: $0) } == nil }
+        guard log.settingsSent == 0 else { return "SETUP: before the judged tap: \(log.settingsSent) settings saved in the brain" }
         return extra.isEmpty && log.opens.allSatisfy { $0.hasPrefix("hearth://") } ? log.unproven.map { "SETUP: \($0)" } : "SETUP: before the judged tap: sent \(extra), opened \(log.opens)"
     }
 
