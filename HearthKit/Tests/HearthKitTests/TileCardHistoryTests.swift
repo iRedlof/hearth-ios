@@ -171,6 +171,13 @@ struct TileCardHistoryTests {
         #expect(header.contains("widestTime: keepsStampRoom ? panelWidestTime(measure: caption) : nil"))
     }
 
+    @Test("Where a tile card has no room for the \"Checked\" time, VoiceOver says it on the reload key")
+    func hiddenTimeIsSpoken() throws {
+        let header = try Self.source("Shared/Panels/BeaconPanelHeader.swift"), freshness = try Self.source("Shared/BeaconFreshness.swift")
+        #expect(header.contains("spokenTime: keepsStampRoom && !showsStamp && cardShowsCheckedStamp(smallPrint: cardStyle.smallPrint) ? panelCheckedTime(checked ?? \"\") : nil"))
+        #expect(freshness.contains(".accessibilityLabel(\"Check again\")\n        .accessibilityValue(spokenTime.map { \"Checked \\($0)\" } ?? \"\")"))
+    }
+
     @Test("Both widgets keep names and history, draw again when a wait or a message ends, and hold every tile in a snapshot",
           arguments: [("quick", "Quick"), ("favourites", "Favourites")])
     func timelines(_ name: String, _ type: String) throws {

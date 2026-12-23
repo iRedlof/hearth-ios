@@ -32,6 +32,8 @@ struct BeaconFreshness: View {
     var showsStamp: Bool = true
     /// A command is running: "Checking" over the time, and the reload ring dimmed.
     var inFlight: Bool = false
+    /// The time a header with no room for its stamp still has VoiceOver say, on the reload key.
+    var spokenTime: String? = nil
     @Environment(\.cardStyle) private var cardStyle
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.panelSize) private var panelSize
@@ -97,5 +99,6 @@ struct BeaconFreshness: View {
         .frame(width: PanelMetrics.reloadButtonSize * panelSize.growth, height: PanelMetrics.reloadButtonSize * panelSize.growth)
         .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())
         .accessibilityLabel("Check again")
+        .accessibilityValue(spokenTime.map { "Checked \($0)" } ?? "")
     }
 }

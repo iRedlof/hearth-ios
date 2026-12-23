@@ -121,7 +121,8 @@ struct BeaconPanelHeader<Subtitle: View>: View {
             if showsFreshness {
                 BeaconFreshness(checkedAt: checked ?? "", kind: kind, ink: ink,
                                 interactionsEnabled: interactionsEnabled, thermostatSelection: thermostatSelection,
-                                showsStamp: showsStamp, inFlight: inFlight)
+                                showsStamp: showsStamp, inFlight: inFlight,
+                                spokenTime: keepsStampRoom && !showsStamp && cardShowsCheckedStamp(smallPrint: cardStyle.smallPrint) ? panelCheckedTime(checked ?? "") : nil)
                     .overlay(alignment: .topTrailing) {
                         if checkFailed && !inFlight {
                             Circle().fill(Color(argb: Self.checkFailedDot))
