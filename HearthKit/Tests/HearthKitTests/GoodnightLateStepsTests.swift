@@ -106,7 +106,7 @@ struct GoodnightLateStepsTests {
 
     @Test(arguments: [("closed", "Goodnight completed successfully."),
                       ("opening", "Goodnight didn't finish. Garage wasn't closed."),
-                      ("closing", "Goodnight didn't finish. No answer from the garage."),
+                      ("closing", "The garage was still closing. Check that it shut."),
                       ("unknown", "Goodnight didn't finish. Couldn't read the garage, so it wasn't closed."),
                       ("unavailable", "Goodnight didn't finish. Couldn't read the garage, so it wasn't closed.")])
     func onlyAnOpenGarageIsClosed(state: String, summary: String) async {
@@ -128,7 +128,137 @@ struct GoodnightLateStepsTests {
         house.ignored = ["cover.test_slow"]
         let ha = house.haConfig(doors: ["cover.test_left", "cover.test_right", "cover.test_gate", "cover.test_slow"], garage: nil)
         #expect(await house.run(ha: ha).summary
-            == "Goodnight didn't finish. Test right wasn't closed. Couldn't read Test gate, so it wasn't closed. No answer from Test slow.")
+            == "Goodnight didn't finish. Test right wasn't closed. Couldn't read Test gate, so it wasn't closed. Test slow was still open. Check that it shut.")
+    }
+
+    // MARK: - How the garage's Close ended (QA-302)
+
+    /// The garage says closing for `closing` seconds, whatever the door does; the run reads for about 25.
+    @Test(arguments: [(20.0, "Goodnight completed successfully."), (60, "The garage was still closing. Check that it shut.")])
+    func aCloseIsDoneOnlyOnceItReadsClosed(closing: TimeInterval, summary: String) async {
+        let house = House(); house.closing = closing
+        let result = await house.run()
+        #expect(result.summary == summary)
+        #expect(result.completed == (closing == 20) && result.finished == result.completed)
+        #expect((house.record != nil) == result.completed)
+        #expect(house.services().filter { $0 == "cover/close_cover" }.count == 1)
+    }
+
+    /// Closing at first, then this at the end.
+    @Test(arguments: [("open", "Goodnight didn't finish. The garage was still open. Check that it shut."), ("opening", "Goodnight didn't finish. The garage was still open. Check that it shut."),
+                      ("unavailable", "Goodnight didn't finish. No answer from the garage."), ("unknown", "Goodnight didn't finish. No answer from the garage."),
+                      ("closed", "Goodnight completed successfully.")])
+    func theLastReadingSaysHowTheCloseEnded(ends: String, summary: String) async {
+        let house = House(); house.closing = 60
+        house.before = { _ in if house.elapsed > 10, house.services().contains("cover/close_cover") { house.set(House.garage, ends) } }
+        #expect(await house.run().summary == summary)
+        #expect(house.services().filter { $0 == "cover/close_cover" }.count == 1, "never a second Close")
+    }
+
+    /// Nothing can be read after the Close, or nobody knows whether it arrived: no answer.
+    @Test func withoutAReadingOrAKnownDeliveryItIsNoAnswer() async {
+        let unread = House([House.cover(House.garage, "open")]); unread.closing = 60
+        unread.before = { _ in      // the lights are still read, once
+            guard let close = unread.paths.firstIndex(of: "/api/services/cover/close_cover") else { return }
+            if unread.paths[close...].contains("/api/states") { unread.status["/api/states"] = 502 }
+        }
+        #expect(await unread.run(ha: unread.haConfig(lock: "", panel: "")).summary == "Goodnight didn't finish. No answer from the garage.")
+        let unknown = House()
+        unknown.status = ["/api/services/cover/close_cover": 502]
+        unknown.ignored = [House.garage]
+        #expect(await unknown.run().summary == "Goodnight didn't finish. No answer from the garage.")
+        #expect(unknown.services().filter { $0 == "cover/close_cover" }.count == 1)
+    }
+
+    /// It read like this once, then no reading worked any more, or the run was stopped: nobody knows how it ended.
+    @Test(arguments: ["open", "closing"], ["502", "not a list", "another run", "cancelled"])
+    func anOldReadingIsntHowItEnded(state: String, then: String) async {
+        let house = House([House.cover(House.garage, "open")])
+        if state == "closing" { house.closing = 60 } else { house.ignored = [House.garage] }
+        @Sendable func seen() -> Bool {     // the lights read the house once before
+            guard let close = house.paths.firstIndex(of: "/api/services/cover/close_cover") else { return false }
+            return house.paths[close...].filter { $0 == "/api/states" }.count >= 2
+        }
+        house.before = { _ in
+            guard seen() else { return }
+            if then == "502" { house.status["/api/states"] = 502 }
+            if then == "not a list" { house.statesReply = "<html>" }
+        }
+        if then == "cancelled" { house.wakes = { !seen() } }
+        let result = await house.run(ha: house.haConfig(lock: "", panel: ""), ours: { then != "another run" || !seen() })
+        #expect(seen() && result.summary == "Goodnight didn't finish. No answer from the garage.")
+        #expect(house.services().filter { $0 == "cover/close_cover" }.count == 1)
+    }
+
+    /// Still open: "didn't close" only as long after the Close as the card waits. A slow door may be moving before.
+    @Test(arguments: [(0.0, "The garage was still open. Check that it shut."), (40, "The garage was still open. Check that it shut."), (70, "Garage didn't close.")])
+    func anOpenGarageDidntCloseOnlyAfterTheCardsTime(slow: TimeInterval, words: String) async {
+        let house = House()
+        house.ignored = [House.garage]
+        house.onItsWay = { if $0 == "/api/services/light/turn_off" { house.pass(slow) } }
+        let result = await house.run()
+        #expect(result.summary == "Goodnight didn't finish. " + words)
+        #expect(!result.finished && result.untold == result.summary && house.record == nil)
+    }
+
+    /// The run's last reading is asked for `age` seconds after the first Close left, and takes `takes` to arrive.
+    private static func lastReading(_ house: House, after age: TimeInterval, takes: TimeInterval = 0) {
+        final class Noted: @unchecked Sendable { var (left, waits) = (0.0, 0) }
+        let noted = Noted()
+        house.before = { _ in if !house.services().contains("cover/close_cover") { noted.left = house.elapsed } }
+        house.wakes = {
+            noted.waits += 1
+            if noted.waits == 2 { house.pass(noted.left + age - 2 - house.elapsed) }        // the third reading is the last one, 2 s from here
+            return true
+        }
+        house.onItsWay = { if $0 == "/api/states", noted.waits == 2 { house.pass(takes) } }
+    }
+
+    /// When it was asked for counts: one that arrives later says no more about the door.
+    @Test(arguments: [(59.0, 0.0, "The garage was still open. Check that it shut."), (59, 5, "The garage was still open. Check that it shut."),
+                      (60.01, 0, "Garage didn't close.")])
+    func theLastReadingCountsFromWhenItWasAsked(age: TimeInterval, takes: TimeInterval, words: String) async {
+        let house = House([House.cover(House.garage, "open")])
+        house.ignored = [House.garage]
+        Self.lastReading(house, after: age, takes: takes)
+        #expect(await house.run(ha: house.haConfig(lock: "", panel: "")).summary == "Goodnight didn't finish. " + words)
+        #expect(house.services().filter { $0 == "cover/close_cover" }.count == 1)
+    }
+
+    /// Each garage by its own Close and its own reading, with its whole name.
+    @Test func twoGaragesEachSayTheirOwn() async {
+        let (left, right) = ("cover.test_left", "cover.test_right"), long = "Test garage with a very long name on the far side of the house"
+        func run(_ set: (House) -> Void) async -> String {
+            let house = House([House.cover(left, "open", name: "Test left"), House.cover(right, "open", name: long)])
+            set(house)
+            let summary = await house.run(ha: house.haConfig(doors: [left, right], garage: nil, lock: "", panel: "")).summary
+            #expect(house.commands.filter { $0.service == "cover/close_cover" }.map(\.ids) == [[left], [right]])
+            return summary
+        }
+        #expect(await run { $0.ignored = [right] } == "Goodnight didn't finish. \(long) was still open. Check that it shut.")
+        #expect(await run { $0.ignored = [right]; $0.closing = 200; Self.lastReading($0, after: 70) }
+            == "Goodnight didn't finish. Test left was still closing. Check that it shut. \(long) didn't close.")
+        // The second Close left a moment later, so its time isn't over yet.
+        #expect(await run { $0.ignored = [left, right]; Self.lastReading($0, after: 60.01) }
+            == "Goodnight didn't finish. Test left didn't close. \(long) was still open. Check that it shut.")
+    }
+
+    /// With something else to say, each keeps its own sentence; only what failed says it didn't finish.
+    @Test func aClosingGarageNeverHidesAFailureNorMakesOne() async {
+        let door = House(); door.closing = 60; door.ignored = [House.door]
+        #expect(await door.run().summary == "Goodnight didn't finish. The garage was still closing. Check that it shut. No answer from the lock.")
+        let alarm = House(); alarm.closing = 60; alarm.exitDelay = 60
+        let arming = await alarm.run()
+        #expect(arming.summary == "The garage was still closing. Check that it shut. Alarm is arming.")
+        #expect(arming.untold == "The garage was still closing. Check that it shut.")
+        let armed = House([House.cover(House.garage, "open"), (id: House.panel, state: "armed_away", more: #","supported_features":7"#)])
+        armed.closing = 60
+        #expect(await armed.run(ha: armed.haConfig(lock: "")).summary
+            == "The garage was still closing. Check that it shut. The alarm was already armed Away, so it wasn't changed to Night.")
+        let two = House([House.cover("cover.test_left", "open", name: "Test left"), House.cover("cover.test_right", "closed", name: "Test right")] + House.secure)
+        two.closing = 60
+        #expect(await two.run(ha: two.haConfig(doors: ["cover.test_left", "cover.test_right"], garage: nil)).summary
+            == "Test left was still closing. Check that it shut.")
     }
 
     // MARK: - Sent, but not confirmed
@@ -138,7 +268,7 @@ struct GoodnightLateStepsTests {
         house.ignored = [House.garage, House.door, House.panel]
         let result = await house.run()
         #expect(house.commands.count == 4)
-        #expect(result.summary == "Goodnight didn't finish. No answer from the garage. No answer from the lock. Couldn't confirm the alarm armed.")
+        #expect(result.summary == "Goodnight didn't finish. The garage was still open. Check that it shut. No answer from the lock. Couldn't confirm the alarm armed.")
         #expect(house.record == nil)
     }
 

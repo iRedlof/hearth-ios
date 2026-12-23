@@ -150,8 +150,16 @@ public struct GoodnightRuntime: Sendable {
         var outcome: GoodnightOutcome
         /// This run's Close may have arrived, so nobody can say it was left alone.
         var sent = false
-        /// As last read after it.
+        /// Home Assistant took it. Not known, an open garage may only not have heard of it yet.
+        var accepted = false
+        /// When its request left, on the run's clock.
+        var sentAge: TimeInterval = 0
+        /// As the last reading after it says. nil: that one failed, or there was none.
         var shown: String?
+        /// When that reading was asked for.
+        var shownAge: TimeInterval = 0
+        /// The card says that a garage didn't close only after this long: a slow door may still be moving before.
+        var isLate: Bool { shownAge - sentAge >= WidgetProgressAction.garageClose.timing.deadline }
     }
 
     /// Closes one garage, only if a reading made now says it is open. nil: the cover isn't a garage, so
@@ -172,11 +180,17 @@ public struct GoodnightRuntime: Sendable {
         if door.state == "closing" { return ended(.noAnswer) }      // on its way: only its end is missing
         guard let command = doorCommand(HaStateReading(entityID: id, json: json, checkedAt: readAt), entityID: id,
                                         action: DoorAction.close.rawValue, now: readAt) else { return ended(.notDone) }
-        let sent = await send(step, id: id, device: id) { allowed in
-            try await client.callService(domain: command.domain, service: command.service, entityId: id, isAuthorized: allowed)
+        let leftAge = Noted<TimeInterval>()
+        let sent = await send(step, id: id, device: id) { [clock] allowed in
+            try await client.callService(domain: command.domain, service: command.service, entityId: id, isAuthorized: {
+                guard allowed() else { return false }
+                leftAge.value = clock.age
+                return true
+            })
         }
         if !sent.ours, let left = left(id) { return ended(.left(left)) }
-        return GarageStep(id: id, name: door.name, outcome: sent.mayHaveArrived ? .noAnswer : .notDone, sent: sent.ours)
+        return GarageStep(id: id, name: door.name, outcome: sent.mayHaveArrived ? .noAnswer : .notDone, sent: sent.ours,
+                          accepted: sent == .accepted, sentAge: leftAge.value ?? clock.age)
     }
 
     /// The garage picked in Hearth is one even if Home Assistant doesn't call it a garage or gate: it
@@ -432,29 +446,37 @@ public struct GoodnightRuntime: Sendable {
     /// Reads the house until the garages are closed, the lights off and the alarm armed, or the time is up.
     private func confirm(_ garages: inout [GarageStep], _ lights: inout LightsStep, _ alarm: inout AlarmStep) async {
         await read(&garages, &lights, &alarm)
-        // Opened by the person after this run's Close: the last reading says how it is.
+        // Not closed by the end: the last reading says how it is (QA-302).
         garages = garages.map { garage in
-            guard garage.outcome == .noAnswer, garage.sent, ["open", "opening"].contains(garage.shown), left(garage.id) != nil else { return garage }
+            guard garage.outcome == .noAnswer else { return garage }
             var garage = garage
-            garage.outcome = .notDone
+            switch garage.shown {
+            case "closing": garage.outcome = .closing
+            // Opened by the person after this run's Close.
+            case "open", "opening": if garage.sent, left(garage.id) != nil { garage.outcome = .notDone } else if garage.accepted { garage.outcome = garage.isLate ? .didntClose : .stillOpen }
+            default: break
+            }
             return garage
         }
     }
 
     private func read(_ garages: inout [GarageStep], _ lights: inout LightsStep, _ alarm: inout AlarmStep) async {
         var attempts = 0
+        // What a garage read before a failed reading, or before the run was stopped, isn't how it ended.
+        func forget() { garages = garages.map { var garage = $0; garage.shown = nil; return garage } }
         while garages.contains(where: { $0.outcome == .noAnswer }) || lights.pending || alarm.pending {
-            guard attempts < Self.confirmationAttempts || clock.within(Self.confirmUntil), ours() else { return }
-            if attempts > 0 { do { try await sleep(Self.confirmationInterval) } catch { return } }
+            guard attempts < Self.confirmationAttempts || clock.within(Self.confirmUntil) else { return }
+            guard ours() else { return forget() }
+            if attempts > 0 { do { try await sleep(Self.confirmationInterval) } catch { return forget() } }
             attempts += 1
             if alarm.pending { await confirmAlarm(&alarm) }
-            guard garages.contains(where: { $0.outcome == .noAnswer }) || lights.pending,
-                  // A failed read is no answer yet; the next one may do.
-                  let json = try? await client.allStatesJson() else { continue }
-            guard let states = Self.states(json) else { continue }
+            guard garages.contains(where: { $0.outcome == .noAnswer }) || lights.pending else { continue }
+            let asked = clock.age
+            // A failed read is no answer yet; the next one may do.
+            guard let json = try? await client.allStatesJson(), let states = Self.states(json) else { forget(); continue }
             garages = garages.map { garage in
                 var garage = garage
-                garage.shown = states[garage.id]
+                (garage.shown, garage.shownAge) = (states[garage.id], asked)
                 if garage.outcome == .noAnswer, states[garage.id] == "closed" { garage.outcome = .done }
                 else if garage.outcome == .noAnswer, !garage.sent, let left = left(garage.id) { garage.outcome = .left(left) }
                 return garage
