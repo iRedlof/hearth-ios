@@ -18295,6 +18295,10 @@
         "wait": 1.5
        },
        {
+        "mark": true,
+        "sent": []
+       },
+       {
         "tap": "Open Garage"
        }
       ]
@@ -18441,6 +18445,12 @@
        },
        {
         "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
        },
        {
         "tap": "Disarm"

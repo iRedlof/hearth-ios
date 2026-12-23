@@ -2,6 +2,9 @@
 # cases.py's specificity lint (review item 4): generic or shared assertions fail; the real cases pass.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+# What cases.py and table.py write is what is checked in: a test added only to the written file is lost at the next --write.
+python3 -I "$here/table.py" --check >/dev/null && python3 -I "$here/cases.py" --check >/dev/null || { echo "FAIL a written file is stale: run table.py --write, then cases.py --write"; exit 1; }
+echo "ok   the written files are current"
 python3 -I - "$here" <<'PY'
 import sys; sys.path.insert(0, sys.argv[1]); import cases
 def g(*items): return [{"id": "g", "cases": [{"row": r, "target": t, "expect": e} for r, t, e in items]}]
