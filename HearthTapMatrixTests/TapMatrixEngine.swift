@@ -417,7 +417,7 @@ final class TapMatrix {
         if let overlay = systemOverlay() {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
-        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; waitingTapMade = false; landing = nil; tileOpenings = nil; flowReadsFrom = nil; heldTimes = nil
+        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; waitingTapMade = false; rowLanding = nil; tileOpenings = nil; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil; busyKeys = nil
         if target["kind"] as? String == "moved" { return judgeMoved(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame) }
         if target["kind"] as? String == "overdue" { return judgeOverdue(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame, reseed: reseed) }
@@ -712,10 +712,10 @@ final class TapMatrix {
                         _ = kept("last")
                         let command = Self.garageCommand(stubLog(since: caseSeq), before: tapped)
                         let bar = now?.cgImage.map { Self.barDrawn(in: $0, scale: now?.scale ?? 1, frame: frame, points: [150, 200].map { CGPoint(x: frame.minX + $0, y: frame.minY + 117.6) }) }
-                        landing = String(format: " the row had changed by %.1f, seen %.2f s before the tap; bar in the picture: %@; tapped at (%.1f, %.1f)", changed ?? -1, tapped - seen, bar == true ? "yes" : "no", point.x, point.y)
+                        rowLanding = String(format: " the row had changed by %.1f, seen %.2f s before the tap; bar in the picture: %@; tapped at (%.1f, %.1f)", changed ?? -1, tapped - seen, bar == true ? "yes" : "no", point.x, point.y)
                             + (command.map { String(format: ", %.2f s after the command, planned %.1f", tapped - $0, lands) } ?? "")
                         if let why = Self.earlyFault(change: changed, seen: seen, command: command, tapped: tapped, planned: lands) {
-                            lastAmbiguity = "\(why);\(landing ?? "") the catcher's count \(waitingBlankTaps ?? -1) → \(blankTaps() ?? -1)"; return false
+                            lastAmbiguity = "\(why);\(rowLanding ?? "") the catcher's count \(waitingBlankTaps ?? -1) → \(blankTaps() ?? -1)"; return false
                         }
                         continue
                     }
@@ -1438,7 +1438,7 @@ final class TapMatrix {
         return change >= rowChangeLeast ? nil : String(format: "NOT PROVEN: the row hadn't begun to change before the tap (%.2f)", change)
     }
     /// What the engine measured of a tap at its planned second, for its result.
-    private var landing: String?
+    private var rowLanding: String?
 
     /// Whether a picture of the screen shows the garage's bar at every point's x.
     static func barDrawn(in image: CGImage, scale: CGFloat, frame: CGRect, points: [CGPoint]) -> Bool {
@@ -2923,7 +2923,7 @@ final class TapMatrix {
             if let was = waitingBlankTaps {
                 let taken = blankTaps() ?? -1
                 pass = pass && Self.allCaught(was: was, taken: taken, taps: waitingTaps)
-                stepDetail = " the \(waitingTaps) taps while it waited taken by the catcher: \(was) → \(taken)" + (landing.map { (Self.allCaught(was: was, taken: taken, taps: waitingTaps) ? "; caught while the row was changing:" : "; NOT CAUGHT while the row was changing:") + $0 } ?? "")
+                stepDetail = " the \(waitingTaps) taps while it waited taken by the catcher: \(was) → \(taken)" + (rowLanding.map { (Self.allCaught(was: was, taken: taken, taps: waitingTaps) ? "; caught while the row was changing:" : "; NOT CAUGHT while the row was changing:") + $0 } ?? "")
             }
             if let was = flowBlankTaps, heldTimes == nil {   // a tap beside a live key while the first one's answer waits: one command alone doesn't show it landed on none
                 let taken = blankTaps() ?? -1
