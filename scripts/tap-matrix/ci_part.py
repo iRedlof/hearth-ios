@@ -194,6 +194,8 @@ def main():
             "treeClean": a.tree_clean == "true" and before.get("treeClean", True) is True,   # once changed, never clean again
             "startedAt": a.started,
             "endedAt": now()}
+    if setups := jsonl(os.path.join(a.dir, "setup.jsonl")):   # on GitHub's Macs: every try of the setup, the failed one too
+        part["setups"] = setups
     put(a.dir, part)
     return 0
 

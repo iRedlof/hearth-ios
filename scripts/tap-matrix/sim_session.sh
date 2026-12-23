@@ -17,7 +17,17 @@ here="$(cd "$(dirname "$0")" && pwd)"
 ios_version="27.0"   # what the matrix runs on, everywhere; changing it is a change of what was tested
 cases_path="$(cd "$here/../.." && pwd)/docs/tap-matrix/cases.json"
 log() { echo "[tap-matrix sim $(date +%H:%M:%S)] $*"; }
-udid="$(cat "$work/udid" 2>/dev/null || true)"
+udid="$(cat "$work/udid" 2>/dev/null || true)"; steps="$work/steps.jsonl"
+
+# Every simctl call here has a limit, and its start and end are kept in steps.jsonl (limited.py; exit 124: it didn't end in time). Generous ones: a
+# GitHub Mac took 17 minutes to settle after a boot. `command xcrun` is for what must run on: the recorder, its screenshots and the log's stream.
+xcrun() {
+  local limit=180
+  [ "$1" = simctl ] || { command xcrun "$@"; return; }
+  case "$2" in bootstatus) limit=1200 ;; boot|install|spawn) limit=600 ;; launch) limit=300 ;; esac
+  python3 -I "$here/limited.py" "$limit" "$steps" "simctl $2" -- xcrun "$@"
+}
+step() { printf '{"step":"%s","event":"%s","at":"%s"}\n' "$1" "$2" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$steps"; }   # the steps that aren't simctl's
 
 # I4: the harness only ever drives a Simulator it created. A UDID that isn't a Simulator (a
 # physical device, a stale id) is refused before any install or test; nothing here can reach one.
@@ -67,7 +77,7 @@ print(rs[0]["identifier"], "%s (%s)" % (rs[0]["version"], rs[0]["buildversion"])
   echo "$udid" > "$work/udid"
   assert_simulator "$udid"
   log "Simulator $udid ($TAPMATRIX_DEVICE)"
-  xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b >/dev/null
+  xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b >/dev/null || { log "the Simulator didn't boot (exit $?)"; exit 1; }
   bash "$here/mkcert.sh" "$certs" >/dev/null
   xcrun simctl keychain "$udid" add-root-cert "$certs/ca.pem" || { log "CA not trusted"; exit 1; }
   xcrun simctl install "$udid" "$TAPMATRIX_APP" || { log "install failed"; exit 1; }
@@ -117,8 +127,8 @@ method)
   [ "$state" = Shutdown ] || { log "  $m: NOT STARTED: the Simulator didn't shut down (it says: ${state:-nothing})"; exit 1; }
   said="$(python3 -I "$here/safety_alerts.py" "$cases_path" "$m" "$group" 2>&1)" || { log "  $m: NOT STARTED: $said"; exit 1; }
   [ -z "$said" ] || log "  $m: $said"
-  xcrun simctl boot "$udid" >/dev/null 2>&1
-  xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1
+  xcrun simctl boot "$udid" >/dev/null 2>&1; [ $? != 124 ] && { xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1; [ $? != 124 ]; } \
+    || { log "  $m: NOT STARTED: the Simulator didn't boot in time"; exit 1; }
   # Each method starts with no brain command in flight: the last one (a hang method's accept, still
   # "working" for 65 s and its "didn't answer" note for 5 min) is the app's record by design, but it
   # leaked into the next method's cards (rerun 3: B-idle drew "Still working…" and lost its Join key).
@@ -142,11 +152,11 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' xcrun simctl io "$udid" recordVideo --codec=h264 --force "$work/$m.mp4" \
       > "$work/video-$m.log" 2>&1 & video=$!
     # The chrono subsystem and the widget renderer, streamed live through the probe (coordinator, 2026-12-21).
-    xcrun simctl spawn "$udid" log stream --style compact --level debug \
+    command xcrun simctl spawn "$udid" log stream --style compact --level debug \
       --predicate 'subsystem BEGINSWITH "com.apple.chrono" OR (process == "runningboardd" AND eventMessage CONTAINS "WidgetRenderer")' \
       > "$work/$m-stream.txt" 2>&1 & stream=$!
     mkdir -p "$work/$m-frames"
-    ( while :; do xcrun simctl io "$udid" screenshot "$work/$m-frames/$(python3 -I -c 'import time; print("%.2f" % time.time())').png" \
+    ( while :; do command xcrun simctl io "$udid" screenshot "$work/$m-frames/$(python3 -I -c 'import time; print("%.2f" % time.time())').png" \
         > /dev/null 2>&1; sleep 0.5; done ) & frames=$!
     sleep 2
   fi
@@ -161,8 +171,8 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   # The tests' own start raises the load again: it is kept too, now and every 30 s while they run, to set beside each result's
   # time. Only kept: no result depends on it.
   during() { [ -z "$1" ] || printf '{"method":"%s","during":true,"at":%d,"load":"%s"}\n' "$m" "$(date +%s)" "$(sysctl -n vm.loadavg | awk '{print $2}')" >> "$1"; }
-  if [ -n "${3:-}" ]; then bash "$here/settle.sh" "$m" "$3" || exit 75; fi
-  during "${3:-}"; sampled=$(date +%s)
+  if [ -n "${3:-}" ]; then step "settle $m" start; bash "$here/settle.sh" "$m" "$3" || { step "settle $m" "end: not calm"; exit 75; }; step "settle $m" end; fi
+  during "${3:-}"; sampled=$(date +%s); step "tests $m" start
   # The shared Mac runs tests at background priority; a GitHub-hosted runner is this run's alone, and
   # there background throttling only slows every method (scheduling only: nothing tested changes).
   nice=(taskpolicy -b); [ "${GITHUB_ACTIONS:-}" = true ] && nice=()
@@ -191,7 +201,7 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     fi
     sleep 5
   done
-  wait "$xb" 2>/dev/null; rc=$?
+  wait "$xb" 2>/dev/null; rc=$?; step "tests $m" "end: exit $rc"
   if [ -n "$frames" ]; then kill "$frames" 2>/dev/null; fi
   if [ -n "${stream:-}" ]; then kill "$stream" 2>/dev/null; cp "$work/$m-stream.txt" "$evidence/" 2>/dev/null; fi
   if [ -n "$video" ]; then

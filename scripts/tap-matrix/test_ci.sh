@@ -165,7 +165,7 @@ cat > "$r/scripts/tap-matrix/sim_session.sh" <<'SH'
 # What the shard asked for, in $SEEN; mB finds something, $DROP is stopped half way.
 echo "$*" >> "$SEEN"; w="$TAPMATRIX_WORK"
 case "$1" in
-setup) echo "iOS 27.0 (24A434)" > "$w/runtime-build" ;;
+setup) echo "iOS 27.0 (24A434)" > "$w/runtime-build"; [ "$(grep -c '^setup' "$SEEN")" -gt "${NO_SETUP:-0}" ] || exit 1 ;;
 method) [ -n "${3:-}" ] || { echo "no settle record asked for" >&2; exit 9; }
   if [ "$2" = "${RESTLESS:-}" ]; then echo "{\"method\": \"$2\", \"settled\": false, \"looks\": 25, \"seconds\": 1500}" >> "$3"; exit 75; fi
   echo "{\"method\": \"$2\", \"settled\": true, \"looks\": 12, \"seconds\": 0}" >> "$3"
@@ -233,6 +233,37 @@ chunks_ || { cat "$t/chunk.txt"; fail "a shard with a red tap failed its job: it
 [ "$(finished)" = "True $(($(wc -w <<<"$SELF") + 4)) 1 iOS 27.0 (24A434)" ] && ok "a shard that ran is finished and passes its job, a red tap in it or not" || fail "the finished shard: $(finished)"
 [ "$(grep '^method' "$SEEN" | sort | uniq -c | awk '$1 != 1' | wc -l | tr -d ' ') $(grep -c '^method' "$SEEN") $(grep -c '^setup' "$SEEN")" = "0 $(($(wc -w <<<"$SELF") + 4)) 1" ] \
   && ok "each method runs once over the chunks, on one Simulator" || fail "the chunks: $(cat "$SEEN")"
+# The setup: a step of its own, one more try before the first tap, both tries kept (coordinator, 2026-12-23).
+setups() { python3 -I -c 'import json,sys; print([s["failed"] for s in json.load(open(sys.argv[1]))["setups"]])' "$t/s1/part.json"; }
+only_setup() { bash scripts/tap-matrix/ci_shard.sh setup 1 3 "$t/plan.json" 1 "$t/dd" "$t/identity" "$t/s1" > "$t/chunk.txt" 2>&1; }
+[ "$(setups)" = "['']" ] && ok "a setup that worked at once is in the part, with its time" || fail "setups: $(setups)"
+rm -rf "$t/s1"; : > "$SEEN"
+only_setup && [ "$(tr '\n' ' ' < "$SEEN")" = "setup stub " ] && chunks_ && [ "$(grep -c '^setup' "$SEEN")" = 1 ] && [ "$(finished | cut -d' ' -f1)" = True ] && ok "the setup can be a step of its own, and chunk 1 doesn't make it again" || fail "the setup's own step: $(cat "$SEEN")"
+rm -rf "$t/s1"; : > "$SEEN"
+NO_SETUP=1 chunks_ && [ "$(head -4 "$SEEN" | tr '\n' ' ')" = "setup teardown setup stub " ] && [ "$(setups) $(finished | cut -d' ' -f1)" = "['setup', ''] True" ] && ok "a setup that fails once is made again from nothing, and the failed try stays in the part" || fail "one failed setup: $(setups), $(head -5 "$SEEN")"
+rm -rf "$t/s1"; : > "$SEEN"
+if NO_SETUP=2 only_setup; then fail "a shard whose setup failed twice went on"; fi
+[ "$(tr '\n' ' ' < "$SEEN")" = "setup teardown setup " ] && [ "$(setups) $(finished | cut -d' ' -f1)" = "['setup', 'setup'] False" ] && [ ! -e "$t/s1/setup.ok" ] && ok "a setup that fails twice ends the shard, with no method begun" || fail "two failed setups: $(cat "$SEEN")"
+# limited.py: the limit of every Simulator step.
+lim="$here/limited.py"; rm -f "$t/steps"
+[ "$(python3 -I "$lim" 20 "$t/steps" quick -- bash -c 'echo out; exit 7'; echo "rc $?")" = "out
+rc 7" ] && ok "a step within its limit keeps its output and its exit" || fail "limited: a quick step"
+t0=$(date +%s); rc=0; python3 -I "$lim" 1 "$t/steps" hung -- bash -c "trap '' TERM; sleep 97 & echo \$! > '$t/child'; wait; sleep 98" 2> "$t/lim.err" || rc=$?
+[ "$rc" = 124 ] && [ $(( $(date +%s) - t0 )) -lt 30 ] && ! kill -0 "$(cat "$t/child")" 2>/dev/null && grep -q "hung didn't end within 1 s" "$t/lim.err" && ok "a step over its limit is ended, with what it started" || fail "limited: a hung step (exit $rc)"
+[ "$(python3 -I -c 'import json,sys; print([(d["step"], d["event"], d.get("rc")) for d in map(json.loads, open(sys.argv[1]))])' "$t/steps")" = "[('quick', 'start', None), ('quick', 'end', 7), ('hung', 'start', None), ('hung', 'end', 124)]" ] && ok "each step's start and end are kept" || fail "limited: $(cat "$t/steps")"
+rm -rf "$t/ss"; mkdir -p "$t/ss/bin" "$t/ss/w"
+cat > "$t/ss/bin/xcrun" <<'SH'
+#!/bin/bash
+case "$2" in
+list) echo '{"runtimes":[{"platform":"iOS","isAvailable":true,"version":"27.0","buildversion":"B","identifier":"R","supportedDeviceTypes":[{"name":"P"}]}],"devices":{"R":[{"udid":"11111111-1111-4111-8111-111111111111","name":"tapmatrix-x","state":"Booted"}]}}' ;;
+create) echo 11111111-1111-4111-8111-111111111111 ;;
+bootstatus) exec sleep 96 ;;
+esac
+SH
+chmod +x "$t/ss/bin/xcrun"; mkdir -p "$t/ss/s"; cp "$here/limited.py" "$here/sim_only.py" "$t/ss/s/"; sed 's/limit=1200/limit=1/' "$here/sim_session.sh" > "$t/ss/s/sim_session.sh"
+rc=0; env PATH="$t/ss/bin:$PATH" TAPMATRIX_WORK="$t/ss/w" TAPMATRIX_EVIDENCE="$t/ss/w" TAPMATRIX_RUN=x TAPMATRIX_DEVICE=P TAPMATRIX_APP=none bash "$t/ss/s/sim_session.sh" setup > "$t/ss/log" 2>&1 || rc=$?
+[ "$rc" = 1 ] && grep -q "didn't boot (exit 124)" "$t/ss/log" && grep -q '"simctl bootstatus", "event": "end", "rc": 124' "$t/ss/w/steps.jsonl" && ! grep -q keychain "$t/ss/w/steps.jsonl" && ok "a Simulator that never finishes booting ends the setup, and steps.jsonl says where" || fail "the hung boot: exit $rc, $(cat "$t/ss/log")"
+grep -vE '^ *#|command xcrun|perl -e|^xcrun\(\)|-- xcrun' "$here/sim_session.sh" | grep -c 'xcrun simctl' > /dev/null && [ "$(grep -c 'command xcrun simctl' "$here/sim_session.sh")" = 2 ] && ok "only the probes' stream and screenshots run without a limit" || fail "a simctl call without a limit"
 rm -rf "$t/s1"
 if DROP=mC chunks_; then fail "a shard stopped half way passed its job"; fi
 [ "$(finished | cut -d' ' -f1)" = False ] && [ -s "$t/s1/methods.jsonl" ] && ok "a stopped shard fails its job, says it isn't finished, and keeps what it had done" || fail "the stopped shard: $(finished)"

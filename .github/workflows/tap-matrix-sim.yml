@@ -270,6 +270,23 @@ jobs:
             || { echo "::error::the products aren't the build job's tar"; exit 1; }
           mkdir -p "$RUNNER_TEMP/dd"; tar -C "$RUNNER_TEMP/dd" -xf "$RUNNER_TEMP/products/products.tar"
           rm -f "$RUNNER_TEMP/products/products.tar"
+      # A step of its own, with an upload of its own: how it went can be read while the shard still runs. Each simctl call has its
+      # limit (sim_session.sh) and the setup one more try, before anything is tapped.
+      - name: Simulator setup
+        timeout-minutes: 90
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          bash scripts/tap-matrix/ci_shard.sh setup 1 "$CHUNKS" "$RUNNER_TEMP/plan/plan.json" "$SHARD" \
+            "$RUNNER_TEMP/dd" "$RUNNER_TEMP/identity" "$RUNNER_TEMP/shard"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: tapmatrix-setup-${{ matrix.shard }}-a${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/shard/setup.jsonl
+            ${{ runner.temp }}/shard/work/steps.jsonl
+          if-no-files-found: ignore
       - name: Chunk 1
         uses: ./.github/actions/tap-matrix-chunk
         with:

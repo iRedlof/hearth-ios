@@ -4,6 +4,8 @@
 # the workflow can upload what is done between them and a runner that is stopped doesn't lose everything.
 #
 #   ci_shard.sh chunk <c> <of> <plan.json> <shard index> <products dir> <identity dir> <out dir>
+#   ci_shard.sh setup <c> <of> <plan.json> …   the same arguments: only what comes before the first method, as a step of its own, so that how
+#                                      long it took can be read while the shard still runs. chunk 1 makes it itself when it wasn't made
 #   ci_shard.sh end <out dir>          the stub stopped, the Simulator deleted (run however the chunks ended)
 #
 # The first chunk fails closed before any Simulator step unless the checkout is exactly the plan's commit
@@ -24,8 +26,8 @@ if [ "$1" = end ]; then
   bash "$here/sim_session.sh" teardown
   exit 0
 fi
-[ "$1" = chunk ] || { echo "usage: ci_shard.sh chunk … | end …"; exit 2; }
-chunk="$2"; chunks="$3"; plan="$4"; index="$5"; dd="$6"; identity="$7"; out="$8"
+[ "$1" = chunk ] || [ "$1" = setup ] || { echo "usage: ci_shard.sh chunk … | end …"; exit 2; }
+mode="$1"; chunk="$2"; chunks="$3"; plan="$4"; index="$5"; dd="$6"; identity="$7"; out="$8"
 log() { echo "[tap-matrix shard $index, chunk $chunk/$chunks $(date +%H:%M:%S)] $*"; }
 field() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$1" "$2"; }
 sha="$(field "$plan" sha)"; scope="$(field "$plan" scope)"; device_type="iPhone 17 Pro"   # run.sh's default; no override
@@ -34,7 +36,7 @@ tree_clean || { log "the checkout isn't exactly $sha (HEAD $(git rev-parse HEAD)
 methods="$(python3 -I "$here/ci_part.py" methods --plan "$plan" --part "$index")"
 work="$out/work"; results="$out/results.jsonl"
 overrides="$(env | { grep -E '^(TAPMATRIX_SLOT_|TAPMATRIX_LOCK_LIST_TOP|TAPMATRIX_DEVICE|STUB_DELAY|TAPMATRIX_ONLY|TAPMATRIX_EVIDENCE_ROOT)' || true; } | cut -d= -f1 | tr '\n' ' ')"
-if [ "$chunk" = 1 ]; then
+if [ "$chunk" = 1 ] && [ ! -e "$out/setup.ok" ]; then
   mkdir -p "$out" "$work"; : > "$results"; : > "$out/timings.jsonl"; : > "$out/methods.jsonl"
   date -u +%Y-%m-%dT%H:%M:%SZ > "$out/started"; printf '%s\n' $methods > "$work/expected-methods.txt"
   python3 -I "$here/ci_part.py" products --plan "$plan" --build "$identity/build.json" --dd "$dd" \
@@ -58,13 +60,22 @@ note() {   # part.json as it is now
     --attempt "${GITHUB_RUN_ATTEMPT:-1}" --run-id "${GITHUB_RUN_ID:-}" --toolchain "$toolchain" --runtime "$(cat "$work/runtime-build" 2>/dev/null || echo unknown)" \
     --device "$device_type" --host "github-actions" --overrides "$overrides" --tree-clean "$(tree_clean && echo true || echo false)" --started "$(cat "$out/started")"
 }
-if [ "$chunk" = 1 ]; then
-  t0=$(date +%s); log "Simulator setup"
-  bash "$here/sim_session.sh" setup || { note; log "setup failed"; exit 1; }
-  bash "$here/sim_session.sh" stub || { note; log "stub failed"; exit 1; }
+if [ "$chunk" = 1 ] && [ ! -e "$out/setup.ok" ]; then
+  # One more try, and only here: nothing has been tapped yet. Both tries stay in setup.jsonl, and in part.json (coordinator, 2026-12-23).
+  for try in 1 2; do
+    t0=$(date +%s); failed=""; log "Simulator setup, try $try"
+    bash "$here/sim_session.sh" setup || failed=setup
+    [ -n "$failed" ] || bash "$here/sim_session.sh" stub || failed=stub
+    printf '{"try":%d,"at":%d,"seconds":%d,"failed":"%s"}\n' "$try" "$t0" $(( $(date +%s) - t0 )) "$failed" >> "$out/setup.jsonl"; note
+    [ -n "$failed" ] || break
+    log "$failed failed, try $try"
+    [ "$try" = 1 ] && [ ! -s "$results" ] && [ ! -s "$out/methods.jsonl" ] || exit 1
+    bash "$here/sim_session.sh" teardown
+  done
   printf '{"step":"setup","seconds":%d}\n' $(( $(date +%s) - t0 )) >> "$out/timings.jsonl"
-  note
+  note; : > "$out/setup.ok"
 fi
+[ "$mode" = chunk ] || { log "setup done"; exit 0; }
 # This chunk's share: every <of>th method from the <c>th, so each chunk is a like mix of long and short ones.
 at=0; run=0
 for m in $methods; do

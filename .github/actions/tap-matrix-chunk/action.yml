@@ -27,6 +27,8 @@ runs:
           ${{ runner.temp }}/shard/methods.jsonl
           ${{ runner.temp }}/shard/timings.jsonl
           ${{ runner.temp }}/shard/settle.jsonl
+          ${{ runner.temp }}/shard/setup.jsonl
+          ${{ runner.temp }}/shard/work/steps.jsonl
           ${{ runner.temp }}/shard/work/runner-*.jsonl
         if-no-files-found: warn
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
