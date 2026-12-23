@@ -2014,7 +2014,7 @@
    "id": "W-TILE-MOVED",
    "section": "6b. Widget-specific controls",
    "target": "that tile, its middle and edges",
-   "today": "the widget's catcher over the tile (#304)"
+   "today": "a catcher of the widget takes the tap: the tile's own (#304) or the card's, which the case can't tell apart"
   },
   {
    "context": "Favourites, Quick · unreachable",

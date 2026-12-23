@@ -24593,6 +24593,76 @@
      "expect": {
       "outcome": "noop"
      },
+     "id": "ws:fav-moved-every-medium#0",
+     "row": "W-TILE-MOVED",
+     "target": {
+      "beside": [
+       "Coffee maker",
+       "Bedroom fan",
+       "Corner lamp"
+      ],
+      "everyRound": true,
+      "ids": {
+       "Bedroom fan": "fan.bedroom",
+       "Coffee maker": "switch.coffee_maker",
+       "Corner lamp": "light.corner_lamp",
+       "Guest mode": "input_boolean.guest_mode"
+      },
+      "kind": "moved",
+      "rounds": [
+       [
+        "middle"
+       ],
+       [
+        "left",
+        "left-high"
+       ],
+       [
+        "top",
+        "top-left"
+       ],
+       [
+        "right",
+        "bottom"
+       ],
+       [
+        "middle",
+        "middle"
+       ]
+      ],
+      "sides": {
+       "left": "Corner lamp",
+       "top": "Bedroom fan"
+      },
+      "tile": "Guest mode",
+      "waits": true
+     }
+    }
+   ],
+   "id": "ws:fav-moved-every-medium",
+   "method": "testTileMovedEveryMedium",
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
+   "proofOnly": true,
+   "seed": {
+    "args": [
+     "-tapMatrixFourthTile",
+     "systemMedium"
+    ],
+    "family": "medium",
+    "gallery": "Favourites",
+    "marker": "Coffee"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Favourites$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
      "id": "ws:fav-unavailable-medium#0",
      "row": "W-TILE-UNAVAIL",
      "target": {
@@ -24700,6 +24770,76 @@
    "id": "ws:fav-moved-large",
    "method": "testTileMovedLarge",
    "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
+   "seed": {
+    "args": [
+     "-tapMatrixFourthTile",
+     "systemLarge"
+    ],
+    "family": "large",
+    "gallery": "Favourites",
+    "marker": "Coffee"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Favourites$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:fav-moved-every-large#0",
+     "row": "W-TILE-MOVED",
+     "target": {
+      "beside": [
+       "Coffee maker",
+       "Bedroom fan",
+       "Corner lamp"
+      ],
+      "everyRound": true,
+      "ids": {
+       "Bedroom fan": "fan.bedroom",
+       "Coffee maker": "switch.coffee_maker",
+       "Corner lamp": "light.corner_lamp",
+       "Guest mode": "input_boolean.guest_mode"
+      },
+      "kind": "moved",
+      "rounds": [
+       [
+        "middle"
+       ],
+       [
+        "left",
+        "left-high"
+       ],
+       [
+        "top",
+        "top-left"
+       ],
+       [
+        "right",
+        "bottom"
+       ],
+       [
+        "middle",
+        "middle"
+       ]
+      ],
+      "sides": {
+       "left": "Corner lamp",
+       "top": "Bedroom fan"
+      },
+      "tile": "Guest mode",
+      "waits": true
+     }
+    }
+   ],
+   "id": "ws:fav-moved-every-large",
+   "method": "testTileMovedEveryLarge",
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
+   "proofOnly": true,
    "seed": {
     "args": [
      "-tapMatrixFourthTile",
@@ -54621,5 +54761,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "345c97748b7125a840d38e952b0c8400abde60d552f16175de7e5c9337a68bb1"
+ "tableSha256": "8304b7b13a598c42cf6a024e1de23b834be0d4c5f7b6efa61d4f9f9d4013ef2a"
 }

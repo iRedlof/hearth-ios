@@ -1884,6 +1884,7 @@ final class TapMatrix {
                 // Its place is the same each time it comes back, so only the first round asks for it.
                 let r = known ?? any.firstMatch.frame; known = r
                 var back: Double? = keyed.count > 0 ? Date().timeIntervalSince1970 : nil
+                let live = lit.count == beside.count   // before the first tap: later, neighbours that had waited too could be keys again
                 let picture = XCUIScreen.main.screenshot()   // the tile in its place, just before the taps; written once they are made
                 var taps: [(began: Double, ended: Double)] = []
                 for name in points {
@@ -1898,7 +1899,6 @@ final class TapMatrix {
                     notes.append("\(name) (\(Int(p.x)), \(Int(p.y))): caught \(took - taps.count + 1), sent \(ran)")
                     if took != taps.count || !ran.isEmpty { break }
                 }
-                let live = lit.count == beside.count
                 do { try picture.pngRepresentation.write(to: Render.outputDir.appendingPathComponent("tapmatrix__\(Self.slug(gid))__round-\(n + 1)-\(tries).png")) }
                 catch { return fault("the picture before the taps wasn't saved: \(error)") }
                 while waits, back == nil, Date().timeIntervalSince(asked) < 40 { if keyed.count > 0 { back = Date().timeIntervalSince1970 } else { Thread.sleep(forTimeInterval: 0.1) } }
@@ -1920,10 +1920,15 @@ final class TapMatrix {
                 let left = end.map { e in taps.map { String(format: "%.1f", e - $0.ended) } } ?? []
                 let line = "round \(n + 1) \(points) try \(tries): \(said), sent \(log.calls), caught \(caught), s left after each tap \(left)" + (back.flatMap { b in end.map { String(format: ", a key again %.1f s after its time", b - $0) } } ?? "")
                 NSLog("TAPMATRIX-MOVED %@ %@", gid, line); notes.append(line)
-                if case .fail(let why) = said { failed = why; break rounds }
+                if case .fail(let why) = said {
+                    failed = failed ?? "round \(n + 1): \(why)"
+                    // The proof on an app with a planted fault wants every round's own answer; anywhere else the first failure ends it.
+                    guard made["everyRound"] as? Bool == true else { break rounds }
+                }
                 seq = mark(since: seq, step: ["sent": ["checkPlugs"] + log.services])   // judged just now, each by its device
                 if let setupFault { return fault(setupFault) }
                 if case .lost = said { continue }
+                if case .fail = said { home(); break }
                 // Its place and its neighbours, from the frames drawn now: a point beside another tile would prove nothing about these.
                 let drawn = Dictionary(uniqueKeysWithValues: beside.map { ($0, scope.descendants(matching: .any).matching(named($0)).firstMatch.frame) }), now = any.firstMatch.frame
                 guard abs(now.minX - r.minX) < 1, abs(now.minY - r.minY) < 1, abs(now.width - r.width) < 1, abs(now.height - r.height) < 1 else { return fault("the tile is at \(now), tapped at \(r)") }

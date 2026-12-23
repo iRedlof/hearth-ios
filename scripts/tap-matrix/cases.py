@@ -72,10 +72,11 @@ def flow(*steps):
     return {"kind": "flow", "steps": list(steps)}
 
 
-def MOVED(tile, beside, sides, rounds, ids, waits):
+def MOVED(tile, beside, sides, rounds, ids, waits, **every):
     """A tile that takes no tap, in `rounds` of points in it, between live ones (TapMatrixEngine `judgeMoved`). `waits`: it has just come back and
-    takes none for 3 s; then the same tap runs it. `sides`: which of them must be drawn at which side of it. `ids`: each tile's device."""
-    return {"kind": "moved", "tile": tile, "beside": beside, "sides": sides, "rounds": rounds, "ids": ids, "waits": waits}
+    takes none for 3 s; then the same tap runs it. `sides`: which of them must be drawn at which side of it. `ids`: each tile's device.
+    `everyRound`: a failed round doesn't end the case (the proof on an app with a planted fault)."""
+    return {"kind": "moved", "tile": tile, "beside": beside, "sides": sides, "rounds": rounds, "ids": ids, "waits": waits, **every}
 
 
 def OVERDUE(x, y, own, category, kept, **waiting):
@@ -1801,9 +1802,11 @@ def cases():
     at, sides = dict(zip(DEMO_FAVOURITES, FAV_IDS)), {"left": "Corner lamp", "top": "Bedroom fan"}
     for size in ("medium", "large"):
         card = {"gallery": "Favourites", "family": size, "marker": "Coffee"}
-        add_group(f"ws:fav-moved-{size}", f"testTileMoved{size.capitalize()}", "widget", dict(card, args=["-tapMatrixFourthTile", "system" + size.capitalize()]),
-                  [("W-TILE-MOVED", MOVED("Guest mode", DEMO_FAVOURITES[:3], sides, [["middle"], ["left", "left-high"], ["top", "top-left"], ["right", "bottom"], ["middle", "middle"]], at, True), expect("noop"))],
-                  extra={"tellApart": WIDGETS["Favourites"]["identity"]})
+        rounds = [["middle"], ["left", "left-high"], ["top", "top-left"], ["right", "bottom"], ["middle", "middle"]]
+        for name, every, extra in (("", {}, {}), ("-every", {"everyRound": True}, {"proofOnly": True})):
+            add_group(f"ws:fav-moved{name}-{size}", f"testTileMoved{name[1:].capitalize()}{size.capitalize()}", "widget", dict(card, args=["-tapMatrixFourthTile", "system" + size.capitalize()]),
+                      [("W-TILE-MOVED", MOVED("Guest mode", DEMO_FAVOURITES[:3], sides, rounds, at, True, **every), expect("noop"))],
+                      extra=dict(extra, tellApart=WIDGETS["Favourites"]["identity"]))
         add_group(f"ws:fav-unavailable-{size}", f"testTileUnavailable{size.capitalize()}", "widget", dict(card, haPatch={at["Guest mode"]: {"state": "unavailable"}}),
                   [("W-TILE-UNAVAIL", MOVED("Guest mode", DEMO_FAVOURITES[:3], sides, [["middle", "left", "left-high", "top", "top-left", "right", "bottom"]], at, False), expect("noop"))],
                   extra={"tellApart": WIDGETS["Favourites"]["identity"]})

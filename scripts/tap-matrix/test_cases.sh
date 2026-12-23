@@ -1105,7 +1105,7 @@ print("ok   #290: an overdue card reads once for a tap on nothing, and not for t
 # A tile that takes no tap between live ones (#304): its judge, the card's record it goes by, and the app's own words and numbers.
 b = fun("judgeMoved")
 assert b.index("last = provenLog(since: seq)") < b.index("verdictFault(") < b.index("let pass = failed == nil && sealed == nil &&") < b.rindex("record(gid:") and b.count("pass = ") == 1, "a round can pass without the one rule"
-assert b.index("quietLog()") < b.index("blankTaps())") < b.index('button("Check again"') < b.index("any.count == 0") < b.index("XCUIScreen.main.screenshot()") < b.index("tap(p)") < b.index("tile-card?size=") < b.index("Self.round(taps:") < b.index("Self.besides(r, drawn) == sides") < b.index("// The controls"), "a round's order"
+assert b.index("quietLog()") < b.index("blankTaps())") < b.index('button("Check again"') < b.index("any.count == 0") < b.index("let live = ") < b.index("XCUIScreen.main.screenshot()") < b.index("tap(p)") < b.index("tile-card?size=") < b.index("Self.round(taps:") < b.index("Self.besides(r, drawn) == sides") < b.index("// The controls"), "a round's order"
 assert "end = from + 3" in b and "public let tileMovedHoldsFor: TimeInterval = 3\n" in source("HearthKit/Sources/HearthKit/Panels/TileCardHistory.swift"), "the wait isn't the app's"
 with tempfile.TemporaryDirectory() as g:
     home = os.path.join(g, "Library/Application Support/TileRuns"); os.makedirs(home)
@@ -1121,11 +1121,13 @@ with tempfile.TemporaryDirectory() as g:
     for odd in ("", "{}", kept(), "[]"): assert "error" in card(odd), odd
     assert "error" in card(kept(step(4, 5)), "systemLarge")
 moved = {c["id"]: c for g in json.load(open("docs/tap-matrix/cases.json"))["groups"] for c in g["cases"] if c["target"]["kind"] == "moved"}
-assert sorted(moved) == [f"ws:fav-{k}-{s}#0" for k in ("moved", "unavailable") for s in ("large", "medium")] and all(c["expect"] == {"outcome": "noop"} for c in moved.values()), sorted(moved)
+assert sorted(moved) == [f"ws:fav-{k}-{s}#0" for k in ("moved", "moved-every", "unavailable") for s in ("large", "medium")] and all(c["expect"] == {"outcome": "noop"} for c in moved.values()), sorted(moved)
 for i, c in moved.items():
     t = c["target"]; points = {p for r in t["rounds"] for p in r}
     assert points == {"middle", "left", "left-high", "top", "top-left", "right", "bottom"} and t["waits"] == ("moved" in i) and len(t["beside"]) == 3 and set(t["ids"]) == {t["tile"], *t["beside"]}, i
     assert not t["waits"] or ["middle", "middle"] in t["rounds"] and max(map(len, t["rounds"])) == 2, i
+assert {g["id"] for g in groups if g.get("proofOnly") and g["id"].startswith("ws:fav-")} == {"ws:fav-moved-every-large", "ws:fav-moved-every-medium"}, "the planted-fault proof is in a full run, or a real case isn't"
+for s in ("large", "medium"): assert dict(moved[f"ws:fav-moved-{s}#0"]["target"], everyRound=True) == moved[f"ws:fav-moved-every-{s}#0"]["target"], "the proof isn't the same case"
 print("ok   #304: a waiting or unavailable tile between live ones, its record, its order and its controls")
 session = open(sys.argv[1] + "/sim_session.sh").read(); block = session[session.index("\nstub)"):session.index("\nmethod)")]
 assert block.index("/_stub/blank-taps") < block.index("no tap could be proven"), "a run whose count can't be read must stop at its start"
