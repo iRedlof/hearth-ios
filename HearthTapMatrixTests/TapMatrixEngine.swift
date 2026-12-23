@@ -365,6 +365,9 @@ final class TapMatrix {
         guard ensureBase(frame: frame, base: base, reseed: reseed) else {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: \(baseFault ?? "base not shown")")
         }
+        // Also a case that isn't judged clears the command it sent (fix run of 2026-12-23: a garage's step was left on the card by an opening
+        // that ended NOT PROVEN, and the four after it failed on their base). After a judged case nothing is left, and nothing is done.
+        defer { if let since = resetSeq { resetAlarm(since: since, gid: gid, frame: frame, reseed: reseed) } }
         // A case acts only on a settled card (the same picture twice, 0.8 s apart, up to 8 s) and never
         // on a read cached by an earlier case: a step drawn late, past the last judge's window, put its
         // answer key where the next case's key had been (rerun 1: an "Accept now" answered by "Snooze").
@@ -2200,12 +2203,20 @@ final class TapMatrix {
         let keys = labels(in: frame()).filter(\.isButton).map(\.label)
         launch(["-tapMatrixStubOff"], appearance: .dark, demoHouse: false).terminate()
         reseed()
-        resetSeq = stubSeq()
+        let after = stubLog(since: since), late = Self.sentInReset(readable: after.readable, before: sent, now: Self.leavesOperation(after.services))
+        resetSeq = after.readable ? after.end : stubSeq()   // from exactly there, so nothing falls between the two
+        if let late { record(gid: gid, row: "*", target: "alarm state", pass: false, detail: late) }
         // It means a tap sent a command (review of d140f8d2): in a scoped run none may, in a full run only its case's own.
         let fine = !scoped && Self.expected(sent, by: operations)
         write(gid: gid, row: "RESET", target: "alarm state", result: fine ? "reset" : "failed",
               detail: "cleared the operation of \(sent.joined(separator: ", ")); the card's keys then: \(keys.joined(separator: ", "))",
               facts: ["sent": sent, "expected": operations])
+    }
+
+    /// A command sent while the reset ran, after its case was judged (pure, self-tested); nil: none, and the log says so.
+    static func sentInReset(readable: Bool, before: [String], now: [String]) -> String? {
+        guard readable else { return "LOG FAULT: the stub's log couldn't be read after the reset" }
+        return now.sorted() == before.sorted() ? nil : "SENT DURING THE RESET: \(now.joined(separator: ", ")), before it \(before.joined(separator: ", "))"
     }
 
     /// The alarm, lock and garage commands the case under way may send, and which key sends which (the alarm card's own rules).

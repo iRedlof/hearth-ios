@@ -431,6 +431,9 @@ for case in ("la:X-lapsed#99", None): assert symptoms.pass_problem(groups, dict(
 heat = dict(group="w:Thermostat", row="W-THERMO-STEP", target="button Raise heat setpoint, now 68° (1 of 2)", outcome="sends")
 assert symptoms.pass_problem(groups, dict(heat, facts=symptoms.log_facts(["climate.set_temperature"]))) is None and symptoms.pass_problem(groups, dict(heat, facts=symptoms.log_facts(["lock.unlock"])))
 print(f"ok   sends: {len(symptoms.SEND_EXAMPLES)} taps judged by what they sent and opened; Sign in that leaves is refused")
+rc, ra = fun("runCase"), fun("resetAlarm")   # every case that got as far as its base clears its command, judged or not, and what comes meanwhile is seen
+assert rc.index("guard ensureBase(") < rc.index("defer { if let since = resetSeq { resetAlarm(") < rc.index("settle(frame())") < rc.index("guard perform("), "a case that isn't judged leaves its command on the card"
+assert ra.index("launch([") < ra.index("reseed()") < ra.index("let after = stubLog(since: since)") < ra.index("Self.sentInReset(") < ra.index("resetSeq = after.readable ? after.end : stubSeq()") < ra.index("if let late { record(") and "pass: false, detail: late)" in ra, "a command during the reset is lost"
 assert "guard log.readable else" in fun("resetAlarm") and "stubGet" not in fun("judge") + fun("judgeApp") + fun("judgeLock")
 print("ok   evidence: every judge reads the log through the one reader that knows an unread log")
 assert fun("run").index("loadApps()") < fun("run").index("runGroup(") and "for (id, app) in installed where app.state == .runningForeground { return id }" in fun("frontmost")
@@ -581,9 +584,9 @@ tw = lambda m: [(c["target"]["steps"][0]["tapWaiting"], c["expect"]["service"]) 
 for m, x, up in (("Again198", 56, 6.7), ("Again270", 128, 6.7), ("Again176", 34, 10.9), ("ArmedAgain180", 38, 6.7), ("ArmedAgain272", 130, 6.7)):
     assert [(t["across"], t["up"], t["after"]) for t, _ in tw("testNearAlarm" + m)] == [([x] * 20, up, 2.5)] * 3, m
 for m, x, at in (("ArmedSingle180", 38, [11, 11.5, 12]), ("ArmedSingle272", 130, [3, 3.5, 4]), ("SingleAtTen", 56, [9.8, 10, 10.2, 10.4, 10.6]), ("SingleAtTenLine", 34, [9.8, 10, 10.2, 10.4, 10.6])):
-    assert [(t["across"], round(t["after"] + 1, 1)) for t, _ in tw("testNearAlarm" + m)] == [([x], t) for t in at], m
-assert {round(t["after"] + 1, 1) for t, _ in tw("testNearAlarmSingleAtThree")} == {2.8, 3, 3.2} and {t["shows"] for t, _ in tw("testNearAlarmSingleAtThree")} == {"bar", "line"}
-assert [round(t["after"] + 1, 1) for t, _ in tw("testNearAlarmSingleStamp")] == [3, 3.2, 10, 10.2, 11.5] and all("text" in t for t, _ in tw("testNearAlarmSingleStamp"))
+    assert [(t["across"], round(t["after"] + 0.5, 1)) for t, _ in tw("testNearAlarm" + m)] == [([x], t) for t in at], m
+assert {round(t["after"] + 0.5, 1) for t, _ in tw("testNearAlarmSingleAtThree")} == {2.8, 3, 3.2} and {t["shows"] for t, _ in tw("testNearAlarmSingleAtThree")} == {"bar", "line"}
+assert [round(t["after"] + 0.5, 1) for t, _ in tw("testNearAlarmSingleStamp")] == [3, 3.2, 10, 10.2, 11.5] and all("text" in t for t, _ in tw("testNearAlarmSingleStamp"))
 for m in [n for n in byMethod if n.startswith(("testNearAlarmAgain", "testNearAlarmSingle", "testNearAlarmArmedAgain", "testNearAlarmArmedSingle"))]:
     assert m in gate and byMethod[m]["proofOnly"] and all(t["caught"] and s == ("cover.close_cover" if "Armed" in m else "cover.open_cover") for t, s in tw(m)), m
 held = byMethod["testNearAlarmHeld"]; assert held["seed"]["serviceMode"] == "hang" and all(c["expect"]["service"] == "cover.open_cover" and c["expect"]["exact"] and c["expect"]["count"] == 1 and c["target"]["steps"][0]["tapWaiting"]["caught"] for c in held["cases"])

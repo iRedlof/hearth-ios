@@ -3938,6 +3938,11 @@ final class TapMatrixTests: XCTestCase {
                            ("too late to be the tap's", two([107.5])), ("a tap that never landed", two([101.4], caught: 1)), ("the log unread", two([101.4], kept: nil)), ("no kept draw", two([101.4], kept: 0))] {
             if case .fail = got {} else { XCTFail("\(why): \(got)") }
         }
+        // A command that comes while a case's own is cleared, after its verdict, is seen all the same.
+        func reset(_ now: [String], readable: Bool = true) -> String? { TapMatrix.sentInReset(readable: readable, before: ["cover.close_cover"], now: now) }
+        XCTAssertNil(reset(["cover.close_cover"])); XCTAssertNotNil(reset(["cover.close_cover", "alarm_control_panel.alarm_disarm"]), "a disarm during the reset passed")
+        XCTAssertNotNil(reset(["cover.close_cover", "cover.close_cover"]), "a second close during the reset passed"); XCTAssertNotNil(reset([]), "a log that lost the command passed")
+        XCTAssertNotNil(reset(["cover.close_cover"], readable: false), "an unread log passed")
         // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
         XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
         XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))

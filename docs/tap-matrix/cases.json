@@ -44264,7 +44264,7 @@
          "across": [
           56
          ],
-         "after": 10,
+         "after": 10.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -44293,7 +44293,7 @@
          "across": [
           56
          ],
-         "after": 10.5,
+         "after": 11.0,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -44322,7 +44322,7 @@
          "across": [
           56
          ],
-         "after": 11,
+         "after": 11.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -44367,7 +44367,7 @@
          "across": [
           128
          ],
-         "after": 2,
+         "after": 2.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -44396,7 +44396,7 @@
          "across": [
           128
          ],
-         "after": 2.5,
+         "after": 3.0,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -44425,7 +44425,7 @@
          "across": [
           128
          ],
-         "after": 3,
+         "after": 3.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -44470,7 +44470,7 @@
          "across": [
           34
          ],
-         "after": 10.7,
+         "after": 11.2,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -44499,7 +44499,7 @@
          "across": [
           34
          ],
-         "after": 11,
+         "after": 11.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -44528,7 +44528,7 @@
          "across": [
           34
          ],
-         "after": 11.3,
+         "after": 11.8,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -44573,7 +44573,7 @@
          "across": [
           128
          ],
-         "after": 24.7,
+         "after": 25.2,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -44602,7 +44602,7 @@
          "across": [
           128
          ],
-         "after": 25,
+         "after": 25.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -44631,7 +44631,7 @@
          "across": [
           128
          ],
-         "after": 25.3,
+         "after": 25.8,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45018,7 +45018,7 @@
          "across": [
           38
          ],
-         "after": 10,
+         "after": 10.5,
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
@@ -45047,7 +45047,7 @@
          "across": [
           38
          ],
-         "after": 10.5,
+         "after": 11.0,
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
@@ -45076,7 +45076,7 @@
          "across": [
           38
          ],
-         "after": 11,
+         "after": 11.5,
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
@@ -45132,7 +45132,7 @@
          "across": [
           130
          ],
-         "after": 2,
+         "after": 2.5,
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
@@ -45161,7 +45161,7 @@
          "across": [
           130
          ],
-         "after": 2.5,
+         "after": 3.0,
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
@@ -45190,7 +45190,7 @@
          "across": [
           130
          ],
-         "after": 3,
+         "after": 3.5,
          "caught": true,
          "match": "^Close Garage$",
          "over": "^Disarm",
@@ -45246,7 +45246,7 @@
          "across": [
           56
          ],
-         "after": 8.8,
+         "after": 9.3,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45275,7 +45275,7 @@
          "across": [
           56
          ],
-         "after": 9,
+         "after": 9.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45304,7 +45304,7 @@
          "across": [
           56
          ],
-         "after": 9.2,
+         "after": 9.7,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45333,7 +45333,7 @@
          "across": [
           56
          ],
-         "after": 9.4,
+         "after": 9.9,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45362,7 +45362,7 @@
          "across": [
           56
          ],
-         "after": 9.6,
+         "after": 10.1,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45407,7 +45407,7 @@
          "across": [
           34
          ],
-         "after": 8.8,
+         "after": 9.3,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45436,7 +45436,7 @@
          "across": [
           34
          ],
-         "after": 9,
+         "after": 9.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45465,7 +45465,7 @@
          "across": [
           34
          ],
-         "after": 9.2,
+         "after": 9.7,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45494,7 +45494,7 @@
          "across": [
           34
          ],
-         "after": 9.4,
+         "after": 9.9,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45523,7 +45523,7 @@
          "across": [
           34
          ],
-         "after": 9.6,
+         "after": 10.1,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45568,7 +45568,7 @@
          "across": [
           128
          ],
-         "after": 1.7999999999999998,
+         "after": 2.3,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45597,7 +45597,7 @@
          "across": [
           128
          ],
-         "after": 2,
+         "after": 2.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45626,7 +45626,7 @@
          "across": [
           128
          ],
-         "after": 2.2,
+         "after": 2.7,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45655,7 +45655,7 @@
          "across": [
           34
          ],
-         "after": 2,
+         "after": 2.5,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45684,7 +45684,7 @@
          "across": [
           34
          ],
-         "after": 2.2,
+         "after": 2.7,
          "caught": true,
          "match": "^Open Garage$",
          "over": "^Arm home$",
@@ -45726,7 +45726,7 @@
       "steps": [
        {
         "tapWaiting": {
-         "after": 2,
+         "after": 2.5,
          "caught": true,
          "match": "^Open Garage$",
          "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
@@ -45750,7 +45750,7 @@
       "steps": [
        {
         "tapWaiting": {
-         "after": 2.2,
+         "after": 2.7,
          "caught": true,
          "match": "^Open Garage$",
          "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
@@ -45774,7 +45774,7 @@
       "steps": [
        {
         "tapWaiting": {
-         "after": 9,
+         "after": 9.5,
          "caught": true,
          "match": "^Open Garage$",
          "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
@@ -45798,7 +45798,7 @@
       "steps": [
        {
         "tapWaiting": {
-         "after": 9.2,
+         "after": 9.7,
          "caught": true,
          "match": "^Open Garage$",
          "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"
@@ -45822,7 +45822,7 @@
       "steps": [
        {
         "tapWaiting": {
-         "after": 10.5,
+         "after": 11.0,
          "caught": true,
          "match": "^Open Garage$",
          "text": "^[0-9]{1,2}:[0-9]{2}\\s[AP]M$"

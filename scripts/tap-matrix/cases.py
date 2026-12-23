@@ -998,13 +998,14 @@ def rail_moving(key, command):   # one door: the rail itself says how the step g
 OPENING, CLOSING = ("^Open Garage$", "cover.open_cover", "^Arm home$"), ("^Close Garage$", "cover.close_cover", "^Disarm")
 def again(x, up, shows, run=OPENING):   # three openings of 20 taps on a point that leaked: on the old build every such opening leaked, so openings count, not taps (review of 2026-12-23)
     return [moving(run[0], run[1], GARAGE, FIRST, run[2], up, [x] * 20, shows)] * 3
+LANDS = 0.5   # s from `after` to the tap itself, counted from the first tap's command (measured on main 2026-12-23: 0.45 to 0.55)
 def single(x, up, shows, at, run=OPENING):   # one tap an opening, `at` seconds after the first (a tap returns 1 s after it)
-    return [moving(run[0], run[1], GARAGE, t - 1, run[2], up, [x], shows) for t in at]
+    return [moving(run[0], run[1], GARAGE, round(t - LANDS, 2), run[2], up, [x], shows) for t in at]
 LEAKS = [(56, 6.7, "bar", (11, 11.5, 12)), (128, 6.7, "bar", (3, 3.5, 4)), (34, 10.9, "line", (11.7, 12, 12.3))]   # and the seconds they leaked at
 LATER = (128, 6.7, "bar", (25.7, 26, 26.3))
 # The card's own planned changes: its line gets other words at 3 s and ticks from 10 s, a redraw with no tap before it. Tapped on and around both.
 AT_TEN = (9.8, 10, 10.2, 10.4, 10.6)
-NEAR_STAMP_AT = [("W-NEAR-STAMP", flow({"tapWaiting": {"match": "^Open Garage$", "text": TIME_WORDS, "after": t - 1, "caught": True}}),
+NEAR_STAMP_AT = [("W-NEAR-STAMP", flow({"tapWaiting": {"match": "^Open Garage$", "text": TIME_WORDS, "after": round(t - LANDS, 2), "caught": True}}),
                   expect("sends", service="cover.open_cover", entity=GARAGE, count=1, exact=True)) for t in (3, 3.2, 10, 10.2, 11.5)]
 NEAR_MOVING = {
     ("Alarm", "GarageRuns"): garage_moving("^Open Garage$", "cover.open_cover", "^Arm home$"), ("AlarmArmed", "GarageRuns"): garage_moving("^Close Garage$", "cover.close_cover", "^Disarm"),
@@ -2341,6 +2342,11 @@ final class TapMatrixTests: XCTestCase {{
                            ("too late to be the tap's", two([107.5])), ("a tap that never landed", two([101.4], caught: 1)), ("the log unread", two([101.4], kept: nil)), ("no kept draw", two([101.4], kept: 0))] {{
             if case .fail = got {{}} else {{ XCTFail("\\(why): \\(got)") }}
         }}
+        // A command that comes while a case's own is cleared, after its verdict, is seen all the same.
+        func reset(_ now: [String], readable: Bool = true) -> String? {{ TapMatrix.sentInReset(readable: readable, before: ["cover.close_cover"], now: now) }}
+        XCTAssertNil(reset(["cover.close_cover"])); XCTAssertNotNil(reset(["cover.close_cover", "alarm_control_panel.alarm_disarm"]), "a disarm during the reset passed")
+        XCTAssertNotNil(reset(["cover.close_cover", "cover.close_cover"]), "a second close during the reset passed"); XCTAssertNotNil(reset([]), "a log that lost the command passed")
+        XCTAssertNotNil(reset(["cover.close_cover"], readable: false), "an unread log passed")
         // ChargePoint's own read after a tap its catcher took: waited for, 35 s at most.
         XCTAssertFalse(TapMatrix.catcherReadOver(widgetReads: 0, waited: 34)); XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 0, waited: 35))
         XCTAssertTrue(TapMatrix.catcherReadOver(widgetReads: 1, waited: 2))
