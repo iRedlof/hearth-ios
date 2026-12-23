@@ -72,9 +72,8 @@ struct AlarmGarageRowView: View {
                 label(checkAgainWord)
             }
         } else if let progress = garage.progress, garage.action == nil {
-            // Its own step runs on a garage without Stop: the running word with the ring, inert.
-            // Its ring moves, so the catcher lies on it (`AlarmCompactDoorRow`).
-            label(progress.action.keyWord, ring: progress.ring).overlay { WidgetTapCatcher(kind: Self.kind) }
+            // Its own step runs on a garage without Stop: the running word, not a control, so without a ring (QA-370).
+            label(progress.action.keyWord)
         } else if let action = garage.action {
             if hasOrigin, !DoorActionPolicy.requiresAuthentication(action) {
                 // Close secures the house: it runs in place.
@@ -92,7 +91,7 @@ struct AlarmGarageRowView: View {
                     .accessibilityLabel(rowKeyAccessibilityLabel(keyWord(action) == action.label ? action.label
                                                                  : "\(widgetTryAgain), \(action.label)", on: garage.name))
             } else {
-                label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)
+                label(keyWord(action))
             }
         } else if needsSignIn || needsSettings {
             // Sign in / Open Settings in the row's key slot (F-106), spoken with the card.

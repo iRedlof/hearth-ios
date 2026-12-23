@@ -3,7 +3,7 @@ import UIKit
 import HearthKit
 
 // The drawn parts of a progress step (`WidgetProgress`): its line and the pressed key's ring. Only the ring moves
-// (`ProgressView(timerInterval:)`: WidgetKit animates nothing else between timeline entries), and it stands inside the key:
+// (`ProgressView(timerInterval:)`: WidgetKit animates nothing else between timeline entries), and it stands inside a real key (Stop):
 // iOS gives a tap on a timer to a key close by, even with the widget's catcher over it (QA-370).
 
 /// A line to fit (`WidgetFormsText`): its forms, longest first.

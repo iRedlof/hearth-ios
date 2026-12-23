@@ -160,7 +160,7 @@ struct GarageLockProgressDisplayTests {
 
     // MARK: Lock
 
-    @Test("Lock: the key reads Locking… with its ring; the rail names the door, then waits")
+    @Test("Lock: the key reads Locking…; the rail names the door, then waits")
     func lockWorking() throws {
         let store = try populated()
         _ = try #require(try beginLock(store))

@@ -70,10 +70,6 @@
    "W-ALL-REFRESH",
    "W-THERMO-REFRESH-NOORIGIN"
   ],
-  "Shared/BeaconFreshness.swift::BeaconFreshness.body::invalidatable-label::waitingLook": [
-   "CPB-ALL-TEXT",
-   "W-ALL-STAMP"
-  ],
   "Shared/CarBeaconView.swift::CarBeaconView.actionLabel::key-face::BeaconPanelKey": [
    "W-CAR-TESLA",
    "W-ALL-SETUP"

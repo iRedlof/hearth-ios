@@ -107,14 +107,14 @@ struct WidgetNoOpenSourceTests {
 
     /// iOS gives a tap on its own timers and waiting look to a key close by: on the garage's moving bar three taps out of three
     /// disarmed the home, with a catcher laid over it (QA-370, 2026-12-23). So no card whose keys arm, disarm, lock, unlock, open or
-    /// close draws one outside a key: only the pressed key's ring moves. Every widget file is read, so a new one anywhere fails
+    /// close draws one outside a key: only the ring in Stop, a real key, moves. Every widget file is read, so a new one anywhere fails
     /// here until it stands inside a key, or is listed with no such key on its card and its own taps on the Simulator.
     @Test("No card with a key that arms, locks or opens draws a system timer or waiting look outside a key (QA-370)")
     func nothingMovesBesideACommandKey() throws {
         let moving = /ProgressView\(|style: ?\.(timer|relative|offset)|Text\(timerInterval:|TimelineView|invalidatableContent|\.waitingLook/
         let commandKey = /\b(Alarm|Arm|Disarm|Lock|Unlock|Door|Garage)\w*Intent\(/
         // How many lines of each file draw one. ChargePoint's and the Lights card's keys do none of the six.
-        let listed = ["Shared/WidgetProgressViews.swift": 1,      // the pressed key's ring, checked below
+        let listed = ["Shared/WidgetProgressViews.swift": 1,      // Stop's ring, checked below
                       "Shared/WaitingLook.swift": 1,              // the look itself
                       "Shared/Panels/LightsTile.swift": 1,        // a waiting light
                       "Shared/Panels/BeaconPanelKey.swift": 2,    // inside a key: its ring
@@ -136,12 +136,17 @@ struct WidgetNoOpenSourceTests {
         #expect(found == listed)
         #expect(withKeys.isSuperset(of: ["Shared/AlarmBeaconView.swift", "Shared/AlarmGarageRowView.swift"]))
         #expect(withKeys.isDisjoint(with: listed.keys), "a timer or waiting look in a file with such a key")
-        // The ring stands in the Alarm card's two key labels, nowhere else.
+        // The ring stands in the compact row's key label, and only a real key asks for it: Stop. "Locking…" and a garage that can't
+        // stop are labels, no controls, so they say it in words only.
         #expect(try Self.block(Self.code("Shared/WidgetProgressViews.swift"), from: "struct WidgetProgressRing").contains("ProgressView(timerInterval: range"))
-        #expect(rings == ["Shared/AlarmBeaconView.swift": 1, "Shared/AlarmCompactDoorRow.swift": 1])
-        let label = try #require(try Self.code("Shared/AlarmBeaconView.swift").components(separatedBy: "    @ViewBuilder private func doorLabel(").last)
-        #expect(try #require(label.components(separatedBy: "\n    }\n").first).contains("WidgetProgressRing("))
+        #expect(rings == ["Shared/AlarmCompactDoorRow.swift": 1])
         #expect(try Self.block(Self.code("Shared/AlarmCompactDoorRow.swift"), from: "struct AlarmCompactDoorLabel").contains("WidgetProgressRing("))
+        let garage = try Self.code("Shared/AlarmGarageRowView.swift")
+        let asks = garage.components(separatedBy: "\n").filter { $0.contains("progress") && $0.contains("ring") }
+        #expect(asks.count == 1 && asks[0].contains("label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)"))
+        let key = try #require(garage.range(of: "GrownKey(intent: DoorActionIntent(")), ring = try #require(garage.range(of: "ring: action == .stop"))
+        #expect(key.upperBound < ring.lowerBound && !garage[key.upperBound..<ring.lowerBound].contains("} else"))
+        #expect(!(try Self.code("Shared/AlarmBeaconView.swift")).contains("ring:"))
     }
 
     /// A file's code without its line comments.
@@ -149,12 +154,10 @@ struct WidgetNoOpenSourceTests {
         try source(path).components(separatedBy: "\n").map { $0.components(separatedBy: "//")[0] }.joined(separator: "\n")
     }
 
-    /// A ring in a running key that is no control, and ChargePoint's countdown and working key, still move: the catcher lies on them.
+    /// ChargePoint's countdown and working key still move outside a control: its catcher lies on them.
     @Test("What still moves outside a control lies under the widget's catcher")
     func movingTimersAreCaught() throws {
-        for (path, moving) in [("Shared/AlarmGarageRowView.swift", "ring: progress.ring).overlay { WidgetTapCatcher(kind: Self.kind) }"),
-                               ("Shared/AlarmBeaconView.swift", "ring: progress.ring).overlay { WidgetTapCatcher(kind: Self.kind) }"),
-                               ("Shared/CpCard/CpCardView.swift", ".overlay { if isCountdown, card.surface == .widget { CpWidgetTapCatcher() } }"),
+        for (path, moving) in [("Shared/CpCard/CpCardView.swift", ".overlay { if isCountdown, card.surface == .widget { CpWidgetTapCatcher() } }"),
                                ("Shared/CpCard/CpCardView.swift", ".overlay { if card.surface == .widget { CpWidgetTapCatcher() } }")] {
             #expect(try Self.source(path).contains(moving), "\(path)")
         }

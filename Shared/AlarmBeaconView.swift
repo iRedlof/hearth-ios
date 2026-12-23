@@ -194,9 +194,8 @@ public struct AlarmBeaconView: View {
     /// The front door's trailing control, in the single row's size or a compact row's.
     @ViewBuilder private func doorControl(_ size: DoorKeySize) -> some View {
         if let progress = snap.lockProgress {
-            // Its own step runs: the running word with the ring, not a control. The ring moves, so the catcher lies on it
-            // (`AlarmCompactDoorRow`).
-            doorLabel(progress.action.keyWord, size: size, ring: progress.ring).overlay { WidgetTapCatcher(kind: Self.kind) }
+            // Its own step runs: the running word, not a control, so without a ring (QA-370).
+            doorLabel(progress.action.keyWord, size: size)
         } else if let held = snap.lockHeld, held.key != .rowAction {
             heldDoorKey(held, size: size)
         } else if let action = snap.doorAction, !snap.commandPending {
@@ -281,24 +280,19 @@ public struct AlarmBeaconView: View {
         snap.doorError.map(beaconNeedsSignIn) == true && needsRecovery && snap.needsSignIn
     }
 
-    @ViewBuilder private func doorLabel(_ text: String, size: DoorKeySize, tint: Color? = nil,
-                                        ring: ClosedRange<Date>? = nil) -> some View {
+    @ViewBuilder private func doorLabel(_ text: String, size: DoorKeySize, tint: Color? = nil) -> some View {
         switch size {
         case .compact(let layout, _):
-            AlarmCompactDoorLabel(text: text, ink: tint ?? surfaceInk, fill: Color(argb: look.chip), layout: layout,
-                                  ring: ring)
+            AlarmCompactDoorLabel(text: text, ink: tint ?? surfaceInk, fill: Color(argb: look.chip), layout: layout)
         case .single(let narrow):
             // As wide as "Unlock" at least, so the key keeps its size between Lock and Unlock. Short
             // of width it narrows (less padding, the label one size down) rather than cut its label.
             let labelScale = narrow ? textScale * AlarmDoorRowFitMetrics.narrowKeyLabelScale : textScale
             let padding = narrow ? AlarmDoorRowFitMetrics.narrowKeyPadding : AlarmDoorRowsMetrics.buttonHorizontalPadding
-            HStack(spacing: Self.ringGap) {
-                if let ring { WidgetProgressRing(range: ring, ink: tint ?? surfaceInk) }
-                ZStack {
-                    Text(LockAction.unlock.label).hidden()
-                    TightEllipsis.text(widgetKeepPhrases(text), pointSize: HearthFont.groupLabel.pointSize(scale: labelScale))
-                        .accessibilityLabel(text)
-                }
+            ZStack {
+                Text(LockAction.unlock.label).hidden()
+                TightEllipsis.text(widgetKeepPhrases(text), pointSize: HearthFont.groupLabel.pointSize(scale: labelScale))
+                    .accessibilityLabel(text)
             }
             .font(HearthFont.groupLabel.font(scale: labelScale).weight(PanelMetrics.keyLabelWeight)).lineLimit(1)
                 .foregroundStyle(tint ?? surfaceInk).padding(.horizontal, padding)
@@ -373,7 +367,6 @@ public struct AlarmBeaconView: View {
     }
 
     private static let doorButtonHeight = CGFloat(AlarmSingleDoorKeyMetrics.keyHeight)
-    private static let ringGap: CGFloat = 5
 
     private func armIcon(_ action: AlarmAction) -> String {
         switch action {

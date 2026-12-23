@@ -89,7 +89,8 @@ struct AlarmCompactDoorLabel: View {
     let ink: Color
     let fill: Color
     let layout: AlarmDoorRowsLayout
-    /// The key's command runs: its moving ring before the word ("Locking…", "Stop").
+    /// The key's command runs: its moving ring before the word ("Stop"). Only for the label of a real
+    /// key: iOS gives a tap on what moves in a mere label to a key close by (QA-370).
     var ring: ClosedRange<Date>? = nil
 
     private typealias Metrics = AlarmDoorRowsMetrics

@@ -39,8 +39,7 @@ WAITING_LOOK = "Shared/WaitingLook.swift"
 # A system timer (a ticking text, bar or ring) gives a tap on it to a key close by as well: one on the garage's travel bar armed
 # the home (2026-12-23). {file: (how many it draws, what keeps a tap on each from a key)}; another one fails until it is here.
 TIMERS = {
-    "Shared/WidgetProgressViews.swift": (1, "a pressed key's ring: WidgetTapCatcher lies on a running key that is no control; Stop, live with its ring, "
-                                            "takes the tap itself"),
+    "Shared/WidgetProgressViews.swift": (1, "Stop's ring, in the label of the live key, which takes the tap itself"),
     "Shared/CpConfirmStepView.swift": (1, "in the question, under its catcher (waitingLook)"),
     "Shared/CpCard/CpCardView.swift": (1, "CpWidgetTapCatcher on the widget's countdown"),
     "Shared/CpLiveIslandViews.swift": (3, "CpLiveTapCatcher on the clock and the bar; the minimal ring has no key"),
