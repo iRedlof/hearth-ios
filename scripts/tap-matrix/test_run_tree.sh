@@ -90,7 +90,8 @@ PY
   suite "$t/mutant.sh" >/dev/null 2>&1; n=$?
   [ "$n" -gt 0 ] && echo "ok   mutant caught ($n checks fail): $1" || { echo "FAIL mutant NOT caught: $1"; exit 1; }
 }
-mutant "the evidence root not an override" 'TAPMATRIX_ONLY|TAPMATRIX_EVIDENCE_ROOT)' 'TAPMATRIX_ONLY)'
+mutant "the evidence root not an override" 'TAPMATRIX_TRIAL|TAPMATRIX_EVIDENCE_ROOT)' 'TAPMATRIX_TRIAL)'
+mutant "the trial switch not an override" 'TAPMATRIX_ONLY|TAPMATRIX_TRIAL|' 'TAPMATRIX_ONLY|'
 mutant "the practice switch not an override" 'STUB_DELAY|TAPMATRIX_ONLY|' 'STUB_DELAY|'
 mutant "the caller's untracked files ignored" 'git status --porcelain --untracked-files=all)" ] && ! printf' 'git status --porcelain --untracked-files=no)" ] && ! printf'
 mutant "no cd into the fresh tree" '{ cd "$src" && TAPMATRIX_FRESH' '{ TAPMATRIX_FRESH'
