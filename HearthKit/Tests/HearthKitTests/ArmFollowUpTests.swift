@@ -133,6 +133,16 @@ struct ArmFollowUpTests {
         #expect(shared.contains("await HouseNotify.cancelAll(where: goesWithSafetyAlerts)"))
     }
 
+    /// The garage has no retry, and a Lock's retry can send more than once.
+    @Test("The Safety alerts page promises a retry for locks and the alarm only")
+    func retryWords() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let page = try String(contentsOf: root.appendingPathComponent("Hearth/Settings/SafetyAlertsPage.swift"), encoding: .utf8)
+        #expect(page.contains("HearthFootnote(\"For locks and the alarm, Hearth tries again before it tells you.\""))
+        #expect(page.components(separatedBy: "tries again").count == 2)
+    }
+
     // MARK: A Disarm that left and failed
 
     @Test("The reading from before it decides only after a plain refusal", arguments: [
