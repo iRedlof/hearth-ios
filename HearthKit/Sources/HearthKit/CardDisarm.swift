@@ -22,8 +22,14 @@ public final class CardDisarm: @unchecked Sendable {
     private var first: String?
     private var gone = false
     private var metArm: HearthArm?
-    /// Its own check is on record.
-    private var recorded = false
+    /// Its own check, as put on record.
+    private var own: GoodnightArmCheck?
+
+    /// How long its notifications may hold the Disarm up, all together and from the tap on: waiting for Hearth's own Arm
+    /// uses the same time. After that it goes without them, and they follow when iOS takes them.
+    var alertsHave = Duration.seconds(2)
+    private var tappedAt: ContinuousClock.Instant?
+    private var alerts: [Task<Void, Never>] = []
 
     /// Where a Disarm is told unless a Goodnight tells it: a notification and a record of its own.
     public struct Alone: Sendable {
@@ -46,16 +52,36 @@ public final class CardDisarm: @unchecked Sendable {
     }
 
     /// Accepted by the store: no Arm of Hearth's leaves from here on.
-    public func began() async {
+    public func began() {
         let own = alone.flatMap { $0.alert.recordDisarm($0.entityID, home: home, store: $0.runs, now: now()) }
-        let told = if let runs { await alert.disarmBegan(store: runs, now: now()) } else { false }
-        guard let alone else { return }
-        lock.withLock { recorded = own != nil }
-        if told { await alone.alert.superseded(store: alone.runs, now: now()) }
-        else if let own { await alone.alert.schedule(own, alone.runs, now: now()) }
+        lock.withLock { self.own = own; tappedAt = .now }
+        let goodnights = runs.map { alert.disarmBegan(store: $0, now: now()) } ?? .init()
+        show(goodnights)
+        if let alone, let own, !goodnights.tells { put { [now] in await alone.alert.schedule(own, alone.runs, now: now()) } }
     }
 
-    /// Waits for Hearth's own Arm to end. nil: none can still arm the panel, so the Disarm goes as always.
+    /// A Goodnight's: the Disarm's own goes once iOS has that one, or has been given its time.
+    private func show(_ goodnights: GoodnightAlert.Recorded) {
+        let own = lock.withLock { self.own }
+        put { [alone, now] in
+            await goodnights.show()
+            if goodnights.tells, let alone, let own { await alone.alert.superseded(own, store: alone.runs, now: now()) }
+        }
+    }
+
+    private func put(_ work: @escaping @Sendable () async -> Void) {
+        let task = Task { await work() }
+        lock.withLock { alerts.append(task) }
+    }
+
+    private func alertsTaken() async {
+        let (tappedAt, alerts) = lock.withLock { (self.tappedAt, self.alerts) }
+        guard let tappedAt else { return }
+        let left = alertsHave - tappedAt.duration(to: .now)
+        if left > .zero { await waitAtMost(left) { for alert in alerts { await alert.value } } }
+    }
+
+    /// Waits for Hearth's own Arm to end, and for what is left of `alertsHave`. nil: none can still arm the panel, so the Disarm goes as always.
     public func lateArm(_ entityID: String) async throws -> LateArm? {
         // Counted too: a clock set back while it waits can't make it longer.
         let most = Int(HearthArm.expires / Self.interval)
@@ -65,14 +91,13 @@ public final class CardDisarm: @unchecked Sendable {
             try await sleep(Self.interval)
         }
         // One it waited for counts whatever the clock says now.
-        guard let arm = kept(entityID), arm.mayLand(now: now()) || (looks < most && arm.ending != .refused) else { return nil }
+        guard let arm = kept(entityID), arm.mayLand(now: now()) || (looks < most && arm.ending != .refused) else { await alertsTaken(); return nil }
         lock.withLock { metArm = arm }
-        let told = if let runs { await alert.disarmFollows(arm, home: home, store: runs, now: now()) } else { false }
-        if let alone {
-            // Told by the Goodnight's own check now, or here with the time that Arm may still take.
-            if told { await alone.alert.superseded(store: alone.runs, now: now()) }
-            else { await alone.alert.disarmFollows(arm, home: home, alone: true, store: alone.runs, now: now()) }
-        }
+        // Told by the Goodnight's own check now, or by the Disarm's with the time that Arm may still take.
+        let goodnights = runs.map { alert.disarmFollows(arm, home: home, store: $0, now: now()) } ?? .init()
+        show(goodnights)
+        if let alone, !goodnights.tells { put(alone.alert.disarmFollows(arm, home: home, alone: true, store: alone.runs, now: now()).show) }
+        await alertsTaken()
         return LateArm(mayLand: { [now] in arm.mayLand(now: now()) })
     }
 
@@ -102,7 +127,7 @@ public final class CardDisarm: @unchecked Sendable {
     public var readsDisarmed: Bool { lock.withLock { last == AlarmAction.disarm.target } }
 
     public func ended(confirmed: Bool) async {
-        let (last, before, arm, recorded) = lock.withLock { (self.last, self.first, self.metArm, self.recorded) }
+        let (last, before, arm, recorded) = lock.withLock { (self.last, self.first, self.metArm, self.own != nil) }
         let end: GoodnightDisarm? = confirmed ? .off(now())
             : last.flatMap { GoodnightDisarm.isOn($0) ? .on($0, before: before, at: now()) : nil }
         let teller = await alert.disarmEnded(end, after: recorded ? nil : arm, store: runs, now: now())

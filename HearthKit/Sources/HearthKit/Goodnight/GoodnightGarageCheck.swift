@@ -63,9 +63,9 @@ struct GoodnightGarageCheck: Codable, Sendable, Equatable {
 extension GoodnightRunStore {
     func garages() throws -> GoodnightGarageCheck? { try change { $0.garages } }
 
-    /// The garages a reading would still settle, which `readings` hasn't: Hearth's cards read only the selected one.
-    public func garagesToRead(besides readings: [String: HaStateReading], now: Date = .now) -> [String] {
-        ((try? garages())?.doors ?? []).filter { readings[$0.id] == nil && now.timeIntervalSince($0.since) <= GoodnightArmCheck.tellsFor }.map(\.id)
+    /// The garages of `home` a reading would still settle, which `readings` hasn't: Hearth's cards read only the selected one.
+    func garagesToRead(besides readings: [String: HaStateReading], home: String, now: Date = .now) -> [String] {
+        ((try? garages()).flatMap { $0.home == home ? $0 : nil }?.doors ?? []).filter { readings[$0.id] == nil && now.timeIntervalSince($0.since) <= GoodnightArmCheck.tellsFor }.map(\.id)
     }
 
     /// When a widget should read them next. nil: no more.
@@ -94,6 +94,8 @@ public struct GoodnightGarageAlert: Sendable {
     let remove: @Sendable () async -> Void
     /// How long a command waits for iOS to take the notice.
     var limit = Duration.seconds(2)
+    /// How long a widget waits for Home Assistant's answers about them.
+    var readLimit = Duration.seconds(5)
 
     public init(show: @escaping @Sendable (_ notice: GoodnightNotice, _ after: TimeInterval?) async -> Void,
                 remove: @escaping @Sendable () async -> Void) {
@@ -113,6 +115,32 @@ public struct GoodnightGarageAlert: Sendable {
     /// Any reading Hearth makes settles it: shut, the notice goes, shown or not; still open, it says so now.
     public func settle(by readings: [String: HaStateReading], home: String, store: GoodnightRunStore, now: Date = .now) async {
         await change(home, store, now) { $0 = $0.settled(by: readings, now: now) }
+    }
+
+    /// The same, with the garages `known` hasn't read all at once, `readLimit` at most: a widget waits for this. One not read
+    /// by then stays as it is until the next time.
+    public func settle(by known: [String: HaStateReading], home: String, store: GoodnightRunStore, now: @escaping @Sendable () -> Date = { .now },
+                       read: @escaping @Sendable (_ id: String) async -> String?) async {
+        let readings = Readings(known), asked = now()      // what a slow answer says is as old as this
+        let ids = store.garagesToRead(besides: known, home: home, now: asked)
+        if !ids.isEmpty {
+            await waitAtMost(readLimit) {
+                await withTaskGroup(of: Void.self) { group in
+                    for id in ids {
+                        group.addTask { if let json = await read(id) { readings.add(HaStateReading(entityID: id, json: json, checkedAt: asked)) } }
+                    }
+                }
+            }
+        }
+        await settle(by: readings.all, home: home, store: store, now: now())
+    }
+
+    private final class Readings: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: [String: HaStateReading]
+        init(_ known: [String: HaStateReading]) { stored = known }
+        var all: [String: HaStateReading] { lock.withLock { stored } }
+        func add(_ reading: HaStateReading) { lock.withLock { stored[reading.entityID] = reading } }
     }
 
     /// The person's own command to this garage has its own answer.

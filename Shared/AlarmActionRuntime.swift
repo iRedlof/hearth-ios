@@ -32,7 +32,7 @@ enum AlarmActionRuntime {
                 entityID: entityID, action: action), let config = started.config,
               let operation = started.alarmOperation else { return }
         let disarm = action == AlarmAction.disarm.rawValue ? GoodnightShared.disarm(store, entityID: entityID, home: config.baseUrl) : nil
-        if let disarm { await disarm.began() } else { await GoodnightShared.superseded() }
+        if let disarm { disarm.began() } else { await GoodnightShared.superseded() }
         await notify()
         let client = HaClient(config)
         let isCurrent: @Sendable () -> Bool = {

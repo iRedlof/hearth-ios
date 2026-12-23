@@ -28,6 +28,10 @@ public struct GoodnightRunStore: Sendable {
         var open: [String]?
         var dueAt: Date?
     }
+    struct Left: Codable, Equatable {
+        let notice: GoodnightNotice
+        let at: Date
+    }
     struct Stored: Codable {
         var run: Run?
         var check: GoodnightArmCheck?
@@ -35,6 +39,8 @@ public struct GoodnightRunStore: Sendable {
         var untold: String?
         var untoldAt: Date?
         var endings: [String: Int] = [:]
+        /// The notice last left for good, with nothing waiting to change it: for a run or a check that wrote over it late.
+        var left: Left?
         /// The garages still to be read shut (`GoodnightGarageCheck`).
         var garages: GoodnightGarageCheck?
     }
@@ -76,9 +82,34 @@ public struct GoodnightRunStore: Sendable {
         }
     }
 
-    /// The notice of the run that is going. nil: it has none yet.
-    func shown() throws -> (open: [String], dueAt: Date)? {
-        try change { stored in stored.run.flatMap { run in run.open.flatMap { open in run.dueAt.map { (open, $0) } } } }
+    /// What the one notification should be.
+    enum Up: Equatable {
+        /// The run's that is going.
+        case run(open: [String], dueAt: Date)
+        /// That run has only just begun, and is about to put its own up.
+        case begun
+        /// A check's, due then.
+        case waits(GoodnightNotice, at: Date)
+        case left(Left)
+        case nothing
+    }
+    func up(now: Date) throws -> Up {
+        try change { stored in
+            if let run = stored.run {
+                if let open = run.open, let dueAt = run.dueAt { return .run(open: open, dueAt: dueAt) }
+                return .begun
+            }
+            if let check = stored.check { return .waits(check.told(now).notice(), at: check.noticeAt) }
+            // Not news any more after that, as a door.
+            if let left = stored.left, now.timeIntervalSince(left.at) <= GoodnightArmCheck.tellsFor { return .left(left) }
+            return .nothing
+        }
+    }
+
+    /// `check` is over: `notice` stays, or else what nobody was told, but for what isn't news any more.
+    private static func over(_ check: GoodnightArmCheck, _ stored: inout Stored, notice: GoodnightNotice? = nil, now: Date) {
+        stored.check = nil
+        stored.left = (notice ?? check.told(now).untold.map { GoodnightNotice(title: GoodnightNotice.didntFinish, body: $0) }).map { Left(notice: $0, at: now) }
     }
 
     /// Whether a run is going, and the alarm still to be confirmed.
@@ -100,16 +131,19 @@ public struct GoodnightRunStore: Sendable {
 
     /// Ends run `id` and keeps `check`, or `arm` if the person's Disarm of this run's Arm is still going.
     /// `seenOn`: the run's own last reading of it on. After a confirmed Disarm, the Arm arrived later still.
-    /// `untold`: what else it didn't do, when nobody saw its answer.
+    /// `untold`: what else it didn't do, when nobody saw its answer. `left`: the notice it put up, with no `check`.
     func end(_ id: UUID, check: GoodnightArmCheck?, arm: GoodnightArmCheck? = nil, seenOn: GoodnightArm.SeenOn? = nil,
-             untold: String? = nil, confirmed: Bool, now: Date) throws -> End {
+             untold: String? = nil, left: GoodnightNotice? = nil, confirmed: Bool, now: Date) throws -> End {
         try change { stored in
             guard let run = stored.run, run.id == id else { return .replaced }
             stored.run = nil
             stored.untold = untold
             stored.untoldAt = now
             if confirmed { Self.count(.confirmedInRun, &stored) }
-            stored.check = nil
+            if let check { Self.over(check, &stored, now: now) } else {
+                stored.check = nil
+                stored.left = left.map { Left(notice: $0, at: now) }
+            }
             if run.superseded { return .dropped }
             guard let disarm = run.disarm else { stored.check = check; return .waits(check) }
             guard let arm = check ?? arm else { return .dropped }      // no Arm went: nothing to undo
@@ -137,7 +171,7 @@ public struct GoodnightRunStore: Sendable {
             stored.run?.superseded = false
             stored.run?.disarm = .asked
             guard let check = stored.check.map({ Self.countShown($0, &stored, now: now) }) else { return nil }
-            guard now.timeIntervalSince(check.sentAt) <= GoodnightArmCheck.tellsFor else { stored.check = nil; return (check, false) }
+            guard now.timeIntervalSince(check.sentAt) <= GoodnightArmCheck.tellsFor else { Self.over(check, &stored, now: now); return (check, false) }
             var waiting = check
             waiting.disarm = nil
             waiting = waiting.disarming(.asked, now: now)
@@ -186,7 +220,7 @@ public struct GoodnightRunStore: Sendable {
                 if case .on(_, _, let at) = end {
                     kept = kept?.stillOn(end, now: at)
                     if kept != nil { stored.check = kept }
-                } else if kept != nil { stored.check = nil }
+                } else if let kept { Self.over(kept, &stored, now: now) }
             } else { Self.neverSent(&stored, now: now) }
             let running = stored.run.map { $0.disarm != nil && abs(now.timeIntervalSince($0.heardAt)) <= Self.silentAfter } ?? false
             return (running, kept, end == nil && kept != nil)
@@ -208,13 +242,15 @@ public struct GoodnightRunStore: Sendable {
         if stored.check?.disarm == .asked { stored.check?.disarm = .sent(now, before: nil) }
     }
 
-    /// A newer Arm began: the check it ends, if one was waiting.
-    func supersede(now: Date) throws -> GoodnightArmCheck? {
+    /// A newer Arm began: the check it ends, if one was waiting. `only`: nothing if another has come in its place.
+    func supersede(_ only: GoodnightArmCheck? = nil, now: Date) throws -> GoodnightArmCheck? {
         try change { stored in
+            if let only, stored.check?.sentAt != only.sentAt || stored.check?.entityID != only.entityID { return nil }
             stored.run?.superseded = true
             stored.run?.disarm = nil
-            defer { stored.check = nil }
-            return stored.check.map { Self.countShown($0, &stored, now: now) }
+            guard let check = stored.check.map({ Self.countShown($0, &stored, now: now) }) else { return nil }
+            Self.over(check, &stored, now: now)
+            return check
         }
     }
 
@@ -242,7 +278,9 @@ public struct GoodnightRunStore: Sendable {
             if case .stillOn(let state) = settled, let reading {
                 check = check.stillOn(.on(state, before: check.disarm?.before, at: reading.checkedAt), now: now)
                 stored.check = check
-            } else { stored.check = settled == .waiting ? check : nil }
+            } else if settled == .waiting { stored.check = check } else if case .notArmed(let words) = settled {
+                Self.over(check, &stored, notice: check.told(now).notice(notArmed: words), now: now)
+            } else { Self.over(check, &stored, now: now) }
             switch settled {
             case .waiting: return nil
             case .armed: Self.count(check.shown ? .shownThenArmed : .removedByRead, &stored)

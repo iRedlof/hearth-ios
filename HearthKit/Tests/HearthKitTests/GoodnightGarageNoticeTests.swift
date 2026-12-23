@@ -235,16 +235,54 @@ struct GoodnightGarageNoticeTests {
         _ = await phone.goodnight(house, doors: [Self.left, Self.right])
         let up = phone.log
         #expect(up.allSatisfy { $0 == "in 180: " + Self.cant })
-        #expect(phone.store.garagesToRead(besides: [:], now: house.clock().now) == [Self.left, Self.right])
+        #expect(phone.store.garagesToRead(besides: [:], home: "home", now: house.clock().now) == [Self.left, Self.right])
         house.set(Self.left, "closed")
         try await phone.read(house, [Self.left, Self.right])
         #expect(phone.log == up)
-        #expect(phone.store.garagesToRead(besides: [:], now: house.clock().now) == [Self.right])
+        #expect(phone.store.garagesToRead(besides: [:], home: "home", now: house.clock().now) == [Self.right])
         house.pass(700)
-        #expect(phone.store.garagesToRead(besides: [:], now: house.clock().now) == [])
+        #expect(phone.store.garagesToRead(besides: [:], home: "home", now: house.clock().now) == [])
         house.set(Self.right, "closed")
         try await phone.read(house, [Self.right])
         #expect(phone.log == up + ["removed"])
+    }
+
+    /// QA-335: a widget waits for these. Home Assistant answers for one garage and never for the other: read at the same
+    /// time, over within the limit, and what was answered counts.
+    @Test func theOtherGaragesAreReadTogetherAndNotForLong() async throws {
+        let phone = Phone(), t = House.tap
+        var alert = phone.alert
+        #expect(alert.readLimit == .seconds(5))
+        alert.readLimit = .milliseconds(300)
+        for id in [Self.left, Self.right] { _ = await alert.watch(home: "home", store: phone.store).began(id, t) }
+        let began = Date()
+        await alert.settle(by: [:], home: "home", store: phone.store, now: { t.addingTimeInterval(20) }) { id in
+            if id == Self.left { try? await Task.sleep(for: .seconds(30)); return nil }
+            return #"{"entity_id":"\#(id)","state":"closed"}"#
+        }
+        #expect(Date().timeIntervalSince(began) < 10)
+        #expect(try phone.store.garages()?.doors.map(\.id) == [Self.left])
+    }
+
+    /// As old as its request, only the check's own home is asked, and nothing it knows already.
+    @Test func onlyWhatIsNeededIsRead() async throws {
+        let phone = Phone(), t = House.tap
+        _ = await phone.alert.watch(home: "home", store: phone.store).began(Self.left, t)
+        final class Asked: @unchecked Sendable {
+            private let lock = NSLock()
+            private var stored: [String] = []
+            var all: [String] { lock.withLock { stored } }
+            func add(_ id: String) { lock.withLock { stored.append(id) } }
+        }
+        let asked = Asked(), open = #"{"entity_id":"\#(Self.left)","state":"open"}"#
+        await phone.alert.settle(by: [:], home: "other", store: phone.store, now: { t.addingTimeInterval(70) }) { asked.add($0); return open }
+        await phone.alert.settle(by: [Self.left: HaStateReading(entityID: Self.left, json: open, checkedAt: t.addingTimeInterval(30))],
+                                 home: "home", store: phone.store, now: { t.addingTimeInterval(70) }) { asked.add($0); return open }
+        #expect(asked.all.isEmpty)
+        // Asked at 60 s, answered at 70: open doesn't count yet.
+        await phone.alert.settle(by: [:], home: "home", store: phone.store, now: { t.addingTimeInterval(asked.all.isEmpty ? 60 : 70) }) { asked.add($0); return open }
+        #expect(asked.all == [Self.left])
+        #expect(try phone.store.garages()?.doors.map(\.isOpen) == [false])
     }
 
     @Test func aWidgetReadsItAMinuteAndAMinuteAndAHalfLater() async {
@@ -273,8 +311,7 @@ struct GoodnightGarageNoticeTests {
         let shared = try source("Shared/GoodnightShared.swift")
         #expect(shared.contains("show: { await HouseNotify.replace(id: GoodnightGarageAlert.id, title: $0.title, body: $0.body, after: $1) },"), "with Safety alerts off too")
         #expect(shared.contains("await settleGarages(context.readings, config)"))
-        #expect(shared.contains("for id in store.garagesToRead(besides: known) {"))
-        #expect(shared.contains("HaStateReading(entityID: id, json: json, checkedAt: asked)"), "as old as its request")
+        #expect(shared.contains("await garageAlert.settle(by: known, home: config.baseUrl, store: store) { try? await client.stateJson($0) }"))
         #expect(shared.contains("[store?.garagesReadAt(after: now)]"))
         #expect(try source("Shared/RunGoodnightIntent.swift").contains("watch: GoodnightShared.garageAlert.watch(home: haConfig.baseUrl, store: GoodnightShared.store)"))
         let door = try source("Shared/DoorActionIntent.swift")

@@ -337,6 +337,101 @@ struct GoodnightAlertTests {
         #expect(try phone.store.current().running, "and it is still going")
     }
 
+    enum Late: String, CaseIterable { case reading, notArmed, stillOn, newerArm, disarmBegan, disarmEnded, pausedRun }
+    enum Newer: String, CaseIterable { case going, failed, leftACheck, wentWell }
+
+    /// QA-225: while an old check, or a run iOS had paused, puts up or takes away its notice, a newer Goodnight begins or
+    /// also ends. What that one has to say is what stays.
+    @Test(arguments: Late.allCases, Newer.allCases) func aNewerGoodnightsNoticeStays(late: Late, newer: Newer) async throws {
+        let (house, phone, once) = (Self.arming(60), Phone(), Counter())
+        let clock = house.clock(), t = clock.now
+        func check(_ at: Date) -> GoodnightArmCheck {
+            GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: at), home: "home", untold: nil, now: at)
+        }
+        let failed = GoodnightNotice(title: GoodnightNotice.didntFinish, body: "Test Door wasn't locked.")
+        let now = t.addingTimeInterval(late == .disarmBegan ? 700 : 100), newCheck = check(now)
+        // The newer run's own way to iOS isn't slow: only what the older one does is.
+        @Sendable func newerRuns() async {
+            let id = try! phone.store.begin(now: now.addingTimeInterval(late == .pausedRun ? 31 : 0))!.id
+            #expect(try! phone.store.shows(id, open: ["Test Door"], dueAt: now.addingTimeInterval(200), now: now))
+            await phone.alert.show(.pending(["Test Door"])!, 200)
+            switch newer {
+            case .going: break
+            case .failed:
+                await phone.alert.show(failed, nil)
+                _ = try! phone.store.end(id, check: nil, left: failed, confirmed: false, now: now)
+            case .leftACheck:
+                await phone.alert.show(newCheck.notice(), 120)
+                _ = try! phone.store.end(id, check: newCheck, confirmed: false, now: now)
+            case .wentWell:
+                await phone.alert.remove()
+                _ = try! phone.store.end(id, check: nil, confirmed: true, now: now)
+            }
+        }
+        let alert = GoodnightAlert(show: { notice, after in
+            if once.next() == 1 { await newerRuns() }
+            await phone.alert.show(notice, after)
+        }, remove: {
+            if once.next() == 1 { await newerRuns() }
+            await phone.alert.remove()
+        })
+        func reading(_ state: String) -> HaStateReading {
+            HaStateReading(entityID: House.panel, json: #"{"entity_id":"\#(House.panel)","state":"\#(state)"}"#, checkedAt: now)
+        }
+        if late != .pausedRun {
+            let id = try #require(try phone.store.begin(now: t)).id
+            _ = try phone.store.end(id, check: check(t), confirmed: false, now: t)
+        }
+        switch late {
+        case .reading: await alert.settle(by: reading("armed_night"), home: "home", store: phone.store, now: now)
+        case .notArmed: await alert.settle(by: reading("disarmed"), home: "home", store: phone.store, now: now)
+        case .newerArm: await alert.superseded(store: phone.store, now: now)
+        case .disarmBegan:
+            let recorded = alert.disarmBegan(store: phone.store, now: now)
+            #expect(!recorded.tells)
+            await recorded.show()
+        case .stillOn, .disarmEnded:
+            _ = try phone.store.disarmBegan(now: t)
+            try phone.store.disarmSent(before: "armed_night", now: t)
+            await alert.disarmEnded(late == .stillOn ? .on("armed_night", before: "armed_night", at: now) : .off(now), after: nil, store: phone.store, now: now)
+        case .pausedRun:
+            let instant = ContinuousClock().now, old = GoodnightClock(now: { (now, instant) })
+            #expect(await alert.covering(old, home: "home", store: phone.store, steps: ["the alarm"]) { await house.run(clock: old, ours: $0, open: $1) }
+                    == GoodnightAlert.alreadyRunning)
+        }
+        #expect(once.count >= 1)
+        let stays: [Newer: String] = [.going: "in 200: Goodnight may not have finished. Check Test Door.",
+                                      .failed: "now: Goodnight didn't finish. Test Door wasn't locked.",
+                                      .leftACheck: "in 120: Couldn't confirm the alarm armed. Check the alarm.", .wentWell: "removed"]
+        #expect(phone.every.last == stays[newer])
+    }
+
+    /// A Goodnight's result nobody saw, then a Disarm with a check of its own, then a newer Arm: only what the door didn't do
+    /// is still told, not what that result said about the alarm.
+    @Test func aNewerArmLeavesOnlyWhatTheDoorsDidnt() async throws {
+        let phone = Phone(), t = House.tap
+        let id = try #require(try phone.store.begin(now: t)).id
+        let told = GoodnightNotice(title: GoodnightNotice.didntFinish, body: "Test Door wasn't locked. Alarm wasn't armed.")
+        _ = try phone.store.end(id, check: nil, untold: "Test Door wasn't locked.", left: told, confirmed: false, now: t)
+        let arm = HearthArm(id: "a", entityID: House.panel, target: "armed_night", sentAt: t)
+        #expect(phone.alert.disarmFollows(arm, home: "home", store: phone.store, now: t.addingTimeInterval(20)).tells)
+        await phone.alert.superseded(store: phone.store, now: t.addingTimeInterval(30))
+        #expect(phone.every == ["now: Goodnight didn't finish. Test Door wasn't locked."])
+        #expect(try phone.store.check() == nil)
+    }
+
+    /// Hours later that run's result isn't news any more: it isn't said a second time.
+    @Test func aPausedRunHoursLaterRepeatsNothing() throws {
+        let phone = Phone(), t = House.tap
+        let id = try #require(try phone.store.begin(now: t)).id
+        let notice = GoodnightNotice(title: GoodnightNotice.didntFinish, body: "Test Door wasn't locked.")
+        _ = try phone.store.end(id, check: nil, left: notice, confirmed: false, now: t)
+        #expect(try phone.store.up(now: t.addingTimeInterval(600)) == .left(.init(notice: notice, at: t)))
+        #expect(try phone.store.up(now: t.addingTimeInterval(601)) == .nothing)
+        _ = try phone.store.begin(now: t.addingTimeInterval(60))
+        #expect(try phone.store.up(now: t.addingTimeInterval(61)) == .begun, "nor over the next one's")
+    }
+
     /// iOS takes no notice until the Arm has gone: the Arm doesn't wait for it, and the late one never comes over the end's.
     @Test func theArmDoesntWaitForIOSToTakeANotice() async throws {
         let (house, phone, held, shows) = (House(), Phone(), Counter(), Counter())
@@ -525,7 +620,7 @@ struct GoodnightAlertTests {
         let remove = try #require(source("Shared/HouseNotify.swift").components(separatedBy: "static func remove(id: String) {").last)
         #expect(remove.prefix(200).contains("cancel(ids: [id])") && remove.prefix(200).contains("removeDeliveredNotifications(withIdentifiers: [id])"))
         let card = try #require(source("Shared/AlarmActionRuntime.swift").components(separatedBy: "store.beginAlarmOperation(").last)
-        #expect(card.prefix(500).contains("if let disarm { await disarm.began() } else { await GoodnightShared.superseded() }"))
+        #expect(card.prefix(500).contains("if let disarm { disarm.began() } else { await GoodnightShared.superseded() }"))
         let tap = try #require(source("Hearth/CpPushCenter.swift").components(separatedBy: "didReceive response: UNNotificationResponse").last)
         #expect(tap.prefix(500).contains("[GoodnightAlert.id, GoodnightAlert.disarmID, GoodnightGarageAlert.id].contains(request.identifier) {\n            await MainActor.run { AlarmPageRequest.shared.request = UUID() }"))
         let app = try #require(source("Hearth/HearthApp.swift").components(separatedBy: ".onChange(of: alarmPage.request, initial: true) {").last)

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Goodnight's one notification, as it reads now.
-public struct GoodnightNotice: Sendable, Equatable {
+public struct GoodnightNotice: Codable, Sendable, Equatable {
     static let didntFinish = "Goodnight didn't finish"
     static let didntArm = "Goodnight didn't arm the alarm"
 
