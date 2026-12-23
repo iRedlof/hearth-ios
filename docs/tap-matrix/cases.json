@@ -16325,7 +16325,6 @@
     {
      "expect": {
       "all": [
-       "Tap Accept now again to confirm",
        "Not yet",
        "Accept now"
       ],
@@ -16396,6 +16395,162 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:04-offer#3",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Snooze"
+     }
+    },
+    {
+     "expect": {
+      "command": "accept",
+      "outcome": "sends"
+     },
+     "id": "di:04-offer#4",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Accept now"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:04-offer#5",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 10,
+      "outcome": "sends"
+     },
+     "id": "di:04-offer#6",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 30,
+      "outcome": "sends"
+     },
+     "id": "di:04-offer#7",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "30 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 60,
+      "outcome": "sends"
+     },
+     "id": "di:04-offer#8",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "60 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:04-offer#9",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -16424,7 +16579,8 @@
     ]
    },
    "expectLabels": [
-    "Accept now"
+    "Accept now",
+    "Snooze"
    ],
    "id": "di:04-offer",
    "method": "testIsland01",
@@ -16471,7 +16627,6 @@
     {
      "expect": {
       "all": [
-       "Tap Rejoin again to go back in line",
        "Not yet",
        "Rejoin"
       ],
@@ -16482,6 +16637,67 @@
      "target": {
       "kind": "key",
       "label": "Rejoin"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:19-snoozed#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    },
+    {
+     "expect": {
+      "command": "unsnooze",
+      "outcome": "sends"
+     },
+     "id": "di:19-snoozed#2",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Rejoin"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Rejoin again to go back in line"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:19-snoozed#3",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
      }
     }
    ],
@@ -16511,6 +16727,7 @@
     ]
    },
    "expectLabels": [
+    "Leave",
     "Rejoin"
    ],
    "id": "di:19-snoozed",
@@ -16631,6 +16848,970 @@
    "method": "testIsland03",
    "seed": {
     "stage": "23-charging"
+   },
+   "surface": "cp-compact"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:07-offer-no-snoozes#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Accept now"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:07-offer-no-snoozes#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    },
+    {
+     "expect": {
+      "command": "leave",
+      "outcome": "sends"
+     },
+     "id": "di:07-offer-no-snoozes#2",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:07-offer-no-snoozes#3",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Accept now",
+    "Leave"
+   ],
+   "id": "di:07-offer-no-snoozes",
+   "method": "testIsland04",
+   "seed": {
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "exception",
+      "screen": "chargePointDetails"
+     },
+     "id": "dc:07-offer-no-snoozes#0",
+     "row": "DI-C-TAP",
+     "target": {
+      "kind": "point",
+      "x": 0.5,
+      "y": 0.5
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "dc:07-offer-no-snoozes#1",
+     "row": "DI-C-LONGPRESS",
+     "target": {
+      "kind": "longpress"
+     }
+    }
+   ],
+   "id": "dc:07-offer-no-snoozes",
+   "method": "testIsland04",
+   "seed": {
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-compact"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "still",
+      "outcome": "sends"
+     },
+     "id": "di:21-not-charging#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Keep charging"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "I'm done"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:21-not-charging#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "I'm done"
+     }
+    },
+    {
+     "expect": {
+      "command": "done",
+      "outcome": "sends"
+     },
+     "id": "di:21-not-charging#2",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "I'm done"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "di:21-not-charging#3",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "I'm done",
+    "Keep charging"
+   ],
+   "id": "di:21-not-charging",
+   "method": "testIsland05",
+   "seed": {
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "exception",
+      "screen": "chargePointDetails"
+     },
+     "id": "dc:21-not-charging#0",
+     "row": "DI-C-TAP",
+     "target": {
+      "kind": "point",
+      "x": 0.5,
+      "y": 0.5
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "dc:21-not-charging#1",
+     "row": "DI-C-LONGPRESS",
+     "target": {
+      "kind": "longpress"
+     }
+    }
+   ],
+   "id": "dc:21-not-charging",
+   "method": "testIsland05",
+   "seed": {
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-compact"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "di:27-complete#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Open the ChargePoint app"
+   ],
+   "id": "di:27-complete",
+   "method": "testIsland06",
+   "seed": {
+    "stage": "27-complete"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "exception",
+      "screen": "chargePointDetails"
+     },
+     "id": "dc:27-complete#0",
+     "row": "DI-C-TAP",
+     "target": {
+      "kind": "point",
+      "x": 0.5,
+      "y": 0.5
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "dc:27-complete#1",
+     "row": "DI-C-LONGPRESS",
+     "target": {
+      "kind": "longpress"
+     }
+    }
+   ],
+   "id": "dc:27-complete",
+   "method": "testIsland06",
+   "seed": {
+    "stage": "27-complete"
+   },
+   "surface": "cp-compact"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Accept"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:05-offer-auto-off#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Accept"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:05-offer-auto-off#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Snooze"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Accept",
+    "Snooze"
+   ],
+   "id": "di:05-offer-auto-off",
+   "method": "testIsland07",
+   "seed": {
+    "stage": "05-offer-auto-off"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "exception",
+      "screen": "chargePointDetails"
+     },
+     "id": "dc:05-offer-auto-off#0",
+     "row": "DI-C-TAP",
+     "target": {
+      "kind": "point",
+      "x": 0.5,
+      "y": 0.5
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "dc:05-offer-auto-off#1",
+     "row": "DI-C-LONGPRESS",
+     "target": {
+      "kind": "longpress"
+     }
+    }
+   ],
+   "id": "dc:05-offer-auto-off",
+   "method": "testIsland07",
+   "seed": {
+    "stage": "05-offer-auto-off"
+   },
+   "surface": "cp-compact"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "di:18-offer-time-up#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:18-offer-time-up#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Leave",
+    "Open the ChargePoint app"
+   ],
+   "id": "di:18-offer-time-up",
+   "method": "testIsland08",
+   "seed": {
+    "stage": "18-offer-time-up"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "exception",
+      "screen": "chargePointDetails"
+     },
+     "id": "dc:18-offer-time-up#0",
+     "row": "DI-C-TAP",
+     "target": {
+      "kind": "point",
+      "x": 0.5,
+      "y": 0.5
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "dc:18-offer-time-up#1",
+     "row": "DI-C-LONGPRESS",
+     "target": {
+      "kind": "longpress"
+     }
+    }
+   ],
+   "id": "dc:18-offer-time-up",
+   "method": "testIsland08",
+   "seed": {
+    "stage": "18-offer-time-up"
+   },
+   "surface": "cp-compact"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:10-offer-excluded#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Snooze"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Snooze"
+   ],
+   "id": "di:10-offer-excluded",
+   "method": "testIsland09",
+   "seed": {
+    "stage": "10-offer-excluded"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "exception",
+      "screen": "chargePointDetails"
+     },
+     "id": "dc:10-offer-excluded#0",
+     "row": "DI-C-TAP",
+     "target": {
+      "kind": "point",
+      "x": 0.5,
+      "y": 0.5
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "dc:10-offer-excluded#1",
+     "row": "DI-C-LONGPRESS",
+     "target": {
+      "kind": "longpress"
+     }
+    }
+   ],
+   "id": "dc:10-offer-excluded",
+   "method": "testIsland09",
+   "seed": {
+    "stage": "10-offer-excluded"
+   },
+   "surface": "cp-compact"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "di:20-on-hold#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:20-on-hold#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Snooze"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Open the ChargePoint app",
+    "Snooze"
+   ],
+   "id": "di:20-on-hold",
+   "method": "testIsland10",
+   "seed": {
+    "stage": "20-on-hold"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "exception",
+      "screen": "chargePointDetails"
+     },
+     "id": "dc:20-on-hold#0",
+     "row": "DI-C-TAP",
+     "target": {
+      "kind": "point",
+      "x": 0.5,
+      "y": 0.5
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "dc:20-on-hold#1",
+     "row": "DI-C-LONGPRESS",
+     "target": {
+      "kind": "longpress"
+     }
+    }
+   ],
+   "id": "dc:20-on-hold",
+   "method": "testIsland10",
+   "seed": {
+    "stage": "20-on-hold"
+   },
+   "surface": "cp-compact"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "id": "di:X-offer-no-deadline#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Check again"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:X-offer-no-deadline#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Check again",
+    "Leave"
+   ],
+   "id": "di:X-offer-no-deadline",
+   "method": "testIsland11",
+   "seed": {
+    "stage": "X-offer-no-deadline"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "exception",
+      "screen": "chargePointDetails"
+     },
+     "id": "dc:X-offer-no-deadline#0",
+     "row": "DI-C-TAP",
+     "target": {
+      "kind": "point",
+      "x": 0.5,
+      "y": 0.5
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "dc:X-offer-no-deadline#1",
+     "row": "DI-C-LONGPRESS",
+     "target": {
+      "kind": "longpress"
+     }
+    }
+   ],
+   "id": "dc:X-offer-no-deadline",
+   "method": "testIsland11",
+   "seed": {
+    "stage": "X-offer-no-deadline"
+   },
+   "surface": "cp-compact"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:X-snooze-now#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Snooze now"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:X-snooze-now#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Accept now"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "DI-X-EDGE"
+     }
+    ]
+   },
+   "expectLabels": [
+    "Accept now",
+    "Snooze now"
+   ],
+   "id": "di:X-snooze-now",
+   "method": "testIsland12",
+   "seed": {
+    "stage": "X-snooze-now"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "exception",
+      "screen": "chargePointDetails"
+     },
+     "id": "dc:X-snooze-now#0",
+     "row": "DI-C-TAP",
+     "target": {
+      "kind": "point",
+      "x": 0.5,
+      "y": 0.5
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "dc:X-snooze-now#1",
+     "row": "DI-C-LONGPRESS",
+     "target": {
+      "kind": "longpress"
+     }
+    }
+   ],
+   "id": "dc:X-snooze-now",
+   "method": "testIsland12",
+   "seed": {
+    "stage": "X-snooze-now"
    },
    "surface": "cp-compact"
   },

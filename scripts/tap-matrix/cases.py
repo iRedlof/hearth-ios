@@ -556,17 +556,39 @@ ISLAND_RULES = [
     {"blank": True, "row": "DI-X-ALL-BLANK", "expect": expect("noop")},
     {"edge": True, "row": "DI-X-EDGE", "expect": expect("noop")},
 ]
+# The island draws an open step's answers but not its caption (CpLiveIslandCardKeys; QA-61, QA-63), only "Tap again" and a failure.
+DI_STEP = lambda step_: dict(step_, all=[w for w in step_["all"] if w not in (ACCEPT_STEP["all"][0], ACCEPT_STEP_OFF["all"][0], SNOOZE_STEP["all"][0], LEAVE_STEP["all"][0], REJOIN_STEP["all"][0])])
 ISLAND = {  # expanded: the stages whose island differs (keys or none)
     "02-in-line": [("DI-X-INLINE", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
-    "04-offer": [("DI-X-KEYS", key("Accept now"), ACCEPT_STEP),
+    "04-offer": [("DI-X-KEYS", key("Accept now"), DI_STEP(ACCEPT_STEP)),
                  # After an early tap the step's caption IS "Tap again" (QA-61, intent table CPW-11-EARLY / DI-X-TAPAGAIN)
                  # and its keys stay: those prove it is still the Accept step (a blind tap on Snooze opens another).
                  ("DI-X-TAPAGAIN", flow(TAP("Accept now"), WAIT(0.15), EARLY_AT("Snooze")), expect("early", all=["Tap again", "Not yet", "Accept now"])),
                  ("DI-X-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(0.8), SENT("accept"), {"tapText": RUNS_AS("accept")}),
-                  expect("noop"))],
-    "19-snoozed": [("DI-X-KEYS", key("Rejoin"), REJOIN_STEP)],
+                  expect("noop")),
+                 ("DI-X-KEYS", key("Snooze"), DI_STEP(SNOOZE_STEP)),
+                 ("DI-X-KEYS", ANSWER("Accept now", "Accept now"), expect("sends", command="accept")),
+                 ("DI-X-KEYS", ANSWER("Accept now", "Not yet"), expect("closes")),
+                 *[("DI-X-KEYS", ANSWER("Snooze", f"{n} min"), expect("sends", command="snooze", minutes=n)) for n in (10, 30, 60)],
+                 ("DI-X-KEYS", ANSWER("Snooze", "Not yet"), expect("closes"))],
+    "19-snoozed": [("DI-X-KEYS", key("Rejoin"), DI_STEP(REJOIN_STEP)), ("DI-X-KEYS", key("Leave"), DI_STEP(LEAVE_STEP)),
+                   ("DI-X-KEYS", ANSWER("Rejoin", "Rejoin"), expect("sends", command="unsnooze")), ("DI-X-KEYS", ANSWER("Rejoin", "Not yet"), expect("closes"))],
     "23-charging": [("DI-X-CHARGING", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
+    "07-offer-no-snoozes": [("DI-X-KEYS", key("Accept now"), DI_STEP(ACCEPT_STEP)), ("DI-X-KEYS", key("Leave"), DI_STEP(LEAVE_STEP)),
+                            ("DI-X-KEYS", ANSWER("Leave", "Leave"), expect("sends", command="leave")), ("DI-X-KEYS", ANSWER("Leave", "Not yet"), expect("closes"))],
+    "21-not-charging": [("DI-X-KEYS", key("Keep charging"), expect("sends", command="still")), ("DI-X-KEYS", key("I'm done"), DI_STEP(DONE_STEP)),
+                        ("DI-X-KEYS", ANSWER("I'm done", "I'm done"), expect("sends", command="done")), ("DI-X-KEYS", ANSWER("I'm done", "Not yet"), expect("closes"))],
+    "27-complete": [("DI-X-KEYS", key(OPEN), OPEN_CP)],
 }
+# The other stages' keys, each once. Their answers lean on the stages above: the same step, answers and command (coordinator's
+# ruling a, 2026-12-22), and are NOT tapped on the island.
+ISLAND_MORE = {
+    "05-offer-auto-off": [("Accept", ACCEPT_STEP_OFF), ("Snooze", SNOOZE_STEP)], "18-offer-time-up": [(OPEN, OPEN_CP), ("Leave", LEAVE_STEP)],
+    "10-offer-excluded": [("Snooze", SNOOZE_STEP)], "20-on-hold": [(OPEN, OPEN_CP), ("Snooze", SNOOZE_STEP)],
+    "X-offer-no-deadline": [("Check again", expect("reads")), ("Leave", LEAVE_STEP)], "X-snooze-now": [("Snooze now", SNOOZE_STEP), ("Accept now", ACCEPT_STEP)],
+}
+for sid_, items_ in ISLAND_MORE.items():
+    ISLAND[sid_] = [("DI-X-KEYS", key(label), DI_STEP(e) if e.get("outcome") == "step" else e) for label, e in items_]
 
 # --- the other widgets (section 6), on the stub's demo house --------------------------------------
 # gallery title -> (surface, placement page index for its size, marker text, rules for discovered buttons)

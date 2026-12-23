@@ -4908,6 +4908,15 @@ final class TapMatrixTests: XCTestCase {
     func testIsland01() throws { try run("testIsland01") }
     func testIsland02() throws { try run("testIsland02") }
     func testIsland03() throws { try run("testIsland03") }
+    func testIsland04() throws { try run("testIsland04") }
+    func testIsland05() throws { try run("testIsland05") }
+    func testIsland06() throws { try run("testIsland06") }
+    func testIsland07() throws { try run("testIsland07") }
+    func testIsland08() throws { try run("testIsland08") }
+    func testIsland09() throws { try run("testIsland09") }
+    func testIsland10() throws { try run("testIsland10") }
+    func testIsland11() throws { try run("testIsland11") }
+    func testIsland12() throws { try run("testIsland12") }
     func testWidget00() throws { try run("testWidget00") }
     func testWidget01() throws { try run("testWidget01") }
     func testWidget02() throws { try run("testWidget02") }
