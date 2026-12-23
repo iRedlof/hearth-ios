@@ -661,9 +661,12 @@ grep -q 'fetch_ci_build.sh "$part" "$sha" "$work/run" "$dd" "$runs_root/$short/b
 # All of them, one after another (mac_parts.sh), on a stand-in run.sh: what each start of part k leaves, in $PLAY.
 cp "$here/mac_parts.sh" scripts/tap-matrix/; cat > scripts/tap-matrix/run.sh <<'SH'
 #!/bin/bash
-k="${2#*:}"; echo "$k" >> "$PLAYED"; [ "$k" -le 2 ] || { echo "ci_part: mac-$k is not in the plan"; exit 1; }
+k="${2#*:}"; echo "$k" >> "$PLAYED"; [ "$k" -le "${PARTS:-2}" ] || { echo "ci_part: mac-$k is not in the plan"; exit 1; }
 n=$(grep -cx "$k" "$PLAYED"); how="$(sed -n "s/^$k\.$n //p" <<< "$PLAY")"; [ "$how" != none ] || exit 1
 d="$TAPMATRIX_PARTS_ROOT/$(git rev-parse HEAD | cut -c1-10)/part-${2%:*}/mac-$k/attempt-$n"; mkdir -p "$d"; : > "$d/results.jsonl"; : > "$d/methods.jsonl"
+kept="$TAPMATRIX_PARTS_ROOT/$(git rev-parse HEAD | cut -c1-10)/build-${2%:*}/said"; mkdir -p "$kept"   # as fetch_ci_build.sh keeps it: LONG are the parts with a long run
+[ -n "${NO_PLAN:-}" ] || python3 -I -c 'import json, sys
+long = sys.argv[2].split(); print(json.dumps({"mac": {"parts": [{"index": k, "methods": ["testNearLightsLarge", "mX"] if str(k) in long else ["m"]} for k in range(1, int(sys.argv[1]) + 1)]}}))' "${PARTS:-2}" "${LONG:-}" > "$kept/plan.json"
 case "$how" in
 stop) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; exit 143 ;;
 stuck) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; echo "STOP FAILED: still there"; exit 1 ;;
@@ -697,11 +700,25 @@ all_ 0 "1 1 1 2 3" "part 1 (repeat 1, stopped 1: " "... also after a repeat that
 all_ 1 "1 1" "no repeat clears: R in g" "... but not once a stopped repeat had found a failure" "1.1 missed
 1.2 broken"
 all_ 1 "1" "didn't start" "a part that made no attempt isn't tried for ever" "1.1 none"
-for room in "GB=15 15 130" "MORE=59 50 59" "NO_READ=1 50 0"; do read -r how gb more <<< "$room"; rm -f "$t/played" "$DFN" "$DFN.slept"; if env "$how" PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays2" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1; then fail "it started without room ($how)"; fi
+for room in "GB=13 13 130" "MORE=59 50 59" "NO_READ=1 50 0"; do read -r how gb more <<< "$room"; rm -f "$t/played" "$DFN" "$DFN.slept"; if env "$how" PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays2" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1; then fail "it started without room ($how)"; fi
   grep -q "stopped: disk, $gb GB free on this Mac's own disk and $more GB" "$t/all.txt" && [ ! -f "$t/played" ] && [ "$(sort "$DFN.slept" | uniq -c | tr -s " ")" = " 20 60" ] && ok "mac_parts: too little room stops it after 20 minutes ($how)" || fail "disk: $(cat "$t/all.txt")"; done
-rm -f "$t/played" "$DFN" "$DFN.slept"; env GB="15 15 16" PLAY= PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays4" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1 \
-  && grep -q "part 1 waits for 16 and 60" "$t/all.txt" && [ "$(grep -c . "$DFN.slept")" = 2 ] && [ "$(tr '\n' ' ' < "$t/played")" = "1 2 3 " ] && ok "mac_parts: it waits for room, then goes on" || fail "disk: $(cat "$t/all.txt")"
-rm -f "$t/played"; env GB=16 MORE=60 PLAY= PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays3" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1 && [ -f "$t/played" ] && ok "mac_parts: 16 and 60 are enough" || fail "disk: $(cat "$t/all.txt")"
+rm -f "$t/played" "$DFN" "$DFN.slept"; env GB="13 13 14" PLAY= PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays4" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1 \
+  && grep -q "part 1 waits for 14 and 60" "$t/all.txt" && [ "$(grep -c . "$DFN.slept")" = 2 ] && [ "$(tr '\n' ' ' < "$t/played")" = "1 2 3 " ] && ok "mac_parts: it waits for room, then goes on" || fail "disk: $(cat "$t/all.txt")"
+rm -f "$t/played"; env GB=14 MORE=60 PLAY= PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays3" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1 && [ -f "$t/played" ] && ok "mac_parts: 14 and 60 are enough" || fail "disk: $(cat "$t/all.txt")"
+# A part with a long run (ci_part.py, LONG_RUNS) needs 20: it steps back while there is less, and is never left out.
+roomy_() {   # roomy_ <exit> <the parts started> <words> <label> [VAR=value…]
+  local want="$1" order="$2" words="$3" label="$4"; shift 4; rm -rf "$t/plays5" "$t/played" "$DFN" "$DFN.slept"
+  if env PLAY= PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays5" PATH="$t/dfbin:$PATH" "$@" bash scripts/tap-matrix/mac_parts.sh 77 5 > "$t/all.txt" 2>&1; then got=0; else got=$?; fi
+  [ "$got" = "$want" ] && [ "$(tr '\n' ' ' < "$t/played")" = "$order " ] && grep -q -- "$words" "$t/all.txt" && ok "mac_parts: $label" || fail "mac_parts: $label (exit $got, started $(tr '\n' ' ' < "$t/played"): $(cat "$t/all.txt"))"
+}
+roomy_ 0 "1 2 3 4 5" "part 2 (new): starts" "with 20 free the plan's own order" PARTS=5 LONG="2 3" GB=20
+roomy_ 0 "1 4 5 2 3" "part 2 waits for 20 and 60, the others go first" "under 20 the others go first, then the long ones, each once" PARTS=5 LONG="2 3" GB="17 17 17 17 17 17 25"
+roomy_ 0 "1 4 2 3 5" "part 2 (new): starts" "... which come as soon as there is room" PARTS=5 LONG="2 3" GB="17 17 17 25"
+roomy_ 1 "1 4 5" "stopped: disk, 17 GB free on this Mac's own disk and 130 GB that macOS would free: part 2 needs 20 and 60" "... and with nothing else left they are waited for, then named, never left out" PARTS=5 LONG="2 3" GB=17
+[ "$(sort "$DFN.slept" | uniq -c | tr -s " ")" = " 20 60" ] && ok "mac_parts: ... after 20 minutes" || fail "mac_parts: the wait for 20: $(cat "$DFN.slept")"
+roomy_ 1 "1" "part 2 waits for 20 and 60" "without the plan every later part needs 20" PARTS=5 LONG= GB=17 NO_PLAN=1
+roomy_ 0 "1 2 3 4 5" "part 2 (new): starts" "... and none of them does when the plan has no long run" PARTS=5 LONG= GB=17
+for m in testNearThermoMedium testNearLightsLarge; do grep -q "\"method\": \"$m\"" "$real/docs/tap-matrix/cases.json" && grep -q "LONG_RUNS = .*\"$m\"" "$here/ci_part.py" || fail "ci_part.py's LONG_RUNS: $m"; done; ok "mac_parts: both long runs are methods of the matrix"
 git checkout -q -- . ; rm -f scripts/tap-matrix/mac_parts.sh scripts/tap-matrix/run.sh
 
 # 3. The gate: a hosted record, committed, checked against a stand-in GitHub (`gh` on PATH).
