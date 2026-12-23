@@ -3710,8 +3710,13 @@ final class TapMatrix {
                 return p.dropFirst("/api/services/".count).replacingOccurrences(of: "/", with: ".")
             }
         }
-        /// Changes to the brain's settings (Accept offers' Save): no command, so counted by themselves.
-        var settingsSent: Int { entries.filter { ($0["method"] as? String).map { $0 != "GET" } == true && ($0["path"] as? String)?.hasSuffix("/phone/settings") == true }.count }
+        /// What a sheet saves in the brain: its settings (Accept offers' Save) or the ChargePoint sign-in. No command, so counted by themselves.
+        var settingsSent: Int {
+            entries.filter { e in
+                guard let method = e["method"] as? String, method != "GET", let path = e["path"] as? String else { return false }
+                return path.hasSuffix("/phone/settings") || path.hasSuffix("/phone/credentials")
+            }.count
+        }
         /// When each service call reached the stub (its own clock, which is this Mac's).
         var serviceTimes: [Double] {
             entries.filter { $0["method"] as? String == "POST" && ($0["path"] as? String)?.hasPrefix("/api/services/") == true }.compactMap { $0["t"] as? Double }

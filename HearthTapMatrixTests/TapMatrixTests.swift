@@ -3286,6 +3286,10 @@ final class TapMatrixTests: XCTestCase {
         let settings = "/api/hearth_brain/sandbox/phone/settings"   // Hearth saves with PUT (HaBrainAccount.swift)
         let saved: [String: Any] = ["method": "PUT", "path": settings], read: [String: Any] = ["method": "GET", "path": settings]
         XCTAssertEqual(TapMatrix.StubLog(entries: [saved, read]).settingsSent, 1, "a saved setting wasn't counted, or a read was")
+        let signIn = "/api/hearth_brain/sandbox/phone/credentials"   // the ChargePoint sign-in sheet: POST saves, DELETE forgets
+        for method in ["POST", "DELETE"] {
+            XCTAssertEqual(TapMatrix.StubLog(entries: [["method": method, "path": signIn], ["method": "GET", "path": signIn]]).settingsSent, 1, "a ChargePoint sign-in sent with \(method) wasn't counted, or a read was")
+        }
         typealias Log = TapMatrix.StubLog
         let unlock: [String: Any] = ["method": "POST", "path": "/api/services/lock/unlock"]
         let check: [String: Any] = ["method": "POST", "path": "/v1/phone/command", "t": 20.0, "body": ["command": "checkPlugs", "via": "card"],
