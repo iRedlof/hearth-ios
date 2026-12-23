@@ -80,6 +80,13 @@ struct GoodnightGarageNoticeTests {
         late.before = { if $0 == 0 { late.pass(40) } }
         _ = await other.goodnight(late)
         #expect(other.log == ["in 180: " + Self.cant] && other.goodnights.last == "removed")
+
+        // With a door that failed too, only that one.
+        let (door, third) = (Self.closing(200), Phone())
+        door.ignored = [House.door]
+        door.before = { if $0 == 0 { door.pass(40) } }
+        _ = await third.goodnight(door)
+        #expect(third.goodnights.last == "now: Goodnight didn't finish / No answer from the lock.")
     }
 
     /// The run tells it itself: the garage's own notice goes.
@@ -154,6 +161,20 @@ struct GoodnightGarageNoticeTests {
         house.pass(after - house.latency)
         try await phone.read(house)
         #expect(phone.log == ["in 180: " + Self.cant] + (told ? ["now: " + Self.didnt] : []))
+    }
+
+    /// Read shut before its Close left: that says nothing about the Close.
+    @Test func aReadingFromBeforeTheCloseSettlesNothing() async throws {
+        let (house, phone) = (House(), Phone())
+        house.set(House.garage, "closed")
+        let json = try await house.client(house.haConfig()).stateJson(House.garage)
+        _ = await phone.alert.watch(home: "home", store: phone.store).began(House.garage, House.tap)
+        for (age, log) in [(-1.0, 1), (0, 1), (1, 2)] {
+            await phone.alert.settle(by: [House.garage: HaStateReading(entityID: House.garage, json: json, checkedAt: House.tap.addingTimeInterval(age))],
+                                     home: "home", store: phone.store, now: House.tap.addingTimeInterval(5))
+            #expect(phone.log.count == log, "\(age): \(phone.log)")
+        }
+        #expect(phone.log.last == "removed")
     }
 
     /// The card's own command to it has its own answer.

@@ -356,6 +356,7 @@ struct GoodnightAlertTests {
         #expect(Date().timeIntervalSince(began) < 5)
         try await Task.sleep(for: .milliseconds(200))
         #expect(phone.log == [Self.scheduled, "removed"])
+        #expect(phone.every.firstIndex(of: "removed") == phone.every.count - 1, "the late one never came after it, not even for a moment")
     }
     private final class Counter: @unchecked Sendable {
         private let lock = NSLock()
