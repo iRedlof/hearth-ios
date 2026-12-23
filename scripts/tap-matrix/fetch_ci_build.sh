@@ -3,9 +3,10 @@
 #
 #   scripts/tap-matrix/fetch_ci_build.sh <run id> <commit> <out dir> <products dir>
 #
-# Writes <out>/plan.json, build.json, toolchain.txt and puts the products in <products dir>. Refuses unless the run is
+# Writes <out>/plan.json, build.json, toolchain.txt (what built it), run-toolchain.txt (what GitHub runs it with) and puts the products in <products dir>. Refuses unless the run is
 # this workflow's at exactly <commit>, the tar has the digest the build job wrote down, the products have the hashes in
-# build.json (ci_part.py products), the plan has a Mac part, and this Mac has the Xcode that built them.
+# build.json (ci_part.py products), the plan has a Mac part, the release's Xcode built them, and this Mac runs
+# them with the same Xcode as GitHub does.
 set -euo pipefail
 run="$1"; sha="$2"; out="$3"; dd="$4"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -27,6 +28,7 @@ tar -C "$dd" -xf "$out/tar/products.tar"; rm -rf "$out/tar"
 [ "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha"])' "$out/plan.json")" = "$sha" ] || no "the plan is for another commit"
 python3 -I "$here/ci_part.py" methods --plan "$out/plan.json" --part mac >/dev/null || no "the plan has no Mac part"
 python3 -I "$here/ci_part.py" products --plan "$out/plan.json" --build "$out/build.json" --dd "$dd" || no "the products aren't the build's"
-mine="$(python3 -I "$here/toolchain.py" versions)"; theirs="$(cat "$out/toolchain.txt")"
-[ "${mine%%, CoreSimulator*}" = "${theirs%%, CoreSimulator*}" ] || no "it was built with ${theirs%%, CoreSimulator*}, this Mac has ${mine%%, CoreSimulator*}"
-echo "fetch_ci_build: run $run, $theirs, for $sha"
+python3 -I "$here/release_xcode.py" --built-by "$(cat "$out/toolchain.txt")" || no "the matrix must test what the release's Xcode builds"
+mine="$(python3 -I "$here/toolchain.py" versions)"; theirs="$(cat "$out/run-toolchain.txt")"
+[ "${mine%%, CoreSimulator*}" = "${theirs%%, CoreSimulator*}" ] || no "GitHub runs it with ${theirs%%, CoreSimulator*}, this Mac has ${mine%%, CoreSimulator*}"
+echo "fetch_ci_build: run $run, built by $(cat "$out/toolchain.txt"), for $sha"

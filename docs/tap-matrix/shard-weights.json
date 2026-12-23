@@ -1,5 +1,5 @@
 {
- "_source": "Wall seconds per method (reboot + xcodebuild + test) on GitHub-hosted xcode-27 runners, trial run 50860636663 (2026-12-21, still with taskpolicy -b; cancelled before its last methods). Relative weights for ci_plan.py's split; a method not named here counts DEFAULT_SECONDS. Refresh from a later run's timings.jsonl.",
+ "_source": "Wall seconds per method (reboot + xcodebuild + test) on GitHub-hosted xcode-27 runners, trial run 50860636663 (2026-12-21, still with taskpolicy -b; cancelled before its last methods). Relative weights for ci_plan.py's split; a method not named here counts DEFAULT_SECONDS. The Mac's part is chosen by surface, not by these. Refresh from a later run's timings.jsonl (in each shard's upload).",
  "seconds": {
   "testCpBeacon00": 716,
   "testCpBeacon01": 471,

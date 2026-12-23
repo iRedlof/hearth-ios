@@ -10,26 +10,29 @@ as a harness fault, so the record fails. The rules:
     products (the hashes of build.json). No host builds for itself.
  3. The plan and build jobs, and exactly N shard jobs, each concluded `success` (from the Actions API).
  4. Every part ran the plan's methods for it, with no override, and its checkout was still exactly the commit.
- 5. Every part ran on the same Xcode build, iOS build and device, and the Xcode that built the products.
+ 5. Every part ran with the same Xcode build, iOS build and device. The products were built by the release's Xcode
+    (release_xcode.py), which may be another one than ran them: the record names both.
  6. A part is finished when each of its methods has an exit status. Exactly one attempt of each part is finished,
     and it is the last: a missing part, a cancelled one and one finished twice are faults. An attempt that was
     dropped or stopped may be run again, alone.
- 7. A failed tap stays: one in an attempt that was then stopped is a fault, whatever the next attempt found. What a
-    stopped attempt passed is not used.
+ 7. A failure is never repeated away. Whatever failed in an attempt that was then stopped is a fault, whatever the next
+    attempt found (`stopped_faults` says which signs are a failure, and which only a stop). What a stopped attempt
+    passed is not used.
  8. Every method's exit status comes from the part the plan gave it to, once. No status: record.py's fault.
 Cases answered exactly once and DISCOVERY are record.py's own checks, over the union of the finished parts.
 
 Usage: ci_assemble.py --plan P --build B --build-toolchain T --parts DIR --jobs J --run-id ID --run-attempt N
                       --repository OWNER/REPO --tree TREE --out DIR [--mac-commit SHA] [--by-run ID --by-attempt N]
-DIR/<part>-a<attempt>[-c<chunk>]/ holds part.json, results.jsonl, methods.jsonl (part: `shard-<k>` or `mac`; each
+DIR/<part>-a<attempt>[-c<chunk>]/ holds part.json, results.jsonl, methods.jsonl, and runner-<method>.jsonl, what each
+method wrote as it went (part: `shard-<k>` or `mac`; each
 chunk's upload holds all of its attempt so far, so the highest chunk counts). J: the jobs of the shards' run, at its
 last attempt. --by-run: the run that joins and signs, when it isn't the shards' own.
 Writes OUT/results.jsonl, methods.jsonl, expected-methods.txt, mode.json, ci.json, meta.json.
 """
-import argparse, collections, json, os, re, sys
+import argparse, collections, glob, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ci_part  # noqa: E402
+import ci_part, release_xcode  # noqa: E402
 
 WORKFLOW = ".github/workflows/tap-matrix-sim.yml"
 NAME = re.compile(r"(shard-\d+|mac)-a(\d+)(?:-c(\d+))?")
@@ -38,7 +41,7 @@ NAME = re.compile(r"(shard-\d+|mac)-a(\d+)(?:-c(\d+))?")
 def read_jsonl(path):
     out = []
     if os.path.exists(path):
-        for line in open(path, encoding="utf-8"):
+        for line in open(path, encoding="utf-8", errors="replace"):
             line = line.strip()
             if line:
                 try:
@@ -85,20 +88,77 @@ def uploads(root, faults):
     return {part: {a: d for a, (_, d) in sorted(of.items())} for part, of in last.items()}
 
 
-def finished_attempt(label, attempts, faults):
+KILLED = {128 + s for s in (1, 2, 9, 15)}   # ended by a signal from outside: HUP, INT, KILL, TERM
+
+
+def stopped_faults(d, part, methods):
+    """Rule 7: what failed in an attempt that didn't finish, so running it again can't make it good. [] means only a
+    stop: GitHub had no Mac, dropped the runner, or somebody stopped it.
+
+    A failure is any of: a failed result; a method that ended with an exit status other than 0, by the watchdog (it
+    also strikes when a test hangs, so it is never taken for a stop), or with faults in its results; a failed result a
+    method had written when it was cut short; a file that is missing, doesn't parse, or holds fewer methods than
+    part.json says ran.
+    Only a stop: nothing uploaded; or part.json and both files whole, with nothing of the above. One exit status may
+    then be a signal's (KILLED), with no watchdog: the last one, for the method that was running."""
+    if part is None and not os.path.exists(os.path.join(d, "methods.jsonl")) and not os.path.exists(os.path.join(d, "results.jsonl")):
+        return []
+    out = [f"{f} is missing" for f in ("results.jsonl", "methods.jsonl") if not os.path.exists(os.path.join(d, f))]
+    statuses = read_jsonl(os.path.join(d, "methods.jsonl"))
+    if part is None:
+        out.append("part.json is missing or doesn't parse")
+    elif len(statuses) < (part.get("done") or 0):
+        out.append(f"methods.jsonl holds {len(statuses)} of the {part['done']} methods that ran")
+    ended = set()
+    for i, s in enumerate(statuses):
+        m, rc = s.get("method"), s.get("rc")
+        if not isinstance(m, str) or not isinstance(rc, int):
+            out.append(f"methods.jsonl can't be read ({str(s.get('detail'))[:80]})"); continue
+        if s.get("watchdog") is not False:
+            out.append(f"{m} was stopped by the watchdog")
+        elif rc in KILLED and i == len(statuses) - 1:
+            continue   # the method that was running when it was stopped: what it had written is read below
+        elif rc != 0:
+            out.append(f"{m} ended with exit {rc}")
+        elif s.get("faults") != 0:
+            out.append(f"{m} has {s.get('faults')} faults in its results")
+        ended.add(m)
+    results = read_jsonl(os.path.join(d, "results.jsonl"))
+    for m in methods:
+        if m not in ended:
+            for path in glob.glob(os.path.join(glob.escape(d), "**", f"runner-{m}.jsonl"), recursive=True):
+                results += [r for r in read_jsonl(path)[:-1] + read_last(path) if r not in results]
+    return out + [f"{r.get('row')} in {r.get('group')} ({str(r.get('detail'))[:100]})" for r in results if r.get("result") == "failed"]
+
+
+def read_last(path):
+    """The last line of a file whose writer was killed: half a line is no failure."""
+    lines = [line for line in open(path, encoding="utf-8", errors="replace").read().split("\n") if line.strip()]
+    try:
+        return [json.loads(lines[-1])] if lines else []
+    except ValueError:
+        return []
+
+
+def read_part(d):
+    try:
+        return json.load(open(os.path.join(d, "part.json"), encoding="utf-8"))
+    except (OSError, ValueError):   # stopped_faults says what that means
+        return None
+
+
+def finished_attempt(label, methods, attempts, faults):
     """Rules 6 and 7: the one attempt that counts (its directory, part.json, number), or None."""
     seen, done = [], []
     for number, d in sorted(attempts.items()):
-        path = os.path.join(d, "part.json")
-        part = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else None
+        part = read_part(d)
         ok = bool(part and part.get("finished") is True)
-        failed = [r for r in read_jsonl(os.path.join(d, "results.jsonl")) if r.get("result") == "failed"]
+        failed = [r for r in read_jsonl(os.path.join(d, "results.jsonl")) if r.get("result") == "failed"] if ok else stopped_faults(d, part, methods)
         seen.append({"attempt": number, "finished": ok, "methodsDone": (part or {}).get("done", 0), "failed": len(failed)})
         if ok:
             done.append((d, part, number))
         else:
-            for r in failed:
-                faults.append(f"{label}: attempt {number} was stopped after a failed result, which stays: {r.get('row')} in {r.get('group')} ({str(r.get('detail'))[:100]})")
+            faults += [f"{label}: attempt {number} was stopped after a failure, which stays: {why}" for why in failed]
     if not done:
         faults.append(f"{label}: no finished attempt ({'nothing was uploaded' if not seen else 'it was dropped, stopped or cancelled'})")
     elif len(done) > 1:
@@ -145,7 +205,9 @@ def main():
     if mac and not re.fullmatch(r"[0-9a-f]{40}", args.mac_commit):
         faults.append("the Mac's part names no commit it was read from")
     results, statuses, listed, env, overrides, clean_tree = [], {}, {}, {}, set(), True
-    env["the build"] = (args.build_toolchain.split(", CoreSimulator")[0],)
+    other = release_xcode.why_not(args.build_toolchain, release_xcode.from_tree)
+    if other:
+        faults.append(f"the build: {other}")
     for name, methods in given.items():
         k = int(name.split("-")[1]) if name != "mac" else None
         label = f"shard {k}/{n}" if k else "the Mac's part"
@@ -153,7 +215,7 @@ def main():
         if k:
             job = shard_jobs.get(k) or {}
             entry.update({"index": k, "job": f"shard {k}/{n}", "jobId": job.get("id"), "conclusion": job.get("conclusion")})
-        chosen, entry["attempts"] = finished_attempt(label, here.get(name, {}), faults)
+        chosen, entry["attempts"] = finished_attempt(label, methods, here.get(name, {}), faults)
         listed[name] = entry
         if not chosen:
             continue
@@ -170,9 +232,8 @@ def main():
             if m in statuses:
                 faults.append(f"{m}: more than one exit status"); continue
             statuses[m] = st
-    # Rule 5. (The build has an Xcode only.)
-    tested = {v for k, v in env.items() if k != "the build"}
-    if len(tested) > 1 or any(v[0] != env["the build"][0] for v in tested):
+    tested = set(env.values())   # rule 5
+    if len(tested) > 1:
         faults.append("the parts ran on different Xcodes, iOS builds or devices: " + "; ".join(f"{k}: {', '.join(map(str, v))}" for k, v in sorted(env.items())))
     xcode, runtime, device = sorted(tested)[0] if len(tested) == 1 else ("mixed", "mixed", "mixed")
     os.makedirs(args.out, exist_ok=True)
@@ -195,7 +256,7 @@ def main():
           "mac": dict(listed["mac"], commit=args.mac_commit, surfaces=mac["surfaces"]) if mac else None,
           "faults": [{"group": "*", "target": "ci", "detail": f} for f in faults]}
     json.dump(ci, open(os.path.join(args.out, "ci.json"), "w"), indent=1, sort_keys=True)
-    json.dump({"xcode": xcode, "runtime": runtime, "device": device}, open(os.path.join(args.out, "meta.json"), "w"))
+    json.dump({"xcode": xcode, "buildXcode": args.build_toolchain.split(", CoreSimulator")[0], "runtime": runtime, "device": device}, open(os.path.join(args.out, "meta.json"), "w"))
     print(f"assemble: {n} shards{' and the Mac' if mac else ''}, {len(results)} results, {len(statuses)} method statuses, {len(faults)} faults")
     for f in faults:
         print(f"  fault: {f}")

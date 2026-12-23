@@ -31,7 +31,7 @@ Standard library only (the self-hosted runner needs nothing installed).
 import fnmatch, hashlib, json, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import record, symptoms  # noqa: E402  (what a known-failing row may do: one definition)
+import record, release_xcode, symptoms  # noqa: E402  (what a known-failing row may do: one definition)
 import scope_pins  # noqa: E402  (the pins and the approval's binding: one function for both scripts)
 
 HARNESS_VERSION = "1"
@@ -49,19 +49,20 @@ def git(repo, *args, check=True):
 def refuse(msg):
     print(f"::error::tap-matrix gate: {msg}")
     print("No TestFlight build ships without a passing tap-matrix record for its commit "
-          "(owner HARD RULE 2026-12-20; docs/tap-matrix/plan.md §5). Run scripts/tap-matrix/run.sh on this commit.")
+          "(owner HARD RULE 2026-12-20, plan.md §5). Run it on this commit: docs/tap-matrix/plan.md §4.1.")
     return 1
 
 
 def hosts(rec):
     """Where it ran, for the log and the summary: said, never left to be found out."""
-    ci = rec.get("ci")
+    ci, b = rec.get("ci"), rec.get("build") or {}
+    built = f"Tested build: {b.get('configuration')}, by {b.get('xcode')}. Release build: {rec.get('releaseBuild')}."
     if not ci:
-        return [f"Ran on the Mac ({rec.get('xcode')}, {rec.get('runtime')})."]
+        return [f"Ran on the Mac ({rec.get('xcode')}, {rec.get('runtime')}).", built]
     again = [f"{s.get('job')}: attempt {len(s.get('attempts') or [])}" for s in ci.get("shards") or [] if len(s.get("attempts") or []) > 1]
     mac = ci.get("mac")
     return [f"Ran as {ci.get('shardCount')} shards on GitHub" + (f" and {mac.get('methods')} methods on the Mac (its own word, not attested)" if mac else "")
-            + f", all on one build, {rec.get('xcode')}, {rec.get('runtime')}."] + (["Dropped by GitHub and run again: " + "; ".join(again) + "."] if again else [])
+            + f", all on one build, with {rec.get('xcode')}, {rec.get('runtime')}.", built] + (["Dropped by GitHub and run again: " + "; ".join(again) + "."] if again else [])
 
 
 def summary(sha, x, rec, overrides):
@@ -222,6 +223,14 @@ def main():
     scopes = json.loads(scopes_raw.stdout) if scopes_raw.returncode == 0 else {}
     known_raw = git(repo, "show", f"{sha}:docs/tap-matrix/known-failing.json", check=False)
     known = json.loads(known_raw.stdout).get("rows", {}) if known_raw.returncode == 0 else {}
+
+    def at_commit(path):
+        p = git(repo, "show", f"{sha}:{path}", check=False)
+        return p.stdout if p.returncode == 0 else None
+    here = release_xcode.release_here()   # in the release workflow: the Xcode about to build it
+    moved = release_xcode.why_not(here, at_commit) if here else None
+    if moved:
+        return refuse(f"this release would be {moved}" if moved.startswith("built") else moved)
     reasons = []
     for x in candidates:
         raw = subprocess.run(["git", "-C", repo, "show", f"{sha}:releases/ios/{x}.json"], capture_output=True, check=True).stdout
@@ -261,6 +270,9 @@ def main():
         if b.get("tree") != x_tree: why.append("its build's tree isn't the commit's tree")
         if not all(isinstance(b.get(k), str) and len(b[k]) == 64 for k in ("app", "widgets", "testBundle")):
             why.append("its build products aren't all hashed")
+        # Test what ships: the matrix's build comes from the Xcode that builds the release.
+        other = release_xcode.why_not(b.get("xcode"), at_commit)
+        if other: why.append(f"its build: {other}")
         # I1: one allowed verdict per table row, checked against the table at this commit.
         verdicts = {}
         for r in rec.get("rows") or []:

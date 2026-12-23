@@ -150,11 +150,16 @@ def completeness(args, cases, results, in_scope):
     return faults
 
 
+# The one difference between what is tested and what ships that stays, so every record says it.
+TESTED_BUILD = "Debug, for the iOS Simulator"
+RELEASE_BUILD = "not what was tested: the release is a signed Release build for iPhone, from the same commit and Xcode"
+
+
 def main():
     ap = argparse.ArgumentParser()
     for a in ("--sha", "--results", "--coverage", "--out"):
         ap.add_argument(a, required=True)
-    for a in ("--xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build", "--mode", "--scope",
+    for a in ("--xcode", "--build-xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build", "--mode", "--scope",
               "--methods", "--expected-methods", "--ci"):
         ap.add_argument(a, default="")
     ap.add_argument("--runner", default="scripts/tap-matrix/run.sh")
@@ -291,7 +296,9 @@ def main():
         "drawnWithoutRow": [{"target": u.get("target"), "group": u.get("group")} for u in unmapped],
         "harnessFaults": [{"group": h.get("group"), "target": h.get("target"), "detail": h.get("detail")} for h in harness]
                          + [{"group": g.get("group"), "target": g.get("target"), "detail": g.get("detail")} for g in stray],
-        "build": dict(build, ok=build_ok, treeAtSha=tree),
+        # `xcode` above ran it; this one built it (release_xcode.py: it must be the release's).
+        "build": dict(build, ok=build_ok, treeAtSha=tree, xcode=args.build_xcode, configuration=TESTED_BUILD),
+        "releaseBuild": RELEASE_BUILD,
         "mode": mode,
         "overrides": [{"id": r["id"], "result": r["result"], "why": r.get("why") or r.get("bug")}
                       for r in rows if r["result"] in ("substitute", "knownFailing")],

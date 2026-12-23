@@ -190,6 +190,11 @@ tree_clean || { log "the tree changed while the guard ran: not exactly $sha"; ex
 # deleted, its results set aside. Void is neither a pass nor a test failure.
 toolchain="$(python3 -I scripts/tap-matrix/toolchain.py versions)" || { log "can't tell which Xcode this is; not started"; exit 1; }
 log "toolchain: $toolchain"
+# A record counts only for a build by the release's Xcode (release_xcode.py). --part tests GitHub's build, which is.
+if [ -z "$part" ] && ! other="$(python3 -I scripts/tap-matrix/release_xcode.py --built-by "$toolchain")"; then
+  log "THIS RUN CAN'T COUNT FOR A RELEASE: ${other#release_xcode: }. For one that counts: tap-matrix-sim.yml, with or without this Mac's part"
+  [ "$record" = 0 ] || { log "a recorded run would be refused by the gate; not started (--no-record to try)"; exit 2; }
+fi
 # Free space, before anything is built. The Simulator and its temporary files must be on the Mac's own disk
 # (simctl can't use another volume); the build and the evidence are on xHome. A disk that fills mid-run fails
 # taps for no reason of the app's, and a recorded run can't be resumed.
@@ -290,6 +295,7 @@ part_note() {   # part.json as it is now (ci_part.py); $1: whether the tree is s
 methods="testSelfResolver testSelfEvidence testSelfLockJudge testSelfCardJudge testSelfStubLog testSelfScreenText testSelfWorking $methods"
 if [ -n "$part" ]; then methods="$(python3 -I scripts/tap-matrix/ci_part.py methods --plan "$work/run/plan.json" --part mac)"; fi
 printf '%s\n' $methods > "$work/expected-methods.txt"; rm -f "$work/methods.jsonl"
+[ -z "$partdir" ] || touch "$partdir/results.jsonl" "$partdir/methods.jsonl"   # a missing one later is a fault, not "nothing ran"
 part_note
 session=1   # from here a Simulator may exist: every end deletes it (finish)
 set +e
@@ -324,13 +330,13 @@ tree_clean || { log "the tree changed during the run (HEAD or files): the record
 printf '{"clean":%s,"only":"%s","noBuild":%s,"overrides":"%s","scope":"%s","freshTree":true}\n' "$clean" "$only" "$([ "$build" = 0 ] && echo true || echo false)" "${overrides% }" "$scope" > "$work/mode.json"
 if [ "$record" = 1 ]; then
   python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
-    --out "$TAPMATRIX_ORIGIN/releases/ios/$sha.json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
+    --out "$TAPMATRIX_ORIGIN/releases/ios/$sha.json" --xcode "$xcode" --build-xcode "${xcode%%, CoreSimulator*}" --runtime "$runtime" --device "$device_type" \
     --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json" --scope "$scope" \
     --methods "$work/methods.jsonl" --expected-methods "$work/expected-methods.txt"
   cp "$TAPMATRIX_ORIGIN/releases/ios/$sha.json" "$evidence/record.json"
 else
   python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
-    --out "$evidence/record-$(date +%H%M%S).json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
+    --out "$evidence/record-$(date +%H%M%S).json" --xcode "$xcode" --build-xcode "${xcode%%, CoreSimulator*}" --runtime "$runtime" --device "$device_type" \
     --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json" --scope "$scope" \
     --methods "$work/methods.jsonl" --expected-methods "$work/expected-methods.txt"
 fi

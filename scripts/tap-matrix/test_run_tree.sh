@@ -124,7 +124,8 @@ full_setup() {   # full_setup <run.sh>: the throwaway repo again, now with every
   setup "$1"; plists OLD 1; mkdir -p "$t/cache"; rm -rf "$t/calls" "$t/hangs" "$t/build.who" "$t/dd" "$locks"/* "$t/evidence"; : > "$t/calls"; mkdir -p docs/tap-matrix
   cp scripts/tap-matrix/cases.py scripts/tap-matrix/coverage.py; cp scripts/tap-matrix/cases.py scripts/tap-matrix/build_identity.py
   printf 'import os\ndef known_allowed(entry, scope): return False\nif __name__ == "__main__": open(os.environ["T"] + "/calls", "a").write("RECORD\\n")\n' > scripts/tap-matrix/record.py
-  cp "$here/scope_rows.py" "$here/symptoms.py" scripts/tap-matrix/
+  cp "$here/scope_rows.py" "$here/symptoms.py" "$here/release_xcode.py" scripts/tap-matrix/
+  mkdir -p .github/workflows; cp "$here/../../docs/tap-matrix/release-xcode.json" docs/tap-matrix/; cp "$here/../../.github/workflows/ios-release.yml" .github/workflows/
   printf 'echo "$*" >> "$T/calls"; echo "ROWS=$TAPMATRIX_SCOPE_ROWS" >> "$T/calls"\n[ "${HANG_AT:-}" = "$*" ] && { hang & hang; }\n[ "${SWAP_AT:-}" = "$*" ] && swap "$SWAP"\n[ "$*" = teardown ] && { for p in $(cat "$T/hangs" 2>/dev/null); do ! kill -0 "$p" 2>/dev/null || echo "the Simulator was deleted while the step still ran" >> "$T/early"; done; sleep 1; echo TEARDOWN-DONE >> "$T/calls"; }\n[ "${FAIL_AT:-}" != "$*" ]\n' > scripts/tap-matrix/sim_session.sh
   echo '{"groups":[{"id":"g","surface":"s","method":"testLast"}]}' > docs/tap-matrix/cases.json; echo '{"rows":[{"id":"R-IN"},{"id":"R-OUT"}]}' > docs/tap-matrix/intent-table.json; echo '{"rows":{}}' > docs/tap-matrix/known-failing.json
   echo '{"s":{"rows":["R-IN"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}},"none":{"rows":["X-*"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}}}' > docs/tap-matrix/scopes.json
@@ -142,6 +143,7 @@ PY
   git add -A; git commit -qm full
 }
 full() { env T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh --no-record --keep ${SCOPE:+--scope "$SCOPE"}; }
+recorded() { env T="$t" PATH="$bin:$PATH" "$@" bash scripts/tap-matrix/run.sh; }
 expect() {   # expect <label> <command…>: a check on what the last run left
   local label="$1"; shift
   if "$@"; then [ -n "${VERBOSE:-}" ] && echo "ok   $label"; else [ -n "${VERBOSE:-}" ] && echo "FAIL $label"; fails=$((fails + 1)); fi
@@ -158,6 +160,11 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
   expect "the lock notes hold a time, not a literal \$(date)" bash -c "grep -Eq 'released [0-9:]{8}' '$t/build.who' && ! grep -q 'date +' '$t/build.who' '$locks'/*.who"
   total=$fails; fails=0; caught && return 1
   caught && return 1
+  full_setup "$1"
+  check "a run by another Xcode than the release's says at the start that it can't count" 0 "THIS RUN CAN'T COUNT FOR A RELEASE: built with Xcode OLD" - -- full
+  full_setup "$1"
+  check "... and a recorded one isn't started" 2 "a recorded run would be refused by the gate" - -- recorded
+  expect "... nothing was built" not called BUILD
   full_setup "$1"
   check "a full run started with a scope list in its environment finishes" 0 "done (session" - -- full TAPMATRIX_SCOPE_ROWS=/tmp/x.json
   expect "... and taps everything: no list reaches the tests" bash -c "grep -qx 'ROWS=' '$t/calls' && ! grep -q 'ROWS=.' '$t/calls'"

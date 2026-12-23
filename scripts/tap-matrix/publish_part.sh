@@ -3,7 +3,8 @@
 #
 #   scripts/tap-matrix/publish_part.sh <run id> [--dry-run]
 #
-# Commits every attempt of the part (part.json, results.jsonl, methods.jsonl; no log, no picture) to a branch of its
+# Commits every attempt of the part (part.json, results.jsonl, methods.jsonl, and what each
+# method wrote as it went, runner-<method>.jsonl; no log, no picture) to a branch of its
 # own, tap-matrix-part/<run id>, with no parent and nothing else in it, and prints the commit the joining run reads.
 # Results name rows, labels of the demo house and times. Anything that looks like this Mac's own paths is refused:
 # the repository is public. The branch is never overwritten.
@@ -17,10 +18,10 @@ t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
 export GIT_INDEX_FILE="$t/index"
 for d in "$root"/attempt-*; do
   n="${d##*/attempt-}"
-  for f in part.json results.jsonl methods.jsonl; do
-    [ -f "$d/$f" ] || continue   # a stopped attempt may have none; the joining run says so
+  for f in part.json results.jsonl methods.jsonl $(cd "$d" && ls logs/runner-*.jsonl 2>/dev/null); do
+    [ -f "$d/$f" ] || continue   # one that is missing is the joining run's to say
     if grep -qE '/Users/|/Volumes/|/private/' "$d/$f"; then echo "publish_part: $d/$f names a path of this Mac: not published"; exit 1; fi
-    git update-index --add --cacheinfo "100644,$(git hash-object -w "$d/$f"),mac-a$n/$f"
+    git update-index --add --cacheinfo "100644,$(git hash-object -w "$d/$f"),mac-a$n/${f#logs/}"
   done
 done
 tree="$(git write-tree)"

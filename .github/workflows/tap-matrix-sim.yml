@@ -74,7 +74,8 @@ defaults:
     shell: bash
 
 env:
-  # The shared Mac's Xcode, exactly (ci_assemble.py refuses a part from another).
+  # What RUNS the tests: the shared Mac's Xcode, exactly (ci_assemble.py refuses a part from another).
+  # The build job uses the release's instead.
   DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
   CHUNKS: 6   # the shard job's steps name each one
   SHA: ${{ github.sha }}
@@ -136,6 +137,11 @@ jobs:
     needs: plan
     runs-on: xcode-27
     timeout-minutes: 40
+    env:
+      # What BUILDS the app and the tests: ios-release.yml's Xcode (docs/tap-matrix/release-xcode.json), so what is
+      # tested was compiled as what ships.
+      RUN_WITH: /Applications/Xcode_27.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
     outputs:
       tar: ${{ steps.pack.outputs.tar }}
       attempt: ${{ github.run_attempt }}
@@ -152,6 +158,8 @@ jobs:
         run: |
           test -d "$DEVELOPER_DIR" || { echo "::error::Xcode 27 missing at $DEVELOPER_DIR"; exit 1; }
           xcodebuild -version
+          python3 -I scripts/tap-matrix/release_xcode.py --check-here
+          test -d "$RUN_WITH" || { echo "::error::the Xcode that runs the tests is missing at $RUN_WITH"; exit 1; }
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
       - name: Build the app, its widgets and the tap-matrix tests (build-for-testing, Debug simulator)
@@ -178,6 +186,7 @@ jobs:
           sys.exit(0 if all(isinstance(b.get(k),str) and len(b[k])==64 for k in ("app","widgets","testBundle")) else "a product is missing")' \
             "$RUNNER_TEMP/identity/build.json"
           python3 -I scripts/tap-matrix/toolchain.py versions > "$RUNNER_TEMP/identity/toolchain.txt"
+          DEVELOPER_DIR="$RUN_WITH" python3 -I scripts/tap-matrix/toolchain.py versions > "$RUNNER_TEMP/identity/run-toolchain.txt"
       - name: Pack the products
         id: pack
         run: |
@@ -344,7 +353,7 @@ jobs:
           MAC_PART: ${{ inputs.mac_part }}
         run: |
           git fetch -q --depth 1 origin "$MAC_PART"
-          git ls-tree -r --name-only "$MAC_PART" | grep -vE '^mac-a[0-9]+/(part\.json|results\.jsonl|methods\.jsonl)$' \
+          git ls-tree -r --name-only "$MAC_PART" | grep -vE '^mac-a[0-9]+/(part\.json|results\.jsonl|methods\.jsonl|runner-[A-Za-z0-9]+\.jsonl)$' \
             && { echo "::error::$MAC_PART holds more than a part"; exit 1; }
           git archive "$MAC_PART" | tar -C "$RUNNER_TEMP/parts" -xf -
       - name: The run's jobs, from the API
@@ -377,7 +386,7 @@ jobs:
           scope="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["scope"])' "$RUNNER_TEMP/plan/plan.json")"
           out="$RUNNER_TEMP/record/$SHA.json"
           python3 -I scripts/tap-matrix/record.py --sha "$SHA" --results "$o/results.jsonl" --coverage "$RUNNER_TEMP/plan/coverage.json" \
-            --out "$out" --xcode "$(meta xcode)" --runtime "$(meta runtime)" --device "$(meta device)" \
+            --out "$out" --xcode "$(meta xcode)" --build-xcode "$(meta buildXcode)" --runtime "$(meta runtime)" --device "$(meta device)" \
             --evidence "https://github.com/$REPO/actions/runs/$THIS/attempts/$ATTEMPT" --started "$(cat "$RUNNER_TEMP/plan/started")" \
             --configs "Debug-simulator" --build "$RUNNER_TEMP/identity/build.json" --mode "$o/mode.json" --scope "$scope" \
             --methods "$o/methods.jsonl" --expected-methods "$o/expected-methods.txt" \

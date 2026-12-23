@@ -74,7 +74,7 @@ refuses "zero shards are refused" "must be 1.." -- --shards 0
 
 # 2. A shard, in chunks, on stand-ins for the Simulator and the products (the real script, in a throwaway repo).
 r="$t/repo"; mkdir -p "$r/docs/tap-matrix" "$r/scripts/tap-matrix"
-cp "$here/record.py" "$here/symptoms.py" "$here/tile_times.py" "$here/ci_assemble.py" "$here/ci_plan.py" "$here/ci_part.py" "$here/ci_shard.sh" \
+cp "$here/record.py" "$here/symptoms.py" "$here/tile_times.py" "$here/ci_assemble.py" "$here/ci_plan.py" "$here/ci_part.py" "$here/release_xcode.py" "$here/ci_shard.sh" \
    "$here/publish_part.sh" "$here/build_identity.py" "$r/scripts/tap-matrix/"
 cat > "$r/scripts/tap-matrix/sim_session.sh" <<'SH'
 #!/bin/bash
@@ -90,6 +90,7 @@ SH
 echo 'print("Xcode 27.3 Build version 27C47, CoreSimulator 1")' > "$r/scripts/tap-matrix/toolchain.py"
 cd "$r"; git init -q; git config user.email t@e; git config user.name t
 echo '{"rows":[{"id":"R-A","flag":"OK"},{"id":"R-B","flag":"OK"},{"id":"R-C","flag":"OK"},{"id":"R-L","flag":"OK"}]}' > docs/tap-matrix/intent-table.json
+mkdir -p .github/workflows; cp "$real/docs/tap-matrix/release-xcode.json" docs/tap-matrix/; cp "$real/.github/workflows/ios-release.yml" .github/workflows/; unset GITHUB_WORKFLOW_REF
 echo table > docs/tap-matrix/intent-table.md; echo '{"rows":{}}' > docs/tap-matrix/known-failing.json; echo '{}' > docs/tap-matrix/scopes.json
 cat > docs/tap-matrix/cases.json <<'J'
 {"groups":[{"id":"ga","surface":"s","method":"mA","discover":{"rules":[{"row":"R-A"}]},"cases":[{"id":"ga#0","row":"R-A"}]},
@@ -165,19 +166,22 @@ for name, v in up.items():
     d = f"{t}/parts/{name}"; os.makedirs(d)
     if v.get("part") is not None:
         json.dump(v["part"], open(f"{d}/part.json", "w"))
-    open(f"{d}/results.jsonl", "w").write("".join(json.dumps(x) + "\n" for x in v["results"]))
-    open(f"{d}/methods.jsonl", "w").write("".join(json.dumps(x) + "\n" for x in v["methods"]))
+    for f in ("results", "methods"):   # None: the file isn't there; text: as it is
+        if v[f] is not None:
+            open(f"{d}/{f}.jsonl", "w").write(v[f] if isinstance(v[f], str) else "".join(json.dumps(x) + "\n" for x in v[f]))
+    for m, text in v.get("runner", {}).items():
+        os.makedirs(f"{d}/work", exist_ok=True); open(f"{d}/work/runner-{m}.jsonl", "w").write(text)
 json.dump(jobs, open(f"{t}/jobs.json", "w"))
 PY
 }
-toolchain="Xcode 27.3 Build version 27C47, CoreSimulator 1"; mac_commit="$(printf 'c%.0s' $(seq 1 40))"
+toolchain="Xcode 27.0 Build version 27A266a, CoreSimulator 1"; mac_commit="$(printf 'c%.0s' $(seq 1 40))"
 assemble() {   # prints the record's result (and writes $t/rec.json)
   rm -rf "$t/out" "$t/rec.json"
   python3 -I scripts/tap-matrix/ci_assemble.py --plan "$t/plan.json" --build "$t/build.json" --build-toolchain "$toolchain" --parts "$t/parts" \
     --jobs "$t/jobs.json" --run-id 77 --run-attempt 1 --by-run "$by_run" ${by_run:+--by-attempt 1} --mac-commit "$mac_commit" --repository o/r --tree "$T" --out "$t/out" > "$t/assemble.txt"
   python3 -I scripts/tap-matrix/record.py --sha "$S" --results "$t/out/results.jsonl" --coverage "$t/cov.json" --out "$t/rec.json" \
     --build "$t/build.json" --mode "$t/out/mode.json" --methods "$t/out/methods.jsonl" --expected-methods "$t/out/expected-methods.txt" \
-    --ci "$t/out/ci.json" --runner "github-actions:.github/workflows/tap-matrix-sim.yml" > /dev/null
+    --build-xcode "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["buildXcode"])' "$t/out/meta.json")" --ci "$t/out/ci.json" --runner "github-actions:.github/workflows/tap-matrix-sim.yml" > /dev/null
   python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["result"])' "$t/rec.json"
 }
 case_() {   # case_ <want> <label> <reason|-> <variant>
@@ -212,7 +216,7 @@ rules() {   # the rules, for a run with or without a Mac part; $1: words for the
   case_ failed "$1: a part with nothing uploaded" "no finished attempt (nothing was uploaded)" 'del up[two]'
   case_ failed "$1: a part that was stopped" "no finished attempt (it was dropped" 'stop(two, 1)'
   case_ passed "$1: a shard dropped half way and then finished counts" - 'again(two); stop(two, 1)'
-  case_ passed "$1: a shard dropped before it said anything and then finished counts" - 'again(two); up[two]=dict(part=None, results=[], methods=[])'
+  case_ passed "$1: a shard dropped before it said anything and then finished counts" - 'again(two); up[two]=dict(part=None, results=None, methods=None)'
   case_ failed "$1: a finished shard run again" "a finished part is never run again" 'again(two)'
   case_ failed "$1: a finished shard run again, then stopped" "it was run again after that" 'again(two); stop("shard-2-a2-c6")'
   case_ failed "$1: an upload that is no part's" "no part's" 'up["shard-2"]=up[two]'
@@ -220,6 +224,21 @@ rules() {   # the rules, for a run with or without a Mac part; $1: words for the
   # Rule 7.
   case_ failed "$1: a failed tap in a dropped attempt stays, though the next attempt found nothing" "stays: R-" \
     'k=next(n for n in (one, two) if any(r["row"].startswith("R-") for r in up[n]["results"])); again(k); r=next(r for r in up[k]["results"] if r["row"].startswith("R-")); r["result"]="failed"; up[k]["part"]["finished"]=False'
+  # The other signs of a failure, in methods.jsonl alone or in what a cut method had written; and what is only a stop.
+  local cut='k=max(up, key=lambda n: len(up[n]["methods"])); after=again(k); u=stop(k, 2); last=u["methods"][-1]; '
+  case_ failed "$1: a self-test that failed in a dropped attempt stays" "ended with exit 65" "$cut"'last["rc"]=65'
+  case_ failed "$1: ... also when it isn't the last" "ended with exit 143" "$cut"'u["methods"][0]["rc"]=143'
+  case_ failed "$1: a watchdog stop in a dropped attempt stays" "stopped by the watchdog" "$cut"'last.update(rc=143, watchdog=True)'
+  case_ failed "$1: a method with faults in a dropped attempt stays" "faults in its results" "$cut"'last["faults"]=1'
+  case_ failed "$1: a dropped attempt whose methods.jsonl doesn't parse" "methods.jsonl can't be read" "$cut"'u["methods"]=json.dumps(u["methods"][0])+"\n{\"method\": \"te"'
+  case_ failed "$1: a dropped attempt without its methods.jsonl" "methods.jsonl is missing" "$cut"'u["methods"]=None'
+  case_ failed "$1: a dropped attempt whose methods.jsonl lost a line" "holds 1 of the 2 methods" "$cut"'u["methods"].pop()'
+  case_ failed "$1: a dropped attempt without its results.jsonl" "results.jsonl is missing" "$cut"'u["results"]=None'
+  case_ failed "$1: a dropped attempt without its part.json" "part.json is missing" "$cut"'u["part"]=None'
+  case_ failed "$1: a failed tap in the method that was cut short stays" "after a failure, which stays: R-X" \
+    "$cut"'u["runner"]={after["methods"][2]["method"]: json.dumps({"row": "R-X", "group": "g", "result": "failed"})+"\n{\"ro"}'
+  case_ passed "$1: the method that was running ended by the stop's own signal: only a stop" - \
+    "$cut"'last.update(rc=143, faults=1); u["runner"]={last["method"]: json.dumps({"row": "R-X", "group": "g", "result": "passed"})+"\n{\"ro"}'
   # Rule 8.
   case_ failed "$1: a method reported by a part it wasn't given" "which the plan didn't give it" \
     'm=up[two]["methods"][-1]; up[one]["methods"].append(m); up[two]["methods"].remove(m)'
@@ -248,8 +267,10 @@ case_ passed "the Mac's part stopped and then finished counts" - 'again("mac-a1"
 case_ failed "the Mac's part on another iOS build" "different Xcodes, iOS builds or devices" 'up["mac-a1"]["part"]["runtime"]="iOS 27.1 (24A94425)"'
 case_ failed "the Mac's part on a build of its own" "tested other products" 'up["mac-a1"]["part"]["build"]=dict(build, widgets="d"*64)'
 case_ failed "the Mac's part at another commit" "sha is" 'up["mac-a1"]["part"]["sha"]="0"*40'
-toolchain="Xcode 27.0 Build version 27A266a, CoreSimulator 1"; case_ failed "products built by another Xcode than tested them" "different Xcodes" ""
-toolchain="Xcode 27.3 Build version 27C47, CoreSimulator 1"; mac_commit=""; case_ failed "a Mac part from no commit" "names no commit" ""
+release="$toolchain"
+toolchain="Xcode 27.3 Build version 27C47, CoreSimulator 1"; case_ failed "products built by another Xcode than the release's" "the release is built with 27A266a" ""
+toolchain="none"; case_ failed "products built by an unknown Xcode" "the release is built with 27A266a" ""
+toolchain="$release"; mac_commit=""; case_ failed "a Mac part from no commit" "names no commit" ""
 mac_commit="$(printf 'c%.0s' $(seq 1 40))"; part_of_mac=""; plan_; by_run=""
 python3 -I scripts/tap-matrix/ci_plan.py --sha "$S" --shards 2 --only mA --out "$t/plan.json" >/dev/null 2>&1
 fixture ""; [ "$(assemble)" = failed ] && grep -q '"clean": false' "$t/out/mode.json" && ok "a debug run (--only) is never clean" || fail "a --only run's mode is clean"
@@ -271,7 +292,7 @@ part_of_mac=""; plan_; fixture ""; assemble >/dev/null; cp "$t/rec.json" "$t/rec
 part_of_mac=1; plan_; fixture ""; by_run=78; assemble >/dev/null; by_run=""; cp "$t/rec.json" "$t/rec-joined.json"; cp "$t/rec-hosted.json" "$t/rec.json"
 g="$t/gate"; mkdir -p "$g/docs/tap-matrix" "$g/releases/ios" "$t/bin"
 cd "$g"; git init -q; git config user.email t@e; git config user.name t
-cp -R "$r/docs" . ; echo code > app.swift; git add -A; git commit -qm base; X="$(git rev-parse HEAD)"; XT="$(git rev-parse "$X^{tree}")"
+cp -R "$r/docs" "$r/.github" . ; echo code > app.swift; git add -A; git commit -qm base; X="$(git rev-parse HEAD)"; XT="$(git rev-parse "$X^{tree}")"
 # The record, rewritten for this repo's commit (as record.py would have written it for X).
 python3 -I - "$t/rec.json" "$S" "$X" "$T" "$XT" "$g/releases/ios/$X.json" <<'PY'
 import json, sys

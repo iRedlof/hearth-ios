@@ -288,7 +288,14 @@ only after a state-changing tap. The first run measures the real number.
 ### 4.1 Split over GitHub's Macs, and this one (`.github/workflows/tap-matrix-sim.yml`)
 
 The same Simulator steps on GitHub-hosted `xcode-27` runners, in parallel shards, and optionally on the shared Mac for
-some surfaces, all on **one build**. `run.sh` alone on the Mac stays as the fallback.
+some surfaces, all on **one build**.
+
+**We test what we ship.** The one build comes from the Xcode that builds the release: `release-xcode.json` pins it
+(27.0, 27A266a), `ios-release.yml` must use it in every macOS job, and the gate refuses a record whose build came from
+another. The tests are *run* by the shared Mac's Xcode (27.3), on both sides. The record names both. One difference stays
+and is in every record: tested is a Debug build for the Simulator, shipped is a signed Release build for iPhone.
+So `run.sh` alone on the Mac, which builds with the Mac's Xcode, is for trying things. It says so at its start, and
+a recorded run is refused there. To move the release to another Xcode, change `ios-release.yml` and the pin together.
 
 **A run**
 1. Dispatch the workflow at the commit, with `record`, `shards` and `mac` (the Mac's surfaces: `cp-lock,cp-island,cp-compact`).
@@ -304,13 +311,15 @@ some surfaces, all on **one build**. `run.sh` alone on the Mac stays as the fall
 Without `mac`, step 1 writes the record itself and steps 2 and 3 fall away.
 
 **What counts.** `ci_assemble.py` lists the join's rules; any of them broken fails the record. In short: one commit, one
-build, one Xcode build, one iOS build (27.0, named in `sim_session.sh`), one device; every part there, finished once.
+build, one Xcode that runs it, one iOS build (27.0, named in `sim_session.sh`), one device; every part there, finished once.
 No rule there judges a tap: that stays the harness's and `record.py`'s, over all the parts together.
 
 **When something is dropped.** A shard's job says whether the shard *ran*. A red tap doesn't fail the job, it fails the
 record. So "Re-run failed jobs" repeats only what GitHub dropped or somebody stopped, and the finished shards are kept.
-A failed tap in a stopped attempt stays a failure, whatever the next attempt finds; a finished part run again fails the
-record. The one thing that can't be known: what a runner that died found since its last upload.
+A failure in a stopped attempt stays, whatever the next attempt finds: a failed tap (also in the method that was cut
+short), a method that exited with an error, a watchdog stop, a missing or broken file. Only a clean stop can be run
+again, and both attempts are kept. A finished part run again fails the record. The one thing that can't be known: what
+a runner that died found since its last upload.
 
 **What the gate trusts.** `check_record.py` re-verifies a record's committed bytes against GitHub (`ci_provenance.py`): its
 attestation, from this workflow at that commit, for the run and attempt that signed it; that run; and the run whose shards

@@ -1,0 +1,5 @@
+{
+ "_what": "The Xcode ios-release.yml builds the release with. The tap matrix's build must come from it (scripts/tap-matrix/release_xcode.py). Change it only together with ios-release.yml.",
+ "developerDir": "/Applications/Xcode_27.app/Contents/Developer",
+ "build": "27A266a"
+}
