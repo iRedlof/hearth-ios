@@ -249,7 +249,7 @@ for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
-            if "within" in s: assert g["surface"] != "cp-lock" and set(s) == {"tap", "within"} and i, ("within limits a tap after another", gid, c["row"]); s = {"tap": s["tap"]}
+            if "within" in s: assert g["surface"] != "cp-lock" and set(s) in ({"tap", "within"}, {"tapPending", "within"}) and i, ("within limits a tap after another", gid, c["row"]); s = {k: v for k, v in s.items() if k != "within"}
             assert set(s) - {"sent"} <= (lock if g["surface"] == "cp-lock" else other) and len(set(s) - {"sent"}) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 assert "if flowTaps.contains(label), !Self.stepButtonWords.contains(label), !waitStepOpen(in: frame) {" in open("HearthTapMatrixTests/TapMatrixEngine.swift").read()

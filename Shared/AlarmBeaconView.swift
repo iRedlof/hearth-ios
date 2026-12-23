@@ -194,8 +194,9 @@ public struct AlarmBeaconView: View {
     /// The front door's trailing control, in the single row's size or a compact row's.
     @ViewBuilder private func doorControl(_ size: DoorKeySize) -> some View {
         if let progress = snap.lockProgress {
-            // Its own step runs: the running word with the ring, not a control.
-            doorLabel(progress.action.keyWord, size: size, ring: progress.ring)
+            // Its own step runs: the running word with the ring, not a control. The ring moves, so the catcher lies on it
+            // (`AlarmCompactDoorRow`).
+            doorLabel(progress.action.keyWord, size: size, ring: progress.ring).overlay { WidgetTapCatcher(kind: Self.kind) }
         } else if let held = snap.lockHeld, held.key != .rowAction {
             heldDoorKey(held, size: size)
         } else if let action = snap.doorAction, !snap.commandPending {

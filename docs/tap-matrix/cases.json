@@ -18326,7 +18326,7 @@
         "tap": "Kitchen, On · 80%"
        },
        {
-        "tap": "Kitchen, Turning off…",
+        "tapPending": "Kitchen, Turning off…",
         "within": 9.0
        }
       ]

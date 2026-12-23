@@ -52,7 +52,9 @@ struct LightsTile: View {
         .padding(.top, top)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius * growth, style: .continuous))
-        .modifier(PendingContent(pending: pending))
+        // The tile is no key while it waits (`LightsTileGrid.cell`), so a tap on it is the widget's to catch: with the
+        // look alone it switched the light in the tile beside it, 6 pt away (2026-12-23).
+        .waitingLook(pending) { WidgetTapCatcher(kind: LightsPageStore.widgetKind) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([tile.name, tile.reading, tile.tieBreaker ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
     }
@@ -63,15 +65,5 @@ struct LightsTile: View {
             .foregroundStyle(tile.lit ? Color(argb: look.chipPrimaryInk) : ink.opacity(PanelMetrics.dimGlyphOpacity))
             .frame(width: slot.tileDisk, height: slot.tileDisk)
             .background(tile.lit ? accent : ink.opacity(PanelMetrics.tileDiskOpacity), in: Circle())
-    }
-}
-
-/// `invalidatableContent()` only on a tile with a tap pending: iOS shows it as waiting until the
-/// timeline that confirms (or drops) the tap arrives.
-private struct PendingContent: ViewModifier {
-    let pending: Bool
-
-    func body(content: Content) -> some View {
-        if pending { content.invalidatableContent() } else { content }
     }
 }

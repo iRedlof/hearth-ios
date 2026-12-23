@@ -73,7 +73,8 @@ struct AlarmGarageRowView: View {
             }
         } else if let progress = garage.progress, garage.action == nil {
             // Its own step runs on a garage without Stop: the running word with the ring, inert.
-            label(progress.action.keyWord, ring: progress.ring)
+            // Its ring moves, so the catcher lies on it (`AlarmCompactDoorRow`).
+            label(progress.action.keyWord, ring: progress.ring).overlay { WidgetTapCatcher(kind: Self.kind) }
         } else if let action = garage.action {
             if hasOrigin, !DoorActionPolicy.requiresAuthentication(action) {
                 // Close secures the house: it runs in place.

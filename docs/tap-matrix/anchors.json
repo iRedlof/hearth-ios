@@ -525,7 +525,7 @@
    "W-LIGHTS-PAGE",
    "W-ALL-DISABLED"
   ],
-  "Shared/Panels/LightsTile.swift::PendingContent.body::invalidatable-label::invalidatableContent": [
+  "Shared/Panels/LightsTile.swift::LightsTile.body::invalidatable-label::waitingLook": [
    "W-LIGHTS-TILE-PENDING"
   ],
   "Shared/Panels/UsableKey.swift::UsableKey.body::button-intent::intent": [

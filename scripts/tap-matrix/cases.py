@@ -775,10 +775,10 @@ WIDGET_STATES = [
         ("W-ALL-DISABLED", flow({"tapText": "^Previous page, unavailable$"}), expect("noop")),
         ("W-LIGHTS-UNAVAIL", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Kitchen, Unavailable$"}),
          expect("noop"))]),
-    # #296: a second tap while the tile says "Turning off…" sends nothing. The house confirms after the pending time
+    # #296: a second tap while the tile says "Turning off…" sends nothing (the tile is no key then, #290). The house confirms after the pending time
     # (lightPendingTTL, 10 s) is over, and the second tap must come before that, or it is a new tap.
     ("lights-pending", "Lights", "medium", "Kitchen", {"confirmAfter": 20}, [
-        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tap": "Kitchen, Turning off…", "within": 9.0}),
+        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tapPending": "Kitchen, Turning off…", "within": 9.0}),
          expect("sends", service="light.turn_off", count=1))]),
     # QA-223: "+" and "−" at their limits opened Hearth.
     ("thermo-limit", "Thermostat", "medium", "Hallway", {"haPatch": {"climate.hallway": {"attributes": {"temperature": 95}}}}, [

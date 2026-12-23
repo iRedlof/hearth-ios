@@ -40,6 +40,16 @@ expect_fail "F-103: a new Live Activity widgetURL fails" "UNMAPPED HearthWidgets
 fresh; inject Shared/BeaconFreshness.swift "import SwiftUI" "private let injectedFace = Text(\"x\").invalidatableContent()"
 expect_fail "QA-89: a new .invalidatableContent() fails until mapped" "invalidatable-label"
 expect_fail "a bare waiting look fails even when mapped (2026-12-23: a tap on it unlocked)" "WAITING LOOK Shared/BeaconFreshness.swift"
+for bare in "invalidatableContent ()" "waitingLook { EmptyView() }" "waitingLook(true) { Color.clear }" "waitingLook {"; do
+  fresh; inject Shared/BeaconFreshness.swift "import SwiftUI" "private let injectedFace = Text(\"x\").$bare"
+  expect_fail "a waiting look with no known catcher over it fails (.$bare)" "WAITING LOOK Shared/BeaconFreshness.swift"
+done
+fresh; inject Shared/BeaconFreshness.swift "import SwiftUI" "private let injectedClock = Text(Date(), style: .timer)"
+expect_fail "a new system timer fails until what catches a tap on it is known" "TIMER Shared/BeaconFreshness.swift"
+fresh; inject Shared/BeaconFreshness.swift "import SwiftUI" "private let injectedFace = Text(\"x\").allowsHitTesting(false)"
+expect_fail "allowsHitTesting on a widget's card fails" "HIT TESTING Shared/BeaconFreshness.swift"
+fresh; inject Shared/WaitingLook.swift "import SwiftUI" "private let injectedFace = Text(\"x\").invalidatableContent()"
+expect_fail "a second use where the look is made fails" "WAITING LOOK Shared/WaitingLook.swift"
 fresh; python3 -I - "$t/r/CpCardStages/CpCardStageInputs.swift" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()
 s = s.replace('CpCardStageInput(id: "28-overdue"', 'CpCardStageInput(id: "29-injected", title: "", caption: "", state: state(nil, now: now)),\n            CpCardStageInput(id: "28-overdue"', 1)
