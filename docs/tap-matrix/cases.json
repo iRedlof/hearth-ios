@@ -20625,7 +20625,19 @@
    },
    "substitute": true,
    "why": "SUBSTITUTE: origin is nil only when the shared store can't be read or has no selection revision (ThermostatPresentation.swift:7-9), which a running app always writes; not reachable on a device either"
+  },
+  "W-TILE-NOTRUN": {
+   "substitute": false,
+   "why": "no case yet"
+  },
+  "W-TILE-RUNNING": {
+   "substitute": false,
+   "why": "no case yet"
+  },
+  "W-TILE-UNCONFIRMED": {
+   "substitute": false,
+   "why": "no case yet"
   }
  },
- "tableSha256": "de1721499d18540ee7ce9de5f0e19afb62cba4062f4d348b4b45b7f440f8cfbd"
+ "tableSha256": "2208f8e9582f0da708d6a4865de14a67bee1d838bb0d05e6d4c3a7b8493a4451"
 }

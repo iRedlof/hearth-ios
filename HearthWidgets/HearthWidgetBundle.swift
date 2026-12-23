@@ -199,12 +199,24 @@ struct QuickProvider: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (QuickEntry) -> Void) {
         if context.isPreview { completion(QuickEntry(date: .now, snap: .sample)); return }
         nonisolated(unsafe) let completion = completion
-        Task { completion(QuickEntry(date: .now, snap: await Self.fetch())) }
+        Task {
+            let snap = await Self.fetch()
+            let now = Date()
+            let runs = TileRunRuntime.runs(of: snap.keys.map(\.id), kind: TileRunRuntime.quickKind, family: nil, at: now)
+            completion(QuickEntry(date: now, snap: snap.drawing(runs, at: now)))
+        }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuickEntry>) -> Void) {
+        let family = context.family
         WidgetTimelineServe.serve(kind: "com.rohit.hearth.quick", family: context.family, completion: completion) {
             let snap = await QuickProvider.fetch()
-            return ([QuickEntry(date: .now, snap: snap)], Date().addingTimeInterval(60 * 60))
+            // Read after the entities: a run that ended meanwhile is drawn ended.
+            let now = Date()
+            let runs = TileRunRuntime.runs(of: snap.keys.map(\.id), kind: TileRunRuntime.quickKind, family: family, at: now)
+            let entries = ([now] + tileRunRedrawDates(runs, after: now)).map {
+                QuickEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now))
+            }
+            return (entries, tileRunNextRead(runs, now: now, normal: now.addingTimeInterval(60 * 60)))
         }
     }
     private static func fetch() async -> QuickSnapshot {
@@ -238,12 +250,24 @@ struct FavouritesProvider: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (FavouritesEntry) -> Void) {
         if context.isPreview { completion(FavouritesEntry(date: .now, snap: .sample)); return }
         nonisolated(unsafe) let completion = completion
-        Task { completion(FavouritesEntry(date: .now, snap: await Self.fetch())) }
+        Task {
+            let snap = await Self.fetch()
+            let now = Date()
+            let runs = TileRunRuntime.runs(of: snap.items.map(\.id), kind: TileRunRuntime.favouritesKind, family: nil, at: now)
+            completion(FavouritesEntry(date: now, snap: snap.drawing(runs, at: now)))
+        }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<FavouritesEntry>) -> Void) {
+        let family = context.family
         WidgetTimelineServe.serve(kind: "com.rohit.hearth.favourites", family: context.family, completion: completion) {
             let snap = await FavouritesProvider.fetch()
-            return ([FavouritesEntry(date: .now, snap: snap)], Date().addingTimeInterval(15 * 60))
+            // Read after the entities: a run that ended meanwhile is drawn ended.
+            let now = Date()
+            let runs = TileRunRuntime.runs(of: snap.items.map(\.id), kind: TileRunRuntime.favouritesKind, family: family, at: now)
+            let entries = ([now] + tileRunRedrawDates(runs, after: now)).map {
+                FavouritesEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now))
+            }
+            return (entries, tileRunNextRead(runs, now: now, normal: now.addingTimeInterval(15 * 60)))
         }
     }
     private static func fetch() async -> FavSnapshot {
