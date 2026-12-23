@@ -1884,7 +1884,7 @@ final class TapMatrix {
                 // Its place is the same each time it comes back, so only the first round asks for it.
                 let r = known ?? any.firstMatch.frame; known = r
                 var back: Double? = keyed.count > 0 ? Date().timeIntervalSince1970 : nil
-                let live = lit.count == beside.count   // before the first tap: later, neighbours that had waited too could be keys again
+                let keysBefore = lit.count, live = keysBefore == beside.count   // before the first tap: later, neighbours that had waited too could be keys again
                 let picture = XCUIScreen.main.screenshot()   // the tile in its place, just before the taps; written once they are made
                 var taps: [(began: Double, ended: Double)] = []
                 for name in points {
@@ -1918,7 +1918,7 @@ final class TapMatrix {
                 var said = Self.round(taps: taps, end: end, live: live, sent: sent, own: own, caught: caught, back: back)
                 if front != "springboard" || !log.opens.isEmpty { said = .fail("Hearth or a link was opened: front=\(front) opens=\(log.opens)") }
                 let left = end.map { e in taps.map { String(format: "%.1f", e - $0.ended) } } ?? []
-                let line = "round \(n + 1) \(points) try \(tries): \(said), sent \(log.calls), caught \(caught), s left after each tap \(left)" + (back.flatMap { b in end.map { String(format: ", a key again %.1f s after its time", b - $0) } } ?? "")
+                let line = "round \(n + 1) \(points) try \(tries): \(said), sent \(log.calls), caught \(caught), neighbours live before the first tap: \(keysBefore) of \(beside.count), s left after each tap \(left)" + (back.flatMap { b in end.map { String(format: ", a key again %.1f s after its time", b - $0) } } ?? "")
                 NSLog("TAPMATRIX-MOVED %@ %@", gid, line); notes.append(line)
                 if case .fail(let why) = said {
                     failed = failed ?? "round \(n + 1): \(why)"

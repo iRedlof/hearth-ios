@@ -1105,7 +1105,7 @@ print("ok   #290: an overdue card reads once for a tap on nothing, and not for t
 # A tile that takes no tap between live ones (#304): its judge, the card's record it goes by, and the app's own words and numbers.
 b = fun("judgeMoved")
 assert b.index("last = provenLog(since: seq)") < b.index("verdictFault(") < b.index("let pass = failed == nil && sealed == nil &&") < b.rindex("record(gid:") and b.count("pass = ") == 1, "a round can pass without the one rule"
-assert b.index("quietLog()") < b.index("blankTaps())") < b.index('button("Check again"') < b.index("any.count == 0") < b.index("let live = ") < b.index("XCUIScreen.main.screenshot()") < b.index("tap(p)") < b.index("tile-card?size=") < b.index("Self.round(taps:") < b.index("Self.besides(r, drawn) == sides") < b.index("// The controls"), "a round's order"
+assert b.index("quietLog()") < b.index("blankTaps())") < b.index('button("Check again"') < b.index("any.count == 0") < b.index("live = keysBefore == ") < b.index("XCUIScreen.main.screenshot()") < b.index("tap(p)") < b.index("tile-card?size=") < b.index("Self.round(taps:") < b.index("Self.besides(r, drawn) == sides") < b.index("// The controls"), "a round's order"
 assert "end = from + 3" in b and "public let tileMovedHoldsFor: TimeInterval = 3\n" in source("HearthKit/Sources/HearthKit/Panels/TileCardHistory.swift"), "the wait isn't the app's"
 with tempfile.TemporaryDirectory() as g:
     home = os.path.join(g, "Library/Application Support/TileRuns"); os.makedirs(home)
