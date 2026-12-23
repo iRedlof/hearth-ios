@@ -1527,8 +1527,6 @@ def cases():
         return (row, switch(title, *CP, *ways, back=back, again=again, link="bound", **o), expect("appSaves", setting=change, kept="changed"))
     add_group("app:switches:brain", "testAppSwitches01", "app", {},
               [auto("02-in-line", "03-in-line-auto-off", "autoOff"), auto("03-in-line-auto-off", "02-in-line", "autoOn"),
-               saved("APP-SWITCH-CP-FULLSPEED", "Full speed only", {"acceptMode": "rightAway", "fullSpeedOnly": True}, *PAGE("Accept offers"),
-                     back=[{"appTap": "Save"}, {"wait": 3}], again=PAGE("Accept offers")),
                saved("APP-SWITCH-CP-AVOIDSHARED", "Avoid shared chargers", {"avoidShared": True}, back=[DONE], again=CP, movesIn=5)])
     add_group("app:switches:brain-alerts", "testAppSwitches02", "app", {},
               [saved("APP-SWITCH-CP-ALERTS", title, {"alerts": {name: on}}, *PAGE("Alerts"), back=[BACK, {"wait": 3}], again=PAGE("Alerts"))

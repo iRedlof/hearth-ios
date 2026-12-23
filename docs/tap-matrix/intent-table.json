@@ -2611,15 +2611,6 @@
    "today": "read in the code: as expected"
   },
   {
-   "context": "AcceptOffersSheet · linked",
-   "expected": "Save sends it to the brain once with the right value; the sheet opened again shows it (the coordinator, 2026-12-22)",
-   "flag": "NEW (coordinator, not owner-approved)",
-   "id": "APP-SWITCH-CP-FULLSPEED",
-   "section": "8. The app's main screens and sheets",
-   "target": "the \"Full speed only\" switch, then Save",
-   "today": "read in the code: as expected"
-  },
-  {
    "context": "CpBrainAccountSection · linked",
    "expected": "saves it in the brain, once and with the right value; the page opened again shows it (the coordinator, 2026-12-22)",
    "flag": "NEW (coordinator, not owner-approved)",

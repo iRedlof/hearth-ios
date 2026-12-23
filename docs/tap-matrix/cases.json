@@ -655,56 +655,10 @@
       "kept": "changed",
       "outcome": "appSaves",
       "setting": {
-       "acceptMode": "rightAway",
-       "fullSpeedOnly": true
-      }
-     },
-     "id": "app:switches:brain#2",
-     "row": "APP-SWITCH-CP-FULLSPEED",
-     "target": {
-      "kind": "flow",
-      "link": "bound",
-      "steps": [
-       {
-        "appTap": "ChargePoint"
-       },
-       {
-        "appTap": "Accept offers"
-       },
-       {
-        "mark": true
-       },
-       {
-        "part": "switch",
-        "settingTap": "Full speed only"
-       },
-       {
-        "appTap": "Save"
-       },
-       {
-        "wait": 3
-       },
-       {
-        "wait": 1
-       },
-       {
-        "appTap": "Accept offers"
-       },
-       {
-        "settingRead": "Full speed only"
-       }
-      ]
-     }
-    },
-    {
-     "expect": {
-      "kept": "changed",
-      "outcome": "appSaves",
-      "setting": {
        "avoidShared": true
       }
      },
-     "id": "app:switches:brain#3",
+     "id": "app:switches:brain#2",
      "row": "APP-SWITCH-CP-AVOIDSHARED",
      "target": {
       "kind": "flow",
@@ -47857,5 +47811,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "86d069504e4fb614fd477477822e1f81db17910c9fd64aade3c616f3c5226caf"
+ "tableSha256": "d55c77db09c097daa16bac3ee9b210edca3d348a787c570ca7ec442222b2341a"
 }

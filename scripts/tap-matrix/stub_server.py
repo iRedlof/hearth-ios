@@ -27,11 +27,12 @@ from urllib.parse import parse_qs, urlparse
 LOCK = threading.Lock()
 LOG = []
 # What a linked account's snapshot says beside the card (the brain's SnapshotDTO, SettingsSnapshotJSON), and its site's chargers. Without
-# `settings` the app draws none of the account's rows (CpBrainAccountSettings). Every stage post starts from these again.
+# `settings` the app draws none of the account's rows (CpBrainAccountSettings). Every stage post starts from these again. No `fullSpeedOnly`:
+# this brain has it turned off, leaves it out and refuses it (FullSpeedPolicy, F-44), so the app draws no such switch; test_cases.sh checks that.
 SETTINGS = {"acceptMode": "rightAway", "watchOnly": True, "historyDays": 30,
             "alerts": {"offer": True, "accepted": True, "snoozed": False, "second": True, "move": True},
             "location": {"id": "loc-00000000fa4e0001", "name": "Harbor Garage"}, "excludedChargers": [], "avoidShared": False, "includeShared": [],
-            "fullSpeedOnly": False, "sharedExcluded": [], "sharedCheckedAt": None, "zeroIncluded": False}
+            "sharedExcluded": [], "sharedCheckedAt": None, "zeroIncluded": False}
 CHARGERS = [{"deviceId": 14, "name": "HBR7-14", "level": "P1", "ports": 1, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": False, "shared": None},
             {"deviceId": 15, "name": "HBR7-15", "level": "P1", "ports": 2, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": True, "shared": None}]
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
@@ -132,17 +133,18 @@ def current_snapshot():
 
 
 def save_settings(change):
-    """PUT …/phone/settings as the brain does it: what is named changes, the rest stays, and the next read says so. False: a
-    change this brain wouldn't take (400), and nothing of it is kept."""
+    """PUT …/phone/settings as the brain does it: what is named changes, the rest stays, and the next read says so. The error of
+    a change this brain wouldn't take (400), of which nothing is kept, or None."""
     flags = lambda v: isinstance(v, dict) and v and set(v) <= set(SETTINGS["alerts"]) and all(isinstance(x, bool) for x in v.values())
-    good = {"acceptMode": lambda v: v in ("rightAway", "lastTwoMinutes"), "alerts": flags, "avoidShared": lambda v: isinstance(v, bool),
-            "fullSpeedOnly": lambda v: isinstance(v, bool)}
+    good = {"acceptMode": lambda v: v in ("rightAway", "lastTwoMinutes"), "alerts": flags, "avoidShared": lambda v: isinstance(v, bool)}
+    if isinstance(change, dict) and "fullSpeedOnly" in change:
+        return "unsupported-setting"
     if not isinstance(change, dict) or not change or not all(k in good and good[k](v) for k, v in change.items()):
-        return False
+        return "bad-settings"
     with LOCK:
         now = STATE["settings"]
         STATE["settings"] = {**now, **change, **({"alerts": {**now["alerts"], **change["alerts"]}} if "alerts" in change else {})}
-    return True
+    return None
 
 
 def blank_taps(key):
@@ -550,8 +552,9 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             linked, settings = STATE["link"] == "bound", copy.deepcopy(STATE["settings"])
         if linked and endpoint == "settings" and method == "PUT":
-            if not save_settings(parsed):
-                return self.reply(400, {"error": "bad-settings"})
+            refused = save_settings(parsed)
+            if refused:
+                return self.reply(400, {"error": refused})
             with LOCK:
                 settings = copy.deepcopy(STATE["settings"])
             return self.reply(200, settings)   # the settings now in force, as the brain answers

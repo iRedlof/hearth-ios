@@ -339,9 +339,9 @@ for gid, g in seeds.items():
         assert set(taps[0]) <= {"settingTap", "part", "movesIn", "calendar"} and taps[0].get("movesIn", 0) <= 12 and all(f'step["{k}"] as?' in engine for k in taps[0]), c
         assert (e["outcome"] == "appSaves") == ("setting" in e) and ("calendar" in taps[0]) == (c["target"].get("asksCalendar") is True), c
         moved.setdefault((c["row"], taps[0]["settingTap"]), []).append(e["outcome"])
-assert len({title for _, title in moved}) == 17, sorted(moved)
+assert len({title for _, title in moved}) == 16, sorted(moved)
 once = {k for k, v in moved.items() if len(v) == 1}
-assert {r for r, _ in once} == {"APP-SWITCH-CP-ALERTS", "APP-SWITCH-CP-FULLSPEED", "APP-SWITCH-CP-AVOIDSHARED", "APP-SWITCH-COMMUTE-CHECK", "APP-SWITCH-LEAVEBY-REFUSED", "APP-SWITCH-TRAVEL-REFUSED"}, once
+assert {r for r, _ in once} == {"APP-SWITCH-CP-ALERTS", "APP-SWITCH-CP-AVOIDSHARED", "APP-SWITCH-COMMUTE-CHECK", "APP-SWITCH-LEAVEBY-REFUSED", "APP-SWITCH-TRAVEL-REFUSED"}, once
 names = set(re.search(r"alertNames = \[(.*?)\]", saves).group(1).replace('"', "").split(", "))
 assert {n for g in seeds.values() for c in g["cases"] for n in c["expect"].get("setting", {}).get("alerts", {})} == names, "an alert of the brain's has no case"
 assert "switchDrawn = []" in engine[engine.index("    private func runApp("):engine.index("    static func leavesState(")], "a case would judge the case before's switch"
@@ -429,17 +429,21 @@ with tempfile.TemporaryDirectory() as d:
     def linked(): return call(phone + "snapshot")[1].get("settings")
     call("/_stub/stage", {"id": "s"}); assert linked() is None and put({"avoidShared": True}) == 200 and stub.STATE["settings"] == stub.SETTINGS, "an account that isn't linked kept a setting"
     call("/_stub/stage", {"id": "s", "link": "bound"}); assert linked() == stub.SETTINGS
-    assert put({"alerts": {"offer": False}}) == put({"avoidShared": True}) == put({"acceptMode": "rightAway", "fullSpeedOnly": True}) == 200
-    assert linked() == {**stub.SETTINGS, "avoidShared": True, "fullSpeedOnly": True, "alerts": {**stub.SETTINGS["alerts"], "offer": False}}, linked()
+    assert put({"alerts": {"offer": False}}) == put({"avoidShared": True}) == put({"acceptMode": "rightAway"}) == 200
+    assert linked() == {**stub.SETTINGS, "avoidShared": True, "alerts": {**stub.SETTINGS["alerts"], "offer": False}}, linked()
     kept_ = linked()
-    for bad in ({}, {"alerts": {}}, {"alerts": {"offer": 1}}, {"alerts": {"other": True}}, {"watchOnly": False}, {"avoidShared": "yes"}, {"avoidShared": False, "x": 1}): assert put(bad) == 400 and linked() == kept_, bad
+    for bad in ({}, {"alerts": {}}, {"alerts": {"offer": 1}}, {"alerts": {"other": True}}, {"watchOnly": False}, {"avoidShared": "yes"}, {"avoidShared": False, "x": 1}, {"fullSpeedOnly": True}, {"acceptMode": "lastTwoMinutes", "fullSpeedOnly": False}): assert put(bad) == 400 and linked() == kept_, bad
     call("/_stub/stage", {"id": "s", "link": "bound"}); assert linked() == stub.SETTINGS, "a setting outlived its stage"
     assert [c["name"] for c in call(phone + "location/stations")[1]["stations"]] == ["HBR7-14", "HBR7-15"]
     for card_, want in (({"display": {"autoOn": True}, "state": {"waitlist": {"kind": "inLine"}}}, {"active": True, "auto": True}), ({"display": {"autoOn": False}, "state": {"waitlist": {"kind": "inLine"}}}, {"active": True, "auto": False}), ({}, {"active": False, "auto": False})):
         stub.STATE["snapshot"]["phone"] = card_; assert call(phone + "snapshot")[1]["run"] == want, card_
     # The app reads each of these: a name it doesn't know would leave the rows out again.
     reader = source("HearthKit/Sources/HearthKit/CpBrainSnapshotRead.swift")
-    assert set(re.findall(r'settings\["(\w+)"\]', reader)) <= set(stub.SETTINGS), "the app reads a setting the stub doesn't send"
+    assert set(re.findall(r'settings\["(\w+)"\]', reader)) - set(stub.SETTINGS) == {"fullSpeedOnly"}, "the app reads a setting the stub doesn't send"
+    # The one exception: the brain has it turned off, leaves it out and refuses it (F-44). Turned on, its switch needs its case back.
+    policy = re.findall(r"static let fullSpeedEnabled = (\w+)", source("brain/Sources/BrainCore/Runtime/AutoState.swift"))
+    assert policy == ["false"], ("'Full speed only' is on in the brain now: the stub must send and take it, and its switch needs a case", policy)
+    assert stub.save_settings({"fullSpeedOnly": True}) == "unsupported-setting" and 'unsupportedSetting = "unsupported-setting"' in source("brain/Sources/BrainCore/API/APIInput+Settings.swift")
     stations_ = source("HearthCore/Sources/HearthCore/HaBrainStations.swift")
     assert set(re.findall(r'object\["(deviceId|name|level|ports|twoPort|excluded|maxPowerKw)"\]', stations_)) <= {*stub.CHARGERS[0], "excluded"}
     # A switched entity reads as it was switched, everywhere the app reads it, until the next stage; nothing else changes.
