@@ -122,6 +122,18 @@ assert sorted(flat) == sorted(c.SELF_TESTS + ms) and before <= len(p) <= before 
 long = [q for q in p if q["expectedSeconds"] > c.MAC_PART_SECONDS]
 assert sorted(m for q in long for m in q["methods"]) == ["t7", "t8"] and p[0] not in long, long
 PY
+# The two long runs (ci_part.py) are never in the Mac's first part: not by the real weights, named to run first or not, and a plan that has one there is refused.
+echo '{"methods": ["testNearLightsLarge", "testNearThermoMedium"]}' > "$t/first-long.json"
+for first in "$real/docs/tap-matrix/run-first.json" "$t/first-long.json"; do
+  python3 -I "$here/ci_plan.py" --sha "$sha" --shards 1 --mac-surfaces widget,cp-widget,app,app-ask --first "$first" --out "$t/long-plan.json" > "$t/long.txt" 2>&1 || fail "the plan with the long runs: $(cat "$t/long.txt")"
+  python3 -I -c 'import json, sys
+sys.path.insert(0, sys.argv[2]); sys.dont_write_bytecode = True
+import ci_part
+parts = json.load(open(sys.argv[1]))["mac"]["parts"]; at = {m: p["index"] for p in parts for m in p["methods"]}
+sys.exit(not (len(parts) > 1 and all(at[m] > 1 for m in ci_part.LONG_RUNS)))' "$t/long-plan.json" "$here" || fail "a long run is in the Mac's first part ($first)"
+done; ok "the long runs are never in the Mac's first part, by the real cases and weights, named to run first or not"
+echo '{"seconds": {"testNearLightsLarge": 360, "testNearThermoMedium": 360}}' > "$t/w-long.json"
+refuses "a plan with a long run in the Mac's first part is refused" "testNearLightsLarge, testNearThermoMedium needs more room" -- --shards 1 --mac-surfaces widget --first "$t/first-long.json" --weights "$t/w-long.json"
 refuses "a list that names a method that is gone is refused" "names no method of cases.json: testNoSuchMethod" -- --shards 1 --mac-surfaces widget --first "$t/first-gone.json"
 refuses "a recorded run with --only is refused (clean runs only)" "a recorded run is a clean run" -- --shards 4 --record --only testApp
 refuses "a scope with no owner approval is refused" "has no owner approval" -- --shards 4 --scope no-such-scope
@@ -677,7 +689,9 @@ red) echo '{"finished": true, "done": 1, "methods": ["m"]}' > "$d/part.json"; ex
 *) echo '{"finished": true, "done": 1, "methods": ["m"]}' > "$d/part.json" ;;
 esac
 SH
-mkdir -p "$t/dfbin"; printf '#!/bin/bash\nn=$(($(cat "$DFN" 2>/dev/null || echo 0) + 1)); echo $n > "$DFN"; set -- ${GB:-50}; [ $n -le $# ] || n=$#\necho h; echo "d 1 1 $((${!n} * 1048576)) 1%% /"\n' > "$t/dfbin/df"; printf '#!/bin/bash\necho "$1" >> "$DFN.slept"\n' > "$t/dfbin/sleep"; export DFN="$t/dfn"; printf '#!/bin/bash\n[ -z "${NO_READ:-}" ] || exit 1\necho "${MORE:-130}"\n' > "$t/dfbin/osascript"; chmod +x "$t/dfbin/"*
+mkdir -p "$t/dfbin"; printf '#!/bin/bash\nn=$(($(cat "$DFN" 2>/dev/null || echo 0) + 1)); echo $n > "$DFN"; set -- ${GB:-50}; [ $n -le $# ] || n=$#\necho h; echo "d 1 1 $((${!n} * 1048576)) 1%% /"\n' > "$t/dfbin/df"; printf '#!/bin/bash\necho "$1" >> "$DFN.slept"\n' > "$t/dfbin/sleep"; export DFN="$t/dfn"; printf '#!/bin/bash\n[ -z "${NO_READ:-}" ] || exit 1\necho "${MORE:-130}"\n' > "$t/dfbin/osascript"; # macOS's own `seq`: it counts down from the first to a smaller last one, where Linux prints nothing (review, 2026-12-23).
+printf '#!/bin/bash\na=$1; b=$2; while :; do echo $a; [ $a != $b ] || break; [ $a -lt $b ] && a=$((a + 1)) || a=$((a - 1)); done\n' > "$t/dfbin/seq"
+chmod +x "$t/dfbin/"*
 all_() {   # all_ <exit> <the parts started> <words> <label> <PLAY>
   rm -rf "$t/plays" "$t/played"; : > "$t/played"
   if PLAY="$5" PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1; then got=0; else got=$?; fi
@@ -708,7 +722,7 @@ rm -f "$t/played"; env GB=14 MORE=60 PLAY= PLAYED="$t/played" TAPMATRIX_PARTS_RO
 # A part with a long run (ci_part.py, LONG_RUNS) needs 20: it steps back while there is less, and is never left out.
 roomy_() {   # roomy_ <exit> <the parts started> <words> <label> [VAR=value…]
   local want="$1" order="$2" words="$3" label="$4"; shift 4; rm -rf "$t/plays5" "$t/played" "$DFN" "$DFN.slept"
-  if env PLAY= PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays5" PATH="$t/dfbin:$PATH" "$@" bash scripts/tap-matrix/mac_parts.sh 77 5 > "$t/all.txt" 2>&1; then got=0; else got=$?; fi
+  if env PLAY="${PLAY5:-}" PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays5" PATH="$t/dfbin:$PATH" "$@" bash -c 'exec bash scripts/tap-matrix/mac_parts.sh 77 ${COUNT-5}' > "$t/all.txt" 2>&1; then got=0; else got=$?; fi
   [ "$got" = "$want" ] && [ "$(tr '\n' ' ' < "$t/played")" = "$order " ] && grep -q -- "$words" "$t/all.txt" && ok "mac_parts: $label" || fail "mac_parts: $label (exit $got, started $(tr '\n' ' ' < "$t/played"): $(cat "$t/all.txt"))"
 }
 roomy_ 0 "1 2 3 4 5" "part 2 (new): starts" "with 20 free the plan's own order" PARTS=5 LONG="2 3" GB=20
@@ -716,6 +730,16 @@ roomy_ 0 "1 4 5 2 3" "part 2 waits for 20 and 60, the others go first" "under 20
 roomy_ 0 "1 4 2 3 5" "part 2 (new): starts" "... which come as soon as there is room" PARTS=5 LONG="2 3" GB="17 17 17 25"
 roomy_ 1 "1 4 5" "stopped: disk, 17 GB free on this Mac's own disk and 130 GB that macOS would free: part 2 needs 20 and 60" "... and with nothing else left they are waited for, then named, never left out" PARTS=5 LONG="2 3" GB=17
 [ "$(sort "$DFN.slept" | uniq -c | tr -s " ")" = " 20 60" ] && ok "mac_parts: ... after 20 minutes" || fail "mac_parts: the wait for 20: $(cat "$DFN.slept")"
+for n in 5 ""; do   # with the count and without it
+  roomy_ 1 "1 2 3 4" "stopped: disk, 17 GB free on this Mac's own disk and 130 GB that macOS would free: part 5 needs 20 and 60" "a long part that is the last one is waited for and named (count: ${n:-none})" PARTS=5 LONG=5 GB=17 COUNT="$n"
+  [ "$(grep -c . "$DFN.slept")" = 20 ] || fail "mac_parts: the last one's wait: $(cat "$DFN.slept")"
+done
+roomy_ 0 "1 2 3 4 5" "part 5 waits for 20 and 60" "... and runs once when there is room later" PARTS=5 LONG=5 GB="17 17 17 17 17 17 17 25"
+roomy_ 0 "1 2 3 4 5 6" "all 5 parts are done" "... also without the count" PARTS=5 LONG=5 GB="17 17 17 17 17 17 17 25" COUNT=
+PLAY5="2.1 broken"; roomy_ 1 "1 2" "part 2 was stopped after a failure" "a long part stopped after a failure ends it at once, whatever is left" PARTS=5 LONG=2 GB="17 25 25 17"
+PLAY5="2.1 stop
+2.2 stop
+2.3 stop"; roomy_ 1 "1 2 2 2" "part 2 was stopped 3 times" "... and so do its three stops" PARTS=5 LONG=2 GB="17 25 25 25 25 25 25 17"; PLAY5=
 roomy_ 1 "1" "part 2 waits for 20 and 60" "without the plan every later part needs 20" PARTS=5 LONG= GB=17 NO_PLAN=1
 roomy_ 0 "1 2 3 4 5" "part 2 (new): starts" "... and none of them does when the plan has no long run" PARTS=5 LONG= GB=17
 for m in testNearThermoMedium testNearLightsLarge; do grep -q "\"method\": \"$m\"" "$real/docs/tap-matrix/cases.json" && grep -q "LONG_RUNS = .*\"$m\"" "$here/ci_part.py" || fail "ci_part.py's LONG_RUNS: $m"; done; ok "mac_parts: both long runs are methods of the matrix"
