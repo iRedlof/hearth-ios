@@ -345,6 +345,48 @@ mv "$bin/xcodebuild" "$s/xcodebuild"; printf '#!/bin/bash\n/bin/sleep 2\nexec "%
 echo 1000 > "$play/clock"; rm -f "$s/settle.jsonl"; LOAD=12 session testW "$s/settle.jsonl"
 python3 -I -c 'import json,sys; at=[d["at"] for d in map(json.loads, open(sys.argv[1])) if "during" in d]; sys.exit(not (len(at) > 2 and all(30 <= b - a <= 65 for a, b in zip(at, at[1:]))))' "$s/settle.jsonl" && [ "$code" = 0 ] \
   && echo "ok   settle: ... and about every 30 s while they run" || { echo "FAIL settle, every 30 s: $code $(cat "$s/settle.jsonl")"; exit 1; }
+# An xcodebuild that hangs after the method's last line, its suite never ended (2026-12-23): stopped soon, every result kept, the method failed, the next
+# one started. By the same clock, 13 s a look; the stand-in is Python, as a shell can't answer a signal its parent ignores.
+cat > "$s/hang.py" <<'P'
+import os, shutil, signal, sys, time
+play = os.environ["PLAY"]
+def asked(*_): open(play + "/asked", "a").write("INT\n"); os._exit(int(os.environ.get("ANSWER", "75"))) if os.environ.get("DEAF") != "1" else None
+signal.signal(signal.SIGINT, asked)
+print(open(play + "/log").read(), flush=True); shutil.copy(play + "/file", os.environ["TEST_RUNNER_TAPMATRIX_RESULTS"])
+end = time.time() + float(os.environ.get("HANG", "40"))
+while time.time() < end: time.sleep(0.1)
+os._exit(65)
+P
+printf '#!/bin/bash\nexec python3 -I "%s/hang.py"\n' "$s" > "$bin/xcodebuild"
+hung() {   # hung <what the rows are> <results stored> <label>: the clock says how long it was left
+  python3 -I "$s/play.py" "$play" "$1"; rm -f "$play/asked"; echo 1000 > "$play/clock"; LOAD=12 session testW "$s/settle.jsonl"
+  local took=$(($(cat "$play/clock") - 1000))
+  python3 -I - "$s/w/methods.jsonl" "$s/r.jsonl" "$2" <<'P' && [ "$code" != 0 ] && [ "$code" != 75 ] && [ "$took" -lt 600 ] && grep -q "its last line was written, but xcodebuild hung" <<<"$out" && ! grep -q "LOST" <<<"$out" && [ "$(cat "$play/asked")" = INT ] \
+    && echo "ok   hang: $3" || { echo "FAIL hang, $3: exit $code after $took s, $(cat "$s/w/methods.jsonl") $out"; exit 1; }
+import json, sys
+e, r = [[json.loads(l) for l in open(f) if l.strip()] for f in sys.argv[1:3]]
+assert len(e) == 1 and e[0]["watchdog"] is True and e[0]["rc"] not in (0, 75) and e[0]["faults"] == 0 and e[0]["stored"] == len(r) == int(sys.argv[3]), (e, r)
+P
+}
+hung bad 3 "a method with a failed row: stopped soon after its last line, its 3 results kept, failed (its exit 75 isn't read as a busy lock)"
+hung fine 2 "one whose rows all passed: its results kept, and it hasn't passed either"
+rm -f "$t/out.json"; python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$s/r.jsonl" --coverage "$t/cov.json" --out "$t/out.json" \
+  --build "$t/build.json" --mode "$t/scoped.json" --scope s --methods "$s/w/methods.jsonl" --expected-methods "$s/w/expected-methods.txt" >/dev/null
+python3 -I -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["result"] != "failed" or "stopped by the watchdog" not in open(sys.argv[1]).read())' "$t/out.json" \
+  && echo "ok   hang: ... and the record fails, saying that the watchdog stopped it" || { echo "FAIL hang: the record"; exit 1; }
+ANSWER=0 hung fine 2 "one that ends with exit 0 when asked to stop hasn't passed"
+DEAF=1 hung bad 3 "one that doesn't answer the request to stop is ended all the same"
+# Not this method's last line, or none: nothing is stopped early, the method's own limit applies (the stand-in ends by itself after 8 s, minutes by the clock).
+unhung() {
+  rm -f "$play/asked"; echo 1000 > "$play/clock"; HANG=8 LOAD=12 session testW "$s/settle.jsonl"
+  local took=$(($(cat "$play/clock") - 1000))
+  [ "$took" -gt 240 ] && [ ! -e "$play/asked" ] && ! grep -q "hung" <<<"$out" && grep -q '"rc": 65' "$s/w/methods.jsonl" && grep -q '"watchdog": false' "$s/w/methods.jsonl" \
+    && echo "ok   hang: (control) $1" || { echo "FAIL hang control, $1: $took s, exit $code, $out"; exit 1; }
+}
+python3 -I "$s/play.py" "$play" crash; unhung "without a last line nothing is stopped early"
+python3 -I "$s/play.py" "$play" bad; sed 's/"method": "testW"/"method": "testW2"/' "$play/log" > "$play/log.2"; mv "$play/log.2" "$play/log"; unhung "nor on another method's last line"
+cp "$s/xcodebuild" "$bin/xcodebuild"; python3 -I "$s/play.py" "$play" fine; LOAD=12 session testW "$s/settle.jsonl"
+[ "$code" = 0 ] && grep -q "testW: 2 passed" <<<"$out" && ! grep -q "hung" <<<"$out" && echo "ok   hang: the next method runs as ever" || { echo "FAIL after a hang: $code $out"; exit 1; }
 echo 1000 > "$play/clock"; LOAD=12 session testW; [ "$code" = 0 ] && ! grep -q "sysctl\|syntax" <<<"$out" && echo "ok   settle: none of it on this Mac" || { echo "FAIL during on this Mac: $code $out"; exit 1; }
 rm "$bin/date"; mv "$s/xcodebuild" "$bin/xcodebuild"
 # record.py on its own, without the session's check: each loss is still refused.

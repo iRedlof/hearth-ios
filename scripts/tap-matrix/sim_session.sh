@@ -12,6 +12,7 @@
 #   sim_session.sh teardown     the stub stopped, the screenshots collected, the Simulator deleted
 # State lives in $TAPMATRIX_WORK (udid, stub pid and URL).
 set -uo pipefail
+END_WAIT=120   # s from a method's last line to its suite's end, before a hung xcodebuild is stopped
 work="$TAPMATRIX_WORK"; certs="$work/certs"; data="$work/data"; evidence="$TAPMATRIX_EVIDENCE"
 here="$(cd "$(dirname "$0")" && pwd)"
 ios_version="27.0"   # what the matrix runs on, everywhere; changing it is a change of what was tested
@@ -188,11 +189,20 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   # finished (2026-12-20, ~8 min). 5 min after the suite's end line, or at its limit (method_limit.py: 60 min,
   # and more for a Gate and the long methods beside keys), it is stopped.
   limit="$(python3 -I "$here/method_limit.py" "$cases_path" "$m")" || limit=3600
-  started=$(date +%s); ended=""; watchdog=false; lost=""
+  started=$(date +%s); ended=""; said=""; hung=""; watchdog=false; lost=""
   while kill -0 "$xb" 2>/dev/null; do
     now=$(date +%s)
     [ $((now - sampled)) -lt 30 ] || { during "${3:-}"; sampled=$now; }
     if [ -z "$ended" ] && grep -q "Test Suite 'Selected tests' \(passed\|failed\)" "$work/test-$m.log" 2>/dev/null; then ended=$now; fi
+    # The method wrote its last line, and its suite never ended: xcodebuild hangs then, seen after methods with failed rows (3 times on
+    # 2026-12-23; its suite ends 5 s after that line at most, 59 methods). Asked to stop after END_WAIT s, so that it writes what it has: every
+    # result is in the harness's own file already. Stopped by the watchdog like any other, so the method has failed, whatever its rows say.
+    if [ -z "$said" ] && grep -q 'TAPMATRIX-END .*"method": *"'"$m"'"' "$work/test-$m.log" 2>/dev/null; then said=$now; fi
+    if [ -z "$ended" ] && [ -n "$said" ] && [ $((now - said)) -gt "$END_WAIT" ]; then
+      log "  $m: its last line was written, but xcodebuild hung for $((now - said)) s; stopped by the watchdog, its results are kept"; watchdog=true; hung=1; kill -INT "$xb" 2>/dev/null
+      for _ in $(seq 1 60); do kill -0 "$xb" 2>/dev/null || break; sleep 0.5; done; kill -9 "$xb" 2>/dev/null
+      break
+    fi
     # 5 min after the suite's end (xcodebuild writes a large result bundle after a long method:
     # recorded run 1 stopped 6 methods at 60 s), 60 min in all. A stop still fails the record.
     if { [ -n "$ended" ] && [ $((now - ended)) -gt 300 ]; } || [ $((now - started)) -gt "$limit" ]; then
@@ -202,6 +212,8 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     sleep 5
   done
   wait "$xb" 2>/dev/null; rc=$?; step "tests $m" "end: exit $rc"
+  # Asked to stop, xcodebuild exits 75, which means "lock busy" and "not calm" to the callers: it's a plain failure here, and so is a 0.
+  case "$hung$rc" in 10|175) log "  $m: xcodebuild's own exit after that was $rc; it counts as 1, a failure"; rc=1 ;; esac
   if [ -n "$frames" ]; then kill "$frames" 2>/dev/null; fi
   if [ -n "${stream:-}" ]; then kill "$stream" 2>/dev/null; cp "$work/$m-stream.txt" "$evidence/" 2>/dev/null; fi
   if [ -n "$video" ]; then
