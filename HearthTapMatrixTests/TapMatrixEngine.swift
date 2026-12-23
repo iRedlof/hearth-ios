@@ -677,8 +677,10 @@ final class TapMatrix {
                     }
                     // The screen just before the tap, the point marked: nothing else shows that it is on the bar (3 pt high, no element) or the digit.
                     guard let shown = Self.marked(XCUIScreen.main.screenshot().image, at: at) else { lastAmbiguity = "NOT TAPPED: no picture of the spot"; return false }
-                    let name = "tapmatrix__spot__\(Self.slug(currentCase ?? "case")).png"
-                    do { try shown.write(to: Render.outputDir.appendingPathComponent(name)) } catch { lastAmbiguity = "NOT TAPPED: the spot's picture wasn't saved: \(error)"; return false }
+                    guard let id = currentCase else { lastAmbiguity = "NOT TAPPED: a spot outside a case"; return false }
+                    // An earlier run on this Simulator may have left one: this tap's gets the next free name, and none is ever written over.
+                    let name = (1...).lazy.map { Self.spotName(id, $0) }.first { !FileManager.default.fileExists(atPath: Render.outputDir.appendingPathComponent($0).path) } ?? ""
+                    do { try shown.write(to: Render.outputDir.appendingPathComponent(name), options: .withoutOverwriting) } catch { lastAmbiguity = "NOT TAPPED: the spot's picture wasn't saved: \(error)"; return false }
                     NSLog("TAPMATRIX-SPOT %@", "\(at) of \(frame), \(spot), picture \(name)")
                     tap(at)
                 } else if let wait = step["tapWaiting"] as? [String: Any] {
@@ -1933,6 +1935,11 @@ final class TapMatrix {
     private func groupedAlready(row: String, label: String) -> Bool { singleTaps.contains("\(row) \(label)") }
 
     static let groupFar: CGFloat = 20, groupPace = 2.0, groupPaceLeast = 1.5, groupLongest = 20.0
+
+    /// A spot picture's file: the case's whole id, never cut, so no two cases share one (pure, self-tested; test_cases.sh compares all ids).
+    static func spotName(_ id: String, _ time: Int) -> String {
+        "tapmatrix__spot__" + id.replacingOccurrences(of: "[^A-Za-z0-9]", with: "-", options: .regularExpression) + (time == 1 ? "" : "__\(time)") + ".png"
+    }
 
     /// `image` with a cross around `at` (screen points) whose middle stays open, so the picture shows what lies under the point itself.
     static func marked(_ image: UIImage, at: CGPoint) -> Data? {

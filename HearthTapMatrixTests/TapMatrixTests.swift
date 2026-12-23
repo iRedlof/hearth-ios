@@ -5008,6 +5008,8 @@ final class TapMatrixTests: XCTestCase {
             XCTAssertEqual(Set(flat).count, flat.count, "a point twice"); XCTAssertTrue(flat.allSatisfy { $0 < n } && all.allSatisfy { [4, 5].contains($0.count) }, "\(n): \(all)")
             XCTAssertTrue(n - flat.count <= 3, "\(n) points, \(flat.count) in groups"); XCTAssertTrue(all.allSatisfy { g in zip(g, g.dropFirst()).allSatisfy { abs($0 - $1) > all.count } }, "neighbours follow each other: \(all)")
         }
+        XCTAssertEqual(TapMatrix.spotName("near:ChargePoint-22-unplugged:IslandUnplugged#4", 1), "tapmatrix__spot__near-ChargePoint-22-unplugged-IslandUnplugged-4.png")
+        XCTAssertEqual(TapMatrix.spotName("a:B#4", 2), "tapmatrix__spot__a-B-4__2.png")
         // A second swipe is left out only when nothing at all happened since the last proven one.
         let at = CGRect(x: 20, y: 80, width: 300, height: 140), swipe = TapMatrix.Swipe(epoch: 7, card: at, seq: 31)
         XCTAssertTrue(TapMatrix.stillFresh(swipe, epoch: 7, card: at, seq: 31))
