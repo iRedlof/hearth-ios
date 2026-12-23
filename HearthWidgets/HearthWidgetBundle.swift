@@ -196,7 +196,8 @@ struct QuickProvider: TimelineProvider {
         nonisolated(unsafe) let completion = completion
         Task {
             let snap = await Self.fetch()
-            let now = Date(), drawn = snap.drawing(TileRunRuntime.runs(of: snap.keys.map(\.id)), at: now)
+            let now = Date()
+            let drawn = snap.drawing(TileRunRuntime.runs(of: snap.keys.map(\.id), kind: TileRunRuntime.quickKind, family: nil, at: now), at: now)
             // Shown until the timeline is: what stood here before isn't known, so no tile takes a tap (#304).
             completion(QuickEntry(date: now, snap: drawn.after(.unknown(drawing: quickPanel(drawn), at: now))))
         }
@@ -206,8 +207,8 @@ struct QuickProvider: TimelineProvider {
             let scope = HaConfigStore.requestScope()
             let snap = await QuickProvider.fetch()
             // Read after the entities: a run that ended meanwhile is drawn ended.
-            let runs = TileRunRuntime.runs(of: snap.keys.map(\.id))
             let now = Date()
+            let runs = TileRunRuntime.runs(of: snap.keys.map(\.id), kind: TileRunRuntime.quickKind, family: family, at: now)
             let history = TileCardRuntime.draw(quickPanel(snap), kind: "com.rohit.hearth.quick", family: family, scope: scope, now: now)
             let dates = Set([now] + tileRunRedrawDates(runs, after: now) + history.redrawDates(tileRunEndings(runs), after: now)).sorted()
             let entries = dates.map {
@@ -250,7 +251,8 @@ struct FavouritesProvider: TimelineProvider {
         nonisolated(unsafe) let completion = completion
         Task {
             let snap = await Self.fetch()
-            let now = Date(), drawn = snap.drawing(TileRunRuntime.runs(of: snap.items.map(\.id)), at: now)
+            let now = Date()
+            let drawn = snap.drawing(TileRunRuntime.runs(of: snap.items.map(\.id), kind: TileRunRuntime.favouritesKind, family: nil, at: now), at: now)
             // Shown until the timeline is: what stood here before isn't known, so no tile takes a tap (#304).
             completion(FavouritesEntry(date: now, snap: drawn.after(.unknown(drawing: favouritesPanel(drawn), at: now))))
         }
@@ -260,8 +262,8 @@ struct FavouritesProvider: TimelineProvider {
             let scope = HaConfigStore.requestScope()
             let snap = await FavouritesProvider.fetch()
             // Read after the entities: a run that ended meanwhile is drawn ended.
-            let runs = TileRunRuntime.runs(of: snap.items.map(\.id))
             let now = Date()
+            let runs = TileRunRuntime.runs(of: snap.items.map(\.id), kind: TileRunRuntime.favouritesKind, family: family, at: now)
             let history = TileCardRuntime.draw(favouritesPanel(snap), kind: "com.rohit.hearth.favourites", family: family, scope: scope, now: now)
             let dates = Set([now] + tileRunRedrawDates(runs, after: now) + history.redrawDates(tileRunEndings(runs), after: now)).sorted()
             let entries = dates.map {
