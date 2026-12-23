@@ -539,5 +539,13 @@ assert t.index("quietLog()") < t.index("flowBlankTaps = blankTaps()") < t.index(
 assert 'expect["blankTaps"] as? Int ?? flowBlankTaps' in j and "flowReadsFrom != nil" in j and 'catcher = "chargePoint"' in fn("runPlaceholder")
 e = fn("ensureBase"); assert e.index("awaitCatcherRead()") < e.index("base.isEmpty") and "noteCaught(landed, seq: seq)" in j, "the next tap doesn't wait for the card's own read"
 print("ok   QA-177: every tap off a key of a Home Screen card proves it landed; the rest are listed as not proven")
+# The one-door card (run 2, 2026-12-22): with no garage chosen, a garage left in Doors is still a plain "Garage" line of the
+# card's door table, so the seed takes it out of both.
+seams = open(sys.argv[1] + "/../../Hearth/TapMatrixSeams.swift").read()
+cat = open(sys.argv[1] + "/../../Hearth/DemoHouse/DemoHouseCatalog.swift").read()
+assert "static let doorIDs = [garageID, " in cat, "the made-up home's Doors no longer hold its garage: look at the no-garage seed again"
+b = seams[seams.index("if arguments.contains(noGarageFlag)"):]; b = b[:b.index("\n        }")]
+assert 'config.garageId = ""' in b and "config.doorIdsJson = " in b and "cover." not in b and "garageID" not in b, "the no-garage seed leaves the garage in Doors"
+print("ok   the no-garage seed takes the garage out of the card's row and of Doors")
 print("cases lint: all tests passed")
 PY
