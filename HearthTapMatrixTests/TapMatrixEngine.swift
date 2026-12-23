@@ -2286,6 +2286,11 @@ final class TapMatrix {
         return (c["expect"] as? [String: Any])?["outcome"] as? String == "sends" || steps.contains { !($0["sent"] as? [String] ?? []).isEmpty }
     }
 
+    /// Why the keys drawn aren't exactly the ones expected, each as often as expected (pure, self-tested).
+    static func keyListFault(_ expected: [String], drawn: [String]) -> String? {
+        expected.sorted() == drawn.sorted() ? nil : "the keys aren't exactly \(expected.sorted()): it draws \(drawn.sorted())"
+    }
+
     private func runIsland(_ group: [String: Any], gid: String, seed: [String: Any]) {
         scope = nil
         guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
@@ -2314,6 +2319,13 @@ final class TapMatrix {
         // The island animates (its time bar), so no pixel base: steps are judged by their drawn words.
         let base = ""
         let reseed = { self.seedStage(seed, foreground: 5); _ = expand() }
+        if let only = group["onlyKeys"] as? [String] {   // a stage without discovery: its keys are read once, before the first tap
+            currentCase = nil
+            let drawn = labels(in: frame).filter(\.isButton).map(\.label)
+            let fault = lastReadFault.map { "read (\(lastReadPath)): \($0)" } ?? Self.keyListFault(only, drawn: drawn)
+            if let fault { record(gid: gid, row: "DI-X-KEYS", target: "keys", pass: false, detail: fault) }
+            else { record(gid: gid, row: "DISCOVERY", target: "keys", pass: true, detail: "draws exactly \(drawn)") }
+        }
         var used = false
         for c in group["cases"] as? [[String: Any]] ?? [] {
             currentCase = c["id"] as? String   // review C2: every case answers exactly once

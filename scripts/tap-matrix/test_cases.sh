@@ -221,7 +221,7 @@ b = fun("verdictFault"); assert all(x in b for x in ("return setupFault ??", "??
 judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
 assert judges == ["judge", "judgeLock", "judgeApp"], judges
 passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
-assert passes == ['"DISCOVERY"', '"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
+assert passes == ['"DISCOVERY"', '"DISCOVERY"', '"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
 assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 4 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
 print("ok   evidence: the three judges, and only they, pass a tap, each by the one rule for what it may send")
 # Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
@@ -857,6 +857,10 @@ for sid, keys in cases.LA_STAGE_KEYS.items():
     first = {c["target"].get("label") for g in groups if g["id"] == f"di:{sid}" for c in g["cases"]}
     want = {cases.OPEN if k == cases.LA_OPEN else k for k in keys}
     assert sid in no_keys or want <= first, ("island keys not tapped", sid, want - first)
+# A stage without discovery has its whole list of keys read before the first tap: an extra or a missing key fails.
+bare = [g for g in groups if g["id"].startswith("di:") and not g.get("discover")]
+assert len(bare) == 9 and all(sorted(g["onlyKeys"]) == sorted(cases.OPEN if k == cases.LA_OPEN else k for k in cases.LA_STAGE_KEYS[g["id"][3:]]) for g in bare), bare
+b = fun("runIsland"); assert "Self.keyListFault(only, drawn: drawn)" in b and b.index("keyListFault") < b.index("runCase("), "the list isn't read before the first tap"
 print("ok   every key the island draws is tapped at least once on its stage")
 # A second tap while the first one's command runs (coordinator's ruling 2026-12-22): the case's only step, in a home that holds
 # the command, on its own row; exactly one command in all, the card's count unmoved, and the app's own refusal line. An app

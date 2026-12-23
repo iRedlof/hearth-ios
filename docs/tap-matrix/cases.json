@@ -16699,6 +16699,52 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "command": "leave",
+      "outcome": "sends"
+     },
+     "id": "di:19-snoozed#4",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:19-snoozed#5",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -16919,6 +16965,52 @@
       "steps": [
        {
         "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "accept",
+      "outcome": "sends"
+     },
+     "id": "di:07-offer-no-snoozes#4",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Accept now"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
+      "outcome": "closes"
+     },
+     "id": "di:07-offer-no-snoozes#5",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
        },
        {
         "wait": 1.6
@@ -18408,6 +18500,10 @@
    ],
    "id": "di:04-offer-check-failed",
    "method": "testIslandKeys00",
+   "onlyKeys": [
+    "Accept now",
+    "Snooze"
+   ],
    "seed": {
     "stage": "04-offer-check-failed"
    },
@@ -18450,6 +18546,10 @@
    ],
    "id": "di:06-offer-shared-busy",
    "method": "testIslandKeys00",
+   "onlyKeys": [
+    "Accept now",
+    "Snooze"
+   ],
    "seed": {
     "stage": "06-offer-shared-busy"
    },
@@ -18490,6 +18590,10 @@
    ],
    "id": "di:08-offer-snoozes-unknown",
    "method": "testIslandKeys00",
+   "onlyKeys": [
+    "Accept now",
+    "Leave"
+   ],
    "seed": {
     "stage": "08-offer-snoozes-unknown"
    },
@@ -18532,6 +18636,10 @@
    ],
    "id": "di:09-offer-no-level",
    "method": "testIslandKeys01",
+   "onlyKeys": [
+    "Accept now",
+    "Snooze"
+   ],
    "seed": {
     "stage": "09-offer-no-level"
    },
@@ -18569,6 +18677,10 @@
    ],
    "id": "di:22-unplugged",
    "method": "testIslandKeys01",
+   "onlyKeys": [
+    "Keep charging",
+    "I'm done"
+   ],
    "seed": {
     "stage": "22-unplugged"
    },
@@ -18590,6 +18702,9 @@
    ],
    "id": "di:28-overdue",
    "method": "testIslandKeys01",
+   "onlyKeys": [
+    "Open the ChargePoint app"
+   ],
    "seed": {
     "stage": "28-overdue"
    },
@@ -18626,6 +18741,10 @@
    ],
    "id": "di:X-hold-up",
    "method": "testIslandKeys02",
+   "onlyKeys": [
+    "Open the ChargePoint app",
+    "Leave"
+   ],
    "seed": {
     "stage": "X-hold-up"
    },
@@ -18647,6 +18766,9 @@
    ],
    "id": "di:X-prompt-up",
    "method": "testIslandKeys02",
+   "onlyKeys": [
+    "Open the ChargePoint app"
+   ],
    "seed": {
     "stage": "X-prompt-up"
    },
@@ -18683,6 +18805,10 @@
    ],
    "id": "di:X-snooze-up",
    "method": "testIslandKeys02",
+   "onlyKeys": [
+    "Open the ChargePoint app",
+    "Leave"
+   ],
    "seed": {
     "stage": "X-snooze-up"
    },

@@ -142,6 +142,8 @@ def completeness(args, cases, results, in_scope):
         rules = ((g.get("discover") or {}).get("rules") or []) + (g.get("near") or [])
         if rules and any(in_scope(r["row"]) for r in rules) and g["id"] not in discovered:
             faults.append({"group": g["id"], "target": "discovery", "detail": "discovery never read this card"})
+        if g.get("onlyKeys") and in_scope("DI-X-KEYS") and g["id"] not in discovered:   # read and exactly these, or its failure says why
+            faults.append({"group": g["id"], "target": "keys", "detail": "its list of keys was never read, or isn't exactly the expected one"})
         # Each group answers for its own gated keys (cases.py GATED_KEYS): one widget's ↻ never stands for another's.
         for key in g.get("gated", []):
             if in_scope(key["row"]) and not any(r.get("group") == g["id"] and r.get("row") == key["row"]

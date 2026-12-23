@@ -572,10 +572,12 @@ ISLAND = {  # expanded: the stages whose island differs (keys or none)
                  *[("DI-X-KEYS", ANSWER("Snooze", f"{n} min"), expect("sends", command="snooze", minutes=n)) for n in (10, 30, 60)],
                  ("DI-X-KEYS", ANSWER("Snooze", "Not yet"), expect("closes"))],
     "19-snoozed": [("DI-X-KEYS", key("Rejoin"), DI_STEP(REJOIN_STEP)), ("DI-X-KEYS", key("Leave"), DI_STEP(LEAVE_STEP)),
-                   ("DI-X-KEYS", ANSWER("Rejoin", "Rejoin"), expect("sends", command="unsnooze")), ("DI-X-KEYS", ANSWER("Rejoin", "Not yet"), expect("closes"))],
+                   ("DI-X-KEYS", ANSWER("Rejoin", "Rejoin"), expect("sends", command="unsnooze")), ("DI-X-KEYS", ANSWER("Rejoin", "Not yet"), expect("closes")),
+                   ("DI-X-KEYS", ANSWER("Leave", "Leave"), expect("sends", command="leave")), ("DI-X-KEYS", ANSWER("Leave", "Not yet"), expect("closes"))],
     "23-charging": [("DI-X-CHARGING", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
     "07-offer-no-snoozes": [("DI-X-KEYS", key("Accept now"), DI_STEP(ACCEPT_STEP)), ("DI-X-KEYS", key("Leave"), DI_STEP(LEAVE_STEP)),
-                            ("DI-X-KEYS", ANSWER("Leave", "Leave"), expect("sends", command="leave")), ("DI-X-KEYS", ANSWER("Leave", "Not yet"), expect("closes"))],
+                            ("DI-X-KEYS", ANSWER("Leave", "Leave"), expect("sends", command="leave")), ("DI-X-KEYS", ANSWER("Leave", "Not yet"), expect("closes")),
+                            ("DI-X-KEYS", ANSWER("Accept now", "Accept now"), expect("sends", command="accept")), ("DI-X-KEYS", ANSWER("Accept now", "Not yet"), expect("closes"))],
     "21-not-charging": [("DI-X-KEYS", key("Keep charging"), expect("sends", command="still")), ("DI-X-KEYS", key("I'm done"), DI_STEP(DONE_STEP)),
                         ("DI-X-KEYS", ANSWER("I'm done", "I'm done"), expect("sends", command="done")), ("DI-X-KEYS", ANSWER("I'm done", "Not yet"), expect("closes"))],
     "27-complete": [("DI-X-KEYS", key(OPEN), OPEN_CP)],
@@ -599,8 +601,8 @@ for sid_, items_ in ISLAND_MORE.items():
     ISLAND[sid_] = [("DI-X-KEYS", key(label), DI_STEP(e) if e.get("outcome") == "step" else e) for label, e in items_] \
         + [c for label, e in items_ if e.get("outcome") == "step" for c in island_answers(label, e)]
 # The stages left, each key once, as the live card has them (LA_STAGE_KEYS: 08 has Leave beside Accept now, not the widget's
-# Snooze). No answer, text, blank or edge, and no compact island, is tapped on these.
-# NOT tapped on the island either: Accept's answers on 07-offer-no-snoozes, and Leave's on 19-snoozed.
+# Snooze). Their keys are read as a full list, so one too many or too few fails.
+# NOT tapped on these: any answer, text, blank space, edge, and the compact island.
 ISLAND_KEYS = {
     "04-offer-check-failed": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)], "06-offer-shared-busy": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)],
     "08-offer-snoozes-unknown": [("Accept now", ACCEPT_STEP), ("Leave", LEAVE_STEP)], "09-offer-no-level": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)],
@@ -1550,7 +1552,8 @@ def cases():
                   [("DI-C-TAP", {"kind": "point", "x": 0.5, "y": 0.5}, expect("exception", screen="chargePointDetails")),
                    ("DI-C-LONGPRESS", {"kind": "longpress"}, expect("noop"))])
     for i, (sid, items) in enumerate(ISLAND_KEYS.items()):   # three stages to a method
-        add_group(f"di:{sid}", f"testIslandKeys{i // 3:02d}", "cp-island", {"stage": sid}, [("DI-X-KEYS", key(label), DI_STEP(e) if e.get("outcome") == "step" else e) for label, e in items])
+        add_group(f"di:{sid}", f"testIslandKeys{i // 3:02d}", "cp-island", {"stage": sid}, [("DI-X-KEYS", key(label), DI_STEP(e) if e.get("outcome") == "step" else e) for label, e in items],
+                  extra={"onlyKeys": [label for label, _ in items]})   # these and no other are drawn
     for i, (title, spec) in enumerate(WIDGETS.items()):
         add_group(f"w:{title}", f"testWidget{i:02d}", "widget", {"gallery": spec.get("gallery", title.split("#")[0]),
                   "family": spec["family"], "marker": spec["marker"]}, WIDGET_CASES.get(title, []), spec["rules"],

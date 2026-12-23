@@ -84,6 +84,10 @@ echo '{"groups":[{"id":"g","method":"m1","near":[{"row":"R-OK"}],"cases":[{"id":
 res passed;  check "failed passed"   "QA-177: a near-key group that never read its card fails the record"
 printf '{"group":"g","row":"DISCOVERY","target":"near","result":"passed"}\n' >> "$t/r.jsonl"
 check "passed passed"   "QA-177: with its card read it passes"
+echo '{"groups":[{"id":"g","method":"m1","onlyKeys":["a"],"cases":[{"id":"g#0","row":"R-OK"},{"id":"g#1","row":"R-BUG"}]}],"notAutomated":{}}' > docs/tap-matrix/cases.json
+res passed;  check "failed passed"   "a stage whose full list of keys was never read fails the record"
+printf '{"group":"g","row":"DISCOVERY","target":"keys","result":"passed"}\n' >> "$t/r.jsonl"
+check "passed passed"   "with its list of keys read it passes"
 echo "$CASES" > docs/tap-matrix/cases.json; rm -f "$t/meant.txt"
 res passed;  check "failed passed"   "C2: a record with no list of the methods meant to run fails"
 echo m1 > "$t/meant.txt"
