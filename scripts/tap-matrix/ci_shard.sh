@@ -71,7 +71,7 @@ for m in $methods; do
   t0=$(date +%s)
   bash "$here/sim_session.sh" method "$m" || log "$m: failures or faults (in the results; the record judges them)"
   cp "$work/methods.jsonl" "$out/methods.jsonl.new" 2>/dev/null && mv "$out/methods.jsonl.new" "$out/methods.jsonl"
-  printf '{"method":"%s","seconds":%d}\n' "$m" $(( $(date +%s) - t0 )) >> "$out/timings.jsonl"
+  printf '{"method":"%s","seconds":%d,"load":"%s"}\n' "$m" $(( $(date +%s) - t0 )) "$(uptime | sed 's/.*load average[s]*: *//; s/[ ,].*//')" >> "$out/timings.jsonl"
   grep -q "\"method\": \"$m\"" "$out/methods.jsonl" || { note; log "$m left no exit status"; exit 1; }
   note; run=$((run + 1))
 done

@@ -309,8 +309,14 @@ def main():
         "tileTimes": times,
         "resets": [{"group": r.get("group"), "detail": r.get("detail"), "facts": r.get("facts")} for r in resets],
     }
+    record["standsFor"] = "a release" if ci is not None else "one PR's own proof, never a release (run on the Mac alone)"
     if ci is not None:   # the workflow run that made it: check_record.py verifies it against GitHub
         record["ci"] = {k: v for k, v in ci.items() if k != "faults"}
+        # How many of the cases ran where: counted from the very results "cases" counts, never from the plan.
+        surface = {g["id"]: g["surface"] for g in cases["groups"]}
+        ran = [r for v in by_row.values() for r in v]
+        record["ranOn"] = {place: {"cases": len(here), "surfaces": sorted({surface.get(r.get("group"), "?") for r in here})}
+                           for place in ("github", "mac") for here in [[r for r in ran if r.get("place") == place]]}
     if scope is not None:
         record["scope"] = args.scope
         record["scopeApproval"] = scope["approval"]

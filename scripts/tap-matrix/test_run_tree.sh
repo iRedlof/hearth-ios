@@ -124,7 +124,7 @@ full_setup() {   # full_setup <run.sh>: the throwaway repo again, now with every
   setup "$1"; plists OLD 1; mkdir -p "$t/cache"; rm -rf "$t/calls" "$t/hangs" "$t/build.who" "$t/dd" "$locks"/* "$t/evidence"; : > "$t/calls"; mkdir -p docs/tap-matrix
   cp scripts/tap-matrix/cases.py scripts/tap-matrix/coverage.py; cp scripts/tap-matrix/cases.py scripts/tap-matrix/build_identity.py
   printf 'import os\ndef known_allowed(entry, scope): return False\nif __name__ == "__main__": open(os.environ["T"] + "/calls", "a").write("RECORD\\n")\n' > scripts/tap-matrix/record.py
-  cp "$here/scope_rows.py" "$here/symptoms.py" "$here/release_xcode.py" scripts/tap-matrix/
+  cp "$here/scope_rows.py" "$here/symptoms.py" "$here/release_xcode.py" "$here/ci_part.py" scripts/tap-matrix/
   mkdir -p .github/workflows; cp "$here/../../docs/tap-matrix/release-xcode.json" docs/tap-matrix/; cp "$here/../../.github/workflows/ios-release.yml" .github/workflows/
   printf 'echo "$*" >> "$T/calls"; echo "ROWS=$TAPMATRIX_SCOPE_ROWS" >> "$T/calls"\n[ "${HANG_AT:-}" = "$*" ] && { hang & hang; }\n[ "${SWAP_AT:-}" = "$*" ] && swap "$SWAP"\n[ "$*" = teardown ] && { for p in $(cat "$T/hangs" 2>/dev/null); do ! kill -0 "$p" 2>/dev/null || echo "the Simulator was deleted while the step still ran" >> "$T/early"; done; sleep 1; echo TEARDOWN-DONE >> "$T/calls"; }\n[ "${FAIL_AT:-}" != "$*" ]\n' > scripts/tap-matrix/sim_session.sh
   echo '{"groups":[{"id":"g","surface":"s","method":"testLast"}]}' > docs/tap-matrix/cases.json; echo '{"rows":[{"id":"R-IN"},{"id":"R-OUT"}]}' > docs/tap-matrix/intent-table.json; echo '{"rows":{}}' > docs/tap-matrix/known-failing.json
@@ -158,6 +158,7 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
   full_setup "$1"; fails=0
   check "an unchanged toolchain: the run finishes and writes its record" 0 "toolchain: Xcode 27.0 Build version OLD, CoreSimulator 1" "RUN VOID" -- full
   expect "... it recorded" called RECORD
+  expect "... what it found is kept in a folder of its own, for a later split run to name" bash -c "grep -q '\"part\": \"local\"' '$t/evidence'/*/local-*/part.json"
   expect "the lock notes hold a time, not a literal \$(date)" bash -c "grep -Eq 'released [0-9:]{8}' '$t/build.who' && ! grep -q 'date +' '$t/build.who' '$locks'/*.who"
   total=$fails; fails=0; caught && return 1
   caught && return 1
@@ -167,6 +168,10 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
   check "... and a recorded one isn't started" 2 "a recorded run would be refused by the gate" - -- recorded
   expect "... nothing was built" not called BUILD
   expect "... and nothing recorded" not called RECORD
+  caught && return 1
+  full_setup "$1"
+  check "a part whose build can't be fetched stops" 1 "run 77's build can't be used" - -- env -u TAPMATRIX_EVIDENCE_ROOT T="$t" PATH="$bin:$PATH" bash scripts/tap-matrix/run.sh --part 77
+  expect "... and is no attempt: nothing was tapped" bash -c "[ -d '$t/evidence' ] && [ -z \"\$(find '$t/evidence' -name 'attempt-*')\" ]"
   caught && return 1
   # (Only on the real file: a whole run.) The stub record.py writes no file, so only how far it got is checked.
   [ -z "${VERBOSE:-}" ] || { full_setup "$1"; plists 27A266a 1; recorded > "$t/out" 2>&1; sed -n 's/^TAPMATRIX-DIR //p' "$t/out" >> "$made"
@@ -314,6 +319,8 @@ VERBOSE=1 toolchain_suite "$here/run.sh"; real=$?
 suite() { toolchain_suite "$1"; }   # the mutants below answer to the toolchain checks
 mutant "a recorded run by another Xcode starts" '[ "$record" = 0 ] || { log "a recorded run would be refused by the gate; not started (--no-record to try)"; exit 2; }' ':'
 mutant "the release's Xcode not looked at" 'if [ -z "$part" ] && ! other=' 'if false && ! other='
+mutant "a run's findings aren't kept" 'mkdir -p "$ledger"; keep_ledger; fi' 'ledger=""; fi'
+mutant "a part that never started counts as an attempt" '|| rm -rf "$partdir"' '|| true'
 mutant "no check after the build" 'same_toolchain "after the build"' 'true'
 mutant "no check between methods" 'same_toolchain "before $m"' 'true'
 mutant "no check at the end" 'same_toolchain "at the end"' 'true'

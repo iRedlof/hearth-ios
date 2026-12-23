@@ -133,7 +133,8 @@ fi
 # Per run (two runs of one commit never share a Simulator or state); the DerivedData per commit.
 work="/tmp/tapmatrix-run-$run_id"; dd="/Volumes/xHome/DevCache/tapmatrix-dd/$short"; data="$work/data"; certs="$work/certs"
 echo "TAPMATRIX-DIR $work"
-evidence="${TAPMATRIX_EVIDENCE_ROOT:-/Volumes/xHome/Github/hearth-task-artifacts/tap-matrix/runs}/$short"
+runs_root=/Volumes/xHome/Github/hearth-task-artifacts/tap-matrix/runs
+evidence="${TAPMATRIX_EVIDENCE_ROOT:-$runs_root}/$short"
 device_type="${TAPMATRIX_DEVICE:-iPhone 17 Pro}"
 partdir=""
 if [ -n "$part" ]; then
@@ -149,9 +150,21 @@ started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 log() { echo "[tap-matrix $(date +%H:%M:%S)] $*"; }
 # However it ends: the timer goes, and the Simulator if one was made (a no-op before that).
 timer=""; session=0
+# What every run here found stays, each in a folder of its own, wherever its evidence goes: a later split run of this
+# commit has to name it (ci_runs.py history). A part's own folder is that already. The Simulator starts only after it exists.
+ledger=""
+keep_ledger() {
+  [ -n "$ledger" ] || return 0
+  cp "$evidence"/results*.jsonl "$ledger/" 2>/dev/null || true; cp "$work"/methods.jsonl "$work"/runner-*.jsonl "$ledger/" 2>/dev/null || true
+  touch "$ledger/results.jsonl" "$ledger/methods.jsonl"
+  python3 -I scripts/tap-matrix/ci_part.py local --dir "$ledger" --expected "$work/expected-methods.txt" --sha "$sha" --started "$started" $([ ! -f "$evidence/VOID.txt" ] || echo --void)
+}
 finish() {
   [ -z "$timer" ] || stop_tree "$timer"; timer=""
   [ "$session" = 0 ] || bash scripts/tap-matrix/sim_session.sh teardown; session=0
+  keep_ledger
+  # Before part.json there was no Simulator, so nothing was tapped: that was no attempt at the part.
+  [ -z "$partdir" ] || [ -f "$partdir/part.json" ] || rm -rf "$partdir"
 }
 # A stop: the running step with everything under it, then the Simulator, then the locks. No later step starts.
 # While $stopping exists, the shell under lockf keeps the locks and starts nothing.
@@ -195,6 +208,7 @@ if [ -z "$part" ] && ! other="$(python3 -I scripts/tap-matrix/release_xcode.py -
   log "THIS RUN CAN'T COUNT FOR A RELEASE: ${other#release_xcode: }. For one that counts: tap-matrix-sim.yml, with or without this Mac's part"
   [ "$record" = 0 ] || { log "a recorded run would be refused by the gate; not started (--no-record to try)"; exit 2; }
 fi
+[ "$record" = 0 ] || log "its record is one PR's own proof; a release counts only on tap-matrix-sim.yml's"
 # Free space, before anything is built. The Simulator and its temporary files must be on the Mac's own disk
 # (simctl can't use another volume); the build and the evidence are on xHome. A disk that fills mid-run fails
 # taps for no reason of the app's, and a recorded run can't be resumed.
@@ -297,6 +311,7 @@ if [ -n "$part" ]; then methods="$(python3 -I scripts/tap-matrix/ci_part.py meth
 printf '%s\n' $methods > "$work/expected-methods.txt"; rm -f "$work/methods.jsonl"
 [ -z "$partdir" ] || touch "$partdir/results.jsonl" "$partdir/methods.jsonl"   # a missing one later is a fault, not "nothing ran"
 part_note
+if [ -z "$partdir" ]; then ledger="$runs_root/$short/local-$run_id"; mkdir -p "$ledger"; keep_ledger; fi
 session=1   # from here a Simulator may exist: every end deletes it (finish)
 set +e
 session_rc=0
@@ -306,7 +321,7 @@ bash scripts/tap-matrix/sim_session.sh stub || { log "stub failed"; exit 1; }
 for m in $methods; do
   same_toolchain "before $m"
   heavy "tap-matrix $short $m" bash scripts/tap-matrix/sim_session.sh method "$m" || session_rc=1
-  if [ -n "$partdir" ]; then cp "$work/methods.jsonl" "$partdir/methods.jsonl" 2>/dev/null; part_note; fi
+  if [ -n "$partdir" ]; then cp "$work/methods.jsonl" "$partdir/methods.jsonl" 2>/dev/null; part_note; else keep_ledger; fi
 done
 same_toolchain "at the end"
 finish; trap - EXIT

@@ -5,7 +5,8 @@
 #
 # Commits every attempt of the part (part.json, results.jsonl, methods.jsonl, and what each
 # method wrote as it went, runner-<method>.jsonl; no log, no picture) to a branch of its
-# own, tap-matrix-part/<run id>, with no parent and nothing else in it, and prints the commit the joining run reads.
+# own, tap-matrix-part/<run id>, with no parent and nothing else in it but mac-history.json (this Mac's other runs of
+# the commit, by result: ci_runs.py), and prints the commit the joining run reads.
 # Results name rows, labels of the demo house and times. Anything that looks like this Mac's own paths is refused:
 # the repository is public. The branch is never overwritten.
 set -euo pipefail
@@ -24,6 +25,10 @@ for d in "$root"/attempt-*; do
     git update-index --add --cacheinfo "100644,$(git hash-object -w "$d/$f"),mac-a$n/${f#logs/}"
   done
 done
+# What else this Mac ran at this commit, by name and result: GitHub can't list that.
+python3 -I scripts/tap-matrix/ci_runs.py history --root "${root%/*}" --run "$run" --out "$t/mac-history.json" | sed 's/^/publish_part: also run here: /'
+if grep -qE '/Users/|/Volumes/|/private/' "$t/mac-history.json"; then echo "publish_part: the Mac's history names a path of this Mac: not published"; exit 1; fi
+git update-index --add --cacheinfo "100644,$(git hash-object -w "$t/mac-history.json"),mac-history.json"
 tree="$(git write-tree)"
 commit="$(git commit-tree "$tree" -m "tap matrix: the Mac's part of run $run at $sha")"
 echo "publish_part: $(git ls-tree -r --name-only "$commit" | wc -l | tr -d ' ') files from $(ls -d "$root"/attempt-* | wc -l | tr -d ' ') attempt(s)"

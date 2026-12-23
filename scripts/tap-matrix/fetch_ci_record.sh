@@ -27,6 +27,10 @@ r = json.load(open(sys.argv[1])); c = r["ci"]
 print(f"record {r['sha'][:12]}: {r['result']} · run {c['runId']} attempt {c['runAttempt']} · {c['shardCount']} shards"
       + (f" of run {c['shardsRunId']}" if c.get("shardsRunId", c["runId"]) != c["runId"] else "")
       + (" · with the Mac's part" if c.get("mac") else ""))
+need = {e["runId"]: {"attempt": e["attempt"], "failed": e["failures"], "reason": "", "reviewer": ""}
+        for e in (c.get("otherRuns") or []) + ((c.get("mac") or {}).get("otherRuns") or []) if e["failures"]}
+if need:
+    print(f"the gate refuses it until releases/ios/{r['sha']}.reasons.json answers for these runs (plan.md §4.1):\n" + json.dumps(need, indent=1))
 PY
 mkdir -p releases/ios
 [ ! -e "releases/ios/$sha.json" ] || { echo "fetch_ci_record: releases/ios/$sha.json exists (a record is never overwritten)"; exit 1; }

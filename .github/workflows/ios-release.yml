@@ -45,7 +45,7 @@ jobs:
         with:
           persist-credentials: false
           # The tap-matrix gate walks history: a record for an ancestor counts only when nothing but
-          # releases/ios/ changed since.
+          # its own file and its reasons (releases/ios/<sha>.json, <sha>.reasons.json) changed since.
           fetch-depth: 0
 
       # A release is main's latest commit, never an older one or a branch.

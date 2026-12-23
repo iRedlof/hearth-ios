@@ -9,7 +9,8 @@ only if, checked against GitHub here:
   workflow's commit, and the record's run id and attempt as the run that signed it;
 - that run attempt is the workflow's, ran on the record's commit, and concluded `success`;
 - its jobs: `plan`, `build` and `assemble` passed, and exactly the record's `shardCount` shard jobs
-  (`shard k/N`) exist, each concluded `success`, the same jobs (ids) the record names.
+  (`shard k/N`) exist, each concluded `success`, the same jobs (ids) the record names; the plan, the build and
+  every shard ran on GitHub's machines (the attestation speaks only for the job that signed).
 A record that also holds a Mac part was signed by a later run of the same workflow (`join`), at the same commit:
 then the run that signed it and the run whose shards it holds are both checked. The Mac's part itself is taken as a
 Mac record always was: from the Mac's own word, bound to the products' hashes. The record names it (`ci.mac`), and
@@ -20,6 +21,15 @@ Standard library only; it calls `gh` (GH_TOKEN, `actions: read`) and git.
 import json, os, subprocess, tempfile
 
 WORKFLOW = ".github/workflows/tap-matrix-sim.yml"
+
+
+HOSTED = "GitHub Actions"   # the runner group of GitHub's own machines, whatever label a job asked for
+
+
+def elsewhere(job):
+    """[why] when the job didn't run on a machine of GitHub's, else []."""
+    group = job.get("runner_group_name")
+    return [] if group == HOSTED else [f"ran on {job.get('runner_name') or 'no runner'!r} of group {group!r}, not on a machine of GitHub's"]
 
 
 def _gh(*args):
@@ -80,7 +90,7 @@ def run_jobs(slug, x, run_id, attempt, what):
 def passed_job(names, name):
     got = names.get(name, [])
     if len(got) == 1 and got[0].get("conclusion") == "success":
-        return []
+        return [f"its {name} job {why}" for why in elsewhere(got[0])]
     return [f"its {name} job didn't pass ({[g.get('conclusion') for g in got] or 'missing'})"]
 
 
@@ -108,6 +118,7 @@ def run_refusals(slug, x, ci):
             out.append(f"shard {k}/{n}: {len(got)} jobs in its run (exactly 1 needed)"); continue
         if got[0].get("conclusion") != "success":
             out.append(f"shard {k}/{n}: its job concluded {got[0].get('conclusion')!r}")
+        out += [f"shard {k}/{n}: its job {why}" for why in elsewhere(got[0])]
         if listed[k].get("jobId") != got[0].get("id"):
             out.append(f"shard {k}/{n}: the record's job {listed[k].get('jobId')} isn't the run's ({got[0].get('id')})")
         elif listed[k].get("conclusion") != "success":

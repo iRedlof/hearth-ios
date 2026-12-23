@@ -44,8 +44,9 @@ json.dump(r, open(out, "w"))
 PY
 }
 commit_rec() { git add -A; git commit -qm "$1"; git rev-parse HEAD; }
+proof=--pr-proof   # these records are the Mac's own; the rules are the same ones (a hosted record's: test_ci.sh)
 expect() {
-  if GITHUB_STEP_SUMMARY="$o/summary.md" python3 -I "$gate/check_record.py" "$2" --repo "$t" > "$o/out.txt" 2>&1; then got=0; else got=1; fi
+  if GITHUB_STEP_SUMMARY="$o/summary.md" python3 -I "$gate/check_record.py" "$2" --repo "$t" $proof > "$o/out.txt" 2>&1; then got=0; else got=1; fi
   if [ "$got" = "$1" ]; then echo "ok   $3"; else echo "FAIL $3 (exit $got, wanted $1)"; cat "$o/out.txt"; exit 1; fi
 }
 reset() { git checkout -q "$x" 2>/dev/null; git checkout -q -B "case-$RANDOM"; mkdir -p releases/ios; }
@@ -59,6 +60,7 @@ expect 1 "$x" "no record is refused"
 reset; rec "releases/ios/$x.json"; y="$(commit_rec record)"
 expect 0 "$y" "a passing record covers its record-only child"
 grep -q "R-3: substitute: approved by glimpse-82, 2026-12-20" "$o/summary.md" && echo "ok   I2: the approved substitute is printed with its sign-off in the job summary" || { echo "FAIL I2 summary"; exit 1; }
+proof=""; expect_why 1 "$y" "a Mac's own record never counts for a release" "one PR's proof, never a release's"; proof=--pr-proof
 echo more >> app.swift; z="$(commit_rec code)"
 expect 1 "$z" "a code change after the run is refused"
 reset; rec "releases/ios/$x.json" 'r["result"]="failed"'; expect 1 "$(commit_rec bad)" "a failing record is refused"
@@ -208,7 +210,7 @@ rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-pin-ok)" "pinn
 sed 's/if f and f not in pinned and not any/if f and not any/' "$gate/check_record.py" > "$o/mut.py"; cp "$gate"/{record,release_xcode,scope_pins,symptoms,tile_times}.py "$o/"
 grep -q 'if f and not any' "$o/mut.py" || { echo "FAIL the mutant wasn't made"; exit 1; }
 x="$xp"; reset; rec "releases/ios/$x.json" "$SC" "$AP"; ym="$(commit_rec sc-pin-mut)"
-if python3 -I "$o/mut.py" "$ym" --repo "$t" > /dev/null 2>&1; then echo "FAIL mutant (pinned files not exempt from the path check) not caught"; exit 1
+if python3 -I "$o/mut.py" "$ym" --repo "$t" --pr-proof > /dev/null 2>&1; then echo "FAIL mutant (pinned files not exempt from the path check) not caught"; exit 1
 else echo "ok   mutant caught: a pinned file not exempted from the path check is refused"; fi
 x="$xp"; reset; echo later >> mixed.swift; git add -A; git commit -qm edit-pinned; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-pin-bad)" "pinned: a later edit to a pinned file is refused" "pinned file mixed.swift changed"
@@ -289,7 +291,7 @@ import sys; s = open(sys.argv[1]).read(); old = "            if prev_digest:\n  
 assert old in s; open(sys.argv[2], "w").write(s.replace(old, "            prev_digest, prev_entries, broken = None, [], None\n            continue"))
 PY
 # (the real gate refuses BRK_SHA; the mutant must ACCEPT it, which is how the test above catches it)
-if python3 -I "$o/mutb/check_record.py" "$BRK_SHA" --repo "$t" > /dev/null 2>&1; then echo "ok   mutant caught: a break treated as a reset (it would pass the record)"
+if python3 -I "$o/mutb/check_record.py" "$BRK_SHA" --repo "$t" --pr-proof > /dev/null 2>&1; then echo "ok   mutant caught: a break treated as a reset (it would pass the record)"
 else echo "FAIL mutant (a break is a reset) changes nothing: the test can't tell"; exit 1; fi
 # A reconfirmation reused: X->Y (entry), Y->X (entry), X->Y again with no NEW entry: refused.
 x="$xs2"; reset
@@ -312,7 +314,7 @@ expect_why 1 "$REUSE" "a re-digest that reuses an earlier reconfirmation (none a
 mkdir -p "$o/mutr"; cp "$gate"/{check_record,record,release_xcode,symptoms,tile_times}.py "$o/mutr/"
 sed 's/ and e not in prev_entries for e in entries)/ for e in entries)/' "$here/scope_pins.py" > "$o/mutr/scope_pins.py"
 [ "$(grep -c 'e not in prev_entries' "$o/mutr/scope_pins.py")" = 0 ] || { echo "FAIL the mutant wasn't made"; exit 1; }
-if python3 -I "$o/mutr/check_record.py" "$REUSE" --repo "$t" > /dev/null 2>&1; then echo "ok   mutant caught: dropping 'e not in prev_entries' (it would pass the record)"
+if python3 -I "$o/mutr/check_record.py" "$REUSE" --repo "$t" --pr-proof > /dev/null 2>&1; then echo "ok   mutant caught: dropping 'e not in prev_entries' (it would pass the record)"
 else echo "FAIL mutant (reused reconfirmation) changes nothing: the test can't tell"; exit 1; fi
 # A broken-then-restored approval that reuses an OLDER reconfirmation (already there before the break): refused.
 x="$xs2"; reset
@@ -379,8 +381,8 @@ reset; rec "releases/ios/$x.json" 'del r["build"]["xcode"]'
 expect_why 1 "$(commit_rec no-xcode)" "a record that doesn't say what built it is refused" "built with Xcode None"
 reset; rec "releases/ios/$x.json"; y="$(commit_rec record)"
 export GITHUB_WORKFLOW_REF="iRedlof/hearth-ios/.github/workflows/ios-release.yml@refs/heads/main"   # no Xcode 27A266a here
-expect_why 1 "$y" "in the release workflow, another Xcode than the pinned one is refused" "this release would be built with Xcode"
-unset GITHUB_WORKFLOW_REF
+proof=""; expect_why 1 "$y" "in the release workflow, another Xcode than the pinned one is refused" "this release would be built with Xcode"
+proof=--pr-proof; unset GITHUB_WORKFLOW_REF
 # The pin and the workflow change only together.
 for change in 's#/Applications/Xcode_27.app#/Applications/Xcode_27.3.app#' '1,/DEVELOPER_DIR:/s#/Applications/Xcode_27.app#/Applications/Xcode_27.3.app#' '1,/DEVELOPER_DIR:/{/DEVELOPER_DIR:/d;}'; do
   git checkout -q "$x"; git checkout -q -B "moved-$RANDOM"; sed -i.bak "$change" .github/workflows/ios-release.yml; rm .github/workflows/*.bak

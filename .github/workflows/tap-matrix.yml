@@ -6,9 +6,8 @@ name: Tap-matrix guard
 # - the compiled table, cases.json and the generated XCUITest methods are current;
 # - the release gate's own tests (check_record.py), the guard's own tests, and the Simulator-only
 #   checks pass (the Android gate review's C1, I1-I4).
-# The Simulator half runs on hosted runners, sharded (tap-matrix-sim.yml, an attested record), or on
-# the Mac (scripts/tap-matrix/run.sh, the fallback); either way releases/ios/<sha>.json lands through
-# a record-only PR, and ios-release.yml requires it before it builds or uploads anything.
+# The Simulator half runs on hosted runners, sharded, some of it on the Mac if asked (tap-matrix-sim.yml,
+# an attested record; run.sh alone is one PR's own proof). releases/ios/<sha>.json lands through a record-only PR, and ios-release.yml requires it before it builds or uploads anything.
 
 on:
   pull_request:
