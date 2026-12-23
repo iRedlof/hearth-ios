@@ -351,8 +351,10 @@ BEACON = {
                ("CPB-IDLE-PILL", key(PILL_JOIN), dict(AUTO_JOIN_STEP, sameStepAs="CPB-IDLE-JOINAUTO")),
                ("CPB-AUTOSTEP-CANCEL", ANSWER("Join and start Auto", "Cancel"), expect("closes")),
                ("CPB-AUTOSTEP-CANCEL", ANSWER(PILL_JOIN, "Cancel"), expect("closes"))],
-    "X-update-hearth": [("CPB-UPDATE", key(OPEN), expect("opensUrl", url="itms-beta://"))],
-    "X-update-brain": [("CPB-UPDATE", key(OPEN), expect("opensUrl", url="hearth://brain-page"))],
+    # QA-105 (#294, #302): each key by its own name. TestFlight's own link needs a TestFlight install; any other build, a Simulator's
+    # too, opens Hearth's TestFlight page (UpdateSource.swift).
+    "X-update-hearth": [("CPB-UPDATE", key("Update Hearth"), expect("opensUrl", url="https://testflight.apple.com/join/"))],
+    "X-update-brain": [("CPB-UPDATE", key("Open Hearth Brain"), expect("opensUrl", url="hearth://brain-page"))],
     "X-waiting": [("CPB-WAITING", key(OPEN), OPEN_CP)],
     "B-signed-out": [("CPB-SIGNEDOUT", key("Open Hearth Brain"), expect("opensUrl", url="hearth://brain-page")),
                      ("CPB-SIGNEDOUT-PILL", key("Auto off. Sign in to start Auto"), expect("opensUrl", url="hearth://brain-page"))],
@@ -434,8 +436,8 @@ LA_KEYS = {
                             ("LA-07-LEAVE", key("Leave"), LEAVE_STEP),
                             ("LA-17-LEAVE", LA_ANSWER("Leave", LEAVE_STEP), expect("sends", command="leave")),
                             ("LA-17-NOTYET", ANSWER("Leave", "Not yet"), expect("closes"))],
-    "08-offer-snoozes-unknown": [("LA-08-SECOND", key("Snooze"), SNOOZE_STEP),
-                                 ("LA-04-ACCEPT", key("Accept now"), ACCEPT_STEP), ("LA-07-LEAVE", key("Leave"), LEAVE_STEP)],   # the table lists 08 on both
+    # The second key is Snooze (LA-08-SECOND, F-105 Q5, QA-104), so there is no Leave here: LA-07-LEAVE is tapped on 07.
+    "08-offer-snoozes-unknown": [("LA-08-SECOND", key("Snooze"), SNOOZE_STEP), ("LA-04-ACCEPT", key("Accept now"), ACCEPT_STEP)],
     "10-offer-excluded": [("LA-10-SNOOZE", key("Snooze"), SNOOZE_STEP)],
     "18-offer-time-up": [("LA-18-OPEN", key(LA_OPEN), OPEN_CP), ("LA-18-LEAVE", key("Leave"), LEAVE_STEP)],
     "19-snoozed": [("LA-19-REJOIN", key("Rejoin"), REJOIN_STEP),
@@ -550,7 +552,7 @@ def la_command_flows(mode, key_, step_, answer, command, minutes, retry, retry_r
 # taps by position because the Lock Screen exposes no labels (probe P2).
 LA_STAGE_KEYS = {
     "02-in-line": ["Leave"], "04-offer": ["Accept now", "Snooze"], "07-offer-no-snoozes": ["Accept now", "Leave"],
-    "08-offer-snoozes-unknown": ["Accept now", "Leave"], "10-offer-excluded": ["Snooze"],
+    "08-offer-snoozes-unknown": ["Accept now", "Snooze"], "10-offer-excluded": ["Snooze"],
     "18-offer-time-up": [LA_OPEN, "Leave"], "19-snoozed": ["Rejoin", "Leave"], "20-on-hold": [LA_OPEN, "Snooze"],
     "21-not-charging": ["Keep charging", "I'm done"], "23-charging": ["Stop"], "27-complete": [LA_OPEN],
     "X-offer-no-deadline": ["Check again", "Leave"], "X-lapsed": ["Sign in", LA_OPEN], "X-canstop-false": [LA_OPEN],
@@ -606,12 +608,11 @@ def island_answers(label, step_):
 for sid_, items_ in ISLAND_MORE.items():
     ISLAND[sid_] = [("DI-X-KEYS", key(label), DI_STEP(e) if e.get("outcome") == "step" else e) for label, e in items_] \
         + [c for label, e in items_ if e.get("outcome") == "step" for c in island_answers(label, e)]
-# The stages left, each key once, as the live card has them (LA_STAGE_KEYS: 08 has Leave beside Accept now, not the widget's
-# Snooze). Their keys are read as a full list, so one too many or too few fails.
+# The stages left, each key once, as the live card has them (LA_STAGE_KEYS). Their keys are read as a full list, so one too many or too few fails.
 # NOT tapped on these: any answer, text, blank space, edge, and the compact island.
 ISLAND_KEYS = {
     "04-offer-check-failed": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)], "06-offer-shared-busy": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)],
-    "08-offer-snoozes-unknown": [("Accept now", ACCEPT_STEP), ("Leave", LEAVE_STEP)], "09-offer-no-level": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)],
+    "08-offer-snoozes-unknown": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)], "09-offer-no-level": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)],
     "22-unplugged": [("Keep charging", expect("sends", command="still")), ("I'm done", DONE_STEP)], "28-overdue": [(OPEN, OPEN_CP)],
     "X-hold-up": [(OPEN, OPEN_CP), ("Leave", LEAVE_STEP)], "X-prompt-up": [(OPEN, OPEN_CP)], "X-snooze-up": [(OPEN, OPEN_CP), ("Leave", LEAVE_STEP)],
 }

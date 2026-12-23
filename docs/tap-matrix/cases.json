@@ -11330,13 +11330,13 @@
     {
      "expect": {
       "outcome": "opensUrl",
-      "url": "itms-beta://"
+      "url": "https://testflight.apple.com/join/"
      },
      "id": "cpb:X-update-hearth#0",
      "row": "CPB-UPDATE",
      "target": {
       "kind": "key",
-      "label": "Open the ChargePoint app"
+      "label": "Update Hearth"
      }
     }
    ],
@@ -11374,7 +11374,7 @@
     ]
    },
    "expectLabels": [
-    "Open the ChargePoint app"
+    "Update Hearth"
    ],
    "gated": [
     {
@@ -11402,7 +11402,7 @@
      "row": "CPB-UPDATE",
      "target": {
       "kind": "key",
-      "label": "Open the ChargePoint app"
+      "label": "Open Hearth Brain"
      }
     }
    ],
@@ -11440,7 +11440,7 @@
     ]
    },
    "expectLabels": [
-    "Open the ChargePoint app"
+    "Open Hearth Brain"
    ],
    "gated": [
     {
@@ -12547,22 +12547,6 @@
       "kind": "key",
       "label": "Accept now"
      }
-    },
-    {
-     "expect": {
-      "all": [
-       "Tap Leave again to give up your place",
-       "Not yet",
-       "Leave"
-      ],
-      "outcome": "step"
-     },
-     "id": "la:08-offer-snoozes-unknown#2",
-     "row": "LA-07-LEAVE",
-     "target": {
-      "kind": "key",
-      "label": "Leave"
-     }
     }
    ],
    "discover": {
@@ -12608,7 +12592,6 @@
    },
    "expectLabels": [
     "Accept now",
-    "Leave",
     "Snooze"
    ],
    "gated": [
@@ -12619,10 +12602,10 @@
      "target": "^key Accept\\ now$"
     },
     {
-     "label": "Leave",
-     "row": "LA-07-LEAVE",
+     "label": "Snooze",
+     "row": "LA-08-SECOND",
      "ruling": "a key this stage draws",
-     "target": "^key Leave$"
+     "target": "^key Snooze$"
     }
    ],
    "id": "la:08-offer-snoozes-unknown",
@@ -12630,7 +12613,7 @@
    "seed": {
     "keys": [
      "Accept now",
-     "Leave"
+     "Snooze"
     ],
     "stage": "08-offer-snoozes-unknown"
    },
@@ -20297,7 +20280,9 @@
      "expect": {
       "all": [
        "Not yet",
-       "Leave"
+       "10 min",
+       "30 min",
+       "60 min"
       ],
       "outcome": "step"
      },
@@ -20305,7 +20290,7 @@
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
-      "label": "Leave"
+      "label": "Snooze"
      }
     }
    ],
@@ -20313,7 +20298,7 @@
    "method": "testIslandKeys00",
    "onlyKeys": [
     "Accept now",
-    "Leave"
+    "Snooze"
    ],
    "seed": {
     "stage": "08-offer-snoozes-unknown"
@@ -48725,5 +48710,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "6dde0e3a8a06b49a9804d41e3b6dc142a1145ad9a175a89a471fff8225cbef3d"
+ "tableSha256": "eefbe15a72dee90b965c59dcf0f0124df5bdd92ea20c7e9a667f3f1cb3d64aee"
 }

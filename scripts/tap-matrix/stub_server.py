@@ -482,7 +482,10 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             ha_code = STATE["ha"]
         if ha_code != 200 and (p.startswith("/api/") or p == "/auth/token"):
-            # Home Assistant signed out (401) or down (5xx): every HA and brain call says so.
+            # Home Assistant signed out (401) or down (5xx): every HA and brain call says so. A refused renewal is Home Assistant's own
+            # reply: from any other body Hearth reads "unavailable", never "Sign in" (#305, QA-186).
+            if ha_code == 401 and p == "/auth/token":
+                return self.reply(400, {"error": "invalid_grant"})
             return self.reply(ha_code, {"message": f"tap-matrix stub HA {ha_code}"})
         ha = DATA["ha"]
         if p == "/api/":
