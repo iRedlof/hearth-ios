@@ -1493,6 +1493,12 @@ def cases():
               [("APP-HOME-GETSTARTED", A({"appTap": "Step 1 of 1", "at": [0.9, 0.5]}), expect("appShows", all=["Tap Edit, then Add Widget"])),
                ("APP-HOME-GETSTARTED-ROW", A({"appTap": "Step 1 of 1", "at": [0.5, 0.5]}),
                 expect("appAbsent", all=["Tap Edit, then Add Widget"], still=["Step 1 of 1"], screen="home"))])
+    # QA-340: a setting on this phone, tapped on its switch and on its row's words; then its page is left and opened again.
+    SAFETY = lambda part: A(MARK, {"settingTap": "Disarm & unlock", "part": part}, {"appTap": "Done"}, {"wait": 1}, {"appTap": "Alarm"},
+                            {"settingRead": "Disarm & unlock"}, args=["-widgetPage", "alarm"])
+    add_group("app:safety-switch", "testAppSafetySwitch", "app", {},
+              [("APP-WIDGETPAGE-SAFETY", SAFETY("switch"), expect("appNoSend", kept="changed")),
+               ("APP-WIDGETPAGE-SAFETY-WORDS", SAFETY("words"), expect("appNoSend", kept="same"))])
     # ChargePoint widget: one group per stage; two stages per test method (each seed is a launch).
     stages = sorted(set(CP_KEYS) | set(CP_FLOWS))
     for i, sid in enumerate(stages):
@@ -2208,6 +2214,18 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNil(TapMatrix.appKey([title], refused: [row]), "a refused button's own title was tapped in its place")
         XCTAssertEqual(TapMatrix.appKey([row, title], refused: [match("Button", "Home Assistant, far", 1504)]), 0, "another button, off screen, blocked the row")
         XCTAssertNil(TapMatrix.appKey([]), "nothing resolved")
+        // A setting's switch, read from its picture (x 3): on, off, and what isn't one; then what counts as saved.
+        func column(_ parts: [(UInt8, Int)]) -> [UInt8] {{ parts.flatMap {{ [UInt8](repeating: $0.0, count: $0.1 * 3) }} }}
+        let onDrawn = TapMatrix.switchIn(column([(29, 30), (242, 5), (17, 18), (242, 5), (29, 30)]), scale: 3), offDrawn = TapMatrix.switchIn(column([(29, 20), (58, 28), (29, 40)]), scale: 3)
+        XCTAssertEqual(onDrawn?.on, true); XCTAssertEqual(onDrawn?.middle ?? 0, 44, accuracy: 0.01); XCTAssertEqual(offDrawn?.on, false); XCTAssertEqual(offDrawn?.middle ?? 0, 34, accuracy: 0.01)
+        for (parts, why) in [([(29, 88)], "an empty row"), ([(29, 30), (242, 28), (29, 30)], "a light block without a thumb"), ([(29, 30), (58, 12), (29, 46)], "a short grey piece"),
+                             ([(29, 10), (58, 14), (29, 6), (58, 8), (29, 50)], "two grey pieces"), ([(58, 88)], "a grey card"), ([(29, 40), (242, 6), (29, 42)], "a word")] as [([(UInt8, Int)], String)] {{
+            XCTAssertNil(TapMatrix.switchIn(column(parts), scale: 3), why)
+        }}
+        XCTAssertNil(TapMatrix.keptFault([true, false, false], want: "changed")); XCTAssertNil(TapMatrix.keptFault([true, false, false], want: "same")); XCTAssertNil(TapMatrix.keptFault([true, true, true], want: "same"))
+        XCTAssertNotNil(TapMatrix.keptFault([true, false, true], want: "changed"), "a switch that moved without saving"); XCTAssertNotNil(TapMatrix.keptFault([true, false, true], want: "same"))
+        XCTAssertNotNil(TapMatrix.keptFault([true, true, false], want: "same"), "a setting saved without showing it"); XCTAssertNotNil(TapMatrix.keptFault([true, true, true], want: "changed"), "a dead switch")
+        XCTAssertNotNil(TapMatrix.keptFault([true, false], want: "same"), "a page not read again"); XCTAssertNotNil(TapMatrix.keptFault([], want: "same"))
         // A row's own control: right of its title and level with it, never the next row's, never a button around the row.
         let rowTitle = CGRect(x: 82, y: 412, width: 90, height: 22)
         for (key, own) in [(CGRect(x: 324, y: 419, width: 46, height: 28), true), (CGRect(x: 324, y: 437, width: 46, height: 28), true), (CGRect(x: 324, y: 371, width: 46, height: 28), false),

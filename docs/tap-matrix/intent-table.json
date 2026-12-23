@@ -2539,6 +2539,24 @@
    "today": "as expected"
   },
   {
+   "context": "WidgetPage (Home alarm) · Safety",
+   "expected": "it moves, and what it shows is what is saved: the page left and opened again shows the same (the coordinator, 2026-12-22, on QA-340)",
+   "flag": "MISMATCH (QA-340)",
+   "id": "APP-WIDGETPAGE-SAFETY",
+   "section": "8. The app's main screens and sheets",
+   "target": "the \"Disarm & unlock\" switch itself",
+   "today": "read in the code: the switch moves by itself, and only the row around it saves"
+  },
+  {
+   "context": "WidgetPage (Home alarm) · Safety",
+   "expected": "what the switch shows is what is saved, whether or not the words act (the coordinator, 2026-12-22, on QA-340)",
+   "flag": "NEW (QA-340)",
+   "id": "APP-WIDGETPAGE-SAFETY-WORDS",
+   "section": "8. The app's main screens and sheets",
+   "target": "the words of the \"Disarm & unlock\" row",
+   "today": "read in the code: as expected"
+  },
+  {
    "context": "AddWidgetGallery",
    "expected": "the widget page / the HA page",
    "flag": "OK",

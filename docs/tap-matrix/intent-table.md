@@ -435,6 +435,8 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | APP-CPB-* | CpBrainAccountSection · unbound / bound / failed / paused | Set up, Pick, Sign-in, Place, Avoid shared, Excluded chargers (per-charger switches), Watch-only (turning off asks first), Auto switch, Accept offers, Alerts, Retry | each opens its sheet or sends its brain call to the stub | as expected | OK |
 | APP-CPDETAILS | CpDetailsSheet | ChargePoint settings | the ChargePoint page | as expected | OK |
 | APP-WIDGETPAGE-* | WidgetPage (each kind) | rename, Add / Remove, every Uses row → its picker, hidden lights, the ChargePoint rows, Disarm & unlock switch (biometric), Goodnight key, Card style | each opens its picker or sheet | as expected | OK |
+| APP-WIDGETPAGE-SAFETY | WidgetPage (Home alarm) · Safety | the "Disarm & unlock" switch itself | it moves, and what it shows is what is saved: the page left and opened again shows the same (the coordinator, 2026-12-22, on QA-340) | read in the code: the switch moves by itself, and only the row around it saves | MISMATCH (QA-340) |
+| APP-WIDGETPAGE-SAFETY-WORDS | WidgetPage (Home alarm) · Safety | the words of the "Disarm & unlock" row | what the switch shows is what is saved, whether or not the words act (the coordinator, 2026-12-22, on QA-340) | read in the code: as expected | NEW (QA-340) |
 | APP-GALLERY | AddWidgetGallery | a tile / Connect | the widget page / the HA page | as expected | OK |
 | APP-CARDSTYLE | CardStylePage | chips, pickers, switch, swatches | the preview changes and the widgets reload | as expected | OK |
 | APP-LIGHTS | AllLightsScreen | All off, per-row switch and brightness, the Hidden section | acts: explicit turn_on / turn_off to the stub HA | as expected | OK |

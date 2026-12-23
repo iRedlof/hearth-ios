@@ -214,6 +214,86 @@
    "cases": [
     {
      "expect": {
+      "kept": "changed",
+      "outcome": "appNoSend"
+     },
+     "id": "app:safety-switch#0",
+     "row": "APP-WIDGETPAGE-SAFETY",
+     "target": {
+      "args": [
+       "-widgetPage",
+       "alarm"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "switch",
+        "settingTap": "Disarm & unlock"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Alarm"
+       },
+       {
+        "settingRead": "Disarm & unlock"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "kept": "same",
+      "outcome": "appNoSend"
+     },
+     "id": "app:safety-switch#1",
+     "row": "APP-WIDGETPAGE-SAFETY-WORDS",
+     "target": {
+      "args": [
+       "-widgetPage",
+       "alarm"
+      ],
+      "kind": "flow",
+      "steps": [
+       {
+        "mark": true
+       },
+       {
+        "part": "words",
+        "settingTap": "Disarm & unlock"
+       },
+       {
+        "appTap": "Done"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "appTap": "Alarm"
+       },
+       {
+        "settingRead": "Disarm & unlock"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:safety-switch",
+   "method": "testAppSafetySwitch",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "all": [
        "Tap Leave again to give up your place",
        "Not yet",
@@ -46622,5 +46702,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "b3033dd1dfcb37eacfd550e6d3d57753cc1909766ee6f583aaf63d68ad20d25f"
+ "tableSha256": "f6abdcfdac07ff27379d956c8b68df1f150fcd8bced52fda091375b05b1c92ec"
 }

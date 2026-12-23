@@ -304,7 +304,7 @@ for gid, g in seeds.items():
             if "tapTwice" in s: assert set(s) - {"nth"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
             if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
             if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
-            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set())   # each beside the step it qualifies
+            kind = set(s) - {"sent"} - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part"} if "settingTap" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 # A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges by one function, and only once
@@ -322,6 +322,13 @@ for host in set(re.findall(r'"([a-z-]+)"', links.split("= [", 1)[1])) & {"thermo
     assert f'hearth://{host}"' in routes or f'"{host}"' in routes, ("the app routes no such link", host)
 assert not set(re.findall(r'"([A-Za-z-]+)": \[', links)) & {"reconnect", "homeAssistantPage", "widgetPage"}, "an intent opens these: no link comes"
 print("ok   a page's own link is waited for once the page is there, in both judges; nothing else is")
+# A setting (QA-340): read before and after its tap and on its page opened again, once by its switch and once by its row's words.
+kept = [c for g in seeds.values() for c in g["cases"] if "kept" in c["expect"]]
+assert [(c["row"], c["expect"]["kept"], [min(set(s) - {"part"}) for s in c["target"]["steps"]]) for c in kept] == [
+    (r, k, ["mark", "settingTap", "appTap", "wait", "appTap", "settingRead"]) for r, k in (("APP-WIDGETPAGE-SAFETY", "changed"), ("APP-WIDGETPAGE-SAFETY-WORDS", "same"))], kept
+assert "switchDrawn = []" in engine[engine.index("    private func runApp("):engine.index("    static func leavesState(")], "a case would judge the case before's switch"
+metrics = open("HearthKit/Sources/HearthKit/Design/HearthMetrics.swift", encoding="utf-8").read()
+for name, points in (("groupInset", 16), ("rowSidePadding", 16), ("switchW", 46), ("switchH", 28), ("switchThumb", 20)): assert f"{name}: CGFloat = {points}\n" in metrics, ("the switch is drawn elsewhere now", name)
 # A row whose title takes no touch: its switch or menu is tapped beside it; Get started's row at its key, and once away from it (F-104).
 titled = {l: [c["row"] for g in seeds.values() for c in g["cases"] for t in c["target"].get("steps") or [] if t.get("appTap") == l] for l in ("Watch-only", "Start hour")}
 assert titled == {"Watch-only": [], "Start hour": []}, titled
@@ -335,7 +342,7 @@ MADE = {"3 AM", "HBR7-14", "Step 1 of 1"}   # put together as the app runs: a ti
 for gid, g in seeds.items():
     for c in g["cases"]:
         for s in c["target"].get("steps") or []:
-            for label in (s.get("appTap"), s.get("appSwitch"), s.get("appBeside"), s.get("stripTap")):
+            for label in (s.get("appTap"), s.get("appSwitch"), s.get("appBeside"), s.get("settingTap"), s.get("settingRead"), s.get("stripTap")):
                 assert not label or label in MADE or f'"{label}"' in words, ("no source has this label", gid, c["row"], label)
 # Every tile of "Your widgets" once, and the words that prove its page are the app's own, never what another tile's case proves.
 strip = {c["target"]["steps"][0]["stripTap"]: c["expect"] for g in seeds.values() for c in g["cases"] if "stripTap" in (c["target"].get("steps") or [{}])[0]}

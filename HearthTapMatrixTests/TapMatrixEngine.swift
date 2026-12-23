@@ -637,7 +637,13 @@ final class TapMatrix {
                     // A row's one switch or menu, found by the row's title: the title itself takes no touch.
                     let titles = hearth.staticTexts.matching(NSPredicate(format: "label == %@", label))
                     guard titles.firstMatch.waitForExistence(timeout: 6) else { return false }
-                    guard tapAppKey(titles, name: "'\(label)'", beside: true) else { return false }
+                    guard tapAppKey(titles, name: "'\(label)'", then: { self.tapBeside($0, name: "'\(label)'") }) else { return false }
+                } else if let label = step["settingTap"] as? String {
+                    // A setting tapped on its switch, or on its row's words (`part`): read before and after, by what the switch draws.
+                    guard let part = step["part"] as? String, ["switch", "words"].contains(part) else { lastAmbiguity = "no part of the row named"; return false }
+                    guard settingRow(label, then: { self.tapSetting($0, on: part, name: "'\(label)'") }) else { return false }
+                } else if let label = step["settingRead"] as? String {
+                    guard settingRow(label, then: { self.readSetting($0, name: "'\(label)'") != nil }) else { return false }
                 } else if let label = step["stripTap"] as? String {
                     guard tapStripTile(label) else { return false }
                 } else if let label = step["alertTap"] as? String {
@@ -2584,6 +2590,7 @@ final class TapMatrix {
             }
             let seq = caseStart(); lastSeq = seq
             markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; lastAmbiguity = nil   // never an earlier case's reason
+            switchDrawn = []
             let ex = c["expect"] as? [String: Any] ?? [:]
             proofWords = (ex["all"] as? [String] ?? []) + (ex["resultAny"] as? [String] ?? [])
             proofBefore = nil
@@ -2641,6 +2648,10 @@ final class TapMatrix {
         // Effects that must NOT happen are judged at the end of the window.
         switch outcome {
         case "appNoSend": log = stubLog(since: seq); pass = frontmost() == "hearth" && Self.appNoSendPass(log)
+            if let want = expect["kept"] as? String {   // a setting on this phone: what its switch shows is what was saved
+                if let fault = Self.keptFault(switchDrawn, want: want) { pass = false; stillMiss = " \(fault)" }
+                else { stillMiss = " its switch: \(switchDrawn.map { $0 ? "On" : "Off" })" }
+            }
         case "appAbsent": pass = frontmost() == "hearth" && log.settingsSent == 0 && !(expect["all"] as? [String] ?? []).contains(where: appHasText)   // anywhere, even below the fold
             // `still`: what must be there instead (a closed sheet's page, an open one's field), by label or by value.
             let gone = (expect["still"] as? [String] ?? []).filter { !appHasText($0) && !appHasValue($0) }
@@ -3578,8 +3589,8 @@ final class TapMatrix {
     /// Taps the app's one key among `query`'s matches. A match off screen or without a size is never asked and never
     /// tapped (run O: "ChargePoint, 1 plugs free", scrolled off to x 1504, ended the method); none left: the step
     /// fails with why, and the run goes on. A key below or above what the page shows is scrolled to first, as a person does.
-    /// `at`: the point of it to tap, else its middle. `beside`: the match is a row's title, and the row's own control is tapped.
-    private func tapAppKey(_ query: XCUIElementQuery, name: String, at: CGVector? = nil, beside: Bool = false, scrolls: Int = 6, sought: AppMatch? = nil) -> Bool {
+    /// `at`: the point of it to tap, else its middle. `then`: what is done with the match, a row's title, instead of tapping it.
+    private func tapAppKey(_ query: XCUIElementQuery, name: String, at: CGVector? = nil, then: ((AppMatch) -> Bool)? = nil, scrolls: Int = 6, sought: AppMatch? = nil) -> Bool {
         var found: [(el: XCUIElement, match: AppMatch)] = [], refused: [String] = [], refusedKeys: [AppMatch] = []
         for i in 0..<min(query.count, 12) {
             let el = query.element(boundBy: i)
@@ -3600,14 +3611,69 @@ final class TapMatrix {
             let middle = hearth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: drag)), withVelocity: .slow, thenHoldForDuration: 0.2)
             Thread.sleep(forTimeInterval: 0.6)
-            return tapAppKey(query, name: name, at: at, beside: beside, scrolls: scrolls - 1, sought: key)
+            return tapAppKey(query, name: name, at: at, then: then, scrolls: scrolls - 1, sought: key)
         }
         guard !found.isEmpty else { lastAmbiguity = "NOT TAPPABLE: \(name): \(refused)"; return false }
         guard let key = Self.appKey(found.map(\.match), refused: refusedKeys) else {
             lastAmbiguity = "AMBIGUOUS: \(found.count) hittable \(name) in the top layer: \(found.map(\.match.described)); not tappable: \(refused)"; return false
         }
         if let sought, !Self.sameKey(found[key].match, sought) { lastAmbiguity = "ANOTHER KEY: \(name) was \(sought.described), now \(found[key].match.described)"; return false }
-        return beside ? tapBeside(found[key].match, name: name) : tapStill(found[key].el, name: name, was: found[key].match, at: at)
+        if let then { return then(found[key].match) }
+        return tapStill(found[key].el, name: name, was: found[key].match, at: at)
+    }
+
+    /// What a setting's switch drew, each time a case read it: before its tap, after it, and once its page was left and opened again.
+    private var switchDrawn: [Bool] = []
+
+    /// A setting's row by its title, scrolled to if need be. A row that is one button may have no title of its own.
+    private func settingRow(_ label: String, then: @escaping (AppMatch) -> Bool) -> Bool {
+        let titles = hearth.staticTexts.matching(NSPredicate(format: "label == %@", label))
+        if titles.firstMatch.waitForExistence(timeout: 6) { return tapAppKey(titles, name: "'\(label)'", then: then) }
+        return tapAppKey(hearth.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ", ")), name: "'\(label)'", then: then)
+    }
+
+    /// The switch as drawn at the right end of the row level with `title`; its state joins `switchDrawn`.
+    private func readSetting(_ title: AppMatch, name: String) -> (at: CGPoint, on: Bool)? {
+        Thread.sleep(forTimeInterval: 1)   // at rest: it slides for 0.2 s
+        // 16 pt outside the card and 16 inside it, then a 46 pt switch (HearthMetrics). The column is 6 pt right of its middle.
+        let x = springboard.frame.maxX - 16 - 16 - 23, top = title.frame.midY - 44
+        let image = XCUIScreen.main.screenshot().image, scale = image.scale
+        let px = CGRect(x: (x + 6) * scale, y: top * scale, width: 1, height: 88 * scale).integral
+        guard let crop = image.cgImage?.cropping(to: px), let strip = Self.picture(crop, scale: scale, origin: .zero, countdowns: [], working: []) else {
+            lastAmbiguity = "SWITCH NOT READ: \(name): no picture"; return nil
+        }
+        let column = (0..<strip.height).map { y in strip.pixels[(y * strip.width * 4)..<(y * strip.width * 4 + 3)].max() ?? 0 }
+        guard let found = Self.switchIn(column, scale: scale) else { lastAmbiguity = "SWITCH NOT READ: \(name): none drawn at x \(Int(x)), y \(Int(top)) to \(Int(top + 88))"; return nil }
+        switchDrawn.append(found.on)
+        return (CGPoint(x: x, y: top + found.middle), found.on)
+    }
+
+    private func tapSetting(_ title: AppMatch, on part: String, name: String) -> Bool {
+        guard let before = readSetting(title, name: name) else { return false }
+        let point = part == "switch" ? before.at : CGPoint(x: title.frame.midX, y: title.frame.midY)
+        NSLog("TAPMATRIX %@ tapped on its %@ at %.0f,%.0f; its switch, drawn %@, is at %.0f,%.0f", name, part, point.x, point.y, before.on ? "On" : "Off", before.at.x, before.at.y)
+        coordinate(point).tap()
+        return readSetting(title, name: name) != nil
+    }
+
+    /// A HearthSwitch (28 pt high, dark appearance) in a column of brightnesses 6 pt right of its middle: its middle in points from the
+    /// column's top, and whether it is on (a light track, the dark thumb in it) or off (a dark grey track alone). nil: none, or not sure. Pure, self-tested.
+    static func switchIn(_ column: [UInt8], scale: CGFloat) -> (middle: CGFloat, on: Bool)? {
+        let light = column.indices.filter { column[$0] > 200 }, grey = column.indices.filter { (50...75).contains(column[$0]) }
+        let on = !light.isEmpty, drawn = on ? light : grey
+        guard let first = drawn.first, let last = drawn.last else { return nil }
+        let height = CGFloat(last - first + 1) / scale, filled = CGFloat(drawn.count) / scale
+        guard (26...29).contains(height), on ? (5...13).contains(filled) : filled > height - 1 else { return nil }
+        return (CGFloat(first + last + 1) / 2 / scale, on)
+    }
+
+    /// What is wrong with a setting read before its tap, after it, and on the page opened again; nil: what it showed is what was saved.
+    /// `want` "changed": the tap also has to move it; "same": it needn't. Pure, self-tested.
+    static func keptFault(_ drawn: [Bool], want: String) -> String? {
+        let said = drawn.map { $0 ? "On" : "Off" }
+        guard drawn.count == 3, ["changed", "same"].contains(want) else { return "NOT KEPT: read \(drawn.count) times (\(said)), not 3" }
+        if want == "changed", drawn[0] == drawn[1] { return "NOT KEPT: the tap didn't move it (\(said[0]))" }
+        return drawn[1] == drawn[2] ? nil : "NOT KEPT: it was \(said[0]), showed \(said[1]) after the tap, and shows \(said[2]) on the page opened again"
     }
 
     /// The one switch or menu of the row whose title is `title`.
