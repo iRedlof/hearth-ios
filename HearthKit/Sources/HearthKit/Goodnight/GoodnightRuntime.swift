@@ -150,6 +150,8 @@ public struct GoodnightRuntime: Sendable {
         var outcome: GoodnightOutcome
         /// This run's Close may have arrived, so nobody can say it was left alone.
         var sent = false
+        /// Home Assistant took it. Not known, an open garage may only not have heard of it yet.
+        var accepted = false
         /// As last read after it.
         var shown: String?
     }
@@ -176,7 +178,8 @@ public struct GoodnightRuntime: Sendable {
             try await client.callService(domain: command.domain, service: command.service, entityId: id, isAuthorized: allowed)
         }
         if !sent.ours, let left = left(id) { return ended(.left(left)) }
-        return GarageStep(id: id, name: door.name, outcome: sent.mayHaveArrived ? .noAnswer : .notDone, sent: sent.ours)
+        return GarageStep(id: id, name: door.name, outcome: sent.mayHaveArrived ? .noAnswer : .notDone, sent: sent.ours,
+                          accepted: sent == .accepted)
     }
 
     /// The garage picked in Hearth is one even if Home Assistant doesn't call it a garage or gate: it
@@ -432,11 +435,16 @@ public struct GoodnightRuntime: Sendable {
     /// Reads the house until the garages are closed, the lights off and the alarm armed, or the time is up.
     private func confirm(_ garages: inout [GarageStep], _ lights: inout LightsStep, _ alarm: inout AlarmStep) async {
         await read(&garages, &lights, &alarm)
-        // Opened by the person after this run's Close: the last reading says how it is.
+        // Not closed by the end: the last reading says how it is (QA-302).
         garages = garages.map { garage in
-            guard garage.outcome == .noAnswer, garage.sent, ["open", "opening"].contains(garage.shown), left(garage.id) != nil else { return garage }
+            guard garage.outcome == .noAnswer else { return garage }
             var garage = garage
-            garage.outcome = .notDone
+            switch garage.shown {
+            case "closing": garage.outcome = .closing
+            // Opened by the person after this run's Close.
+            case "open", "opening": if garage.sent, left(garage.id) != nil { garage.outcome = .notDone } else if garage.accepted { garage.outcome = .didntClose }
+            default: break
+            }
             return garage
         }
     }
