@@ -77,10 +77,13 @@ import Testing
                 #expect($0.latest(scope: F.scope) == kept && kept != nil)
             }
         }
-        // The other way round, the known end is written.
-        try store(sent("still"), ended: late) {
-            try $0.finish(requestId: Self.id, result: .done, at: F.t0.addingTimeInterval(5))
-            #expect($0.latest(scope: F.scope)?.done == true)
+        // The other way round, the known end is written, a failure too.
+        for (known, failure) in [(CpBrainCommandResult.done, nil), (.failed("Not in line"), "Not in line" as String?)] {
+            try store(sent("still"), ended: late) {
+                try $0.finish(requestId: Self.id, result: known, at: F.t0.addingTimeInterval(5))
+                let kept = $0.latest(scope: F.scope)
+                #expect(kept?.done == (failure == nil) && kept?.failure == failure)
+            }
         }
     }
 
