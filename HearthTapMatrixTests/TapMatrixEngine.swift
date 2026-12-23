@@ -4801,8 +4801,24 @@ final class TapMatrix {
     /// Without a widget scope (the island), as drawn.
     func freshBodyHash(_ card: CGRect) -> String {
         guard scope != nil else { return bodyHash(card) }
+        if Self.stillFresh(swiped, epoch: tapEpoch, card: card, seq: swiped == nil ? nil : logSeq()), scopeFor(card) != nil {
+            NSLog("TAPMATRIX-SWIPE not again: nothing was tapped, opened or logged since the last one")
+            return bodyHash(card)
+        }
         rehost(card)
         return bodyHash(card)
+    }
+
+    /// The last proven swipe away and back: the tap counter after it, the card's place, and the log's end before it.
+    struct Swipe { let epoch: Int, card: CGRect, seq: Int }
+    private var swiped: Swipe?
+    /// The log's last entry, whatever it is; nil: the stub didn't say.
+    private func logSeq() -> Int? { stubGet("/_stub/log?since=\(Int32.max)")?["seq"] as? Int }
+
+    /// The card is as fresh as a new swipe would draw it: no tap, opening or key press and not one log entry since the last (pure, self-tested).
+    static func stillFresh(_ last: Swipe?, epoch: Int, card: CGRect, seq: Int?) -> Bool {
+        guard let last, let seq else { return false }
+        return last.epoch == epoch && last.card == card && last.seq == seq
     }
 
     /// A page away and back, proven: the card is gone from the screen after the first swipe and back at its
@@ -4810,7 +4826,8 @@ final class TapMatrix {
     /// (`rehostFault`), and no verdict that needed it passes.
     @discardableResult
     func rehost(_ card: CGRect) -> Bool {
-        tapEpoch += 1
+        tapEpoch += 1; swiped = nil
+        let seq = logSeq()
         springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8)
         let marker = currentMarker ?? Self.site
         let left = widgetFrame(containing: marker, prefix: markerPrefix, family: widgetFamily) == nil
@@ -4821,6 +4838,7 @@ final class TapMatrix {
             NSLog("TAPMATRIX re-host fault: %@", rehostFault ?? "")
             if !left { springboard.swipeRight(); Thread.sleep(forTimeInterval: 0.6) }   // never stranded on page 0's left
         }
+        if left, back, let seq { swiped = Swipe(epoch: tapEpoch, card: card, seq: seq) }
         return left && back
     }
 

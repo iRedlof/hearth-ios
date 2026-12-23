@@ -3127,6 +3127,11 @@ final class TapMatrixTests: XCTestCase {{
             XCTAssertEqual(Set(flat).count, flat.count, "a point twice"); XCTAssertTrue(flat.allSatisfy {{ $0 < n }} && all.allSatisfy {{ [4, 5].contains($0.count) }}, "\\(n): \\(all)")
             XCTAssertTrue(n - flat.count <= 3, "\\(n) points, \\(flat.count) in groups"); XCTAssertTrue(all.allSatisfy {{ g in zip(g, g.dropFirst()).allSatisfy {{ abs($0 - $1) > all.count }} }}, "neighbours follow each other: \\(all)")
         }}
+        // A second swipe is left out only when nothing at all happened since the last proven one.
+        let at = CGRect(x: 20, y: 80, width: 300, height: 140), swipe = TapMatrix.Swipe(epoch: 7, card: at, seq: 31)
+        XCTAssertTrue(TapMatrix.stillFresh(swipe, epoch: 7, card: at, seq: 31))
+        for (why, fresh) in [("a tap since", TapMatrix.stillFresh(swipe, epoch: 8, card: at, seq: 31)), ("a log entry since", TapMatrix.stillFresh(swipe, epoch: 7, card: at, seq: 32)), ("the log emptied", TapMatrix.stillFresh(swipe, epoch: 7, card: at, seq: 0)),
+                             ("no answer", TapMatrix.stillFresh(swipe, epoch: 7, card: at, seq: nil)), ("another place", TapMatrix.stillFresh(swipe, epoch: 7, card: at.offsetBy(dx: 0, dy: 1), seq: 31)), ("no swipe yet", TapMatrix.stillFresh(nil, epoch: 7, card: at, seq: 31))] {{ XCTAssertFalse(fresh, why) }}
         // TRIAL: a line in the log about places, told from the labels and their frames alone.
         let word = {{ (label: String, x: CGFloat) in TapMatrix.Item(label: label, isButton: false, frame: CGRect(x: x, y: 10, width: 30, height: 12)) }}
         XCTAssertEqual(TapMatrix.movedPlaces([word("a", 10), word("b", 50)], [word("a", 10), word("b", 50)])?.moved, 0)
