@@ -911,10 +911,12 @@ struct CardDisarmTests {
         #expect(try (phone.ownRuns.check() == nil) == tells)
     }
 
-    /// In the exit delay, with Goodnight's notification already waiting to tell it: never two at a time.
-    @Test func whileGoodnightTellsItItHasNoneOfItsOwn() async throws {
+    /// With Goodnight's notification already waiting to tell it, in the exit delay or once its Arm can't land any more:
+    /// never two at a time.
+    @Test(arguments: [0.0, 70]) func whileGoodnightTellsItItHasNoneOfItsOwn(later: TimeInterval) async throws {
         let phone = Self.phone(60)
         _ = await phone.goodnight()
+        phone.house.pass(later)
         phone.house.ignored = [House.panel]
         phone.house.onItsWay = {
             guard $0 == Self.disarmPath else { return }
@@ -923,6 +925,27 @@ struct CardDisarmTests {
         _ = await phone.disarm()
         #expect(phone.house.services() == [Self.arm, Self.disarm])
         #expect(phone.notice != nil && phone.ownNotice == nil)
+    }
+
+    /// Hearth's own Arm may still land, and iOS ends the Goodnight and the card: "disarmed" may only be from before that Arm,
+    /// so it takes nothing away until the Arm's time is over.
+    @Test func anArmThatMayStillLandKeepsIt() async throws {
+        let phone = Self.armed("disarmed")
+        #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
+        try phone.store.endHearthArm("a", .unknown)
+        _ = try phone.runs.begin(now: House.tap)
+        let card = CardDisarm(store: phone.store, alert: phone.alert, runs: phone.runs, home: "home",
+                              alone: .init(entityID: House.panel, alert: phone.ownAlert, runs: phone.ownRuns), now: { phone.house.clock().now })
+        await card.began()
+        #expect(try await card.lateArm(House.panel) != nil)
+        card.saw(phone.house.alarmReading)
+        card.sent()                 // and nothing after it
+        phone.house.pass(20)
+        await phone.settle()
+        #expect(phone.ownNotice == Self.couldnt)
+        phone.house.pass(60)
+        await phone.settle()
+        #expect(phone.ownNotice == nil)
     }
 
     /// iOS ends the Goodnight right after it kept what it will tell, before it took this one away: the card does.
@@ -991,6 +1014,21 @@ struct CardDisarmTests {
         _ = await phone.disarm()
         #expect(phone.house.services().isEmpty && phone.ownNotice != nil)
         phone.house.onItsWay = { _ in }
+        phone.house.pass(1)
+        phone.house.set(House.panel, "disarmed")
+        await phone.settle()
+        #expect(phone.ownNotice == nil)
+    }
+
+    /// The same once the card has given up early: such a reading doesn't wait for the notification's time.
+    @Test func oneThatWasNeverSentGoesBeforeItsTime() async throws {
+        let phone = Self.armed()
+        let card = CardDisarm(store: phone.store, alert: phone.alert, runs: phone.runs, home: "home",
+                              alone: .init(entityID: House.panel, alert: phone.ownAlert, runs: phone.ownRuns), now: { phone.house.clock().now })
+        await card.began()
+        phone.house.pass(20)
+        await card.ended(confirmed: false)      // nothing read, nothing sent
+        #expect(phone.ownNotice == Self.couldnt)
         phone.house.pass(1)
         phone.house.set(House.panel, "disarmed")
         await phone.settle()
@@ -1206,6 +1244,11 @@ struct CardDisarmTests {
             .disarming(.sent(t.addingTimeInterval(80), before: nil), now: t.addingTimeInterval(70))
         #expect(check.settled(by: reading(75), home: "home", now: t.addingTimeInterval(90)) == .waiting)
         #expect(check.settled(by: reading(81), home: "home", now: t.addingTimeInterval(90)) == .disarmed)
+        // With no Arm before it there is none to wait for.
+        var own = GoodnightArmCheck(disarmOf: House.panel, home: "home", now: t)
+        own.disarm = .sent(t.addingTimeInterval(2), before: nil)
+        #expect(own.settled(by: reading(1), home: "home", now: t.addingTimeInterval(5)) == .waiting)
+        #expect(own.settled(by: reading(3), home: "home", now: t.addingTimeInterval(5)) == .disarmed)
     }
 
     /// A panel with a short exit delay: the reading before the notification still comes after the 60 s.
