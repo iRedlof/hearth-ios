@@ -2324,8 +2324,9 @@ final class TapMatrixTests: XCTestCase {{
         // Two taps on nothing, the first on an overdue card (tapped from 100 to 101): one read, from the first; the second draws the kept card.
         func two(_ reads: [Double], kept: Int? = 1, caught: Int = 2) -> TapMatrix.Overdue {{ TapMatrix.overdue(reads: reads, tapping: 100, tapped: 101, kept: kept, caught: caught) }}
         XCTAssertEqual(two([101.4]), .pass); XCTAssertEqual(two([100.8]), .pass)
-        XCTAssertEqual(two([99.9]), .lost, "iOS read before the tap"); XCTAssertEqual(two([100.2], kept: 2), .lost, "iOS read while it was tapped, and both taps drew the kept card")
-        for (why, got) in [("no read, as before 2cb179a6", two([], kept: 2)), ("a read of its own later", two([105], kept: 2)), ("the second tap read too", two([101.4, 103], kept: 0)), ("two reads", two([101.4, 101.5])),
+        XCTAssertEqual(two([99.9]), .lost, "iOS read before the tap, which joined it"); XCTAssertEqual(two([99.9], kept: 2), .lost, "iOS read before the tap"); XCTAssertEqual(two([100.2], kept: 2), .lost, "iOS read while it was tapped, and both taps drew the kept card")
+        for (why, got) in [("iOS read, and the first tap too", two([99.9, 101.4])), ("iOS read, and both taps too", two([99.9, 101.4, 103], kept: 0)), ("iOS read, and no tap drew anything", two([99.9], kept: 0)),
+                           ("no read, as before 2cb179a6", two([], kept: 2)), ("a read of its own later", two([105], kept: 2)), ("the second tap read too", two([101.4, 103], kept: 0)), ("two reads", two([101.4, 101.5])),
                            ("too late to be the tap's", two([107.5])), ("a tap that never landed", two([101.4], caught: 1)), ("the log unread", two([101.4], kept: nil)), ("no kept draw", two([101.4], kept: 0))] {{
             if case .fail = got {{}} else {{ XCTFail("\\(why): \\(got)") }}
         }}
