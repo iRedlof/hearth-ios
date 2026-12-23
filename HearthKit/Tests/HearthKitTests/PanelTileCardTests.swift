@@ -82,7 +82,7 @@ struct TileCardRig {
 
     func bodyTop(_ panel: TilePanel) -> CGFloat { header(panel).height(width: content.width) + 5 }
 
-    func card(_ panel: TilePanel) -> PanelTileCard {
+    func card(_ panel: TilePanel, measuring: @escaping () -> Void = {}) -> PanelTileCard {
         let text = text, width = content.width, geometry = PanelTilePlanTests.geometry
         let counted = panelCountedTitle(widget == .quick ? "Quick actions" : "Favourites", total: panel.tiles.count)
         return PanelTileCard(
@@ -90,6 +90,7 @@ struct TileCardRig {
             measure: PanelTilePlacesTests.measure(text), readingScales: PanelTilePlanTests.scales, sectionGap: 5,
             countShown: header(panel).canCount(as: counted, width: width),
             footerHeight: { notice, step, key in
+                measuring()
                 guard let step, let notice else { return key ? 34 : 0 }
                 let form = PanelNoticeStep.all[step]
                 guard let lines = panelWholeWordLines(panelNoticeText(notice, form.form), width: width - 14 * text, lines: form.lines,
@@ -323,6 +324,24 @@ struct PanelTileCardTests {
             #expect(says(at(700)) && says(at(700 + shown - 16)) && !says(at(700 + shown - 15)), "\(rig.label)")
             let history = steps.reduce(TileCardHistory()) { $0.drawing(TileCardDrawn($1.0), at: $1.1) }
             #expect(history.redrawDates([run.ended], after: at(700)).contains(at(700 + shown - 15)), "drawn again when it passes")
+        }
+    }
+
+    @Test("A failed tap long past costs no planning, however often a notice came and went (QA-280)")
+    func anOldFailurePlansNothing() {
+        for rig in Rig.all(texts: [2]) {
+            let t = Self.t, under = failing(rig), id = rig.ids[0]
+            let steps = (0..<8).map { ($0.isMultiple(of: 2) ? under : rig.panel(), t.addingTimeInterval(Double($0) * 30)) }
+            let history = steps.reduce(TileCardHistory()) { $0.drawing(TileCardDrawn($1.0), at: $1.1) }
+            #expect(history.steps.count == 8)
+            /// How often a drawing measures what stands under the tiles: once per body, more for a covered one.
+            func planned(_ runs: [String: TileRun]) -> Int {
+                var count = 0
+                let panel = rig.panel(runs: runs, at: t.addingTimeInterval(300), history: history)
+                _ = rig.card(panel) { count += 1 }.drawing()
+                return count
+            }
+            #expect(planned([id: failedRun(id, t.addingTimeInterval(-3600))]) == planned([:]), "\(rig.label)")
         }
     }
 

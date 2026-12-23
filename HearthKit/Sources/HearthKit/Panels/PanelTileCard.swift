@@ -38,8 +38,9 @@ public struct PanelTileCard {
     /// The tiles, the notice and the key as drawn now.
     public func drawing() -> Drawing {
         let now = body(TileCardDrawn(panel), tiles: panel.tiles)
-        let past = Past(card: self, history: panel.history ?? TileCardHistory())
-        let waiting = past.moved(now.plan.frames(geometry.gap, width: body.width), at: panel.drawnAt)
+        let frames = now.plan.frames(geometry.gap, width: body.width)
+        let past = Past(card: self, history: panel.history ?? TileCardHistory(), now: frames)
+        let waiting = past.moved(frames, at: panel.drawnAt)
         guard panel.tiles.contains(where: { $0.kept != nil || $0.showsTap }) else {
             return Drawing(body: now, waiting: waiting, coveredMessages: [])
         }
@@ -87,7 +88,11 @@ private final class Past {
     let history: TileCardHistory
     private var planned: [Int: [String: CGRect]] = [:]
 
-    init(card: PanelTileCard, history: TileCardHistory) { self.card = card; self.history = history }
+    /// `now`: the last step's tiles, just planned.
+    init(card: PanelTileCard, history: TileCardHistory, now: [String: CGRect]) {
+        self.card = card; self.history = history
+        if let last = history.steps.indices.last { planned[last] = history.steps[last].drawn.wholeBody ? [:] : now }
+    }
 
     private func frames(_ index: Int) -> [String: CGRect] {
         if let known = planned[index] { return known }
@@ -115,7 +120,9 @@ private final class Past {
 
     /// Whether `kept` still has time on screen at `date`: its time stands still whenever its tile is covered.
     func stillHas(_ kept: PanelKeptMessage, id: String, at date: Date) -> Bool {
-        tileMessageLeft(kept.ended, at: date, covered: history.time(from: kept.ended, to: date) { covers($0, id) }) != nil
+        // One whose time is over even if every cover had reached its tile needs no planning.
+        guard tileMessageLeft(kept.ended, at: date, covered: history.time(from: kept.ended, to: date) { _ in true }) != nil else { return false }
+        return tileMessageLeft(kept.ended, at: date, covered: history.time(from: kept.ended, to: date) { covers($0, id) }) != nil
     }
 }
 
