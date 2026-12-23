@@ -5,7 +5,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 t="$(mktemp -d)"; o="$(mktemp -d)"; trap 'rm -rf "$t" "$o"' EXIT
 # The gate as it is, with this test's own symptom rule in place of the real rows' (symptoms.py itself is tested in test_cases.sh).
-gate="$o/gate/scripts/tap-matrix"; mkdir -p "$gate"; cp "$here"/{check_record,record,release_xcode,scope_pins,symptoms,tile_times,toolchain}.py "$gate/"
+gate="$o/gate/scripts/tap-matrix"; mkdir -p "$gate"; cp "$here"/{check_record,record,release_xcode,scope_pins,symptoms,tile_times,toolchain,vanished}.py "$gate/"
 cat >> "$gate/symptoms.py" <<'P'
 APPROVAL = "TF-1"
 RULES = {"R-1": [dict(HOME, groups=["g"], target="key A")]}
@@ -210,7 +210,7 @@ approve 's["pinned"] = {"mixed.swift": scope_pins.pin(".", "HEAD", "mixed.swift"
 git add -A; git commit -qm pin; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xp="$x"
 rec "releases/ios/$x.json" "$SC" "$AP"; expect 0 "$(commit_rec sc-pin-ok)" "pinned: a changed mixed file with exactly its approved content is accepted"
 # Mutant: without `f not in pinned` the path check refuses the pinned file, so this test must catch it.
-sed 's/if f and f not in pinned and not any/if f and not any/' "$gate/check_record.py" > "$o/mut.py"; cp "$gate"/{record,release_xcode,scope_pins,symptoms,tile_times}.py "$o/"
+sed 's/if f and f not in pinned and not any/if f and not any/' "$gate/check_record.py" > "$o/mut.py"; cp "$gate"/{record,release_xcode,scope_pins,symptoms,tile_times,vanished}.py "$o/"
 grep -q 'if f and not any' "$o/mut.py" || { echo "FAIL the mutant wasn't made"; exit 1; }
 x="$xp"; reset; rec "releases/ios/$x.json" "$SC" "$AP"; ym="$(commit_rec sc-pin-mut)"
 if python3 -I "$o/mut.py" "$ym" --repo "$t" --pr-proof > /dev/null 2>&1; then echo "FAIL mutant (pinned files not exempt from the path check) not caught"; exit 1
@@ -288,7 +288,7 @@ expect_why 1 "$BRK_SHA" "a deleted approval, then a new digest, is refused" "was
 brk "undigested" 'import json; d = json.load(open("docs/tap-matrix/scopes.json")); del d["s"]["approval"]["definitionDigest"]; json.dump(d, open("docs/tap-matrix/scopes.json", "w"))'
 expect_why 1 "$BRK_SHA" "an undigested approval, then a new digest, is refused" "was broken in"
 # Mutant: a break treated as a reset must be caught by the case above.
-mkdir -p "$o/mutb"; cp "$gate"/{check_record,record,release_xcode,symptoms,tile_times}.py "$o/mutb/"
+mkdir -p "$o/mutb"; cp "$gate"/{check_record,record,release_xcode,symptoms,tile_times,vanished}.py "$o/mutb/"
 python3 -I - "$here/scope_pins.py" "$o/mutb/scope_pins.py" <<'PY'
 import sys; s = open(sys.argv[1]).read(); old = "            if prev_digest:\n                broken = broken or commit\n            continue"
 assert old in s; open(sys.argv[2], "w").write(s.replace(old, "            prev_digest, prev_entries, broken = None, [], None\n            continue"))
@@ -314,7 +314,7 @@ done
 x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" "$SC" "$AP"; REUSE="$(commit_rec sc-reuse-entry)"
 expect_why 1 "$REUSE" "a re-digest that reuses an earlier reconfirmation (none added in its commit) is refused" "with no reconfirmation added"
-mkdir -p "$o/mutr"; cp "$gate"/{check_record,record,release_xcode,symptoms,tile_times}.py "$o/mutr/"
+mkdir -p "$o/mutr"; cp "$gate"/{check_record,record,release_xcode,symptoms,tile_times,vanished}.py "$o/mutr/"
 sed 's/ and e not in prev_entries for e in entries)/ for e in entries)/' "$here/scope_pins.py" > "$o/mutr/scope_pins.py"
 [ "$(grep -c 'e not in prev_entries' "$o/mutr/scope_pins.py")" = 0 ] || { echo "FAIL the mutant wasn't made"; exit 1; }
 if python3 -I "$o/mutr/check_record.py" "$REUSE" --repo "$t" --pr-proof > /dev/null 2>&1; then echo "ok   mutant caught: dropping 'e not in prev_entries' (it would pass the record)"
@@ -402,7 +402,8 @@ excepted() {
 import json, sys
 sub = {"why": "approved substitute", "substitute": True, "approval": {"by": "glimpse-82", "date": "2026-12-20", "ruling": "approved"}}
 said = {"why": "no case", "substitute": False, "exception": {"by": "glimpse-82", "date": "2026-12-20", "until": sys.argv[2], "ruling": "NOT tapped, this once"}}
-print(json.dumps({"notAutomated": dict({"R-3": sub}, **{sys.argv[1]: said})}))
+print(json.dumps({"groups": [{"id": "g", "cases": [{"row": "R-1", "expect": {"outcome": "noop"}, "target": {}}]}],
+                  "notAutomated": dict({"R-3": sub}, **{sys.argv[1]: said})}))
 PY
   record_excepted "$1"
 }
@@ -427,4 +428,50 @@ expect_why 1 "$(commit_rec record)" "a record with other words than the ruling's
 reset; rec "releases/ios/$x.json" 'r["rows"][2]["result"]="not tapped (exception)"'
 expect_why 1 "$(commit_rec record)" "an untapped row without any exception is refused" "its exception doesn't say by whom"
 git checkout -q "$x"
+# Nothing may vanish: what an earlier full, passed record tapped is still in the case list, or its end is written down.
+with_cases() {   # with_cases <expression on the document `d`>: cases.json with five taps, changed by it
+  python3 -I - "$1" <<'PY'
+import json, sys
+p = "docs/tap-matrix/cases.json"; d = json.load(open(p))
+case = lambda row: {"row": row, "expect": {"outcome": "noop"}, "target": {}}
+d["groups"] = [{"id": "ws:a", "cases": [case("R-1"), case("R-1"), case("R-2")]}, {"id": "w:b", "cases": [], "discover": {"rules": [{"row": "R-2"}]}},
+               {"id": "near:c", "cases": [], "near": [{"row": "R-1"}]}, {"id": "near:p", "cases": [], "near": [{"row": "R-1"}], "proofOnly": True}]
+g = {x["id"]: x for x in d["groups"]}
+exec(sys.argv[1]); json.dump(d, open(p, "w"))
+PY
+}
+later() {   # later <expression>: the first release and its record, then a commit with the changed list and a record of its own
+  reset; with_cases "pass"; git add -A; git commit -qm first; first="$(git rev-parse HEAD)"
+  (x="$first"; tree="$(git rev-parse "$first^{tree}")"; rec "releases/ios/$first.json" "${2:-pass}"); git add -A; git commit -qm "first record"
+  [ -z "${3:-}" ] || printf '%s' "$3" > docs/tap-matrix/removed.json
+  with_cases "$1"; echo "$RANDOM$RANDOM" >> app.swift; git add -A; git commit -qm next; next="$(git rev-parse HEAD)"
+  (x="$next"; tree="$(git rev-parse "$next^{tree}")"; rec "releases/ios/$next.json"); commit_rec "next record"
+}
+expect 0 "$(later pass)" "nothing vanished: the same list passes"
+grep -q "every case of 1 earlier full record" "$o/summary.md" && echo "ok   and the summary says what it was compared with" || { echo "FAIL the summary doesn't say it"; exit 1; }
+expect 0 "$(later 'g["ws:a"]["cases"].reverse(); d["groups"].reverse(); g["ws:a"]["cases"].append(case("R-3"))')" "another order and one more case pass"
+expect_why 1 "$(later 'g["ws:a"]["cases"].pop(0)')" "one of two cases of a row is gone" "ws:a: R-1 had 2 case entries, now 1"
+expect_why 1 "$(later 'd["groups"].pop(0)')" "a whole group is gone" "2 thing(s)"
+expect_why 1 "$(later 'g["w:b"]["discover"]["rules"] = []')" "a rule for what is drawn is gone" "w:b: R-2 had 1 discover entry, now 0"
+expect_why 1 "$(later 'g["near:c"]["near"] = []')" "a near-key rule is gone" "near:c: R-1 had 1 near entry, now 0"
+expect_why 1 "$(later 'g["near:c"]["proofOnly"] = True')" "a group only the proof runs still make" "near:c: R-1 had 1 near entry, now 0"
+expect 0 "$(later 'd["groups"].pop()')" "a proof-only group was never part of the full run"
+expect 0 "$(later 'd["groups"].pop(0)' 'r["result"]="failed"')" "a failed record is no measure"
+gone='{"group":"ws:a","how":"case","row":"R-1","left":1,"why":"the key is gone from the app","by":"reviewer","date":"2026-12-23"}'
+expect 0 "$(later 'g["ws:a"]["cases"].pop(0)' pass "[$gone]")" "an end written down with who, when and why passes"
+expect_why 1 "$(later 'del g["ws:a"]["cases"][0:2]' pass "[$gone]")" "written down for one case, two are gone" "ws:a: R-1 had 2 case entries, now 0"
+expect_why 1 "$(later 'g["ws:a"]["cases"].pop(0)' pass "[${gone/reviewer/ }]")" "an end nobody allowed" "entry 1 doesn't say by"
+expect_why 1 "$(later 'g["ws:a"]["cases"].pop(0)' pass "[${gone/\"left\":1/\"left\":true}]")" "an end that doesn't say how many are left" "entry 1 doesn't say left"
+python3 -I - "$gate" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import vanished as v
+doc = {"groups": [{"id": "g", "cases": [{"row": "R-1"}]}]}
+assert v.vanished(doc, doc, ["R-1", "R-9"], ["R-1"], []) == ["row R-9 left the table"]
+assert v.vanished(doc, doc, ["R-1", "R-9"], ["R-1"], [{"row": "R-9", "why": "w", "by": "b", "date": "d"}]) == []
+assert v.vanished({"groups": []}, doc, [], [], []) != [] and v.ended_faults({}) and v.ended_faults(["x"])
+files = {(None, "docs/tap-matrix/cases.json"): '{"groups": []}', (None, "docs/tap-matrix/intent-table.json"): '{"rows": []}'}
+faults, _ = v.refusals(lambda c, p: files.get((c, p)), {"a" * 40: {"result": "passed"}}, []); assert faults and "can't be read" in faults[0], faults
+assert v.refusals(lambda c, p: None, {"a" * 40: {"result": "passed"}}, ["a" * 40]) == ([], "Nothing may vanish: no earlier full record to compare with; this record's case list is the first.")
+assert v.refusals(lambda c, p: None, {"a" * 40: {"result": "passed", "scope": "x"}}, [])[0] == [], "a scoped record is no full list"
+print("ok   a row that left the table, an earlier list that can't be read, and the first record")
+PY
 echo "check_record: all gate tests passed"

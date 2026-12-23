@@ -19,6 +19,8 @@ intent table at S (a changed table needs a new run). Checked here, never taken f
   changed), and no other record in releases/ios/ may cite the same approval. Rows outside the scope
   are `outOfScope`; inside it, the same verdicts as a full run.
 
+- nothing vanished: what any earlier full, passed record in releases/ios/ tapped is still in cases.json at S, or its end
+  is written in docs/tap-matrix/removed.json (vanished.py);
 - a record made by the hosted, sharded run (tap-matrix-sim.yml; it has a `ci` block) counts only if
   ci_provenance.py verifies it against GitHub: its exact bytes attested by that workflow at X, in
   the run and attempt it names, on a GitHub-hosted runner; that run concluded success, with every
@@ -37,6 +39,7 @@ import datetime, fnmatch, hashlib, json, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import record, release_xcode, symptoms  # noqa: E402  (what a known-failing row may do: one definition)
+import vanished  # noqa: E402  (what an earlier record tapped is still in the list)
 import scope_pins  # noqa: E402  (the pins and the approval's binding: one function for both scripts)
 
 HARNESS_VERSION = "1"
@@ -92,7 +95,7 @@ def hosts(rec):
         + (["Repeated after it had finished, because a case could not be judged:", *repeated] if repeated else [])
 
 
-def summary(sha, x, rec, overrides, runs):
+def summary(sha, x, rec, overrides, runs, kept):
     """I2: every override, by row, in the log and (on Actions) the job summary."""
     scoped = []
     if rec.get("scope"):
@@ -104,7 +107,7 @@ def summary(sha, x, rec, overrides, runs):
     where = hosts(rec)   # first: nobody should have to look for how much of it GitHub ran
     lines = where[:1] + scoped + [f"tap-matrix gate: {sha[:12]} is covered by releases/ios/{x}.json "
              f"({rec.get('cases', {}).get('total')} cases, build {str((rec.get('build') or {}).get('app'))[:12]}, "
-             f"{rec.get('endedAt')}).", *where[1:], *runs_said(rec, runs),
+             f"{rec.get('endedAt')}).", *where[1:], *runs_said(rec, runs), kept,
              f"Overrides: {len(overrides)} row(s) without a live pass:"]
     lines += [f"- {rid}: {kind}: {why}" for rid, kind, why in sorted(overrides)]
     print("\n".join(lines))
@@ -291,6 +294,11 @@ def main():
     moved = release_xcode.why_not(here, at_commit) if here else None
     if moved:
         return refuse(f"this release would be {moved}" if moved.startswith("built") else moved)
+    listed = {n[:-5]: json.loads(at_commit(f"releases/ios/{n}")) for n in names if len(n) == 45}
+    gone, kept = vanished.refusals(lambda commit, path: at_commit(path) if commit is None else git(repo, "show", f"{commit}:{path}", check=False).stdout or None,
+                                   listed, candidates)
+    if gone:
+        return refuse(f"{len(gone)} thing(s) an earlier release's run tapped are gone: " + "; ".join(gone[:6]))
     reasons = []
     for x in candidates:
         raw = subprocess.run(["git", "-C", repo, "show", f"{sha}:releases/ios/{x}.json"], capture_output=True, check=True).stdout
@@ -382,7 +390,7 @@ def main():
                 continue
             why.append(f"row {rid}: verdict {verdict!r} is not allowed")
         if not why:
-            summary(sha, x, rec, overrides, runs)
+            summary(sha, x, rec, overrides, runs, kept)
             return 0
         reasons.append(f"{x[:12]}: " + "; ".join(why[:6]))
     return refuse("no passing record: " + " | ".join(reasons))
