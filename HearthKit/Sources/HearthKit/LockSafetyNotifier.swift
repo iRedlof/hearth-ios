@@ -28,7 +28,7 @@ public struct LockSafetyNotifier: Sendable {
         await schedule(LockSafetyText.cantConfirm(name), due)
         do {
             _ = try store.beginLockCheck(expectedScope: scope, operationID: operation.id, name: name, now: now)
-            try await leaveToTheCheck(store, scheduled: due)
+            try await leaveToTheCheck(operation.id, store, scheduled: due)
         } catch { failed(error) }   // the alert comes: one too many is better than silence
     }
 
@@ -38,7 +38,7 @@ public struct LockSafetyNotifier: Sendable {
             let before = try store.snapshot().lockCheck?.noticeAt
             guard let check = try store.lockCheckSends(expectedScope: scope, operationID: operation.id, now: now), check.noticeAt != before else { return }
             await schedule(LockSafetyText.cantConfirm(check.name), check.noticeAt)
-            try await leaveToTheCheck(store, scheduled: check.noticeAt)
+            try await leaveToTheCheck(operation.id, store, scheduled: check.noticeAt)
         } catch { failed(error) }
     }
 
@@ -52,7 +52,11 @@ public struct LockSafetyNotifier: Sendable {
     /// Any good reading of the lock may decide it, also after the alert showed.
     public func settle(_ reading: HaStateReading?, scope: String, store: HaStateStore, now: Date = .now) async {
         do {
-            guard let reading, try store.snapshot().lockCheck != nil,
+            guard let reading else { return }
+            let kept = try store.snapshot()
+            // Locked after all: an alert that said otherwise goes.
+            if kept.toldFailures[reading.entityID] != nil, try store.correctToldFailure(expectedScope: scope, reading: reading, now: now) { remove() }
+            guard kept.lockCheck != nil,
                   let (ending, check) = try store.settleLockCheck(expectedScope: scope, reading: reading, now: now) else { return }
             tell(ending, check)
         } catch { failed(error) }
@@ -75,19 +79,25 @@ public struct LockSafetyNotifier: Sendable {
     /// The settings were saved. A check that went with another account or lock takes its alert along.
     /// `before` nil: the record couldn't be read, so its check is gone too.
     public func saved(before: HaStoreSnapshot?, after: HaStoreSnapshot) {
-        if after.lockCheck == nil, before.map({ $0.lockCheck != nil }) ?? true { remove() }
+        guard let before else { return after.lockCheck == nil ? remove() : () }
+        let lock = before.config?.lockId ?? ""
+        if (before.lockCheck != nil && after.lockCheck == nil) || (before.toldFailures[lock] != nil && after.toldFailures[lock] == nil) { remove() }
     }
 
     private func tell(_ ending: LockSafetyEnding, _ check: LockSafetyCheck) {
-        remove()
-        if enabled(), let alert = LockSafetyText.alert(ending, check.name) { post(alert) }
+        // It takes the other's place by itself: no moment without one.
+        if enabled(), let alert = LockSafetyText.alert(ending, check.name) { post(alert) } else { remove() }
     }
 
     /// After scheduling: the check may have gone meanwhile, and its alert with it. Another Lock's gets its own time back.
-    private func leaveToTheCheck(_ store: HaStateStore, scheduled due: Date) async throws {
+    private func leaveToTheCheck(_ operationID: String, _ store: HaStateStore, scheduled due: Date) async throws {
         let now = try store.snapshot()
         guard enabled() else { return switchedOff(scope: now.scope, store: store) }
-        guard let check = now.lockCheck else { return cancelScheduled() }
+        guard let check = now.lockCheck else {
+            // A newer Lock that is just beginning keeps its alert.
+            if let newer = now.alarmOperation, newer.pending, newer.id != operationID, newer.stepAction == .lock { return }
+            return cancelScheduled()
+        }
         if check.noticeAt != due { await schedule(LockSafetyText.cantConfirm(check.name), check.noticeAt) }
     }
 }

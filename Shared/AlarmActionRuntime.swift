@@ -197,14 +197,15 @@ enum AlarmActionRuntime {
         } catch is WidgetNotSent {
             // Its dispatch deadline stopped it before it was sent: "Arm wasn't sent · Check again".
             await disarm?.ended(confirmed: false)
-            ArmSafety.notifier.firstEnded(.notSent, operation, scope: scope, store: store)
             _ = try store.finishAlarmNotSent(expectedScope: scope, operationID: operation.id)
+            ArmSafety.notifier.firstEnded(.notSent, operation, scope: scope, store: store)
             await notify()
         } catch {
             await disarm?.ended(confirmed: false)
-            ArmSafety.notifier.firstEnded(FirstArmEnding(error), operation, scope: scope, store: store)
             let message = error is CancellationError ? "Update interrupted · Refresh to check" : friendlyError(error)
             _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id, error: message)
+            // Interrupted, the card may not show it any more: its alert stays.
+            if !(error is CancellationError) { ArmSafety.notifier.firstEnded(FirstArmEnding(error), operation, scope: scope, store: store) }
             await notify()
             throw HaError(message)
         }

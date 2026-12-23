@@ -11,18 +11,19 @@ struct LockSafetyTests {
     /// The phone's notifications under the Lock's one id.
     final class Phone: @unchecked Sendable {
         private let lock = NSLock()
-        private var _due: Date?, _showing: String?, _posts = 0
+        private var _due: Date?, _showing: String?, _posts = 0, _removes = 0
         var enabled = true
         var due: Date? { lock.withLock { _due } }
         var showing: String? { lock.withLock { _showing } }
         var posts: Int { lock.withLock { _posts } }
+        var removes: Int { lock.withLock { _removes } }
         func pass() { lock.withLock { if _due != nil { _due = nil; _showing = "Couldn't confirm Front Door locked" } } }
 
         var notifier: LockSafetyNotifier {
             LockSafetyNotifier(schedule: { _, date in self.lock.withLock { self._due = date } },
                                post: { alert in self.lock.withLock { self._due = nil; self._showing = alert.title; self._posts += 1 } },
                                cancelScheduled: { self.lock.withLock { self._due = nil } },
-                               remove: { self.lock.withLock { self._due = nil; self._showing = nil } },
+                               remove: { self.lock.withLock { self._due = nil; self._showing = nil; self._removes += 1 } },
                                enabled: { self.enabled }, failed: { Issue.record($0) })
         }
     }
@@ -51,8 +52,9 @@ struct LockSafetyTests {
         func end(_ ending: LockSafetyEnding, _ operation: AlarmOperation) {
             phone.notifier.ended(ending, operation, scope: "home", store: store)
         }
-        func read(_ state: String, at seconds: TimeInterval, changed: TimeInterval = -600) async {
-            await phone.notifier.settle(reading(state, at: seconds, changed: changed), scope: "home", store: store, now: now + seconds)
+        /// `now`: when the card looks at it, if later than it was read.
+        func read(_ state: String, at seconds: TimeInterval, changed: TimeInterval = -600, now later: TimeInterval? = nil) async {
+            await phone.notifier.settle(reading(state, at: seconds, changed: changed), scope: "home", store: store, now: now + (later ?? seconds))
         }
         func save(_ change: (inout HaConfig) -> Void) throws {
             let before = try store.snapshot()
@@ -80,7 +82,7 @@ struct LockSafetyTests {
     @Test("The words claim only what is known, with the lock's own name")
     func words() {
         #expect(LockSafetyText.cantConfirm("Front Door") == LockSafetyAlert(title: "Couldn't confirm Front Door locked", body: "Check the door."))
-        #expect(LockSafetyText.didntLock("Front Door") == LockSafetyAlert(title: "Front Door didn't lock", body: "Try again"))
+        #expect(LockSafetyText.didntLock("Front Door") == LockSafetyAlert(title: "Front Door didn't lock", body: "Tap to check"))
         #expect(LockSafetyText.wontLock("Front Door") == LockSafetyAlert(title: "Front Door won't lock", body: "Tap to check"))
         #expect(houseSafetyAlertPresentsInForeground(LockSafetyText.alertID))
     }
@@ -133,6 +135,119 @@ struct LockSafetyTests {
         #expect(house.phone.due == Self.now + 150 && house.phone.posts == 0)
         await house.read("unlocked", at: 60)
         #expect(house.phone.showing == "Front Door didn't lock" && house.phone.due == nil)
+    }
+
+    @Test("A kept reading from before the door locked never says it didn't", arguments: ["unlocked", "jammed"])
+    func keptReading(_ state: String) async throws {
+        for (over, look) in [(false, 200), (true, 31)] as [(Bool, TimeInterval)] {
+            let house = House(), lock = try await house.tap()
+            try house.send(lock)
+            if over {
+                try house.hold(lock, .noAnswer)
+                house.end(.unknown, lock)
+            }
+            await house.read(state, at: 3, now: look)
+            #expect(house.phone.posts == 0 && house.phone.due != nil)
+            await house.read("locked", at: look + 1, changed: 4)
+            #expect(house.phone.posts == 0 && house.phone.due == nil && house.phone.showing == nil)
+        }
+    }
+
+    @Test("Not locked counts from 30 s after the last send")
+    func tooSoon() async throws {
+        let house = House(), lock = try await house.tap()
+        try house.send(lock)
+        try house.hold(lock, .noAnswer, at: 5)
+        house.end(.unknown, lock)
+        await house.read("unlocked", at: 30.5)
+        #expect(house.phone.posts == 0)
+        await house.read("unlocked", at: 31)
+        #expect(house.phone.posts == 1)
+    }
+
+    @Test("A door that doesn't say when it last changed isn't told as didn't lock")
+    func noLastChanged() async throws {
+        let house = House(), lock = try await house.tap()
+        try house.send(lock)
+        let reading = HaStateReading(entityID: Self.door, json: #"{"entity_id":"lock.front","state":"unlocked"}"#, checkedAt: Self.now + 200)
+        await house.phone.notifier.settle(reading, scope: "home", store: house.store, now: Self.now + 200)
+        #expect(house.phone.posts == 0 && house.phone.due != nil)
+    }
+
+    @Test("Locked after all: a shown \"didn't lock\" or \"won't lock\" goes, and the card's line with it")
+    func lockedAfterAll() async throws {
+        for repeated in [false, true] {
+            let house = House(), lock = try await house.tap()
+            try house.send(lock)
+            try house.hold(lock, .noAnswer)
+            if repeated { house.end(.wontLock, lock) } else { await house.read("unlocked", at: 151) }
+            #expect(house.phone.showing != nil)
+            await house.read("unlocked", at: 4_000_000)
+            #expect(house.phone.showing != nil && house.phone.posts == 1)
+            await house.read("locked", at: 4_000_001)
+            #expect(house.phone.showing == nil && house.phone.posts == 1)
+            #expect(try house.store.snapshot().alarmOperation == nil)
+        }
+        // A newer Unlock ended that already: a later "locked" is about something else.
+        let house = House(), lock = try await house.tap()
+        try house.send(lock)
+        try house.hold(lock, .noAnswer)
+        house.end(.wontLock, lock)
+        _ = try await house.tap("unlock", at: 40)
+        #expect(try house.store.snapshot().toldFailures.isEmpty)
+    }
+
+    @Test("Refused before iOS took the alert: someone is told all the same")
+    func refusedBeforeTheAlert() async throws {
+        for beginsLast in [false, true] {
+            let house = House()
+            let begun = try house.store.beginAlarmOperation(expectedScope: "home", expectedRevision: try house.store.snapshot().alarmRevision,
+                                                            entityID: Self.door, action: "lock", now: Self.now)
+            let lock = try #require(begun?.alarmOperation)
+            try house.send(lock)
+            try house.hold(lock, .refused, at: 2)
+            if beginsLast { house.end(.wontLock, lock) }
+            await house.phone.notifier.begin(lock, name: "Front Door", scope: "home", store: house.store, now: Self.now + 3)
+            if !beginsLast { house.end(.wontLock, lock) }
+            #expect(house.phone.posts == (beginsLast ? 0 : 1))
+            #expect((house.phone.due != nil) == beginsLast)
+        }
+    }
+
+    @Test("An alert iOS takes late: none after one was told, after Goodnight took over, or if nothing was sent")
+    func lateBegin() async throws {
+        for ending in ["told", "goodnight", "not sent"] {
+            let house = House(), lock = try await house.tap()
+            if ending != "not sent" { try house.send(lock) }
+            if ending == "goodnight" { house.phone.notifier.superseded(scope: "home", store: house.store) }
+            try house.hold(lock, ending == "not sent" ? .notSent : .refused, at: 2)
+            if ending == "told" { house.end(.wontLock, lock) }
+            if ending == "not sent" { house.end(.notSent, lock) }
+            await house.phone.notifier.begin(lock, name: "Front Door", scope: "home", store: house.store, now: Self.now + 3)
+            #expect(house.phone.due == nil, "\(ending)")
+            #expect(house.phone.posts == (ending == "told" ? 1 : 0), "\(ending)")
+        }
+    }
+
+    @Test("A failure takes the scheduled alert's place in one step: never a moment without one")
+    func oneStep() async throws {
+        let house = House(), lock = try await house.tap(), before = house.phone.removes
+        try house.send(lock)
+        try house.hold(lock, .wrongEnd)
+        house.end(.wontLock, lock)
+        #expect(house.phone.posts == 1 && house.phone.removes == before)
+    }
+
+    @Test("An older Lock's late alert doesn't cancel the one a newer Lock is just scheduling")
+    func olderLate() async throws {
+        let house = House(), first = try await house.tap()
+        try house.send(first)
+        try house.hold(first, .noAnswer)
+        let newer = try house.store.beginAlarmOperation(expectedScope: "home", expectedRevision: try house.store.snapshot().alarmRevision,
+                                                        entityID: Self.door, action: "lock", now: Self.now + 40)
+        #expect(newer?.alarmOperation?.pending == true)
+        await house.phone.notifier.begin(first, name: "Front Door", scope: "home", store: house.store, now: Self.now + 40)
+        #expect(house.phone.due != nil)
     }
 
     @Test("Nothing was sent: it goes, whatever ended the step")

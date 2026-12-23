@@ -35,6 +35,8 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     /// An Arm that changed nothing, as the panel was going off or armed another way (someone else's): the state it
     /// was left in. The card says so for as long as it reads that.
     public var left: String?
+    /// Something else speaks for it, such as Goodnight's notice: it owes no safety alert any more.
+    var alertOver: Bool?
     public var pending: Bool { error == nil }
     public init(entityID: String, action: String, startedAt: Date, id: String = UUID().uuidString,
                 error: String? = nil) {

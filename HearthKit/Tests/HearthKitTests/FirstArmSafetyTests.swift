@@ -1,5 +1,5 @@
 import Foundation
-import HearthCore
+@testable import HearthCore
 import Testing
 @testable import HearthKit
 
@@ -46,10 +46,19 @@ struct FirstArmSafetyTests {
         func end(_ ending: FirstArmEnding, _ operation: AlarmOperation) {
             phone.notifier.firstEnded(ending, operation, scope: "home", store: store)
         }
-        func read(_ state: String, at seconds: TimeInterval, changed: TimeInterval = -600, _ extra: String = "") async {
+        func read(_ state: String, at seconds: TimeInterval, changed: TimeInterval = -600, _ extra: String = "", now later: TimeInterval? = nil) async {
             let date = ISO8601DateFormatter().string(from: now + changed)
             let json = #"{"entity_id":"\#(panel)","state":"\#(state)","last_changed":"\#(date)","attributes":{\#(extra)}}"#
-            await phone.notifier.settle(HaStateReading(entityID: panel, json: json, checkedAt: now + seconds), scope: "home", store: store, now: now + seconds)
+            await phone.notifier.settle(HaStateReading(entityID: panel, json: json, checkedAt: now + seconds), scope: "home", store: store, now: now + (later ?? seconds))
+        }
+        /// An Arm whose alert iOS hasn't taken yet.
+        func tapAlone() throws -> AlarmOperation {
+            let begun = try store.beginAlarmOperation(expectedScope: "home", expectedRevision: try store.snapshot().alarmRevision,
+                                                      entityID: panel, action: "armAway", now: now)
+            return try #require(begun?.alarmOperation)
+        }
+        func first(_ operation: AlarmOperation, at seconds: TimeInterval) async {
+            await phone.notifier.first(operation, scope: "home", store: store, now: now + seconds)
         }
     }
 
@@ -127,8 +136,82 @@ struct FirstArmSafetyTests {
         #expect(FirstArmEnding(WidgetNotSent()) == .notSent)
         #expect(FirstArmEnding(HaError("Service rejected", code: 400)) == .refused)
         #expect(FirstArmEnding(HaError("Couldn't confirm · Refresh to check")) == .unknown)
-        #expect(FirstArmEnding(HaError(HaClientText.notSent, code: 401)) == .unknown)
+        // A 401 never proves that nothing was done: it stays "Couldn't confirm" (QA-193).
+        for text in [HaClientText.notSent, HaClientText.unavailable, HaClientText.signedOut, "Sign-in rejected: check the token"] {
+            #expect(FirstArmEnding(HaError(text, code: 401)) == .unknown, "\(text)")
+        }
         #expect(FirstArmEnding(CancellationError()) == .unknown)
+    }
+
+    @Test("A kept reading from before the panel armed never says it didn't")
+    func keptReading() async throws {
+        let house = House(), arm = try await house.tap()
+        try house.send(arm)
+        await house.read("disarmed", at: 3, now: 200)
+        #expect(house.phone.posts == 0 && house.phone.due != nil)
+        await house.read("armed_away", at: 201, changed: 60)
+        #expect(house.phone.posts == 0 && house.phone.due == nil)
+    }
+
+    @Test("Armed after all: a shown failure goes, and the card's line with it")
+    func armedAfterAll() async throws {
+        for retried in [false, true] {
+            let house = House(), arm = try await house.tap()
+            try house.send(arm)
+            if retried { #expect(await house.phone.notifier.begin(arm, sent: true, scope: "home", store: house.store, first: true, now: Self.now + 25)) }
+            try house.fail(arm)
+            if retried { house.phone.notifier.ended(.notArmed, arm, scope: "home", store: house.store) } else { await house.read("disarmed", at: 151) }
+            #expect(house.phone.showing == "Home alarm won't arm (Away)")
+            await house.read("armed_away", at: 4_000_000)
+            #expect(house.phone.showing == nil && house.phone.posts == 1)
+            #expect(try house.store.snapshot().alarmOperation == nil)
+        }
+    }
+
+    @Test("iOS takes the alert late, after the Arm left: it still counts as sent")
+    func lateAfterTheClaim() async throws {
+        let house = House(), arm = try house.tapAlone()
+        try house.send(arm)
+        await house.first(arm, at: 3)
+        #expect(house.phone.due == Self.now + 153)
+        await house.read("armed_away", at: 5)
+        #expect(house.phone.due == nil)
+    }
+
+    @Test("iOS takes the alert after the step ended: told if it was sent, gone if it wasn't")
+    func lateAfterTheEnd() async throws {
+        for sent in [true, false] {
+            let house = House(), arm = try house.tapAlone()
+            if sent {
+                try house.send(arm)
+                try house.fail(arm)
+                house.end(.unknown, arm)
+            } else {
+                _ = try house.store.finishAlarmNotSent(expectedScope: "home", operationID: arm.id)
+                house.end(.notSent, arm)
+            }
+            await house.first(arm, at: 30)
+            #expect((house.phone.due != nil) == sent)
+        }
+    }
+
+    @Test("iOS takes the alert after the retry began or told its ending: still one")
+    func lateAfterTheRetry() async throws {
+        let house = House(), arm = try house.tapAlone()
+        try house.send(arm)
+        #expect(await house.phone.notifier.begin(arm, sent: true, scope: "home", store: house.store, now: Self.now + 25))
+        try house.fail(arm)
+        await house.first(arm, at: 26)
+        #expect(house.phone.due == Self.now + 175)            // the retry's own time
+        house.phone.notifier.ended(.notArmed, arm, scope: "home", store: house.store)
+        await house.first(arm, at: 60)
+        #expect(house.phone.due == nil && house.phone.posts == 1)
+        // Nor after a Goodnight that arms.
+        let other = House(), second = try other.tapAlone()
+        try other.send(second)
+        other.phone.notifier.superseded(scope: "home", store: other.store)
+        await other.first(second, at: 3)
+        #expect(other.phone.due == nil)
     }
 
     @Test("The retry takes the same alert on, and the first Arm's ending no longer touches it")
@@ -196,6 +279,12 @@ struct FirstArmSafetyTests {
         let begin = try #require(code.range(of: "await waitAtMost(ArmSafetyText.scheduleLimit) {"))
         let step = try #require(code.range(of: "let outcome = try await executeAlarmAction("))
         #expect(begin.upperBound < step.lowerBound)
+        // An alert that iOS takes between the two would otherwise be nobody's.
+        let over = try #require(code.range(of: "store.finishAlarmNotSent(")), told = try #require(code.range(of: "firstEnded(.notSent,"))
+        #expect(over.upperBound < told.lowerBound)
+        let failed = try #require(code.range(of: "error: message)")), says = try #require(code.range(of: "firstEnded(FirstArmEnding(error),"))
+        #expect(failed.upperBound < says.lowerBound)
+        #expect(code.contains("if !(error is CancellationError) { ArmSafety.notifier.firstEnded("))
         for ending in ["firstEnded(.armed,", "firstEnded(.left,", "firstEnded(.notSent,", "firstEnded(FirstArmEnding(error),", "firstEnded(.unknown,"] {
             #expect(code.contains(ending), "\(ending)")
         }

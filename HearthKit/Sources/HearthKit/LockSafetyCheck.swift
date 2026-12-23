@@ -38,12 +38,13 @@ public struct LockSafetyCheck: Codable, Equatable, Sendable {
               reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
               let door = alarmObservation(reading, entityID: entityID) else { return nil }
         if door.state == LockAction.lock.target { return .locked }
-        // The step or its repeat may still run, or Home Assistant may not have it yet.
-        guard over || now >= noticeAt, reading.checkedAt > lastSentAt else { return nil }
+        // By when it was read, never by the time now: a kept reading may be from before the door locked. The step or its
+        // repeat may still run, or Home Assistant may not have it yet.
+        guard reading.checkedAt >= lastSentAt.addingTimeInterval(LockSafetyText.failedAfter), over || reading.checkedAt >= noticeAt else { return nil }
         switch door.state {
         case "jammed": return .didntLock
-        // Changed since: it may have locked, and someone opened it.
-        case "unlocked", "open": return door.lastChanged.map { $0 <= lastSentAt } ?? true ? .didntLock : nil
+        // Changed since, or no telling: it may have locked, and someone opened it.
+        case "unlocked", "open": return door.lastChanged.map { $0 <= lastSentAt } == true ? .didntLock : nil
         default: return nil
         }
     }
@@ -71,13 +72,15 @@ public enum LockSafetyText {
     public static let cantConfirmAfter = WidgetProgressAction.lock.timing.deadline + garageCloseFollowUpFor
     /// From a send of the repeat, longer than all that can follow it.
     static let afterSend: TimeInterval = 120
+    /// A door or panel that reads otherwise so long after the last send didn't do it.
+    static let failedAfter = WidgetProgressAction.lock.timing.deadline
     /// How long a command waits for iOS to take the alert.
     public static let scheduleLimit = Duration.seconds(2)
     /// One id for every alert about the door not locking: a newer one replaces the older.
     public static let alertID = "safety-lock"
 
     public static func cantConfirm(_ name: String) -> LockSafetyAlert { LockSafetyAlert(title: "Couldn't confirm \(name) locked", body: "Check the door.") }
-    public static func didntLock(_ name: String) -> LockSafetyAlert { LockSafetyAlert(title: "\(name) didn't lock", body: "Try again") }
+    public static func didntLock(_ name: String) -> LockSafetyAlert { LockSafetyAlert(title: "\(name) didn't lock", body: "Tap to check") }
     public static func wontLock(_ name: String) -> LockSafetyAlert { LockSafetyAlert(title: "\(name) won't lock", body: "Tap to check") }
 
     static func alert(_ ending: LockSafetyEnding, _ name: String) -> LockSafetyAlert? {
@@ -109,12 +112,13 @@ public func waitAtMost(_ limit: Duration, _ work: @escaping @Sendable () async -
 }
 
 extension HaStateStore {
-    /// false: the Lock is over or replaced already.
+    /// false: the Lock is over or replaced already. One that failed or wasn't answered still gets it, if iOS was slow.
     func beginLockCheck(expectedScope: String, operationID: String, name: String, now: Date) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID,
-                  operation.stepAction == .lock,
-                  operation.pending || operation.sendUncertain == true || operation.outcome == .noAnswer else { return (false, false) }
+                  operation.stepAction == .lock, operation.alertOver != true,
+                  state.toldFailures?[operation.entityID]?.operationID != operationID,
+                  operation.pending || (operation.dispatchedAt != nil && operation.outcome != .notSent) else { return (false, false) }
             state.lockCheck = LockSafetyCheck(operation, name: name, now: now)
             return (true, true)
         }.value
@@ -130,7 +134,7 @@ extension HaStateStore {
     }
 
     /// The step ended. The check: it is this caller's to tell. `nil`: gone, or it waits for a later reading.
-    func endLockCheck(expectedScope: String, operationID: String, _ ending: LockSafetyEnding) throws -> LockSafetyCheck? {
+    func endLockCheck(expectedScope: String, operationID: String, _ ending: LockSafetyEnding, now: Date = .now) throws -> LockSafetyCheck? {
         try transactCommands { state -> (changed: Bool, value: LockSafetyCheck?) in
             guard state.scope == expectedScope, let check = state.lockCheck, check.operationID == operationID else { return (false, nil) }
             if ending == .unknown, check.sentAt != nil {
@@ -138,6 +142,7 @@ extension HaStateStore {
                 return (true, nil)
             }
             state.lockCheck = nil
+            if LockSafetyText.alert(ending, check.name) != nil { state.told(operationID, check.entityID, target: LockAction.lock.target, now: now) }
             return (true, check)
         }.value
     }
@@ -146,14 +151,18 @@ extension HaStateStore {
         try transactCommands { state -> (changed: Bool, value: (LockSafetyEnding, LockSafetyCheck)?) in
             guard state.scope == expectedScope, let check = state.lockCheck, let ending = check.ending(reading, now: now) else { return (false, nil) }
             state.lockCheck = nil
+            if LockSafetyText.alert(ending, check.name) != nil { state.told(check.operationID, check.entityID, target: LockAction.lock.target, now: now) }
             return (true, (ending, check))
         }.value
     }
 
     func dropLockCheck(expectedScope: String) throws {
         _ = try transactCommands { state -> (changed: Bool, value: Bool) in
-            guard state.scope == expectedScope, state.lockCheck != nil else { return (false, false) }
+            guard state.scope == expectedScope else { return (false, false) }
             state.lockCheck = nil
+            if let lock = state.config?.lockId { state.toldFailures?[lock] = nil }
+            // Its check may come late, if iOS is slow.
+            if state.alarmOperation?.stepAction == .lock { state.alarmOperation?.alertOver = true }
             return (true, true)
         }
     }

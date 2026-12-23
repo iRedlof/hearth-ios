@@ -13,6 +13,7 @@ struct HaCommandState {
     var collectionReads: [String: String]
     var armCheck: ArmSafetyCheck?
     var lockCheck: LockSafetyCheck?
+    var toldFailures: [String: ToldFailure]?
 
     /// Keeps a validated reply as the entity's reading, unless a newer one is already kept.
     mutating func keep(_ reading: HaStateReading) {

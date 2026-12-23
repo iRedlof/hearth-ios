@@ -23,6 +23,8 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
     /// The first Arm's: no retry has begun. Only readings from after its send count.
     private(set) var first: Bool?
     private var sentAt: Date?
+    /// The latest Arm of this tap left at this time.
+    private var lastSentAt: Date?
 
     /// The first Arm's, before it is sent.
     init(first operation: AlarmOperation, now: Date) {
@@ -36,16 +38,19 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
         self.sent = sent
         operationID = operation.id; entityID = operation.entityID; action = operation.action
         startedAt = now
+        lastSentAt = operation.dispatchedAt
         noticeAt = now.addingTimeInterval(ArmSafetyText.cantConfirmAfter)
         if let earlier {
             noticeAt = max(noticeAt, earlier.noticeAt)
             delayKnown = earlier.delayKnown
+            lastSentAt = earlier.lastSentAt ?? lastSentAt
         }
     }
 
     /// An Arm leaves, or may.
     mutating func leaves(now: Date) {
         sent = true
+        lastSentAt = now
         if first == true {
             sentAt = now
             sends(now: now)
@@ -75,8 +80,10 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
             noticeAt = due
             return .postponed(due)
         case .notArmed, .otherMode:
-            // The retry may still send. And a change after the alert was due may be someone's own.
-            guard retryOver || now >= startedAt.addingTimeInterval(ArmSafetyText.cantConfirmAfter),
+            // By when it was read, never by the time now: a kept reading may be from before the panel answered. The
+            // retry may still send. And a change after the alert was due may be someone's own.
+            guard retryOver || reading.checkedAt >= startedAt.addingTimeInterval(ArmSafetyText.cantConfirmAfter),
+                  lastSentAt.map({ reading.checkedAt >= $0.addingTimeInterval(LockSafetyText.failedAfter) }) ?? true,
                   panel.lastChanged ?? reading.checkedAt <= noticeAt else { return .waiting }
             // Changed since the first Arm: it may have armed, and someone turned it off.
             if first == true, ending == .notArmed, panel.lastChanged ?? reading.checkedAt > since { return .waiting }
@@ -98,6 +105,8 @@ public enum FirstArmEnding: Equatable, Sendable {
     case unknown
 
     public init(_ error: any Error) {
+        // It never proves that nothing was done (QA-193).
+        if haAnswered401(error) { self = .unknown; return }
         self = switch widgetSendFailure(error) {
         case .notSent: .notSent
         case .refused: .refused
@@ -126,7 +135,10 @@ extension HaStateStore {
     func beginFirstArmCheck(expectedScope: String, operationID: String, now: Date) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID,
-                  operation.pending || operation.sendUncertain == true, state.armCheck == nil,
+                  // Also after its end, if iOS was slow: it was sent, and nothing else tells how it went.
+                  operation.pending || operation.sendUncertain == true
+                    || (operation.dispatchedAt != nil && operation.notSent != true && operation.left == nil),
+                  state.armCheck == nil, state.toldFailures?[operation.entityID]?.operationID != operationID, operation.alertOver != true,
                   AlarmAction(rawValue: operation.action)?.isArm == true else { return (false, false) }
             state.armCheck = ArmSafetyCheck(first: operation, now: now)
             return (true, true)
@@ -135,11 +147,11 @@ extension HaStateStore {
 
     /// The first Arm ended. The check: this caller's to tell, with how. nil: gone, the retry's, or it waits for a
     /// later reading.
-    func endFirstArmCheck(expectedScope: String, operationID: String, _ ending: FirstArmEnding) throws -> ArmSafetyCheck? {
+    func endFirstArmCheck(expectedScope: String, operationID: String, _ ending: FirstArmEnding, now: Date = .now) throws -> ArmSafetyCheck? {
         try transactCommands { state -> (changed: Bool, value: ArmSafetyCheck?) in
             guard state.scope == expectedScope, let check = state.armCheck, check.operationID == operationID, check.first == true,
                   !(ending == .unknown && check.sent) else { return (false, nil) }
-            state.end(check, armed: ending == .armed)
+            state.end(check, armed: ending == .armed, toldAt: ending == .refused && check.sent ? now : nil)
             return (true, check)
         }.value
     }
@@ -149,7 +161,7 @@ extension HaStateStore {
     /// took it, or a reading settled it.
     public func beginArmCheck(expectedScope: String, operationID: String, sent: Bool, first: Bool = false, now: Date = .now) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
-            guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID,
+            guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID, operation.alertOver != true,
                   AlarmAction(rawValue: operation.action)?.isArm == true else { return (false, false) }
             let earlier = state.armCheck.flatMap { $0.operationID == operationID ? $0 : nil }
             guard !first || earlier != nil else { return (false, false) }
@@ -189,10 +201,10 @@ extension HaStateStore {
     }
 
     /// The retry knows the ending. The check: it is this caller's to tell, once. nil: it is gone.
-    public func endArmCheck(expectedScope: String, operationID: String, armed: Bool) throws -> ArmSafetyCheck? {
+    public func endArmCheck(expectedScope: String, operationID: String, armed: Bool, now: Date = .now) throws -> ArmSafetyCheck? {
         try transactCommands { state -> (changed: Bool, value: ArmSafetyCheck?) in
             guard state.scope == expectedScope, let check = state.armCheck, check.operationID == operationID else { return (false, nil) }
-            state.end(check, armed: armed)
+            state.end(check, armed: armed, toldAt: armed ? nil : now)
             return (true, check)
         }.value
     }
@@ -203,7 +215,7 @@ extension HaStateStore {
             guard state.scope == expectedScope, let before = state.armCheck else { return (false, (.waiting, nil)) }
             var check = before
             let result = check.settle(reading, now: now)
-            if case .ended(let ending) = result { state.end(check, armed: ending == .armed) } else { state.armCheck = check }
+            if case .ended(let ending) = result { state.end(check, armed: ending == .armed, toldAt: ending == .armed ? nil : now) } else { state.armCheck = check }
             return (state.armCheck != before, (result, before))
         }.value
     }
@@ -211,8 +223,11 @@ extension HaStateStore {
     /// Another Arm of Hearth's, not from the card, takes over (Goodnight's).
     public func dropArmCheck(expectedScope: String) throws {
         _ = try transactCommands { state -> (changed: Bool, value: Bool) in
-            guard state.scope == expectedScope, state.armCheck != nil else { return (false, false) }
+            guard state.scope == expectedScope else { return (false, false) }
             state.armCheck = nil
+            if let panel = state.config?.entityId { state.toldFailures?[panel] = nil }
+            // Its check may come late, if iOS is slow.
+            if let action = state.alarmOperation?.action, AlarmAction(rawValue: action)?.isArm == true { state.alarmOperation?.alertOver = true }
             return (true, true)
         }
     }
@@ -220,8 +235,9 @@ extension HaStateStore {
 
 private extension HaCommandState {
     /// Armed after all: the card's "Couldn't confirm" for that Arm goes too.
-    mutating func end(_ check: ArmSafetyCheck, armed: Bool) {
+    mutating func end(_ check: ArmSafetyCheck, armed: Bool, toldAt: Date?) {
         armCheck = nil
+        if let toldAt { told(check.operationID, check.entityID, target: AlarmAction(rawValue: check.action)?.target, now: toldAt) }
         guard armed, let operation = alarmOperation, operation.id == check.operationID, !operation.pending else { return }
         alarmOperation = nil
         alarmRevision = UUID().uuidString
