@@ -40,7 +40,7 @@ WAITING_LOOK = "Shared/WaitingLook.swift"
 # the home (2026-12-23). {file: (how many it draws, what keeps a tap on each from a key)}; another one fails until it is here.
 TIMERS = {
     "Shared/WidgetProgressViews.swift": (1, "Stop's ring, in the label of the live key, which takes the tap itself"),
-    "Shared/CpConfirmStepView.swift": (1, "in the question, under its catcher (waitingLook)"),
+    "Shared/CpConfirmStepView.swift": (1, "in the question, under its catcher; every key answers busy while it runs"),
     "Shared/CpCard/CpCardView.swift": (1, "CpWidgetTapCatcher on the widget's countdown"),
     "Shared/CpLiveIslandViews.swift": (3, "CpLiveTapCatcher on the clock and the bar; the minimal ring has no key"),
     "Shared/Panels/BeaconPanelKey.swift": (2, "ChargePoint's working key: under CpWidgetTapCatcher on the card; in the question every key answers busy"),

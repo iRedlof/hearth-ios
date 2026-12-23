@@ -37,11 +37,8 @@ struct CpConfirmStepView: View {
                 question(messageLines: 0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            // While a choice's intent waits for the brain (a fast command, up to 6 s), WidgetKit
-            // draws no new entry; the system's own pending look on the question shows it is working.
-            // Never on the keys: a key holding invalidatable content loses its tap to the widget's
-            // full-bleed control under it (`CpWidgetTapCatcher`, F-103).
-            .waitingLook { CpWidgetTapCatcher() }
+            // Its running time is a system timer; the waiting look is the title's alone (`question`).
+            .overlay { CpWidgetTapCatcher() }
             HStack(spacing: PanelMetrics.keySpacing) {
                 ForEach(buttons, id: \.title) { button in key(button) }
             }
@@ -132,6 +129,11 @@ struct CpConfirmStepView: View {
             Text(title).font(HearthFont.cardHeading.font(scale: textScale).weight(.bold))
                 .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(Self.titleShrink)
                 .accessibilityAddTraits(.isHeader)
+                // While a choice's intent waits for the brain (a fast command, up to 6 s), WidgetKit draws no new
+                // entry; the system's own waiting look shows it is working. On this first line only: iOS gives a tap
+                // on it to a key close by, and the question reaches the keys (a tap above Auto-run joined, QA-381).
+                // Never on the keys: a key holding it loses its tap to the catcher under the card (F-103).
+                .waitingLook { CpWidgetTapCatcher() }
             if messageLines > 0 {
                 messageText.font(HearthFont.footnote.font(scale: textScale))
                     .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
