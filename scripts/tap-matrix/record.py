@@ -252,11 +252,16 @@ def main():
             elif bug:
                 entry["result"] = "unexpectedPass"; entry["bug"] = bug.group(0)
         elif rid in not_auto:
-            approval = not_auto[rid].get("approval") or {}
-            signed = bool(not_auto[rid].get("substitute") and approval.get("by"))
+            approval, said = not_auto[rid].get("approval") or {}, not_auto[rid].get("exception")
+            why_not = symptoms.exception_problem(rid, said, datetime.datetime.now(datetime.timezone.utc).date().isoformat()) if said else None
+            signed = not said and bool(not_auto[rid].get("substitute") and approval.get("by"))
             entry = {"id": rid, "result": "substitute" if signed else "notRun", "why": not_auto[rid].get("why")}
             if signed:
                 entry["approval"] = approval
+            elif said and why_not is None:   # one release may go out with it, and the record says that nothing tapped it
+                entry.update(result=symptoms.NOT_TAPPED, exception=said)
+            elif said:
+                entry["why"] = f"{why_not}. {entry['why']}"
         else:
             entry = {"id": rid, "result": "notRun", "why": "no case ran (a harness gap or a skipped group)"}
         counts[entry["result"]] += 1
@@ -275,7 +280,7 @@ def main():
     build_ok = (build.get("builtFrom") == args.sha and build.get("tree") == tree
                 and all(isinstance(build.get(k), str) and len(build[k]) == 64 for k in ("app", "widgets", "testBundle")))
     # I1: every intent-table row has exactly one verdict from the allowed set; anything else fails.
-    allowed = {"passed", "substitute", "knownFailing"} | ({"outOfScope"} if scope else set())
+    allowed = {"passed", "substitute", "knownFailing", symptoms.NOT_TAPPED} | ({"outOfScope"} if scope else set())
     unknown = [r["id"] for r in rows if r["result"] not in allowed]
     # Review item 3: a gating run is a clean run (no --only, no reused build, no override env).
     mode = json.load(open(args.mode, encoding="utf-8")) if args.mode and os.path.exists(args.mode) else {"clean": False}
@@ -304,6 +309,8 @@ def main():
         "mode": mode,
         "overrides": [{"id": r["id"], "result": r["result"], "why": r.get("why") or r.get("bug")}
                       for r in rows if r["result"] in ("substitute", "knownFailing")],
+        # The rows it goes out with though nothing tapped them, with the ruling.
+        "exceptions": [dict(r["exception"], id=r["id"], result=r["result"]) for r in rows if r.get("exception")],
         # Every substitute with who signed it off, when, and the ruling's words.
         "approvals": [dict(r["approval"], id=r["id"], reason=r.get("why")) for r in rows if r.get("approval")],
         "rows": rows, "evidence": args.evidence,

@@ -11,6 +11,7 @@ APPROVAL = "TF-1"
 RULES = {"R-1": [dict(HOME, groups=["g"], target="key A")]}
 LIMITS = {"R-1": "the page itself isn't observed."}
 SOURCES = {"R-1": [("app.swift", "^code", 1)]}
+EXCEPTION_ROWS = ("R-3",)
 P
 F='r["cases"]["knownFailing"]=1; r["rows"][0].update(result="knownFailing", failures=[{"group":"g","target":"key A","facts":{"tapped":True,"front":"hearth","screen":"home","sent":[],"opens":[]}}])'
 cd "$t"; git init -q; git config user.email t@example.com; git config user.name t
@@ -392,5 +393,38 @@ for change in 's#/Applications/Xcode_27.app#/Applications/Xcode_27.3.app#' '1,/D
   m="$(commit_rec moved)"; mkdir -p releases/ios; rec "releases/ios/$m.json" "r['sha']=r['build']['builtFrom']='$m'; r['build']['tree']='$(git rev-parse "$m^{tree}")'"
   expect_why 1 "$(commit_rec record)" "a release moved to another Xcode without its pin is refused ($change)" "doesn't use the pinned Xcode"
 done
+# A row nothing tapped goes out once, by its own ruling and until its day, and is never called passed or a substitute.
+today="$(date -u +%Y-%m-%d)"
+# excepted <row> <until> [why the row isn't automated: more json]: a commit whose cases.json has the exception, with its record beside it ($m).
+excepted() {
+  git checkout -q "$x"; git checkout -q -B "excepted-$RANDOM"
+  python3 -I - "$1" "$2" > docs/tap-matrix/cases.json <<'PY'
+import json, sys
+sub = {"why": "approved substitute", "substitute": True, "approval": {"by": "glimpse-82", "date": "2026-12-20", "ruling": "approved"}}
+said = {"why": "no case", "substitute": False, "exception": {"by": "glimpse-82", "date": "2026-12-20", "until": sys.argv[2], "ruling": "NOT tapped, this once"}}
+print(json.dumps({"notAutomated": dict({"R-3": sub}, **{sys.argv[1]: said})}))
+PY
+  record_excepted "$1"
+}
+# record_excepted <row> [change…]: the commit of what is here, and its record that says the row wasn't tapped.
+record_excepted() {
+  row="$1"; shift; echo "$RANDOM" > docs/tap-matrix/note.txt; m="$(commit_rec excepted)"; mkdir -p releases/ios
+  rec "releases/ios/$m.json" "r['sha']=r['build']['builtFrom']='$m'; r['build']['tree']='$(git rev-parse "$m^{tree}")'" \
+    "e=next(q for q in r['rows'] if q['id']=='$row'); e.update(result='not tapped (exception)', exception=json.load(open('docs/tap-matrix/cases.json'))['notAutomated']['$row']['exception'])" "$@"
+}
+excepted R-3 "$today"; expect 0 "$(commit_rec record)" "a row with its exception goes out untapped, on the exception's last day"
+grep -q "^- R-3: NOT TAPPED (EXCEPTION): NOT tapped, this once$" "$o/out.txt" || { echo "FAIL the gate doesn't say that the row wasn't tapped"; cat "$o/out.txt"; exit 1; }
+grep "R-3" "$o/out.txt" | grep -qi "substitute\|passed\|approved" && { echo "FAIL the gate calls the untapped row more than that"; exit 1; }
+echo "ok   (the gate says it wasn't tapped, with the ruling)"
+first="$(git rev-parse HEAD)"
+record_excepted R-3; expect_why 1 "$(commit_rec record)" "a second release with the same exception is refused" "its exception was for one release and was used by"
+git checkout -q "$first"; git checkout -q -B "hidden-$RANDOM"; git rm -q releases/ios/*.json; git commit -qm "the earlier record is gone"
+record_excepted R-3; expect_why 1 "$(commit_rec record)" "also when the earlier record was deleted" "its exception was for one release and was used by"
+excepted R-3 2026-12-21; expect_why 1 "$(commit_rec record)" "after its last day the exception is refused" "the row needs its tap case"
+excepted R-2 "$today"; expect_why 1 "$(commit_rec record)" "another row can't have one" "row R-2: no exception was ruled for this row"
+excepted R-3 "$today"; rec_words="$(git rev-parse HEAD)"; python3 -I -c 'import json,sys; p=sys.argv[1]; r=json.load(open(p)); r["rows"][2]["exception"]["ruling"]="fine"; json.dump(r,open(p,"w"))' "releases/ios/$rec_words.json"
+expect_why 1 "$(commit_rec record)" "a record with other words than the ruling's is refused" "isn't the one in cases.json"
+reset; rec "releases/ios/$x.json" 'r["rows"][2]["result"]="not tapped (exception)"'
+expect_why 1 "$(commit_rec record)" "an untapped row without any exception is refused" "its exception doesn't say by whom"
 git checkout -q "$x"
 echo "check_record: all gate tests passed"
