@@ -329,10 +329,11 @@ list of jobs, not from what was uploaded: a chunk that ended without its upload 
 can't be known: what a machine that died found since its last upload.
 
 **Repeating a finished part of the Mac's** (`repeats.py`; never a hosted shard). Only when everything that failed in it is one
-of these, where the harness never got to judge the case: a tap window that was missed (`TIMING`), a test home that wasn't
-set, a card that wasn't on the Home Screen. The code decides, from the stored results. A key that isn't there, a card that
-doesn't come back to its base, an alert, a late command, a crash, a self-test, or anything new is a failure, and one failure
-stops the repeat. So does a listed row that sent or opened something its case doesn't declare. The part is repeated whole, at
+of these, where the harness never got to judge the case: one of its two texts for a tap window that was missed, or a test home
+that refused its stage. The code decides, from the stored results. A card that isn't on the Home Screen, a key that isn't
+there, a card that doesn't come back to its base, an alert, a late command, a crash, a self-test, or anything new is a failure, and one failure
+stops the repeat. So does a missed window whose taps before it didn't send exactly what the case declares for them: more, less,
+or nothing (an unread log looks like nothing). The part is repeated whole, at
 most twice, and the reasons are written before its first tap (`repeat.json`). The joining run works them out again. The
 record keeps every attempt, and the gate's summary names each repeat and its reasons.
 

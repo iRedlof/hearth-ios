@@ -1,9 +1,10 @@
 """When a finished part of the Mac's may be run again (reviewer's rule, 2026-12-22): only if everything that failed in it is on
 this closed list, where the harness never got to judge the case. The code decides, from the stored results alone.
 
-A card that is drawn wrong, a key that isn't there, a base that doesn't come back, an alert, a late or undeclared command,
+A card that isn't on the Home Screen or is drawn wrong, a key that isn't there, a base that doesn't come back, an alert, a late or undeclared command,
 a crash, a watchdog stop, a self-test, a line that can't be read: none is on the list, so the part stays failed. So does a
-listed row that sent or opened anything its case doesn't declare. One such row beside a listed one, and nothing is repeated.
+listed row that opened anything, or whose sends aren't exactly those of the taps made before its window was missed (at
+least one, which also shows that the log was read). One such row beside a listed one, and nothing is repeated.
 At most LIMIT repeats of a part (the plan says so too), each whole, with its reasons written before its first tap
 (repeat.json); the joining run works them out again and compares. Every attempt and reason is in the record and the gate's
 summary. Standard library only.
@@ -15,35 +16,46 @@ import ci_assemble
 LIMIT = 2
 PLUG_CHECK = "checkPlugs"   # the app's own look at the plug: a read, once per opening
 TEST_FAILED = 65            # xcodebuild's exit status when a test failed; any other is something else
-# (the reason, the whole detail it is written with, whether a tap may have come before it)
-REASONS = (("missed window", re.compile(r"TIMING: .+", re.S), True),
-           ("stage not set", re.compile(r"(stage|stub) not seeded"), False),
-           ("card not placed", re.compile(r"the card isn't on the Home Screen|the widget isn't on the Home Screen \(texts drawn: (?!.*\"Hearth\").*", re.S), False))
+# The harness's own full texts, one by one: another "TIMING" text may be the app's fault (a tile that lost its wait).
+LATE = re.compile(r"TIMING: '(.+)' was ready [0-9]+\.[0-9] s after the tap before it, its limit is [0-9]+ s: not tapped")
+APART = re.compile(r"TIMING: the two taps were [0-9]+\.[0-9]{2} s apart, not [0-9]+\.[0-9] to [0-9]+\.[0-9] s")
+NOT_SET = re.compile(r"(stage|stub) not seeded")   # only when the stub refused the post
 CASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "tap-matrix", "cases.json")
 
 
-def declared(case):
-    """What the case may send, in all: what its marks name, and what its judged tap has to send."""
+def sent_by_then(case, detail):
+    """What the case has to have sent when its window was missed, or None if that can't be told: what its marks before that
+    step name, and the command of the taps after the last of them (the next mark's, or else the case's own)."""
     steps, expect = (case.get("target") or {}).get("steps") or [], case.get("expect") or {}
-    out = [s for step in steps for s in step.get("sent") or []]
-    return out + [expect[k] for k in ("service", "command") if expect.get(k)] * int(expect.get("count") or 1)
+    late = LATE.fullmatch(detail)
+    at = [i for i, s in enumerate(steps) if (s.get("tap") == late.group(1) and "within" in s if late else "tapTwice" in s)]
+    if len(at) != 1:
+        return None
+    marks = [i for i, s in enumerate(steps) if s.get("mark")]
+    before, after = [i for i in marks if i < at[0]], [i for i in marks if i > at[0]]
+    out = [x for i in before for x in steps[i].get("sent") or []]
+    made = steps[(before[-1] + 1 if before else 0):at[0] + (0 if late else 1)]
+    if any(k in s for s in made for k in ("tap", "tapKey", "tapNth", "tapTwice")):
+        own = [expect[k] for k in ("service", "command") if expect.get(k)] * int(expect.get("count") or 1)
+        out += steps[after[0]].get("sent") or [] if after else own
+    return out
 
 
 def listed(r, cases):
     """The reason this failed result is on the list for, or None."""
-    detail = str(r.get("detail"))
-    for name, words, tapped in REASONS:
-        if not words.fullmatch(detail):
-            continue
-        facts = r.get("facts")
-        if not tapped:
-            return name if not facts else None   # written before any tap, so without facts
-        case = cases.get(r.get("case"))
-        if not case or not isinstance(facts, dict) or not isinstance(facts.get("sent"), list) or facts.get("opens") != []:
-            return None
-        extra = collections.Counter(facts["sent"]) - collections.Counter(declared(case) + [PLUG_CHECK])
-        return None if extra else name
-    return None
+    detail, facts = str(r.get("detail")), r.get("facts")
+    if NOT_SET.fullmatch(detail):
+        return None if facts else "stage not set"   # written before any tap, so without facts
+    case = cases.get(r.get("case"))
+    if not (LATE.fullmatch(detail) or APART.fullmatch(detail)) or not case or not isinstance(facts, dict) \
+            or not isinstance(facts.get("sent"), list) or facts.get("opens") != []:
+        return None
+    due = sent_by_then(case, detail)
+    count = lambda sent: collections.Counter(s for s in sent if s != PLUG_CHECK)
+    # The app's own look at the plug may come once beside them. Nothing sent proves nothing: an unread log looks the same.
+    if not due or not count(due) or count(facts["sent"]) != count(due) or facts["sent"].count(PLUG_CHECK) > due.count(PLUG_CHECK) + 1:
+        return None
+    return "missed window"
 
 
 def reasons(d, part, cases=None):
