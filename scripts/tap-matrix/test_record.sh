@@ -298,6 +298,15 @@ rm -f "$s/settle.jsonl" "$s/w/test-testW.log"; LOAD=500 session testW "$s/settle
   && echo "ok   settle: a machine that isn't calm: 25 looks, then no test is started and nothing is recorded as a result" || { echo "FAIL settle, restless: $code $out"; exit 1; }
 rm -f "$s/settle.jsonl"; LOAD=12 session testW "$s/settle.jsonl"
 [ "$code" = 0 ] && grep -q "testW: 2 passed" <<<"$out" && grep -q '"settled":true,"looks":2' "$s/settle.jsonl" && echo "ok   settle: a calm one runs its test as ever" || { echo "FAIL settle, calm: $code $out"; exit 1; }
+[ "$(grep -c '"method":"testW","during":true,"at":[0-9]*,"load":"12"' "$s/settle.jsonl")" = 1 ] && tail -1 "$s/settle.jsonl" | grep -q during && echo "ok   settle: the load as the tests start is kept" || { echo "FAIL settle, during: $(cat "$s/settle.jsonl")"; exit 1; }
+# A test of 65 s by a clock of its own (each look at the time is 13 s later): the load every 30 s.
+printf '#!/bin/bash\n[ "$*" = +%%s ] || exec /bin/date "$@"\nn=$(($(cat "$PLAY/clock") + 13)); echo $n | tee "$PLAY/clock"\n' > "$bin/date"; chmod +x "$bin/date"
+mv "$bin/xcodebuild" "$s/xcodebuild"; printf '#!/bin/bash\n/bin/sleep 2\nexec "%s/xcodebuild"\n' "$s" > "$bin/xcodebuild"; chmod +x "$bin/xcodebuild"
+echo 1000 > "$play/clock"; rm -f "$s/settle.jsonl"; LOAD=12 session testW "$s/settle.jsonl"
+python3 -I -c 'import json,sys; at=[d["at"] for d in map(json.loads, open(sys.argv[1])) if "during" in d]; sys.exit(not (len(at) > 2 and all(30 <= b - a <= 65 for a, b in zip(at, at[1:]))))' "$s/settle.jsonl" && [ "$code" = 0 ] \
+  && echo "ok   settle: ... and about every 30 s while they run" || { echo "FAIL settle, every 30 s: $code $(cat "$s/settle.jsonl")"; exit 1; }
+echo 1000 > "$play/clock"; LOAD=12 session testW; [ "$code" = 0 ] && ! grep -q "sysctl\|syntax" <<<"$out" && echo "ok   settle: none of it on this Mac" || { echo "FAIL during on this Mac: $code $out"; exit 1; }
+rm "$bin/date"; mv "$s/xcodebuild" "$bin/xcodebuild"
 # record.py on its own, without the session's check: each loss is still refused.
 alone() {   # alone <label>: r.jsonl and methods.jsonl as they are now
   rm -f "$t/out.json"; echo testW > "$s/w/expected-methods.txt"

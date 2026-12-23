@@ -872,6 +872,8 @@ settle 0 "calm at the limit or under twice in a row" "calm after 4 looks: 500 90
 settle 3 "never calm" "NOT calm after 5 looks: 500 400 300 200 40.01" "500 400 300 200 40.01"
 tail -1 "$m/s.jsonl" | grep -q '"settled":false,"looks":5' && ok "settle: ... and says so in its record" || fail "settle: record of a restless one"
 settle 3 "one calm look alone" "NOT calm" "500 30 500 30 500"
+if env PATH="$m/bin:$PATH" M="$m" LOADS="5 5 5 5 5 5" bash "$here/settle.sh" testX "$m/no-folder/s.jsonl" 5 > "$m/log" 2>&1; then got=0; else got=$?; fi
+[ "$got" = 3 ] && grep -q "record can't be written" "$m/log" && ok "settle: a calm machine whose wait can't be recorded doesn't start the method" || fail "settle: no record (exit $got)"
 settle 3 "a load that can't be read isn't calm" "NOT calm" "? ? ? ? ?"
 python3 -I - "$real" <<'PY' && ok "settle: 25 looks at the machine check's own limit, on GitHub's Macs only, and the plan leaves room for them in the job's time" || fail "settle: its numbers"
 import re, sys

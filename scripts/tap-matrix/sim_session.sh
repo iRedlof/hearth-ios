@@ -141,7 +141,11 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   fi
   # GitHub's Macs only (ci_shard.sh names the file): the last thing before the tests, so nothing above sets the load off
   # again after it, and outside the watchdog's 60 min.
+  # The tests' own start raises the load again: it is kept too, now and every 30 s while they run, to set beside each result's
+  # time. Only kept: no result depends on it.
+  during() { [ -z "$1" ] || printf '{"method":"%s","during":true,"at":%d,"load":"%s"}\n' "$m" "$(date +%s)" "$(sysctl -n vm.loadavg | awk '{print $2}')" >> "$1"; }
   if [ -n "${3:-}" ]; then bash "$here/settle.sh" "$m" "$3" || exit 75; fi
+  during "${3:-}"; sampled=$(date +%s)
   # The shared Mac runs tests at background priority; a GitHub-hosted runner is this run's alone, and
   # there background throttling only slows every method (scheduling only: nothing tested changes).
   nice=(taskpolicy -b); [ "${GITHUB_ACTIONS:-}" = true ] && nice=()
@@ -158,6 +162,7 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   started=$(date +%s); ended=""; watchdog=false; lost=""
   while kill -0 "$xb" 2>/dev/null; do
     now=$(date +%s)
+    [ $((now - sampled)) -lt 30 ] || { during "${3:-}"; sampled=$now; }
     if [ -z "$ended" ] && grep -q "Test Suite 'Selected tests' \(passed\|failed\)" "$work/test-$m.log" 2>/dev/null; then ended=$now; fi
     # 5 min after the suite's end (xcodebuild writes a large result bundle after a long method:
     # recorded run 1 stopped 6 methods at 60 s), 60 min in all. A stop still fails the record.

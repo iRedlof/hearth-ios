@@ -350,7 +350,8 @@ at 40 or under twice in a row (a first value, to be set from the samples it keep
 starts, so there is nothing to judge, and "Re-run failed jobs" gives it another machine. Each method starts the Simulator again
 and sets the load off again, so `settle.sh` waits by the same limit before each method's tests start, outside the method's
 60 min, and `ci_plan.py` warns of a shard that wouldn't fit in its job with every wait at its longest. A machine that doesn't get
-calm ends the shard there: that method is NOT RUN, with no result. Each look is kept (`settle.jsonl`). This Mac doesn't wait.
+calm ends the shard there: that method is NOT RUN, with no result. Each look is kept (`settle.jsonl`), and then the load as the tests start and
+every 30 s while they run, to set beside each result's time. This Mac doesn't wait.
 
 **A new run never clears an old one.** `ci_runs.py` lists every other run of the workflow at the commit, from GitHub, and
 the record names each with its result; the gate asks GitHub again. A run that was cancelled, had no machine, or whose
