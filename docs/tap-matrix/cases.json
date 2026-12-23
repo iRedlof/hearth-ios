@@ -20554,6 +20554,10 @@
    "substitute": true,
    "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
   },
+  "N-GOODNIGHT": {
+   "substitute": false,
+   "why": "awaiting the coordinator's sign-off: NOT TAPPED: the app knows this notice by its own id, and `simctl push` offers no way to set one. By source instead: test_cases.sh follows the tap from that id to the Alarm page, and GoodnightAlertTests requires both steps"
+  },
   "W-ALARM-TITLE": {
    "approval": {
     "by": "glimpse-82",
@@ -20639,5 +20643,5 @@
    "why": "no case yet"
   }
  },
- "tableSha256": "2208f8e9582f0da708d6a4865de14a67bee1d838bb0d05e6d4c3a7b8493a4451"
+ "tableSha256": "50555f9c7f6063b567515a840d11c83b506e7d230e9463db74d70cc4bbe60424"
 }

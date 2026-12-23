@@ -931,6 +931,8 @@ NOT_AUTOMATED = {
     "APP-HOME-UPDATE": ("SUBSTITUTE, by source tests and a live absence check: 'Check for updates' is drawn only on a TestFlight "
                         "install (sandbox receipt, no profile; UpdateSource.swift:22) as a Link to itms-beta://; coverage.py "
                         "requires both, UpdateSourceTests asserts them, and the live case proves no tap target on Debug / the Simulator", True),
+    "N-GOODNIGHT": ("NOT TAPPED: the app knows this notice by its own id, and `simctl push` offers no way to set one. By source instead: "
+                    "test_cases.sh follows the tap from that id to the Alarm page, and GoodnightAlertTests requires both steps", True),
     "APP-LABELS": ("SUBSTITUTE: covered row by row (every APP-* case asserts its control's effect under its label)", True),
     "APP-CP-PHONE-*": ("SUBSTITUTE (platform limit, as CPB-SIGNEDOUT-PHONE): phone-mode ChargePoint needs a phone session the "
                        "Simulator and Debug refuse (CpSignInView); phone mode is legacy", True),
