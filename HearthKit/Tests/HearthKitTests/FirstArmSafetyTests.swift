@@ -10,14 +10,15 @@ struct FirstArmSafetyTests {
 
     private final class Phone: @unchecked Sendable {
         private let lock = NSLock()
-        private var _due: Date?, _showing: String?, _posts = 0
+        private var _due: Date?, _showing: String?, _posts = 0, _schedules = 0
         var enabled = true
         var due: Date? { lock.withLock { _due } }
         var showing: String? { lock.withLock { _showing } }
         var posts: Int { lock.withLock { _posts } }
+        var schedules: Int { lock.withLock { _schedules } }
         func pass() { lock.withLock { if _due != nil { _due = nil; _showing = ArmSafetyText.cantConfirm.title } } }
         var notifier: ArmSafetyNotifier {
-            ArmSafetyNotifier(schedule: { _, date in self.lock.withLock { self._due = date } },
+            ArmSafetyNotifier(schedule: { _, date in self.lock.withLock { self._due = date; self._schedules += 1 } },
                               post: { alert in self.lock.withLock { self._due = nil; self._showing = alert.title; self._posts += 1 } },
                               cancelScheduled: { self.lock.withLock { self._due = nil } },
                               remove: { self.lock.withLock { self._due = nil; self._showing = nil } },
@@ -268,7 +269,7 @@ struct FirstArmSafetyTests {
         try house.send(disarm)
         #expect(try !house.store.beginFirstArmCheck(expectedScope: "home", operationID: disarm.id, now: Self.now + 1))
         #expect(try house.store.snapshot().armCheck == nil)
-        #expect(house.phone.due == nil)
+        #expect(house.phone.due == nil && house.phone.schedules == 0)
     }
 
     @Test("Arm, then Disarm at once: the Arm's alert goes and stays away")
@@ -299,7 +300,7 @@ struct FirstArmSafetyTests {
         let house = House()
         house.phone.enabled = false
         let arm = try await house.tap()
-        #expect(house.phone.due == nil)
+        #expect(house.phone.due == nil && house.phone.schedules == 0, "not even for a moment")
         #expect(try house.store.snapshot().armCheck == nil)
         try house.send(arm)
     }
