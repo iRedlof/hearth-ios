@@ -1,4 +1,10 @@
 name: Tap-matrix Simulator run (hosted, sharded)
+run-name: "TRIAL of the hosted tap matrix: never release evidence"
+
+# ###################################################################################################
+# TRIAL ONLY, on trial/tap-matrix-hosted. It measures GitHub's machines; it is never merged, and no
+# record it writes counts: it runs a few methods (`only`), so the gate refuses the record as unclean.
+# ###################################################################################################
 
 # The tap matrix's Simulator half (docs/tap-matrix/plan.md §4.1) on GitHub-hosted macOS runners, in parallel
 # shards; with `mac`, some surfaces are left to the shared Mac (run.sh --part), on the same build.
@@ -32,6 +38,9 @@ name: Tap-matrix Simulator run (hosted, sharded)
 # time (max-parallel), so one slot stays free, and one gate run at a time (the concurrency group below).
 
 on:
+  push:
+    branches:
+      - trial/tap-matrix-hosted
   workflow_dispatch:
     inputs:
       record:
@@ -115,13 +124,14 @@ jobs:
       - name: Plan the shards
         id: plan
         env:
-          RECORD: ${{ inputs.record }}
-          SCOPE: ${{ inputs.scope }}
-          ONLY: ${{ inputs.only }}
-          SHARDS: ${{ inputs.shards }}
-          MAC: ${{ inputs.mac }}
+          RECORD: "false"
+          SCOPE: ""
+          ONLY: testDeepLinks,testLiveActivity10,testLiveActivityStale01
+          SHARDS: 2
+          MAC: ""
         run: |
           date -u +%Y-%m-%dT%H:%M:%SZ > "$RUNNER_TEMP/plan/started"
+          echo "A trial of the hosted machines. Never release evidence." > "$RUNNER_TEMP/plan/TRIAL.txt"
           flags=(); [ "$RECORD" = true ] && flags+=(--record)
           matrix="$(python3 -I scripts/tap-matrix/ci_plan.py --sha "$SHA" --shards "$SHARDS" --scope "$SCOPE" --only "$ONLY" --mac-surfaces "$MAC" \
                     "${flags[@]}" --out "$RUNNER_TEMP/plan/plan.json")"
@@ -216,10 +226,10 @@ jobs:
     runs-on: xcode-27
     # Hosted, a method takes ~9 min (reboot, xcodebuild, test; on the Mac 20 s to 12 min; shard-weights.json).
     # GitHub stops a hosted job at 6 h, so a full run needs more shards than run at once.
-    timeout-minutes: 345
+    timeout-minutes: 150
     strategy:
       fail-fast: false
-      max-parallel: 4   # of the account's 5 macOS slots: one stays free for PR CI
+      max-parallel: 2   # of the account's 5 macOS slots: one stays free for PR CI
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
@@ -236,6 +246,21 @@ jobs:
           test -d "$DEVELOPER_DIR" || { echo "::error::Xcode 27 missing at $DEVELOPER_DIR"; exit 1; }
           xcodebuild -version
           xcrun simctl list runtimes | grep -i ios
+      - name: Trial, the load every 30 s until the job ends
+        run: |
+          mkdir -p "$RUNNER_TEMP/trial"
+          cat > "$RUNNER_TEMP/trial.sh" <<'SH'
+          while :; do
+            echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $(sysctl -n vm.loadavg | tr -d '{}') booted=$(ps -axo comm= | grep -c launchd_sim)"
+            sleep 30
+          done >> "$1/load.txt" 2>&1
+          SH
+          { sw_vers; echo "image $ImageOS $ImageVersion"; sysctl -n hw.ncpu hw.memsize; } > "$RUNNER_TEMP/trial/machine.txt"
+          python3 -I scripts/tap-matrix/toolchain.py versions >> "$RUNNER_TEMP/trial/machine.txt"
+          xcrun simctl list runtimes >> "$RUNNER_TEMP/trial/machine.txt"
+          { command -v python3; python3 -V; /usr/bin/python3 -V; } >> "$RUNNER_TEMP/trial/machine.txt" 2>&1
+          RUNNER_TRACKING_ID="" nohup bash "$RUNNER_TEMP/trial.sh" "$RUNNER_TEMP/trial" > /dev/null 2>&1 &
+          cat "$RUNNER_TEMP/trial/machine.txt"
       # Before anything is tapped. A machine that doesn't settle ends the shard here: not run, never a result.
       - name: This machine can run a Simulator (its load, each minute)
         run: bash scripts/tap-matrix/machine_check.sh "$RUNNER_TEMP/machine"
@@ -299,6 +324,14 @@ jobs:
       - name: The stub stopped, the Simulator deleted
         if: always()
         run: bash scripts/tap-matrix/ci_shard.sh end "$RUNNER_TEMP/shard"
+      - name: Trial, its load samples
+        if: always()
+        run: cat "$RUNNER_TEMP/trial/load.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: trial-load-${{ matrix.shard }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/trial/
       - name: Per-method times
         if: always()
         run: cat "$RUNNER_TEMP/shard/timings.jsonl" 2>/dev/null || true
@@ -410,6 +443,7 @@ jobs:
             --methods "$o/methods.jsonl" --expected-methods "$o/expected-methods.txt" \
             --ci "$o/ci.json" --runner "github-actions:.github/workflows/tap-matrix-sim.yml"
           cp "$o/ci.json" "$RUNNER_TEMP/record/ci.json"
+          echo "A trial of the hosted machines. Never release evidence." > "$RUNNER_TEMP/record/TRIAL.txt"
           echo "result=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["result"])' "$out")" >> "$GITHUB_OUTPUT"
           echo "path=$out" >> "$GITHUB_OUTPUT"
       - name: Attest the record (its provenance is this workflow, commit and run)
@@ -423,7 +457,7 @@ jobs:
           if-no-files-found: error
       - name: Summary
         env:
-          RECORD: ${{ inputs.record }}
+          RECORD: "false"
           RESULT: ${{ steps.record.outputs.result }}
           RECORD_PATH: ${{ steps.record.outputs.path }}
         run: |
