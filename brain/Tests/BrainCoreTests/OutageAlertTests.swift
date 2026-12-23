@@ -20,6 +20,11 @@ import Testing
         var charging = false
         var alerts = true
         var phone = true
+        /// What the run last sent, and the state's deadline from the stop on.
+        var act = ""
+        var deadline: TimeInterval?
+        /// A Leave after the last reading: how its request ended.
+        var leave: RequestOutcome?
     }
 
     static func device(_ id: AccountId) -> PushDevice {
@@ -46,6 +51,8 @@ import Testing
             if let phase = before.run {
                 var track = RunTrack()
                 track.phase = phase
+                track.lastAct = before.act
+                track.phaseUntil = before.deadline.map { Int64((h.clock.now() + $0).timeIntervalSince1970 * 1000) }
                 try await account.runtime.saveRun(
                     RunRecord(run: CpRun(armed: true), startedAt: h.clock.now(), source: "iphone", device: "iPhone",
                               deviceId: device(id).deviceId, track: track))
@@ -54,8 +61,10 @@ import Testing
                 account.runtime.journal.log(JournalEntry(t: h.clock.now(), kind: .state).with {
                     $0.to = state
                     $0.charging = before.charging
+                    $0.deadline = before.deadline.map { h.clock.now() + $0 }
                 })
             }
+            if let leave = before.leave { ended(leave, on: account.runtime, at: h.clock.now()) }
             await account.runtime.journal.flush()
             guard !before.alerts else { continue }
             var none = await account.runtime.settings
@@ -279,6 +288,12 @@ import Testing
     /// Back after 3 h with the first send refused; then `meanwhile`; then the retry an hour on.
     static func retried(_ before: Before, reading: JournalEntry?, run: @Sendable (RunRecord?) -> RunRecord? = { $0 })
         async throws -> (told: [String], cancelled: [String], owed: Bool) {
+        try await retried(before, readings: reading.map { [$0] } ?? [], run: run)
+    }
+
+    /// The same with several readings, a minute apart.
+    static func retried(_ before: Before, readings: [JournalEntry], run: @Sendable (RunRecord?) -> RunRecord? = { $0 })
+        async throws -> (told: [String], cancelled: [String], owed: Bool) {
         let h = try await stopped([a: before])
         defer { h.cleanup() }
         h.clock.advance(3 * 3600)
@@ -287,7 +302,9 @@ import Testing
         let account = try #require(back.accounts[a])
         let first = told(back).count
         #expect(first == 1)
-        if let reading { account.runtime.journal.log(reading.with { $0.t = h.clock.now() + 60 }) }
+        for (index, reading) in readings.enumerated() {
+            account.runtime.journal.log(reading.with { $0.t = h.clock.now() + Double(60 * (index + 1)) })
+        }
         let old = await account.runtime.runRecord
         let new = run(old)
         if new != old { if let new { try await account.runtime.saveRun(new) } else { try await account.runtime.endRun() } }
@@ -311,19 +328,280 @@ import Testing
     /// Still in line, held or charging: nothing was lost, so only how long it was.
     @Test(arguments: ["WAITING", "PASS", "ACCEPT_PENDING", "PENDING_PLUG_IN", "CHARGING", "DIB_PLUG_OUT"])
     func aReadingSinceEndsTheClaim(state: String) async throws {
-        for before in [Before(run: "WAITING"), Before(run: "CHARGING"), Before(state: "PENDING_PLUG_IN")] {
+        // Back in line is a hold that was lost: `aHoldLostWhileOffKeepsItsWords`.
+        let hold = ["WAITING", "PASS"].contains(state) ? [] : [Before(state: "PENDING_PLUG_IN")]
+        for before in [Before(run: "WAITING"), Before(run: "CHARGING")] + hold {
             let now = try await Self.retried(before, reading: Self.reading(state, charging: state == "CHARGING"))
             #expect(now.told == [Self.plain] && now.cancelled.isEmpty, "\(before)")
         }
     }
 
-    @Test(arguments: [("WAITING", "NOT_QUEUED", "no longer in line"), ("CHARGING", "NOT_QUEUED", "the charge has ended"),
+    @Test(arguments: [("CHARGING", "NOT_QUEUED", "the charge has ended"),
                       ("CHARGING", "OVER_STAYED", "the charge has ended"),
                       ("CHARGING", "PENDING_PLUG_OUT", "the charge has ended")])
     func oldNewsIsCancelledAndJournaled(before: String, now: String, why: String) async throws {
         for was in [Before(run: before), Before(state: before, charging: before == "CHARGING")] {
             let after = try await Self.retried(was, reading: Self.reading(now))
             #expect(after.told.isEmpty && after.cancelled == [why] && !after.owed, "\(was)")
+        }
+    }
+
+    // MARK: - Lost while off, or left since (QA-203)
+
+    /// The first reading already shows the place gone: it was lost while the brain was off, so the owner
+    /// is told, with a run going, one that ended on that reading, or none.
+    @Test(arguments: [("WAITING", line), ("PASS", line), ("ACCEPT_PENDING", held), ("PENDING_PLUG_IN", held)])
+    func aPlaceLostWhileOffIsStillTold(before: String, words: String) async throws {
+        let gone = Self.reading("NOT_QUEUED")
+        for was in [Before(run: before), Before(state: before)] {
+            for readings in [[gone], [gone, gone]] {
+                let now = try await Self.retried(was, readings: readings)
+                #expect(now.told == [words] && now.cancelled.isEmpty, "\(was)")
+            }
+        }
+        let ended = try await Self.retried(Before(run: before), readings: [gone]) { _ in nil }
+        #expect(ended.told == [words] && ended.cancelled.isEmpty)
+    }
+
+    /// Still there at the first reading, gone at a later one: the owner left, or was told by other alerts.
+    @Test(arguments: ["WAITING", "PENDING_PLUG_IN"]) func aPlaceLeftSinceIsOldNews(before: String) async throws {
+        for was in [Before(run: before), Before(state: before)] {
+            let now = try await Self.retried(was, readings: [Self.reading(before), Self.reading("NOT_QUEUED")])
+            #expect(now.told.isEmpty && now.cancelled == ["no longer in line"] && !now.owed, "\(was)")
+        }
+    }
+
+    /// Lost, joined again and left again; or a new run: the owner knows.
+    @Test func aPlaceTakenAgainEndsTheClaim() async throws {
+        let gone = Self.reading("NOT_QUEUED"), waiting = Self.reading("WAITING")
+        let back = try await Self.retried(Before(state: "WAITING"), readings: [gone, waiting])
+        #expect(back.told == [Self.plain] && back.cancelled.isEmpty)
+        let left = try await Self.retried(Before(state: "WAITING"), readings: [gone, waiting, gone])
+        #expect(left.told.isEmpty && left.cancelled == ["no longer in line"])
+        let new = try await Self.retried(Before(run: "WAITING"), readings: [gone]) { old in
+            old.map { RunRecord(run: $0.run, startedAt: $0.startedAt + 4 * 3600, source: $0.source, device: $0.device,
+                                deviceId: $0.deviceId, track: $0.track) }
+        }
+        #expect(new.told.isEmpty && new.cancelled == ["a new run has started"])
+    }
+
+    /// The hold was lost, the place in line was not.
+    @Test(arguments: ["WAITING", "PENDING", "PASS"]) func aHoldLostWhileOffKeepsItsWords(now: String) async throws {
+        for was in [Before(run: "PENDING_PLUG_IN"), Before(state: "ACCEPT_PENDING")] {
+            let still = try await Self.retried(was, readings: [Self.reading(now)])
+            #expect(still.told == [Self.held] && still.cancelled.isEmpty, "\(was)")
+            let heldAgain = try await Self.retried(was, readings: [Self.reading(now), Self.reading("PENDING_PLUG_IN")])
+            #expect(heldAgain.told == [Self.plain], "held again")
+            let left = try await Self.retried(was, readings: [Self.reading(now), Self.reading("NOT_QUEUED")])
+            #expect(left.told.isEmpty && left.cancelled == ["no longer in line"], "left since")
+        }
+    }
+
+    /// Plugged in while the brain was off: the hold was used, not lost.
+    @Test func aHoldThatBecameAChargeIsNotLost() async throws {
+        for reading in [Self.reading("CHARGING", charging: true), Self.reading("NOT_QUEUED", charging: true)] {
+            #expect(try await Self.retried(Before(run: "PENDING_PLUG_IN"), readings: [reading]).told == [Self.plain])
+        }
+    }
+
+    /// Auto's own "Out of the waitlist" (or the offer's) reached the phone: that is the news, told once.
+    /// Refused too: the outage's alert is still owed.
+    @Test(arguments: [true, false], [CpTrackEvent.ended(.removed, alert: true, untilMs: nil), .ranOutWithAutoOff(untilMs: nil)])
+    func theRunsOwnAlertTellsItOnce(accepted: Bool, end: CpTrackEvent) async throws {
+        let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
+        defer { h.cleanup() }
+        h.clock.advance(3 * 3600)
+        let (back, task) = try await Self.started(h, failing: true)
+        await D.stop(back, task, clean: true)
+        let account = try #require(back.accounts[Self.a])
+        let first = Self.told(back).count
+        account.runtime.journal.log(Self.reading("NOT_QUEUED").with { $0.t = h.clock.now() + 60 })
+        account.apns.forgetReplies()
+        if !accepted { account.apns.reply(.status(400, reason: "BadTopic")) }
+        _ = await account.runtime.follow(end, after: CpTrack(run: CpRun(), track: RunTrack(), event: end), live: nil,
+                                         at: h.clock.now() + 60)
+        await account.runtime.pushes.drain()
+        #expect(await account.runtime.runRecord == nil, "the run has ended")
+        await account.runtime.tellOutageIfOwed(at: h.clock.now() + 3600)
+        await account.runtime.pushes.drain()
+        #expect(Array(Self.told(back).dropFirst(first)) == (accepted ? [] : [Self.line]))
+        #expect(await Self.cancelled(back) == (accepted ? ["another alert told the owner the place is gone"] : []))
+        #expect(await account.runtime.outage == nil)
+    }
+
+    // MARK: - Left on purpose, or gone by another way (#328's review)
+
+    /// A Leave's request, as `acceptCommand` and `finishRequest` journal it.
+    static func ended(_ outcome: RequestOutcome, on runtime: AccountRuntime, at now: Date) {
+        let id = UUID()
+        runtime.journal.log(.request(id: id, command: "leave", source: "iphone", via: nil, at: now))
+        runtime.journal.log(JournalEntry(t: now, kind: .requestDone).with {
+            $0.request = id.uuidString.lowercased()
+            $0.outcome = outcome.wire
+            $0.note = outcome.note
+        })
+    }
+
+    /// Back in line with the first alert refused and no reading yet; the owner taps Leave, and ChargePoint
+    /// answers `reply`. Then the retry.
+    @Test(arguments: [(StubChargePoint.Reply?.none, true), (.offline(.timedOut), true), (.http(403, body: "{}"), false)])
+    func aLeaveBeforeTheFirstReadingIsNoLoss(reply: StubChargePoint.Reply?, sent: Bool) async throws {
+        let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
+        defer { h.cleanup() }
+        h.clock.advance(3 * 3600)
+        let (back, task) = try await Self.started(h, failing: true)
+        await D.stop(back, task, clean: true)
+        let account = try #require(back.accounts[Self.a])
+        let first = Self.told(back).count
+        account.apns.forgetReplies()
+        // Its check reads the place; its re-read fails, so no reading has been journaled.
+        account.stub.confirmActions()
+        if let reply { account.stub.setDefault(.leave, reply) }
+        account.stub.script(.userStatus, [.http(200, body: StubActionBodies.waiting)])
+        try await account.runtime.setWatchOnly(false)
+        let leave = BrainCommand(requestId: UUID(), source: .iphone, kind: .leave)
+        #expect(try await account.runtime.acceptCommand(leave))
+        await account.runtime.runCommand(leave)
+        #expect(account.stub.count(.leave) == 1)
+        account.runtime.journal.log(Self.reading("NOT_QUEUED").with { $0.t = h.clock.now() + 60 })
+        await account.runtime.tellOutageIfOwed(at: h.clock.now() + 3600)
+        await account.runtime.pushes.drain()
+        #expect(Array(Self.told(back).dropFirst(first)) == (sent ? [] : [Self.line]))
+        #expect(await Self.cancelled(back) == (sent ? ["the owner left the line"] : []))
+    }
+
+    /// A Leave sent before the brain went off, with no reading after it: nothing was at stake. By the run's
+    /// own track, or (the run ended with it, or none) by the journal. A refused one changed nothing.
+    @Test func aLeaveJustBeforeTheOutageIsNoLoss() async throws {
+        let unclear = RequestOutcome.failed(ActionNotes.uncertain), refused = RequestOutcome.failed(ActionNotes.noLiveEntry)
+        for before in [Before(run: "WAITING", act: CP_ACT_LEAVE), Before(run: "PENDING_PLUG_IN", act: CP_ACT_LEAVE),
+                       Before(state: "WAITING", leave: .finished("Left")), Before(state: "PENDING_PLUG_IN", leave: .finished("Left")),
+                       Before(state: "WAITING", leave: unclear), Before(run: "WAITING", leave: unclear)] {
+            #expect(try await Self.alerts(before, off: 3 * 3600).isEmpty, "\(before)")
+        }
+        for before in [Before(state: "WAITING", leave: refused), Before(run: "WAITING", leave: refused)] {
+            #expect(try await Self.alerts(before, off: 3 * 3600) == [Self.line], "\(before)")
+        }
+    }
+
+    /// Left, then joined again just before the brain went off: that Leave says nothing about the new run.
+    @Test func aLeaveBeforeTheRunSaysNothingOfIt() async throws {
+        let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
+        defer { h.cleanup() }
+        let runtime = try #require(h.accounts[Self.a]).runtime, off = h.clock.now() + 60
+        Self.ended(.finished("Left"), on: runtime, at: h.clock.now() - 5)
+        #expect(await runtime.outageKeeper.outage(since: off, until: off + 3600, stop: "clean").stake == .inLine)
+        Self.ended(.finished("Left"), on: runtime, at: h.clock.now() + 5)
+        #expect(await runtime.outageKeeper.outage(since: off, until: off + 3600, stop: "clean").stake == .nothing)
+    }
+
+    /// A Leave that didn't take: the next reading shows the place, so it can be lost again.
+    @Test func aLeaveThatDidNotTakeEndsNothing() {
+        let owed = Self.owed(.inLine), left = Self.leftLine, gone = Self.reading("NOT_QUEUED"), waiting = Self.reading("WAITING")
+        #expect(owed.telling(since: [left, waiting], run: nil, now: t0) == .tell(Self.back(Self.plain)))
+        #expect(owed.telling(since: [left, gone], run: nil, now: t0) == .cancel("the owner left the line"))
+        #expect(owed.telling(since: [gone, waiting, left, gone], run: nil, now: t0) == .cancel("the owner left the line"))
+        #expect(owed.telling(since: [left.with { $0.command = "snooze" }, gone], run: nil, now: t0) == .tell(Self.back(Self.line)),
+                "only a Leave leaves")
+    }
+
+    static let leftLine = JournalEntry(t: t0, kind: .requestDone).with {
+        $0.command = "leave"
+        $0.outcome = "finished"
+    }
+
+    static func back(_ body: String) -> CpAlertContent { CpAlertContent(title: "Hearth is back", body: body, id: "hearth.offline") }
+
+    static func owed(_ stake: AccountOutage.Stake, heldUntil: Date? = nil, run: Date? = nil) -> AccountOutage {
+        AccountOutage(since: t0 - 3 * 3600, until: t0, stop: "unclean", stake: stake, runStartedAt: run, heldUntil: heldUntil)
+    }
+
+    /// Out of line with the plug-in deadline ahead: the car may be plugged in and its session not shown yet.
+    /// Told once the deadline has passed; not after the owner's or Auto's own snooze, which empties the line.
+    @Test func aHoldWaitsForItsPlugInDeadline() async throws {
+        let owed = Self.owed(.held, heldUntil: t0 + 600), gone = Self.reading("NOT_QUEUED")
+        #expect(owed.telling(since: [gone], run: nil, now: t0 + 599) == .wait(t0 + 600))
+        #expect(owed.telling(since: [gone], run: nil, now: t0 + 600) == .tell(Self.back(Self.held)))
+        #expect(owed.telling(since: [gone, Self.reading("CHARGING", charging: true)], run: nil, now: t0 + 60)
+            == .tell(Self.back(Self.plain)))
+        #expect(Self.owed(.held, heldUntil: t0 + 9 * 3600).telling(since: [gone], run: nil, now: t0) == .tell(Self.back(Self.held)),
+                "never past the time the alert is given up")
+        for (before, until) in [(Before(run: "PENDING_PLUG_IN", deadline: 4 * 3600), 4 * 3600.0),
+                                (Before(state: "DIB_PENDING_PLUG_IN", deadline: 4 * 3600), 4 * 3600),
+                                (Before(run: "PENDING_PLUG_IN", act: CP_ACT_SNOOZE, deadline: 4 * 3600), nil),
+                                (Before(run: "ACCEPT_PENDING", deadline: 4 * 3600), nil)] as [(Before, Double?)] {
+            let h = try await Self.stopped([Self.a: before])
+            defer { h.cleanup() }
+            let since = h.clock.now(), keeper = try #require(h.accounts[Self.a]).runtime.outageKeeper
+            let kept = await keeper.outage(since: since, until: since + 3 * 3600, stop: "clean")
+            #expect(kept.heldUntil == until.map { since + $0 }, "\(before)")
+            #expect(try JSONDecoder().decode(AccountOutage.self, from: JSONEncoder().encode(kept)) == kept)
+        }
+    }
+
+    /// The run is still going and will say itself that the place is gone: its alert is waited for, at most
+    /// `ownAlertWithin`.
+    @Test func theRunsOwnAlertGoesFirst() {
+        let gone = Self.reading("NOT_QUEUED").with { $0.t = t0 + 60 }, within = AccountOutage.ownAlertWithin
+        func run(_ phase: String, armed: Bool = true, act: String = "") -> RunRecord {
+            RunRecord(run: CpRun(armed: armed), startedAt: t0 - 9999, source: "iphone", device: "iPhone",
+                      deviceId: nil, track: RunTrack(phase: phase, lastAct: act))
+        }
+        let owed = Self.owed(.inLine, run: t0 - 9999)
+        #expect(owed.telling(since: [gone], run: run("WAITING"), now: t0 + 61) == .wait(t0 + 61 + AccountOutage.ownAlertCheck))
+        #expect(owed.telling(since: [gone], run: run("ACCEPT_PENDING", armed: false), now: t0 + 61)
+            == .wait(t0 + 61 + AccountOutage.ownAlertCheck))
+        #expect(owed.telling(since: [gone], run: run("WAITING"), now: t0 + 60 + within) == .tell(Self.back(Self.line)))
+        #expect(owed.telling(since: [gone], run: run("WAITING", armed: false), now: t0 + 61) == .tell(Self.back(Self.line)),
+                "a run with Auto off ends silently")
+        #expect(owed.telling(since: [gone], run: nil, now: t0 + 61) == .tell(Self.back(Self.line)))
+        // A hold: from its deadline on, the run still needs its two readings.
+        let hold = Self.owed(.held, heldUntil: t0 + 600, run: t0 - 9999)
+        #expect(hold.telling(since: [gone], run: run("PENDING_PLUG_IN"), now: t0 + 601)
+            == .wait(t0 + 601 + AccountOutage.ownAlertCheck))
+        #expect(hold.telling(since: [gone], run: run("PENDING_PLUG_IN"), now: t0 + 600 + within) == .tell(Self.back(Self.held)))
+    }
+
+    /// A retry due while Apple is still taking the run's own alert waits for its answer.
+    @Test func aRetryWaitsWhileTheRunsAlertIsBeingSent() async throws {
+        let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
+        defer { h.cleanup() }
+        h.clock.advance(3 * 3600)
+        let (back, task) = try await Self.started(h, failing: true)
+        await D.stop(back, task, clean: true)
+        let account = try #require(back.accounts[Self.a]), first = Self.told(back).count
+        account.apns.forgetReplies()
+        let at = h.clock.now() + 3600
+        account.runtime.journal.log(Self.reading("NOT_QUEUED").with { $0.t = at - 20 })
+        try await account.runtime.endRun()
+        let answered = await account.runtime.placeLossTold(at: at)
+        await account.runtime.tellOutageIfOwed(at: at + 1)
+        await account.runtime.pushes.drain()
+        #expect(Self.told(back).count == first)
+        await answered(false)
+        await account.runtime.tellOutageIfOwed(at: at + AccountOutage.ownAlertAnswer)
+        await account.runtime.pushes.drain()
+        #expect(Array(Self.told(back).dropFirst(first)) == [Self.line], "refused: still told")
+    }
+
+    /// The run's first empty reading, 20 s before its second: the retry due between them waits, and is no try.
+    @Test func aRetryWaitsForTheRunsSecondReading() async throws {
+        let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
+        defer { h.cleanup() }
+        h.clock.advance(3 * 3600)
+        let (back, task) = try await Self.started(h, failing: true)
+        await D.stop(back, task, clean: true)
+        let account = try #require(back.accounts[Self.a]), first = Self.told(back).count
+        account.apns.forgetReplies()
+        let at = h.clock.now() + 3600, tries = await account.runtime.outageTries
+        account.runtime.journal.log(Self.reading("NOT_QUEUED").with { $0.t = at - 10 })
+        await account.runtime.tellOutageIfOwed(at: at)
+        #expect(await account.runtime.outageTries == tries)
+        try await account.runtime.endRun() // Silently.
+        for (seconds, words) in [(AccountOutage.ownAlertCheck - 1, []), (AccountOutage.ownAlertCheck, [Self.line])] {
+            await account.runtime.tellOutageIfOwed(at: at + seconds)
+            await account.runtime.pushes.drain()
+            #expect(Array(Self.told(back).dropFirst(first)) == words, "\(seconds) s on")
         }
     }
 
@@ -411,6 +689,25 @@ import Testing
         await runtime.pushes.drain()
         #expect(await seen.kinds == [], "nothing journaled before the outage is saved")
         #expect(Self.told(back) == [Self.line])
+    }
+
+    /// A location search needs no clock and no sign-in, so a start cut off before its first heartbeat may
+    /// have made one: it is no sign that the brain ran before (QA-203).
+    @Test func aLocationSearchBeforeTheClockIsRightDoesNotShortenTheOutage() async throws {
+        let h = try await Self.stopped([Self.a: Before(run: "WAITING")])
+        defer { h.cleanup() }
+        h.clock.advance(3 * 3600)
+        let first = try await h.restarted()
+        let cut = try #require(first.accounts[Self.a])
+        cut.sync.isSynced = false
+        _ = await cut.runtime.discoverLocations(lat: 47.6, lon: -122.3)
+        await cut.runtime.journal.flush()
+        #expect(await cut.runtime.journal.entries(onDayOf: h.clock.now()).contains { $0.kind == .cpCall }, "it was made")
+        h.clock.advance(20)
+        let (back, task) = try await Self.started(first)
+        await D.stop(back, task, clean: true)
+        #expect(Self.told(back) == [Self.line])
+        #expect(await D.downtimes(back).map(\.note) == ["Back after 3 h off (unclean stop)"])
     }
 
     actor LinesAtMeasure {

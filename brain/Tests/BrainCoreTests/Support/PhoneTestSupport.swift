@@ -199,7 +199,8 @@ enum PhoneStub {
         let observation = try iPhoneObservation(phase, location: location, stationsRead: stationsRead)
         _ = try store.commitObservation(owner: owner, observation: observation, observedAt: now, now: now)
         let snapshot = try store.snapshot(now: now)
-        var display = try snapshot.displaySnapshot(now: now)
+        // A phone at home words its times in the home's zone, the harness's own (QA-90).
+        var display = try HearthTimeFormatter.$zone.withValue(losAngeles) { try snapshot.displaySnapshot(now: now) }
         display.origin = nil
         return (try snapshot.viewState, display)
     }

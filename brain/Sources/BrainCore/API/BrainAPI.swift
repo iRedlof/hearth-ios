@@ -486,7 +486,7 @@ public struct BrainAPI: Sendable {
             return await refusal(.badRequest, APIInput.phoneDeviceRule)
         }
         do {
-            try await host.registerPush(device, merge: merge, on: unit, named: scope != .legacy)
+            try await host.registerPush(device, merge: merge, on: unit, scope: scope)
             return Response(status: .noContent)
         } catch let refused as HostRefusal {
             return await refusal(refused)

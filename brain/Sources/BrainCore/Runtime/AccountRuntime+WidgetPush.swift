@@ -145,8 +145,10 @@ extension AccountRuntime {
     }
 
     /// The widget push for a phone command's result alone: the widget then draws the view as it is.
-    func pushWidgetsForResult() async {
-        phonesMayDraw(phoneView(at: clock.now()))
+    /// `ofNewView`: the command changed the view too, so this is also that change's one push.
+    func pushWidgetsForResult(ofNewView: Bool = false) async {
+        let view = phoneView(at: clock.now())
+        if ofNewView, let view { widgetsCarry(WidgetMoment(view)) } else { phonesMayDraw(view) }
         await pushes.enqueueWidgets(urgent: true)
     }
 

@@ -299,6 +299,40 @@ def _swift_table(source: str, name: str) -> dict[str, str]:
     return dict(re.findall(r'"([A-Z_]+)":\s*\.(\w+)', block.group(1)))
 
 
+def _all_literal_returns(body: str) -> set[str]:
+    """The words a headline function returns. Each `return` must be one plain literal or nil: a
+    constant, a ternary or an interpolation would slip past these guards unread (QA-108)."""
+    code = re.sub(r"//.*", "", body)
+    values = [value.strip() for value in re.findall(r"\breturn\b([^\n;}]*)", code)]
+    unread = [value for value in values if not re.fullmatch(r'nil|"[^"\\]+"', value)]
+    assert not unread, f"this guard can't read these headlines: {unread}"
+    # A word with no `return` (an implicit one, or a constant's) is not read either.
+    words = {value.strip('"') for value in values if value != "nil"}
+    returned = [value for value in values if value != "nil"]
+    labels = re.findall(r'(?:case|==|,)\s*"[^"]*"', code)
+    assert len(re.findall(r'"[^"]*"', code)) == len(returned) + len(labels)
+    return words
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "return CP_HEADLINE_WORD",
+        'return place == nil ? "In line" : "Next"',
+        'return "#\\(place) in line"',
+        'return\n        "Held"',
+        '"Held"',
+        'let word = "Held"\n    return nil',
+    ],
+)
+def test_the_drift_guards_refuse_a_headline_they_cannot_read(line: str) -> None:
+    """QA-108: a new headline in another form fails the guards instead of passing unseen."""
+    read = 'if status == "PENDING" { return "Pending" } // return other\n    return nil\n'
+    assert _all_literal_returns(read) == {"Pending"}
+    with pytest.raises(AssertionError):
+        _all_literal_returns(read + "    " + line + "\n")
+
+
 def test_every_hearthcore_phase_word_is_the_sensors() -> None:
     """Drift guard: every status HearthCore's rail headline names (its hold and done tables and
     its own cases) reads the same words here, so a new hold can't silently miss Home Assistant."""
@@ -308,8 +342,10 @@ def test_every_hearthcore_phase_word_is_the_sensors() -> None:
         r"func cpRailHeadline\(_ status: String\) -> String\? \{(.*?)\n\}", mapping, re.S
     )
     assert body is not None
+    _all_literal_returns(body.group(1))
     kind_words = dict(re.findall(r'case \.(\w+): return "([^"]+)"', body.group(1)))
     expected = dict(re.findall(r'case "([A-Z_]+)": return "([^"]+)"', body.group(1)))
+    assert len(kind_words) + len(expected) == len(re.findall(r"^\s*case ", body.group(1), re.M))
     for table in ("cpLiveHoldStatuses", "cpLiveDoneStatuses"):
         for status, kind in _swift_table(content, table).items():
             expected[status] = kind_words[kind]
@@ -324,7 +360,7 @@ def test_the_untimed_in_line_headlines_are_hearthcores() -> None:
     mapping = (_HEARTHCORE / "CpSnapshotMapping.swift").read_text()
     body = re.search(r"func cpUntimedHeadline\(.*?\) -> String\? \{(.*?)\n\}", mapping, re.S)
     assert body is not None
-    words = set(re.findall(r'return "([^"]+)"', body.group(1)))
+    words = _all_literal_returns(body.group(1))
     assert "Charging" in words
     assert len(words) >= 4
     assert words - {RUN_PHASE_TEXT["CHARGING"]} == LINE_HEADLINES

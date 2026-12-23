@@ -242,6 +242,8 @@ public actor AccountRuntime {
     /// the command runs, so `attempt` leaves the re-read to after the row instead of before it.
     var deferReRead = false
     var reReadOwed = false
+    /// The command being ended was refused for what its check read, and the view shows it (QA-212).
+    var refusedCheckShown = false
     /// The request whose post-command re-read is running (the snapshot's `readingAfter`): its row
     /// is done, the view is not yet read again. The phone says "Joined · finding your place…".
     var readingAfter: UUID?

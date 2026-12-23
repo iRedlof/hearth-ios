@@ -297,9 +297,9 @@ extension AccountRuntime {
 
     /// Tells the run's phone a note that is always sent (the run's lifecycle, `BrainLineAlert`):
     /// an alert push, time-sensitive, as Android posts it on its urgent channel.
-    func pushNotice(_ content: CpAlertContent) async {
+    func pushNotice(_ content: CpAlertContent, onResult: (@Sendable (Bool) async -> Void)? = nil) async {
         guard let record = runRecord, let device = await runPushDevice(record) else { return }
-        await tell(.alert(content, timeSensitive: true), device.deviceId)
+        await tell(.alert(content, timeSensitive: true), device.deviceId, onResult: onResult)
     }
 
     /// The phone an account's own notice goes to: the run's, else the one the owner uses.
@@ -473,9 +473,10 @@ extension AccountRuntime {
     }
 
     /// Queues `message` for the run's phone.
-    private func tell(_ message: PushMessage, _ deviceId: String, ticket: PushTicket? = nil, why: String? = nil) async {
+    private func tell(_ message: PushMessage, _ deviceId: String, ticket: PushTicket? = nil, why: String? = nil,
+                      onResult: (@Sendable (Bool) async -> Void)? = nil) async {
         pushTrack.told = true
-        await pushes.enqueue(message, for: deviceId, ticket: ticket, why: why)
+        await pushes.enqueue(message, for: deviceId, ticket: ticket, why: why, onResult: onResult)
     }
 
     /// A Live Activity push the run wanted but the phone has no token for: one journal line per

@@ -22,7 +22,7 @@ extension AccountRuntime {
         guard let view = phone.evidence.map({
             BrainPhone.view($0, signedIn: session.isLive, email: saved?.email, location: settings.location,
                             autoOn: runRecord?.run.armed ?? false, passSpent: runRecord?.run.snoozeUsed ?? false,
-                            now: now, plugs: plugs)
+                            now: now, plugs: plugs, timeZone: config.timeZone)
         }) else { return nil }
         let drawn = withPortSpeed(view.excludingOffer(effectiveExcluded(), autoOn: runRecord?.run.armed ?? false), at: now)
             .withZeroIncluded(sharedSiteView().zeroIncluded)
@@ -49,7 +49,9 @@ extension AccountRuntime {
     /// counts at the saved location while a run is in line and the card can show them
     /// (`BrainPhone.runReadsPlugs`; not in line, as while idle, only `checkPlugs` reads them, on
     /// demand). Then the replies are mapped; a map that fails keeps the last view, marked stale.
-    func observePhone(statusJson: String, inline: String?, placeSkipped: Bool = false) async {
+    /// `keptOnly`: none of those reads is made, only what is kept is shown (a refused command's check,
+    /// QA-212: its answer waits for no further call; the next reading makes them).
+    func observePhone(statusJson: String, inline: String?, placeSkipped: Bool = false, keptOnly: Bool = false) async {
         guard let initial = try? cpOwnedObservation(statusJson: statusJson) else {
             // `try?`: the reason is not needed (its text could quote the body); it is logged plainly.
             await log.warning("phone view: ChargePoint's reply did not map; the last view is kept")
@@ -59,11 +61,11 @@ extension AccountRuntime {
         let now = clock.now()
         if !placeSkipped { phone.inline = inline }
         var replies = BrainPhone.Replies(inline: placeSkipped ? phone.inline : inline)
-        replies.allowance = await allowanceReply(initial)
+        replies.allowance = await allowanceReply(initial, keptOnly: keptOnly)
         await endPowerIfNoSession(initial.identity)
         resetChargingNumbersWatch(initial.identity)
         noteChargeSeen(initial.identity, at: now)
-        if let id = initial.identity.sessionID, let charging = await chargingReply(id, at: now) {
+        if let id = initial.identity.sessionID, let charging = await chargingReply(id, at: now, keptOnly: keptOnly) {
             replies.charging = (charging.sessionId, charging.json)
             await trackPower(id, body: charging.json, identity: initial.identity,
                              readAt: phone.charging.attemptedAt ?? now)
@@ -76,7 +78,7 @@ extension AccountRuntime {
         }
         let location = settings.location
         if runRecord != nil, let location, BrainPhone.runReadsPlugs(initial) {
-            replies.stations = await plugCounts(at: location, now: now)
+            replies.stations = keptOnly ? phone.stations.kept(location) : await plugCounts(at: location, now: now)
         }
         do {
             let reading = try BrainPhone.reading(statusJson: statusJson, replies: replies, location: location,
@@ -92,12 +94,13 @@ extension AccountRuntime {
     /// keeps (`AutoState.snoozes`), so neither reads it twice. A read that failed is not repeated
     /// for the offer (as Auto does); one the host refused (401) is left for Auto, whose own read
     /// signs in again.
-    private func allowanceReply(_ initial: CpObservation) async -> (token: String, json: String)? {
+    private func allowanceReply(_ initial: CpObservation, keptOnly: Bool) async -> (token: String, json: String)? {
         guard let token = BrainPhone.allowanceToken(initial) else { return nil }
         let offer = initial.identity.sameTargetKey
         if let kept = auto.snoozes, kept.target == offer {
             return kept.value.map { (token, BrainPhone.allowanceJSON($0)) }
         }
+        guard !keptOnly else { return nil }
         guard let segment = cpTokenPathSegment(token) else {
             await log.warning("phone view: snoozes left not read; the offer token is not usable in a request")
             return nil
@@ -120,9 +123,10 @@ extension AccountRuntime {
     /// (`LiveReadPolicy.chargingDetailEvery`), every 5 min without one; an owner's refresh may pull
     /// the pace forward (`pullRunReadForward`). A first reading of the session reads them at once (a new
     /// key is due). A 401 is skipped until the next sign-in, as before. `fresh`: read now, not kept.
-    private func chargingReply(_ sessionId: Int64, at now: Date) async -> (sessionId: Int64, json: String, fresh: Bool)? {
+    private func chargingReply(_ sessionId: Int64, at now: Date,
+                               keptOnly: Bool) async -> (sessionId: Int64, json: String, fresh: Bool)? {
         let paced = paceTime(at: now)
-        guard phone.charging.due(sessionId, at: paced) else {
+        guard !keptOnly, phone.charging.due(sessionId, at: paced) else {
             return phone.charging.kept(sessionId).map { (sessionId, $0, false) }
         }
         let reply = await sideRead(.chargingDetail(sessionId: sessionId))

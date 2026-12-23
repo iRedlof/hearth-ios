@@ -7,7 +7,8 @@ import HearthCore
 /// What the preflight read found.
 private enum Preflight {
     /// ChargePoint's state now (the action is permitted or not against it).
-    case read(CpObservation)
+    /// `status`: the read it came from, shown in the view when the command is refused for it.
+    case read(CpObservation, status: CpReadOutcome)
     /// A host answered 401: sign in again, then start over.
     case lapsed(CpHost)
     /// The state could not be read: nothing is sent.
@@ -71,6 +72,7 @@ extension AccountRuntime {
             joinConfirmed = false
             // 0.3.12: the re-read after ChargePoint's answer comes after the row (`deferReRead`).
             deferReRead = true
+            refusedCheckShown = false
             var outcome = BrainCommandKind.auto.contains(command.kind) ? await setAuto(command) : await perform(command)
             deferReRead = false
             if command.kind == .stop, case .finished = outcome, let ack = stopAck {
@@ -126,7 +128,8 @@ extension AccountRuntime {
         // re-read pushes once, after it: live on the sandbox (2026-12-15) none of 3 result pushes
         // sent 4–5 s before their place push arrived (APNs kept only the later widget push), so a
         // separate result push only spent WidgetKit's rationed budget (0.3.13).
-        if phone, !reReading { await pushWidgetsForResult() }
+        if phone, !reReading { await pushWidgetsForResult(ofNewView: refusedCheckShown) }
+        refusedCheckShown = false
         await afterFinishHook?(command.requestId)
         let readAt = clock.now()
         // The request stays named (`readingAfter`) until its words are final: a phone that closes
@@ -284,7 +287,7 @@ extension AccountRuntime {
         // ever sits between the re-read and the send.
         var signedInAgain = forAccount ? await signInForAccountIfLapsed() : false
         while true {
-            let observation: CpObservation
+            let observation: CpObservation, status: CpReadOutcome
             switch await preflight(action) {
             case .failed(let note): return .failed(note)
             case .lapsed(let host):
@@ -295,26 +298,30 @@ extension AccountRuntime {
                 guard await signInAgain(after: host) else { return .failed(ActionNotes.signInFailed) }
                 signedInAgain = true
                 continue
-            case .read(let read): observation = read
+            case .read(let read, let reply): (observation, status) = (read, reply)
+            }
+            func refused(_ note: String) async -> RequestOutcome {
+                await showRefusedCheck(status, of: command)
+                return .failed(note)
             }
             // What the owner was shown must still be what ChargePoint shows (iPhone parity); for
             // Auto, the very offer it decided on.
             if let target = command.target,
                !(action == .leave ? target.allowsLeave(of: observation.identity) : target.matches(observation.identity)) {
-                return .failed(ActionNotes.offerChanged)
+                return await refused(ActionNotes.offerChanged)
             }
             if let offer = command.offer, offer.sameTargetKey != observation.identity.sameTargetKey {
-                return .failed(ActionNotes.offerChanged)
+                return await refused(ActionNotes.offerChanged)
             }
             if let stop = command.stopTarget, !stop.matches(observation.identity) {
-                return .failed(ActionNotes.sessionChanged)
+                return await refused(ActionNotes.sessionChanged)
             }
             actionPreflight = observation.identity
             // The iPhone's gate: a live entry naming a charger (stop needs a session instead, as on
             // the iPhone), then the phase rules.
-            guard action == .stop || cpHasActionableQueue(observation) else { return .failed(ActionNotes.noLiveEntry) }
+            guard action == .stop || cpHasActionableQueue(observation) else { return await refused(ActionNotes.noLiveEntry) }
             guard cpPermits(action, observation: observation, now: clock.now()) else {
-                return .failed(ActionNotes.notOpen(action))
+                return await refused(ActionNotes.notOpen(action))
             }
             // A join names the location's chargers less the excluded ones (`joinLocation`), which a
             // settings change during the preflight may have left empty.
@@ -402,6 +409,15 @@ extension AccountRuntime {
         return .failed(ActionNotes.unusableReply)
     }
 
+    /// An owner's command is refused for what its check just read: the view shows that reading at once
+    /// (QA-212), not at the next one, up to a minute later, with the owner refused again meanwhile. No
+    /// further call, and the next read stays when it was. Auto's own refusals wait for its next reading.
+    private func showRefusedCheck(_ status: CpReadOutcome, of command: BrainCommand) async {
+        guard command.source != .auto else { return }
+        await observe(status, checkOnly: true)
+        refusedCheckShown = true
+    }
+
     // MARK: - Preflight
 
     /// Reads `user_status` (and, for a snooze, the offer's snoozes left) and maps it as the
@@ -414,9 +430,9 @@ extension AccountRuntime {
             // not needed (and its text could quote the body).
             return .failed(ActionNotes.checkFailed)
         }
-        if action == .stop { return await stopPreflight(statusJson: body, first: first) }
+        if action == .stop { return await stopPreflight(statusJson: body, status: status, first: first) }
         guard action == .snooze, let token = first.identity.token, cpPermitsSnoozePhase(first) else {
-            return .read(first)
+            return .read(first, status: status)
         }
         guard let segment = cpTokenPathSegment(token) else {
             await log.warning("snooze not sent: the token in ChargePoint's reply is not usable in a request")
@@ -431,24 +447,24 @@ extension AccountRuntime {
             return .failed(ActionNotes.checkFailed)
         }
         if full.provider.snoozesLeft == nil { await logUncountedDetail(detailBody, by: "snooze preflight") }
-        return .read(full)
+        return .read(full, status: status)
     }
 
     /// Stop's preflight: the session's own numbers too, which say whether ChargePoint lets this
     /// account stop it (`canStop`), read as the iPhone's fetch reads them.
-    private func stopPreflight(statusJson: String, first: CpObservation) async -> Preflight {
-        guard let session = first.identity.sessionID else { return .read(first) }
+    private func stopPreflight(statusJson: String, status: CpReadOutcome, first: CpObservation) async -> Preflight {
+        guard let session = first.identity.sessionID else { return .read(first, status: status) }
         let detail = await read(.chargingDetail(sessionId: session))
-        if detail == .unauthorized { return .read(first) } // no detail: not stoppable, nothing sent
+        if detail == .unauthorized { return .read(first, status: status) } // no detail: not stoppable, nothing sent
         // DataDome's check on the detail (a 403, or its page sent with 200, QA-60): not sent, said so.
         if detail == .blocked { return .failed(ActionNotes.checkFailed) }
         guard case .ok(_, let detailBody) = detail,
               let full = try? cpOwnedObservation(statusJson: statusJson, details: CpDetailEvidence(
                   chargingSessionID: session, chargingJson: detailBody)) else {
             // `try?`: as above; a session that changed between the two reads is not stopped.
-            return .read(first)
+            return .read(first, status: status)
         }
-        return .read(full)
+        return .read(full, status: status)
     }
 
     /// Whether the phase is one a snooze can answer (the snoozes left are read only then).

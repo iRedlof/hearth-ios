@@ -114,20 +114,20 @@ import Testing
         let checkedAt = h.clock.now()
         _ = try await Self.check(h)
         let stations = stub.count(.stations)
-        let checked = HearthTimeFormatter.shortTime(checkedAt)
+        let checked = HearthTimeFormatter.shortTime(checkedAt, timeZone: losAngeles)
         for minutes in [31.0, 119.0] {
             let view = try await Self.viewAfterIdleRead(h, checkedAt: checkedAt, minutes: minutes)
             #expect(view.observedAt > checkedAt.addingTimeInterval(30 * 60), "a newer map read at \(minutes) min")
             #expect(view.display.plugsFree == "1 of 2 free", "shown at \(minutes) min")
             #expect(view.state.now?.free == 1)
             #expect(view.display.checkedAt == checked, "the counts' own Checked time at \(minutes) min")
-            #expect(view.display.checkedAt != HearthTimeFormatter.shortTime(view.observedAt))
+            #expect(view.display.checkedAt != HearthTimeFormatter.shortTime(view.observedAt, timeZone: losAngeles))
         }
         #expect(stub.count(.stations) == stations, "no plug read while idle")
         let old = try await Self.viewAfterIdleRead(h, checkedAt: checkedAt, minutes: 121)
         #expect(old.display.plugsFree == nil, "hidden after two hours")
         #expect(old.state.now == nil)
-        #expect(old.display.checkedAt == HearthTimeFormatter.shortTime(old.observedAt), "the reading's time again")
+        #expect(old.display.checkedAt == HearthTimeFormatter.shortTime(old.observedAt, timeZone: losAngeles), "the reading's time again")
         #expect(try await Self.plugs(h)?["free"] as? Int == 1, "the snapshot keeps them, with checkedAt")
         #expect(stub.count(.stations) == stations, "still no plug read")
     }

@@ -37,7 +37,8 @@ extension AccountRuntime {
         return await follow(tracked.event, after: tracked, live: live, at: now)
     }
 
-    private func follow(_ event: CpTrackEvent, after tracked: CpTrack, live: String?, at now: Date) async -> Bool {
+    /// Not private: tests hand it an event.
+    func follow(_ event: CpTrackEvent, after tracked: CpTrack, live: String?, at now: Date) async -> Bool {
         switch event {
         case .none:
             return true
@@ -58,7 +59,7 @@ extension AccountRuntime {
             return false
         case .ended(let cause, let alert, let untilMs):
             await log.warning("Auto: run ended: out of line (\(cpRunEndName(cause))) alert=\(alert)")
-            if alert { await lineAlert(.ended(cause), untilMs: untilMs) }
+            if alert { await lineAlert(.ended(cause), untilMs: untilMs, onResult: placeLossTold(at: now)) }
             await finishRun("out of line (\(cpRunEndName(cause)))")
             return false
         case .ranOutWithAutoOff:
@@ -85,13 +86,14 @@ extension AccountRuntime {
 
     /// Tells the run's phone a lifecycle note, in Android's words. These are Android's
     /// always-sent notes (`cpAutoShouldNotify`): no alert switch turns them off.
-    private func lineAlert(_ alert: BrainLineAlert, untilMs: Int64?) async {
+    private func lineAlert(_ alert: BrainLineAlert, untilMs: Int64?,
+                           onResult: (@Sendable (Bool) async -> Void)? = nil) async {
         let by = untilMs.map { ActionAlerts.clockTime(Self.date(ms: $0), in: config.timeZone) } ?? CP_ALERT_UNKNOWN_DEADLINE
         let content = alert.content(by: by)
         let text = "\(content.title): \(content.body)"
         actionAlert = text
         await log.info("Auto alert: \(text)")
-        await pushNotice(content)
+        await pushNotice(content, onResult: onResult)
     }
 
     private static func missedName(_ kind: BrainLineAlert) -> String {
