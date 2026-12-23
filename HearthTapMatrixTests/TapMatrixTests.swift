@@ -4666,6 +4666,10 @@ final class TapMatrixTests: XCTestCase {
         let one = TapMatrix.StubLog(entries: [["method": "POST", "path": "/api/services/lock/unlock", "body": ["entity_id": "lock.front_door"]]]).calls
         XCTAssertEqual(one.count, 1); XCTAssertEqual(one[0]["service"] as? String, "lock.unlock"); XCTAssertEqual(one[0]["entity"] as? String, "lock.front_door")
         XCTAssertTrue(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 73]))
+        // The island's stage is made anew after a case that sends: by its verdict or on its way, never after one that only opens a step.
+        XCTAssertTrue(TapMatrix.sendsCommand(["target": ["kind": "key"], "expect": ["outcome": "sends"]]))
+        XCTAssertTrue(TapMatrix.sendsCommand(["target": ["steps": [["tap": "a"], ["mark": true, "sent": ["accept"]]]], "expect": ["outcome": "noop"]]))
+        XCTAssertFalse(TapMatrix.sendsCommand(["target": ["steps": [["tap": "a"], ["mark": true, "sent": [String]()]]], "expect": ["outcome": "closes"]]))
         XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 71]), "− passed for +")
         XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": "climate.other", "temperature": 73]))
         XCTAssertFalse(TapMatrix.StubLog.isFor(["entity": "light.porch"], body: ["entity_id": "light.kitchen"]), "Kitchen passed for Porch")
@@ -4917,6 +4921,9 @@ final class TapMatrixTests: XCTestCase {
     func testIsland10() throws { try run("testIsland10") }
     func testIsland11() throws { try run("testIsland11") }
     func testIsland12() throws { try run("testIsland12") }
+    func testIslandKeys00() throws { try run("testIslandKeys00") }
+    func testIslandKeys01() throws { try run("testIslandKeys01") }
+    func testIslandKeys02() throws { try run("testIslandKeys02") }
     func testWidget00() throws { try run("testWidget00") }
     func testWidget01() throws { try run("testWidget01") }
     func testWidget02() throws { try run("testWidget02") }

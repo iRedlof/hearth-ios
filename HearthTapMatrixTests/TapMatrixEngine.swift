@@ -2280,6 +2280,12 @@ final class TapMatrix {
         return (String(hasher.finalize()), crop)
     }
 
+    /// Whether a case sends a command, as what it is judged by or on the way there (pure, self-tested).
+    static func sendsCommand(_ c: [String: Any]) -> Bool {
+        let steps = (c["target"] as? [String: Any])?["steps"] as? [[String: Any]] ?? []
+        return (c["expect"] as? [String: Any])?["outcome"] as? String == "sends" || steps.contains { !($0["sent"] as? [String] ?? []).isEmpty }
+    }
+
     private func runIsland(_ group: [String: Any], gid: String, seed: [String: Any]) {
         scope = nil
         guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
@@ -2308,8 +2314,14 @@ final class TapMatrix {
         // The island animates (its time bar), so no pixel base: steps are judged by their drawn words.
         let base = ""
         let reseed = { self.seedStage(seed, foreground: 5); _ = expand() }
+        var used = false
         for c in group["cases"] as? [[String: Any]] ?? [] {
             currentCase = c["id"] as? String   // review C2: every case answers exactly once
+            // No pixel base tells whether the keys are back after a command, so the stage is made anew.
+            if used, !seedStage(seed, foreground: 5) {
+                record(gid: gid, row: c["row"] as? String ?? "?", target: "seed", pass: false, detail: "SETUP: the stage wasn't seeded again after the last case's command"); continue
+            }
+            used = Self.sendsCommand(c)
             _ = expand()
             runCase(c, gid: gid, frame: { frame }, base: "", reseed: reseed)
         }

@@ -850,6 +850,14 @@ left, reads = cases.not_proven_landed(groups), cases.reads_not_judged(groups)
 assert {"LA-ALL-EDGE", "LA-ALL-BLANK", "LA-ALL-INERT", "DI-X-ALL-BLANK", "DI-X-INLINE", "DI-X-CHARGING", "DI-X-WORKING"} <= set(left), left
 assert {r for r in left if r.startswith(("W-", "CPW-", "CPB-"))} == {r for r, s, how in cases.off_key_rows(groups) if how == "key" and s in ("widget", "cp-widget")}, left
 assert set(reads) == {"CPB-STEP-TEXT", "CPW-13-WORKING", "CPW-ALL-WORKING", "W-ALL-DISABLED", "W-ALL-WORKING"}, reads
+# The island: on every stage where it draws keys (cpLiveIslandDrawsKeys: not in line, not charging), each key of the live card is tapped.
+no_keys = {"01-joined-no-place", "02-in-line", "02-in-line-long-levels", "02-in-line-6levels-leave-asks", "03-in-line-auto-off", "X-pending",   # in line
+           "23-charging", "24-charging-slowed", "25-charging-no-numbers", "26-charging-numbers-unavailable", "X-canstop-false", "X-lapsed"}
+for sid, keys in cases.LA_STAGE_KEYS.items():
+    first = {c["target"].get("label") for g in groups if g["id"] == f"di:{sid}" for c in g["cases"]}
+    want = {cases.OPEN if k == cases.LA_OPEN else k for k in keys}
+    assert sid in no_keys or want <= first, ("island keys not tapped", sid, want - first)
+print("ok   every key the island draws is tapped at least once on its stage")
 # A second tap while the first one's command runs (coordinator's ruling 2026-12-22): the case's only step, in a home that holds
 # the command, on its own row; exactly one command in all, the card's count unmoved, and the app's own refusal line. An app
 # log that can't be read is a fault, never a pass, and two commands are judged before that log is asked for.

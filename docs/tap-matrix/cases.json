@@ -17816,6 +17816,323 @@
    "surface": "cp-compact"
   },
   {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:04-offer-check-failed#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Accept now"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:04-offer-check-failed#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Snooze"
+     }
+    }
+   ],
+   "id": "di:04-offer-check-failed",
+   "method": "testIslandKeys00",
+   "seed": {
+    "stage": "04-offer-check-failed"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:06-offer-shared-busy#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Accept now"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:06-offer-shared-busy#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Snooze"
+     }
+    }
+   ],
+   "id": "di:06-offer-shared-busy",
+   "method": "testIslandKeys00",
+   "seed": {
+    "stage": "06-offer-shared-busy"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:08-offer-snoozes-unknown#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Accept now"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:08-offer-snoozes-unknown#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "id": "di:08-offer-snoozes-unknown",
+   "method": "testIslandKeys00",
+   "seed": {
+    "stage": "08-offer-snoozes-unknown"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Accept now"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:09-offer-no-level#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Accept now"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:09-offer-no-level#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Snooze"
+     }
+    }
+   ],
+   "id": "di:09-offer-no-level",
+   "method": "testIslandKeys01",
+   "seed": {
+    "stage": "09-offer-no-level"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "still",
+      "outcome": "sends"
+     },
+     "id": "di:22-unplugged#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Keep charging"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "I'm done"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:22-unplugged#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "I'm done"
+     }
+    }
+   ],
+   "id": "di:22-unplugged",
+   "method": "testIslandKeys01",
+   "seed": {
+    "stage": "22-unplugged"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "di:28-overdue#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    }
+   ],
+   "id": "di:28-overdue",
+   "method": "testIslandKeys01",
+   "seed": {
+    "stage": "28-overdue"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "di:X-hold-up#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:X-hold-up#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "id": "di:X-hold-up",
+   "method": "testIslandKeys02",
+   "seed": {
+    "stage": "X-hold-up"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "di:X-prompt-up#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    }
+   ],
+   "id": "di:X-prompt-up",
+   "method": "testIslandKeys02",
+   "seed": {
+    "stage": "X-prompt-up"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "openAppKey"
+     },
+     "id": "di:X-snooze-up#0",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "di:X-snooze-up#1",
+     "row": "DI-X-KEYS",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "id": "di:X-snooze-up",
+   "method": "testIslandKeys02",
+   "seed": {
+    "stage": "X-snooze-up"
+   },
+   "surface": "cp-island"
+  },
+  {
    "cases": [],
    "discover": {
     "rules": [

@@ -580,8 +580,7 @@ ISLAND = {  # expanded: the stages whose island differs (keys or none)
                         ("DI-X-KEYS", ANSWER("I'm done", "I'm done"), expect("sends", command="done")), ("DI-X-KEYS", ANSWER("I'm done", "Not yet"), expect("closes"))],
     "27-complete": [("DI-X-KEYS", key(OPEN), OPEN_CP)],
 }
-# The other stages' keys, each once. Their answers lean on the stages above: the same step, answers and command (coordinator's
-# ruling a, 2026-12-22), and are NOT tapped on the island.
+# Keys tapped, answers not: on these stages the steps behind the keys are opened and never answered.
 ISLAND_MORE = {
     "05-offer-auto-off": [("Accept", ACCEPT_STEP_OFF), ("Snooze", SNOOZE_STEP)], "18-offer-time-up": [(OPEN, OPEN_CP), ("Leave", LEAVE_STEP)],
     "10-offer-excluded": [("Snooze", SNOOZE_STEP)], "20-on-hold": [(OPEN, OPEN_CP), ("Snooze", SNOOZE_STEP)],
@@ -589,6 +588,14 @@ ISLAND_MORE = {
 }
 for sid_, items_ in ISLAND_MORE.items():
     ISLAND[sid_] = [("DI-X-KEYS", key(label), DI_STEP(e) if e.get("outcome") == "step" else e) for label, e in items_]
+# The stages left, each key once, as the live card has them (LA_STAGE_KEYS: 08 has Leave beside Accept now, not the widget's
+# Snooze). No answer, text, blank or edge, and no compact island, is tapped on these.
+ISLAND_KEYS = {
+    "04-offer-check-failed": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)], "06-offer-shared-busy": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)],
+    "08-offer-snoozes-unknown": [("Accept now", ACCEPT_STEP), ("Leave", LEAVE_STEP)], "09-offer-no-level": [("Accept now", ACCEPT_STEP), ("Snooze", SNOOZE_STEP)],
+    "22-unplugged": [("Keep charging", expect("sends", command="still")), ("I'm done", DONE_STEP)], "28-overdue": [(OPEN, OPEN_CP)],
+    "X-hold-up": [(OPEN, OPEN_CP), ("Leave", LEAVE_STEP)], "X-prompt-up": [(OPEN, OPEN_CP)], "X-snooze-up": [(OPEN, OPEN_CP), ("Leave", LEAVE_STEP)],
+}
 
 # --- the other widgets (section 6), on the stub's demo house --------------------------------------
 # gallery title -> (surface, placement page index for its size, marker text, rules for discovered buttons)
@@ -1531,6 +1538,8 @@ def cases():
         add_group(f"dc:{sid}", f"testIsland{i:02d}", "cp-compact", {"stage": sid},
                   [("DI-C-TAP", {"kind": "point", "x": 0.5, "y": 0.5}, expect("exception", screen="chargePointDetails")),
                    ("DI-C-LONGPRESS", {"kind": "longpress"}, expect("noop"))])
+    for i, (sid, items) in enumerate(ISLAND_KEYS.items()):   # three stages to a method
+        add_group(f"di:{sid}", f"testIslandKeys{i // 3:02d}", "cp-island", {"stage": sid}, [("DI-X-KEYS", key(label), DI_STEP(e) if e.get("outcome") == "step" else e) for label, e in items])
     for i, (title, spec) in enumerate(WIDGETS.items()):
         add_group(f"w:{title}", f"testWidget{i:02d}", "widget", {"gallery": spec.get("gallery", title.split("#")[0]),
                   "family": spec["family"], "marker": spec["marker"]}, WIDGET_CASES.get(title, []), spec["rules"],
@@ -2464,6 +2473,10 @@ final class TapMatrixTests: XCTestCase {{
         let one = TapMatrix.StubLog(entries: [["method": "POST", "path": "/api/services/lock/unlock", "body": ["entity_id": "lock.front_door"]]]).calls
         XCTAssertEqual(one.count, 1); XCTAssertEqual(one[0]["service"] as? String, "lock.unlock"); XCTAssertEqual(one[0]["entity"] as? String, "lock.front_door")
         XCTAssertTrue(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 73]))
+        // The island's stage is made anew after a case that sends: by its verdict or on its way, never after one that only opens a step.
+        XCTAssertTrue(TapMatrix.sendsCommand(["target": ["kind": "key"], "expect": ["outcome": "sends"]]))
+        XCTAssertTrue(TapMatrix.sendsCommand(["target": ["steps": [["tap": "a"], ["mark": true, "sent": ["accept"]]]], "expect": ["outcome": "noop"]]))
+        XCTAssertFalse(TapMatrix.sendsCommand(["target": ["steps": [["tap": "a"], ["mark": true, "sent": [String]()]]], "expect": ["outcome": "closes"]]))
         XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 71]), "− passed for +")
         XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": "climate.other", "temperature": 73]))
         XCTAssertFalse(TapMatrix.StubLog.isFor(["entity": "light.porch"], body: ["entity_id": "light.kitchen"]), "Kitchen passed for Porch")
