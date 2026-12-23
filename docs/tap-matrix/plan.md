@@ -262,6 +262,12 @@ time: the app's own, once, after it came forward; a ↻ key's own, once. `sympto
 lists every tap that sent or opened something (`sentOrOpened`); `check_record.py` judges that list again from
 `cases.json` at the tested commit.
 
+**A send is judged with its target.** Every case that sends names the device (and the step's temperature or the mode), a rule for
+several keys names each key's own command, and a tile's on or off comes from its own words. Accept, snooze, rejoin, still, done and stop
+must name the charger or session the made-up brain shows at that moment (`charger`, written by the stub). The right service at another
+lock, cover, light, thermostat or charger fails, and a case that names no device can't pass. The record and the gate judge
+each pass again from its stored facts (`calls`, `chargers`); a pass without them is refused.
+
 **Nothing falls between two cases.** Each case starts at the exact place in the log where the last read ended. Whatever
 was sent after a verdict is recorded as a failure of that tap's row ("after its verdict"); each launch the harness made
 since may re-check the plugs once.

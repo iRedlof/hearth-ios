@@ -849,6 +849,12 @@ final class TapMatrix {
                        detail: resolved == .covered ? "COVERED: under a higher layer" : "not drawn (once) after the reset"); continue
             }
             var expect = rule["expect"] as? [String: Any] ?? [:]
+            if expect["calls"] != nil {   // this key's own command: its device, and its step, mode, on or off
+                guard let own = Self.ownCall(expect, label: item.label) else {
+                    record(gid: gid, row: row, target: name, pass: false, detail: "HARNESS FAULT: no exact command is written for this key"); continue
+                }
+                expect = own
+            }
             operations = Self.operations(of: ["kind": "key", "label": item.label], expect: expect, keys: operationKeys)
             if coveredPoint {
                 // A covered point is judged harder (round-4 check): inside the card, nothing read, and
@@ -980,6 +986,7 @@ final class TapMatrix {
         guard own.count == 1, let service = own[0]["service"] as? String, let entity = own[0]["entity"] as? String else { return nil }
         var out = expect
         out["calls"] = nil; out["service"] = service; out["entity"] = entity
+        if let mode = own[0]["mode"] as? String { out["mode"] = mode }
         if let step = own[0]["step"] as? Double {
             guard let now = label.range(of: "now ", options: .backwards).map({ label[$0.upperBound...].prefix { $0.isNumber || $0 == "." } }).flatMap({ Double($0) })
             else { return nil }
@@ -1256,6 +1263,8 @@ final class TapMatrix {
         if let fault { out["fault"] = fault }
         out["widgetRechecks"] = log.entries.filter(StubLog.isWidgetRecheck).count
         out["minutes"] = log.commands.compactMap { $0.1 }
+        if !log.services.isEmpty { out["calls"] = log.calls }
+        if !log.commands.isEmpty { out["chargers"] = log.chargers }
         return out
     }
 
@@ -4192,9 +4201,15 @@ final class TapMatrix {
             entries.filter { $0["method"] as? String == "POST" && ($0["path"] as? String)?.hasPrefix("/api/services/") == true }
                 .map { $0["body"] as? [String: Any] ?? [:] }
         }
-        /// A call to the entity (and, for a step, with the temperature) the case names; a case that names none takes any.
+        /// The one device a call names: a string, or the app's list of one.
+        static func entity(_ body: [String: Any]) -> String? {
+            if let list = body["entity_id"] as? [String] { return list.count == 1 ? list[0] : nil }
+            return body["entity_id"] as? String
+        }
+        /// A call to the device (with the temperature or mode) the case names; a case that names no device takes none.
         static func isFor(_ expect: [String: Any], body: [String: Any]) -> Bool {
-            if let entity = expect["entity"] as? String, body["entity_id"] as? String != entity { return false }
+            guard let entity = expect["entity"] as? String, Self.entity(body) == entity else { return false }
+            if let mode = expect["mode"] as? String, body["hvac_mode"] as? String != mode { return false }
             if let degrees = expect["temperature"] as? Double, (body["temperature"] as? NSNumber)?.doubleValue != degrees { return false }
             return true
         }
@@ -4223,6 +4238,29 @@ final class TapMatrix {
             }.count
         }
 
+        /// The commands that name the charger or session on the card; the others name none.
+        static let targeted: Set<String> = ["accept", "snooze", "rejoin", "still", "done", "stop"]
+        /// For each command, whether it named what the brain was showing: "right", "wrong" or "none" (stub_server.py `charger`).
+        var chargers: [String] {
+            entries.compactMap { e in
+                guard e["method"] as? String == "POST", (e["path"] as? String)?.hasSuffix("/phone/command") == true,
+                      (e["body"] as? [String: Any])?["command"] is String else { return nil }
+                return e["charger"] as? String ?? "unknown"
+            }
+        }
+        static func rightCharger(_ command: String, _ chargers: [String]) -> Bool {
+            chargers.allSatisfy { $0 == (targeted.contains(command) ? "right" : "none") }
+        }
+        /// Each service call as a fact: what symptoms.py judges again.
+        var calls: [[String: Any]] {
+            zip(services, bodies).map { service, body in
+                var out: [String: Any] = ["service": service, "entity": Self.entity(body) ?? NSNull()]
+                if let degrees = body["temperature"] as? NSNumber { out["temperature"] = degrees.doubleValue }
+                if let mode = body["hvac_mode"] as? String { out["mode"] = mode }
+                return out
+            }
+        }
+
         /// Exactly the expected sends and nothing else (review I6): `count` of the named command (with
         /// its minutes) or service, no other command and no service call beside it. (Opens are checked
         /// by each judge.) An empty `service` matches nothing.
@@ -4231,7 +4269,7 @@ final class TapMatrix {
             let want = expect["count"] as? Int ?? 1
             if let command = expect["command"] as? String {
                 let hits = commands.filter { $0.0 == command && (expect["minutes"] as? Int == nil || $0.1 == expect["minutes"] as? Int) }
-                return hits.count == want && commands.count == want && services.isEmpty
+                return hits.count == want && commands.count == want && services.isEmpty && Self.rightCharger(command, chargers)
             }
             if let service = expect["service"] as? String {
                 let hits = services.filter { !service.isEmpty && $0.contains(service) }.count

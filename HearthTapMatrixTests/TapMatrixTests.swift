@@ -2066,36 +2066,676 @@ final class TapMatrixTests: XCTestCase {
   },
   {
    "expect": {
+    "entity": "light.porch",
     "outcome": "sends",
-    "service": "light."
+    "service": "light.turn_on"
    },
    "log": [
-    "light.turn_on"
+    "light.turn_on light.porch"
    ],
    "name": "a service",
    "ok": true
   },
   {
    "expect": {
+    "entity": "light.porch",
     "outcome": "sends",
-    "service": "light."
+    "service": "light.turn_on"
    },
    "log": [
-    "lock.unlock"
+    "lock.unlock light.porch"
    ],
    "name": "another service",
    "ok": false
   },
   {
    "expect": {
+    "entity": "light.porch",
     "outcome": "appSends",
-    "service": "light."
+    "service": "light.turn_on"
    },
    "log": [
-    "light.turn_on",
+    "light.turn_on light.porch",
     "app"
    ],
    "name": "a service and a re-check",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "sends",
+    "service": "light."
+   },
+   "log": [
+    "light.turn_on light.porch"
+   ],
+   "name": "a case that names no device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "light.porch",
+    "outcome": "sends",
+    "service": "light.turn_on"
+   },
+   "log": [
+    "light.turn_on"
+   ],
+   "name": "a call that names no device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "light.porch",
+    "outcome": "sends",
+    "service": "light.turn_on"
+   },
+   "log": [
+    "light.turn_on light.kitchen"
+   ],
+   "name": "another light",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "light.porch",
+    "outcome": "sends",
+    "service": "light.turn_on"
+   },
+   "log": [
+    "light.turn_off light.porch"
+   ],
+   "name": "off for on",
+   "ok": false
+  },
+  {
+   "expect": {
+    "count": 2,
+    "entity": "light.porch",
+    "outcome": "sends",
+    "service": "light.turn_on"
+   },
+   "log": [
+    "light.turn_on light.porch",
+    "light.turn_on light.kitchen"
+   ],
+   "name": "one light, then another",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "lock.front_door",
+    "outcome": "sends",
+    "service": "lock.lock"
+   },
+   "log": [
+    "lock.lock lock.front_door"
+   ],
+   "name": "lock.lock on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "lock.front_door",
+    "outcome": "sends",
+    "service": "lock.lock"
+   },
+   "log": [
+    "lock.lock lock.stargate_lock"
+   ],
+   "name": "lock.lock on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "lock.front_door",
+    "outcome": "sends",
+    "service": "lock.unlock"
+   },
+   "log": [
+    "lock.unlock lock.front_door"
+   ],
+   "name": "lock.unlock on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "lock.front_door",
+    "outcome": "sends",
+    "service": "lock.unlock"
+   },
+   "log": [
+    "lock.unlock lock.lock"
+   ],
+   "name": "lock.unlock on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "cover.garage_door",
+    "outcome": "sends",
+    "service": "cover.open_cover"
+   },
+   "log": [
+    "cover.open_cover cover.garage_door"
+   ],
+   "name": "cover.open_cover on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "cover.garage_door",
+    "outcome": "sends",
+    "service": "cover.open_cover"
+   },
+   "log": [
+    "cover.open_cover cover.side_gate"
+   ],
+   "name": "cover.open_cover on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "cover.garage_door",
+    "outcome": "sends",
+    "service": "cover.close_cover"
+   },
+   "log": [
+    "cover.close_cover cover.garage_door"
+   ],
+   "name": "cover.close_cover on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "cover.garage_door",
+    "outcome": "sends",
+    "service": "cover.close_cover"
+   },
+   "log": [
+    "cover.close_cover cover.side_gate"
+   ],
+   "name": "cover.close_cover on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "cover.garage_door",
+    "outcome": "sends",
+    "service": "cover.stop_cover"
+   },
+   "log": [
+    "cover.stop_cover cover.garage_door"
+   ],
+   "name": "cover.stop_cover on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "cover.garage_door",
+    "outcome": "sends",
+    "service": "cover.stop_cover"
+   },
+   "log": [
+    "cover.stop_cover cover.trunk"
+   ],
+   "name": "cover.stop_cover on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "alarm_control_panel.home_alarm",
+    "outcome": "sends",
+    "service": "alarm_control_panel.alarm_arm_home"
+   },
+   "log": [
+    "alarm_control_panel.alarm_arm_home alarm_control_panel.home_alarm"
+   ],
+   "name": "alarm_control_panel.alarm_arm_home on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "alarm_control_panel.home_alarm",
+    "outcome": "sends",
+    "service": "alarm_control_panel.alarm_arm_home"
+   },
+   "log": [
+    "alarm_control_panel.alarm_arm_home alarm_control_panel.other"
+   ],
+   "name": "alarm_control_panel.alarm_arm_home on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "alarm_control_panel.home_alarm",
+    "outcome": "sends",
+    "service": "alarm_control_panel.alarm_arm_away"
+   },
+   "log": [
+    "alarm_control_panel.alarm_arm_away alarm_control_panel.home_alarm"
+   ],
+   "name": "alarm_control_panel.alarm_arm_away on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "alarm_control_panel.home_alarm",
+    "outcome": "sends",
+    "service": "alarm_control_panel.alarm_arm_away"
+   },
+   "log": [
+    "alarm_control_panel.alarm_arm_away alarm_control_panel.other"
+   ],
+   "name": "alarm_control_panel.alarm_arm_away on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "alarm_control_panel.home_alarm",
+    "outcome": "sends",
+    "service": "alarm_control_panel.alarm_disarm"
+   },
+   "log": [
+    "alarm_control_panel.alarm_disarm alarm_control_panel.home_alarm"
+   ],
+   "name": "alarm_control_panel.alarm_disarm on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "alarm_control_panel.home_alarm",
+    "outcome": "sends",
+    "service": "alarm_control_panel.alarm_disarm"
+   },
+   "log": [
+    "alarm_control_panel.alarm_disarm alarm_control_panel.other"
+   ],
+   "name": "alarm_control_panel.alarm_disarm on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "button.hallway_resume",
+    "outcome": "sends",
+    "service": "button.press"
+   },
+   "log": [
+    "button.press button.hallway_resume"
+   ],
+   "name": "button.press on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "button.hallway_resume",
+    "outcome": "sends",
+    "service": "button.press"
+   },
+   "log": [
+    "button.press button.other"
+   ],
+   "name": "button.press on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "script.movie_time",
+    "outcome": "sends",
+    "service": "script.turn_on"
+   },
+   "log": [
+    "script.turn_on script.movie_time"
+   ],
+   "name": "script.turn_on on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "script.movie_time",
+    "outcome": "sends",
+    "service": "script.turn_on"
+   },
+   "log": [
+    "script.turn_on script.good_night"
+   ],
+   "name": "script.turn_on on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "switch.coffee_maker",
+    "outcome": "sends",
+    "service": "switch.turn_on"
+   },
+   "log": [
+    "switch.turn_on switch.coffee_maker"
+   ],
+   "name": "switch.turn_on on its own device",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "switch.coffee_maker",
+    "outcome": "sends",
+    "service": "switch.turn_on"
+   },
+   "log": [
+    "switch.turn_on switch.sentry_mode"
+   ],
+   "name": "switch.turn_on on another device",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "outcome": "sends",
+    "service": "climate.set_temperature",
+    "temperature": 73.0
+   },
+   "log": [
+    "climate.set_temperature climate.hallway t=73"
+   ],
+   "name": "one degree up",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "outcome": "sends",
+    "service": "climate.set_temperature",
+    "temperature": 73.0
+   },
+   "log": [
+    "climate.set_temperature climate.hallway t=71"
+   ],
+   "name": "one down for one up",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "outcome": "sends",
+    "service": "climate.set_temperature",
+    "temperature": 73.0
+   },
+   "log": [
+    "climate.set_temperature climate.hallway"
+   ],
+   "name": "no temperature",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "outcome": "sends",
+    "service": "climate.set_temperature",
+    "temperature": 73.0
+   },
+   "log": [
+    "climate.set_temperature climate.climate t=73"
+   ],
+   "name": "the other thermostat",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "mode": "cool",
+    "outcome": "sends",
+    "service": "climate.set_hvac_mode"
+   },
+   "log": [
+    "climate.set_hvac_mode climate.hallway m=cool"
+   ],
+   "name": "the mode's key",
+   "ok": true
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "mode": "cool",
+    "outcome": "sends",
+    "service": "climate.set_hvac_mode"
+   },
+   "log": [
+    "climate.set_hvac_mode climate.hallway m=heat"
+   ],
+   "name": "another mode",
+   "ok": false
+  },
+  {
+   "expect": {
+    "entity": "climate.hallway",
+    "mode": "cool",
+    "outcome": "sends",
+    "service": "climate.set_hvac_mode"
+   },
+   "log": [
+    "climate.set_hvac_mode climate.hallway"
+   ],
+   "name": "no mode",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "accept",
+    "outcome": "sends"
+   },
+   "log": [
+    "accept"
+   ],
+   "name": "accept: the charger on the card",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "accept",
+    "outcome": "sends"
+   },
+   "log": [
+    "accept wrong"
+   ],
+   "name": "accept: another charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "accept",
+    "outcome": "sends"
+   },
+   "log": [
+    "accept none"
+   ],
+   "name": "accept: no charger named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "snooze",
+    "outcome": "sends"
+   },
+   "log": [
+    "snooze"
+   ],
+   "name": "snooze: the charger on the card",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "snooze",
+    "outcome": "sends"
+   },
+   "log": [
+    "snooze wrong"
+   ],
+   "name": "snooze: another charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "snooze",
+    "outcome": "sends"
+   },
+   "log": [
+    "snooze none"
+   ],
+   "name": "snooze: no charger named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "rejoin",
+    "outcome": "sends"
+   },
+   "log": [
+    "rejoin"
+   ],
+   "name": "rejoin: the charger on the card",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "rejoin",
+    "outcome": "sends"
+   },
+   "log": [
+    "rejoin wrong"
+   ],
+   "name": "rejoin: another charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "rejoin",
+    "outcome": "sends"
+   },
+   "log": [
+    "rejoin none"
+   ],
+   "name": "rejoin: no charger named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "still",
+    "outcome": "sends"
+   },
+   "log": [
+    "still"
+   ],
+   "name": "still: the charger on the card",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "still",
+    "outcome": "sends"
+   },
+   "log": [
+    "still wrong"
+   ],
+   "name": "still: another charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "still",
+    "outcome": "sends"
+   },
+   "log": [
+    "still none"
+   ],
+   "name": "still: no charger named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "done",
+    "outcome": "sends"
+   },
+   "log": [
+    "done"
+   ],
+   "name": "done: the charger on the card",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "done",
+    "outcome": "sends"
+   },
+   "log": [
+    "done wrong"
+   ],
+   "name": "done: another charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "done",
+    "outcome": "sends"
+   },
+   "log": [
+    "done none"
+   ],
+   "name": "done: no charger named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "stop",
+    "outcome": "sends"
+   },
+   "log": [
+    "stop"
+   ],
+   "name": "stop: the charger on the card",
+   "ok": true
+  },
+  {
+   "expect": {
+    "command": "stop",
+    "outcome": "sends"
+   },
+   "log": [
+    "stop wrong"
+   ],
+   "name": "stop: another charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "stop",
+    "outcome": "sends"
+   },
+   "log": [
+    "stop none"
+   ],
+   "name": "stop: no charger named",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "leave",
+    "outcome": "sends"
+   },
+   "log": [
+    "leave wrong"
+   ],
+   "name": "a leave that names a charger",
+   "ok": false
+  },
+  {
+   "expect": {
+    "command": "snooze",
+    "minutes": 10,
+    "outcome": "sends"
+   },
+   "log": [
+    "snooze 10 wrong"
+   ],
+   "name": "snooze 10 on another charger",
    "ok": false
   },
   {
@@ -3338,15 +3978,26 @@ final class TapMatrixTests: XCTestCase {
         func log(_ names: [String]) -> Log {
             Log(entries: names.map { name in
                 if name.hasPrefix("open ") { return ["kind": "event", "event": ["url": String(name.dropFirst(5))]] }
-                if name.contains(".") { return ["method": "POST", "path": "/api/services/" + name.replacingOccurrences(of: ".", with: "/")] }
+                let words = name.split(separator: " ").map(String.init)
+                if words[0].contains(".") {
+                    var body: [String: Any] = [:]
+                    for word in words.dropFirst() {
+                        if word.hasPrefix("t=") { body["temperature"] = Double(word.dropFirst(2)) }
+                        else if word.hasPrefix("m=") { body["hvac_mode"] = String(word.dropFirst(2)) }
+                        else { body["entity_id"] = word }
+                    }
+                    return ["method": "POST", "path": "/api/services/" + words[0].replacingOccurrences(of: ".", with: "/"), "body": body]
+                }
                 switch name {
                 case "app": return check
                 case "app-early": return check.merging(["t": 5.0]) { $1 }
                 case "widget": return tapped
                 case "other": return check.merging(["headers": ["User-Agent": "HearthWidgets/1"]]) { $1 }
                 default:
-                    let parts = name.split(separator: " "), minutes = parts.count > 1 ? Int(parts[1]) : nil
-                    return ["method": "POST", "path": "/v1/phone/command", "body": ["command": String(parts[0]), "minutes": minutes as Any? ?? NSNull()]]
+                    let minutes = words.count > 1 ? Int(words[1]) : nil
+                    let charger = words.dropFirst().first { ["right", "wrong", "none"].contains($0) } ?? (Log.targeted.contains(words[0]) ? "right" : "none")
+                    return ["method": "POST", "path": "/v1/phone/command", "charger": charger,
+                            "body": ["command": words[0], "minutes": minutes as Any? ?? NSNull()]]
                 }
             })
         }
@@ -3953,6 +4604,19 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNil(TapMatrix.ownCall(steps, label: "Mode")); XCTAssertNil(TapMatrix.ownCall(steps, label: "Raise heat setpoint"))
         XCTAssertNil(TapMatrix.ownCall(["service": "light."], label: "Porch, On"))
         let hall = "climate.hallway"
+        // Named as the app's own screen names it, a list of one; two devices or none are never the case's.
+        XCTAssertTrue(TapMatrix.StubLog.isFor(["entity": hall], body: ["entity_id": [hall]]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor(["entity": hall], body: ["entity_id": [hall, "climate.other"]]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor([:], body: ["entity_id": hall]), "a case that names no device took one")
+        // A key's mode, and a tile's on or off, come from its own words.
+        let modes: [String: Any] = ["calls": [["key": "^Set heat$", "service": "climate.set_hvac_mode", "entity": hall, "mode": "heat"]]]
+        XCTAssertEqual(TapMatrix.ownCall(modes, label: "Set heat")?["mode"] as? String, "heat"); XCTAssertNil(TapMatrix.ownCall(modes, label: "Set cool"))
+        let porch: [String: Any] = ["calls": [["key": "^Porch, On", "service": "light.turn_off", "entity": "light.porch"], ["key": "^Porch, Off", "service": "light.turn_on", "entity": "light.porch"]]]
+        XCTAssertEqual(TapMatrix.ownCall(porch, label: "Porch, On · 80%")?["service"] as? String, "light.turn_off")
+        XCTAssertEqual(TapMatrix.ownCall(porch, label: "Porch, Off")?["service"] as? String, "light.turn_on")
+        // What a verdict's facts say of a call, for the record's own check.
+        let one = TapMatrix.StubLog(entries: [["method": "POST", "path": "/api/services/lock/unlock", "body": ["entity_id": "lock.front_door"]]]).calls
+        XCTAssertEqual(one.count, 1); XCTAssertEqual(one[0]["service"] as? String, "lock.unlock"); XCTAssertEqual(one[0]["entity"] as? String, "lock.front_door")
         XCTAssertTrue(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 73]))
         XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 71]), "− passed for +")
         XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": "climate.other", "temperature": 73]))

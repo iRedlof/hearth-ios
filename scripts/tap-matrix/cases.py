@@ -625,36 +625,66 @@ def lock_keys(gid, keys, items):
     return [{"row": row[k], "label": k, "target": f"^key {re.escape(k)}$", "ruling": "a key this stage draws"} for k in keys]
 
 
+HALLWAY = "climate.hallway"
+LOCK, GARAGE, ALARM = "lock.front_door", "cover.garage_door", "alarm_control_panel.home_alarm"
+
+
+def call(key, service, entity, **kw):
+    return dict(key=key, service=service, entity=entity, **kw)
+
+
+def sends(service, *calls, **kw):
+    """A key's own command: `calls` name each key's exact service and entity, so a neighbour's never passes for it."""
+    return expect("sends", service=service, calls=list(calls), **kw)
+
+
+TOGGLED = lambda name, entity: [call(f"^{name}, On", entity.split(".")[0] + ".turn_off", entity), call(f"^{name}, Off", entity.split(".")[0] + ".turn_on", entity)]
+LIGHT_IDS = ["light.kitchen", "light.living_room", "light.bedroom", "light.porch", "light.corner_lamp"]
+FAV_IDS = ["switch.coffee_maker", "fan.bedroom", "light.corner_lamp", "input_boolean.guest_mode"]
+QUICK_IDS = ["script.movie_time", "script.good_night", "script.all_lights_off", "script.clean_floor"]
+STEP_SENDS = sends("climate.set_temperature", call("^Lower heat", "climate.set_temperature", HALLWAY, step=-1.0),
+                   call("^Raise heat", "climate.set_temperature", HALLWAY, step=1.0), wait=3)
+# The mode a key names, as Home Assistant calls it.
+MODES = {"off": "off", "heat": "heat", "cool": "cool", "auto": "heat_cool"}
+MODE_SENDS = sends("climate.set_hvac_mode", *[call(f"(?i)^set {word}$", "climate.set_hvac_mode", HALLWAY, mode=m) for word, m in MODES.items()])
+ALARM_SENDS = lambda service: sends("alarm_control_panel." + service, call(".", "alarm_control_panel." + service, ALARM))
+ONE = lambda service, entity, **kw: expect("sends", service=service, entity=entity, **kw)   # one named key's exact command
+LIGHT_MATCH, FAV_MATCH, QUICK_MATCH = tiles(DEMO_LIGHTS, r"On( · [0-9]+%)?|Off"), tiles(DEMO_FAVOURITES, "On|Off"), tiles(DEMO_QUICK, "Never run|Last: .+")
+LIGHT_SENDS = sends("light.", *[c for n, e in zip(DEMO_LIGHTS, LIGHT_IDS) for c in TOGGLED(n, e)])
+FAV_SENDS = sends(".turn_", *[c for n, e in zip(DEMO_FAVOURITES, FAV_IDS) for c in TOGGLED(n, e)])
+QUICK_SENDS = sends("script.turn_on", *[call(f"^{n}, ", "script.turn_on", e) for n, e in zip(DEMO_QUICK, QUICK_IDS)])
+
+
 WIDGETS = {
     "Home Alarm": {"family": "medium", "marker": "Front door", "identity": ["^Arm home$"], "rules": [
-        {"match": "^Arm home$", "row": "W-ALARM-ARM", "expect": expect("sends", service="alarm_control_panel.alarm_arm_home")},
-        {"match": "^Arm away$", "row": "W-ALARM-ARM", "expect": expect("sends", service="alarm_control_panel.alarm_arm_away")},
-        {"match": "^Disarm, Disarm$", "row": "W-ALARM-DISARM", "expect": expect("sends", service="alarm_control_panel.alarm_disarm")},
+        {"match": "^Arm home$", "row": "W-ALARM-ARM", "expect": ONE("alarm_control_panel.alarm_arm_home", ALARM)},
+        {"match": "^Arm away$", "row": "W-ALARM-ARM", "expect": ONE("alarm_control_panel.alarm_arm_away", ALARM)},
+        {"match": "^Disarm, Disarm$", "row": "W-ALARM-DISARM", "expect": ONE("alarm_control_panel.alarm_disarm", ALARM)},
         # The row keys are spoken with their door (rowKeyAccessibilityLabel), exactly: "Open Settings" or a
         # held "Try again, Unlock Front Door" is another key, and stays unmapped here (rerun L).
-        {"match": "^Lock Front Door$", "row": "W-LOCK-LOCK", "expect": expect("sends", service="lock.lock")},
-        {"match": "^Unlock Front Door$", "row": "W-LOCK-UNLOCK", "expect": expect("sends", service="lock.unlock")},
-        {"match": "^Open Garage$", "row": "W-GARAGE-OPEN", "expect": expect("sends", service="cover.open_cover")},
-        {"match": "^Close Garage$", "row": "W-GARAGE-CLOSE", "expect": expect("sends", service="cover.close_cover")},
+        {"match": "^Lock Front Door$", "row": "W-LOCK-LOCK", "expect": ONE("lock.lock", LOCK)},
+        {"match": "^Unlock Front Door$", "row": "W-LOCK-UNLOCK", "expect": ONE("lock.unlock", LOCK)},
+        {"match": "^Open Garage$", "row": "W-GARAGE-OPEN", "expect": ONE("cover.open_cover", GARAGE)},
+        {"match": "^Close Garage$", "row": "W-GARAGE-CLOSE", "expect": ONE("cover.close_cover", GARAGE)},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         STAMP,
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
     "Thermostat": {"family": "medium", "marker": "Hallway", "identity": ["^Raise heat setpoint, now "], "rules": [
-        {"match": "^Lower (heat|cool) setpoint, now ", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
-        {"match": "^Raise (heat|cool) setpoint, now ", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
+        {"match": "^Lower (heat|cool) setpoint, now ", "type": "button", "row": "W-THERMO-STEP", "expect": STEP_SENDS},
+        {"match": "^Raise (heat|cool) setpoint, now ", "type": "button", "row": "W-THERMO-STEP", "expect": STEP_SENDS},
         {"match": "^(Mode|Fan)(,|$)", "type": "button", "row": "W-THERMO-PICK", "expect": expect("step", changedOnly=True)},
-        {"match": "(?i)^resume", "type": "button", "row": "W-THERMO-RESUME", "expect": expect("sends", service="button.press")},
+        {"match": "(?i)^resume", "type": "button", "row": "W-THERMO-RESUME", "expect": ONE("button.press", "button.hallway_resume")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         STAMP,
         {"type": "text", "row": "W-THERMO-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-THERMO-BLANK", "expect": expect("noop")},
         {"edge": True, "row": "W-ALL-EDGE", "expect": expect("noop")}]},
     "Thermostat#small": {"family": "small", "gallery": "Thermostat", "marker": "Hallway", "identity": ["^Raise heat to, now "], "rules": [
-        {"match": "^Lower (heat to|cool to|the Auto range)(, now |$)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
-        {"match": "^Raise (heat to|cool to|the Auto range)(, now |$)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
-        {"match": "(?i)^set (heat|cool|auto|off)$", "type": "button", "row": "W-THERMO-MODEKEY", "expect": expect("sends", service="climate.set_hvac_mode")},
+        {"match": "^Lower (heat to|cool to|the Auto range)(, now |$)", "type": "button", "row": "W-THERMO-STEP", "expect": STEP_SENDS},
+        {"match": "^Raise (heat to|cool to|the Auto range)(, now |$)", "type": "button", "row": "W-THERMO-STEP", "expect": STEP_SENDS},
+        {"match": "(?i)^set (heat|cool|auto|off)$", "type": "button", "row": "W-THERMO-MODEKEY", "expect": MODE_SENDS},
         # The mode in effect is lit and inert (CompactModeKey.actionable: enabled and not lit).
         {"match": "(?i)^(heat|cool|auto|off), on$", "type": "button", "row": "W-THERMO-MODEKEY", "expect": expect("noop")},
         STAMP,
@@ -665,7 +695,7 @@ WIDGETS = {
         {"match": "^Lights( ›)?$", "row": "W-LIGHTS-TITLE", "expect": expect("opensApp", screen="allLights")},
         {"match": "^(Previous|Next) page$", "type": "button", "row": "W-LIGHTS-PAGE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
-        {"match": tiles(DEMO_LIGHTS, r"On( · [0-9]+%)?|Off"), "type": "button", "row": "W-LIGHTS-TILE", "expect": expect("sends", service="light.turn_", turns=True)},
+        {"match": LIGHT_MATCH, "type": "button", "row": "W-LIGHTS-TILE", "expect": dict(LIGHT_SENDS, turns=True)},
         STAMP,
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
@@ -673,7 +703,7 @@ WIDGETS = {
     "Favourites": {"family": "medium", "marker": "Coffee", "identity": ["^Favourites$"], "rules": [
         {"match": r"^\+[0-9]+ more$", "row": "W-ALL-MORE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
-        {"match": tiles(DEMO_FAVOURITES, "On|Off"), "type": "button", "row": "W-FAV-TILE", "expect": expect("sends", service=".turn_", turns=True)},
+        {"match": FAV_MATCH, "type": "button", "row": "W-FAV-TILE", "expect": dict(FAV_SENDS, turns=True)},
         STAMP,
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
@@ -681,7 +711,7 @@ WIDGETS = {
     "Quick": {"family": "medium", "marker": "Movie", "identity": ["^Quick actions$"], "rules": [
         {"match": r"^\+[0-9]+ more$", "row": "W-ALL-MORE", "expect": expect("noop")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
-        {"match": tiles(DEMO_QUICK, "Never run|Last: .+"), "type": "button", "row": "W-QUICK-TILE", "expect": expect("sends", service="script.turn_on")},
+        {"match": QUICK_MATCH, "type": "button", "row": "W-QUICK-TILE", "expect": QUICK_SENDS},
         STAMP,
         {"type": "text", "row": "W-ALL-BLANK", "expect": expect("noop")},
         {"blank": True, "row": "W-ALL-BLANK", "expect": expect("noop")},
@@ -714,7 +744,7 @@ WIDGET_CASES = {
     "Thermostat": [("W-THERMO-TITLE", key("Readings ›"), expect("opensApp", screen="thermostat")),
                    # The thermostat screen needs the widget's own ticket (ThermostatNavigation), so it starts here.
                    ("APP-THERMO", flow(TAP("Readings ›"), WAIT(3), MARK, {"appTap": "Raise"}),
-                    expect("appSends", service="climate.set_temperature"))],
+                    expect("appSends", service="climate.set_temperature", entity=HALLWAY, temperature=73.0))],
 }
 # Home Assistant signed out (the stub answers 401): the setup keys, and rails that promise a tap.
 SETUP_RULES = [
@@ -741,8 +771,6 @@ SIGNED_OUT_CASES = {"Home Alarm": [("W-ALL-SETUP", key("Sign in", nth=n), expect
 # stub, failing or hanging services, a config seam, another text size. Timers: Alarm reads 10x2 s
 # (AlarmActionRuntime/AlarmCommand), the lock holds 30 s, the garage 60 s (WidgetProgress.swift:114-115).
 STUB = lambda **control: {"stub": dict({"id": "B-idle"}, **control)}
-HALLWAY = "climate.hallway"
-LOCK, GARAGE, ALARM = "lock.front_door", "cover.garage_door", "alarm_control_panel.home_alarm"
 unlocked = {LOCK: {"state": "unlocked"}}
 OLD_READING = [STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs")]
 TWICE = lambda label: {"tapTwice": label, "apart": 0.4}
@@ -763,7 +791,7 @@ WIDGET_STATES = [
     # (id, gallery, family, marker, seed extras, cases)
     ("alarm-unconfirmed", "Home Alarm", "medium", "Front door", {}, [
         ("W-ALARM-RETRY", flow(TAP("Arm home"), WAIT(26), SENT("alarm_control_panel.alarm_arm_home"), TAP("Try again: Arm home")),
-         expect("sends", service="alarm_control_panel.alarm_arm_home"))]),
+         ONE("alarm_control_panel.alarm_arm_home", ALARM))]),
     ("alarm-noanswer", "Home Alarm", "medium", "Front door", {"serviceMode": "fail"}, [
         ("W-ALARM-CHECK", flow(TAP("Arm home"), WAIT(26), SENT("alarm_control_panel.alarm_arm_home"), TAP("Check again: Arm home")), expect("reads"))]),
     ("alarm-working", "Home Alarm", "medium", "Front door", {"serviceMode": "hang"}, [
@@ -771,37 +799,37 @@ WIDGET_STATES = [
     ("alarm-nodoor", "Home Alarm", "medium", "No door selected", {"args": ["-tapMatrixNoDoor"]}, [
         ("W-ALARM-NODOOR", flow({"tapKey": "^No door selected"}), expect("opensApp", screen="widgetPage"))]),
     ("lock-held", "Home Alarm", "medium", "Front door", {"haPatch": unlocked}, [
-        ("W-LOCK-LOCK", flow(TAP("Lock Front Door")), expect("sends", service="lock.lock", count=1)),   # its own case: the card is locked where the discovery runs
+        ("W-LOCK-LOCK", flow(TAP("Lock Front Door")), ONE("lock.lock", LOCK, count=1)),   # its own case: the card is locked where the discovery runs
         ("W-LOCK-CHECK", flow(TAP("Lock Front Door"), WAIT(33), SENT("lock.lock"), TAP("Check again Front Door")), expect("reads")),
         ("W-ALL-WORKING", flow(TAP("Lock Front Door"), WAIT(1.5), SENT("lock.lock"), {"tapText": "^Locking…$"}), working(ring=True, line=LOCK_LINE))]),
     ("lock-jammed", "Home Alarm", "medium", "Front door", {}, [
-        ("W-LOCK-UNLOCK", flow(TAP("Unlock Front Door")), expect("sends", service="lock.unlock", count=1)),
+        ("W-LOCK-UNLOCK", flow(TAP("Unlock Front Door")), ONE("lock.unlock", LOCK, count=1)),
         ("W-LOCK-RETRY", flow(TAP("Unlock Front Door"), WAIT(2), STUB(haPatch={LOCK: {"state": "jammed"}}), WAIT(31), SENT("lock.unlock"),
-                              TAP("Try again, Unlock Front Door")), expect("sends", service="lock.unlock"))]),
+                              TAP("Try again, Unlock Front Door")), ONE("lock.unlock", LOCK))]),
     ("garage-moving", "Home Alarm", "medium", "Front door", {}, [
-        ("W-GARAGE-STOP", flow(TAP("Open Garage"), WAIT(2.5), SENT("cover.open_cover"), TAP("Stop Garage")), expect("sends", service="cover.stop_cover")),
+        ("W-GARAGE-STOP", flow(TAP("Open Garage"), WAIT(2.5), SENT("cover.open_cover"), TAP("Stop Garage")), ONE("cover.stop_cover", GARAGE)),
         ("W-GARAGE-CHECK", flow(TAP("Open Garage"), WAIT(63), SENT("cover.open_cover"), TAP("Check again Garage")), expect("reads"))]),
     ("garage-double-open", "Home Alarm", "medium", "Front door", {}, [
-        ("W-GARAGE-DOUBLETAP", QUICK("Open Garage"), expect("sends", service="cover.open_cover", count=1)),
-        ("W-GARAGE-DOUBLETAP", SOON("Open Garage"), expect("sends", service="cover.open_cover", count=1)),
-        ("W-GARAGE-STOP", REAL_STOP("Open Garage", "cover.open_cover"), expect("sends", service="cover.stop_cover"))]),
+        ("W-GARAGE-DOUBLETAP", QUICK("Open Garage"), ONE("cover.open_cover", GARAGE, count=1)),
+        ("W-GARAGE-DOUBLETAP", SOON("Open Garage"), ONE("cover.open_cover", GARAGE, count=1)),
+        ("W-GARAGE-STOP", REAL_STOP("Open Garage", "cover.open_cover"), ONE("cover.stop_cover", GARAGE))]),
     ("garage-double-close", "Home Alarm", "medium", "Front door", {"haPatch": {GARAGE: {"state": "open"}}}, [
-        ("W-GARAGE-DOUBLETAP", QUICK("Close Garage"), expect("sends", service="cover.close_cover", count=1)),
-        ("W-GARAGE-DOUBLETAP", SOON("Close Garage"), expect("sends", service="cover.close_cover", count=1)),
-        ("W-GARAGE-STOP", REAL_STOP("Close Garage", "cover.close_cover"), expect("sends", service="cover.stop_cover"))]),
+        ("W-GARAGE-DOUBLETAP", QUICK("Close Garage"), ONE("cover.close_cover", GARAGE, count=1)),
+        ("W-GARAGE-DOUBLETAP", SOON("Close Garage"), ONE("cover.close_cover", GARAGE, count=1)),
+        ("W-GARAGE-STOP", REAL_STOP("Close Garage", "cover.close_cover"), ONE("cover.stop_cover", GARAGE))]),
     # An old card (QA-269): drawn while the garage was open, shut since, not drawn again. Neither tap may send, least of all Open.
     ("garage-double-old", "Home Alarm", "medium", "Front door", {"haPatch": {GARAGE: {"state": "open"}}}, [
         ("W-GARAGE-OLDCARD", flow(STUB(haPatch={GARAGE: {"state": "closed"}}), TWICE("Close Garage"), REFUSED("open"), {"waitDrawn": "Open Garage"}),
          expect("drawn", all=["Shut"], quiet=True)),
         ("W-GARAGE-OLDCARD", flow(STUB(haPatch={GARAGE: {"state": "closed"}}), TWICE("Close Garage"), REFUSED("open"), {"waitDrawn": "Open Garage"}, WAIT(1.5), SENT(), TAP("Open Garage")),
-         expect("sends", service="cover.open_cover", count=1))]),
+         ONE("cover.open_cover", GARAGE, count=1))]),
     # "Check again" turning into Disarm under the finger (QA-273): armed, the home gone and back; 0 is the header's ↻, 1 the key.
     ("alarm-double-check", "Home Alarm", "medium", "Front door", {"haPatch": {ALARM: {"state": "armed_home"}}}, [
         ("W-ALARM-NEWKEY", flow(*ALARM_BACK, REFUSED("disarm"), {"waitDrawn": "Disarm"}), expect("drawn", all=["Disarm"], quiet=True)),
         ("W-ALARM-NEWKEY", flow(*ALARM_BACK, REFUSED("disarm"), {"waitDrawn": "Disarm"}, WAIT(1.5), SENT("checkPlugs"), TAP("Disarm")),
-         expect("sends", service="alarm_control_panel.alarm_disarm", count=1))]),
+         ONE("alarm_control_panel.alarm_disarm", ALARM, count=1))]),
     ("thermo-choices", "Thermostat", "medium", "Hallway", {}, [
-        ("W-THERMO-CHOICE", flow(TAP("Mode, Heat"), WAIT(2.5), MARK, TAP("Set mode to Cool")), expect("sends", service="climate.set_hvac_mode")),
+        ("W-THERMO-CHOICE", flow(TAP("Mode, Heat"), WAIT(2.5), MARK, TAP("Set mode to Cool")), ONE("climate.set_hvac_mode", HALLWAY, mode="cool")),
         ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Raise heat setpoint, .*, unavailable$", "atRest": True}),
          expect("noop"))]),
     ("thermo-failed", "Thermostat", "medium", "Hallway", {"serviceMode": "fail"}, [
@@ -831,9 +859,9 @@ WIDGET_STATES = [
         # The second tap must send nothing, and nothing proves that it landed: the widget asks iOS for a read of its own 2 s
         # after the first tap, so a read is no witness, and Hearth says nothing of a repeat until fix/light-repeat-log is in (then: appSaid).
         ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tap": "Kitchen, Turning off…", "within": 8.0}),
-         expect("sends", service="light.turn_off", count=1))]),
+         ONE("light.turn_off", "light.kitchen", count=1))]),
     ("lights-double", "Lights", "medium", "Kitchen", {}, [
-        ("W-LIGHTS-TILE-PENDING", flow(TWICE("Bedroom, Off")), expect("sends", service="light.turn_on", count=1, turns=True, tile="Bedroom, Off"))]),
+        ("W-LIGHTS-TILE-PENDING", flow(TWICE("Bedroom, Off")), ONE("light.turn_on", "light.bedroom", count=1, turns=True, tile="Bedroom, Off"))]),
     # Every greyed key of the Thermostat (QA-223): on an old reading, and while a command runs. Nothing sent, Hearth not opened.
     ("thermo-greyed", "Thermostat", "medium", "Hallway", {}, [
         ("W-ALL-DISABLED", flow(*OLD_READING, {"tapText": f"^{word}$", "atRest": True}), expect("noop"))
@@ -844,9 +872,9 @@ WIDGET_STATES = [
     # The tiles' own steps (#307, QA-41): one command for each start, however often the tile is tapped. A failed tile keeps its
     # words for 5 min, so the groups that leave them there tap different tiles; a leftover would fail the next case, not pass it.
     ("fav-double", "Favourites", "medium", "Coffee", {}, [
-        ("W-TILE-RUNNING", flow(TWICE("Coffee maker, Off"), TILE_USED), expect("sends", service="switch.turn_on", count=1, turns=True, tile="Coffee maker, Off"))]),
+        ("W-TILE-RUNNING", flow(TWICE("Coffee maker, Off"), TILE_USED), ONE("switch.turn_on", "switch.coffee_maker", count=1, turns=True, tile="Coffee maker, Off"))]),
     ("fav-running", "Favourites", "medium", "Coffee", {"serviceMode": "hang"}, [
-        ("W-TILE-RUNNING", flow(TAP("Coffee maker, Off"), {"tap": "Coffee maker, Turning on…", "within": 9.0}, TILE_USED), expect("sends", service="switch.turn_on", count=1))]),
+        ("W-TILE-RUNNING", flow(TAP("Coffee maker, Off"), {"tap": "Coffee maker, Turning on…", "within": 9.0}, TILE_USED), ONE("switch.turn_on", "switch.coffee_maker", count=1))]),
     ("fav-noanswer", "Favourites", "medium", "Coffee", {"serviceMode": "fail"}, [
         ("W-TILE-UNCONFIRMED", flow(TAP("Guest mode, Off"), WAIT(3), SENT("input_boolean.turn_on"), TAP("Guest mode, No answer · Check again")), expect("reads")),
         # The same key when its tap can't be written down (40ec928c): still only a read.
@@ -854,28 +882,28 @@ WIDGET_STATES = [
                                     TAP("Guest mode, No answer · Check again"), {"appSaid": ["TileRun", "tile tap not recorded"]}), expect("reads"))]),
     ("fav-notsent", "Favourites", "medium", "Coffee", {"serviceMode": "refuse"}, [
         ("W-TILE-NOTRUN", flow(TAP("Corner lamp, Off"), WAIT(3), SENT("light.turn_on"), STUB(), TAP("Corner lamp, Not sent · Try again")),
-         expect("sends", service="light.turn_on", count=1, turns=True, tile="Corner lamp, Off"))]),
+         ONE("light.turn_on", "light.corner_lamp", count=1, turns=True, tile="Corner lamp, Off"))]),
     ("quick-double", "Quick", "medium", "Movie", {}, [
-        ("W-TILE-RUNNING", flow(TWICE("Movie time, Never run"), TILE_USED), expect("sends", service="script.turn_on", count=1))]),
+        ("W-TILE-RUNNING", flow(TWICE("Movie time, Never run"), TILE_USED), ONE("script.turn_on", "script.movie_time", count=1))]),
     ("quick-running", "Quick", "medium", "Movie", {"serviceMode": "hang"}, [
-        ("W-TILE-RUNNING", flow(TAP("Good night, Never run"), {"tap": "Good night, running", "within": 9.0}, TILE_USED), expect("sends", service="script.turn_on", count=1))]),
+        ("W-TILE-RUNNING", flow(TAP("Good night, Never run"), {"tap": "Good night, running", "within": 9.0}, TILE_USED), ONE("script.turn_on", "script.good_night", count=1))]),
     ("quick-notconfirmed", "Quick", "medium", "Movie", {"serviceMode": "fail"}, [
         ("W-TILE-UNCONFIRMED", flow(TAP("All lights off, Never run"), WAIT(4), SENT("script.turn_on"), STUB(), TAP("All lights off may have run; not confirmed.")),
-         expect("sends", service="script.turn_on", count=1))]),
+         ONE("script.turn_on", "script.all_lights_off", count=1))]),
     ("quick-notrun", "Quick", "medium", "Movie", {"serviceMode": "refuse"}, [
         ("W-TILE-NOTRUN", flow(TAP("Clean floor, Never run"), WAIT(4), SENT("script.turn_on"), STUB(), TAP("Clean floor, Didn't run · Try again")),
-         expect("sends", service="script.turn_on", count=1))]),
+         ONE("script.turn_on", "script.clean_floor", count=1))]),
     # At its limit "+" can't be used; one step down and it is a real key again, whose first tap acts.
     # The widget's reads end within 0.2 s of the send, before the stub reports 94, so a re-check reads it.
     ("thermo-limit", "Thermostat", "medium", "Hallway", {"haPatch": {HALLWAY: {"attributes": {"temperature": 95}}}}, [
         ("W-ALL-DISABLED", flow({"tapText": "^Raise heat setpoint, now 95°, unavailable$", "atRest": True}), expect("noop")),
         ("W-THERMO-STEP", flow({"tapKey": "^Lower heat setpoint, now 95°$"}, WAIT(1), STUB(haPatch={HALLWAY: {"attributes": {"temperature": 94}}}),
-                               {"tapNth": ["Check again", 0]}, WAIT(5), SENT("climate.set_temperature"), {"tapKey": "^Raise heat setpoint, now 94°$"}), expect("sends", service="climate.set_temperature", temperature=95.0, count=1))]),
+                               {"tapNth": ["Check again", 0]}, WAIT(5), SENT("climate.set_temperature"), {"tapKey": "^Raise heat setpoint, now 94°$"}), ONE("climate.set_temperature", HALLWAY, temperature=95.0, count=1))]),
     # A second tap while the first one's command runs: the home must hold that command, or it is over in 0.1 s. One
     # command in all (73, once), and the card's catcher took the second tap.
     ("thermo-working", "Thermostat", "medium", "Hallway", {"serviceMode": "hang"}, [
         ("W-ALL-DISABLED", flow({"tapHeld": "^Raise heat setpoint, now 72°$", "service": "climate/set_temperature"}),
-         expect("sends", service="climate.set_temperature", temperature=73.0, count=1))]),
+         ONE("climate.set_temperature", HALLWAY, temperature=73.0, count=1))]),
     ("thermo-limit-low", "Thermostat", "medium", "Hallway", {"haPatch": {"climate.hallway": {"attributes": {"temperature": 45}}}}, [
         ("W-ALL-DISABLED", flow({"tapText": "^Lower heat setpoint, now 45°, unavailable$", "atRest": True}), expect("noop"))]),
 ]
@@ -888,21 +916,6 @@ NOTHING = expect("noop", noReads=True)   # not even a re-read: beside ↻ that i
 READINGS = expect("opensApp", screen="thermostat")   # F-105 Q13: the square's room readings are the link (nothing sent)
 
 
-def call(key, service, entity, **kw):
-    return dict(key=key, service=service, entity=entity, **kw)
-
-
-def sends(service, *calls, **kw):
-    """A key's own command: `calls` name each key's exact service and entity, so a neighbour's never passes for it."""
-    return expect("sends", service=service, calls=list(calls), **kw)
-
-
-STEP_SENDS = sends("climate.set_temperature", call("^Lower heat", "climate.set_temperature", HALLWAY, step=-1.0),
-                   call("^Raise heat", "climate.set_temperature", HALLWAY, step=1.0), wait=3)
-TOGGLED = lambda name, entity: [call(f"^{name}, On", entity.split(".")[0] + ".turn_off", entity), call(f"^{name}, Off", entity.split(".")[0] + ".turn_on", entity)]
-LIGHT_IDS = ["light.kitchen", "light.living_room", "light.bedroom", "light.porch", "light.corner_lamp"]
-FAV_IDS = ["switch.coffee_maker", "fan.bedroom", "light.corner_lamp", "input_boolean.guest_mode"]
-QUICK_IDS = ["script.movie_time", "script.good_night", "script.all_lights_off", "script.clean_floor"]
 SIDES, FULL_SWEEP = ["above", "below", "left", "right"], [2, 7, 11, 15]
 ANY_KEY = "."
 
@@ -925,10 +938,7 @@ STAMP_WORDS = r"^(Checked|Checking|[0-9]{1,2}:[0-9]{2}\s[AP]M)$"
 # "Porch" tile, 11.8 pt below), then every other text (title, rail, row, notice) against every key near it.
 HEADER = [reading("W-NEAR-STAMP", ANY_KEY, NOTHING, words=STAMP_WORDS)]
 TEXTS = HEADER + [reading("W-NEAR-TEXT", ANY_KEY, NOTHING, words=r"^(?!Checked$|Checking$|[0-9]{1,2}:[0-9]{2}\s[AP]M$)")]
-ALARM_SENDS = lambda service: sends("alarm_control_panel." + service, call(".", "alarm_control_panel." + service, ALARM))
-LIGHT_TILES = [(tiles(DEMO_LIGHTS, r"On( · [0-9]+%)?|Off"), sends("light.", *[c for n, e in zip(DEMO_LIGHTS, LIGHT_IDS) for c in TOGGLED(n, e)]))]
-FAV_TILES = [(tiles(DEMO_FAVOURITES, "On|Off"), sends(".turn_", *[c for n, e in zip(DEMO_FAVOURITES, FAV_IDS) for c in TOGGLED(n, e)]))]
-QUICK_TILES = [(tiles(DEMO_QUICK, "Never run|Last: .+"), sends("script.turn_on", *[call(f"^{n}, ", "script.turn_on", e) for n, e in zip(DEMO_QUICK, QUICK_IDS)]))]
+LIGHT_TILES, FAV_TILES, QUICK_TILES = [(LIGHT_MATCH, LIGHT_SENDS)], [(FAV_MATCH, FAV_SENDS)], [(QUICK_MATCH, QUICK_SENDS)]
 
 
 def near_state(gallery, family, marker, identity, keys, rules, seed=None, safety=False, hides=()):
@@ -1123,7 +1133,7 @@ APP_EXTRA = [
     ("APP-GALLERY", A({"appTapId": "plus"}, {"appTap": "Lights"}), expect("opensApp", screen="widgetPage")),
     ("APP-CARDSTYLE", A({"appTap": "Card style"}, MARK, {"appTap": "Colour"}), expect("appNoSend")),
     ("APP-LIGHTS", A({"url": "hearth://lights"}, {"wait": 2}, MARK, {"appSwitch": "Kitchen"}),
-     expect("appSends", service="light.turn_off")),
+     expect("appSends", service="light.turn_off", entity="light.kitchen")),
     ("APP-HIDDEN", A({"appTap": "Hidden lights"}, MARK, {"appSwitch": "Kitchen"}, args=["-widgetPage", "lights"]), expect("appNoSend")),
     ("APP-EVERYDAY-*", A({"appTap": "Routines"}), expect("opensApp", screen="routines")),
     ("APP-EVERYDAY-*", A({"appTap": "Leave-by"}), expect("opensApp", screen="leaveBy")),
@@ -1715,15 +1725,26 @@ final class TapMatrixTests: XCTestCase {{
         func log(_ names: [String]) -> Log {{
             Log(entries: names.map {{ name in
                 if name.hasPrefix("open ") {{ return ["kind": "event", "event": ["url": String(name.dropFirst(5))]] }}
-                if name.contains(".") {{ return ["method": "POST", "path": "/api/services/" + name.replacingOccurrences(of: ".", with: "/")] }}
+                let words = name.split(separator: " ").map(String.init)
+                if words[0].contains(".") {{
+                    var body: [String: Any] = [:]
+                    for word in words.dropFirst() {{
+                        if word.hasPrefix("t=") {{ body["temperature"] = Double(word.dropFirst(2)) }}
+                        else if word.hasPrefix("m=") {{ body["hvac_mode"] = String(word.dropFirst(2)) }}
+                        else {{ body["entity_id"] = word }}
+                    }}
+                    return ["method": "POST", "path": "/api/services/" + words[0].replacingOccurrences(of: ".", with: "/"), "body": body]
+                }}
                 switch name {{
                 case "app": return check
                 case "app-early": return check.merging(["t": 5.0]) {{ $1 }}
                 case "widget": return tapped
                 case "other": return check.merging(["headers": ["User-Agent": "HearthWidgets/1"]]) {{ $1 }}
                 default:
-                    let parts = name.split(separator: " "), minutes = parts.count > 1 ? Int(parts[1]) : nil
-                    return ["method": "POST", "path": "/v1/phone/command", "body": ["command": String(parts[0]), "minutes": minutes as Any? ?? NSNull()]]
+                    let minutes = words.count > 1 ? Int(words[1]) : nil
+                    let charger = words.dropFirst().first {{ ["right", "wrong", "none"].contains($0) }} ?? (Log.targeted.contains(words[0]) ? "right" : "none")
+                    return ["method": "POST", "path": "/v1/phone/command", "charger": charger,
+                            "body": ["command": words[0], "minutes": minutes as Any? ?? NSNull()]]
                 }}
             }})
         }}
@@ -2330,6 +2351,19 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNil(TapMatrix.ownCall(steps, label: "Mode")); XCTAssertNil(TapMatrix.ownCall(steps, label: "Raise heat setpoint"))
         XCTAssertNil(TapMatrix.ownCall(["service": "light."], label: "Porch, On"))
         let hall = "climate.hallway"
+        // Named as the app's own screen names it, a list of one; two devices or none are never the case's.
+        XCTAssertTrue(TapMatrix.StubLog.isFor(["entity": hall], body: ["entity_id": [hall]]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor(["entity": hall], body: ["entity_id": [hall, "climate.other"]]))
+        XCTAssertFalse(TapMatrix.StubLog.isFor([:], body: ["entity_id": hall]), "a case that names no device took one")
+        // A key's mode, and a tile's on or off, come from its own words.
+        let modes: [String: Any] = ["calls": [["key": "^Set heat$", "service": "climate.set_hvac_mode", "entity": hall, "mode": "heat"]]]
+        XCTAssertEqual(TapMatrix.ownCall(modes, label: "Set heat")?["mode"] as? String, "heat"); XCTAssertNil(TapMatrix.ownCall(modes, label: "Set cool"))
+        let porch: [String: Any] = ["calls": [["key": "^Porch, On", "service": "light.turn_off", "entity": "light.porch"], ["key": "^Porch, Off", "service": "light.turn_on", "entity": "light.porch"]]]
+        XCTAssertEqual(TapMatrix.ownCall(porch, label: "Porch, On · 80%")?["service"] as? String, "light.turn_off")
+        XCTAssertEqual(TapMatrix.ownCall(porch, label: "Porch, Off")?["service"] as? String, "light.turn_on")
+        // What a verdict's facts say of a call, for the record's own check.
+        let one = TapMatrix.StubLog(entries: [["method": "POST", "path": "/api/services/lock/unlock", "body": ["entity_id": "lock.front_door"]]]).calls
+        XCTAssertEqual(one.count, 1); XCTAssertEqual(one[0]["service"] as? String, "lock.unlock"); XCTAssertEqual(one[0]["entity"] as? String, "lock.front_door")
         XCTAssertTrue(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 73]))
         XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": hall, "temperature": 71]), "− passed for +")
         XCTAssertFalse(TapMatrix.StubLog.isFor(up, body: ["entity_id": "climate.other", "temperature": 73]))

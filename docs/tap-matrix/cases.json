@@ -16640,6 +16640,7 @@
     "rules": [
      {
       "expect": {
+       "entity": "alarm_control_panel.home_alarm",
        "outcome": "sends",
        "service": "alarm_control_panel.alarm_arm_home"
       },
@@ -16648,6 +16649,7 @@
      },
      {
       "expect": {
+       "entity": "alarm_control_panel.home_alarm",
        "outcome": "sends",
        "service": "alarm_control_panel.alarm_arm_away"
       },
@@ -16656,6 +16658,7 @@
      },
      {
       "expect": {
+       "entity": "alarm_control_panel.home_alarm",
        "outcome": "sends",
        "service": "alarm_control_panel.alarm_disarm"
       },
@@ -16664,6 +16667,7 @@
      },
      {
       "expect": {
+       "entity": "lock.front_door",
        "outcome": "sends",
        "service": "lock.lock"
       },
@@ -16672,6 +16676,7 @@
      },
      {
       "expect": {
+       "entity": "lock.front_door",
        "outcome": "sends",
        "service": "lock.unlock"
       },
@@ -16680,6 +16685,7 @@
      },
      {
       "expect": {
+       "entity": "cover.garage_door",
        "outcome": "sends",
        "service": "cover.open_cover"
       },
@@ -16688,6 +16694,7 @@
      },
      {
       "expect": {
+       "entity": "cover.garage_door",
        "outcome": "sends",
        "service": "cover.close_cover"
       },
@@ -16781,8 +16788,10 @@
     },
     {
      "expect": {
+      "entity": "climate.hallway",
       "outcome": "appSends",
-      "service": "climate.set_temperature"
+      "service": "climate.set_temperature",
+      "temperature": 73.0
      },
      "id": "w:Thermostat#1",
      "row": "APP-THERMO",
@@ -16809,6 +16818,20 @@
     "rules": [
      {
       "expect": {
+       "calls": [
+        {
+         "entity": "climate.hallway",
+         "key": "^Lower heat",
+         "service": "climate.set_temperature",
+         "step": -1.0
+        },
+        {
+         "entity": "climate.hallway",
+         "key": "^Raise heat",
+         "service": "climate.set_temperature",
+         "step": 1.0
+        }
+       ],
        "outcome": "sends",
        "service": "climate.set_temperature",
        "wait": 3
@@ -16819,6 +16842,20 @@
      },
      {
       "expect": {
+       "calls": [
+        {
+         "entity": "climate.hallway",
+         "key": "^Lower heat",
+         "service": "climate.set_temperature",
+         "step": -1.0
+        },
+        {
+         "entity": "climate.hallway",
+         "key": "^Raise heat",
+         "service": "climate.set_temperature",
+         "step": 1.0
+        }
+       ],
        "outcome": "sends",
        "service": "climate.set_temperature",
        "wait": 3
@@ -16838,6 +16875,7 @@
      },
      {
       "expect": {
+       "entity": "button.hallway_resume",
        "outcome": "sends",
        "service": "button.press"
       },
@@ -16922,6 +16960,20 @@
     "rules": [
      {
       "expect": {
+       "calls": [
+        {
+         "entity": "climate.hallway",
+         "key": "^Lower heat",
+         "service": "climate.set_temperature",
+         "step": -1.0
+        },
+        {
+         "entity": "climate.hallway",
+         "key": "^Raise heat",
+         "service": "climate.set_temperature",
+         "step": 1.0
+        }
+       ],
        "outcome": "sends",
        "service": "climate.set_temperature",
        "wait": 3
@@ -16932,6 +16984,20 @@
      },
      {
       "expect": {
+       "calls": [
+        {
+         "entity": "climate.hallway",
+         "key": "^Lower heat",
+         "service": "climate.set_temperature",
+         "step": -1.0
+        },
+        {
+         "entity": "climate.hallway",
+         "key": "^Raise heat",
+         "service": "climate.set_temperature",
+         "step": 1.0
+        }
+       ],
        "outcome": "sends",
        "service": "climate.set_temperature",
        "wait": 3
@@ -16942,6 +17008,32 @@
      },
      {
       "expect": {
+       "calls": [
+        {
+         "entity": "climate.hallway",
+         "key": "(?i)^set off$",
+         "mode": "off",
+         "service": "climate.set_hvac_mode"
+        },
+        {
+         "entity": "climate.hallway",
+         "key": "(?i)^set heat$",
+         "mode": "heat",
+         "service": "climate.set_hvac_mode"
+        },
+        {
+         "entity": "climate.hallway",
+         "key": "(?i)^set cool$",
+         "mode": "cool",
+         "service": "climate.set_hvac_mode"
+        },
+        {
+         "entity": "climate.hallway",
+         "key": "(?i)^set auto$",
+         "mode": "heat_cool",
+         "service": "climate.set_hvac_mode"
+        }
+       ],
        "outcome": "sends",
        "service": "climate.set_hvac_mode"
       },
@@ -17032,8 +17124,60 @@
      },
      {
       "expect": {
+       "calls": [
+        {
+         "entity": "light.kitchen",
+         "key": "^Kitchen, On",
+         "service": "light.turn_off"
+        },
+        {
+         "entity": "light.kitchen",
+         "key": "^Kitchen, Off",
+         "service": "light.turn_on"
+        },
+        {
+         "entity": "light.living_room",
+         "key": "^Living Room, On",
+         "service": "light.turn_off"
+        },
+        {
+         "entity": "light.living_room",
+         "key": "^Living Room, Off",
+         "service": "light.turn_on"
+        },
+        {
+         "entity": "light.bedroom",
+         "key": "^Bedroom, On",
+         "service": "light.turn_off"
+        },
+        {
+         "entity": "light.bedroom",
+         "key": "^Bedroom, Off",
+         "service": "light.turn_on"
+        },
+        {
+         "entity": "light.porch",
+         "key": "^Porch, On",
+         "service": "light.turn_off"
+        },
+        {
+         "entity": "light.porch",
+         "key": "^Porch, Off",
+         "service": "light.turn_on"
+        },
+        {
+         "entity": "light.corner_lamp",
+         "key": "^Corner lamp, On",
+         "service": "light.turn_off"
+        },
+        {
+         "entity": "light.corner_lamp",
+         "key": "^Corner lamp, Off",
+         "service": "light.turn_on"
+        }
+       ],
        "outcome": "sends",
-       "service": "light.turn_",
+       "service": "light.",
        "turns": true
       },
       "match": "^(Kitchen|Living Room|Bedroom|Porch|Corner lamp), (On( · [0-9]+%)?|Off)$",
@@ -17125,6 +17269,48 @@
      },
      {
       "expect": {
+       "calls": [
+        {
+         "entity": "switch.coffee_maker",
+         "key": "^Coffee maker, On",
+         "service": "switch.turn_off"
+        },
+        {
+         "entity": "switch.coffee_maker",
+         "key": "^Coffee maker, Off",
+         "service": "switch.turn_on"
+        },
+        {
+         "entity": "fan.bedroom",
+         "key": "^Bedroom fan, On",
+         "service": "fan.turn_off"
+        },
+        {
+         "entity": "fan.bedroom",
+         "key": "^Bedroom fan, Off",
+         "service": "fan.turn_on"
+        },
+        {
+         "entity": "light.corner_lamp",
+         "key": "^Corner lamp, On",
+         "service": "light.turn_off"
+        },
+        {
+         "entity": "light.corner_lamp",
+         "key": "^Corner lamp, Off",
+         "service": "light.turn_on"
+        },
+        {
+         "entity": "input_boolean.guest_mode",
+         "key": "^Guest mode, On",
+         "service": "input_boolean.turn_off"
+        },
+        {
+         "entity": "input_boolean.guest_mode",
+         "key": "^Guest mode, Off",
+         "service": "input_boolean.turn_on"
+        }
+       ],
        "outcome": "sends",
        "service": ".turn_",
        "turns": true
@@ -17217,6 +17403,28 @@
      },
      {
       "expect": {
+       "calls": [
+        {
+         "entity": "script.movie_time",
+         "key": "^Movie time, ",
+         "service": "script.turn_on"
+        },
+        {
+         "entity": "script.good_night",
+         "key": "^Good night, ",
+         "service": "script.turn_on"
+        },
+        {
+         "entity": "script.all_lights_off",
+         "key": "^All lights off, ",
+         "service": "script.turn_on"
+        },
+        {
+         "entity": "script.clean_floor",
+         "key": "^Clean floor, ",
+         "service": "script.turn_on"
+        }
+       ],
        "outcome": "sends",
        "service": "script.turn_on"
       },
@@ -17593,6 +17801,7 @@
    "cases": [
     {
      "expect": {
+      "entity": "alarm_control_panel.home_alarm",
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_arm_home"
      },
@@ -17761,6 +17970,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "lock.front_door",
       "outcome": "sends",
       "service": "lock.lock"
      },
@@ -17859,6 +18069,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "lock.front_door",
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -17875,6 +18086,7 @@
     },
     {
      "expect": {
+      "entity": "lock.front_door",
       "outcome": "sends",
       "service": "lock.unlock"
      },
@@ -17931,6 +18143,7 @@
    "cases": [
     {
      "expect": {
+      "entity": "cover.garage_door",
       "outcome": "sends",
       "service": "cover.stop_cover"
      },
@@ -18002,6 +18215,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "cover.garage_door",
       "outcome": "sends",
       "service": "cover.open_cover"
      },
@@ -18037,6 +18251,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "cover.garage_door",
       "outcome": "sends",
       "service": "cover.open_cover"
      },
@@ -18062,6 +18277,7 @@
     },
     {
      "expect": {
+      "entity": "cover.garage_door",
       "outcome": "sends",
       "service": "cover.stop_cover"
      },
@@ -18109,6 +18325,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "cover.garage_door",
       "outcome": "sends",
       "service": "cover.close_cover"
      },
@@ -18144,6 +18361,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "cover.garage_door",
       "outcome": "sends",
       "service": "cover.close_cover"
      },
@@ -18169,6 +18387,7 @@
     },
     {
      "expect": {
+      "entity": "cover.garage_door",
       "outcome": "sends",
       "service": "cover.stop_cover"
      },
@@ -18260,6 +18479,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "cover.garage_door",
       "outcome": "sends",
       "service": "cover.open_cover"
      },
@@ -18389,6 +18609,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "alarm_control_panel.home_alarm",
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm"
      },
@@ -18480,6 +18701,8 @@
    "cases": [
     {
      "expect": {
+      "entity": "climate.hallway",
+      "mode": "cool",
       "outcome": "sends",
       "service": "climate.set_hvac_mode"
      },
@@ -18892,6 +19115,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "light.kitchen",
       "outcome": "sends",
       "service": "light.turn_off"
      },
@@ -18930,6 +19154,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "light.bedroom",
       "outcome": "sends",
       "service": "light.turn_on",
       "tile": "Bedroom, Off",
@@ -19172,6 +19397,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "switch.coffee_maker",
       "outcome": "sends",
       "service": "switch.turn_on",
       "tile": "Coffee maker, Off",
@@ -19213,6 +19439,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "switch.coffee_maker",
       "outcome": "sends",
       "service": "switch.turn_on"
      },
@@ -19339,6 +19566,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "light.corner_lamp",
       "outcome": "sends",
       "service": "light.turn_on",
       "tile": "Corner lamp, Off",
@@ -19391,6 +19619,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "script.movie_time",
       "outcome": "sends",
       "service": "script.turn_on"
      },
@@ -19430,6 +19659,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "script.good_night",
       "outcome": "sends",
       "service": "script.turn_on"
      },
@@ -19473,6 +19703,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "script.all_lights_off",
       "outcome": "sends",
       "service": "script.turn_on"
      },
@@ -19523,6 +19754,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "script.clean_floor",
       "outcome": "sends",
       "service": "script.turn_on"
      },
@@ -19589,6 +19821,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "climate.hallway",
       "outcome": "sends",
       "service": "climate.set_temperature",
       "temperature": 95.0
@@ -19662,6 +19895,7 @@
     {
      "expect": {
       "count": 1,
+      "entity": "climate.hallway",
       "outcome": "sends",
       "service": "climate.set_temperature",
       "temperature": 73.0
@@ -41490,6 +41724,7 @@
     },
     {
      "expect": {
+      "entity": "light.kitchen",
       "outcome": "appSends",
       "service": "light.turn_off"
      },

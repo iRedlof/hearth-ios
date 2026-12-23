@@ -170,7 +170,9 @@ printf '%s\n{"group":"g","row":"RESET","target":"alarm state","result":"reset"}\
 # A pass sent and opened only what its case declares (review of 7f18434f, A): judged again from cases.json.
 SENDS='{"groups":[{"id":"g","surface":"x","method":"m1","discover":{"rules":[{"match":"^Checked","row":"R-OK","expect":{"outcome":"reads"}}]},"cases":[{"id":"g#0","row":"R-OK","expect":{"outcome":"opensUrl","url":"hearth://brain-page"}},{"id":"g#1","row":"R-BUG","expect":{"outcome":"sends","command":"join"}}]}],"notAutomated":{}}'
 echo "$SENDS" > docs/tap-matrix/cases.json
-tap() { printf '{"group":"g","case":"%s","row":"%s","target":"key K","result":"passed","outcome":"%s","facts":{"sent":[%s],"opens":[%s],"rechecks":[]}}\n' "$@"; }
+tap() {   # the last argument, if given: what each command named (else none)
+  local named="${6:-$(sed 's/"[a-zA-Z]*"/"none"/g' <<<"$4")}"
+  printf '{"group":"g","case":"%s","row":"%s","target":"key K","result":"passed","outcome":"%s","facts":{"sent":[%s],"opens":[%s],"rechecks":[],"chargers":[%s]}}\n' "$1" "$2" "$3" "$4" "$5" "$named"; }
 page='"hearth://brain-page"'; read_='{"group":"g","row":"DISCOVERY","target":"labels","result":"passed"}'
 { tap g#0 R-OK opensUrl "" "$page"; tap g#1 R-BUG sends '"join"' ""; echo "$read_"; } > "$t/r.jsonl"; scoped "$t/clean.json"
 says 'r["result"]=="passed" and [(x["case"], x["facts"]["sent"], x["facts"]["opens"]) for x in r["sentOrOpened"]]==[("g#0",[],["hearth://brain-page"]),("g#1",["join"],[])]' "sends: (control) what each case declares; the record lists every tap that sent or opened"
@@ -178,6 +180,7 @@ undeclared() { echo "$read_" >> "$t/r.jsonl"; scoped "$t/clean.json"; says 'r["r
 { tap g#0 R-OK opensUrl '"leave"' "$page"; tap g#1 R-BUG sends '"join"' ""; } > "$t/r.jsonl"; undeclared "Sign in that also sent leave can't pass" "it sent ['leave']"
 { tap g#0 R-OK opensUrl "" "$page,\"tesla://\""; tap g#1 R-BUG sends '"join"' ""; } > "$t/r.jsonl"; undeclared "nor one that opened another app" "tesla"
 { tap g#0 R-OK opensUrl "" "$page"; tap g#1 R-BUG sends '"join","join"' ""; } > "$t/r.jsonl"; undeclared "nor a send made twice" "not exactly what the case declares"
+{ tap g#0 R-OK opensUrl "" "$page"; tap g#1 R-BUG sends '"join"' "" '"wrong"'; } > "$t/r.jsonl"; undeclared "nor one that names another charger" "not exactly what the case declares"
 { tap g#0 R-OK opensUrl "" "$page"; echo '{"group":"g","case":"g#1","row":"R-BUG","target":"b","result":"passed","outcome":"sends","facts":null}'; } > "$t/r.jsonl"; undeclared "nor a pass with no facts" "a pass with no facts"
 { tap g#0 R-OK opensUrl "" "$page"; tap g#1 R-BUG sends '"join"' ""; echo '{"group":"g","row":"R-OK","target":"text Front door","result":"passed","outcome":"reads","facts":{"sent":[],"opens":[],"rechecks":[]}}'; } > "$t/r.jsonl"; undeclared "nor a discovered pass no rule of its card expects" "no case or rule"
 # Each group answers for its own gated keys, and each method has one exit status.

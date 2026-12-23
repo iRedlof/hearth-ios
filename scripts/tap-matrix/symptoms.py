@@ -45,6 +45,30 @@ def matches(rule, group, target, facts):
 FORWARD = ("opensApp", "exception", "opensUrl", "appShows", "appAbsent", "systemAlert", "appReads")
 
 
+TARGETED = ("accept", "snooze", "rejoin", "still", "done", "stop")   # the commands that name the card's charger or session
+
+
+def own_call(expect, label):
+    """TapMatrix.ownCall: the one command of the key called `label`, or None."""
+    own = [c for c in expect.get("calls") or [] if re.search(c.get("key") or "$^", label)]
+    if len(own) != 1 or not own[0].get("service") or not own[0].get("entity"):
+        return None
+    out = {k: v for k, v in expect.items() if k != "calls"}
+    out.update({k: own[0][k] for k in ("service", "entity", "mode") if k in own[0]})
+    if "step" in own[0]:
+        now = re.findall(r"now ([0-9.]+)", label)
+        if not now:
+            return None
+        out["temperature"] = float(now[-1]) + own[0]["step"]
+    return out
+
+
+def _is_for(expect, call):
+    """TapMatrix.StubLog.isFor: the device the case names, with its temperature or mode; no device named takes none."""
+    return (isinstance(call, dict) and expect.get("entity") is not None and call.get("entity") == expect["entity"]
+            and all(call.get(k) == expect[k] for k in ("temperature", "mode") if k in expect))
+
+
 def _declared(expect, facts):
     """Whether what was sent is exactly what the case declares (TapMatrix.StubLog.matches)."""
     sent, want = facts["sent"], expect.get("count", 1)
@@ -52,9 +76,12 @@ def _declared(expect, facts):
     commands = [s for s in sent if "." not in s]
     if expect.get("command") is not None:
         minutes = expect.get("minutes")
-        return commands == [expect["command"]] * want and not services and (minutes is None or facts.get("minutes") == [minutes] * want)
+        return commands == [expect["command"]] * want and not services and (minutes is None or facts.get("minutes") == [minutes] * want) \
+            and facts.get("chargers") == ["right" if expect["command"] in TARGETED else "none"] * want
     if expect.get("service") is not None:
-        return len(services) == want and not commands and all(expect["service"] in s for s in services)
+        calls = facts.get("calls")
+        return (len(services) == want and not commands and all(expect["service"] in s for s in services)
+                and isinstance(calls, list) and [c.get("service") for c in calls] == services and all(_is_for(expect, c) for c in calls))
     return False
 
 
@@ -99,9 +126,16 @@ def expects_of(groups, result):
         return [{"outcome": "noop"}]
     kind, _, label = str(result.get("target")).partition(" ")
     label = re.sub(r" \([0-9]+ of [0-9]+\)$", "", label)
-    return [r.get("expect") or {} for r in (group.get("discover") or {}).get("rules", []) if r.get("row") == result.get("row")
-            and (not r.get("match") or re.search(r["match"], label)) and r.get("type", kind) == kind
+    found = [r.get("expect") or {} for r in (group.get("discover") or {}).get("rules", []) if r.get("row") == result.get("row")
+             and (not r.get("match") or re.search(r["match"], label)) and r.get("type", kind) == kind
+             and (r.get("expect") or {}).get("outcome") == result.get("outcome")]
+    # A tap beside or just inside a key: "<the key>, left edge", or "'<reading>' 3 pt from <the key>".
+    label = re.sub(r"^'.*' [0-9]+ pt from |, (centre|reported middle|(above|below|left|right) edge|[0-9]+ pt (above|below|left|right))$", "", str(result.get("target")))
+    near = [r.get("expect") or {} for r in group.get("near") or [] if r.get("row") == result.get("row") and re.search(r.get("keys") or "$^", label)
             and (r.get("expect") or {}).get("outcome") == result.get("outcome")]
+    # A rule for several keys: only the tapped one's own command. None written for it: nothing can pass.
+    return [own_call(e, label if e in near else re.sub(r" \([0-9]+ of [0-9]+\)$", "", str(result.get("target")).partition(" ")[2])) or {"outcome": "no exact command"}
+            if "calls" in e else e for e in found + near]
 
 
 def pass_problem(groups, result):
@@ -134,13 +168,29 @@ def source_problems(row, read):
 def log_facts(log):
     """The facts of a stub log in short: "app" / "app-early" / "widget" / "other" are plug re-checks by sender
     (Hearth on coming forward, Hearth before that, a widget's refresh key, anyone else), "open URL" an opened
-    link, "snooze 10" a command with its minutes, a name with a dot a service."""
+    link, "snooze 10" a command with its minutes (and "wrong" or "none" when it doesn't name the card's charger), a name
+    with a dot a service: "climate.set_temperature climate.hallway t=73", "climate.set_hvac_mode climate.hallway m=cool"."""
     checks = {"app": (True, True), "app-early": (True, False), "widget": (False, True), "other": (False, True)}
     sent = ["checkPlugs" if e in checks else e.split()[0] for e in log if not e.startswith("open ")]
+    own = [e.split() for e in log if e not in checks and not e.startswith("open ")]
+    call = lambda w: dict({"service": w[0], "entity": next((x for x in w[1:] if "=" not in x), None)},
+                          **{{"t": "temperature", "m": "mode"}[x[0]]: float(x[2:]) if x[0] == "t" else x[2:] for x in w[1:] if "=" in x})
+    named = lambda w: next((x for x in w[1:] if x in ("right", "wrong", "none")), "right" if w[0] in TARGETED else "none")
     return {"tapped": True, "sent": [s for s in sent if "." not in s] + [s for s in sent if "." in s],
+            "calls": [call(w) for w in own if "." in w[0]],
+            "chargers": ["none" if e in checks else named(e.split()) for e in log if e in checks or not e.startswith("open ") and "." not in e.split()[0]],
             "opens": [e[5:] for e in log if e.startswith("open ")], "widgetRechecks": log.count("widget"),
-            "minutes": [int(e.split()[1]) for e in log if " " in e and not e.startswith("open ")],
+            "minutes": [int(w[1]) for w in own if len(w) > 1 and w[1].isdigit()],
             "rechecks": [dict(zip(("byApp", "afterHome"), checks[e])) for e in log if e in checks]}
+
+
+# A door, garage, alarm, script or tile command: its own device, and another one the test home also has.
+EXACT = [("lock.lock", "lock.front_door", "lock.stargate_lock"), ("lock.unlock", "lock.front_door", "lock.lock"),
+         ("cover.open_cover", "cover.garage_door", "cover.side_gate"), ("cover.close_cover", "cover.garage_door", "cover.side_gate"),
+         ("cover.stop_cover", "cover.garage_door", "cover.trunk"),
+         *[(f"alarm_control_panel.alarm_{x}", "alarm_control_panel.home_alarm", "alarm_control_panel.other") for x in ("arm_home", "arm_away", "disarm")],
+         ("button.press", "button.hallway_resume", "button.other"), ("script.turn_on", "script.movie_time", "script.good_night"),
+         ("switch.turn_on", "switch.coffee_maker", "switch.sentry_mode")]
 
 
 def _send_examples():
@@ -149,6 +199,8 @@ def _send_examples():
     e = lambda outcome, **k: dict(k, outcome=outcome)
     page, details = "open hearth://brain-page", "open hearth://chargepoint-details"
     signin, cp = e("opensUrl", url="hearth://brain-page"), e("opensUrl", url="chargepoint://")
+    porch, warmer = e("sends", service="light.turn_on", entity="light.porch"), e("sends", service="climate.set_temperature", entity="climate.hallway", temperature=73.0)
+    cool = e("sends", service="climate.set_hvac_mode", entity="climate.hallway", mode="cool")
     out = [("Sign in opens the brain page", True, signin, [page]), ("Sign in that also leaves the queue", False, signin, [page, "leave"]),
            ("the app's re-check beside it", True, signin, [page, "app"]), ("two of the app's re-checks", False, signin, [page, "app", "app"]),
            ("a widget's re-check beside it", False, signin, [page, "widget"]), ("an unknown sender's", False, signin, [page, "other"]),
@@ -167,8 +219,23 @@ def _send_examples():
            ("a join twice", False, e("sends", command="join"), ["join", "join"]), ("a join sent twice as declared", True, e("sends", command="join", count=2), ["join", "join"]),
            ("a join that opens a page", False, e("sends", command="join"), ["join", page]), ("nothing sent", False, e("sends", command="join"), []),
            ("snooze 10", True, e("sends", command="snooze", minutes=10), ["snooze 10"]), ("30 for 10", False, e("sends", command="snooze", minutes=10), ["snooze 30"]),
-           ("a service", True, e("sends", service="light."), ["light.turn_on"]), ("another service", False, e("sends", service="light."), ["lock.unlock"]),
-           ("a service and a re-check", False, e("appSends", service="light."), ["light.turn_on", "app"]),
+           ("a service", True, porch, ["light.turn_on light.porch"]), ("another service", False, porch, ["lock.unlock light.porch"]),
+           ("a service and a re-check", False, dict(porch, outcome="appSends"), ["light.turn_on light.porch", "app"]),
+           ("a case that names no device", False, e("sends", service="light."), ["light.turn_on light.porch"]),
+           ("a call that names no device", False, porch, ["light.turn_on"]), ("another light", False, porch, ["light.turn_on light.kitchen"]),
+           ("off for on", False, porch, ["light.turn_off light.porch"]), ("one light, then another", False, dict(porch, count=2), ["light.turn_on light.porch", "light.turn_on light.kitchen"]),
+           *[x for service, right, wrong in EXACT for x in (
+               (f"{service} on its own device", True, e("sends", service=service, entity=right), [f"{service} {right}"]),
+               (f"{service} on another device", False, e("sends", service=service, entity=right), [f"{service} {wrong}"]))],
+           ("one degree up", True, warmer, ["climate.set_temperature climate.hallway t=73"]), ("one down for one up", False, warmer, ["climate.set_temperature climate.hallway t=71"]),
+           ("no temperature", False, warmer, ["climate.set_temperature climate.hallway"]), ("the other thermostat", False, warmer, ["climate.set_temperature climate.climate t=73"]),
+           ("the mode's key", True, cool, ["climate.set_hvac_mode climate.hallway m=cool"]), ("another mode", False, cool, ["climate.set_hvac_mode climate.hallway m=heat"]),
+           ("no mode", False, cool, ["climate.set_hvac_mode climate.hallway"]),
+           *[x for word in TARGETED for x in (
+               (f"{word}: the charger on the card", True, e("sends", command=word), [word]), (f"{word}: another charger", False, e("sends", command=word), [f"{word} wrong"]),
+               (f"{word}: no charger named", False, e("sends", command=word), [f"{word} none"]))],
+           ("a leave that names a charger", False, e("sends", command="leave"), ["leave wrong"]),
+           ("snooze 10 on another charger", False, e("sends", command="snooze", minutes=10), ["snooze 10 wrong"]),
            ("in place, by its words", True, e("inPlace", all=["x"]), []), ("in place, by its send", True, e("inPlace", command="still"), ["still"]),
            ("in place, by its words, and a send", False, e("inPlace", all=["x"]), ["still"])]
     for outcome in ("noop", "step", "early", "closes", "reads", "refused", "busy", "drawn", "inPlace", "openAppKey", "opensApp", "exception", "opensUrl",

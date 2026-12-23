@@ -513,6 +513,28 @@ assert "Join & start auto" not in zero and "Join" not in zero and zero.count("Ca
 print("ok   the stub switches what it's told to switch, and only that, until the next stage")
 print("ok   a delayed confirmation comes after its time, and never into a later stage")
 print("ok   the stub's lost command: accepted, no row, and a retry under a new id is a send no case declares")
+# Which charger a command named, as the stub writes it beside the command: the one its snapshot shows then, or another.
+was = dict(stub.STATE)
+offer = {"phase": "ACCEPT_PENDING", "deviceId": 1, "port": 1, "stationIds": [1, 2], "startMs": 1797886919985}
+stub.STATE.update(snapshot={"target": offer, "stopTarget": {"sessionId": 7}}, delta=0.0, exportNow=None, rows=[])
+shown = stub.current_snapshot()
+for word in stub.TARGETED:
+    named = lambda t: stub.charger({"command": word, "target": t})
+    assert named(shown["target"]) == "right" and named(None) == "none", word
+    for other in ({"deviceId": 2}, {"port": 2}, {"stationIds": [1]}, {"startMs": 1}, {"phase": "PASS"}):
+        assert named(dict(shown["target"], **other)) == "wrong", (word, other)
+    assert named({k: v for k, v in shown["target"].items() if k != "port"}) == "wrong" and named(shown["stopTarget"]) == "wrong", word
+stop = lambda t: stub.charger({"command": "stop", "target": t})
+assert stop(shown["stopTarget"]) == "right" and stop({"sessionId": 8}) == "wrong" and stop(shown["target"]) == "wrong" and stub.charger({"command": "stop"}) == "none"
+assert stub.charger({"command": "leave"}) == "none" and stub.charger({"command": "leave", "target": shown["target"]}) == "wrong"
+stub.STATE["snapshot"] = {}; assert stub.charger({"command": "accept", "target": offer}) == "wrong", "no offer is shown, and one was named"
+stub.STATE.clear(); stub.STATE.update(was)
+assert set(stub.TARGETED) | {"stop"} == set(symptoms.TARGETED)
+import re as _re
+words = _re.search(r"targetedWords: Set<String> = \[(.*?)\]", open("HearthKit/Sources/HearthKit/CpBrainCommand.swift").read()).group(1)
+assert set(_re.findall(r'"(\w+)"', words)) == set(stub.TARGETED), "the app's own list of commands that name a charger changed"
+assert set(_re.findall(r'"(\w+)"', _re.search(r"static let targeted: Set<String> = \[(.*?)\]", eng).group(1))) == set(symptoms.TARGETED)
+print("ok   exact targets: the stub tells the shown charger from another one, or none, for every command that names one")
 print("ok   review of 7f18434f: each widget by its own identity; every Lock Screen key and every stamp is required")
 # The send rule, on the examples the harness's self-test judges too, and against the real cases.
 for e in symptoms.SEND_EXAMPLES:
@@ -523,7 +545,49 @@ assert symptoms.pass_problem(groups, dict(signin, facts=symptoms.log_facts(["ope
 assert "leave" in symptoms.pass_problem(groups, dict(signin, facts=symptoms.log_facts(["open hearth://brain-page", "leave"])))
 for case in ("la:X-lapsed#99", None): assert symptoms.pass_problem(groups, dict(signin, case=case, facts=symptoms.log_facts([])))
 heat = dict(group="w:Thermostat", row="W-THERMO-STEP", target="button Raise heat setpoint, now 68° (1 of 2)", outcome="sends")
-assert symptoms.pass_problem(groups, dict(heat, facts=symptoms.log_facts(["climate.set_temperature"]))) is None and symptoms.pass_problem(groups, dict(heat, facts=symptoms.log_facts(["lock.unlock"])))
+up = "climate.set_temperature climate.hallway t="
+said = lambda result, *log: symptoms.pass_problem(groups, dict(result, facts=symptoms.log_facts(list(log))))
+assert said(heat, up + "69") is None and said(heat, up + "67") and said(heat, "climate.set_temperature climate.climate t=69") and said(heat, "lock.unlock lock.front_door")
+# The exact target, on the real cases: every send names its device (or its key's own command), and for each of them the same
+# send to another device, charger, temperature or mode is refused.
+def bad_sends(expect):
+    if expect.get("command"):
+        word = expect["command"] + (f" {expect['minutes']}" if expect.get("minutes") else ""); n = expect.get("count", 1)
+        return [word] * n, [[word + (" none" if expect["command"] in symptoms.TARGETED else " wrong")] * n, [word + " wrong"] * n]
+    more = (f" t={expect['temperature']:g}" if "temperature" in expect else "") + (f" m={expect['mode']}" if "mode" in expect else "")
+    call, n = f"{expect['service']} {expect['entity']}{more}", expect.get("count", 1)
+    bad = [[f"{expect['service']} {expect['entity'].split('.')[0]}.another{more}"] * n, [f"{expect['service']}{more}"] * n]
+    if "temperature" in expect: bad += [[f"{expect['service']} {expect['entity']} t={expect['temperature'] - 1:g}"] * n]
+    if "mode" in expect: bad += [[f"{expect['service']} {expect['entity']} m=other"] * n]
+    if ".turn_o" in expect["service"]: bad += [[call.replace(".turn_on ", ".turn_x ").replace(".turn_off ", ".turn_on ").replace(".turn_x ", ".turn_off ")] * n]
+    return [call] * n, bad
+every = [(c["id"], c["expect"]) for g in groups for c in g["cases"]] + [(f"{g['id']} {r['row']}", dict({k: v for k, v in r["expect"].items() if k != "calls"}, **{k: v for k, v in o.items() if k != "key"},
+         **({"temperature": 70.0} if "step" in o else {}))) for g in groups for r in (g.get("discover") or {}).get("rules", []) + (g.get("near") or []) for o in r["expect"].get("calls", [])] \
+    + [(f"{g['id']} {r['row']}", r["expect"]) for g in groups for r in (g.get("discover") or {}).get("rules", []) if r["expect"].get("entity")]
+rules = [r["expect"] for g in groups for r in (g.get("discover") or {}).get("rules", []) + (g.get("near") or []) if r["expect"]["outcome"] in ("sends", "appSends")]
+assert all(e.get("calls") or e.get("entity") for e in rules), "a rule that sends without its keys' exact commands"
+tried = 0
+for name, want in every:
+    if want["outcome"] not in ("sends", "appSends"): continue
+    good, bad = bad_sends(want); assert symptoms.send_problem(want, symptoms.log_facts(good)) is None, (name, want, good)
+    for log in bad: assert symptoms.send_problem(want, symptoms.log_facts(log)), (name, want, log); tried += 1
+    old = {k: v for k, v in symptoms.log_facts(good).items() if k not in ("calls", "chargers")}
+    assert symptoms.send_problem(want, old), (name, "facts that don't say the target passed")
+print(f"ok   exact targets: every send names its device, charger, temperature or mode; {tried} sends to another one are refused")
+# The other lock and the other cover of the test home, beside a tile, a mode key and a near-key tap, by the result's own words.
+door = dict(group="w:Home Alarm", outcome="sends")
+for row, key, service, right, wrong in (("W-LOCK-UNLOCK", "Unlock Front Door", "lock.unlock", "lock.front_door", "lock.stargate_lock"),
+                                        ("W-GARAGE-OPEN", "Open Garage", "cover.open_cover", "cover.garage_door", "cover.side_gate")):
+    assert said(dict(door, row=row, target="button " + key), f"{service} {right}") is None and said(dict(door, row=row, target="button " + key), f"{service} {wrong}"), key
+tile = dict(group="w:Lights", row="W-LIGHTS-TILE", outcome="sends", target="button Porch, On")
+assert said(tile, "light.turn_off light.porch") is None and said(tile, "light.turn_on light.porch") and said(tile, "light.turn_off light.kitchen")
+mode = dict(group="w:Thermostat#small", row="W-THERMO-MODEKEY", outcome="sends", target="button Set auto")
+assert said(mode, "climate.set_hvac_mode climate.hallway m=heat_cool") is None and said(mode, "climate.set_hvac_mode climate.hallway m=heat")
+edge = dict(group="near:Lights:Edges0", row="W-NEAR-EDGE", outcome="sends", target="Porch, On, left edge")
+near_ids = {g["id"] for g in groups if any(r["row"] == "W-NEAR-EDGE" for r in g.get("near") or []) and g["id"].startswith("near:Lights")}
+edge["group"] = sorted(near_ids)[0]
+assert said(edge, "light.turn_off light.porch") is None and said(edge, "light.turn_off light.kitchen") and said(dict(edge, target="Attic, On, left edge"), "light.turn_off light.porch"), edge
+print("ok   exact targets: the other lock, the other cover, another tile, on for off, another mode; a near-key tap by its own key")
 print(f"ok   sends: {len(symptoms.SEND_EXAMPLES)} taps judged by what they sent and opened; Sign in that leaves is refused")
 assert "guard log.readable else" in fun("resetAlarm") and "stubGet" not in fun("judge") + fun("judgeApp") + fun("judgeLock")
 print("ok   evidence: every judge reads the log through the one reader that knows an unread log")
@@ -748,7 +812,7 @@ assert 'catcher = "chargePoint"' in fn("runCard") and 'catcher = "widget"' in fn
 left, reads = cases.not_proven_landed(groups), cases.reads_not_judged(groups)
 assert {"LA-ALL-EDGE", "LA-ALL-BLANK", "LA-ALL-INERT", "DI-X-ALL-BLANK", "DI-X-INLINE", "DI-X-CHARGING", "DI-X-WORKING"} <= set(left), left
 assert {r for r in left if r.startswith(("W-", "CPW-", "CPB-"))} == {r for r, s, how in cases.off_key_rows(groups) if how == "key" and s in ("widget", "cp-widget")}, left
-assert set(reads) == {"CPB-STEP-TEXT", "CPB-STEP-LOADING", "CPW-13-WORKING", "W-ALL-WORKING"}, reads
+assert set(reads) == {"CPB-STEP-TEXT", "CPW-13-WORKING", "CPW-ALL-WORKING", "W-ALL-DISABLED", "W-ALL-WORKING"}, reads
 # A second tap while the first one's command runs: the case's only step, in a home that holds the command, and exactly one
 # command expected in all; the count read just before the second tap, and one more after it.
 held = [(g, c) for g in groups for c in g["cases"] if any("tapHeld" in x for x in c["target"].get("steps", []))]
@@ -760,7 +824,9 @@ for g, c in held:
 h = fn("tapHeld"); first = h.index("tap(at)"); second = h.index("tap(at)", first + 1)
 assert first < h.index("sends().first") < h.index("flowBlankTaps = blankTaps()") < h.index("let tapping = Date()") < second < h.index("let tapped = Date()") and h.count("tap(at)") == 2, "the count, then the time, then the second tap"
 assert "taken == was + 1" in fn("judge")
-assert sum(c["row"] == "W-ALL-DISABLED" and any(x.get("atRest") for x in c["target"].get("steps", [])) for g in groups for c in g["cases"]) == 4
+import collections
+greyed = collections.Counter(g["id"] for g in groups for c in g["cases"] if c["row"] == "W-ALL-DISABLED" and any(x.get("atRest") for x in c["target"].get("steps", [])))
+assert greyed == {"ws:thermo-choices": 1, "ws:lights-unavailable": 2, "ws:thermo-greyed": 4, "ws:thermo-limit": 1, "ws:thermo-limit-low": 1}, greyed   # #290's and #307's
 rest = {r for r, s, how in cases.off_key_rows(groups) if how == "atRest"}
 assert rest == {"W-LIGHTS-UNAVAIL", "W-THERMO-FAILED", "W-THERMO-LITKEY", "W-TILE-UNAVAIL", "W-ALL-DISABLED"}, rest
 doc = json.load(open(docs + "cases.json")); assert doc["notProvenLanded"] == left and doc["readsNotJudged"] == reads

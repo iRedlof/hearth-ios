@@ -30,6 +30,7 @@ STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows
          "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "posts": 0, "link": None, "lost": {}}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
+TARGETED = ("accept", "snooze", "rejoin", "still", "done")   # CpBrainCommandRequest.targetedWords
 SERVICE_HANG_S = 90   # longer than any widget's own hold (it must give up first)
 DELAY = float(os.environ.get("STUB_DELAY", "2"))
 SLOW = 50.0
@@ -67,6 +68,16 @@ def shift(obj, delta, around):
             return datetime.datetime.fromtimestamp(t + delta, datetime.timezone.utc) \
                 .isoformat(timespec="seconds").replace("+00:00", "Z")
     return obj
+
+
+def charger(body):
+    """Whether a command names the charger or session the brain shows now: "right", "wrong", or "none" (it names none).
+    Accept, snooze, rejoin, still and done name the snapshot's `target`, Stop its `stopTarget`; no other command names any."""
+    word, named = body.get("command"), body.get("target")
+    if named is None:
+        return "none"
+    shown = (current_snapshot() or {}).get({"stop": "stopTarget"}.get(word, "target" if word in TARGETED else ""))
+    return "right" if isinstance(shown, dict) and named == shown else "wrong"
 
 
 def record(entry):
@@ -380,9 +391,10 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         headers = {k: ("<redacted>" if k.lower() in ("authorization", "cookie") else v)
                    for k, v in self.headers.items() if k.lower() in ("authorization", "x-hearth-install", "user-agent")}
+        named = {"charger": charger(parsed)} if u.path.endswith("/phone/command") and isinstance(parsed, dict) else {}
         record({"kind": "request", "method": self.command, "path": u.path, "query": u.query,
                 "body": parsed if parsed is not None else raw[:2000].decode("utf-8", "replace"),
-                "headers": headers})
+                "headers": headers, **named})
 
     def do_GET(self):
         self.route("GET")

@@ -89,10 +89,12 @@ d["groups"] = [{"id": "la:X-lapsed", "cases": [{"id": "la:X-lapsed#0", "row": "R
 json.dump(d, open("docs/tap-matrix/cases.json", "w"))
 PY
 git add -A; git commit -qm taps; xs="$x"; ts="$tree"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
-TAPS='t=lambda i,row,o,sent,opens:{"group":"la:X-lapsed","case":f"la:X-lapsed#{i}","row":row,"target":"key K","outcome":o,"facts":{"sent":sent,"opens":opens,"rechecks":[]}}; r["sentOrOpened"]=[t(0,"R-1","opensUrl",[],["hearth://brain-page"]),t(1,"R-2","sends",["join"],[])]'
+TAPS='t=lambda i,row,o,sent,opens:{"group":"la:X-lapsed","case":f"la:X-lapsed#{i}","row":row,"target":"key K","outcome":o,"facts":{"sent":sent,"opens":opens,"rechecks":[],"chargers":["none"]*len(sent)}}; r["sentOrOpened"]=[t(0,"R-1","opensUrl",[],["hearth://brain-page"]),t(1,"R-2","sends",["join"],[])]'
 reset; rec "releases/ios/$x.json" "$TAPS"; expect 0 "$(commit_rec tapsok)" "sends: (control) taps that sent and opened what their cases declare"
 reset; rec "releases/ios/$x.json" "$TAPS" 'r["sentOrOpened"][0]["facts"]["sent"]=["leave"]'; expect_why 1 "$(commit_rec leave)" "sends: LA-X-LAPSED-SIGNIN's leave is refused by the gate too" "it sent \['leave'\]"
 reset; rec "releases/ios/$x.json" "$TAPS" 'r["sentOrOpened"][1]["facts"]["opens"]=["https://example.com/"]'; expect_why 1 "$(commit_rec page)" "sends: an undeclared page is refused" "example.com"
+reset; rec "releases/ios/$x.json" "$TAPS" 'r["sentOrOpened"][1]["facts"]["chargers"]=["wrong"]'; expect_why 1 "$(commit_rec charger)" "sends: a command for another charger is refused" "not exactly what the case declares"
+reset; rec "releases/ios/$x.json" "$TAPS" 'del r["sentOrOpened"][1]["facts"]["chargers"]'; expect_why 1 "$(commit_rec nocharger)" "sends: a record that doesn't say which charger is refused" "not exactly what the case declares"
 reset; rec "releases/ios/$x.json" "$TAPS" 'r["sentOrOpened"][0]["case"]="la:X-lapsed#1"'; expect_why 1 "$(commit_rec other)" "sends: a tap that names another row's case is refused" "no case or rule"
 reset; rec "releases/ios/$x.json" "$TAPS" 'r["sentOrOpened"].pop()'; expect_why 1 "$(commit_rec unlisted)" "sends: a passed send that isn't listed is refused" "its send isn't listed"
 reset; rec "releases/ios/$x.json" "$TAPS" 'del r["sentOrOpened"]'; expect_why 1 "$(commit_rec nolist)" "sends: a record with no list is refused" "doesn't list what its taps sent"
