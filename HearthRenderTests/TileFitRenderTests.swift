@@ -6,6 +6,7 @@ import XCTest
 /// its fix key over six tiles, plus the large card: what the tile plan (`panelTilePlan`) draws, to
 /// check by eye that nothing is clipped or cut with "…" and the drop order holds.
 /// Run with `RENDER_ONLY='TileFitRenderTests'` (scripts/render/run_all.sh).
+@MainActor
 final class TileFitRenderTests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = true
