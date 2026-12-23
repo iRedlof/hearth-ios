@@ -480,8 +480,9 @@ public func runTileStep(isCurrent: @escaping @Sendable () -> Bool,
         return .done
     } catch {
         guard left.value else { return .notSent }
-        // Only Home Assistant's own 4xx says it did not run (roadmap "Delivery-unknown").
-        if case .refused = widgetSendFailure(error) { return .notSent }
+        // Only Home Assistant's own 4xx says it did not run (roadmap "Delivery-unknown"), and never a 401:
+        // a script can have started before it (QA-354).
+        if case .refused = widgetSendFailure(error), !haAnswered401(error) { return .notSent }
         return .unconfirmed
     }
 }
