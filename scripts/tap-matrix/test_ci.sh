@@ -837,12 +837,14 @@ machine 3 "a load that can't be read isn't a low one" "didn't settle" "5 ? ? ? ?
 machine 3 "a Simulator that doesn't boot" "didn't boot (exit 7" "5 20 20 20 20 20" BOOT=7
 machine 3 "a Simulator that never finishes booting, at any load" "never finished booting" "5 20 20 20 20 20" BOOT=never
 machine 3 "no Simulator can be made" "no Simulator could be made" "5" NO_SIM=1
-python3 -I - "$real/.github/workflows/tap-matrix-sim.yml" <<'PY' && ok "machine: the shard runs it before its first chunk, and nothing lets it go on after a failure" || fail "machine: the workflow"
+python3 -I - "$real/.github/workflows/tap-matrix-sim.yml" "$real/scripts/tap-matrix/machine_check.sh" <<'PY' && ok "machine: the shard runs it before its first chunk, and nothing lets it go on after a failure" || fail "machine: the workflow"
 import re, sys
 shard = re.search(r"\n  shard:\n(.*?)\n  assemble:\n", open(sys.argv[1]).read(), re.S).group(1)
 steps = shard.split("\n      - ")
 at = [i for i, s in enumerate(steps) if "machine_check.sh" in s]; first = [i for i, s in enumerate(steps) if s.startswith("name: Chunk 1\n")]
 chunks = [s for s in steps if "tap-matrix-chunk" in s]
+step = steps[at[0]] + "\n" if at else ""   # 25 looks, the limit left at the script's own 40; Spotlight off here, never in the script (it runs on a Mac in these tests)
+if 'machine_check.sh "$RUNNER_TEMP/machine" 25\n' not in step or "mdutil -a -i off" not in step or "mdutil" in open(sys.argv[2]).read() or 'limit="${3:-40}"' not in open(sys.argv[2]).read(): sys.exit(1)
 sys.exit(not (len(at) == len(first) == 1 and at < first and "continue-on-error" not in shard and len(chunks) == 6 and not any("if:" in s for s in chunks)))
 PY
 echo "ci: all tests passed"

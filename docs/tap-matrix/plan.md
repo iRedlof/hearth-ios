@@ -344,7 +344,7 @@ most twice, and the reasons are written before its first tap (`repeat.json`). Th
 record keeps every attempt, and the gate's summary names each repeat and its reasons.
 
 **A machine that isn't usable.** Some of GitHub's Macs never settle once a Simulator is booted (actions/runner-images#15553).
-`machine_check.sh` is each shard's first step: one Simulator, the load each minute for up to 10 minutes. If the load isn't
+`machine_check.sh` is each shard's first step: one Simulator, the load looked at up to 25 times, a minute or more apart. If the load isn't
 at 40 or under twice in a row (a first value, to be set from the samples it keeps), the shard ends as NOT RUN: no chunk
 starts, so there is nothing to judge, and "Re-run failed jobs" gives it another machine.
 
