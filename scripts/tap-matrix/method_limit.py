@@ -24,7 +24,11 @@ NEAR_USUAL = {"testNearAlarmArmed", "testNearAlarmMoving", "testNearAlarmOneDoor
               "testNearQuickUnavailable", "testNearWorking", "testNearAlarmEdges0", "testNearAlarmEdges1", "testNearAlarmArmedEdges0",
               "testNearAlarmArmedEdges1", "testNearAlarmMovingEdges0", "testNearAlarmOneDoorEdges0", "testNearAlarmOneDoorUnlockedEdges0",
               "testNearFavouritesLargeEdges0", "testNearFavouritesMediumEdges0", "testNearLightsLargeEdges0", "testNearLightsMediumEdges0",
-              "testNearQuickMediumEdges0", "testNearThermoMediumEdges0", "testNearThermoSmallEdges0"}
+              "testNearQuickMediumEdges0", "testNearThermoMediumEdges0", "testNearThermoSmallEdges0",
+              # What moves, waits or ticks beside a key: five cases at most, a case's taps on it 0.35 s apart.
+              "testNearAlarmGarageRuns", "testNearAlarmGarageRunsP2", "testNearAlarmArmedGarageRuns", "testNearAlarmArmedGarageRunsP2",
+              "testNearAlarmLockRuns", "testNearAlarmArmedLockRuns", "testNearAlarmOneDoorRailRuns", "testNearAlarmOneDoorUnlockedRailRuns",
+              "testNearAlarmStop", "testNearAlarmStop2", "testNearAlarmArmByBar", "testNearAlarmArmedDisarmByBar"}
 
 
 def seconds(groups, method):
