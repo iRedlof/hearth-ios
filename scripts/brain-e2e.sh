@@ -91,6 +91,8 @@ named-leave-and-clean:check_leave_and_clean no-secrets-in-log:check_no_secrets_i
 production-untouched:check_production_untouched"
 readonly ALWAYS_RUN=" no-secrets-in-log production-untouched "
 readonly CHECK_COUNT=11
+readonly PART_A_CHECK_COUNT=11
+readonly PART_B_CHECK_COUNT=9
 
 on_exit() {
     local rc=$?
@@ -166,7 +168,7 @@ main() {
     refuse_if_busy
     prepare_part
     count_run
-    take_part_a
+    start_part
     http_setup
     say "Hearth Brain E2E: sandbox only"
     guard_sandbox

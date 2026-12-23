@@ -74,6 +74,8 @@ join is in). Watch-only on and off apply at once.
                    late-too-close: the plain one's call went out before the named one's answer, or 0.3 s
                    after it; late-no-call, late-not-ok: no
                    leave call, or one not answered 200; late-odd-line, late-no-timeline: it can't be read
+  timeline-502, snapshot-502  the timeline, or the snapshot once the timeline was read, can't be read
+                   (-once: one time); timeline-long: 130 more lines after the join
   refused-role-hangs  ... and it takes 10 s to answer, once
   refused-role-production  ... and it then says it is production
   snapshot-hangs   the sandbox's snapshot takes 25 s to answer from the join on
@@ -199,6 +201,8 @@ class Brain:
         self.prod_snapshot_reads = 0
         self.prod_failures = 0.0  # how many of production's next snapshot reads answer 502
         self.role_failures = 0.0  # the same for the sandbox's own admin/brain
+        self.timeline_reads = 0
+        self.snapshots_refused = 0  # snapshot-502*: from the first timeline read on
         self.target_from = 0.0  # when the target shows (target-late)
         self.role_hangs = False  # its next answer takes 10 s
         self.refused_a_target = False
@@ -388,8 +392,8 @@ class Brain:
                 self.run_active = False
         return "finished", None
 
-    def events(self) -> dict[str, Any]:
-        """The timeline's ChargePoint calls of each leave that ended (newest first), as JournalView writes them."""
+    def events(self, limit: int = 100, before: str | None = None) -> dict[str, Any]:
+        """The timeline (newest first), as JournalView writes it: each queued command and its ChargePoint calls."""
         lines: list[dict[str, Any]] = []
         named = next((r for r in self.requests if r.get("target") is not None), None)
 
@@ -400,9 +404,18 @@ class Brain:
                           "text": f"ChargePoint call · {call} · {status} · {int(seconds * 1000)} ms"})
 
         for row in self.requests:
-            if row["command"] != "leave" or not row.get("applied"):
+            asked = int((time.time() - time.monotonic() + row.get("asked", 0.0)) * 1000)
+            lines.append({"id": f"{asked:013d}-{len(lines):08x}", "kind": "request", "tone": "plain",
+                          "detail": {"request": row["id"]}, "text": f"{row['command']} from Dashboard"})
+            if row["command"] == "join" and self.scenario == "timeline-long":
+                lines += [{"id": f"{asked:013d}-{len(lines) + n:08x}", "kind": "push", "tone": "plain",
+                           "detail": {}, "text": "filler"} for n in range(130)]
+            if row["command"] not in ("join", "leave") or not row.get("applied"):
                 continue
             end, took = row["settle_at"], row["took"]
+            if row["command"] == "join":
+                line(row, end, "account host · join", took / 2)
+                continue
             left = row["final"] == "finished"
             if row is not named and self.scenario in ("late-overlap", "late-too-close"):
                 # Its call went out before the named one's answer, or too soon after it to tell.
@@ -413,7 +426,11 @@ class Brain:
                 line(row, end, "account host · leave", took / 2, "500" if refused else "200")
         if self.scenario == "late-odd-line":
             lines = [{**entry, "text": entry["text"].replace(" ms", "")} for entry in lines]
-        return {"events": lines[::-1]}
+        lines.reverse()
+        if before is not None:
+            at = next((n for n, entry in enumerate(lines) if entry["id"] == before), len(lines))
+            lines = lines[at + 1:]
+        return {"events": lines[:limit]}
 
     def brain(self, role: str | None) -> dict[str, Any]:
         reply: dict[str, Any] = {
@@ -483,7 +500,7 @@ class Brain:
                     self.lane = settle + (self.pace.reread if word in ("join", "leave") else 0)
                     self.lane += self.pace.profile if word == "join" else 0
                 self.requests.append({"id": request_id, "command": word, "final": "finished",
-                                      "settle_at": settle, "effect": word, "target": target, "took": took})
+                                      "settle_at": settle, "effect": word, "target": target, "took": took, "asked": now})
                 self.commands += 1
                 return 202, {"requestId": request_id}
             if pending or delay is not None:
@@ -602,6 +619,10 @@ def build_app(scenario: str, request_log: Path, nonce: str | None, pace: Pace) -
         return web.json_response({"accounts": [summary]})
 
     async def snapshot(_: web.Request) -> web.Response:
+        if brain.timeline_reads and (scenario == "snapshot-502" or (
+                scenario == "snapshot-502-once" and not brain.snapshots_refused)):
+            brain.snapshots_refused += 1
+            return web.json_response({"error": "brain error"}, status=502)
         if scenario == "snapshot-hangs" and "join" in brain.received:
             await asyncio.sleep(25)
         if scenario == "join-lost-blind" and "join" in brain.received:
@@ -609,10 +630,13 @@ def build_app(scenario: str, request_log: Path, nonce: str | None, pace: Pace) -
             return web.json_response({"error": "bad gateway"}, status=502)
         return web.json_response(brain.snapshot())
 
-    async def events(_: web.Request) -> web.Response:
-        if scenario == "late-no-timeline":
+    async def events(request: web.Request) -> web.Response:
+        brain.timeline_reads += 1
+        if scenario in ("late-no-timeline", "timeline-502") or (
+                scenario == "timeline-502-once" and brain.timeline_reads == 1):
             return web.json_response({"error": "brain error"}, status=502)
-        return web.json_response(brain.events())
+        limit, before = int(request.query.get("limit", "100")), request.query.get("before")
+        return web.json_response(brain.events(limit, before))
 
     async def requests(_: web.Request) -> web.Response:
         return web.json_response({"requests": brain.request_rows()})

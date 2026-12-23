@@ -857,11 +857,33 @@ expect "B: the record names both parts and their data" jq -e --arg c "$PART_COMM
 expect "B: the record holds no id, token, email or address" no_ids_in "$RECORD"
 expect "B: its data hold no id, token, email or address" no_ids_in "$(find "$(parts_state)" -name '2*-b.json')"
 cp "$RECORD" "$WORK/two-parts.json"
+# The gate on the record B wrote, its commit made the gate repository's own.
+two_part_gate() {
+    local gate rel
+    gate="$(mktemp -d "$WORK/gate2.XXXXXX")"
+    mkdir -p "$gate/scripts" "$gate/ha/hearth_brain" "$gate/ha/hearth_brain_sandbox" "$gate/ha/releases" "$gate/bin"
+    for rel in scripts/brain-promote.sh scripts/brain-e2e.sh ha/hearth_brain_sandbox/config.yaml; do cp "$REPO_ROOT/$rel" "$gate/$rel"; done
+    sed 's/^version: ".*"$/version: "0.3.0"/' "$REPO_ROOT/ha/hearth_brain/config.yaml" >"$gate/ha/hearth_brain/config.yaml"
+    git -C "$gate" init -q && git -C "$gate" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t
+    jq --arg c "$(git -C "$gate" rev-parse HEAD)" --argjson back "$1" '.scriptCommit = $c | .parts |= map(.scriptCommit = $c)
+        | .parts[0].joinSentAt |= (fromdateiso8601 + $back | todateiso8601)' "$WORK/two-parts.json" >"$gate/ha/releases/0.3.0.json"
+    printf '#!/usr/bin/env bash\ncase "${*: -1}" in\n*/token*) echo "{\\"token\\":\\"t\\"}" ;;\n*) printf "docker-content-digest: %%s\\r\\n\\r\\n" "$FAKE_DIGEST" ;;\nesac\n' >"$gate/bin/curl"
+    chmod +x "$gate/bin/curl"
+    set +e
+    OUT="$(PATH="$gate/bin:$PATH" FAKE_DIGEST="$FAKE_DIGEST" bash "$gate/scripts/brain-promote.sh" --check 2>&1)"
+    RC=$?
+    set -e
+}
 rm -f "$CASE_DIR/state/runs"
 : >"$REQUEST_LOG"
 EXTRA_ENV="$PART_ENV" run_e2e --part b
 expect "a second B with the same A is refused" rc_is 75
 expect "... before any call" [ "$(count_requests 'true')" -eq 0 ]
+
+two_part_gate 0
+expect "the promotion gate accepts the record B wrote" rc_is 0
+two_part_gate 600
+expect "... and refuses it with joins 30 minutes apart" rc_is 1
 
 part_b target-late 4 3
 expect "B, the target shows 2 s after the place: it waits for it and passes" rc_is 0
@@ -892,6 +914,44 @@ expect "B, the named leave never ends, the plain one works: not passed" rc_is 1
 part_b offer-after-join 4 3
 expect "B, an offer: left at once, not passed" rc_is 1
 expect "... with one plain leave" [ "$(leave_targets)" = '[null]' ]
+
+echo "- a part counts only when its data show the join and the leave"
+part_quickly() { # part_quickly <a|b> <scenario>
+    FAKE_PACE="--delay 0.02 --live-times 1 1 1"
+    start_fake "$2"
+    FAKE_PACE=""
+    [ "$1" = a ] || given_part_a
+    EXTRA_ENV="$PART_ENV" run_e2e --part "$1"
+}
+for case in timeline-502 snapshot-502; do
+    for part in a b; do
+        part_quickly "$part" "$case"
+        expect "$part, $case: not passed" rc_is 1
+        expect "$part, $case: it says why" out_has "part $part doesn't count: its data don't show"
+        expect "$part, $case: saved as not passed" saved_part "$part" '.passed == false and all(.checks[]; .result == "passed")'
+        expect "$part, $case: no record" no_record
+        expect "$part, $case: no B can follow" [ "$(cat "$(parts_state)/last")" = "$part-started" ]
+    done
+done
+for case in timeline-502-once snapshot-502-once timeline-long; do
+    part_quickly a "$case"
+    expect "a, $case: passes" rc_is 0
+    expect "a, $case: the join's call is in its data" saved_part a \
+        '[.commands[] | select(.command == "join") | .outcome, .calls[-1].status] == ["finished", "200"]'
+done
+FAKE_PACE="--delay 0.02 --live-times 1 1 1"
+start_fake ok
+FAKE_PACE=""
+given_part_a '.commands |= map(select(.command != "leave"))'
+EXTRA_ENV="$PART_ENV" run_e2e --part b
+expect "an A whose data lack the leave: no record" no_record
+expect "... and it says why" out_has "a part's data don't show its join and its leave"
+start_fake ok
+given_part_a
+printf '%s\n%s\n' "$(date +%s)" "$(date +%s)" >"$CASE_DIR/state/runs"
+EXTRA_ENV="$PART_ENV" run_e2e --part a
+expect "an A over the hourly limit is refused" rc_is 75
+expect "... and the A before it is still good" [ "$(cat "$(parts_state)/last")" = a-saved ]
 
 echo "- part B is refused before any call unless its A fits"
 refused_b() { # refused_b <what> [change] [minutes] [last]
