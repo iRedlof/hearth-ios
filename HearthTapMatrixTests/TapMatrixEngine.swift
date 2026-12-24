@@ -595,13 +595,14 @@ final class TapMatrix {
                 } else if let want = step["waitLabels"] as? [String] {
                     // What the card says as a whole, in one picture of its tree: an element that isn't a text counts too (the Alarm rail's line
                     // and its door rows are said so, 2026-12-21's trees).
-                    let until = Date().addingTimeInterval(12), never = step["never"] as? String
+                    let until = Date().addingTimeInterval(12), rows = step["rows"] as? [String] ?? []
                     var why: String?
                     repeat {
-                        why = Self.labelFault(liveLabels(in: frame), want: want, never: never)
+                        why = Self.labelFault(liveLabels(in: frame), rows: rows, line: want, never: step["never"] as? String)
+                        if why?.hasPrefix("WRONG") == true { break }   // the app's fault, seen once: what the card says later doesn't undo it
                         if why != nil { Thread.sleep(forTimeInterval: 0.3) }
                     } while why != nil && Date() < until
-                    if let why { lastAmbiguity = "NOT PROVEN: \(why)"; return false }
+                    if let why { lastAmbiguity = why; return false }
                 } else if let words = step["stepOpen"] as? [String] {
                     // What follows is judged on the open step, not on the card before it: every word of it drawn, then
                     // the card shown afresh (a quick page away and back: a full re-host would outlast the step).
@@ -2725,6 +2726,7 @@ final class TapMatrix {
         if let screen { out["screen"] = screen }
         if let keys { out["keys"] = keys }
         if let fault { out["fault"] = fault }
+        if fault?.hasPrefix("WRONG") == true { out["appFault"] = true }   // a wrong command, alert, notice or line: the app's, never the test's
         out["widgetRechecks"] = log.entries.filter(StubLog.isWidgetRecheck).count
         out["minutes"] = log.commands.compactMap { $0.1 }
         if !log.services.isEmpty { out["calls"] = log.calls }
@@ -5017,11 +5019,16 @@ final class TapMatrix {
         return out
     }
 
-    /// Why a card's labels aren't what a case waits for, or nil (pure, self-tested): each of `want` is said in exactly one way, nothing says `never`.
-    static func labelFault(_ labels: [String], want: [String], never: String?) -> String? {
+    /// Why a card's labels aren't what a case waits for, or nil (pure, self-tested): each of `rows` and of `line` is said in exactly one way.
+    /// WRONG, the app's fault: with every row there, so the card knew of the door, it says `never`. Without them that line may be the card's plain
+    /// "Main open" in place of rows it has no room for: NOT PROVEN, as everything else.
+    static func labelFault(_ labels: [String], rows: [String], line: [String], never: String?) -> String? {
         func said(_ pattern: String) -> [String] { Set(labels.filter { $0.range(of: pattern, options: .regularExpression) != nil }).sorted() }
-        if let never, case let wrong = said(never), !wrong.isEmpty { return "the card says \(wrong), which it mustn't" }
-        for pattern in want where said(pattern).count != 1 { return "\(said(pattern).count) labels match /\(pattern)/: \(said(pattern)); the card says \(Set(labels).sorted())" }
+        if let never, case let wrong = said(never), !wrong.isEmpty {
+            let known = !rows.isEmpty && rows.allSatisfy { said($0).count == 1 }
+            return known ? "WRONG: the card names a door that opened after the Arm: \(wrong)" : "NOT PROVEN: the card says \(wrong), and draws no row of that door"
+        }
+        for pattern in rows + line where said(pattern).count != 1 { return "NOT PROVEN: \(said(pattern).count) labels match /\(pattern)/: \(said(pattern)); the card says \(Set(labels).sorted())" }
         return nil
     }
 

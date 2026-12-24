@@ -60,13 +60,13 @@ cards = {   # what each card says as a whole, in the app's words; the last: a ca
     "alarm-door-after": ["Didn't arm", "Main, open 22 seconds", "Deck, shut"], "unknown": ["Didn't arm", "Main, shut", "Deck, shut"]}
 def takes(said, never, labels):
     return not (never and any(re.search(never, x) for x in labels)) and all(len({x for x in labels if re.search(w, x)}) == 1 for w in said)
-assert {(d[0], card) for d in cases.DOOR_STATES for card in cards if takes(d[3], d[4], cards[card])} == {(d[0], d[0]) for d in cases.DOOR_STATES}, "a door case takes another card"
-for sid, _, seed, said, never, line in cases.DOOR_STATES:
+assert {(d[0], card) for d in cases.DOOR_STATES for card in cards if takes([*d[3], d[4]], d[5], cards[card])} == {(d[0], d[0]) for d in cases.DOOR_STATES}, "a door case takes another card"
+for sid, _, seed, *said in cases.DOOR_STATES:
     late = [to.get("in") for change in seed.get("afterService", {}).values() for to in change.values()]
-    made = cases.door_cases(said, never, line)
+    made = cases.door_cases(*said)
     assert late == ([3] if sid == "alarm-door-after" else []) and [c[0] for c in made] == ["W-ALARM-DOOR", "W-ALARM-RETRY"], sid
     # Every case first proves that the card knew of the open door ("Main, open …"), before its judged tap.
-    assert all(c[1]["steps"][2]["waitLabels"][0] == "^Main, open " and [("mark" in s) for s in c[1]["steps"]] == [False, False, False, True, False] for c in made), sid
+    assert all(c[1]["steps"][2]["rows"][0] == "^Main, open " and [("mark" in s) for s in c[1]["steps"]] == [False, False, False, True, False] for c in made), sid
 print("ok   Keep charging twice is one request; an open door is named only when it was open before the Arm")
 # The seams: the app's own action, only against the loopback stub, and the last brain command forgotten before the cards are drawn again.
 seam = open(sys.argv[1] + "/../../Hearth/TapMatrixSeams.swift").read()
@@ -407,7 +407,7 @@ for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
-            if "waitLabels" in s: assert set(s) <= {"waitLabels", "never"} and g["surface"] == "widget", (gid, c["row"]); s = {"waitLabels": s["waitLabels"]}
+            if "waitLabels" in s: assert set(s) <= {"waitLabels", "rows", "never"} and s["rows"] and g["surface"] == "widget", (gid, c["row"]); s = {"waitLabels": s["waitLabels"]}
             if "notice" in s: assert set(s) - {"sent"} <= reads("tapNotice") | {"notice"} and s is steps[-1], ("a notice's step says something nobody reads", gid, c["row"]); s = {"notice": s["notice"]}
             if "waitKey" in s: assert "wait" in steps[i - 1] and steps[i - 2] == {"tap": s["waitKey"]} == steps[-1] and s["within"] <= 240, ("a key waited for is tapped again", gid, c["row"]); s = {"waitKey": s["waitKey"]}
             if "within" in s: assert g["surface"] != "cp-lock" and set(s) in ({"tap", "within"}, {"tapPending", "within"}) and i, ("within limits a tap after another", gid, c["row"]); s = {k: v for k, v in s.items() if k != "within"}

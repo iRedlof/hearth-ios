@@ -4012,12 +4012,14 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [armed]), now: 110.5)); XCTAssertNotNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [armed]), now: 109), "too soon after a command")
         XCTAssertNil(TapMatrix.restFault(TapMatrix.StubLog(entries: []), now: 5)); XCTAssertNotNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [], readable: false), now: 5), "an unread log was quiet")
         // W-ALARM-DOOR: the card knows the open door and names it as the reason only where it should.
-        let rail = ["Didn't arm", "Main, open 22 seconds", "Main", "Open 22s", "Deck, shut", "Arm home"], after = ["^Main, open ", "^Didn.t arm$"], never = "^Didn.t arm, |^Main open$|doors? open$"
-        XCTAssertNil(TapMatrix.labelFault(rail, want: after, never: never)); XCTAssertNil(TapMatrix.labelFault(rail + ["Didn't arm, Main open", "Main open"], want: ["^Main, open ", "^Didn.t arm, Main open$"], never: nil))
-        XCTAssertNotNil(TapMatrix.labelFault(rail + ["Didn't arm, Main open", "Main open"], want: after, never: never), "named though it opened after the Arm")
-        XCTAssertNotNil(TapMatrix.labelFault(["Didn't arm", "Main, shut", "Deck, shut"], want: after, never: never), "the card never knew the door was open")
-        XCTAssertNotNil(TapMatrix.labelFault(["Didn't arm", "Main, no signal"], want: after, never: never), "a door that couldn't be read")
-        XCTAssertNotNil(TapMatrix.labelFault([], want: after, never: never)); XCTAssertNotNil(TapMatrix.labelFault(rail + ["Main, open 3 minutes"], want: after, never: never), "said in two ways")
+        let rail = ["Didn't arm", "Main, open 22 seconds", "Main", "Open 22s", "Deck, shut", "Arm home"], main = ["^Main, open "], never = "^Didn.t arm, |^Main open$|doors? open$"
+        func after(_ labels: [String]) -> String? { TapMatrix.labelFault(labels, rows: main, line: ["^Didn.t arm$"], never: never) }
+        XCTAssertNil(after(rail)); XCTAssertNil(TapMatrix.labelFault(rail + ["Didn't arm, Main open", "Main open"], rows: main, line: ["^Didn.t arm, Main open$"], never: nil))
+        XCTAssertTrue(after(rail + ["Didn't arm, Main open", "Main open"])?.hasPrefix("WRONG: the card names a door that opened after the Arm") == true, "the app's fault")
+        XCTAssertTrue(after(["Didn't arm, Main open", "Didn't arm", "Main open"])?.hasPrefix("NOT PROVEN") == true, "no room for the rows: its plain line, no fault of the app")
+        XCTAssertTrue(after(["Didn't arm", "Main, shut", "Deck, shut"])?.hasPrefix("NOT PROVEN") == true, "the card never knew the door was open")
+        XCTAssertTrue(after(["Didn't arm", "Main, no signal"])?.hasPrefix("NOT PROVEN") == true, "a door that couldn't be read")
+        XCTAssertTrue(after([])?.hasPrefix("NOT PROVEN") == true); XCTAssertTrue(after(rail + ["Main, open 3 minutes"])?.hasPrefix("NOT PROVEN") == true, "said in two ways")
         // LA-21-KEEP again: one request, however often it is sent, and the brain asked first.
         func still(_ id: String, _ t: Double, _ seq: Int, kind: String = "request") -> [String: Any] {
             ["kind": kind, "method": "POST", "path": "/api/hearth_brain/x/phone/command", "body": ["command": "still", "requestId": id], "t": t, "seq": seq]

@@ -24602,8 +24602,10 @@
         "wait": 26
        },
        {
+        "rows": [
+         "^Main, open "
+        ],
         "waitLabels": [
-         "^Main, open ",
          "^Didn.t arm, Main open$"
         ]
        },
@@ -24638,8 +24640,10 @@
         "wait": 26
        },
        {
+        "rows": [
+         "^Main, open "
+        ],
         "waitLabels": [
-         "^Main, open ",
          "^Didn.t arm, Main open$"
         ]
        },
@@ -24692,9 +24696,11 @@
         "wait": 26
        },
        {
-        "waitLabels": [
+        "rows": [
          "^Main, open ",
-         "^Deck, open ",
+         "^Deck, open "
+        ],
+        "waitLabels": [
          "^Didn.t arm, 2 doors open$"
         ]
        },
@@ -24729,9 +24735,11 @@
         "wait": 26
        },
        {
-        "waitLabels": [
+        "rows": [
          "^Main, open ",
-         "^Deck, open ",
+         "^Deck, open "
+        ],
+        "waitLabels": [
          "^Didn.t arm, 2 doors open$"
         ]
        },
@@ -24788,8 +24796,10 @@
        },
        {
         "never": "^Didn.t arm, |^Main open$|doors? open$",
+        "rows": [
+         "^Main, open "
+        ],
         "waitLabels": [
-         "^Main, open ",
          "^Didn.t arm$"
         ]
        },
@@ -24825,8 +24835,10 @@
        },
        {
         "never": "^Didn.t arm, |^Main open$|doors? open$",
+        "rows": [
+         "^Main, open "
+        ],
         "waitLabels": [
-         "^Main, open ",
          "^Didn.t arm$"
         ]
        },
