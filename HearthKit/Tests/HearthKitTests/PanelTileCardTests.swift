@@ -112,7 +112,7 @@ struct TileCardRig {
     }
 }
 
-@Suite("Only the order and the last good names place a tile (#304)")
+@Suite("Only the order and the last good names place a tile (#304)", .takesTurns)
 struct PanelTileCardTests {
     typealias Rig = TileCardRig
     private static let t = Rig.now
@@ -166,10 +166,11 @@ struct PanelTileCardTests {
     }
 
     @Test("Any reading, failure, time, notice, key or message: every tile's frame stays", arguments: Rig.Widget.allCases, Rig.texts)
-    func everyInput(_ widget: Rig.Widget, _ text: CGFloat) throws {
+    func everyInput(_ widget: Rig.Widget, _ text: CGFloat) async throws {
         for rig in Rig.all([widget], texts: [text]) {
             let calm = rig.panel(), before = rig.frames(calm)
             for (what, panel) in try Self.inputs(rig) {
+                await Task.yield()
                 // Signed out altogether: "Sign in" has the whole body, and no tile is drawn.
                 if panel.prompt != nil { #expect(what.contains(Self.signedOut.message), "\(what)"); continue }
                 let after = rig.frames(panel), covered = panel.notice != nil || panel.fix != nil
@@ -187,8 +188,9 @@ struct PanelTileCardTests {
 
     /// The review's first case: the long name's own read fails, and the name made from its id is another one.
     @Test("A failed read keeps the last good name and every place")
-    func aFailedReadKeepsTheName() {
+    func aFailedReadKeepsTheName() async {
         for rig in Rig.all() {
+            await Task.yield()
             let panel = rig.panel(rig.good.merging([rig.ids[0]: .failure(Self.unreachable)]) { _, new in new })
             #expect(panel.tiles.map(\.name) == rig.names, "\(rig.label)")
             let before = rig.frames(rig.panel())
@@ -199,8 +201,9 @@ struct PanelTileCardTests {
 
     /// The review's second case: the stamp's width and its absence changed the header's height at 1.35x and above.
     @Test("The header is as high at 9:59 as at 12:58, and with no time at all")
-    func theStampKeepsItsRoom() throws {
+    func theStampKeepsItsRoom() async throws {
         for rig in Rig.all() {
+            await Task.yield()
             let failed = rig.panel(rig.good.mapValues { _ in .failure(Self.unreachable) })
             #expect(rig.header(failed).fit(width: rig.content.width).showsStamp == false, "no time to show")
             let tops = try [Self.at(9, 59), Self.at(10, 0), Self.at(12, 58)].map { rig.bodyTop(rig.panel(at: $0)) } + [rig.bodyTop(failed)]
@@ -223,11 +226,13 @@ struct PanelTileCardTests {
     }
 
     @Test("Exactly the tiles a notice or its key reached wait when it goes, for 3 s")
-    func uncoveredTilesWait() {
+    func uncoveredTilesWait() async {
         #expect(tileMovedHoldsFor == 3)
         var some = 0, kept = 0
         for rig in Rig.all() {
+            await Task.yield()
             for error in [Self.unreachable, Self.signedOut] {
+                await Task.yield()
                 let covered = failing(rig, error), under = rig.frames(covered), t = Self.t
                 let (panel, now) = drawing(rig, [(covered, t.addingTimeInterval(-60)), (rig.panel(), t)], at: t)
                 let reached = Set(rig.frames(panel, now).filter { id, frame in under[id].map { $0.maxY < frame.maxY - 0.01 } ?? true }.keys)
@@ -243,9 +248,10 @@ struct PanelTileCardTests {
     }
 
     @Test("A real new name: every tile that moved waits 3 s, and one that stayed keeps its tap")
-    func movedTilesWait() {
+    func movedTilesWait() async {
         var moved = 0, stayed = 0
         for rig in Rig.all() {
+            await Task.yield()
             let old = rig.known.merging([rig.ids[0]: "Dehumidifier"]) { _, new in new }
             var replies = rig.good
             replies[rig.ids[0]] = rig.reply(0, name: "Dehumidifier")
@@ -281,8 +287,9 @@ struct PanelTileCardTests {
     }
 
     @Test("With nothing known of what was drawn, every tile waits")
-    func unknownWaits() {
+    func unknownWaits() async {
         for rig in Rig.all(texts: [1, 2]) {
+            await Task.yield()
             let panel = rig.panel(history: .unknown(drawing: rig.panel(), at: Self.t)), now = rig.card(panel).drawing()
             #expect(now.waiting == Set(now.body.plan.tiles.map(\.tile.id)), "\(rig.label)")
         }
@@ -296,18 +303,22 @@ struct PanelTileCardTests {
     }
 
     /// Each card with a tile its notice covers, and that tile.
-    private func covered() -> [(rig: Rig, id: String)] {
-        Rig.all().compactMap { rig in
+    private func covered() async -> [(rig: Rig, id: String)] {
+        var cards: [(rig: Rig, id: String)] = []
+        for rig in Rig.all() {
+            await Task.yield()
             let under = rig.frames(failing(rig)), all = rig.frames(rig.panel())
-            return rig.ids.dropFirst().first { all[$0] != nil && under[$0] == nil }.map { (rig, $0) }
+            if let id = rig.ids.dropFirst().first(where: { all[$0] != nil && under[$0] == nil }) { cards.append((rig, id)) }
         }
+        return cards
     }
 
     @Test("A covered message is spoken with the notice, and has all its time once the notice goes")
-    func coveredMessageIsKept() {
-        let cards = covered(), t = Self.t, shown = tileRunEndingShownFor
+    func coveredMessageIsKept() async {
+        let cards = await covered(), t = Self.t, shown = tileRunEndingShownFor
         #expect(!cards.isEmpty)
         for (rig, id) in cards {
+            await Task.yield()
             // Covered from `t`, a minute after the tap failed; the notice goes an hour later.
             let run = failedRun(id, t.addingTimeInterval(-60)), gone = t.addingTimeInterval(3600), under = failing(rig)
             let steps = [(rig.panel(), t.addingTimeInterval(-600)), (under, t), (rig.panel(), gone)]
@@ -331,8 +342,9 @@ struct PanelTileCardTests {
     }
 
     @Test("Covered twice, a message has only its time in sight counted (QA-279)")
-    func coveredTwice() {
-        for (rig, id) in covered() {
+    func coveredTwice() async {
+        for (rig, id) in await covered() {
+            await Task.yield()
             let t = Self.t, run = failedRun(id, t), under = failing(rig), shown = tileRunEndingShownFor
             func at(_ seconds: TimeInterval) -> Date { t.addingTimeInterval(seconds) }
             // In sight for 10 s, then 5 s, then from 700 s on.
@@ -347,8 +359,9 @@ struct PanelTileCardTests {
     }
 
     @Test("A failed tap long past costs no planning, however often a notice came and went (QA-280)")
-    func anOldFailurePlansNothing() {
+    func anOldFailurePlansNothing() async {
         for rig in Rig.all(texts: [2]) {
+            await Task.yield()
             let t = Self.t, under = failing(rig), id = rig.ids[0]
             let steps = (0..<8).map { ($0.isMultiple(of: 2) ? under : rig.panel(), t.addingTimeInterval(Double($0) * 30)) }
             let history = steps.reduce(TileCardHistory()) { $0.drawing(TileCardDrawn($1.0), at: $1.1) }
@@ -365,8 +378,9 @@ struct PanelTileCardTests {
     }
 
     @Test("A message that had passed before the notice came stays gone, and a newer reading or tap settles a kept one")
-    func settledMessagesGo() {
-        for (rig, id) in covered() {
+    func settledMessagesGo() async {
+        for (rig, id) in await covered() {
+            await Task.yield()
             let t = Self.t, gone = t.addingTimeInterval(3600), steps = [(failing(rig), t), (rig.panel(), gone)]
             func tile(_ replies: [String: Result<String, HaError>]? = nil, _ run: TileRun) -> PanelTile? {
                 let history = steps.reduce(TileCardHistory()) { $0.drawing(TileCardDrawn($1.0), at: $1.1) }
@@ -382,8 +396,9 @@ struct PanelTileCardTests {
     }
 
     @Test("A message on a tile that stays in sight passes at its own time")
-    func aVisibleMessagePasses() {
+    func aVisibleMessagePasses() async {
         for rig in Rig.all(texts: [1]) {
+            await Task.yield()
             let under = rig.frames(failing(rig)), t = Self.t
             guard let id = rig.ids.dropFirst().first(where: { under[$0] != nil }) else { continue }
             let run = failedRun(id, t.addingTimeInterval(-60)), gone = t.addingTimeInterval(3600)
