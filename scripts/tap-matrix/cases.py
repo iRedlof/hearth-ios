@@ -2496,7 +2496,41 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertEqual(TapMatrix.harnessFault("SETUP: y", mute), "SETUP: y")
         XCTAssertEqual(TapMatrix.silentNote(wrong, mute), " LOG FAULT: x"); XCTAssertEqual(TapMatrix.silentNote("LOG FAULT: x", mute), ""); XCTAssertEqual(TapMatrix.silentNote(wrong, none), "")
         XCTAssertEqual(TapMatrix.setupSend(mute, declared: []), "SETUP: x"); XCTAssertNotNil(TapMatrix.placementSent(mute)); XCTAssertNil(TapMatrix.placementSent(none))
-        XCTAssertNotNil(TapMatrix.silentSince(judged: none, now: mute)); XCTAssertNil(TapMatrix.silentSince(judged: mute, now: mute))
+        // After the verdict each is charged by when it was opened, not by when it was logged (2026-12-24, the times are that day's).
+        func quiet(_ opened: Double?) -> [String: Any] {{ ["kind": "noRequest", "t": 90.0].merging(opened.map {{ ["opened": $0] }} ?? [:]) {{ $1 }} }}
+        func reset(_ t: Double) -> [String: Any] {{ ["kind": "control", "stage": "B-idle", "t": t] }}
+        func start(_ t: Double) -> [String: Any] {{ ["kind": "event", "event": ["kind": "scope", "scope": "s"], "t": t] }}
+        func home(_ t: Double, by agent: String = "Hearth/1 CFNetwork") -> [String: Any] {{
+            ["kind": "request", "method": "GET", "path": "/api/hearth_brain/sandbox/phone/snapshot", "headers": ["User-Agent": agent], "t": t] }}
+        func since(_ entries: [[String: Any]], judged: Int = 0, open: Int = 0) -> SilentConnections {{ .init(entries: entries, judged: judged, open: open) }}
+        let day = [reset(26.33), start(27.99), home(28.52), quiet(28.97), home(29.12)]
+        XCTAssertNil(since(day).tapFault, "one of Hearth's next start was charged to the tap before"); XCTAssertNil(since(day).stepFault)
+        XCTAssertEqual(since(day).note, "1 connection(s) without a request, opened 0.98 s after Hearth's start; Hearth read the home after them: true")
+        for (entries, why) in [([quiet(20), reset(26), start(28), home(29)], "between the tap and the reset"), ([reset(26), quiet(27), start(28), home(29)], "after the reset, before the start"),
+                               ([reset(26), start(28), home(29), quiet(20)], "opened before the reset and logged after the start"), ([quiet(20)], "no reset"), ([start(18), quiet(20)], "a start without a reset"),
+                               ([start(18), reset(26), quiet(27), home(29)], "only an older start"), ([reset(26), start(28), reset(30), quiet(31), start(32), home(33)], "a second reset, before its start"),
+                               ([reset(26), start(28), quiet(nil), home(29)], "no opening time"), ([["kind": "control", "probe": 200, "t": 26.0], start(28), quiet(29), home(30)], "a control that isn't a reset")] {{
+            XCTAssertEqual(since(entries).tapFault, "LOG FAULT: not judged: 1 connection(s) after the verdict brought no request", why); XCTAssertNil(since(entries).note, why)
+        }}
+        // The limit after the start, on both sides; with two starts after one reset the first one counts.
+        XCTAssertNil(since([reset(26), start(28), quiet(32.99), home(34)]).tapFault, "4.99 s after the start")
+        XCTAssertEqual(since([reset(26), start(28), quiet(33), home(34)]).ofTheNextStep, [5], "exactly at the limit")
+        XCTAssertNotNil(since([reset(26), start(28), quiet(33.01), home(34)]).tapFault, "5.01 s after the start was excused"); XCTAssertNil(since([reset(26), start(28), quiet(79.1), home(88)]).note)
+        XCTAssertEqual(since([reset(26), start(28), start(30), quiet(31), home(32)]).ofTheNextStep, [3], "counted from the second start")
+        XCTAssertNotNil(since([reset(26), start(28), start(32), quiet(33.5), home(34)]).tapFault, "a second start without a reset gave new time")
+        XCTAssertNotNil(since([reset(26), start(28), home(29)], open: 1).tapFault, "one still open was lost")
+        XCTAssertNil(since(day + [reset(40), start(42), home(43)]).tapFault, "a later reset took a start's own connection from it")
+        // Before a method's first tap: the same, said of nobody's tap.
+        XCTAssertNil(since(day).setupFault); XCTAssertNil(since([]).setupFault)
+        for early in [since([quiet(27)] + day), since(day, open: 1), since([reset(26), quiet(27), start(28), home(29)])] {{
+            XCTAssertEqual(early.setupFault, "LOG FAULT: not judged: 1 connection(s) of the set-up brought no request, not at Hearth's start")
+        }}
+        let both = since([quiet(20)] + day); XCTAssertNotNil(both.tapFault, "the next step's hid the tap's"); XCTAssertNotNil(both.note, "the tap's hid the next step's")
+        for (entries, why) in [([reset(26), start(28), home(28.5), quiet(29)], "the home was read only before it"), ([reset(26), start(28), quiet(29), home(30, by: "HearthWidgets/1 CFNetwork")], "a widget's read"),
+                               ([reset(26), start(28), quiet(29), home(30), quiet(31)], "only before the last one")] {{
+            XCTAssertNil(since(entries).tapFault, why); XCTAssertNotNil(since(entries).stepFault, "a missing request of the next step was hidden: " + why)
+        }}
+        XCTAssertEqual(since([quiet(20)], judged: 1), since([]), "one the verdict had already seen was charged twice"); XCTAssertNil(since([]).tapFault); XCTAssertNil(since([]).note)
         XCTAssertFalse(TapMatrix.isQuiet(front: "springboard", unread), "an unread log was quiet")
         XCTAssertFalse(TapMatrix.appNoSendPass(unread)); XCTAssertFalse(TapMatrix.appReadsPass(unread))
         XCTAssertFalse(unread.matches(["command": "x", "count": 0]), "an unread log matched")

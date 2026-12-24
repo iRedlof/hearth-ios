@@ -108,6 +108,7 @@ final class TapMatrix {
         let mine = groups.filter { $0["method"] as? String == method }
         XCTAssertFalse(mine.isEmpty, "cases.json has no group for \(method)")
         if !mine.contains(where: { $0["neverAsked"] as? Bool == true }) { answerHearthPermissions(wait: 1) }   // there the ask is the case's own
+        heardTo = stubSeq()
         for group in mine { runGroup(group) }
     }
 
@@ -120,7 +121,8 @@ final class TapMatrix {
         if launches > Render.maxLaunchesPerTest {
             record(gid: method, row: "*", target: "app launches", pass: false, detail: "\(launches) launches, at most \(Render.maxLaunchesPerTest)")
         }
-        let end: [String: Any] = ["method": method, "count": written, "failed": failed, "unexpected": failures.count, "launches": launches]
+        var end: [String: Any] = ["method": method, "count": written, "failed": failed, "unexpected": failures.count, "launches": launches]
+        if !silentSetup.isEmpty { end["setup"] = silentSetup }
         if let data = try? JSONSerialization.data(withJSONObject: end, options: [.sortedKeys]), let line = String(data: data, encoding: .utf8) {
             NSLog("TAPMATRIX-END %@", line)
         }
@@ -5560,6 +5562,9 @@ final class TapMatrix {
     private var onIsland = false
     /// How far apart an early tap came on the Lock Screen, and how each link of a case with `links` came: said with the case's result.
     private var earlyGap = "", linksCame = ""
+    /// Connections of the set-up without a request (`SilentConnections.note`): the next result's own field "setup", never its detail, which
+    /// other scripts read; after the last result, the method's end line.
+    private var silentSetup: [String] = []
     /// Set while `runCompact` runs: its taps aren't checked in a picture, and each of its results says so.
     private var onClosedIsland = false
     /// The Island's keys as last read, on the screen (`tap` checks that they are drawn there).
@@ -7131,11 +7136,22 @@ final class TapMatrix {
         last.unproven.map { sealed?.contains($0) == true ? "" : " LOG FAULT: \($0)" } ?? ""
     }
 
-    /// Connections that ended without a request between a verdict's read and the next case: they belong to the tap judged last.
-    static func silentSince(judged: StubLog, now: StubLog) -> String? {
-        let count = { (log: StubLog) in log.entries.filter { $0["kind"] as? String == "noRequest" }.count }
-        return count(now) > count(judged) ? "LOG FAULT: not judged: \(count(now) - count(judged)) connection(s) after the verdict brought no request" : nil
+    /// The log since a verdict, once no connection is open that hasn't said what it wants, and how many still are after `silentLimit`:
+    /// only an ended one says when it was opened.
+    private func settledLog(since seq: Int) -> (log: StubLog, open: Int) {
+        let began = Date(), until = began.addingTimeInterval(Self.silentLimit)
+        while true {
+            let answer = seq < 0 ? nil : stubGet("/_stub/log?since=\(seq)"), log = Self.readLog(answer, since: seq)
+            let open = answer?["waiting"] as? Int ?? 1   // not said: never taken for none
+            if !log.readable || open == 0 || Date() > until {
+                let waited = Date().timeIntervalSince(began)
+                if waited > 1 { NSLog("TAPMATRIX-SETTLED after %.1f s: %d connection(s) still without a request", waited, open) }
+                return (log, open)
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
     }
+    static let silentLimit: TimeInterval = 22   // stub_server.py's SILENT_S (20), then it logs the connection itself
 
     static func logFault(_ log: StubLog) -> String? { log.readable ? log.unproven : "the stub's log couldn't be read" }
 
@@ -7404,20 +7420,53 @@ final class TapMatrix {
     /// harness made since may re-check the plugs once.
     @discardableResult
     private func caseStart() -> Int {
-        guard let tap = judgedTap else { return stubSeq() }
+        guard let tap = judgedTap else { return setUpStart() }
         judgedTap = nil
         if tap.gid == runningGroup { longestListen = max(longestListen, Date().timeIntervalSince(tap.at)) }   // a new group's set-up is no measure
-        let now = stubLog(since: tap.seq)
+        let (now, open) = settledLog(since: tap.seq)
         var allowed = tap.rechecks
         allowed.app += launches - tap.launches
-        if let fault = Self.sealFault(judged: tap.log, last: now, was: tap.rechecks, now: allowed) ?? Self.silentSince(judged: tap.log, now: now) ?? unplannedRead(after: tap, in: now) {
+        let silent = SilentConnections(entries: now.entries, judged: tap.log.entries.count, open: open)
+        if let fault = Self.sealFault(judged: tap.log, last: now, was: tap.rechecks, now: allowed) ?? silent.tapFault ?? unplannedRead(after: tap, in: now) {
             let next = currentCase
             currentCase = nil   // charged to the last tap, not to the case about to start
             record(gid: tap.gid, row: tap.row, target: "\(tap.target) (after its verdict)", pass: false, detail: fault)
             currentCase = next
         }
-        return now.readable ? now.end : stubSeq()
+        say(silent, fault: silent.stepFault, target: "set-up after \(tap.target)")   // after the tap's row: it isn't the tap's
+        heardTo = now.readable ? now.end : stubSeq()
+        return heardTo
     }
+
+    /// Where a case starts with no tap judged before it, a method's first above all: its set-up's connections without a request are nobody's
+    /// tap, and are said or red like any other's.
+    private func setUpStart() -> Int {
+        let (now, open) = settledLog(since: heardTo)
+        guard now.readable else {
+            setUpRow("LOG FAULT: the stub's log couldn't be read", target: "set-up")
+            heardTo = stubSeq(); return heardTo
+        }
+        let silent = SilentConnections(entries: now.entries, judged: 0, open: open)
+        say(silent, fault: silent.setupFault ?? silent.stepFault, target: "set-up")
+        heardTo = now.end
+        return heardTo
+    }
+
+    private func say(_ silent: SilentConnections, fault: String?, target: String) {
+        if let note = silent.note { NSLog("TAPMATRIX-SETUP %@", note); silentSetup.append(note) }
+        if let fault { setUpRow(fault, target: target) }
+    }
+
+    /// A failed row of its own: neither the last tap's nor a verdict on the next.
+    private func setUpRow(_ fault: String, target: String) {
+        let next = currentCase
+        currentCase = nil
+        record(gid: runningGroup, row: "*", target: target, pass: false, detail: fault)
+        currentCase = next
+    }
+
+    /// Up to where in the log every connection without a request has been charged.
+    private var heardTo = -1
 
     /// A mark: where the judged part starts, and what the set-up steps sent until exactly there.
     private func mark(since: Int, step: [String: Any]) -> Int {
@@ -7487,6 +7536,7 @@ final class TapMatrix {
             if !gaps.isEmpty { entry["tapGaps"] = gaps }
         }
         if let facts { entry["facts"] = facts }
+        if !silentSetup.isEmpty { entry["setup"] = silentSetup; silentSetup = [] }
         if config.onlyCases != nil { entry["practice"] = "named cases only, no sweep" }   // record.py refuses it
         else if !config.trial.isEmpty { entry["practice"] = "trial: " + config.trial.sorted().joined(separator: ",") }
         written += 1

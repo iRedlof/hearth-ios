@@ -334,11 +334,46 @@ starts = {n: fun(n).count("caseStart()") for n in ("runCase", "discover", "runLi
 assert starts == {"runCase": 1, "discover": 3, "runLiveActivity": 2, "runApp": 1, "runDeepLinks": 1, "finish": 1}, starts
 names = [(m.start(), m.group(1)) for m in re.finditer(r"\n    (?:private |static )*func (\w+)", eng)]
 readers = {[n for at, n in names if at < m.start()][-1] for m in re.finditer(r"stubSeq\(\)", eng)}
-assert readers == {"stubSeq", "quietLog", "seedStage", "caseStart", "sentWhile", "runProbe", "runWidget", "mark", "resetAlarm"}, (readers, "a case that starts at a new read of the log")
-b = fun("caseStart"); assert b.count("stubLog(since: tap.seq)") == 1 and "return now.readable ? now.end : stubSeq()" in b and "record(gid: tap.gid, row: tap.row" in b
+assert readers == {"stubSeq", "quietLog", "seedStage", "caseStart", "sentWhile", "runProbe", "runWidget", "mark", "resetAlarm", "run", "setUpStart"}, (readers, "a case that starts at a new read of the log")
+b = fun("caseStart"); assert b.count("settledLog(since: tap.seq)") == 1 and "heardTo = now.readable ? now.end : stubSeq()\n        return heardTo" in b and "record(gid: tap.gid, row: tap.row" in b
 v = fun("verdictFault"); assert v.index("Self.undeclared(") < v.index("?? last.unproven"), "a wrong command could be taken for a case that wasn't judged"
 assert fun("provenLog").index('stubPost("/_stub/probe"') < fun("provenLog").index("/_stub/log?since="), "the log is read before the probe"
-assert fun("finish").index("caseStart()") < fun("finish").index("TAPMATRIX-END")
+assert fun("finish").index("caseStart()") < fun("finish").index("silentSetup") < fun("finish").index("TAPMATRIX-END")
+# A connection without a request after a verdict: charged by when it was opened, none lost while it is open, none unsaid.
+assert "judged: tap.log.entries.count, open: open)" in b and "?? silent.tapFault ??" in b and b.index("silent.tapFault") < b.index("say(silent, fault: silent.stepFault") < b.index("heardTo = now.readable")
+s = fun("settledLog"); assert 'answer?["waiting"] as? Int ?? 1' in s and "!log.readable || open == 0 || Date() > until" in s and "silentSetup" not in fun("record")
+w = fun("write"); assert 'entry["setup"] = silentSetup; silentSetup = []' in w and w.index("silentSetup") < w.index("written += 1") and "silentSetup.append(note)" in fun("say")
+f = fun("setUpStart"); assert "settledLog(since: heardTo)" in f and "silent.setupFault ?? silent.stepFault" in f and "guard let tap = judgedTap else { return setUpStart() }" in b and fun("run").index("heardTo = stubSeq()") < fun("run").index("runGroup(group)")
+silent_s = int(re.search(r"^SILENT_S = (\d+)", open("scripts/tap-matrix/stub_server.py").read(), re.M)[1]); assert float(re.search(r"silentLimit: TimeInterval = (\d+)", eng)[1]) > silent_s, "asked for less long than the stub waits"
+# What the readers of the results make of it: the field "setup" (a result's, the end line's) changes nothing, the set-up's own row fails the run.
+import importlib; sys.path.insert(0, "scripts/tap-matrix"); mr, cr, st = (importlib.import_module(n) for n in ("method_results", "ci_runs", "stop_rule"))
+def reads(end=None, *rows):
+    rows = [dict(r, n=i + 1) for i, r in enumerate(rows)]; bad = sum(r["result"] == "failed" for r in rows)
+    end = dict({"method": "testX", "count": len(rows), "failed": bad, "unexpected": bad, "launches": 1}, **(end or {}))
+    return mr.reconcile("testX", ["TAPMATRIX-RESULT " + json.dumps(r) for r in rows] + ["TAPMATRIX-END " + json.dumps(end)], [json.dumps(r) for r in rows], 65 if bad else 0)
+fine = {"group": "g", "row": "R", "result": "passed", "detail": "sent"}; said = ["1 connection(s) without a request, opened 0.98 s after Hearth's start; Hearth read the home after them: true"]
+assert reads(None, fine)[1] == [] and reads({"setup": said}, dict(fine, setup=said))[1] == [], "the set-up's note is taken for a fault"
+own = {"group": "g", "row": "*", "target": "set-up", "result": "failed", "detail": "LOG FAULT: not judged: 1 connection(s) of the set-up brought no request, and Hearth didn't read the home after them"}
+assert reads(None, fine, own)[1] == [] and cr.NOT_JUDGED.match(own["detail"]) and not st.said_wrong([own]) and not st.said_wrong([dict(own, setup=said)]), "the set-up's row isn't read as it is"
+def recorded(*rows):   # record.py itself, in a repository of its own: a full, clean run of one case
+    with tempfile.TemporaryDirectory() as d:
+        put = lambda path, x: (os.makedirs(os.path.dirname(f"{d}/{path}"), exist_ok=True), open(f"{d}/{path}", "w").write(x if isinstance(x, str) else json.dumps(x)))
+        for n in ("record", "symptoms", "tile_times"): put(f"scripts/tap-matrix/{n}.py", open(f"scripts/tap-matrix/{n}.py").read())
+        put("docs/tap-matrix/intent-table.json", {"rows": [{"id": "R", "flag": "OK"}]}); put("docs/tap-matrix/intent-table.md", "t"); put("docs/tap-matrix/known-failing.json", {"rows": {}})
+        put("docs/tap-matrix/cases.json", {"groups": [{"id": "g", "method": "testX", "cases": [{"id": "g#0", "row": "R"}]}], "notAutomated": {}})
+        git = lambda *a: subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@e", *a], check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q"); git("add", "-A"); git("commit", "-qm", "x"); sha, h = git("rev-parse", "HEAD"), "a" * 64
+        rows = [dict(r, n=i + 1, method="testX") for i, r in enumerate(rows)]
+        put("o/r", "".join(json.dumps(r) + "\n" for r in rows)); put("o/m", {"method": "testX", "rc": 0, "watchdog": False, "stored": len(rows), "faults": 0}); put("o/e", "testX\n")
+        put("o/c", {"anchors": 1, "unmapped": 0, "stagesCovered": 1, "problems": []}); put("o/k", {"clean": True})
+        put("o/b", {"builtFrom": sha, "tree": git("rev-parse", "HEAD^{tree}"), "app": h, "widgets": h, "testBundle": h})
+        subprocess.run([sys.executable, "-I", f"{d}/scripts/tap-matrix/record.py", "--sha", sha, "--results", f"{d}/o/r", "--coverage", f"{d}/o/c", "--out", f"{d}/o/out", "--build", f"{d}/o/b",
+                        "--mode", f"{d}/o/k", "--methods", f"{d}/o/m", "--expected-methods", f"{d}/o/e"], capture_output=True, text=True)
+        out = json.load(open(f"{d}/o/out")); return out["result"], [x["target"] for x in out["harnessFaults"]]
+good = dict(fine, case="g#0", target="a", outcome="noop", facts={"sent": [], "opens": [], "rechecks": []})
+assert recorded(good) == ("passed", []) == recorded(dict(good, setup=said)), (recorded(good), "the set-up's note changes the record")
+assert recorded(good, own) == ("failed", ["set-up"]), "a set-up row that failed let the record pass, though every method ended with 0"
+print("ok   evidence: a connection of the set-up without a request is kept beside the result and changes no verdict; the set-up's own row fails the record")
 print("ok   evidence: every case starts exactly where the last read of the log ended; what falls between is the last tap's")
 # The group's own widget (D, G) and every Lock Screen key (F).
 assert "widgetIdentity = group[" in fun("runWidget") and "Self.pick(" in fun("widget") and "widgetFault = " in fun("widget")
