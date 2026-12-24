@@ -153,6 +153,16 @@ struct ArmNewerCommandTests {
         #expect(try house.store.hearthArm(Self.panel) == nil)
     }
 
+    @Test("Then its alert says \"wasn't sent\", unless the first Arm had left (QA-395)", arguments: [false, true])
+    func lateIsntSent(_ first: Bool) async throws {
+        let house = House(), arm = try house.failedArm(sent: first), asked = Seen()
+        let before = try house.store.snapshot().armCheck
+        #expect(try await Self.send(arm, house, inTime: { asked.add(""); return asked.lines.count == 1 }) == 0)
+        #expect(try house.store.snapshot().armCheck == before)
+        let check = try #require(try house.store.endArmCheck(expectedScope: "home", operationID: arm.id, armed: false))
+        #expect(ArmSafetyText.alert(.notArmed, action: check.action, sent: check.sent)?.title == (first ? "Home alarm won't arm (Home)" : "Arm wasn't sent"))
+    }
+
     @Test("Too late, or another account's: it isn't sent, isn't kept, and isn't told as sent")
     func notAllowed() async throws {
         let late = House(), arm = try late.failedArm(sent: false)
