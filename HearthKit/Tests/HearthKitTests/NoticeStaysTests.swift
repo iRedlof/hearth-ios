@@ -44,6 +44,8 @@ struct NoticeStaysTests {
 
         func removeShown() { lock.withLock { if showing != nil { _gaps += 1 }; showing = nil } }
         func cancel() { lock.withLock { coming = nil } }
+        /// The one still to come has its time.
+        func comesDue() { lock.withLock { if let coming { showing = coming; _shown.append(coming) }; coming = nil } }
         func add(_ words: String, _ after: TimeInterval?) async {
             let number = lock.withLock { _handed += 1; return _handed }
             if number == 1, slow == .takesLate { await held() }
@@ -162,6 +164,28 @@ struct NoticeStaysTests {
         ios.answers()
         await Self.until { ios.done == 1 && ios.pending == nil }
         #expect(ios.shown == nil && ios.pending == nil && ios.alerts.isEmpty)
+    }
+
+    /// Nothing said how the Disarm ended, its notice showed at its time, and a reading counted it as shown. iOS answers for it only
+    /// now: it isn't told again.
+    @Test func oneThatShowedAtItsTimeIsntToldAgain() async throws {
+        let ios = Ios(slow: .answersLate), folder = Folder()
+        ios.folder = folder
+        let runs = GoodnightRunStore(directory: folder.url), alert = ios.alert
+        let check = try #require(alert.recordDisarm(House.panel, home: "home", store: runs, now: House.tap))
+        let first = Task { await alert.schedule(check, runs, now: House.tap) }
+        await Self.until { ios.pending != nil }
+        #expect(ios.pending == Self.asked && ios.alerts.isEmpty)
+        alert.disarmSent(before: "armed_night", store: runs, now: House.tap.addingTimeInterval(1))
+        #expect(await alert.disarmEnded(nil, after: nil, store: runs, now: House.tap.addingTimeInterval(90)) == .told)
+        ios.comesDue()
+        await alert.settle(by: nil, home: "home", store: runs, now: House.tap.addingTimeInterval(130))
+        let counted = try #require(try runs.check())
+        #expect(counted.shown && counted.disarm?.isGoing == true)
+        ios.answers()
+        await first.value
+        #expect(ios.alerts == [Self.asked] && ios.handed == 1, "\(ios.alerts)")
+        #expect(ios.shown == Self.asked && ios.gaps == 0)
     }
 
     /// iOS may end Hearth at any moment: while it asks and right before iOS gets the new one, the old one is still showing.
