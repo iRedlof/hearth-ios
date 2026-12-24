@@ -536,7 +536,6 @@ struct ThermostatProvider: TimelineProvider {
     private static func entries(from entry: ThermostatEntry, now: Date = .now) -> [ThermostatEntry] {
         guard let payload = entry.payload,
               let choices = ThermostatInlinePickerStore.choices(for: payload.snapshot, now: now) else { return [entry] }
-        ThermostatInlinePickerStore.noteDrawn()
         return [ThermostatEntry(payload: payload, inlineChoices: choices),
                 ThermostatEntry(payload: payload, date: choices.expiresAt)]
     }
