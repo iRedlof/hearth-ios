@@ -77,7 +77,8 @@ enum HouseNotify {
     }
 
     /// Shows `body` `seconds` from now (nil: at once), in place of any notification with this id.
-    /// Returns once the system has it, so it comes even if this process ends right after.
+    /// Returns once the system has it, so it comes even if this process ends right after. With notifications denied it
+    /// isn't handed over (`NoticeHandover`), and the one before goes.
     static func replace(id: String, title: String, body: String, after seconds: TimeInterval?) async {
         let content = UNMutableNotificationContent()
         content.title = title
@@ -85,10 +86,17 @@ enum HouseNotify {
         content.sound = .default
         let trigger = seconds.map { UNTimeIntervalNotificationTrigger(timeInterval: max(1, $0), repeats: false) }
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id])
-        do {
-            try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
-        } catch {
-            logger.error("Failed to schedule notification \(id, privacy: .public): \(error)")
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+        let handed = await NoticeHandover.handOver(denied: { await authorizationStatus() == .denied }) {
+            do {
+                try await UNUserNotificationCenter.current().add(request)
+            } catch {
+                logger.error("Failed to schedule notification \(id, privacy: .public): \(error)")
+            }
+        }
+        if !handed {
+            cancel(ids: [id])      // an older one must not come once notifications are allowed again
+            logger.notice("notification \(id, privacy: .public) not handed over: denied")
         }
     }
 
