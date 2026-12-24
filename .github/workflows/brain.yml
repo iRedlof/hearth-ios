@@ -43,6 +43,7 @@ on:
       - "scripts/brain-promote.sh"
       # The release-script tests read its check list.
       - "scripts/brain-e2e.sh"
+      - "scripts/brain-e2e/lib/parts.sh"
       - ".github/workflows/brain.yml"
   push:
     branches:
@@ -55,6 +56,7 @@ on:
       - "scripts/brain-promote.sh"
       # The release-script tests read its check list.
       - "scripts/brain-e2e.sh"
+      - "scripts/brain-e2e/lib/parts.sh"
       - ".github/workflows/brain.yml"
   # Manual recovery of a publish (the publish job still runs on main only).
   workflow_dispatch:
