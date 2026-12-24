@@ -86,6 +86,7 @@ public final class CardDisarm: @unchecked Sendable {
 
     /// Waits for Hearth's own Arm to end. nil: none can still arm the panel, so the Disarm goes as always.
     public func lateArm(_ entityID: String) async throws -> LateArm? {
+        for given in lock.withLock({ self.alerts }) { await given.value }
         // Counted too: a clock set back while it waits can't make it longer.
         let most = Int(HearthArm.expires / Self.interval)
         var looks = most
