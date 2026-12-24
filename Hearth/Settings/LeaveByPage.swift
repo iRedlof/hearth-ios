@@ -3,7 +3,7 @@ import HearthKit
 import EventKit
 import UserNotifications
 
-/// Leave-by settings page — checks before you go.
+/// Leave-by settings page — a reminder before you go.
 /// Enables the feature, sets minutes-before timing, shows privacy notes, and handles calendar and notification permissions.
 @MainActor
 struct LeaveByPage: View {
@@ -23,7 +23,7 @@ struct LeaveByPage: View {
     }
 
     var body: some View {
-        HearthPage("Leave-by", subtitle: "Checks the house before you go") {
+        HearthPage("Leave-by", subtitle: "Reminds you before you go") {
             Group {
                 // Enable toggle
                 HearthGroup {
@@ -33,7 +33,7 @@ struct LeaveByPage: View {
                         title: "Leave-by",
                         subtitle: calendarRowSubtitle(enabled: enabled, canRead: canRead,
                                                       onDetail: "\(minutesBefore) min before events",
-                                                      offDetail: "checks the house before events")
+                                                      offDetail: "reminds you before events")
                     ) {
                         // Off until Hearth can read the calendar; turning it on asks first.
                         HearthSwitch(isOn: Binding(
@@ -71,8 +71,10 @@ struct LeaveByPage: View {
                 }
 
                 // Description
-                HearthFootnote("Before an event with a place, Hearth checks Home alarm, Front door and Hallway thermostat. It asks before it arms, locks or sets Eco; nothing runs until you confirm.",
+                HearthFootnote("Before an event with a place, Hearth reminds you to check the alarm, locks and thermostat.",
                                icon: "figure.walk")
+
+                HearthFootnote("Hearth reads your calendar when you open the app.", icon: "calendar")
 
                 // Minutes before chips (only when enabled)
                 if enabled && canRead {
@@ -144,7 +146,7 @@ struct LeaveByPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, HearthMetrics.labelInset)
 
-            HearthFootnote("Dentist 3:00 → check 2:40")
+            HearthFootnote("Dentist 3:00 → reminder 2:40")
         }
     }
 
