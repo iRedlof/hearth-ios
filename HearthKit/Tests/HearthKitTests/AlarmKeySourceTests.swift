@@ -128,7 +128,7 @@ struct AlarmKeySourceTests {
         #expect(try Self.member("struct DoorCheckAgainIntent", in: Self.source("Shared/DoorActionIntent.swift")).contains("noteTap(in: .garage, at: .now)"))
         let card = try Self.source("Shared/AlarmBeaconView.swift")
         #expect(card.components(separatedBy: "WidgetRefreshIntent(").count == card.components(separatedBy: "WidgetRefreshIntent(Self.kind, in: .panel)").count)
-        #expect(try Self.source("Shared/WidgetRefreshIntent.swift").contains("if let place = AlarmKeyPlace(rawValue: place) { AlarmLiveSnapshot.noteTap(in: place, at: .now) }"))
+        #expect(try Self.source("Shared/WidgetRefreshIntent.swift").contains("if let place = AlarmKeyPlace.tapped(place) { AlarmLiveSnapshot.noteTap(in: place, at: .now) }"))
         // The header's ↻ is somewhere else on the card.
         #expect(try !Self.source("Shared/BeaconFreshness.swift").contains("in: .panel"))
     }

@@ -65,6 +65,20 @@ final class AlarmKeyHome {
     /// A tap on "Check again" there: it reads the house, sends nothing, and is kept as that place's last tap.
     func checkAgain(_ place: AlarmKeyPlace, at seconds: TimeInterval) throws { _ = try store.noteAlarmTap(in: place, at: Self.at(seconds)) }
 
+    /// A tap on the header's ↻ (`WidgetRefreshIntent` without a place) or on the panel's Check again (with it).
+    func refresh(named place: String, at seconds: TimeInterval) throws {
+        if let place = AlarmKeyPlace.tapped(place) { try checkAgain(place, at: seconds) }
+    }
+
+    /// The store can't be written while `body` runs.
+    func whileUnwritable(_ body: () throws -> Void) throws {
+        let lock = url.appendingPathComponent("ha-state.lock")
+        try FileManager.default.removeItem(at: lock)
+        try FileManager.default.createDirectory(at: lock, withIntermediateDirectories: false)
+        defer { do { try FileManager.default.removeItem(at: lock) } catch { print("fixture not restored: \(error)") } }
+        try body()
+    }
+
     /// Ends the command in `place` as its runtime does when the live read finds the house already so.
     func end(_ place: AlarmKeyPlace, _ id: String, at seconds: TimeInterval, error: String? = nil) throws {
         let now = Self.at(seconds), scope = "fixture"
@@ -247,6 +261,11 @@ struct AlarmNewKeyTests {
         #expect(try disarmAppears("triggered", tapped: 4.9).tap(.panel, at: 5.1) != nil)
         #expect(try disarmAfterArm("triggered").tap(.panel, at: 4.4) != nil)
         #expect(try disarmAfterArm("triggered", workingDrawn: false).tap(.panel, at: 4) != nil)
+        // The siren after an own Arm: the first tap on the new Disarm goes out, and only once.
+        let siren = try disarmAfterArm("triggered")
+        let sent = try #require(try siren.tap(.panel, at: 4.5))
+        #expect(try siren.tap(.panel, at: 4.9) == nil)
+        #expect(try siren.store.snapshot().alarmOperation?.id == sent)
     }
 
     /// Arm home tapped on the card at 0, "Working…" drawn or not, and Disarm in its place from 4 s.
@@ -319,13 +338,46 @@ struct AlarmNewKeyTests {
         #expect(try home.tap(.panel, at: 5.1) != nil)
     }
 
-    @Test("A tap in another place, or one timed after this one, never holds Disarm back")
-    func unclearTap() throws {
-        let elsewhere = try disarmAppears("triggered", tapped: nil)
-        try elsewhere.checkAgain(.door, at: 4.9)
-        try elsewhere.checkAgain(.garage, at: 4.9)
-        #expect(try elsewhere.tap(.panel, at: 5.1) != nil)
-        #expect(try disarmAppears("triggered", tapped: 900).tap(.panel, at: 5.1) != nil)
+    /// Not "triggered" in these: then nothing is refused, and they would show nothing.
+    @Test("A tap on the door's or the garage's key never holds a new Disarm back", arguments: [AlarmKeyPlace.door, .garage])
+    func tapElsewhere(place: AlarmKeyPlace) throws {
+        let home = try disarmAppears("armed_away", tapped: nil)
+        try home.checkAgain(place, at: 4.9)
+        #expect(try home.tap(.panel, at: 5.1) != nil)
+    }
+
+    @Test("A tap on the header's arrow never holds a new Disarm back; one on the panel's Check again does")
+    func arrow() throws {
+        let arrow = try disarmAppears("armed_away", tapped: nil)
+        try arrow.refresh(named: "", at: 4.9)
+        #expect(try arrow.tap(.panel, at: 5.1) != nil)
+        let key = try disarmAppears("armed_away", tapped: nil)
+        try key.refresh(named: "panel", at: 4.9)
+        #expect(try refused(key, .panel, at: 5.1))
+    }
+
+    @Test("A tap timed after this one, as after a clock change, never holds Disarm back")
+    func laterTap() throws {
+        #expect(try disarmAppears("armed_away", tapped: 900).tap(.panel, at: 5.1) != nil)
+    }
+
+    @Test("A tap whose time couldn't be saved holds neither Disarm nor Stop back")
+    func tapNotSaved() throws {
+        let home = try disarmAppears("armed_away", tapped: nil)
+        try home.whileUnwritable { #expect(throws: (any Error).self) { try home.checkAgain(.panel, at: 4.9) } }
+        #expect(try home.tap(.panel, at: 5.1) != nil)
+        // The tap itself can't be noted: nil goes to the store, as `AlarmLiveSnapshot.noteTap` gives it.
+        let other = try disarmAppears("armed_away", tapped: 4.9), card = other.card
+        #expect(try other.store.beginAlarmOperation(expectedScope: card.requestScope, expectedRevision: card.alarmRevision,
+            entityID: AlarmKeyHome.panel, action: "disarm", now: AlarmKeyHome.at(5.1), tappedAt: AlarmKeyHome.at(5.1), lastTap: nil) != nil)
+        let garage = AlarmKeyHome()
+        try garage.draw(at: -600)
+        _ = try #require(try garage.tap(.garage, at: 0))
+        try garage.draw(at: 0.1)
+        let row = try #require(garage.card.garage)
+        #expect(try garage.store.beginDoorOperation(expectedScope: garage.card.requestScope, expectedRevision: row.actionRevision,
+            entityID: AlarmKeyHome.garage, action: "stop", replacingID: row.replacingOperation, now: AlarmKeyHome.at(0.4),
+            tappedAt: AlarmKeyHome.at(0.4), lastTap: nil) != nil)
     }
 
     @Test("Tapped again and again, Disarm waits a second at most: drawing it again, the next state or a refused tap never adds to it")

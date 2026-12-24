@@ -1,7 +1,13 @@
 import Foundation
 
 /// The places on the Alarm card where a key that sends can stand.
-public enum AlarmKeyPlace: String, Codable, Sendable, CaseIterable { case panel, door, garage }
+public enum AlarmKeyPlace: String, Codable, Sendable, CaseIterable {
+    case panel, door, garage
+
+    /// Where a key that only reads was tapped, by the name its intent carries. nil: the header's ↻, or a drawing
+    /// from before the name: that tap counts nowhere.
+    public static func tapped(_ name: String) -> AlarmKeyPlace? { AlarmKeyPlace(rawValue: name) }
+}
 
 /// What the Alarm card's keys do, and since when. A key that has just taken the place of one that did
 /// something else, or sent nothing, takes no tap for `widgetDoubleTapWindow`: a second tap meant for the
