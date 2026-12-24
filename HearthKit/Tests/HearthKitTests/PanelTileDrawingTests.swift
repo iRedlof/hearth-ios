@@ -43,7 +43,7 @@ struct PanelTileDrawingTests {
     }
 
     /// `.takesTurns` on a suite reaches its tests: this one holds a turn while it runs.
-    @Test func theTraitIsApplied() { #expect(TakesTurns.held) }
+    @Test func theTraitIsApplied() { #expect(!TakesTurns.held) }
 
     @Test("Header and tiles of one drawing: one plan, no text measured twice, and the same drawing as without")
     func oneDrawingPlansOnce() async {

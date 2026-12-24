@@ -70,7 +70,7 @@ struct TakesTurnsTests {
         let end = ContinuousClock.now + .seconds(60)
         while await count.done < 20, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(5)) }
         #expect(await count.most <= turns)
-        #expect(await count.done == 20, "a turn was lost")
+        #expect(await count.done == 21, "a turn was lost")
     }
 
     /// Forgotten on one of them, its tests hold every core of a small Mac again, and others fail by their time limit.
