@@ -13,6 +13,9 @@ public enum CpBrainText {
     public static let brainNoLocation = "Choose a location on the Hearth Brain page first"
     /// The brain has no account for this install (409 `not-bound`): set it up in Settings.
     public static let notLinked = HaBrainText.notBound
+    /// The brain's note on a command ChargePoint confirmed when no read could then show the result
+    /// (`ReReadRetry.couldNotConfirm`, brain 0.3.14): the command itself went through. Matched exactly.
+    static let confirmedNotRead = "Couldn't confirm with ChargePoint · check the card"
     /// The rail's line on the last card when the brain can't be read (the phone's failed check).
     public static let unreachableLine = "No answer · Refresh to retry"
     public static let notAllowedLine = "Not allowed · Refresh to retry"

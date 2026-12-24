@@ -132,14 +132,15 @@ public func cpConfirmFindingLine(_ step: CpConfirmStep) -> String {
 /// until the deadline, then no answer.
 public func cpConfirmSendPhase(_ sending: CpConfirmSending, feedback: CpBrainCommandFeedback?, now: Date,
                                readingAfter: String? = nil, corrected: CpBrainCorrection? = nil) -> CpConfirmSendPhase {
-    // The brain's re-read did not bear its "done" out (brain 0.3.12, `corrected`): the failure, with Try again.
-    if let corrected, corrected.requestId.lowercased() == sending.requestId.lowercased() {
-        return .failed(corrected.note)
-    }
+    // The brain's re-read did not bear its "done" out (brain 0.3.12, `corrected`): the failure, with Try again. A re-read
+    // that could not be made bears out nothing either way: ChargePoint said yes, so the step never says it failed (QA-416).
+    let correction = corrected.flatMap { $0.requestId.lowercased() == sending.requestId.lowercased() ? $0 : nil }
+    let unread = correction?.note == CpBrainText.confirmedNotRead
+    if let correction, !unread { return .failed(correction.note) }
     let mine = feedback.flatMap { $0.requestId.lowercased() == sending.requestId.lowercased() ? $0 : nil }
-    if sending.doneAt != nil || mine?.done == true {
-        let doneAt = sending.doneAt ?? mine?.endedAt ?? now
-        let reading = readingAfter?.lowercased() == sending.requestId.lowercased()
+    if sending.doneAt != nil || mine?.done == true || unread {
+        let doneAt = sending.doneAt ?? mine?.endedAt ?? sending.startedAt.addingTimeInterval(cpConfirmWaitBound)
+        let reading = unread || readingAfter?.lowercased() == sending.requestId.lowercased()
         return reading && now < doneAt.addingTimeInterval(cpConfirmFindingFor) ? .finding : .done
     }
     if let failure = sending.failure { return cpConfirmFailurePhase(failure) }
