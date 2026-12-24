@@ -733,6 +733,12 @@ class Handler(BaseHTTPRequestHandler):
                     STATE["commandMode"] = parsed["commandMode"]
             record({"kind": "control", "stage": parsed.get("id"), "commandMode": STATE["commandMode"]})
             return self.reply(200, {"ok": True, "stage": parsed.get("id")})
+        if p == "/_stub/step-closed" and method == "POST":
+            # The harness saw the earlier step closed: the next tap opens a new one, and its request is rightly a new one. Nothing else is forgotten.
+            with LOCK:
+                forgotten, STATE["lost"] = sorted(STATE["lost"]), {}
+            record({"kind": "control", "stepClosed": forgotten})
+            return self.reply(200, {"ok": True})
         if p == "/_stub/reveal" and method == "POST":
             # hidden: the brain did take the request, but its answer never came and no read showed it. From now on every read does: running, for good.
             with LOCK:

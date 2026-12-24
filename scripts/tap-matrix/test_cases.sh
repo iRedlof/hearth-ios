@@ -550,7 +550,7 @@ assert "if let working = cpLiveWorkingLabel(c) {" in mapping and "} else if let 
 assert [c["row"] for c in seeds["cpw:04-offer:hang"]["cases"]] == ["CPW-13-WORKING"] and seeds["cpw:04-offer:hang"]["seed"]["commandMode"] == "hang"
 print("ok   the Lock Screen is read by its drawn words; no answer is judged at the app's own time, after 'Accepting…' at 30 s")
 # The stub's command modes, over HTTP as the phone sees them.
-import importlib.util, os, tempfile, threading, urllib.request
+import copy, importlib.util, os, tempfile, threading, urllib.request
 os.environ["STUB_DELAY"] = "0"
 spec = importlib.util.spec_from_file_location("stub_server", "scripts/tap-matrix/stub_server.py"); stub = importlib.util.module_from_spec(spec); spec.loader.exec_module(stub)
 with tempfile.TemporaryDirectory() as d:
@@ -576,6 +576,13 @@ with tempfile.TemporaryDirectory() as d:
     accept("b"); assert rows() == [] and sent() == ["accept"] * 3 + ["accept (a new request id)"], sent()
     assert [e["sameRequest"] for e in stub.LOG if e.get("kind") == "lost" and "sameRequest" in e] == [True, True, False]
     call("/_stub/stage", {"id": "s", "commandMode": "lost"}); stub.LOG.clear(); accept("c"); assert sent() == ["accept"], "each case starts anew"
+    # A step seen closed: the next one's request is a new one and no command of its own. Within a step another id stays one, and nothing else is forgotten.
+    call("/_stub/stage", {"id": "s", "commandMode": "lost", "link": "bound"}); stub.LOG.clear(); accept("a"); kept_state = {k: copy.deepcopy(v) for k, v in stub.STATE.items() if k != "lost"}
+    assert stub.STATE["lost"] == {"accept": "a"} and call("/_stub/step-closed", {}) == (200, {"ok": True}) and stub.STATE["lost"] == {}
+    assert {k: v for k, v in stub.STATE.items() if k != "lost"} == kept_state, "the closed step took more with it"
+    accept("b"); assert sent() == ["accept", "accept"], sent()
+    accept("b"); accept("c"); assert sent() == ["accept"] * 4 + ["accept (a new request id)"], sent()
+    print("ok   the stub: a closed step's request is forgotten, only then")
     # hidden: as lost, until the harness lets the brain show it: then running for good. Nothing to show is an error; a new stage forgets it.
     show = lambda: call("/_stub/reveal", {})
     call("/_stub/stage", {"id": "s", "commandMode": "hidden"}); stub.LOG.clear(); accept("a"); accept("a"); assert rows() == [] and sent() == ["accept"] * 2, sent()

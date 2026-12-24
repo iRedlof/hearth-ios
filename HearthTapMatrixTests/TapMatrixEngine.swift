@@ -412,6 +412,9 @@ final class TapMatrix {
         }
         if expect["outcome"] as? String ?? "noop" == "noop" { keysBefore = liveKeys(in: f); sigBefore = cardSignature(f) }
         closeBaseSeen = expect["outcome"] as? String == "closes" && scope != nil ? Self.seenLines(rehostedText(f)) : nil
+        guard base.isEmpty || stepClosed() else {
+            return record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: the stub didn't forget the step before")
+        }
         let seq = caseStart()
         lastAmbiguity = nil
         if let overlay = systemOverlay() {
@@ -3755,7 +3758,9 @@ final class TapMatrix {
             currentCase = c["id"] as? String   // review C2: every case answers exactly once
             let row = c["row"] as? String ?? "?"
             let target = c["target"] as? [String: Any] ?? [:]
-            if regionHash(keyRow(card)) != baseRow { reseed() }
+            if regionHash(keyRow(card)) != baseRow { reseed() } else if !stepClosed() {
+                record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: the stub didn't forget the step before"); continue
+            }
             var before = regionHash(keyRow(card)), seq = caseStart()
             lockCaseSeq = seq
             let steps: [[String: Any]] = target["kind"] as? String == "flow" ? (target["steps"] as? [[String: Any]] ?? [])
@@ -4626,9 +4631,21 @@ final class TapMatrix {
         return true
     }
 
+    /// Whether the stage served now loses its commands: then the stub remembers each step's request (`stepClosed`).
+    private var commandsLost = false
+
+    /// The card is seen at its own keys, so the step of the case before is closed and the next one's request is rightly a new one: the stub
+    /// forgets the old. Only at a case's start, never within one: there another id is a second command. False: it didn't.
+    private func stepClosed() -> Bool {
+        guard commandsLost, let url = URL(string: config.stub.absoluteString + "/_stub/step-closed") else { return !commandsLost }
+        var request = URLRequest(url: url); request.httpMethod = "POST"
+        return send(request)?["ok"] as? Bool == true
+    }
+
     /// The stub serves `seed`'s stage, modes and probe again (no launch): both posts must succeed.
     func postStage(_ seed: [String: Any]) -> Bool {
         guard let stage = seed["stage"] as? String else { return false }
+        commandsLost = seed["commandMode"] as? String == "lost"
         var body: [String: Any] = ["id": stage]
         if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
         body["ha"] = seed["ha"] as? Int ?? 200
