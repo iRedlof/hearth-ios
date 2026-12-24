@@ -6,7 +6,7 @@ public enum AlarmKeyPlace: String, Codable, Sendable, CaseIterable {
 
     /// Where a key that only reads was tapped, by the name its intent carries. nil: the header's ↻, or a drawing
     /// from before the name: that tap counts nowhere.
-    public static func tapped(_ name: String) -> AlarmKeyPlace? { AlarmKeyPlace(rawValue: name) }
+    public static func tapped(_ name: String) -> AlarmKeyPlace? { AlarmKeyPlace(rawValue: name) ?? .panel }
 }
 
 /// What the Alarm card's keys do, and since when. A key that has just taken the place of one that did
