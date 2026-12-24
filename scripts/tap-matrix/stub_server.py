@@ -313,6 +313,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, ha.get("config", {}))
         states = patched_states(ha.get("states", []))
         if p == "/api/states":
+            at = STATE.get("closedAt")
+            if at and os.environ.get("STUB_LATE") and time.time() - at >= 23:
+                time.sleep(max(0, at + 31.5 - time.time()))
             return self.reply(200, states)
         if p.startswith("/api/states/"):
             eid = p[len("/api/states/"):]
@@ -335,6 +338,8 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith("/api/services/"):
             with LOCK:
                 mode = STATE["serviceMode"]
+                if p.endswith("/close_cover"):
+                    STATE["closedAt"] = time.time()
             if mode == "fail":
                 return self.reply(500, {"message": "tap-matrix stub service failure"})
             if mode == "hang":
