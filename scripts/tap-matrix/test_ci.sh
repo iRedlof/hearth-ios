@@ -173,7 +173,7 @@ refuses "zero shards are refused" "must be 1.." -- --shards 0
 # 2. A shard, in chunks, on stand-ins for the Simulator and the products (the real script, in a throwaway repo).
 r="$t/repo"; mkdir -p "$r/docs/tap-matrix" "$r/scripts/tap-matrix"
 cp "$here/record.py" "$here/symptoms.py" "$here/tile_times.py" "$here/ci_assemble.py" "$here/ci_plan.py" "$here/ci_part.py" "$here/ci_provenance.py" "$here/ci_runs.py" "$here/release_xcode.py" "$here/ci_shard.sh" \
-   "$here/publish_part.sh" "$here/build_identity.py" "$here/repeats.py" "$here/fullrun.py" "$r/scripts/tap-matrix/"
+   "$here/publish_part.sh" "$here/build_identity.py" "$here/repeats.py" "$here/fullrun.py" "$here/stop_rule.py" "$r/scripts/tap-matrix/"
 cat > "$r/scripts/tap-matrix/sim_session.sh" <<'SH'
 #!/bin/bash
 # What the shard asked for, in $SEEN; mB finds something, $DROP is stopped half way.
@@ -184,8 +184,11 @@ method) [ -n "${3:-}" ] || { echo "no settle record asked for" >&2; exit 9; }
   if [ "$2" = "${RESTLESS:-}" ]; then echo "{\"method\": \"$2\", \"settled\": false, \"looks\": 25, \"seconds\": 1500}" >> "$3"; exit 75; fi
   echo "{\"method\": \"$2\", \"settled\": true, \"looks\": 12, \"seconds\": 0}" >> "$3"
   [ "$2" != "${DROP:-}" ] || kill -TERM "$PPID"; [ "$2" != "${DROP:-}" ] || exit 1
+  if [ "$2" = "${WRONG:-}" ]; then echo "{\"method\": \"$2\", \"rc\": 86, \"watchdog\": false, \"stored\": 1, \"faults\": 0}" >> "$w/methods.jsonl"; echo "$2: x" > "$TAPMATRIX_EVIDENCE/STOPPED"; exit 86; fi
   rc=0; [ "$2" != mB ] || rc=65; [ "$2" != "${ODD:-}" ] || rc=75
   echo "{\"method\": \"$2\", \"rc\": $rc, \"watchdog\": false, \"stored\": 1, \"faults\": 0}" >> "$w/methods.jsonl"; [ "$rc" != 75 ] || exit 75; exit $((rc > 0)) ;;
+late) [ "$(grep -c '^late' "$SEEN")" = "${LATE:-0}" ] || exit 0
+  perl -pi -e 's/"rc": -?\d+/"rc": 86/ if eof' "$w/methods.jsonl"; echo "late: x" > "$TAPMATRIX_EVIDENCE/STOPPED"; exit 86 ;;
 esac
 SH
 echo 'print("Xcode 27.3 Build version 27C47, CoreSimulator 1")' > "$r/scripts/tap-matrix/toolchain.py"
@@ -291,6 +294,14 @@ if RESTLESS=mC chunks_; then fail "a shard went on, or passed, on a machine that
 rm -rf "$t/s1"
 ODD=mC chunks_ || fail "an xcodebuild exit of 75, with its result, was taken for a machine that isn't calm"
 [ "$(finished | cut -d' ' -f1)" = True ] && grep '"mC"' "$t/s1/methods.jsonl" | grep -q '"rc": 75' && ok "a method that ran and ended with exit 75 keeps its result" || fail "exit 75"
+# A command no case declares (stop_rule.py): the shard ends there with 86, and what it uploads says so.
+rm -rf "$t/s1"; : > "$SEEN"; rc=0; WRONG=mC chunks_ || rc=$?
+[ "$rc" != 0 ] && [ "$(tail -1 "$SEEN")" = "method mC $t/s1/settle.jsonl" ] && grep -q "STOPPED after mC" "$t/chunk.txt" && grep '"mC"' "$t/s1/methods.jsonl" | grep -q '"rc": 86' && ok "a shard taps nothing after an undeclared command" || fail "the wrong command: exit $rc, $(tail -3 "$SEEN")"
+for at in 1 3; do   # after a chunk's last method, and after the very last one
+  rm -rf "$t/s1"; : > "$SEEN"; rc=0; LATE=$at chunks_ || rc=$?
+  [ "$rc" != 0 ] && [ "$(tail -1 "$SEEN")" = late ] && [ "$(grep -c '^late' "$SEEN")" = "$at" ] && [ "$(tail -1 "$t/s1/methods.jsonl" | grep -c '"rc": 86')" = 1 ] && [ -n "$(find "$t/s1" -name STOPPED)" ] \
+    && ok "... nor after one that came late, after chunk $at: it's in the results before the upload" || fail "a late command, chunk $at: exit $rc, $(tail -2 "$t/s1/methods.jsonl")"
+done
 rm -rf "$t/s1"; echo other > "$d/Hearth.app/Hearth"; : > "$SEEN"
 if chunks_; then fail "a shard tested products that aren't the build's"; fi
 [ ! -s "$SEEN" ] && grep -q "aren't the build job's" "$t/chunk.txt" && ok "other products than the build's are refused before any Simulator step" || fail "other products"
@@ -527,6 +538,31 @@ case_ failed "... or nothing sent: the tap before it never acted, or the log was
 case_ failed "... or only the app's look at the plug" "is a failure (TIMING" 'missed(sent=["checkPlugs"]); repeat()'
 case_ passed "... the look at the plug beside the right command is allowed once" - 'missed(sent=["light.turn_on", "checkPlugs"]); repeat()'
 case_ failed "... but not twice" "is a failure (TIMING" 'missed(sent=["light.turn_on", "checkPlugs", "checkPlugs"]); repeat()'
+# A run that stopped itself (stop_rule.py) never ends in a passed record, though every row passed and xcodebuild exited 0: the real lines of
+# sim_session.sh store the stop in the upload, and the join reads it there.
+python3 -I - "$here/sim_session.sh" "$t/stop_check.sh" <<'PY'
+import sys
+s = open(sys.argv[1]).read(); s = s[s.index("\nstop_check() {"):]; s = s[:s.index("\n}\n") + 3]
+open(sys.argv[2], "w").write('log() { :; }\n' + s + 'stop_check "$@"\n')
+PY
+stops_() {   # stops_ <upload> <method> [--late]: the stop rule on that upload, whose home got a lock.unlock nobody declares
+  local up="$t/parts/$1" w="$t/stopw"; shift; rm -rf "$w"; mkdir -p "$w"; mv "$up/methods.jsonl" "$w/"; rc=0
+  printf '{"kind": "request", "method": "POST", "path": "/api/services/lock/unlock", "body": {}}\n' > "$w/log"; echo "$w/log" > "$w/stub.log-path"; echo 0 > "$w/stop.mark"
+  env here="$here" cases_path="$r/docs/tap-matrix/cases.json" work="$w" evidence="$w" TAPMATRIX_RESULTS_FILE="$up/results.jsonl" bash "${HOOK:-$t/stop_check.sh}" "$@" || rc=$?
+  cp "$w/methods.jsonl" "$up/"; [ "$rc" = 86 ] || fail "the stop rule didn't stop ($rc)"
+}
+judged_() { got="$(assemble)"; [ "$got" = "$1" ] && { [ "$3" = - ] || grep -q -- "$3" "$t/rec.json"; } && ok "$2" || { cat "$t/assemble.txt"; fail "$2 (record $got, wanted $1 for '$3')"; }; }
+last_() { python3 -I -c 'import json,sys; print(json.loads(open(sys.argv[1]).read().splitlines()[-1])["method"])' "$t/parts/$1/methods.jsonl"; }
+cut='again(one); u=stop(one, len(up[one]["methods"]) - 1)'; whole='pass'
+fixture "$cut"; stops_ shard-1-a1-c6 "$(last_ shard-1-a1-c6)"; judged_ failed "GitHub: attempt 1 stopped itself and attempt 2 is clean: failed, for attempt 1" "attempt 1 was stopped after a failure"
+fixture "$whole"; stops_ mac-2-a1 mL; judged_ failed "the Mac: stopped after the part's last method, every row passed: failed" "xcodebuild exit 86"
+grep -q '"rc": 86' "$t/parts/mac-2-a1/methods.jsonl" && [ "$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import ci_assemble as a, repeats as r; d = sys.argv[2]; print(r.reasons(d, a.read_part(d))[0])' "$here" "$t/parts/mac-2-a1")" = "[]" ] && ok "... and it can't be repeated" || fail "a stopped part could be repeated"
+fixture 'missed()'; stops_ mac-2-a1 mL; [ "$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import ci_assemble as a, repeats as r; d = sys.argv[2]; print(r.reasons(d, a.read_part(d))[0])' "$here" "$t/parts/mac-2-a1")" = "[]" ] && ok "... not even beside a missed window, which alone could" || fail "a missed window let a stopped part be repeated"
+fixture "$whole"; stops_ shard-2-a1-c6 "$(last_ shard-2-a1-c6)" --late; judged_ failed "a command that came after the very last method: failed" "xcodebuild exit 86"
+# The mutant: the stored exit stays 0 and no row says why. Then both records pass, so only what is stored keeps them red.
+sed -e "s/'s.\"rc\": -?.*eof'/'1'/" -e 's/>> "$line"/> \/dev\/null/' -e 's/^  tail -1 .*$//' "$t/stop_check.sh" > "$t/stop_mutant.sh"; ! cmp -s "$t/stop_check.sh" "$t/stop_mutant.sh" || fail "the mutant is the real one"
+fixture "$cut"; HOOK="$t/stop_mutant.sh" stops_ shard-1-a1-c6 "$(last_ shard-1-a1-c6)"; [ "$(assemble)" = passed ] && ok "caught: the stop isn't stored (GitHub's record would pass)" || fail "the mutant on GitHub isn't what keeps the record red"
+fixture "$whole"; HOOK="$t/stop_mutant.sh" stops_ mac-2-a1 mL; [ "$(assemble)" = passed ] && ok "caught: the stop isn't stored (the Mac's record would pass)" || fail "the mutant on the Mac isn't what keeps the record red"
 # The four kinds of case, straight from the rule: what each has to have sent by the time its window was missed.
 python3 -I - "$here" "$r/docs/tap-matrix/cases.json" <<'PY' && ok "a missed window: exactly the commands of the taps before it, neither more nor less" || fail "what is due by a missed window"
 import json, sys
@@ -679,6 +715,14 @@ ready mac-2 "R-L in gl is a failure (target not found)" "a real failure beside t
 if python3 -I scripts/tap-matrix/ci_part.py repeat --part mac-2 --dir "$t/ready" --attempt 2 2>/dev/null; then fail "a reason was written for a part that can't be repeated"; fi
 printf '%s\n' "$miss" > "$t/ready/mac-1/attempt-2/results.jsonl"; sed -i.bak '1s/^/{"method": "mL", "rc": 65, "watchdog": false, "faults": 0}\n/' "$t/ready/mac-1/attempt-2/methods.jsonl"
 ready mac-2 "is a failure" "still refused"; rm -rf "$t/ready/mac-2"; ready mac-2 "mac-1 is to be repeated first" "a first part that is to be repeated comes before the others"
+# After a stop (stop_rule.py) nothing of the run starts, and its part is neither finished nor to be repeated, whatever its files say.
+rm -rf "$t/ready"; ran_ mac-1/attempt-1 true "$self_ok"; ran_ mac-2/attempt-1 true '{"method": "mL", "rc": 0, "watchdog": false, "faults": 0}'; : > "$t/ready/mac-2/attempt-1/results.jsonl"
+[ "$(state_ mac-2)" = finished ] || fail "the stop's fixture: $(state_ mac-2)"
+echo "mL: lock.unlock reached the home" > "$t/ready/mac-2/attempt-1/STOPPED"
+for done_ in true false; do sed -i.bak "s/\"finished\": [a-z]*/\"finished\": $done_/" "$t/ready/mac-2/attempt-1/part.json"
+  [ "$(state_ mac-2)" = "undeclared: mac-2/attempt-1/STOPPED: mL: lock.unlock reached the home" ] && ok "the Mac's parts: a stopped one says why (finished: $done_)" || fail "the state after a stop: $(state_ mac-2)"
+done
+ready mac-2 "sent a command no case declares" "none is run again after an undeclared command"; ready mac-1 "sent a command no case declares" "... nor any other"; rm -rf "$t/ready"
 python3 -I - "$here/run.sh" <<'PY' && ok "the Mac's parts: a repeat's reasons are written before its Simulator" || fail "run.sh writes the reasons too late"
 import sys
 s = open(sys.argv[1]).read(); at = [s.index(w) for w in ("ci_part.py ready --plan", 'ci_part.py repeat --part "$mine" --dir "$parts_so_far" --attempt "$attempt" || {', "\npart_note\n", "\nsession=1 ")]
@@ -726,6 +770,9 @@ kept="$TAPMATRIX_PARTS_ROOT/$(git rev-parse HEAD | cut -c1-10)/build-${2%:*}/sai
 long = sys.argv[2].split(); print(json.dumps({"mac": {"parts": [{"index": k, "methods": ["testNearLightsLarge", "mX"] if str(k) in long else ["m"]} for k in range(1, int(sys.argv[1]) + 1)]}}))' "${PARTS:-2}" "${LONG:-}" > "$kept/plan.json"
 case "$how" in
 stop) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; exit 143 ;;
+wrong) echo '{"finished": true, "done": 1, "methods": ["m"]}' > "$d/part.json"; echo "m: x" > "$d/STOPPED"; exit 86 ;;
+wrongcut) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; echo "m: x" > "$d/STOPPED"; exit 86 ;;
+wrongquiet) echo '{"finished": true, "done": 1, "methods": ["m"]}' > "$d/part.json"; exit 86 ;;
 stuck) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; echo "STOP FAILED: still there"; exit 1 ;;
 broken) echo '{"finished": false, "done": 0, "methods": ["m"]}' > "$d/part.json"; echo '{"method": "m", "row": "R", "group": "g", "result": "failed", "detail": "sent [b]"}' > "$d/results.jsonl"; exit 143 ;;
 missed) echo '{"finished": true, "done": 1, "methods": ["mL"]}' > "$d/part.json"; echo '{"method": "mL", "rc": 65, "watchdog": false, "faults": 0}' > "$d/methods.jsonl"
@@ -759,6 +806,25 @@ all_ 0 "1 1 1 2 3" "part 1 (repeat 1, stopped 1: " "... also after a repeat that
 all_ 1 "1 1" "no repeat clears: R in g" "... but not once a stopped repeat had found a failure" "1.1 missed
 1.2 broken"
 all_ 1 "1" "didn't start" "a part that made no attempt isn't tried for ever" "1.1 none"
+again_() {   # the same run started once more: nothing may start
+  if PLAY="" PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1; then got=0; else got=$?; fi
+  [ "$got" = 86 ] && [ "$(tr '\n' ' ' < "$t/played")" = "$1 " ] && grep -q "STOPPED" "$t/all.txt" && ok "mac_parts: ... and a later start taps nothing either" || fail "mac_parts: it started again after a stop (exit $got, $(tr '\n' ' ' < "$t/played"))"
+}
+stop_suite() {   # every way a stop can look; `all_` ends the test at the first that's wrong
+  all_ 86 "1" "STOPPED: a tap sent a command" "a stop on a part's last method: the next part doesn't start" "1.1 wrong"; again_ 1
+  all_ 86 "1" "STOPPED: a tap sent a command" "a stop with every row passed: the part isn't tapped again" "1.1 wrongcut"; again_ 1
+  all_ 86 "1 2" "STOPPED: a tap sent a command" "... in a later part as well" "2.1 wrong"; again_ "1 2"
+}
+stop_suite
+all_ 86 "1" "left no STOPPED" "an exit of 86 alone ends it too" "1.1 wrongquiet"
+cp scripts/tap-matrix/mac_parts.sh "$t/parts.good"
+parts_mutant() {   # parts_mutant <label> <python on s>
+  python3 -I -c 'import sys; s = open(sys.argv[1]).read(); b = s; exec(sys.argv[3]); assert s != b; open(sys.argv[2], "w").write(s)' "$t/parts.good" scripts/tap-matrix/mac_parts.sh "$2" || fail "the mutant changes nothing: $1"
+  if (stop_suite) > "$t/mutant.txt" 2>&1; then fail "NOT caught: $1"; fi; ok "caught: $1 ($(grep -m1 '^FAIL' "$t/mutant.txt" | cut -c1-110))"; cp "$t/parts.good" scripts/tap-matrix/mac_parts.sh
+}
+parts_mutant "the exit and the mark aren't looked at after a part, nor its state" 's = s.replace("  undeclared; [ \"$rc\" != 86 ]", "  true; [ \"$rc\" != 860 ]").replace("  undeclared\n", "").replace("    undeclared:*)", "    nothing:*)")'
+parts_mutant "a stop ends it like any failure" 's = s.replace("$f\"; exit 86; }", "$f\"; exit 1; }")'
+parts_mutant "a later start doesn't look" 's = s.replace("  undeclared\n", "").replace("    undeclared:*)", "    nothing:*)")'
 for room in "GB=13 13 130" "MORE=59 50 59" "NO_READ=1 50 0"; do read -r how gb more <<< "$room"; rm -f "$t/played" "$DFN" "$DFN.slept"; if env "$how" PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays2" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1; then fail "it started without room ($how)"; fi
   grep -q "stopped: disk, $gb GB free on this Mac's own disk and $more GB" "$t/all.txt" && [ ! -f "$t/played" ] && [ "$(sort "$DFN.slept" | uniq -c | tr -s " ")" = " 20 60" ] && ok "mac_parts: too little room stops it after 20 minutes ($how)" || fail "disk: $(cat "$t/all.txt")"; done
 rm -f "$t/played" "$DFN" "$DFN.slept"; env GB="13 13 14" PLAY= PLAYED="$t/played" TAPMATRIX_PARTS_ROOT="$t/plays4" PATH="$t/dfbin:$PATH" bash scripts/tap-matrix/mac_parts.sh 77 > "$t/all.txt" 2>&1 \

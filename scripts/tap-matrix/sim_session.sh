@@ -9,6 +9,9 @@
 #                               black after ~20 launches); its TAPMATRIX-RESULT lines appended
 #   sim_session.sh method <m> <settle.jsonl>   the same on GitHub's Macs: first settle.sh, recorded there. Exit 75:
 #                               the machine didn't get calm, so the method never started and has no result
+#                               Exit 86: a tap sent a command to the lock, the alarm, the garage or the charger that no
+#                               case declares (stop_rule.py): nothing more is tapped, $TAPMATRIX_EVIDENCE/STOPPED says why
+#   sim_session.sh late         after the last method: exit 86 if the home got such a command since (no Simulator needed)
 #   sim_session.sh teardown     the stub stopped, the screenshots collected, the Simulator deleted
 # State lives in $TAPMATRIX_WORK (udid, stub pid and URL).
 set -uo pipefail
@@ -51,6 +54,19 @@ sim_state() {
   xcrun simctl list devices -j 2>/dev/null | python3 -I -c '
 import json, sys
 print(next((d["state"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["udid"] == sys.argv[1]), ""))' "$udid" 2>/dev/null
+}
+
+# Did a tap send what no case declares (stop_rule.py)? Then 86, and the stop is stored where every record is made from: the method's
+# exit is 86 and a failed row says why, without a path of this Mac. In bash, so that it's stored when python is what failed.
+stop_check() {   # stop_check <method> [--late]
+  local why line="$TAPMATRIX_RESULTS_FILE" m="$1"; shift
+  why="$(python3 -I "$here/stop_rule.py" --cases "$cases_path" --method "$m" --runner "$work/runner-$m.jsonl" --log "$(cat "$work/stub.log-path" 2>/dev/null)" --mark "$work/stop.mark" --flag "$evidence/STOPPED" "$@" 2>&1)" && return 0
+  [ -s "$evidence/STOPPED" ] || echo "$m: the stop rule didn't run: $why" > "$evidence/STOPPED"
+  log "  $m: STOP: $why"
+  printf '{"group": "%s", "row": "*", "target": "stop rule", "result": "failed", "detail": "UNDECLARED COMMAND, the run stopped: %s"}\n' "$m" "$(tr '\n/\\"\t' '     ' <<< "$why" | tr -d '\000-\037' | cut -c1-600)" >> "$line"
+  perl -pi -e 's/"rc": -?\d+/"rc": 86/ if eof' "$work/methods.jsonl" 2>/dev/null
+  tail -1 "$work/methods.jsonl" 2>/dev/null | grep -q "\"method\": \"$m\", \"rc\": 86[,}]" || echo "the stop of $m isn't stored" >> "$work/methods.jsonl"   # unreadable: no record can pass
+  return 86
 }
 
 # A case that locked the tiles' record (stub_server.py, lock_tile_record) and never got to free it, as in a stopped run: a folder
@@ -97,9 +113,10 @@ stub)
     grep -qs 'blankTaps"' "$here/../../Shared/${c#*:}.swift" && catchers="$catchers,${c%%:*}"
   done
   port=$(( 18400 + RANDOM % 400 ))
+  cat "$evidence/stub-log.jsonl" 2>/dev/null | wc -l | tr -d ' ' > "$work/stop.mark"   # stop_rule.py reads on from here
   nohup python3 -I "$here/stub_server.py" --port "$port" --cert "$certs/server.pem" --key "$certs/server.key" \
     --data "$data" --log "$evidence/stub-log.jsonl" --stage B-idle --udid "$udid" --catchers "$catchers" > "$work/stub.out" 2>&1 < /dev/null &
-  echo $! > "$work/stub.pid"
+  echo $! > "$work/stub.pid"; echo "$evidence/stub-log.jsonl" > "$work/stub.log-path"   # (a later chunk on GitHub has another evidence folder)
   for i in $(seq 1 20); do
     curl -s --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/health" >/dev/null && break
     kill -0 "$(cat "$work/stub.pid")" 2>/dev/null || { log "stub exited"; cat "$work/stub.out"; exit 1; }
@@ -163,6 +180,8 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   fi
   # (No diagnostics on a failure: a failed test made xcodebuild collect them for minutes, until the watchdog.)
   rm -f "$work/runner-$m.jsonl"
+  # The test reads the cases from the run's own folder, on the internal disk like everything a Simulator reads (run.sh).
+  cp "$cases_path" "$work/cases.json" || { log "  $m: NOT STARTED: the cases can't be copied"; exit 1; }
   # Every app that could come to the front, so none is ever taken for the Home Screen (frontmost()).
   if ! xcrun simctl listapps "$udid" 2>/dev/null | plutil -convert json -o "$work/apps.json" - 2>/dev/null; then
     log "  $m: the Simulator's apps can't be listed"; rm -f "$work/apps.json"
@@ -177,11 +196,11 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   # The shared Mac runs tests at background priority; a GitHub-hosted runner is this run's alone, and
   # there background throttling only slows every method (scheduling only: nothing tested changes).
   nice=(taskpolicy -b); [ "${GITHUB_ACTIONS:-}" = true ] && nice=()
-  TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
+  TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$work/cases.json" \
   TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" TEST_RUNNER_TAPMATRIX_SCOPE_ROWS="${TAPMATRIX_SCOPE_ROWS:-}" \
   TEST_RUNNER_TAPMATRIX_APPS="$work/apps.json" TEST_RUNNER_TAPMATRIX_ONLY_CASES="${TAPMATRIX_ONLY_CASES:-}" TEST_RUNNER_TAPMATRIX_TRIAL="${TAPMATRIX_TRIAL:-}" \
   ${nice[@]+"${nice[@]}"} xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
-    -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$evidence/$m.xcresult" \
+    -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$work/$m.xcresult" \
     -collect-test-diagnostics never \
     > "$work/test-$m.log" 2>&1 &
   xb=$!
@@ -223,30 +242,53 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
     if [ -s "$work/$m.mp4" ]; then cp "$work/$m.mp4" "$evidence/"; else log "  $m: no video ($(tail -1 "$work/video-$m.log" 2>/dev/null))"; fi
     cp -R "$work/$m-frames" "$evidence/" 2>/dev/null
     xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
-      --predicate 'subsystem BEGINSWITH "com.rohit.hearth"' > "$evidence/$m-applog.txt" 2>&1
+      --predicate 'subsystem BEGINSWITH "com.rohit.hearth"' > "$work/$m-applog.txt" 2>&1; mv "$work/$m-applog.txt" "$evidence/"
     # When WidgetKit says the new timeline arrived and was rendered (chronod, SpringBoard's widget
     # hosting), to set against when the host framebuffer changed.
     xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
       --predicate 'process == "chronod" OR (process == "SpringBoard" AND (category CONTAINS[c] "widget" OR eventMessage CONTAINS[c] "timeline" OR eventMessage CONTAINS[c] "reload"))' \
-      > "$evidence/$m-widgetkit.txt" 2>&1
+      > "$work/$m-widgetkit.txt" 2>&1; mv "$work/$m-widgetkit.txt" "$evidence/"
     # Archival failures and memory kills (the widget's 30 MB limit), anywhere in the last 6 min.
     xcrun simctl spawn "$udid" log show --last 6m --style compact --info --debug \
       --predicate 'eventMessage CONTAINS[c] "archival failed" OR eventMessage CONTAINS "EXC_RESOURCE" OR eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "memory limit"' \
-      > "$evidence/$m-archival.txt" 2>&1
+      > "$work/$m-archival.txt" 2>&1; mv "$work/$m-archival.txt" "$evidence/"
   fi
   # Review C2: the method's exit and its results, for the record. The results come from the harness's own
   # file, checked against the log line by line: none can be lost, cut or missing (rerun L, 2026-12-22).
   summary="$(python3 -I "$here/method_results.py" --method "$m" --log "$work/test-$m.log" --runner "$work/runner-$m.jsonl" \
     --results "$TAPMATRIX_RESULTS_FILE" --methods "$work/methods.jsonl" --rc "$rc" --watchdog "$watchdog" --scope-rows "${TAPMATRIX_SCOPE_ROWS:-}")" || lost=1
+  # Before anything is copied. A self-test taps nothing of Hearth's: what the home got meanwhile is judged with the next method.
+  stop=""; case "$m" in testSelf*) ;; *) stop_check "$m" || stop=1 ;; esac
   # Everything this method left goes to the evidence volume now, not at the end (2026-12-22: a power cut
   # wiped /tmp and a run's logs with it). results.jsonl is there already, one method at a time.
   mkdir -p "$evidence/logs" && cp "$work/test-$m.log" "$work/methods.jsonl" "$work/expected-methods.txt" "$evidence/logs/" 2>/dev/null \
     || log "  $m: its log wasn't copied to the evidence"
   [ ! -f "$work/runner-$m.jsonl" ] || cp "$work/runner-$m.jsonl" "$evidence/logs/"
+  [ ! -e "$work/$m.xcresult" ] || mv "$work/$m.xcresult" "$evidence/" || log "  $m: its result bundle stays in $work"
   sync
   log "  ${summary:-$m: its results could not be read}"
   python3 -I "$here/tile_times.py" "$TAPMATRIX_RESULTS_FILE" "$m" | sed '/^$/d; s/^/  /'   # said now: a stopped run has no record
   [ "$rc" = 0 ] && [ -n "$lost" ] && rc=1
+  [ -z "$stop" ] || exit 86
+  exit $rc
+  ;;
+late)
+  # Once more after the last method, before the results are handed on: what still came is stored with that method.
+  m="$(tail -1 "$work/methods.jsonl" 2>/dev/null | sed -n 's/^{"method": "\([A-Za-z0-9_]*\)".*/\1/p')"
+  rc=0; stop_check "$m" --late || rc=86
+  mkdir -p "$evidence/logs"; cp "$work/methods.jsonl" "$evidence/logs/" 2>/dev/null
+  exit $rc
+  ;;
+cut)
+  # The run was stopped from outside in the middle of this method: nobody else judges what it sent. It has no line yet, so it gets its own.
+  m="${2:?cut <method>}"; mkdir -p "$evidence/logs"
+  case "$m" in testSelf*) exit 0 ;; esac
+  tail -1 "$work/methods.jsonl" 2>/dev/null | grep -q "\"method\": \"$m\"," || own=1
+  before="$(cat "$work/methods.jsonl" 2>/dev/null; echo .)"
+  [ -z "${own:-}" ] || printf '{"method": "%s", "rc": 143, "watchdog": false}\n' "$m" >> "$work/methods.jsonl"
+  rc=0; stop_check "$m" || rc=86
+  [ $rc = 86 ] || printf '%s' "${before%.}" > "$work/methods.jsonl"   # a clean one has no result, as before
+  cp "$work/methods.jsonl" "$evidence/logs/" 2>/dev/null
   exit $rc
   ;;
 teardown)
@@ -270,5 +312,5 @@ teardown)
   fi
   rm -rf "$certs" "$work/creating" "$work/udid" "$work/stub.pid" "$work/stub.url"
   ;;
-*) echo "usage: sim_session.sh setup|stub|method <name>|teardown"; exit 2 ;;
+*) echo "usage: sim_session.sh setup|stub|method <name>|late|cut <name>|teardown"; exit 2 ;;
 esac

@@ -10,7 +10,7 @@
   ci_part.py local --dir DIR --expected F --sha SHA --started ISO [--void]
                                                    DIR/part.json for a run of run.sh that is no part (ci_runs.py history)
   ci_part.py ready --plan P --part mac-K --dir DIR   exit 0 only if the Mac may run part K now; DIR/mac-*/attempt-* are its parts so far
-  ci_part.py state --part mac-K --dir DIR            "finished", "new", "stopped N", "repeat N…: <why>" (repeats.py), or
+  ci_part.py state --part mac-K --dir DIR            "undeclared: <why>" (stop_rule.py), "finished", "new", "stopped N", "repeat N…: <why>" (repeats.py), or
                                                    "failed: <what failed in a stopped attempt>"
   ci_part.py room --plan P                         "<the Mac's parts in all> <those that need more room, comma separated, or ->" (LONG_RUNS)
   ci_part.py repeat --part mac-K --dir DIR --attempt N   writes attempt N's repeat.json, if it repeats a finished one
@@ -78,10 +78,20 @@ def finished(d, part):
     return out
 
 
+def undeclared(d, part="mac-*"):
+    """What the first attempt that sent an undeclared command says (stop_rule.py's STOPPED), or None: after one, nothing is tapped."""
+    for path in sorted(glob.glob(os.path.join(glob.escape(d), part, "attempt-*", "STOPPED"))):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f"{os.path.relpath(path, d)}: {(f.readline().strip() or 'no reason in it')[:300]}"
+    return None
+
+
 def not_ready(plan, part, d):
     """Why the Mac may not run this part now, or None. A finished part is run again only by repeats.py's list; the later
     parts wait for the first one, whose self-tests must all have passed."""
     methods_of(plan, part)
+    if why := undeclared(d):
+        return f"a tap of this run sent a command no case declares ({why}): the reviewer first"
     if finished(d, part) and (no := no_repeat(d, part)):
         return f"{part} has already run to its end: {no}"
     if part == "mac-1":
@@ -107,6 +117,8 @@ def no_repeat(d, part):
 def state(d, part):
     """Where the Mac's part stands, by the joining run's own rules (ci_assemble.py, repeats.py)."""
     import ci_assemble, repeats
+    if why := undeclared(d, part):
+        return f"undeclared: {why}"
     done = finished(d, part)
     if done and no_repeat(d, part):
         return "finished"

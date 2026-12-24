@@ -79,6 +79,12 @@ if [ "$chunk" = 1 ] && [ ! -e "$out/setup.ok" ]; then
   note; : > "$out/setup.ok"
 fi
 [ "$mode" = chunk ] || { log "setup done"; exit 0; }
+# What still came after the last method, or before one that didn't start: stored before the last note and the upload (stop_rule.py).
+late() {
+  bash "$here/sim_session.sh" late && return 0
+  cp "$work/methods.jsonl" "$out/methods.jsonl.new" 2>/dev/null && mv "$out/methods.jsonl.new" "$out/methods.jsonl"; note
+  echo "::error title=Undeclared command::the home got a command no case declares after the last method; nothing more is tapped"; log "STOPPED (evidence: STOPPED)"; exit 86
+}
 # This chunk's share: every <of>th method from the <c>th, so each chunk is a like mix of long and short ones.
 at=0; run=0
 for m in $methods; do
@@ -91,14 +97,17 @@ import json, sys
 ends = [d for d in map(json.loads, open(sys.argv[1])) if d["method"] == sys.argv[2] and "settled" in d]
 print(ends[-1]["settled"], ends[-1]["seconds"]) if ends else print("unknown 0")' "$out/settle.jsonl" "$m" 2>/dev/null || echo unknown 0)"
   if [ "$rc" = 75 ] && [ "$calm" = False ]; then
+    [ ! -s "$out/methods.jsonl" ] || late
     note; echo "::error title=Machine not calm::NOT RUN: $m, before its first tap (settle.jsonl)"
     log "$m: NOT RUN, the machine didn't get calm after its restart; nothing of it was tapped. The shard stops here"; exit 3
   fi
   [ "$rc" = 0 ] || log "$m: failures or faults (in the results; the record judges them)"
   cp "$work/methods.jsonl" "$out/methods.jsonl.new" 2>/dev/null && mv "$out/methods.jsonl.new" "$out/methods.jsonl"
   printf '{"method":"%s","seconds":%d,"waited":%d,"load":"%s"}\n' "$m" $(( $(date +%s) - t0 - waited )) "$waited" "$(uptime | sed 's/.*load average[s]*: *//; s/[ ,].*//')" >> "$out/timings.jsonl"
-  grep -q "\"method\": \"$m\"" "$out/methods.jsonl" || { note; log "$m left no exit status"; exit 1; }
+  grep -q "\"method\": \"$m\"" "$out/methods.jsonl" || { [ ! -s "$out/methods.jsonl" ] || late; note; log "$m left no exit status"; exit 1; }
   note; run=$((run + 1))
+  [ "$rc" != 86 ] || { echo "::error title=Undeclared command::$m sent a command no case declares; nothing more is tapped"; log "STOPPED after $m (evidence: STOPPED)"; exit 86; }
 done
+[ ! -s "$out/methods.jsonl" ] || late
 [ "$chunk" = 1 ] || cp "$out/evidence-1/stub-log.jsonl" "$TAPMATRIX_EVIDENCE/" 2>/dev/null || true   # the stub writes one log, all along
 log "done: $run methods"

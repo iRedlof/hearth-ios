@@ -134,8 +134,10 @@ stub xcrun '[ "${SIMCTL:-}" = devices ] && { case "$2" in
 stub df 'gb=100; [ "$2" = "${LOW:-}" ] && gb="$LOW_GB"; printf "Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/x 1 1 %s 1%% /\n" $((gb * 1048576))'
 stub swap 'case "$1" in xcode) cp "$T/new.plist" "$T/X.app/Contents/version.plist" ;; sim) cp "$T/new-sim.plist" "$T/coresim.plist" ;; gone) rm "$T/X.app/Contents/version.plist" ;; esac'
 stub xcodebuild 'echo BUILD >> "$T/calls"; [ "${HANG_AT:-}" = build ] && { hang & hang; }; while [ "$1" != -derivedDataPath ]; do shift; done
-mkdir -p "$2/Build/Products/Debug-iphonesimulator/Hearth.app"; [ "${SWAP_AT:-}" = build ] && swap "$SWAP"
+mkdir -p "$2/Build/Products/Debug-iphonesimulator/Hearth.app"; touch "$2/Build/Products/HearthTapMatrix_x.xctestrun"; [ -z "${LINKED:-}" ] || ln -s "$T/dd" "$2/Build/Products/elsewhere"; [ "${SWAP_AT:-}" = build ] && swap "$SWAP"
 [ -n "${BUILD_FAILS:-}" ] && { echo "error: missing SDK file"; exit 65; }; echo "** TEST BUILD SUCCEEDED **"'
+# BADCOPY: the build's copy isn't the build.
+stub cp '/bin/cp "$@"; rc=$?; [ -z "${BADCOPY:-}" ] || case "$*" in *Build/Products*) touch "${@: -1}/stray" ;; esac; exit $rc'
 # A step that never ends: it ignores TERM when asked to, as a stuck xcodebuild may.
 stub hang '[ -z "${DEAF:-}" ] || trap "" TERM; echo $$ >> "$T/hangs"; while :; do sleep 0.2; done'
 plists NEW 2; cp "$t/X.app/Contents/version.plist" "$t/new.plist"; cp "$t/coresim.plist" "$t/new-sim.plist"
@@ -146,7 +148,7 @@ full_setup() {   # full_setup <run.sh>: the throwaway repo again, now with every
   printf 'import os\ndef known_allowed(entry, scope): return False\nif __name__ == "__main__": open(os.environ["T"] + "/calls", "a").write("RECORD\\n")\n' > scripts/tap-matrix/record.py
   cp "$here/scope_rows.py" "$here/symptoms.py" "$here/release_xcode.py" "$here/ci_part.py" scripts/tap-matrix/
   mkdir -p .github/workflows; cp "$here/../../docs/tap-matrix/release-xcode.json" docs/tap-matrix/; cp "$here/../../.github/workflows/ios-release.yml" .github/workflows/
-  printf 'echo "$*" >> "$T/calls"; echo "ROWS=$TAPMATRIX_SCOPE_ROWS" >> "$T/calls"\n[ "${HANG_AT:-}" = "$*" ] && { hang & hang; }\n[ "${SWAP_AT:-}" = "$*" ] && swap "$SWAP"\n[ "$*" = teardown ] && { for p in $(cat "$T/hangs" 2>/dev/null); do ! kill -0 "$p" 2>/dev/null || echo "the Simulator was deleted while the step still ran" >> "$T/early"; done; sleep 1; echo TEARDOWN-DONE >> "$T/calls"; }\n[ "${FAIL_AT:-}" != "$*" ]\n' > scripts/tap-matrix/sim_session.sh
+  printf 'echo "$*" >> "$T/calls"; echo "ROWS=$TAPMATRIX_SCOPE_ROWS" >> "$T/calls"\n[ "$*" = setup ] && { echo "$TAPMATRIX_WORK/products" > "$T/products"; [ -d "$TAPMATRIX_APP" ] && [ -f "$TAPMATRIX_XCTESTRUN" ] && case "$TAPMATRIX_APP $TAPMATRIX_XCTESTRUN" in "$TAPMATRIX_WORK/products/"*" $TAPMATRIX_WORK/products/"*) echo INTERNAL >> "$T/calls" ;; esac; }\n[ "${HANG_AT:-}" = "$*" ] && { hang & hang; }\n[ "${SWAP_AT:-}" = "$*" ] && swap "$SWAP"\n[ "$*" = teardown ] && { for p in $(cat "$T/hangs" 2>/dev/null); do ! kill -0 "$p" 2>/dev/null || echo "the Simulator was deleted while the step still ran" >> "$T/early"; done; sleep 1; echo TEARDOWN-DONE >> "$T/calls"; }\n[ "${WRONG_AT:-}" = "$*" ] && { echo "$2: x" > "$TAPMATRIX_EVIDENCE/STOPPED"; exit 86; }\n[ "${FAIL_AT:-}" != "$*" ]\n' > scripts/tap-matrix/sim_session.sh
   echo '{"groups":[{"id":"g","surface":"s","method":"testLast"}]}' > docs/tap-matrix/cases.json; echo '{"rows":[{"id":"R-IN"},{"id":"R-OUT"}]}' > docs/tap-matrix/intent-table.json; echo '{"rows":{}}' > docs/tap-matrix/known-failing.json
   echo '{"s":{"rows":["R-IN"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}},"none":{"rows":["X-*"],"surfaces":["s"],"approval":{"id":"T","text":"ok"}}}' > docs/tap-matrix/scopes.json
   # Only paths and the time limit differ from the real files: never the Mac's own locks or DerivedData.
@@ -169,6 +171,7 @@ expect() {   # expect <label> <command…>: a check on what the last run left
   local label="$1"; shift
   if "$@"; then [ -n "${VERBOSE:-}" ] && echo "ok   $label"; else [ -n "${VERBOSE:-}" ] && echo "FAIL $label"; fails=$((fails + 1)); fi
 }
+no_copy() { local w; w="$(sed -n 's/^TAPMATRIX-DIR //p' <<< "$out")"; [ -d "$w" ] && [ ! -e "$w/products" ]; }   # what the last check's run left in its folder
 called() { grep -qx -- "$1" "$t/calls"; }
 not() { ! "$@"; }
 voided() { [ -n "$(find "$t/evidence" -name VOID.txt)" ] && [ -z "$(find "$t/evidence" -name results.jsonl -not -path '*/local-*')" ] && [ ! -d "$t/dd" ] && ! called RECORD; }
@@ -178,6 +181,8 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
   full_setup "$1"; fails=0
   check "an unchanged toolchain: the run finishes and writes its record" 0 "toolchain: Xcode 27.0 Build version OLD, CoreSimulator 1" "RUN VOID" -- full
   expect "... it recorded" called RECORD
+  expect "... the Simulator was given the app and the tests from the run's own folder on the internal disk" called INTERNAL
+  expect "... that copy is gone afterwards, the build is kept (--keep)" bash -c '[ -s "$1/products" ] && [ ! -e "$(cat "$1/products")" ] && [ -d "$1/dd/Build/Products" ]' _ "$t"
   expect "... what it found is kept in a folder of its own, for a later split run to name" bash -c "grep -q '\"part\": \"local\"' '$t/evidence'/*/local-*/part.json"
   expect "the lock notes hold a time, not a literal \$(date)" bash -c "grep -Eq 'released [0-9:]{8}' '$t/build.who' && ! grep -q 'date +' '$t/build.who' '$locks'/*.who"
   total=$fails; fails=0; caught && return 1
@@ -204,6 +209,11 @@ toolchain_suite() {   # toolchain_suite <run.sh>: the number of failed checks
   expect "... with its own list" bash -c "grep -q 'ROWS=/tmp/tapmatrix-run-.*/scope-rows.json' '$t/calls'"
   full_setup "$1"; SCOPE=none; check "a scope that gates no row stops the run" 2 "names no row" - -- full; SCOPE=""
   expect "... before any Simulator" not called setup
+  expect "... and the build's copy is gone, though no Simulator was ever made" no_copy
+  full_setup "$1"; check "a copy that isn't the build stops the run" 1 "copy on the internal disk isn't the build" - -- full BADCOPY=1
+  expect "... before any Simulator, and the copy is gone" bash -c '[ "$1" = 0 ] && ! grep -qx setup "$2"' _ "$(no_copy; echo $?)" "$t/calls"
+  full_setup "$1"; check "a build with a link to a fixed path stops the run" 1 "has a link to a fixed path" - -- full LINKED=1
+  expect "... before any Simulator, too" not called setup
   total=$((total + fails)); fails=0
   local at what
   for at in "build xcode" "build sim" "build gone" "method testSelfResolver xcode" "method testLast xcode" "method testLast sim"; do
@@ -278,7 +288,7 @@ stop_when_running() {   # stop_when_running <signal> <env…>: a whole run, sent
     ! grep -q "^setup$" "$t/calls" || grep -q "TEARDOWN-DONE" "$t/calls" || echo "$l was free before the Simulator was deleted" >> "$t/early" ) & done
   for i in $(seq 1 60); do kill -0 "$p" 2>/dev/null || break; sleep 0.25; done
   ! kill -0 "$p" 2>/dev/null || { echo "STILL RUNNING"; kill -KILL "$p"; }
-  wait; cat "$t/out"
+  wait "$p"; echo "EXIT $?" >> "$t/out"; wait; cat "$t/out"
 }
 both_free() { lock_free "$locks/xcodebuild.lock" && lock_free "$locks/sim-03.lock"; }
 stop_suite() {   # stop_suite <run.sh>: the number of failed checks
@@ -399,6 +409,7 @@ stuck_suite() {   # stuck_suite <run.sh>: the number of failed checks
   expect "... and says so" grep -q "STOP FAILED: still there" "$t/out"
   expect "... never that nothing is left" not grep -q "nothing of this run is left running" "$t/out"
   expect "... the Simulator is left in place" not called teardown
+  expect "... and the build's copy it may still read" bash -c '[ -d "$(cat "$1/products")" ]' _ "$t"
   expect "... no later step ran" not called "method testSelfLockJudge"
   sleep 1
   expect "... the build lock stays taken" not lock_free "$locks/xcodebuild.lock"
@@ -414,6 +425,7 @@ VERBOSE=1 stuck_suite "$here/run.sh"; real=$?
 [ "$real" = 0 ] || { echo "run tree: $real checks of a step that can't be ended failed on the real run.sh"; exit 1; }
 suite() { stuck_suite "$1"; }
 mutant "the Simulator is deleted under a step that can't be ended" '|| stuck="$left"' '|| true'
+mutant "the build's copy goes under a step that can't be ended" '[ -s "$stopping" ] || rm -rf "$work/products"' 'rm -rf "$work/products"'
 mutant "the locks go though the step is still there" 'echo "$stuck" > "$stopping"' ':'
 # A stop while it only waits for the lock: it leaves at once, and the lock stays with who has it.
 STOP_CASE=""; full_setup "$here/run.sh"; real_lock; VERBOSE=1; fails=0
@@ -428,6 +440,49 @@ for q in $(tree_of "$p") $(tree_of "$holder"); do kill -KILL "$q" 2>/dev/null; d
 sed -n 's/^TAPMATRIX-DIR //p' "$t/out" >> "$made"; cd "$here"
 [ "$fails" = 0 ] || { echo "run tree: the stop while waiting failed"; exit 1; }
 stub_lock
+# A tap that sent a command no case declares (stop_rule.py; main, 2026-12-24): the run stops by itself after that method.
+wrong_suite() {   # wrong_suite <run.sh>: the number of failed checks
+  full_setup "$1"; fails=0
+  check "a command no case declares stops the run: exit 86, saying where" 86 "STOPPED after testSelfEvidence.*/STOPPED says which" - -- full WRONG_AT="method testSelfEvidence"
+  expect "... the method before it ran" called "method testSelfResolver"
+  expect "... no later method ran" not called "method testSelfLockJudge"
+  expect "... torn down" called teardown
+  expect "... the reasons are kept" bash -c "[ -n \"\$(find '$t/evidence' -name STOPPED)\" ]"
+  : > "$t/calls"
+  check "... and no run starts beside it" 2 "STOPPED: a tap sent a command no case declares. The reviewer first" "TEST BUILD" -- full
+  expect "... nothing was tapped" not called setup
+  full_setup "$1"
+  check "a command that came after the last method: exit 86" 86 "STOPPED after the last method" - -- full WRONG_AT=late
+  expect "... every method had run" called "method testLast"
+  full_setup "$1"
+  check "a stop stays 86 when Xcode changes with it" 86 "STOPPED after testLast" "RUN VOID" -- full WRONG_AT="method testLast" SWAP_AT="method testLast" SWAP=xcode
+  full_setup "$1"; real_lock
+  check "a method cut short after such a command: 86, not 143" 0 "STOPPED: testLast was cut short.*/STOPPED says which" - -- stop_when_running TERM HANG_AT="method testLast" WRONG_AT="cut testLast"
+  expect "... it was judged after its step had ended and before the Simulator went" bash -c "[ \"\$(grep -v '^ROWS' '$t/calls' | tail -3 | tr '\\n' ' ')\" = 'cut testLast teardown TEARDOWN-DONE ' ]"
+  expect "... that is its exit" grep -q "^EXIT 86$" "$t/out"
+  stub_lock; : > "$t/calls"
+  check "... and no run starts after it" 2 "STOPPED: a tap sent a command no case declares. The reviewer first" "TEST BUILD" -- full
+  full_setup "$1"; real_lock
+  check "a method cut short with a clean log may be tapped again" 0 "nothing of this run is left running" "STOPPED" -- stop_when_running TERM HANG_AT="method testLast"
+  expect "... its exit stays 143" grep -q "^EXIT 143$" "$t/out"
+  expect "... and nothing refuses the next run" bash -c "[ -z \"\$(find '$t/evidence' -name STOPPED)\" ]"
+  stub_lock
+  full_setup "$1"
+  check "a method that only failed doesn't stop the run" 1 "done (session exit 1)" "STOPPED" -- full FAIL_AT="method testSelfEvidence"
+  expect "... every later one ran" called "method testLast"
+  cd "$here"; return $fails
+}
+VERBOSE=1 wrong_suite "$here/run.sh"; real=$?
+[ "$real" = 0 ] || { echo "run tree: $real checks of an undeclared command failed on the real run.sh"; exit 1; }
+suite() { wrong_suite "$1"; }
+mutant "a run goes on after an undeclared command" 'if [ $method_rc = 86 ]; then' 'if false; then'
+mutant "its exit says only that something failed" 'session_rc=86; log' 'log'
+mutant "a run starts beside a stop" 'if [ -e "$evidence/STOPPED" ]; then' 'if false; then'
+mutant "nobody looks after the last method" 'sim_session.sh late || {' 'sim_session.sh late; false && {'
+mutant "a changed Xcode hides the stop" '[ $session_rc = 86 ] || same_toolchain "at the end"' 'same_toolchain "at the end"'
+mutant "a method cut short is judged by nobody" 'if [ -n "${running:-}" ] && !' 'if false && !'
+mutant "its stop is an ordinary one" 'end=86; log' 'log'
+mutant "every failure stops the run" 'if [ $method_rc = 86 ]; then' 'if [ $method_rc != 0 ]; then'
 VERBOSE=1 toolchain_suite "$here/run.sh"; real=$?
 [ "$real" = 0 ] || { echo "run tree: $real toolchain checks failed on the real run.sh"; exit 1; }
 suite() { toolchain_suite "$1"; }   # the mutants below answer to the toolchain checks
@@ -444,6 +499,11 @@ mutant "a void run keeps its DerivedData" '  rm -rf "$dd"
 mutant "a void run exits like a failure" 'exit 4' 'exit 1'
 mutant "a run started beside a void run's results" 'then start again"; exit 2' 'then start again"'
 mutant "a scope list from outside reaches a full run" 'TAPMATRIX_SCOPE_ROWS=""' ':'
+mutant "the app read from the build's disk" 'app="$(find "$products/' 'app="$(find "$dd/Build/Products/'
+mutant "the tests read from the build's disk" 'xctestrun="$(find "$products"' 'xctestrun="$(find "$dd/Build/Products"'
+mutant "the copy of the build stays" '[ -s "$stopping" ] || rm -rf "$work/products"' ':'
+mutant "the copy isn't compared with the build" '&& diff -rq "$dd/Build/Products" "$products" ' ''
+mutant "a link to a fixed path isn't looked for" '[ -z "$(find "$products" -type l' '[ -z "$(false && find "$products" -type l'
 mutant "the Mac's own disk not checked" 'enough_space /tmp 10 && ' ''
 mutant "the build disk not checked" '&& enough_space /Volumes/xHome/DevCache 30 ' ''
 mutant "a build disk that isn't mounted" '[ -d /Volumes/xHome/DevCache ] ||' 'true ||'

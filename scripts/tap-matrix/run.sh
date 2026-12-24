@@ -191,6 +191,10 @@ fi
 if [ -e "$evidence/VOID.txt" ] || [ -e "$evidence/results.void.jsonl" ]; then
   echo "run.sh: $evidence holds a void run's results. Keep them: rename that folder, then start again"; exit 2
 fi
+# Nor beside a stop: a command nobody declared is read by the reviewer before anything is tapped again.
+if [ -e "$evidence/STOPPED" ]; then
+  echo "run.sh: $evidence/STOPPED: a tap sent a command no case declares. The reviewer first; then rename that folder"; exit 2
+fi
 mkdir -p "$work" "$evidence" /tmp/hearth-locks
 results="$evidence/results.jsonl"; : > "$results"
 started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -210,6 +214,7 @@ finish() {
   [ -z "$timer" ] || stop_tree "$timer" || log "the time limit's timer is still there:$left"
   timer=""
   [ "$session" = 0 ] || bash scripts/tap-matrix/sim_session.sh teardown; session=0
+  [ -s "$stopping" ] || rm -rf "$work/products"   # the build's copy; it stays while a step that couldn't be ended may still read it
   keep_ledger
   # Before part.json there was no Simulator, so nothing was tapped: that was no attempt at the part.
   [ -z "$partdir" ] || [ -f "$partdir/part.json" ] || rm -rf "$partdir"
@@ -238,29 +243,35 @@ stop_failed() {   # stop_failed <pid…>
 }
 stopped() {
   trap '' TERM INT; trap - EXIT
-  local i who stuck=""
+  local i who stuck="" end=143
   log "stopped${minutes:+ (limit: $minutes minutes)}: ending the running step"
   : > "$stopping"
   [ -z "$child" ] || end_step "$child" || stuck="$left"
   # What the step already wrote is kept (it isn't a result: a method cut short has none).
   mkdir -p "$evidence/logs"; cp "$work"/runner-*.jsonl "$work"/test-*.log "$evidence/logs/" 2>/dev/null || true
+  # What the method had sent by then is judged now (stop_rule.py): nobody does it later, and the next start would tap on.
+  if [ -n "${running:-}" ] && ! bash scripts/tap-matrix/sim_session.sh cut "$running"; then
+    end=86; log "STOPPED: $running was cut short after a tap sent a command no case declares; $evidence/STOPPED says which"
+    [ -z "$partdir" ] || cp "$work/methods.jsonl" "$partdir/methods.jsonl" 2>/dev/null || true
+  fi
   if [ -n "$stuck" ]; then
     echo "$stuck" > "$stopping"; stop_failed $stuck; session=0
     finish || log "stopped: the rest of the clean-up failed"
     log "its Simulator (tapmatrix-$run_id) and its stub are left in place; its locks stay taken until those processes are gone"
-    exit 1
+    [ $end = 86 ] && exit 86; exit 1
   fi
+  [ -z "$(find "$work" -maxdepth 1 -name '*.xcresult' | head -1)" ] || log "stopped: the cut-off method's unfinished result bundle stays in $work"
   finish || log "stopped: the clean-up failed"
   rm -f "$stopping"
   if [ -n "$child" ]; then
     for i in $(seq 1 20); do kill -0 "$child" 2>/dev/null || break; sleep 0.5; done   # the lock's shell ends, then lockf
-    ! kill -0 "$child" 2>/dev/null || stop_tree "$child" || { stop_failed $left; exit 1; }
+    ! kill -0 "$child" 2>/dev/null || stop_tree "$child" || { stop_failed $left; [ $end = 86 ] && exit 86; exit 1; }
   fi
   for who in "$build_lock" "$sim_lock"; do   # a killed shell can't write that it let go
     if grep -q "^tap-matrix.*$short" "/tmp/hearth-locks/$who.who" 2>/dev/null; then echo "free (tap-matrix $short stopped $(date +%H:%M:%S))" > "/tmp/hearth-locks/$who.who"; fi
   done
   log "stopped: nothing of this run is left running"
-  exit 143
+  exit $end
 }
 trap stopped TERM INT; trap finish EXIT
 if [ -n "$minutes" ]; then ( sleep $((minutes * 60)); kill -TERM $$ ) & timer=$!; fi
@@ -344,8 +355,14 @@ grep -q "TEST BUILD SUCCEEDED" "$work/build.log" || { grep -E "error:" "$work/bu
 # C1: the products say which commit (and tree) they were built from; a record needs them to match.
 printf '{"sha":"%s","tree":"%s"}\n' "$sha" "$(git rev-parse "$sha^{tree}")" > "$dd/tapmatrix-built-from.json"
 fi
-app="$(find "$dd/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name Hearth.app | head -1)"
-xctestrun="$(find "$dd/Build/Products" -maxdepth 1 -name 'HearthTapMatrix_*.xctestrun' | head -1)"
+# Whatever a Simulator, simctl or a test reads lies on the internal disk: macOS can hold up a Simulator's reads from another
+# volume without an end (2026-12-24). So the products are copied beside the run's certificates, whole (the .xctestrun names
+# its bundles from its own folder), checked against the build, and deleted with the Simulator.
+products="$work/products"
+cp -R "$dd/Build/Products" "$products" && diff -rq "$dd/Build/Products" "$products" || { log "not started: the build's copy on the internal disk isn't the build"; exit 1; }
+[ -z "$(find "$products" -type l -lname '/*' | head -1)" ] || { log "not started: the build has a link to a fixed path, which may lead off the internal disk"; exit 1; }
+app="$(find "$products/Debug-iphonesimulator" -maxdepth 1 -name Hearth.app | head -1)"
+xctestrun="$(find "$products" -maxdepth 1 -name 'HearthTapMatrix_*.xctestrun' | head -1)"
 xcode="$toolchain"
 
 # A scoped run taps only the scope's rows (scope_rows.py; the others are listed as not tapped). Always
@@ -397,11 +414,18 @@ heavy "tap-matrix $short setup" bash scripts/tap-matrix/sim_session.sh setup || 
 bash scripts/tap-matrix/sim_session.sh stub || { log "stub failed"; exit 1; }
 for m in $methods; do
   same_toolchain "before $m"
-  heavy "tap-matrix $short $m" bash scripts/tap-matrix/sim_session.sh method "$m" || session_rc=1
+  running="$m"; heavy "tap-matrix $short $m" bash scripts/tap-matrix/sim_session.sh method "$m"; method_rc=$?; running=""; [ $method_rc = 0 ] || session_rc=1
   if [ -n "$partdir" ]; then cp "$work/methods.jsonl" "$partdir/methods.jsonl" 2>/dev/null; part_note; else keep_ledger; fi
+  # A command to the lock, the alarm, the garage or the charger that no case declares (stop_rule.py): nothing more is tapped, whoever watches.
+  if [ $method_rc = 86 ]; then session_rc=86; log "STOPPED after $m: a tap sent a command no case declares; $evidence/STOPPED says which"; break; fi
 done
-same_toolchain "at the end"
+if [ $session_rc != 86 ]; then   # after a stop the toolchain is no matter any more: nothing may turn the 86 into something else
+  bash scripts/tap-matrix/sim_session.sh late || { session_rc=86; log "STOPPED after the last method: the home got a command no case declares; $evidence/STOPPED says which"; }
+  [ -z "$partdir" ] || cp "$work/methods.jsonl" "$partdir/methods.jsonl" 2>/dev/null
+fi
+[ $session_rc = 86 ] || same_toolchain "at the end"
 finish; trap - EXIT
+[ $session_rc != 86 ] || trap 'exit 86' EXIT   # a red record's own exit, too
 set -e
 runtime="$(cat "$work/runtime" 2>/dev/null | sed 's/.*SimRuntime.//' || echo unknown)"
 

@@ -26,6 +26,18 @@ if grep -n -E "devicectl|ios-deploy|idevice|platform=iOS[^ S]|platform=iOS\"|-de
 fi
 echo "ok   no tap-matrix script names a device destination or tool"
 grep -n "simctl install\|simctl uninstall" "$here"/sim_session.sh | grep -q "uninstall" && { echo "FAIL simctl uninstall used"; exit 1; } || echo "ok   nothing is uninstalled; installs go only to the checked Simulator"
+# What the Simulator's test reads and writes by path is in the run's own folder, never on the evidence's disk (2026-12-24).
+on_internal() {   # on_internal <the script's text>
+  local p; for p in 'TEST_RUNNER_TAPMATRIX_CASES="$work/cases.json"' 'cp "$cases_path" "$work/cases.json" ||' '-resultBundlePath "$work/' 'mv "$work/$m.xcresult" "$evidence/"'; do
+    [[ "$1" == *"$p"* ]] || return 1
+  done
+}
+text="$(cat "$here/sim_session.sh")"
+on_internal "$text" && echo "ok   the test reads its cases and writes its result bundle in the run's own folder" || { echo "FAIL a Simulator's path on the evidence's disk"; exit 1; }
+for m in 's|CASES="$work/cases.json"|CASES="$cases_path"|' 's|-resultBundlePath "$work/|-resultBundlePath "$evidence/|'; do
+  other="$(sed "$m" <<< "$text")"; [ "$other" != "$text" ] || { echo "FAIL mutant changed nothing: $m"; exit 1; }
+  ! on_internal "$other" || { echo "FAIL mutant NOT caught: $m"; exit 1; }; echo "ok   mutant caught: $m"
+done
 grep -q 'assert_simulator "$udid"' "$here/sim_session.sh" && echo "ok   every Simulator step checks its UDID first" || { echo "FAIL no UDID check"; exit 1; }
 # A method's limit against a hang: 60 min, 120 for a Gate, and its own for the nine long ones beside keys, each of them in a full run.
 PYTHONPATH="$here" python3 - "$here/../../docs/tap-matrix/cases.json" <<'PY' && echo "ok   an ordinary method keeps 60 min; a Gate has 120; only the nine named have their own; a new one beside keys has to be placed" || { echo "FAIL the methods' limits"; exit 1; }
@@ -55,6 +67,9 @@ g = [{"method": "m", "seed": {"safetyAlerts": True}}, {"method": "n", "seed": {}
 assert a.wanted(g, "m") and not a.wanted(g, "n") and not a.wanted(g, "o") and not a.wanted(g, "testSelfX")
 try: a.wanted(g + [{"method": "m", "seed": {}}], "m"); raise SystemExit("a method with both was taken")
 except ValueError: pass
+# What the method before left open on a ChargePoint card is closed, each alone, and nothing else is touched.
+plistlib.dump({"x": [1], **{k: b"step" for k in a.OPEN_STEPS}}, open(p, "wb"))
+assert [a.set_switch(t, False, k) for k in a.OPEN_STEPS] == [True, True] and held() == {"x": [1]} and not any(a.set_switch(t, False, k) for k in a.OPEN_STEPS)
 # Goodnight's settings are lent the same way: another method finds none, and nothing else is touched.
 import json
 plistlib.dump({"x": [1]}, open(p, "wb")); mine = a.goodnight(21)
@@ -70,4 +85,5 @@ s = open(here + "/sim_session.sh").read(); s = s[s.index("\nmethod)"):]
 assert s.index('simctl shutdown "$udid"') < s.index("safety_alerts.py") < s.rindex('simctl boot "$udid"') < s.index("xcodebuild test-without-building"), "not between the stop and the start"
 assert f'"{a.KEY}"' in open(here + "/../../Shared/HouseFeaturesStore.swift").read(), "the app's own key changed"
 PY
+bash "$here/test_stop_rule.sh" || exit 1   # the run's own stop after a command nobody declared
 echo "sim_only: all tests passed"
