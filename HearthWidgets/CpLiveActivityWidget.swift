@@ -59,8 +59,8 @@ struct CpLiveActivityWidget: Widget {
         // The step record's running choice: a confirm step whose working step could not be written
         // still draws working (then no answer), never the live keys.
         let record = CpPendingConfirmStore.load(.liveActivity)
-        let sending = record?.sending.map { (token: record?.token ?? "", answer: $0.answer) }
-        let earlyTap = record?.earlyTapAt.map { (token: record?.token ?? "", at: $0) }
-        return cpLiveDrawn(context.state, stale: context.isStale, sending: sending, earlyTap: earlyTap)
+        // And how a command ended shows over a push that took its step away (QA-182).
+        let run = record?.sending == nil ? nil : (CpBrainCommands.latestFeedback(), CpBrainViewCache.current()?.corrected)
+        return cpLiveDrawn(context.state, stale: context.isStale, record: record, feedback: run?.0, corrected: run?.1, now: Date())
     }
 }

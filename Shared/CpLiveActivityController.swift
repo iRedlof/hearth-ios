@@ -198,7 +198,12 @@ enum CpLiveActivityController {
     private static func drawStepNow(_ record: CpPendingConfirm?, closing token: String?) async {
         guard let live = showing else { return }
         let shown = live.content.state
-        // A close only closes its own step: a newer step, or one a push already closed, is left.
+        // A step drawn from its record alone (a push took it out of the content) leaves nothing to
+        // close: the activity is drawn again, or its keys would stay as they are (QA-182).
+        if record == nil, shown.pendingStep == nil, shown.updatedAt != nil {
+            return await write(live, shown, staleDate: shown.activityStaleDate, redraws: true)
+        }
+        // A close only closes its own step: a newer step is left.
         if record == nil, shown.pendingStep?.token != token { return }
         let step = record.map { CpLiveStep(kind: $0.kind.rawValue, token: $0.token) }
         // The card's key rule decides whether the step's key is drawn (QA-109: Rejoin, Stop, I'm done).
@@ -247,8 +252,9 @@ enum CpLiveActivityController {
     private static func drawWorkingNow(_ answer: String, origin: String, token: String, until: Date) async {
         guard let live = showing else { return }
         let shown = live.content.state
-        // Only over its own step: one a push already closed is left as the brain drew it.
-        guard shown.pendingStep?.token == token else { return }
+        // Only over its own step, or where a push took it away while its record stands (QA-182).
+        let lost = shown.pendingStep == nil && CpPendingConfirmStore.load(.liveActivity)?.token == token
+        guard shown.pendingStep?.token == token || lost else { return }
         guard let next = cpLiveWorkingContent(shown: shown, stored: storedContent(accountName: live.attributes.accountName),
                                               answer: answer, origin: origin, token: token, until: until),
               cpLiveLocalWrite(next, over: shown, localStart: CpLiveStartTimes.time(live.id)) != .refused else {
@@ -257,6 +263,49 @@ enum CpLiveActivityController {
             return
         }
         await write(live, next, staleDate: next.activityStaleDate)
+        endAtDeadline(token: token, until: until)
+    }
+
+    /// iOS may redraw a stale activity late (QA-430), so while this process runs the app itself writes
+    /// "No answer" at the run's deadline. With the process suspended or gone, it is left to iOS.
+    private static func endAtDeadline(token: String, until: Date) {
+        Task {
+            do { try await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow) + 0.1)) } catch { return }
+            await drawRun(token: token)
+        }
+    }
+
+    /// The step of `token`'s run on the newest content there is (`cpLiveRunShown`): running, failed or
+    /// no answer. Nothing when it has none there, or the activity shows another step.
+    static func drawRun(token: String) async {
+        guard enabledHere, !inExtension else { return }
+        await CpLiveSyncGate.shared.run { await drawRunNow(token: token) }
+    }
+
+    private static func drawRunNow(token: String) async {
+        guard let live = showing, let record = CpPendingConfirmStore.load(.liveActivity), record.token == token else { return }
+        let shown = live.content.state
+        guard shown.pendingStep == nil || shown.pendingStep?.token == token else { return }
+        let base = cpLiveStepContent(shown: shown, stored: storedContent(accountName: live.attributes.accountName),
+                                     step: nil, origin: nil, until: nil)
+        // Confirmed, with its step still in the content: the card, but only one read since. The old
+        // one would bring back the keys of an offer that is taken.
+        let read = shown.pendingStep != nil && base.updatedAt != shown.updatedAt
+        let over = read && CpPendingConfirmStore.phase(record) == .done ? base : nil
+        guard let next = runShown(record, on: base) ?? over, next != shown else { return }
+        guard cpLiveLocalWrite(next, over: shown, localStart: CpLiveStartTimes.time(live.id)) != .refused else {
+            log.notice("Live Activity run not drawn: this brain state's step writes are used up")
+            return
+        }
+        await write(live, next, staleDate: next.activityStaleDate)
+        if cpLiveWorkingLabel(next) != nil, let until = next.stepUntil { endAtDeadline(token: token, until: until) }
+    }
+
+    private static func runShown(_ record: CpPendingConfirm?, on content: CpLiveContent) -> CpLiveContent? {
+        guard record?.sending != nil else { return nil }
+        let brain = CpBrainViewCache.current()
+        return cpLiveRunShown(record, on: content, feedback: CpBrainCommands.latestFeedback(),
+                              readingAfter: brain?.readingAfter, corrected: brain?.corrected, now: Date())
     }
 
     /// The run under the activity's working step failed: the row says so ("Couldn't accept") with
@@ -267,6 +316,8 @@ enum CpLiveActivityController {
         await CpLiveSyncGate.shared.run {
             guard let live = showing else { return }
             let shown = live.content.state
+            // A newer state took the step away before its end was known (QA-182).
+            if shown.pendingStep == nil { return await drawRunNow(token: token) }
             let until = Date().addingTimeInterval(CpBrainCommandFeedback.failureShownFor)
             guard let next = cpLiveFailedContent(shown: shown, answer: answer, token: token, until: until),
                   cpLiveLocalWrite(next, over: shown, localStart: CpLiveStartTimes.time(live.id)) != .refused else {
@@ -283,9 +334,10 @@ enum CpLiveActivityController {
     /// record (`CpPendingConfirmStore.finish`): the command path's refresh, just before that end,
     /// must not take it back to the keys, or a failure would have no step left to be shown on.
     private static func keepingWorking(_ content: CpLiveContent, over shown: CpLiveContent) -> CpLiveContent {
-        let record = CpPendingConfirmStore.load(.liveActivity)
-        let running = record?.token == shown.pendingStep?.token && record?.sending.map { $0.failure == nil } == true
-        return cpLiveKeepingWorking(content, over: shown, running: running, now: Date())
+        let brain = CpBrainViewCache.current()
+        return cpLiveRefreshed(content, over: shown, record: CpPendingConfirmStore.load(.liveActivity),
+                               feedback: CpBrainCommands.latestFeedback(), readingAfter: brain?.readingAfter,
+                               corrected: brain?.corrected, now: Date())
     }
 
     /// The content the store holds now for this activity's account; nil when it holds none to draw.
@@ -299,7 +351,10 @@ enum CpLiveActivityController {
     }
 
     /// The target the activity's keys carry now; nil without an activity.
-    static var shownOrigin: String? { enabledHere ? showing?.content.state.origin : nil }
+    static var shownOrigin: String? { shownContent?.origin }
+
+    /// The content the activity shows now; nil without an activity.
+    static var shownContent: CpLiveContent? { enabledHere ? showing?.content.state : nil }
 
     /// Sends `content`, then reads the store once more: if the other process committed a newer read
     /// meanwhile (its update may have landed first and this one over it), sends that once. No loop.
@@ -345,8 +400,11 @@ enum CpLiveActivityController {
     /// stamped in that state's step band, `[B, B + 0.49]` after #151's local stamp `B`
     /// (`cpLiveLocalWrite`), so ActivityKit takes it and the brain's next push still replaces it.
     private static func write(_ live: Activity<CpLiveActivityAttributes>, _ content: CpLiveContent,
-                              staleDate: Date?, alert: AlertConfiguration? = nil, staleMark: Bool = false) async {
-        let planned = cpLiveLocalWrite(content, over: live.content.state, localStart: CpLiveStartTimes.time(live.id))
+                              staleDate: Date?, alert: AlertConfiguration? = nil, staleMark: Bool = false,
+                              redraws: Bool = false) async {
+        let started = CpLiveStartTimes.time(live.id)
+        let planned = redraws ? cpLiveRedraw(content, localStart: started)
+            : cpLiveLocalWrite(content, over: live.content.state, localStart: started)
         guard let content = planned.content else {
             log.notice("Live Activity step not opened: this brain state's step writes are used up")
             return

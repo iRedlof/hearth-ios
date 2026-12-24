@@ -90,8 +90,12 @@ struct CpLiveConfirmOpenIntent: LiveActivityIntent {
         // held while a confirm step is open, so it never delays the step's next draw.
         defer { CpLiveWake.start(.confirmIntent) }
         let tapAt = Date()
-        guard let request = cpConfirmIntentRequest(kind: kind, origin: origin, autoMode: ""),
-              let record = CpPendingConfirmStore.open(request, on: .liveActivity) else {
+        let asked = cpConfirmIntentRequest(kind: kind, origin: origin, autoMode: "")
+        if let asked, await cpLiveTapHeld(asked.kind) {
+            CpPhoneLog.intent("confirmOpen", surface: .liveActivity, tapAt: tapAt, outcome: "cancelled", code: "busy")
+            return .result()
+        }
+        guard let asked, let record = CpPendingConfirmStore.open(asked, on: .liveActivity) else {
             CpPhoneLog.intent("confirmOpen", surface: .liveActivity, tapAt: tapAt, outcome: "failed", code: "notOpened")
             return .result()
         }
@@ -302,7 +306,51 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     switch surface {
     case .widget: CpPendingConfirmStore.reloadWidget(.ownWait)
     case .liveActivity:
-        if case .failed? = settled { await CpLiveActivityController.drawFailed(answer: wire, token: token) }
+        switch settled {
+        case .failed?: await CpLiveActivityController.drawFailed(answer: wire, token: token)
+        // Not known: it still loads, also where a newer state took its step away meanwhile (QA-182).
+        case .unsettled?: await CpLiveActivityController.drawRun(token: token)
+        case .done?, nil: break
+        }
+    }
+}
+
+/// A first tap on a Live Activity key while a command it must wait for runs (QA-428,
+/// `cpLiveTapWaits`): the running step is drawn again at once, then the brain is asked how that
+/// command stands. True: nothing opens.
+@MainActor private func cpLiveTapHeld(_ kind: CpConfirmKind) async -> Bool {
+    guard CpBrainModeCache.runsChargePoint, let record = CpPendingConfirmStore.load(.liveActivity), let sending = record.sending,
+          cpLiveTapWaits(record, kind: kind, on: CpLiveActivityController.shownContent,
+                         feedback: CpBrainCommands.latestFeedback(), now: Date()) else { return false }
+    await CpLiveActivityController.drawRun(token: record.token)
+    let row = await cpLiveRunningRow(sending.requestId)
+    // The run it asked about must still be the step's: a tap or a Try again since owns it now.
+    guard let now = CpPendingConfirmStore.load(.liveActivity), now.token == record.token,
+          now.sending?.runId == sending.runId else { return true }
+    switch cpLiveWaitingTap(row) {
+    case .open:
+        return false
+    case .readCard:
+        CpPendingConfirmStore.finish(.liveActivity, token: record.token, runId: sending.runId, end: .done)
+        _ = await CpBrainViewCache.read()
+        await CpLiveActivityController.syncFromStore()
+        return true
+    case .wait:
+        return true
+    }
+}
+
+/// The brain's row of a running request, asked for at most `cpLiveRowWait`; nil: none, or not read.
+private func cpLiveRunningRow(_ requestId: String) async -> CpBrainRequestRow.Outcome? {
+    await withTaskGroup(of: CpBrainRequestRow.Outcome?.self) { group in
+        group.addTask { await CpBrainCommands.requestRow(requestId).outcome }
+        group.addTask {
+            await CpBrainCommandRun.realSleep(cpLiveRowWait)
+            return nil
+        }
+        let first = await group.next() ?? nil
+        group.cancelAll()
+        return first
     }
 }
 
