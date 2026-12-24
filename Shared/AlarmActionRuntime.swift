@@ -20,6 +20,7 @@ enum AlarmActionRuntime {
         injectedRecord: (@Sendable (ActionHistoryRecord) -> Void)? = nil
     ) async throws {
         let clock = WidgetDispatchClock()
+        let tappedAt = Date.now
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty, let store = HaConfigStore.store else { return }
         // The front door's Lock / Unlock is a progress step of its own (returns at the send).
         if LockAction(rawValue: action) != nil {
@@ -29,8 +30,11 @@ enum AlarmActionRuntime {
         }
         _ = try store.expireAlarmOperation()
         guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
-                entityID: entityID, action: action), let config = started.config,
-              let operation = started.alarmOperation else { return }
+                entityID: entityID, action: action, tappedAt: tappedAt), let config = started.config,
+              let operation = started.alarmOperation else {
+            _ = AlarmLiveSnapshot.refusedAsNew(action, in: .panel, tapped: tappedAt)
+            return
+        }
         ArmSafety.notifier.replaced()
         let disarm = action == AlarmAction.disarm.rawValue ? GoodnightShared.disarm(store, entityID: entityID, home: config.baseUrl) : nil
         if let disarm { disarm.began() } else { await GoodnightShared.superseded() }

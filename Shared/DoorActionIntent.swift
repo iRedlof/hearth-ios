@@ -119,6 +119,7 @@ enum DoorActionRuntime {
     static func perform(scope: String, revision: String, entityID: String, action: String,
                         replacingOperation: String = "") async throws {
         StepTiming.mark("intent.start")
+        let tappedAt = Date.now
         let clock = WidgetDispatchClock()
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty,
               let store = HaConfigStore.store else { return }
@@ -136,7 +137,7 @@ enum DoorActionRuntime {
         let begun = try widgetStepPerform(begin: { () throws -> (HaConfig, DoorOperation)? in
             guard let started = try store.beginDoorOperation(expectedScope: scope, expectedRevision: revision,
                     entityID: entityID, action: action,
-                    replacingID: replacingOperation.isEmpty ? nil : replacingOperation),
+                    replacingID: replacingOperation.isEmpty ? nil : replacingOperation, tappedAt: tappedAt),
                   let config = started.config, let operation = started.doorOperation else { return nil }
             StepTiming.mark("pending.written", operation.id)
             return (config, operation)
@@ -150,7 +151,7 @@ enum DoorActionRuntime {
             awake.end()
             // A tap while this garage's own command runs (KEEP): it sends nothing, and the row
             // says so ("Still moving · wait"), drawn by this intent's own completion reload.
-            if action != DoorAction.stop.rawValue {
+            if !AlarmLiveSnapshot.refusedAsNew(action, in: .garage, tapped: tappedAt), action != DoorAction.stop.rawValue {
                 record { try store.noteDoorDuplicateTap(expectedScope: scope, entityID: entityID) }
             }
             return

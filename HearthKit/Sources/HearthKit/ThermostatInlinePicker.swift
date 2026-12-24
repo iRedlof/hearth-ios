@@ -98,6 +98,26 @@ public func thermostatInlineSelection(record: ThermostatInlinePicker?, now: Date
     return chosen.isCurrent ? .close : .apply(chosen.value)
 }
 
+/// When an opened row was first drawn, kept beside the record (never in it: a card being drawn must not
+/// bring back a row a tap has just closed). Drawing the row again doesn't move it.
+public struct ThermostatInlineDrawn: Codable, Equatable, Sendable {
+    public let openedAt: Date
+    public let drawnAt: Date
+
+    public init(openedAt: Date, drawnAt: Date) { self.openedAt = openedAt; self.drawnAt = drawnAt }
+
+    /// What to keep when `record`'s row is drawn at `now`; nil: its first drawing is already kept.
+    public static func first(_ kept: ThermostatInlineDrawn?, record: ThermostatInlinePicker, now: Date) -> ThermostatInlineDrawn? {
+        kept?.openedAt == record.openedAt ? nil : ThermostatInlineDrawn(openedAt: record.openedAt, drawnAt: now)
+    }
+}
+
+/// The tapped choice is the second half of the double tap on Mode or Fan that opened its row (QA-253):
+/// nothing is sent and the row stays open, for the current option too.
+public func thermostatChoiceIsDoubleTap(_ record: ThermostatInlinePicker, drawn: ThermostatInlineDrawn?, tapped: Date) -> Bool {
+    widgetIsDoubleTap(accepted: record.openedAt, firstDrawn: drawn?.openedAt == record.openedAt ? drawn?.drawnAt : nil, tapped: tapped)
+}
+
 /// The account, thermostat and reading selection that opened the row must still be the current ones.
 public func thermostatInlinePickerOwned(_ record: ThermostatInlinePicker, by context: HaStoreSnapshot?) -> Bool {
     guard let context, let origin = ThermostatSelectionOrigin(context) else { return false }

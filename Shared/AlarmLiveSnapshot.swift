@@ -1,7 +1,10 @@
 import Foundation
 import HearthKit
+import os
 
 enum AlarmLiveSnapshot {
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "AlarmCard")
+
     static func fetch(now: Date = .now) async -> AlarmSnapshot {
         // A step whose own wait may have ended with the extension: one read-only check first, so a
         // fresh reading (taken after its send) settles it before the store's expiry could (#222
@@ -44,6 +47,22 @@ enum AlarmLiveSnapshot {
         let timeline = alarmProgressTimeline(context, now: now)
         let later = timeline.redraws.map { ($0, alarmStoredSnapshot(context, now: $0)) }
         return ([(now, snapshot)] + later, timeline.reloadAt)
+    }
+
+    /// This timeline is about to be drawn: a key that takes another's place waits a second (`AlarmDrawnKeys`).
+    static func noteKeys(_ cards: [(at: Date, card: AlarmSnapshot)]) {
+        guard let store = HaConfigStore.store else { return }
+        do { try store.noteAlarmKeys(cards) } catch {
+            logger.error("Keys' drawing time not kept: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// The store refused this tap because its key had only just appeared: nothing is sent and the card
+    /// stays as it is. Logged, so a tap test can tell it from a tap on the old key.
+    static func refusedAsNew(_ action: String, in place: AlarmKeyPlace, tapped: Date) -> Bool {
+        guard HaConfigStore.context()?.drawnKeys?.isNew(action, in: place, tapped: tapped) == true else { return false }
+        StepTiming.mark("key.double-tap", action)
+        return true
     }
 
     /// A garage Close's deferred safety follow-up, from this read when the extension's own ended.
