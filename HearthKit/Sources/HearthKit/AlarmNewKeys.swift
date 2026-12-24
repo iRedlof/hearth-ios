@@ -77,6 +77,7 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     /// it in that second. While the alarm is going off (`goingOff`) Disarm refuses nothing.
     public func refuses(_ action: String, in place: AlarmKeyPlace, tapped: Date, lastTap: Date?, goingOff: Bool) -> Bool {
         guard let key = newKey(action, in: place, tapped: tapped) else { return false }
+        if !action.isEmpty { return true }
         if action == AlarmAction.disarm.rawValue {
             if goingOff { return false }
             if key.afterOwnArm { return true }
