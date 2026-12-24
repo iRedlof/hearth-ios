@@ -250,6 +250,7 @@ COMMAND_WORDS = {"accept": ("Accepting…", "Couldn't accept"), "snooze": ("Snoo
                  "autoOn": ("Enabling Auto…", "Couldn't start Auto"), "autoOff": ("Stopping Auto…", "Couldn't stop Auto")}
 RUNS_AS = lambda command: f"^{COMMAND_WORDS[command][0]}$"
 FAILED_AS = lambda command, after="": f"^{COMMAND_WORDS[command][1]}{after}$"
+STAYS_SAID = {"snooze": "Didn't snooze", "leave": "Didn't leave", "unsnooze": "Didn't rejoin", "stop": "Didn't stop", "done": "Didn't work"}   # what the card says for 5 minutes after it (cpFailedLine)
 CARD_FAILED = " · try again"   # what a ChargePoint card adds to it (cpCardFailedCaption)
 KEPT_KEY = lambda label, e, nth=None: ("CPW-X-STALE-KEYS", flow(*KEPT, TAP(label) if nth is None else {"tapNth": [label, nth]}), e)
 CPW_STALE = {
@@ -1894,7 +1895,8 @@ def cases():
     for sid, key_, answer, command, minutes, retry, retry_row, close_row in CPW_COMMANDS:
         for mode in ("slow", "fail", "lost"):
             add_group(f"cpw:{sid}:{mode}:{command}", f"testCpWidget{mode.title()}{command.title()}", "cp-widget",
-                      {"stage": sid, "commandMode": mode}, command_flows(mode, answer, command, minutes, retry, retry_row, close_row, key_))
+                      {"stage": sid, "commandMode": mode, **({"mayStillSay": STAYS_SAID[command]} if mode != "slow" else {})},
+                      command_flows(mode, answer, command, minutes, retry, retry_row, close_row, key_))
     # Without a session to name, Stop is drawn and is no key: a tap on it sends nothing and opens nothing.
     add_group("cpw:23-charging:no-session", "testCpWidgetStopNoSession", "cp-widget", {"stage": "23-charging", "stopTarget": "none"},
               [("CPW-ALL-OFFKEY", flow({"tapText": "^Stop$"}), expect("noop"))])
@@ -2878,6 +2880,12 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(stepPass(before: ["Not yet"]), "a step whose Not yet was drawn before the tap passed")
         XCTAssertFalse(stepPass(words: []), "a step that names no words passed")
         XCTAssertFalse(stepPass(words: ["Accept now"], after: ["Accept now"]), "a step of base keys only (nothing new drawn) passed")
+        let left = ["b:Leave=1", "b:Not yet=0", "buttons=6", "texts=14"]
+        XCTAssertTrue(TapMatrix.oneTextMore(["b:Leave=1", "b:Not yet=0", "buttons=6", "texts=15"], than: left), "the line a failure leaves wasn't allowed")
+        for other in [left, ["b:Leave=1", "b:Not yet=0", "buttons=6", "texts=16"], ["b:Leave=1", "b:Not yet=0", "buttons=6", "texts=13"], ["b:Leave=1", "b:Not yet=1", "buttons=6", "texts=15"],
+                      ["b:Leave=1", "b:Not yet=0", "buttons=7", "texts=15"], ["b:Leave=1", "buttons=6", "texts=15"], []] {{
+            XCTAssertFalse(TapMatrix.oneTextMore(other, than: left), "\\(other) passed as the base")
+        }}
         XCTAssertTrue(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 1], absentDrawn: []), "a live close failed")
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: [:], absentDrawn: []), "a close with no base keys passed")
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 0], absentDrawn: []), "a close with a key missing passed")

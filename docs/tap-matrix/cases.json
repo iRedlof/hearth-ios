@@ -7414,6 +7414,7 @@
    "method": "testCpWidgetFailSnooze",
    "seed": {
     "commandMode": "fail",
+    "mayStillSay": "Didn't snooze",
     "stage": "04-offer"
    },
    "surface": "cp-widget"
@@ -7514,6 +7515,7 @@
    "method": "testCpWidgetLostSnooze",
    "seed": {
     "commandMode": "lost",
+    "mayStillSay": "Didn't snooze",
     "stage": "04-offer"
    },
    "surface": "cp-widget"
@@ -7649,6 +7651,7 @@
    "method": "testCpWidgetFailLeave",
    "seed": {
     "commandMode": "fail",
+    "mayStillSay": "Didn't leave",
     "stage": "07-offer-no-snoozes"
    },
    "surface": "cp-widget"
@@ -7748,6 +7751,7 @@
    "method": "testCpWidgetLostLeave",
    "seed": {
     "commandMode": "lost",
+    "mayStillSay": "Didn't leave",
     "stage": "07-offer-no-snoozes"
    },
    "surface": "cp-widget"
@@ -7883,6 +7887,7 @@
    "method": "testCpWidgetFailUnsnooze",
    "seed": {
     "commandMode": "fail",
+    "mayStillSay": "Didn't rejoin",
     "stage": "19-snoozed"
    },
    "surface": "cp-widget"
@@ -7982,6 +7987,7 @@
    "method": "testCpWidgetLostUnsnooze",
    "seed": {
     "commandMode": "lost",
+    "mayStillSay": "Didn't rejoin",
     "stage": "19-snoozed"
    },
    "surface": "cp-widget"
@@ -8117,6 +8123,7 @@
    "method": "testCpWidgetFailStop",
    "seed": {
     "commandMode": "fail",
+    "mayStillSay": "Didn't stop",
     "stage": "23-charging"
    },
    "surface": "cp-widget"
@@ -8216,6 +8223,7 @@
    "method": "testCpWidgetLostStop",
    "seed": {
     "commandMode": "lost",
+    "mayStillSay": "Didn't stop",
     "stage": "23-charging"
    },
    "surface": "cp-widget"
@@ -8348,6 +8356,7 @@
    "method": "testCpWidgetFailDone",
    "seed": {
     "commandMode": "fail",
+    "mayStillSay": "Didn't work",
     "stage": "21-not-charging"
    },
    "surface": "cp-widget"
@@ -8444,6 +8453,7 @@
    "method": "testCpWidgetLostDone",
    "seed": {
     "commandMode": "lost",
+    "mayStillSay": "Didn't work",
     "stage": "21-not-charging"
    },
    "surface": "cp-widget"

@@ -4728,6 +4728,12 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(stepPass(before: ["Not yet"]), "a step whose Not yet was drawn before the tap passed")
         XCTAssertFalse(stepPass(words: []), "a step that names no words passed")
         XCTAssertFalse(stepPass(words: ["Accept now"], after: ["Accept now"]), "a step of base keys only (nothing new drawn) passed")
+        let left = ["b:Leave=1", "b:Not yet=0", "buttons=6", "texts=14"]
+        XCTAssertTrue(TapMatrix.oneTextMore(["b:Leave=1", "b:Not yet=0", "buttons=6", "texts=15"], than: left), "the line a failure leaves wasn't allowed")
+        for other in [left, ["b:Leave=1", "b:Not yet=0", "buttons=6", "texts=16"], ["b:Leave=1", "b:Not yet=0", "buttons=6", "texts=13"], ["b:Leave=1", "b:Not yet=1", "buttons=6", "texts=15"],
+                      ["b:Leave=1", "b:Not yet=0", "buttons=7", "texts=15"], ["b:Leave=1", "buttons=6", "texts=15"], []] {
+            XCTAssertFalse(TapMatrix.oneTextMore(other, than: left), "\(other) passed as the base")
+        }
         XCTAssertTrue(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 1], absentDrawn: []), "a live close failed")
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: [:], absentDrawn: []), "a close with no base keys passed")
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 0], absentDrawn: []), "a close with a key missing passed")

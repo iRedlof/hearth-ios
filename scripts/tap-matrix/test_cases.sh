@@ -865,6 +865,14 @@ assert "var stopIsLive: Bool { canStop == true && stopTarget != nil }" in source
 none_ = [g for g in groups if "stopTarget" in g["seed"]]
 assert [(g["id"], g["seed"]["stopTarget"], [(c["row"], c["target"]["steps"], c["expect"]["outcome"]) for c in g["cases"]]) for g in none_] == [
     ("cpw:23-charging:no-session", "none", [("CPW-ALL-OFFKEY", [{"tapText": "^Stop$"}], "noop")])] and '"afterService", "stopTarget"]' in eng
+stays = {g["id"]: g["seed"]["mayStillSay"] for g in groups if "mayStillSay" in g["seed"]}
+assert stays == {f"cpw:{sid}:{mode}:{c}": w for sid, c, w in (("04-offer", "snooze", "Didn't snooze"), ("07-offer-no-snoozes", "leave", "Didn't leave"), ("19-snoozed", "unsnooze", "Didn't rejoin"),
+                 ("23-charging", "stop", "Didn't stop"), ("21-not-charging", "done", "Didn't work")) for mode in ("fail", "lost")}, stays
+line_ = source("HearthCore/Sources/HearthCore/CpWidgetCommands.swift").split("func cpFailedLine(", 1)[1].split("\n}\n", 1)[0]
+for c, w in cases.STAYS_SAID.items(): assert re.search(rf'case [^\n]*"{c}"[^\n]*: "{w}"', line_) or (f'"{c}"' not in line_ and f'default: "{w}"' in line_), (c, w)
+assert "failureShownFor: TimeInterval = 5 * 60" in source("HearthKit/Sources/HearthKit/CpBrainCommandFeedback.swift"), "how long a failure stays said changed"
+e_ = fun("ensureBase"); assert e_.index("if now == sig { return true }") < e_.index("Self.oneTextMore(now, than: sig), liveCount(line, button: false, in: frame()) == 1 else { return false }")
+print("ok   after a failed or unanswered command the next case starts on the card that still says so: that one line more, every key as before")
 print("ok   Stop's session is the brain's own: named where it may be stopped, null elsewhere, and one stage without it")
 stub.STATE.clear(); stub.STATE.update(was)
 assert set(stub.TARGETED) | {"stop"} == set(symptoms.TARGETED)

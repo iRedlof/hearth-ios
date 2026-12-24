@@ -253,8 +253,8 @@ final class TapMatrix {
         currentMarker = widgetFrame(containing: Self.site) != nil ? Self.site : "ChargePoint"
         startHomeBase(gid)
         signatureKeys = labels(in: frame).filter(\.isButton).map(\.label)
-        baseSignature = liveSignature(frame)
-        defer { currentMarker = nil; endHomeBase(); baseSignature = nil }
+        baseSignature = liveSignature(frame); stillSaid = seed["mayStillSay"] as? String
+        defer { currentMarker = nil; endHomeBase(); baseSignature = nil; stillSaid = nil }
         let explicit = group["cases"] as? [[String: Any]] ?? []
         var explicitLabels = Set<String>()
         // One frame for the group: re-located only after a case brought an app forward.
@@ -3460,7 +3460,13 @@ final class TapMatrix {
         // At its base: by the card's live elements where it has a scope (the headless display holds a
         // widget's old picture, so its pixels can't tell a step or a new stage, 2026-12-21), else pixels.
         func atBase() -> Bool {
-            if let sig = baseSignature { return liveSignature(frame()) == sig }
+            if let sig = baseSignature {
+                guard let now = liveSignature(frame()) else { return false }
+                if now == sig { return true }
+                guard let line = stillSaid, Self.oneTextMore(now, than: sig), liveCount(line, button: false, in: frame()) == 1 else { return false }
+                NSLog("TAPMATRIX base: every key as before, and one text more: '%@'", line)
+                return true
+            }
             return bodyHash(frame()) == base
         }
         if atBase() { return true }
@@ -3559,6 +3565,16 @@ final class TapMatrix {
 
     /// The card's live elements at its base, by digit shape (sorted), for ensureBase; nil without a scope.
     private var baseSignature: [String]?
+    /// The line a failed or unanswered command leaves on its card for 5 minutes, whatever is read then (CpBrainCommandFeedback.failureShownFor),
+    /// in the groups that name one (`mayStillSay`): the next case starts on that card.
+    private var stillSaid: String?
+
+    /// Two signatures alike in every key and in the number of keys, the first with exactly one text more (pure, self-tested).
+    static func oneTextMore(_ now: [String], than base: [String]) -> Bool {
+        guard now.count == base.count, now.dropLast() == base.dropLast(), let a = now.last, let b = base.last, a.hasPrefix("texts="), b.hasPrefix("texts="),
+              let more = Int(a.dropFirst(6)), let less = Int(b.dropFirst(6)) else { return false }
+        return more == less + 1
+    }
     /// The base's keys the signature counts (set with it).
     private var signatureKeys: [String] = []
     func liveSignature(_ frame: CGRect) -> [String]? {
