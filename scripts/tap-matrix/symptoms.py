@@ -142,12 +142,26 @@ def send_problem(expect, facts):
     return f"it sent {extra} and opened {opened}, which its case doesn't declare" if extra or opened else None
 
 
+MOST_OPENINGS = 12   # TapMatrix.mayOpen, for one case; a step's `again` is one command more
+
+
+def _per_opening(case, facts):
+    """What a case expects. A tile that waits is made to wait anew for more taps, one command each time (its `tapTile` step): then exactly as many as
+    the engine says it made, within its own limit. Any other case keeps its own count, whatever its facts claim."""
+    expect, tiles = case.get("expect") or {}, [s["tapTile"] for s in (case.get("target") or {}).get("steps") or [] if "tapTile" in s]
+    if not tiles:
+        return expect
+    made = facts.get("openings") if isinstance(facts, dict) else None
+    fits = len(tiles) == 1 and type(made) is int and 1 <= made <= MOST_OPENINGS + (tiles[0].get("again") is True)
+    return dict(expect, count=made) if fits else {"outcome": "no number of openings"}
+
+
 def expects_of(groups, result):
     """What a result's own case expects, from cases.json: its case by id, or the discovery rules of its row
     that match its target. A tap judged as a no-op (a covered point) may send nothing at all."""
     group = next((g for g in groups if g.get("id") == result.get("group")), {})
     if result.get("case"):
-        return [c.get("expect") or {} for c in group.get("cases", []) if c.get("id") == result["case"] and c.get("row") == result.get("row")]
+        return [_per_opening(c, result.get("facts")) for c in group.get("cases", []) if c.get("id") == result["case"] and c.get("row") == result.get("row")]
     if result.get("outcome") == "noop":
         return [{"outcome": "noop"}]
     kind, _, label = str(result.get("target")).partition(" ")

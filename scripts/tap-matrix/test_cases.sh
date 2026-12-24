@@ -315,6 +315,8 @@ print("ok   a tile record left locked by a stopped run is freed before its Simul
 def fun(name): b = eng[eng.index(f"func {name}("):]; return b[:b.index("\n    }\n")]
 for f in ("judge", "judgeLock", "judgeApp", "judgeOverdue"):   # every verdict that can pass a tap: one rule, after the last read of the log
     b = fun(f)
+    if f == "judge":   # the same rule, with what the case itself switched on the way as the count it declares (a tile that waits, #290)
+        b, n = re.subn(r"outcome: outcome,\n +expect: Self\.counting\(expect, openings: tileOpenings\?\.sent\),", "outcome: outcome, expect: expect,", b); assert n == 1, n
     assert b.count("sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,") == b.count("verdictFault(") == 1 and "Self.sealFault(" not in b, f
     assert b.index("last = provenLog(since: seq)") < b.index("verdictFault(") < b.index("if sealed != nil { pass = false }") < b.rindex("record(gid:"), f
     assert "facts: facts(tapped: " in b[b.rindex("record(gid:"):] and "log: last," in b[b.rindex("record(gid:"):], (f, "the record can't judge its passes again")
@@ -985,11 +987,28 @@ assert all(t[1]["stepOpen"] == ["Join the waitlist?", "Cancel"] for t in texts)
 point = app[app.index('step["tapPoint"]'):]; assert point.index("guard openStep != nil") < point.index("liveElement(at: p") < point.index("textTapped = true") < point.index("tap(p)")
 assert point.index("flowBlankTaps = blankTaps()") < point.index("NOT TAPPED: the catcher's count") < point.index("tap(p)"), "nothing shows that the tap on the step's empty part wasn't a key's"
 # A widget's snapshot counts from the card's corner, a tap from the screen's (12-23, gone-3): no function that takes a card's snapshot may read a place from it.
-# snapshotLabels only counts what it holds, and takes each place from the live element; marks compares two snapshots with each other.
-for body in re.split(r"\n(?=    (?:@\w+ )?(?:private |static |private\(set\) )*func )", eng):
-    if "scope.snapshot()" in body or "scopeFor(card).flatMap" in body:
-        name = re.search(r"func (\w+)", body).group(1); used = re.findall(r"\b(?:e|n|snap|root|s)\.frame\b|drawnTexts\(", body.split("\n    }\n")[0])
-        assert not used or (name, used) == ("snapshotLabels", ["n.frame"]) or name == "lights", (name, used, "a place from a card's snapshot, against the screen")   # lights: a34adc's fix comes
+# snapshotLabels only counts what it holds, and takes each place from the live element; marks compares two snapshots with each other. lights hands its frames on
+# only as `drawn`, and liveLights compares only sizes with them: the places it returns, and lightsUnder asks, are the live elements'.
+def snapshot_places(eng):
+    """What reads a place from a card's snapshot; [] is good."""
+    def fun(name): b = eng[eng.index(f"func {name}("):]; return b[:b.index("\n    }\n")]
+    bad = []
+    for body in re.split(r"\n(?=    (?:@\w+ )?(?:private |static |private\(set\) )*func )", eng):
+        if "scope.snapshot()" in body or "scopeFor(card).flatMap" in body:
+            name = re.search(r"func (\w+)", body).group(1); used = re.findall(r"\b(?:e|n|snap|root|s)\.frame\b|drawnTexts\(", body.split("\n    }\n")[0])
+            if used and (name, used) not in [("snapshotLabels", ["n.frame"]), ("lights", ["e.frame"])]: bad.append((name, used))
+    lights, held = fun("lights"), fun("liveLights")
+    if not (lights.count("drawn.append((e.label, e.frame))") == 1 and lights.count("live.append(") == 1 and "live.append((label, frame))" in lights and "let frame = Self.liveRead(query.element(boundBy: i)" in lights
+            and lights.rstrip().endswith("return Self.liveLights(drawn: Self.oneEach(drawn), live: Self.oneEach(live), card: card)")): bad.append("lights")
+    if not (re.findall(r"\$0\.frame\.\w+", held) == ["$0.frame.width", "$0.frame.height"] and held.rstrip().endswith("return live")): bad.append("liveLights")
+    return bad
+assert not snapshot_places(eng), snapshot_places(eng)
+# Each break planted on its own must be found.
+for was, now in (("live.append((label, frame))", "live.append((label, own[i].frame))"), ("        return live\n", "        return drawn\n"),
+                 ("return Self.liveLights(drawn: Self.oneEach(drawn), live: Self.oneEach(live), card: card)", "return Self.oneEach(drawn)"), ("abs($0.frame.width - l.frame.width)", "abs($0.frame.minX - l.frame.minX)"),
+                 ("guard let scope = scopeFor(frame) else { return \"an unread card\" }\n", "guard let scope = scopeFor(frame), let root = try? scope.snapshot() else { return \"an unread card\" }\n        if root.frame.contains(p) { return root.label }\n")):
+    assert eng.count(was) == 1, (eng.count(was), was)
+    assert snapshot_places(eng.replace(was, now)), ("a snapshot's place goes unseen", now)
 under_ = fun("under"); assert "e.own" not in under_ and ".own" not in under_ and "liveRead(el, hittability: false)" in fun("liveElement") and "liveRead(q.element(boundBy: i)" in fun("workingParts")
 assert "Self.isQuiet(front: front, log) && log.reads == 0 && fault == nil" in judge[judge.index("if let open = openStep {"):]
 assert "guard scope != nil else { return [] }" in fun("countdownFrames"), "the island leaves something out of its picture"
@@ -1124,7 +1143,21 @@ for f in ("Medium", "Large"):   # the waiting tile whole, and that it is a key a
     assert all(t.get("silent") for t in tiles["Waiting"]) and [len(tiles[n]) for n in ("Answered", "Late")] == [3, 3], "no answer is proven silent; each answer is timed three times"
     assert byMethod[f"testNearLights{f}Waiting"]["seed"]["confirmAfter"] > 60 and byMethod[f"testNearLights{f}Answered"]["seed"]["confirmAfter"] < 3, f
 # Lit lights come first, so a tile moves once its light is answered (QA-367): the light under every point is read before the tap.
-t = fn("tapTile"); assert t.count(" tap(") == 1 and t.index("Self.notThere(name, state: state, under: lights(at: p, on: scope))") < t.index(" tap(p)") and t.count("tapLight(") == 5 and 'tapLight(middle, sent == 0 ? ", On"' in t, "a tile is tapped without a look at what is there"
+t = fn("tapTile"); assert t.count(" tap(") == 1 and t.index("now = lights(on: scope, card: frame)") < t.index("late = inWait && !Self.stillInTime(") < t.index("if late {") < t.index("Self.notThere(name, state: state, under: now.map { Self.lightsUnder(p, $0) })") < t.index(" tap(p)") and t.count("tapLight(") == 5 and 'tapLight(middle, sent == 0 ? ", On"' in t, "a tile is tapped without a look at what is there"
+# The record judges a passed tile case again (symptoms.py): exactly one command, on its own light, for each opening the engine made; no other case may claim openings.
+import symptoms as record_
+tiled = [(g, c) for g in groups for c in g["cases"] if any("tapTile" in s for s in c["target"].get("steps") or [])]; assert tiled and "{ inCase < %d && inMethod < 29 }" % record_.MOST_OPENINGS in eng
+for g, c in tiled:
+    own, again = c["expect"], next(s["tapTile"] for s in c["target"]["steps"] if "tapTile" in s).get("again") is True
+    def refused(n, openings, entity=None, case=c):
+        call = {"service": own["service"], "entity": entity or own["entity"]}
+        facts = {"tapped": True, "sent": [own["service"]] * n, "calls": [{"service": own["service"], "entity": own["entity"]}] * (n - 1) + [call], "opens": [], "rechecks": [], "times": [float(i * 11) for i in range(n)]}
+        return record_.pass_problem([dict(g, cases=[case])], {"group": g["id"], "case": case["id"], "row": case["row"], "outcome": own["outcome"], "facts": facts if openings is None else dict(facts, openings=openings)})
+    most = record_.MOST_OPENINGS + again
+    assert refused(1, 1) is None and refused(5, 5) is None and refused(most, most) is None, (c["id"], refused(5, 5))
+    assert all((refused(6, 5), refused(4, 5), refused(5, 5, "light.bedroom" if own["entity"] != "light.bedroom" else "light.porch"), refused(5, None), refused(1, None), refused(most + 1, most + 1), refused(1, True))), c["id"]
+    assert refused(5, 5, case=dict(c, target={"kind": "flow", "steps": [{"tap": "x"}]})), "a case without such a step claims openings"
+print("ok   a tile's openings are counted again by the record, one command each, and only there")
 j = fn("judge"); assert "if let was = waitingBlankTaps {" in j and "waitingBlankTaps = nil" in eng and "pass = pass && Self.allCaught(was: was, taken: taken, taps: waitingTaps)" in j[j.index("if let was = waitingBlankTaps {"):]
 # A tap on what waits sends nothing, so only the catcher's count shows it landed (a87e8e's review): read before it, unread is no tap.
 pend = fn("perform"); pend = pend[pend.index('step["tapPending"]'):pend.index('step["waitDrawn"]')]
@@ -1193,7 +1226,7 @@ assert [s["above"]["pt"] for s in last["QuestionFailed"]] == [1, 2, 5] and all(s
 assert all("stepOpen" in c["target"]["steps"][-2] and c["expect"]["outcome"] == "noop" for n in ("QuestionFailed", "QuestionTitle") for c in more[n]["cases"])
 assert [c["expect"] for c in more["QuestionWaits"]["cases"]] == [{"outcome": "sends", "command": "joinAuto", "count": 1, "exact": True}] * 2
 # One command alone doesn't show where a second tap landed: the verdict on a send wants the catcher's one more as well.
-sends = eng[eng.index('case "sends":\n            let want = tileOpenings'):eng.index('case "opensApp", "exception":')]
+sends = eng[eng.index('case "sends":\n            let want = Self.counting(expect, openings: tileOpenings'):eng.index('case "opensApp", "exception":')]
 assert "if let was = flowBlankTaps, heldTimes == nil {" in sends and "pass = pass && Self.allCaught(was: was, taken: taken, taps: 1)" in sends
 print("ok   ChargePoint: the places near its keys that move or wait, on the widget and the island, with the count where there is one")
 # On main a key takes taps where it is drawn, never in the area planned for the fix; on the fix no rule may say so.

@@ -5105,6 +5105,35 @@ final class TapMatrixTests: XCTestCase {
             XCTAssertNotNil(TapMatrix.notThere("Kitchen", state: ", On", under: under), "tapped over \(under ?? ["an unread card"])")
         }
         XCTAssertEqual(TapMatrix.notThere("Kitchen", state: ", Off", under: ["Living Room, On · 59%"]), "moved: Living Room, On · 59% is there")
+        // Where the lights stand: the medium card's own numbers of 2026-12-23, a card away from the screen's corner. (86.7, 158.2) is Kitchen's middle on the
+        // screen (three real taps there switched light.kitchen); the snapshot's own numbers have Bedroom there, and the tap was refused.
+        let own: [(label: String, frame: CGRect)] = [("Kitchen, On · 80%", CGRect(x: 13, y: 40, width: 94.7, height: 56.3)), ("Living Room, On · 59%", CGRect(x: 113.7, y: 40, width: 94.3, height: 56.3)),
+            ("Porch, On · 100%", CGRect(x: 214, y: 40, width: 94.7, height: 56.3)), ("Bedroom, Off", CGRect(x: 13, y: 102.3, width: 94.7, height: 56)), ("Corner lamp, Off", CGRect(x: 113.7, y: 102.3, width: 94.3, height: 56))]
+        let screen = own.map { (label: $0.label, frame: $0.frame.offsetBy(dx: 26.3, dy: 90)) }, lightsCard = CGRect(x: 26.3, y: 90, width: 349.7, height: 164.3), kitchenAt = CGPoint(x: 86.7, y: 158.2)
+        XCTAssertEqual(TapMatrix.lightsUnder(kitchenAt, own), ["Bedroom, Off"], "the old reading")
+        let stand = TapMatrix.liveLights(drawn: own, live: screen, card: lightsCard) ?? []
+        XCTAssertEqual(TapMatrix.lightsUnder(kitchenAt, stand), ["Kitchen, On · 80%"])
+        for l in screen { XCTAssertEqual(TapMatrix.lightsUnder(CGPoint(x: l.frame.midX, y: l.frame.midY), stand), [l.label]) }
+        // Another light really there is still "moved": its own live place counts, whatever the others do.
+        let swapped = [(label: own[0].label, frame: screen[3].frame), (label: own[3].label, frame: screen[0].frame)] + screen.filter { !$0.label.hasPrefix("Kitchen") && !$0.label.hasPrefix("Bedroom") }
+        XCTAssertEqual(TapMatrix.liveLights(drawn: own, live: swapped, card: lightsCard).map { TapMatrix.lightsUnder(kitchenAt, $0) }, ["Bedroom, Off"])
+        // One without its live element, one too many, another size, off the card, or none at all: not readable, so no tap.
+        for live in [Array(screen.dropLast()), screen + [screen[0]], [(label: own[0].label, frame: lightsCard)] + screen.dropFirst(), own, []] {
+            XCTAssertNil(TapMatrix.liveLights(drawn: own, live: live, card: lightsCard), "tapped by \(live)")
+        }
+        XCTAssertNil(TapMatrix.liveLights(drawn: [], live: [], card: lightsCard))
+        // Each light is on the card twice, its key and what the key is in: one light. The same words at two places stay two.
+        XCTAssertEqual(TapMatrix.oneEach(own + own).map(\.label), own.map(\.label))
+        XCTAssertEqual(TapMatrix.oneEach([own[0], (label: own[0].label, frame: own[3].frame), own[0]]).count, 2)
+        // The verdict counts one command for each time the case switched its light itself: one more or one fewer is no pass, and other cases stay at their own count.
+        let switches: [String: Any] = ["outcome": "sends", "service": "light.", "entity": "light.kitchen", "count": 1, "exact": true]
+        for (calls, openings, passes) in [(7, 7, true), (8, 7, false), (6, 7, false), (7, nil, false), (1, nil, true)] as [(Int, Int?, Bool)] {
+            let log = TapMatrix.StubLog(entries: Array(repeating: off, count: calls))
+            XCTAssertEqual(TapMatrix.undeclared(outcome: "sends", expect: TapMatrix.counting(switches, openings: openings), log: log, after: 0) == nil, passes, "\(calls) commands, \(openings ?? 1) openings")
+        }
+        XCTAssertTrue(TapMatrix.mayOpen(inCase: 11, inMethod: 28)); XCTAssertFalse(TapMatrix.mayOpen(inCase: 12, inMethod: 12)); XCTAssertFalse(TapMatrix.mayOpen(inCase: 0, inMethod: 29))
+        // On the waiting tile only while it waits: at 10 s it is a key again, and a late tap there would look like a leak.
+        XCTAssertTrue(TapMatrix.stillInTime(8.9, waits: true)); XCTAssertFalse(TapMatrix.stillInTime(9.0, waits: true)); XCTAssertFalse(TapMatrix.stillInTime(3, waits: false))
         // An edge tap's command is its own key's: the neighbour's never passes (review of ca9a52ce).
         let steps: [String: Any] = ["outcome": "sends", "service": "climate.set_temperature", "calls": [
             ["key": "^Lower heat", "service": "climate.set_temperature", "entity": "climate.hallway", "step": -1.0],
