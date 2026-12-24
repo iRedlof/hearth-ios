@@ -68,7 +68,7 @@ public func plannedNotifications(
         seen.insert(id)
 
         let title = "Trip tomorrow: \(trip.title)"
-        let body = "Enable vacation mode?"
+        let body = "Turn on vacation mode."
 
         notifications.append(PlannedNotification(
             id: id,

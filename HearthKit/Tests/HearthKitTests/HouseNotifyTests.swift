@@ -55,12 +55,12 @@ final class HouseNotifyTests: XCTestCase {
         XCTAssertEqual(planned.count, 2)
         XCTAssertEqual(planned[0].id, "travel-hawaii-vacation")
         XCTAssertEqual(planned[0].title, "Trip tomorrow: Hawaii Vacation")
-        XCTAssertEqual(planned[0].body, "Enable vacation mode?")
+        XCTAssertEqual(planned[0].body, "Turn on vacation mode.")
         XCTAssertEqual(planned[0].fireAt, iso("2026-11-29T20:00:00Z"))
 
         XCTAssertEqual(planned[1].id, "travel-tokyo-trip")
         XCTAssertEqual(planned[1].title, "Trip tomorrow: Tokyo Trip")
-        XCTAssertEqual(planned[1].body, "Enable vacation mode?")
+        XCTAssertEqual(planned[1].body, "Turn on vacation mode.")
         XCTAssertEqual(planned[1].fireAt, iso("2026-12-04T20:00:00Z"))
     }
 
