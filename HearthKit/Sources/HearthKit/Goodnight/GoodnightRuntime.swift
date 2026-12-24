@@ -86,11 +86,12 @@ public struct GoodnightRuntime: Sendable {
         var garages: [GarageStep] = []
         var steps = Steps(plan, lockName: lockName)
         var told = steps.open
-        func tell() async {
-            guard steps.open != told else { return }
+        func untold() -> [String]? {
+            guard steps.open != told else { return nil }
             told = steps.open
-            await open(told)
+            return told
         }
+        func tell() async { if let names = untold() { await open(names) } }
         /// A garage that isn't on its way any more is this run's to tell again.
         func unwatch() async {
             let over = garages.filter { $0.watched && ![.noAnswer, .closing, .stillOpen].contains($0.outcome) }.map(\.id)
@@ -109,12 +110,14 @@ public struct GoodnightRuntime: Sendable {
         var lights = await turnOffLights()
         let lock = await secure(plan.lockId, action: LockAction.lock.rawValue, start)
         steps.lock = lock.outcome
-        await tell()
+        // Goes to iOS while the doors and the panel are read: only the Arm itself waits for it (QA-407).
+        let beforeArm = Task { [open, names = untold()] in if let names { await open(names) } }
         var doors = GoodnightDoors(haConfig: haConfig, covers: plan.covers, lockedID: lock.outcome == .done ? plan.lockId : nil,
                                    lockName: lockName, names: start.names)
         // Its failure is only said: the Arm is sent whatever it finds.
         if !doors.isEmpty { doors.look(await readDoors(), closed: Self.closed(garages)) }
-        var alarm = await arm(plan.armMode, start)
+        var alarm = await arm(plan.armMode, start, after: beforeArm)
+        await beforeArm.value       // no Arm went: the next notice still comes after it
         steps.alarm = alarm.outcome
         await tell()
         await confirm(&garages, &lights, &alarm, &doors) { garages, alarm in
@@ -423,11 +426,11 @@ public struct GoodnightRuntime: Sendable {
         var pending: Bool { sent != nil && outcome != .done }
     }
 
-    /// Sends the one Arm. How it ends is read with the garages and lights, as an exit delay takes a while.
-    private func arm(_ mode: GoodnightArmMode?, _ start: Start) async -> AlarmStep {
+    /// Sends the one Arm, once `notice` is done. How it ends is read with the garages and lights, as an exit delay takes a while.
+    private func arm(_ mode: GoodnightArmMode?, _ start: Start, after notice: Task<Void, Never>) async -> AlarmStep {
         guard let mode else { return AlarmStep(outcome: .done) }
         let action: AlarmAction = mode == .home ? .armHome : .armNight
-        var step = await secure(haConfig.entityId, action: action.rawValue, start, mode: mode, confirmationAttempts: 0)
+        var step = await secure(haConfig.entityId, action: action.rawValue, start, mode: mode, confirmationAttempts: 0, after: notice)
         if step.refused { step = await afterRefusal(mode, target: action.target) }
         var alarm = AlarmStep(outcome: step.outcome, sent: step.sentAt.map {
             GoodnightArm(entityID: haConfig.entityId, target: action.target, sentAt: $0)
@@ -477,9 +480,9 @@ public struct GoodnightRuntime: Sendable {
     }
 
     /// Locks or arms `entityID` and reads it again `confirmationAttempts` times. nil: not set up, so not
-    /// needed.
+    /// needed. `notice`: the command leaves only after it.
     private func secure(_ entityID: String?, action: String, _ start: Start, mode: GoodnightArmMode? = nil,
-                        confirmationAttempts: Int = Self.confirmationAttempts) async -> Secured {
+                        confirmationAttempts: Int = Self.confirmationAttempts, after notice: Task<Void, Never>? = nil) async -> Secured {
         guard let entityID else { return Secured(outcome: .done) }
         if let left = left(entityID) { return Secured(outcome: .left(left)) }
         let step = clock.step()
@@ -505,6 +508,7 @@ public struct GoodnightRuntime: Sendable {
                     return HaStateReading(entityID: entityID, json: json, checkedAt: clock.now)
                 },
                 send: { command in
+                    await notice?.value
                     guard undoneSince() == nil else { throw WidgetNotSent() }
                     let leaving = clock.now
                     let end = await send(step, id: entityID, device: entityID, arming: arming) { allowed in

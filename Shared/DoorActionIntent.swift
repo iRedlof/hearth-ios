@@ -182,7 +182,8 @@ enum DoorActionRuntime {
         // ("Can't confirm the garage closed") is scheduled with the system now, so it comes even if
         // this process does not live that long; a read that finds it closed cancels it.
         await GarageCloseSafety.cancelAllUnconfirmed()
-        await GoodnightShared.garageSuperseded(entityID, home: config.baseUrl)
+        // Goodnight's notice about this garage changes while the door is read: only the command waits for it, 2 s at most (QA-407).
+        let superseded = Task { await GoodnightShared.garageSuperseded(entityID, home: config.baseUrl) }
         if isClose { GarageCloseSafety.scheduleUnconfirmed(operation) }
         let result: GarageStepResult
         do {
@@ -199,6 +200,7 @@ enum DoorActionRuntime {
                     HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now)
                 },
                 send: { command in
+                    await superseded.value
                     guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
                     StepTiming.mark("ha.call", id)
                     do {

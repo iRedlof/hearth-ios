@@ -41,7 +41,11 @@ public struct ArmSafetyNotifier: Sendable {
     /// the retry has begun this does nothing.
     public func firstEnded(_ ending: FirstArmEnding, _ operation: AlarmOperation, scope: String, store: HaStateStore) {
         do {
-            guard let check = try store.endFirstArmCheck(expectedScope: scope, operationID: operation.id, ending) else { return }
+            guard let check = try store.endFirstArmCheck(expectedScope: scope, operationID: operation.id, ending) else {
+                // A reading ended it already. An older Arm's alert may have been put back for this one meanwhile.
+                if ending == .armed { try cancelIfNobodys(operation.id, store) }
+                return
+            }
             if ending == .refused, check.sent { tell(.notArmed, check) } else { remove() }
         } catch { failed(error) }   // the scheduled alert still comes
     }
@@ -82,7 +86,7 @@ public struct ArmSafetyNotifier: Sendable {
                 ours = check != nil
                 if let check { tell(ending, check) }
             }
-            if !ours { try cancelIfNobodys(store) }
+            if !ours { try cancelIfNobodys(operation.id, store) }
         } catch { failed(error) }   // the scheduled alert still comes
     }
 
@@ -139,19 +143,27 @@ public struct ArmSafetyNotifier: Sendable {
     }
 
     /// After scheduling: the check may have gone meanwhile, and its alert with it. Another command's check gets
-    /// its own time back, and one that is just beginning keeps its alert. Switched off meanwhile, the check goes too.
+    /// its own time back, also one that isn't saved yet. Switched off meanwhile, the check goes too.
     private func leaveToTheCheck(_ operationID: String?, _ store: HaStateStore, scheduled due: Date) async throws {
         let now = try store.snapshot()
         guard enabled() else { return switchedOff(scope: now.scope, store: store) }
         guard let check = now.armCheck else {
-            if let newer = now.alarmOperation, newer.pending, newer.id != operationID, AlarmAction(rawValue: newer.action)?.isArm == true { return }
-            return cancelScheduled()
+            guard let newer = newerArm(now, than: operationID) else { return cancelScheduled() }
+            return await schedule(ArmSafetyText.cantConfirm, newer.startedAt.addingTimeInterval(ArmSafetyText.cantConfirmAfter))
         }
         if check.noticeAt != due { await schedule(ArmSafetyText.cantConfirm, check.noticeAt) }
     }
 
-    /// With no check left the scheduled alert is nobody's. Another command's check keeps its own.
-    private func cancelIfNobodys(_ store: HaStateStore) throws {
-        if try store.snapshot().armCheck == nil { cancelScheduled() }
+    /// With no check left the scheduled alert is nobody's. Another command's check keeps its own, and so does an Arm
+    /// whose check isn't saved yet.
+    private func cancelIfNobodys(_ operationID: String, _ store: HaStateStore) throws {
+        let now = try store.snapshot()
+        if now.armCheck == nil, newerArm(now, than: operationID) == nil { cancelScheduled() }
+    }
+
+    /// Another Arm whose check may still come: its alert is with the system before that is saved. Should it owe none
+    /// after all, its own `first` takes the alert away.
+    private func newerArm(_ now: HaStoreSnapshot, than operationID: String?) -> AlarmOperation? {
+        now.alarmOperation.flatMap { $0.id != operationID && $0.mayBeginFirstCheck(told: now.toldFailures[$0.entityID]) ? $0 : nil }
     }
 }

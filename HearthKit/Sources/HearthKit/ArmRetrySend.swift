@@ -22,7 +22,8 @@ public func sendArmRetry(_ operation: AlarmOperation, target: String, store: HaS
             do {
                 guard maySend(), inTime(),
                       try store.claimHearthArm(arm, entityID: operation.entityID, target: target, since: since, now: now()),
-                      try store.armCheckLeaves(operationID: operation.id), inTime() else { return false }
+                      let before = try store.armCheckLeaves(operationID: operation.id) else { return false }
+                guard inTime() else { try store.armCheckStays(as: before); return false }
             } catch { failed(error); return false }
             left.value = true
             return true

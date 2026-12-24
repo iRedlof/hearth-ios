@@ -76,6 +76,7 @@ struct TakesTurnsTests {
     /// Forgotten on one of them, its tests hold every core of a small Mac again, and others fail by their time limit.
     @Test("Every suite that plans thousands of cards takes turns", arguments: [
         "PanelTilePlanTests", "PanelTilePlacesTests", "PanelTileCardTests", "PanelTilePlanCoreTextTests", "PanelTileDrawingTests",
+        "PanelTileNamesApartTests",
     ])
     func theHeavySuitesTakeTurns(_ suite: String) throws {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(suite + ".swift")

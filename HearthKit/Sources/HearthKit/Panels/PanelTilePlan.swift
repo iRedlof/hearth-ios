@@ -6,7 +6,9 @@ import CoreGraphics
 /// 1. **Layout first.** Each tile is drawn stacked (glyph over name over state) only if that fits
 ///    its row at the drawn line heights, else compact (the state beside the glyph).
 /// 2. **Names step down together**, by at most one step (`PanelTileNameStep`).
-/// 3. **A name that still doesn't fit** its tile is shortened to its first whole word (that name only).
+/// 3. **A name that still doesn't fit** its tile is shortened to its first whole word (that name only),
+///    never when another tile of the card, shown or not, starts with that word: "Garage" for "Garage open"
+///    wouldn't say which of two opposite actions it is (QA-397). Such a name goes on to step 4 whole.
 /// 4. **Only that name gets smaller**, down to 9 pt before text scaling, then **breaks at a syllable**
 ///    with a hyphen over two lines (`panelSystemHyphens`), at the largest size that fits. With no
 ///    break that fits, **only that tile takes a full row**, compact, beside as many others as fit (F-108e).
@@ -229,7 +231,8 @@ public func panelTilePlan(_ tiles: [PanelTile], grids: [PanelTileGrid], size: CG
                           hyphens: @escaping (String, String) -> [String.Index] = { panelSystemHyphens($0, name: $1) })
     -> PanelTilePlan {
     let page = PanelPageInput(total: tiles.count, size: size, geometry: geometry, measure: measure,
-                              readingScales: readingScales, keepsRows: keepsRows, countShown: countShown, hyphens: hyphens)
+                              readingScales: readingScales, keepsRows: keepsRows, countShown: countShown, hyphens: hyphens,
+                              names: PanelCardNames(tiles))
     let word = PanelTile.plannedReadings.max { measure.reading($0, 1) < measure.reading($1, 1) } ?? ""
     var places = panelFullestPlan(tiles.map { $0.saying(only: word) }, grids: grids, page: page)
     if notice > 0 { places = panelTilePlan(places, above: size.height - notice, page: page) }
@@ -291,6 +294,32 @@ private struct PanelPageInput {
     let keepsRows: Bool
     let countShown: Bool
     let hyphens: (String, String) -> [String.Index]
+    let names: PanelCardNames
+}
+
+/// Where a name may break (`panelBreakPieces`), and the word it shortens to.
+private struct PanelNameWords {
+    let pieces: [String]
+    let first: String?
+    init(_ name: String) { pieces = panelBreakPieces(name); first = panelFirstWord(of: pieces) }
+}
+
+/// The names of all the card's tiles, shown or not: their words, each name split once (the system's word segmentation
+/// is slow), and which of them may be shortened to their first word.
+private final class PanelCardNames {
+    private let tiles: [PanelTile]
+    private var split: [PanelExactText: PanelNameWords] = [:]
+    /// Looked up only once a name doesn't fit whole, which most cards never need.
+    private lazy var ambiguous = panelAmbiguousFirstWords(tiles.map { ($0.id, words($0)) })
+    init(_ tiles: [PanelTile]) { self.tiles = tiles }
+    func mayShorten(_ tile: PanelTile) -> Bool { !ambiguous.contains(tile.id) }
+    func words(_ tile: PanelTile) -> PanelNameWords {
+        let name = PanelExactText(tile.name)
+        if let known = split[name] { return known }
+        let words = PanelNameWords(tile.name)
+        split[name] = words
+        return words
+    }
 }
 
 /// The first tiles that fill `grid`, when they fit it; nil: try another grid. A tile that fits no half
@@ -334,7 +363,7 @@ private func panelPackedRows(_ pool: [PanelTile], grid: PanelTileGrid, fullWidth
 
 private enum PanelPageFit {
     case fits(PanelTilePlan)
-    /// These tiles need more width than their place has (or would read like another's).
+    /// These tiles need more width than their place has.
     case tooWide(Set<String>)
     /// The rows are too low for these; empty: the grid holds no tile.
     case tooTall(Set<String>)
@@ -379,33 +408,32 @@ private func panelPageFit(_ tileRows: [[PanelTile]], grid: PanelTileGrid, fullWi
                                    hiddenCount: hidden, drawsMore: drawsMore, moreLineHeight: measure.moreLineHeight))
     }
     var placed: [PanelPlannedTile?] = []
-    var alike: Set<String> = []
     for (step, firstWord) in [(PanelTileNameStep.full, false), (.stepped, false), (.stepped, true)] {
         let font = PanelTileNameFont(step)
         placed = shown.indices.map { index in
-            let names = panelNameCandidates(shown[index].name, firstWord: firstWord) { measure.name($0, font) <= cells[index].inner }
+            let names = panelNameCandidates(page.names.words(shown[index]), firstWord: firstWord && page.names.mayShorten(shown[index])) {
+                measure.name($0, font) <= cells[index].inner
+            }
             return panelPlacedTile(shown[index], names: names, font: font, compactReading: readings.lines[index],
                                    readingScale: readings.scale, cell: cells[index], page: page)
         }
-        alike = panelAlikeShortenedNames(placed.compactMap { $0 })
-        if alike.isEmpty, !placed.contains(where: { $0 == nil }) { return plan(placed.compactMap { $0 }, step) }
+        if !placed.contains(where: { $0 == nil }) { return plan(placed.compactMap { $0 }, step) }
     }
-    // Only a name too wide for its tile gives way on its own; any other left over needs a taller row.
+    // Only a name too wide for its tile gives way on its own, and one that must stay whole where its first word would
+    // fit. A row too low even for that one line needs to be taller: no name gets smaller for it.
     let stepped = PanelTileNameFont(.stepped)
     let tooTall = shown.indices.filter { index in
-        placed[index] == nil && !panelNameCandidates(shown[index].name, firstWord: true) {
-            measure.name($0, stepped) <= cells[index].inner
-        }.isEmpty
+        guard placed[index] == nil else { return false }
+        let names = panelNameCandidates(page.names.words(shown[index]), firstWord: true) { measure.name($0, stepped) <= cells[index].inner }
+        return !names.isEmpty && panelPlacedTile(shown[index], names: names, font: stepped, compactReading: readings.lines[index],
+                                                 readingScale: readings.scale, cell: cells[index], page: page) == nil
     }
     guard tooTall.isEmpty else { return .tooTall(Set(tooTall.map { shown[$0].id })) }
     let final = shown.indices.map { index -> PanelPlannedTile? in
-        let isAlike = alike.contains(shown[index].id)
-        if let fits = placed[index], !isAlike { return fits }
-        return panelOwnName(shown[index], mayShorten: !isAlike, compactReading: readings.lines[index],
-                            readingScale: readings.scale, cell: cells[index], page: page)
+        placed[index] ?? panelOwnName(shown[index], mayShorten: page.names.mayShorten(shown[index]), compactReading: readings.lines[index],
+                                      readingScale: readings.scale, cell: cells[index], page: page)
     }
     let failing = Set(shown.indices.filter { final[$0] == nil }.map { shown[$0].id })
-        .union(panelAlikeShortenedNames(final.compactMap { $0 }))
     return failing.isEmpty ? plan(final.compactMap { $0 }, .stepped) : .tooWide(failing)
 }
 
@@ -445,8 +473,9 @@ private func panelOwnName(_ tile: PanelTile, mayShorten: Bool, compactReading: S
                                    compactReading: compactReading, readingScale: readingScale, cell: cell, page: page)
         }.first
     }
-    if let smaller = place({ panelNameCandidates(tile.name, firstWord: mayShorten, fits: $0) }) { return smaller }
-    guard let word = mayShorten ? panelFirstWord(tile.name) : tile.name else { return nil }
+    let words = page.names.words(tile)
+    if let smaller = place({ panelNameCandidates(words, firstWord: mayShorten, fits: $0) }) { return smaller }
+    guard let word = mayShorten ? words.first : tile.name else { return nil }
     let halves = panelHyphenated(word, at: page.hyphens(word, tile.name))
     return place { fits in
         halves.filter { $0.allSatisfy(fits) }.map { PanelNameForm(lines: $0, shortened: word != tile.name) }
@@ -471,13 +500,14 @@ private func panelGlyphAndName(_ tile: PanelTile, fonts: [PanelTileNameFont], ce
                                page: PanelPageInput) -> (PanelPlannedTile, PanelTileNameStep)? {
     let g = page.geometry, measure = page.measure
     let inner = cell.inner - g.glyph - g.glyphGap
-    let word = panelFirstWord(tile.name) ?? tile.name
+    let mayShorten = page.names.mayShorten(tile), split = page.names.words(tile)
+    let word = mayShorten ? split.first ?? tile.name : tile.name
     let halves = panelHyphenated(word, at: page.hyphens(word, tile.name))
     for broken in [false, true] {
         for font in fonts {
             let fits: (String) -> Bool = { measure.name($0, font) <= inner }
             let forms = broken ? halves.filter { $0.allSatisfy(fits) }.map { PanelNameForm(lines: $0, shortened: word != tile.name) }
-                : panelNameCandidates(tile.name, firstWord: true, fits: fits)
+                : panelNameCandidates(split, firstWord: mayShorten, fits: fits)
             for form in forms {
                 let words = measure.nameHeight(form.lines, font), height = 2 * g.verticalPadding + max(g.glyph, words)
                 guard height <= cell.height else { continue }
@@ -572,7 +602,7 @@ private func panelLowerTile(_ planned: PanelPlannedTile, height: CGFloat, plan: 
     let small = plan.nameStep.messageFonts.filter { plan.nameStep.points * $0.scale >= 9 }
     func beside() -> PanelPlannedTile? { panelGlyphAndName(planned.tile, fonts: small, cell: cell, page: page)?.0 }
     if planned.glyphAndName { return beside() }
-    let names = panelNameCandidates(planned.tile.name, firstWord: false) { page.measure.name($0, font) <= cell.inner }
+    let names = panelNameCandidates(page.names.words(planned.tile), firstWord: false) { page.measure.name($0, font) <= cell.inner }
     if let same = panelPlacedTile(planned.tile, names: names, font: font, compactReading: reading, readingScale: plan.readingScale,
                                   cell: cell, page: page) { return same }
     let own = plan.nameStep == .stepped
@@ -671,13 +701,13 @@ private func panelMessageForms(_ messages: [String], fits: (String) -> Bool) -> 
 
 /// A name's drawn forms, best first: its whole words in at most two lines, then (step 3) its first
 /// word. Lines break at `panelBreakPieces`.
-private func panelNameCandidates(_ name: String, firstWord: Bool,
+private func panelNameCandidates(_ name: PanelNameWords, firstWord: Bool,
                                  fits: (String) -> Bool) -> [PanelNameForm] {
     var candidates: [PanelNameForm] = []
-    if let whole = panelWholeWordLines(name, lines: PanelTileLimits.nameLines, fits: fits) {
+    if let whole = panelWholeWordLines(pieces: name.pieces, lines: PanelTileLimits.nameLines, fits: fits) {
         candidates.append(PanelNameForm(lines: whole, shortened: false))
     }
-    if firstWord, let first = panelFirstWord(name), fits(first), candidates.first?.lines != [first] {
+    if firstWord, let first = name.first, fits(first), candidates.first?.lines != [first] {
         candidates.append(PanelNameForm(lines: [first], shortened: true))
     }
     return candidates
@@ -741,8 +771,10 @@ private func panelHasLetters(_ text: String) -> Bool { text.unicodeScalars.conta
 
 /// The first word a name shortens to (F-95a): its first break piece, a lone emoji kept with its
 /// word, without the symbols it ends in ("Porch," is "Porch"); nil with no letters at all.
-public func panelFirstWord(_ name: String) -> String? {
-    guard let piece = panelBreakPieces(name).first else { return nil }
+public func panelFirstWord(_ name: String) -> String? { panelFirstWord(of: panelBreakPieces(name)) }
+
+private func panelFirstWord(of pieces: [String]) -> String? {
+    guard let piece = pieces.first else { return nil }
     let first = panelTrimmingTrailingSymbols(piece)
     return panelHasLetters(first) ? first : nil
 }
@@ -778,7 +810,10 @@ public func panelGlyphPointSize(designed: CGFloat, box: CGFloat, width: (CGFloat
 /// fitting; nil when it can't (a word wider than a line, or more lines than allowed). Never cut,
 /// never "…".
 public func panelWholeWordLines(_ text: String, lines: Int, fits: (String) -> Bool) -> [String]? {
-    let pieces = panelBreakPieces(text)
+    panelWholeWordLines(pieces: panelBreakPieces(text), lines: lines, fits: fits)
+}
+
+private func panelWholeWordLines(pieces: [String], lines: Int, fits: (String) -> Bool) -> [String]? {
     guard !pieces.isEmpty, lines > 0 else { return nil }
     var result: [String] = []
     var current = ""
@@ -795,15 +830,28 @@ public func panelWholeWordLines(_ text: String, lines: Int, fits: (String) -> Bo
     return result
 }
 
-/// A shortened name must not read like another tile's: two "Kitchen"s with no tie-breaker can't be
-/// told apart. The later of two alike tiles fails (the earlier keeps its slot).
-private func panelAlikeShortenedNames(_ planned: [PanelPlannedTile]) -> Set<String> {
-    var failing: Set<String> = []
-    for (index, tile) in planned.enumerated() where tile.shortened {
-        if planned[..<index].contains(where: { $0.name == tile.name }) || planned[(index + 1)...].contains(where: {
-            $0.name == tile.name && !$0.shortened }) {
-            failing.insert(tile.tile.id)
-        }
-    }
-    return failing
+/// The tiles whose first word another tile's name starts with too (whole words, ignoring case): shortened, "Garage
+/// open" beside "Garage close" would be "Garage", and nothing says which it is, least of all with the other in "+N more".
+/// An emoji or a bracket before a name tells no more: "🚗 Garage" beside "Garage open" could still be either.
+private func panelAmbiguousFirstWords(_ tiles: [(id: String, words: PanelNameWords)]) -> Set<String> {
+    let names = tiles.map { panelFromFirstLetter($0.words.pieces.joined().lowercased()) }
+    return Set(tiles.indices.filter { index in
+        guard let first = tiles[index].words.first.map({ panelTrimmingSymbols($0.lowercased()) }) else { return false }
+        return names.indices.contains { $0 != index && panelStarts(names[$0], withWord: first) }
+    }.map { tiles[$0].id })
+}
+
+/// `text` from its first letter or number on. Numbers count: "1 Garage" and "2 Garage" differ.
+private func panelFromFirstLetter(_ text: String) -> String { String(text.drop { !$0.isLetter && !$0.isNumber }) }
+
+/// `text` without the symbols around it: "(garage)" is "garage".
+private func panelTrimmingSymbols(_ text: String) -> String {
+    String(String(panelFromFirstLetter(text).reversed().drop { !$0.isLetter && !$0.isNumber }).reversed())
+}
+
+/// `name` starts with `word`, and the word ends there. Chinese, Japanese and Thai show no word ends, so there any does.
+private func panelStarts(_ name: String, withWord word: String) -> Bool {
+    guard name.hasPrefix(word) else { return false }
+    guard let next = name.dropFirst(word.count).first, next.isLetter || next.isNumber else { return true }
+    return panelIsUnspacedScript(next) || word.last.map(panelIsUnspacedScript) == true
 }

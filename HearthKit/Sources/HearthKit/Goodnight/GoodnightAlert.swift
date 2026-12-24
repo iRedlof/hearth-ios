@@ -41,10 +41,10 @@ public struct GoodnightAlert: Sendable {
     /// Runs `body` as the only Goodnight going, under the notification, and returns what the action
     /// answers. `body` gets a check to ask right before each send: false once another run took over; and
     /// where to say which steps are still open, so that the notification names only those.
-    /// `steps`: all of the run's (`GoodnightRuntime.steps`).
+    /// `steps`: all of the run's (`GoodnightRuntime.steps`). `waits`: what the run's other notices wait on too.
     ///
     /// Without a shared folder the run still goes: a Goodnight that doesn't run is worse than two.
-    public func covering(_ clock: GoodnightClock, home: String, store: GoodnightRunStore?, steps: [String],
+    public func covering(_ clock: GoodnightClock, home: String, store: GoodnightRunStore?, steps: [String], waits: NoticeWaits? = nil,
                          _ body: (_ ours: @escaping @Sendable () -> Bool, _ open: @escaping @Sendable ([String]) async -> Void) async -> GoodnightResult) async -> String {
         var id: UUID?
         var kept: GoodnightArmCheck?
@@ -59,20 +59,19 @@ public struct GoodnightAlert: Sendable {
             guard let store, let id else { return true }
             do { return try store.heard(id, now: clock.now) } catch { Self.log(error); return nil }
         }
-        let turns = NoticeTurns()
-        // The Arm never waits longer for iOS than `scheduleLimit`: the notice then goes up by itself.
+        let turns = NoticeTurns(), waits = waits ?? NoticeWaits(scheduleLimit)
+        // The run never waits longer for iOS than `waits` has: the notice then goes up by itself, in its turn.
         let opened: @Sendable ([String]) async -> Void = { [id] steps in
-            await waitAtMost(scheduleLimit) {
-                await turns.take {
-                    // Paused by iOS before or while it goes up, another run may have taken over: that one has the notice.
-                    let dueAt = clock.now.addingTimeInterval(max(1, Self.delay - clock.age))
-                    if let store, let id {
-                        do { guard try store.shows(id, open: steps, dueAt: dueAt, now: clock.now) else { return } } catch { Self.log(error) }
-                    }
-                    await showOpen(steps, dueAt, clock.now)
-                    if let store, standing() == false { await putUp(store, now: clock.now) }
+            let taken = await turns.put {
+                // Paused by iOS before or while it goes up, another run may have taken over: that one has the notice.
+                let dueAt = clock.now.addingTimeInterval(max(1, Self.delay - clock.age))
+                if let store, let id {
+                    do { guard try store.shows(id, open: steps, dueAt: dueAt, now: clock.now) else { return } } catch { Self.log(error) }
                 }
+                await showOpen(steps, dueAt, clock.now)
+                if let store, standing() == false { await putUp(store, now: clock.now) }
             }
+            await waits.wait { await taken.value }
         }
         await opened(steps)
         guard standing() != false else { return Self.alreadyRunning }
@@ -82,7 +81,7 @@ public struct GoodnightAlert: Sendable {
         })
         guard standing() != false else { return ended.summary }     // the notification is the newer run's now
         let answer = Answer(ended.summary)
-        await turns.take { [id, kept] in answer.value = await finish(ended, id, kept, clock, home: home, store) }
+        await turns.put { [id, kept] in answer.value = await finish(ended, id, kept, clock, home: home, store) }.value
         return answer.value
     }
 
@@ -232,7 +231,7 @@ public struct GoodnightAlert: Sendable {
         do { return try store.disarmAlone(entityID, home: home, now: now) } catch { Self.log(error); return nil }
     }
 
-    /// Its notice is with the system before the Disarm is sent, unless iOS takes longer than that may wait.
+    /// Hands its notice to iOS and waits for that, `scheduleLimit` at most. The Disarm itself doesn't wait for it (QA-398).
     /// Taken late, maybe after the Disarm had ended, it is put right by what the record says then.
     func schedule(_ check: GoodnightArmCheck, _ store: GoodnightRunStore, now: Date) async {
         await waitAtMost(scheduleLimit) {
@@ -246,6 +245,11 @@ public struct GoodnightAlert: Sendable {
 
     func disarmSent(before: String?, store: GoodnightRunStore, now: Date) {
         do { try store.disarmSent(before: before, now: now) } catch { Self.log(error) }
+    }
+
+    /// How it ended, for the Goodnight that is going. Its notification follows with `disarmEnded`.
+    func disarmRead(_ end: GoodnightDisarm, store: GoodnightRunStore) {
+        do { try store.disarmRead(end) } catch { Self.log(error) }
     }
 
     enum Teller { case told, runGoing, nobody }
@@ -265,6 +269,8 @@ public struct GoodnightAlert: Sendable {
         }
         if ended != nil, let store { await waitAtMost(scheduleLimit) { await putUp(store, now: now) }; return .told }
         guard let arm else { return .nobody }
+        // One that began since has its own notice up: that stays.
+        if let store { do { if try store.isGoing(now: now) { return .nobody } } catch { Self.log(error) } }
         await waitAtMost(scheduleLimit) { await show((end ?? .asked).notice(target: arm.target), nil) }
         return .told
     }
@@ -276,12 +282,15 @@ public struct GoodnightAlert: Sendable {
     }
 
     /// An Arm from the card began: it has its own answer, so Goodnight stops watching its Arm.
-    public func superseded(store: GoodnightRunStore, now: Date = .now) async { await superseded(nil, store: store, now: now) }
+    /// `waits`: a Goodnight's, whose Arm it is.
+    public func superseded(store: GoodnightRunStore, now: Date = .now, waits: NoticeWaits? = nil) async {
+        await superseded(nil, store: store, now: now, waits: waits)
+    }
 
     /// `only`: that check, unless another has come in its place.
-    func superseded(_ only: GoodnightArmCheck?, store: GoodnightRunStore, now: Date) async {
+    func superseded(_ only: GoodnightArmCheck?, store: GoodnightRunStore, now: Date, waits: NoticeWaits? = nil) async {
         do {
-            if try store.supersede(only, now: now) != nil { await waitAtMost(scheduleLimit) { await putUp(store, now: now) } }
+            if try store.supersede(only, now: now) != nil { await (waits ?? NoticeWaits(scheduleLimit)).wait { await putUp(store, now: now) } }
         } catch { Self.log(error) }
     }
 
@@ -298,14 +307,14 @@ private actor NoticeTurns {
     private var next: (@Sendable () async -> Void)?
     private var going: Task<Void, Never>?
 
-    /// Returns once `work`, or what came in its place meanwhile, is done.
-    func take(_ work: @escaping @Sendable () async -> Void) async {
+    /// `work` has its turn once this returns. What it returns ends once `work`, or what came in its place meanwhile, is done.
+    func put(_ work: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
         next = work
         let task = going ?? Task {
             while let work = next { next = nil; await work() }
             going = nil
         }
         going = task
-        await task.value
+        return task
     }
 }

@@ -243,7 +243,7 @@ struct FirstArmSafetyTests {
         let house = House(), arm = try await house.tap()
         try house.send(arm)
         #expect(await house.phone.notifier.begin(arm, sent: true, scope: "home", store: house.store, now: Self.now + 25))
-        #expect(try house.store.armCheckLeaves(operationID: arm.id, now: Self.now + 30))
+        #expect(try house.store.armCheckLeaves(operationID: arm.id, now: Self.now + 30) != nil)
         await house.read("armed_away", at: 28)
         #expect(house.phone.due != nil)
         await house.read("armed_away", at: 31)

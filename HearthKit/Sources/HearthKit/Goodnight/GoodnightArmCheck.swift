@@ -120,7 +120,10 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
               let state = alarmObservation(reading, entityID: entityID)?.state else { return .waiting }
         if let disarm {
             if case .on(_, _, let at) = disarm { return state == "disarmed" && reading.checkedAt > at ? .disarmed : .waiting }
-            if state == "disarmed" { return reading.checkedAt > max(disarm.sentAt ?? noticeAt, landedBy) ? .disarmed : .waiting }
+            // No send on record: iOS may have ended Hearth while it was on its way. With no Arm of Hearth's before it, off at any
+            // time after the tap is then what the Disarm wanted (QA-409).
+            let from = disarm.sentAt ?? (target.isEmpty ? sentAt : noticeAt)
+            if state == "disarmed" { return reading.checkedAt > max(from, landedBy) ? .disarmed : .waiting }
             return GoodnightDisarm.isOn(state) && reading.checkedAt >= readAt && reading.checkedAt.timeIntervalSince(sentAt) <= Self.tellsFor
                 ? .stillOn(state) : .waiting
         }

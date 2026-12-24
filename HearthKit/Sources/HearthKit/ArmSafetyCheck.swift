@@ -57,6 +57,12 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
         }
     }
 
+    /// It didn't leave after all (`leaves`): what was sent is as `before` it.
+    mutating func stays(as before: ArmSafetyCheck) {
+        sent = before.sent
+        lastSentAt = before.lastSentAt
+    }
+
     /// When the Alarm widget should read, to settle it before its alert.
     var readAt: Date { noticeAt.addingTimeInterval(5 - Self.slack) }
 
@@ -134,16 +140,21 @@ public func alarmExitDelay(_ json: String) -> TimeInterval? {
     return ["exit_delay", "delay"].lazy.compactMap { (attributes[$0] as? NSNumber)?.doubleValue }.first { $0 > 0 && $0 <= 600 }
 }
 
+extension AlarmOperation {
+    /// An Arm whose first check may still be saved. Also after its end, if iOS was slow: it was sent, and nothing else
+    /// tells how it went. `told`: the panel's last told failure.
+    func mayBeginFirstCheck(told: ToldFailure?) -> Bool {
+        guard AlarmAction(rawValue: action)?.isArm == true, alertOver != true, told?.operationID != id else { return false }
+        return pending || sendUncertain == true || (dispatchedAt != nil && notSent != true && left == nil)
+    }
+}
+
 extension HaStateStore {
     /// Before the first Arm is sent. false: it is over or replaced already.
     func beginFirstArmCheck(expectedScope: String, operationID: String, now: Date) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID,
-                  // Also after its end, if iOS was slow: it was sent, and nothing else tells how it went.
-                  operation.pending || operation.sendUncertain == true
-                    || (operation.dispatchedAt != nil && operation.notSent != true && operation.left == nil),
-                  state.armCheck == nil, state.toldFailures?[operation.entityID]?.operationID != operationID, operation.alertOver != true,
-                  AlarmAction(rawValue: operation.action)?.isArm == true else { return (false, false) }
+                  state.armCheck == nil, operation.mayBeginFirstCheck(told: state.toldFailures?[operation.entityID]) else { return (false, false) }
             state.armCheck = ArmSafetyCheck(first: operation, now: now)
             return (true, true)
         }.value
@@ -185,13 +196,22 @@ extension HaStateStore {
         }.value
     }
 
-    /// Right before the retry's Arm leaves. false: the check is gone, so it may not.
-    func armCheckLeaves(operationID: String, now: Date = .now) throws -> Bool {
-        try transactCommands { state -> (changed: Bool, value: Bool) in
-            guard state.armCheck?.operationID == operationID else { return (false, false) }
+    /// Right before the retry's Arm leaves: the check as it was. nil: it is gone, so the Arm may not.
+    func armCheckLeaves(operationID: String, now: Date = .now) throws -> ArmSafetyCheck? {
+        try transactCommands { state -> (changed: Bool, value: ArmSafetyCheck?) in
+            guard let before = state.armCheck, before.operationID == operationID else { return (false, nil) }
             state.armCheck?.leaves(now: now)
-            return (true, true)
+            return (true, before)
         }.value
+    }
+
+    /// It didn't leave after all, as its time ran out right then (QA-395).
+    func armCheckStays(as before: ArmSafetyCheck) throws {
+        _ = try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.armCheck?.operationID == before.operationID else { return (false, false) }
+            state.armCheck?.stays(as: before)
+            return (true, true)
+        }
     }
 
     /// The retry ended without an answer: any later reading may give it. false: the check is gone.
@@ -219,7 +239,11 @@ extension HaStateStore {
             guard state.scope == expectedScope, let before = state.armCheck else { return (false, (.waiting, nil)) }
             var check = before
             let result = check.settle(reading, now: now)
-            if case .ended(let ending) = result { state.end(check, armed: ending == .armed, toldAt: ending == .armed ? nil : now) } else { state.armCheck = check }
+            if case .ended(let ending) = result {
+                state.end(check, armed: ending == .armed, toldAt: ending == .armed ? nil : now)
+                // Its step may still be closing. Kept, this reading takes the words it ends with (QA-394).
+                if ending == .armed { state.keep(reading) }
+            } else { state.armCheck = check }
             return (state.armCheck != before, (result, before))
         }.value
     }

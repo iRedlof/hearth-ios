@@ -35,6 +35,9 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     /// An Arm that changed nothing, as the panel was going off or armed another way (someone else's): the state it
     /// was left in. The card says so for as long as it reads that.
     public var left: String?
+    /// A failed Arm after which the panel read as armed another way: the card says nothing of it any more. The
+    /// record stays, as a late alert may still be owed (`beginFirstArmCheck`).
+    var seenArmed: Bool?
     /// Something else speaks for it, such as Goodnight's notice: it owes no safety alert any more.
     var alertOver: Bool?
     public var pending: Bool { error == nil }
@@ -64,7 +67,29 @@ func armLeftPassed(_ operation: AlarmOperation, reading: HaStateReading?) -> Boo
     return state != left
 }
 
-public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation?,
+/// How a failed Arm ended after all, by a reading that began after it was sent: armed, as asked or another way, or
+/// still arming. nil: its words stand (QA-174).
+func armShown(_ operation: AlarmOperation, reading: HaStateReading?) -> ArmRetryEnding? {
+    guard !operation.pending, operation.left == nil, let arm = AlarmAction(rawValue: operation.action), arm.isArm,
+          let reading, reading.checkedAt > operation.dispatchedAt ?? operation.startedAt else { return nil }
+    let ending = armEnding(alarmObservation(reading, entityID: operation.entityID)?.state, target: arm.target)
+    return switch ending {
+    case .armed, .otherMode, .stillArming: ending
+    case .notArmed, .triggered, .unknown: nil
+    }
+}
+
+/// While a failed Arm's panel reads as arming: when that must be over, so its words may stand again. Counted from
+/// when it began, so a panel stuck on arming doesn't hide them for good.
+func armArmingUntil(_ operation: AlarmOperation, reading: HaStateReading?) -> Date? {
+    guard let reading, armShown(operation, reading: reading) == .stillArming else { return nil }
+    let changed = alarmObservation(reading, entityID: operation.entityID)?.lastChanged ?? reading.checkedAt
+    let began = min(max(changed, operation.dispatchedAt ?? operation.startedAt), reading.checkedAt)
+    return began.addingTimeInterval(alarmExitDelay(reading.json).map { $0 + ArmSafetyCheck.slack } ?? ArmSafetyCheck.unknownDelay)
+}
+
+/// `panelReading`: takes a failed Arm's words off the card while it shows the alarm armed or arming.
+public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation?, panelReading: HaStateReading? = nil,
                                    lockReading: HaStateReading? = nil, now: Date = .now) -> AlarmSnapshot {
     guard let operation, operation.entityID == snapshot.entityID || operation.entityID == snapshot.lockID else { return snapshot }
     if let step = operation.stepAction, operation.entityID == snapshot.lockID,
@@ -72,6 +97,9 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
         return alarmApplyingLockStep(snapshot, operation, step: step, reading: lockReading, now: now)
     }
     if let left = operation.left, !operation.pending, statusFor(left).title != snapshot.stateWord { return snapshot }
+    if operation.seenArmed == true, !operation.pending { return snapshot }
+    if snapshot.error == nil, armShown(operation, reading: panelReading) != nil,
+       armArmingUntil(operation, reading: panelReading).map({ now < $0 }) ?? true { return snapshot }
     var result = snapshot
     result.operation = operation
     result.commandPending = operation.pending

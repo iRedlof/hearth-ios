@@ -40,13 +40,15 @@ struct RunGoodnightIntent: AppIntent {
         }
 
         // Its one notification is scheduled before anything is sent, so a run iOS ends is still told.
+        // The run waits for iOS to take its notices for this long in all (QA-407).
+        let waits = NoticeWaits()
         let answer = await GoodnightShared.alert.covering(clock, home: haConfig.baseUrl, store: GoodnightShared.store,
-                                                           steps: GoodnightRuntime.steps(config: config, haConfig: haConfig)) { ours, open in
+                                                           steps: GoodnightRuntime.steps(config: config, haConfig: haConfig), waits: waits) { ours, open in
             await GoodnightRuntime.run(config: config, haConfig: haConfig, clock: clock, latest: { GoodnightStore.load() }, ours: ours,
                                        commanded: { try GoodnightShared.commanded($0, since: $1) },
                                        arms: HaConfigStore.store, open: open,
-                                       watch: GoodnightShared.garageAlert.watch(home: haConfig.baseUrl, store: GoodnightShared.store),
-                                       willArm: { ArmSafety.superseded(); await GoodnightShared.disarmSuperseded() },
+                                       watch: GoodnightShared.garageAlert.watch(home: haConfig.baseUrl, store: GoodnightShared.store, waits: waits),
+                                       willArm: { ArmSafety.superseded(); await GoodnightShared.disarmSuperseded(waits) },
                                        willLock: { LockSafety.superseded() })
         }
 

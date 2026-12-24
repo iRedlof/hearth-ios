@@ -50,6 +50,10 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
             dates.append(alive.addingTimeInterval(widgetSafetyRetryStaleAfter))
         }
     }
+    // A failed Arm that still arms: one read once its exit delay must be over says how it ended.
+    if let arm = context.alarmOperation, let until = armArmingUntil(arm, reading: context.readings[arm.entityID]), until > now {
+        reload = min(reload ?? until, until)
+    }
     // An Arm's or a Lock's owed alert: one read shortly before it is due may settle it first.
     for at in [context.armCheck?.readAt, context.lockCheck?.readAt].compactMap({ $0 }) where at > now { reload = min(reload ?? at, at) }
     let redraws = Array(Set(dates.filter { $0 > now })).sorted()
