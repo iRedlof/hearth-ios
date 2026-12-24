@@ -60,6 +60,7 @@ join is in). Watch-only on and off apply at once.
   target-now-offer the place becomes an offer just before a leave that names a target is checked
   target-400       the brain says it takes a target, and answers one 400
   target-500       ... 500
+  target-late      the target shows 2 s after the place (the brain reads the site's plugs between them)
   target-hangs     a leave that names a target never ends (a plain one does)
   leave-ignored    every leave finishes, and the place stays; leave-ignored-once: only the first
   line-502         production's snapshot answers 502 from the join on; line-502-once: one time
@@ -69,6 +70,12 @@ join is in). Watch-only on and off apply at once.
   leave-stuck      a plain leave never ends
   refused-role-502 the target is refused, and the sandbox's own admin/brain then answers 502 twice
   refused-role-gone  ... from then on
+  late-*           (with --profile) a named leave that ends after the plain one was sent: late-overlap,
+                   late-too-close: the plain one's call went out before the named one's answer, or 0.3 s
+                   after it; late-no-call, late-not-ok: no
+                   leave call, or one not answered 200; late-odd-line, late-no-timeline: it can't be read
+  timeline-502, snapshot-502  the timeline, or the snapshot once the timeline was read, can't be read
+                   (-once: one time); timeline-long: 130 more lines after the join
   refused-role-hangs  ... and it takes 10 s to answer, once
   refused-role-production  ... and it then says it is production
   snapshot-hangs   the sandbox's snapshot takes 25 s to answer from the join on
@@ -159,6 +166,8 @@ class Pace:
     join: float = 0.0  # ChargePoint's own time for a join and a leave, and the re-read after each
     leave: float = 0.0
     reread: float = 0.0
+    # The read the run starts with once the place shows (the profile): the next command waits for it.
+    profile: float = 0.0
 
     @property
     def live(self) -> bool:
@@ -192,6 +201,9 @@ class Brain:
         self.prod_snapshot_reads = 0
         self.prod_failures = 0.0  # how many of production's next snapshot reads answer 502
         self.role_failures = 0.0  # the same for the sandbox's own admin/brain
+        self.timeline_reads = 0
+        self.snapshots_refused = 0  # snapshot-502*: from the first timeline read on
+        self.target_from = 0.0  # when the target shows (target-late)
         self.role_hangs = False  # its next answer takes 10 s
         self.refused_a_target = False
         self.leaves_done = 0
@@ -228,6 +240,8 @@ class Brain:
         reread = getattr(self, "reread", None)
         if reread and time.monotonic() >= reread[1]:
             self.in_line, self.reread, reread = True, None, None
+            if self.scenario == "target-late":
+                self.target_from = time.time() + 2
         if self.leaving and time.monotonic() >= self.leaving[1]:
             self.in_line, self.offer, self.leaving = False, False, None
         after = reread or self.leaving
@@ -258,7 +272,7 @@ class Brain:
 
     def shown_target(self) -> dict[str, Any] | None:
         """TargetJSON's keys: the offer's charger, port and time are null while waiting."""
-        if self.scenario == "target-missing":
+        if self.scenario == "target-missing" or time.time() < self.target_from:
             return None
         return {"phase": "ACCEPT_PENDING" if self.offer else "WAITING",
                 "stationIds": [77] if self.scenario == "target-wrong" or self.scenario.startswith("refused-")
@@ -378,6 +392,46 @@ class Brain:
                 self.run_active = False
         return "finished", None
 
+    def events(self, limit: int = 100, before: str | None = None) -> dict[str, Any]:
+        """The timeline (newest first), as JournalView writes it: each queued command and its ChargePoint calls."""
+        lines: list[dict[str, Any]] = []
+        named = next((r for r in self.requests if r.get("target") is not None), None)
+
+        def line(row: dict[str, Any], answered: float, call: str, seconds: float, status: str = "200") -> None:
+            ms = int((time.time() - time.monotonic() + answered) * 1000)
+            lines.append({"id": f"{ms:013d}-{len(lines):08x}", "kind": "requestStep", "tone": "plain",
+                          "detail": {"request": row["id"]},
+                          "text": f"ChargePoint call · {call} · {status} · {int(seconds * 1000)} ms"})
+
+        for row in self.requests:
+            asked = int((time.time() - time.monotonic() + row.get("asked", 0.0)) * 1000)
+            lines.append({"id": f"{asked:013d}-{len(lines):08x}", "kind": "request", "tone": "plain",
+                          "detail": {"request": row["id"]}, "text": f"{row['command']} from Dashboard"})
+            if row["command"] == "join" and self.scenario == "timeline-long":
+                lines += [{"id": f"{asked:013d}-{len(lines) + n:08x}", "kind": "push", "tone": "plain",
+                           "detail": {}, "text": "filler"} for n in range(130)]
+            if row["command"] not in ("join", "leave") or not row.get("applied"):
+                continue
+            end, took = row["settle_at"], row["took"]
+            if row["command"] == "join":
+                line(row, end, "account host · join", took / 2)
+                continue
+            left = row["final"] == "finished"
+            if row is not named and self.scenario in ("late-overlap", "late-too-close"):
+                # Its call went out before the named one's answer, or too soon after it to tell.
+                took = end - named["settle_at"] + (0.5 if self.scenario == "late-overlap" else -0.3)
+            line(row, end - took / 2 if left else end, "map host · user status", took / 2 if left else took)
+            if left and not (row is named and self.scenario == "late-no-call"):
+                refused = row is named and self.scenario == "late-not-ok"
+                line(row, end, "account host · leave", took / 2, "500" if refused else "200")
+        if self.scenario == "late-odd-line":
+            lines = [{**entry, "text": entry["text"].replace(" ms", "")} for entry in lines]
+        lines.reverse()
+        if before is not None:
+            at = next((n for n, entry in enumerate(lines) if entry["id"] == before), len(lines))
+            lines = lines[at + 1:]
+        return {"events": lines[:limit]}
+
     def brain(self, role: str | None) -> dict[str, Any]:
         reply: dict[str, Any] = {
             "version": VERSION,
@@ -444,8 +498,9 @@ class Brain:
                 hangs = target is not None and self.scenario == "target-hangs"
                 if not hangs:
                     self.lane = settle + (self.pace.reread if word in ("join", "leave") else 0)
+                    self.lane += self.pace.profile if word == "join" else 0
                 self.requests.append({"id": request_id, "command": word, "final": "finished",
-                                      "settle_at": settle, "effect": word, "target": target})
+                                      "settle_at": settle, "effect": word, "target": target, "took": took, "asked": now})
                 self.commands += 1
                 return 202, {"requestId": request_id}
             if pending or delay is not None:
@@ -564,12 +619,24 @@ def build_app(scenario: str, request_log: Path, nonce: str | None, pace: Pace) -
         return web.json_response({"accounts": [summary]})
 
     async def snapshot(_: web.Request) -> web.Response:
+        if brain.timeline_reads and (scenario == "snapshot-502" or (
+                scenario == "snapshot-502-once" and not brain.snapshots_refused)):
+            brain.snapshots_refused += 1
+            return web.json_response({"error": "brain error"}, status=502)
         if scenario == "snapshot-hangs" and "join" in brain.received:
             await asyncio.sleep(25)
         if scenario == "join-lost-blind" and "join" in brain.received:
             brain.request_rows()
             return web.json_response({"error": "bad gateway"}, status=502)
         return web.json_response(brain.snapshot())
+
+    async def events(request: web.Request) -> web.Response:
+        brain.timeline_reads += 1
+        if scenario in ("late-no-timeline", "timeline-502") or (
+                scenario == "timeline-502-once" and brain.timeline_reads == 1):
+            return web.json_response({"error": "brain error"}, status=502)
+        limit, before = int(request.query.get("limit", "100")), request.query.get("before")
+        return web.json_response(brain.events(limit, before))
 
     async def requests(_: web.Request) -> web.Response:
         return web.json_response({"requests": brain.request_rows()})
@@ -686,6 +753,7 @@ def build_app(scenario: str, request_log: Path, nonce: str | None, pace: Pace) -
     app.router.add_get("/api/hearth_brain/sandbox/admin/accounts", accounts)
     app.router.add_get(prefix + "/snapshot", snapshot)
     app.router.add_get(prefix + "/requests", requests)
+    app.router.add_get(prefix + "/events", events)
     app.router.add_post(prefix + "/command", command)
     app.router.add_get(prefix + "/locations", locations)
     app.router.add_put(prefix + "/settings", settings)
@@ -711,8 +779,9 @@ async def main() -> None:
     parser.add_argument("--delay-from", choices=("start", "join", "leave"), default="start")
     parser.add_argument("--live-times", nargs=3, type=float, default=(0.0, 0.0, 0.0),
                         metavar=("JOIN", "LEAVE", "REREAD"), help="ChargePoint's own times, one command at a time")
+    parser.add_argument("--profile", type=float, default=0.0, help="the read a run starts with, after the re-read")
     args = parser.parse_args()
-    pace = Pace(args.delay, args.delay_from, *args.live_times)
+    pace = Pace(args.delay, args.delay_from, *args.live_times, args.profile)
     runner = web.AppRunner(build_app(args.scenario, args.request_log, args.nonce, pace), access_log=None)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0)

@@ -36,24 +36,33 @@ refuse() { # refuse <exit code> <message>
 
 usage() {
     cat <<'EOF'
-Usage: scripts/brain-e2e.sh [--write-record]
+Usage: scripts/brain-e2e.sh [--write-record | --part a | --part b]
 
 Runs the live E2E against the SANDBOX brain only (docs/BRAIN-TESTING.md).
   --write-record   when every check passes, write ha/releases/<version>.json
+  --part a         everything, with a plain leave: the first half of a trial in two parts
+  --part b         a join and only the leave that names its target, 32 min to 24 h after part A's join;
+                   when every check of both passed, write ha/releases/<version>.json
 
 There is no option that targets production.
 EOF
 }
 
-# parse_args "$@": sets WRITE_RECORD. Anything that names another instance is refused.
+# parse_args "$@": sets WRITE_RECORD, or PART (a or b). Anything that names another instance is refused.
 parse_args() {
     WRITE_RECORD=0
+    PART=""
     if [ -n "${BRAIN_E2E_INSTANCE:-}" ] && [ "$BRAIN_E2E_INSTANCE" != "$INSTANCE" ]; then
         refuse "$EXIT_USAGE" "BRAIN_E2E_INSTANCE must be unset or sandbox; this script never targets another instance"
     fi
     while [ $# -gt 0 ]; do
         case "$1" in
             --write-record) WRITE_RECORD=1 ;;
+            --part)
+                shift
+                PART="${1:-}"
+                [ "$PART" = a ] || [ "$PART" = b ] || refuse "$EXIT_USAGE" "--part is a or b"
+                ;;
             --instance | --instance=*)
                 local value="${1#--instance}"
                 value="${value#=}"
@@ -75,6 +84,7 @@ parse_args() {
         esac
         shift
     done
+    [ "$WRITE_RECORD" = 0 ] || [ -z "$PART" ] || refuse "$EXIT_USAGE" "--part b writes the record itself, from both parts"
 }
 
 # keychain_read <service>: the item's secret, or nothing.
@@ -130,7 +140,7 @@ load_config() {
     if [ "$TEST_HARNESS" = 0 ]; then
         local name
         for name in BRAIN_E2E_STATE_DIR BRAIN_E2E_RELEASES_DIR BRAIN_E2E_REGISTRY_URL BRAIN_E2E_LEAVE_BY_SECONDS \
-            BRAIN_E2E_LOAD BRAIN_E2E_LOCKS_DIR; do
+            BRAIN_E2E_LOAD BRAIN_E2E_LOCKS_DIR BRAIN_E2E_SCRIPT_COMMIT; do
             [ -z "$(printenv "$name" || true)" ] || refuse "$EXIT_CONFIG" "$name is only for the tests' fake HA"
         done
     fi
