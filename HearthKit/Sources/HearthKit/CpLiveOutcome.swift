@@ -89,7 +89,7 @@ public func cpLiveTapWaits(_ record: CpPendingConfirm?, kind: CpConfirmKind, on 
     case .loading, .finding, .done: break
     case .failed, .joinedWithoutAuto, .noAnswer: return false
     }
-    return record.kind == kind || record.kind == .accept
+    return false
 }
 
 /// How long a waiting tap asks the brain; no answer by then counts as still running.
