@@ -273,7 +273,7 @@ public extension CpSnapshot {
     /// from the brain's view shows both even with no place chosen (QA-399): its setup is done on the
     /// Hearth Brain page, so only a read brings it here. `brainOrigin` tells it from the phone's own:
     /// `CpBrainCard.actionable` sets it on every such card, and nothing does outside brain mode.
-    var showsFreshness: Bool { brainOrigin != nil || (setupSentence.map { CpBrainText.notices.contains($0) } ?? true) }
+    var showsFreshness: Bool { (setupSentence.map { CpBrainText.notices.contains($0) } ?? true) }
 
     /// Whether the header marks the last check as failed: never on the phone's own setup cards or a
     /// notice, which say themselves what is wrong.
