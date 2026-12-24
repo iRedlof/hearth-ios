@@ -13,6 +13,9 @@ public struct LightPending: Codable, Equatable, Sendable {
 /// How long a tap stays pending without Home Assistant confirming it, in seconds.
 public let lightPendingTTL: TimeInterval = 10
 
+/// How often the All lights page re-reads Home Assistant while a tap is pending, in seconds.
+let lightsPendingReloadDelay: TimeInterval = 2
+
 /// How long after a tap has run out the widget reads by itself, in seconds. The light's own step redraws at its end
 /// (`runLightStep`); this timed read is only for a step iOS ended first, and the step's redraw replaces it.
 let lightStepLostDelay: TimeInterval = 5

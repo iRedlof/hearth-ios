@@ -10,6 +10,9 @@ enum LightsPendingStore {
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "LightsPending")
     private static var defaults: UserDefaults { UserDefaults(suiteName: HaConfigStore.appGroup) ?? .standard }
 
+    /// Two lights' steps can run at once, and each write replaces the whole record: one at a time in this process.
+    private static let writing = NSLock()
+
     static func load() -> [String: LightPending] {
         guard let data = defaults.data(forKey: key) else { return [:] }
         do { return try JSONDecoder().decode([String: LightPending].self, from: data) }
@@ -23,22 +26,26 @@ enum LightsPendingStore {
 
     /// Sets the entry for `id`, or clears it when `p` is nil.
     static func set(_ id: String, _ p: LightPending?) {
-        var all = load()
-        all[id] = p
-        replace(all)
+        writing.withLock {
+            var all = load()
+            all[id] = p
+            replace(all)
+        }
     }
 
     /// Drops `ids`, the entries a render found confirmed or expired: the record is read again first
     /// and the rule is `lightsPendingAfterDrop` (a tap recorded mid-render stays).
     static func drop(_ ids: Set<String>, evaluated: [String: LightPending]) {
         guard !ids.isEmpty else { return }
-        let current = load()
-        let kept = lightsPendingAfterDrop(current: current, ids: ids, evaluated: evaluated)
-        guard kept != current else { return }
-        replace(kept)
+        writing.withLock {
+            let current = load()
+            let kept = lightsPendingAfterDrop(current: current, ids: ids, evaluated: evaluated)
+            guard kept != current else { return }
+            replace(kept)
+        }
     }
 
-    static func replace(_ all: [String: LightPending]) {
+    private static func replace(_ all: [String: LightPending]) {
         guard !all.isEmpty else { defaults.removeObject(forKey: key); return }
         do { defaults.set(try JSONEncoder().encode(all), forKey: key) }
         catch {

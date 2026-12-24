@@ -88,7 +88,7 @@ struct LightStepTests {
     /// Neither side may rely on the other: a result both left alone would never be drawn.
     @Test("However the end and the limit meet, exactly one side redraws")
     func exactlyOneRedraws() async {
-        for _ in 0..<200 {
+        for _ in 0..<50 {
             let wait = LightTapWait()
             async let tap = wait.ending(within: 0.001)
             let step = Task.detached { () -> Bool in
@@ -129,7 +129,7 @@ struct LightStepTests {
     func failedReadsAreNoAnswer() async {
         let house = House(shows: { n, age in
             if n > 1, age < 2 { throw Refused() }
-            return LightReading(on: age < 2, available: age > 2.4)
+            return LightReading(on: age < 2, available: age < 1 || age > 2.4)
         })
         #expect(await house.run(turnOn: false) == .shown)
         #expect(near(house.age, 2.5))

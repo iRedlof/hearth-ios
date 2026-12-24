@@ -226,7 +226,7 @@ private enum TileRunCopy {
     static let didntRun = ["Didn't run · Try again", "Didn't run · Retry", "Didn't run"]
     static let notSent = ["Not sent · Try again", "Not sent · Retry", "Not sent"]
     static let notConfirmed = "Not confirmed"
-    static let noAnswer = ["No answer · Check again", "No answer · Check", "No answer"]
+    static let noAnswer = ["No answer · Check again", "No answer · Check", PanelCopy.noAnswer]
     static let isRunning = ", running"
     static let mayHaveRun = " may have run; not confirmed."
 }
@@ -487,7 +487,7 @@ public func runTileStep(isCurrent: @escaping @Sendable () -> Bool,
     }
 }
 
-private final class TileSendLeft: @unchecked Sendable {
+final class TileSendLeft: @unchecked Sendable {
     private let lock = NSLock()
     private var left = false
     var value: Bool { lock.withLock { left } }

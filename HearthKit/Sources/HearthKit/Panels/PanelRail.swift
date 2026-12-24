@@ -28,6 +28,8 @@ public enum PanelCopy {
     public static let connectHome = "Connect Home Assistant"
     public static let checking = "Checking…"
     public static let unavailable = "Unavailable"
+    /// A tile's tap that ran out unanswered.
+    public static let noAnswer = "No answer"
     public static let cantRead = "Can't read"
     public static let homeUnreachable = "Home is unreachable"
     public static let couldNotRead = "Couldn't read your home"
