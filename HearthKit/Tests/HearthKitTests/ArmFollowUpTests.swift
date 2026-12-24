@@ -101,7 +101,7 @@ struct ArmFollowUpTests {
         off.switchedOff(scope: "home", store: house.store)
         #expect(seen.lines == ["scheduled", "cancelled"])
         #expect(try house.store.snapshot().armCheck == nil)
-        #expect(try !house.store.armCheckLeaves(operationID: arm.id))
+        #expect(try house.store.armCheckLeaves(operationID: arm.id) == nil)
         await off.settle(Self.reading("disarmed", at: 400), scope: "home", store: house.store, now: Self.now + 400)
         #expect(seen.lines == ["scheduled", "cancelled"])
     }

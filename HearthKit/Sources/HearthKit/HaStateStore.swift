@@ -210,9 +210,19 @@ public struct HaStateStore: Sendable {
                 ?? "door-action-legacy:\(scope):\(collectionRevision)"
             guard !doorActionRevision.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
         }
-        /// Without an unchanged Arm's line that the panel has moved on from (`armLeftPassed`).
+        /// Without an unchanged Arm's line that the panel has moved on from (`armLeftPassed`), and without a failed
+        /// Arm the panel shows as armed after all. While that Arm's own check is open it stays: its retry and its
+        /// alert need it, and the check's end takes it away. Armed another way, it is only marked (`seenArmed`).
         var standingAlarmOperation: AlarmOperation? {
-            alarmOperation.flatMap { armLeftPassed($0, reading: readings[$0.entityID]) ? nil : $0 }
+            guard var operation = alarmOperation else { return nil }
+            let reading = readings[operation.entityID]
+            if armLeftPassed(operation, reading: reading) { return nil }
+            switch armShown(operation, reading: reading) {
+            case .armed where armCheck?.operationID != operation.id: return nil
+            case .otherMode: operation.seenArmed = true
+            default: break
+            }
+            return operation
         }
         var snapshot: HaStoreSnapshot {
             HaStoreSnapshot(config: config, scope: scope, readings: readings,
