@@ -7,6 +7,6 @@ public extension CpLiveContent {
     /// out. An open step then runs until its own end; past that, it stays stale.
     func sentStaleDate(_ planned: Date?, at now: Date) -> Date? {
         guard let planned, planned <= now else { return planned }
-        return pendingStep == nil ? nil : stepUntil
+        return pendingStep == nil ? nil : stepUntil.flatMap { $0 > now ? $0 : nil }
     }
 }

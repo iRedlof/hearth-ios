@@ -411,7 +411,7 @@ enum CpLiveActivityController {
             return
         }
         // The stale mark is meant to be past at once; no other write is (QA-429).
-        let state = ActivityContent(state: content, staleDate: staleMark ? staleDate : content.sentStaleDate(staleDate, at: Date()))
+        let state = ActivityContent(state: content, staleDate: staleDate)
         var how = stamp(live, content, staleMark: staleMark)
         if let stepStamp = planned.stamp, case .at = how { how = .at(stepStamp) }
         switch how {
