@@ -6,7 +6,8 @@ public enum AlarmKeyPlace: String, Codable, Sendable, CaseIterable { case panel,
 /// What the Alarm card's keys do, and since when. A key that has just taken the place of one that did
 /// something else, or sent nothing, takes no tap for `widgetDoubleTapWindow`: a second tap meant for the
 /// old key lands on it (QA-252, QA-269, QA-273). Drawing the same key again never starts that second
-/// again, so a waiting Disarm or Stop works 1 s after it first appeared at the latest.
+/// again, so a waiting Disarm or Stop works 1 s after it first appeared at the latest. Those two are held
+/// back only when their place was tapped less than a second before (`refuses`).
 public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     /// What a key that sends nothing does ("Check again", "Working…", a running word, no key).
     static let sendsNothing = ""
@@ -42,6 +43,15 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
         guard let since = at(tapped).places[place.rawValue]?.first(where: { $0.does == action })?.since else { return false }
         // A time after the tap: the clock was set back. It never blocks.
         return (0..<widgetDoubleTapWindow).contains(tapped.timeIntervalSince(since))
+    }
+
+    /// Whether this tap is taken as a double tap's second half. Every new key refuses it, except Disarm and
+    /// Stop: someone may be waiting for those, so they refuse only when the same place was tapped less than
+    /// a second before (`lastTap`, from `noteAlarmTap`). No such tap known, or a clock set back: they go through.
+    public func refuses(_ action: String, in place: AlarmKeyPlace, tapped: Date, lastTap: Date?) -> Bool {
+        guard isNew(action, in: place, tapped: tapped) else { return false }
+        guard action == AlarmAction.disarm.rawValue || action == DoorAction.stop.rawValue else { return true }
+        return lastTap.map { (0..<widgetDoubleTapWindow).contains(tapped.timeIntervalSince($0)) } ?? false
     }
 
     /// With the entries drawn by `date` taken in.

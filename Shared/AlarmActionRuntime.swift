@@ -28,11 +28,12 @@ enum AlarmActionRuntime {
                                               jammedRetry: jammedRetry)
             return
         }
+        let lastTap = AlarmLiveSnapshot.noteTap(in: .panel, at: tappedAt)
         _ = try store.expireAlarmOperation()
         guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
-                entityID: entityID, action: action, tappedAt: tappedAt), let config = started.config,
+                entityID: entityID, action: action, tappedAt: tappedAt, lastTap: lastTap), let config = started.config,
               let operation = started.alarmOperation else {
-            _ = AlarmLiveSnapshot.refusedAsNew(action, in: .panel, tapped: tappedAt)
+            _ = AlarmLiveSnapshot.refusedAsNew(action, in: .panel, tapped: tappedAt, lastTap: lastTap)
             return
         }
         ArmSafety.notifier.replaced()

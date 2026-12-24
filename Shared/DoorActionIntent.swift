@@ -84,6 +84,7 @@ struct DoorCheckAgainIntent: AppIntent {
 
     private func change() async throws -> some IntentResult {
         guard !scope.isEmpty, !operation.isEmpty, let store = HaConfigStore.store else { return .result() }
+        AlarmLiveSnapshot.noteTap(in: .garage, at: .now)
         _ = try store.recheckDoorOperation(expectedScope: scope, operationID: operation)
         RefreshTurnsStore.bump(kind: DoorActionRuntime.kind)
         await MainActor.run { RefreshSignal.shared.bump() }
@@ -127,6 +128,7 @@ enum DoorActionRuntime {
         // selection, revision and pending checks still follow; a selection change between this
         // read and theirs rotates the revision this tap carries.
         guard garageCommandTarget(HaConfigStore.context()?.config, entityID: entityID) else { return }
+        let lastTap = AlarmLiveSnapshot.noteTap(in: .garage, at: tappedAt)
         _ = try store.expireDoorOperation()
         // An owed "Garage didn't close" is posted before this tap replaces its operation (N4;
         // the store also carries it over).
@@ -137,7 +139,7 @@ enum DoorActionRuntime {
         let begun = try widgetStepPerform(begin: { () throws -> (HaConfig, DoorOperation)? in
             guard let started = try store.beginDoorOperation(expectedScope: scope, expectedRevision: revision,
                     entityID: entityID, action: action,
-                    replacingID: replacingOperation.isEmpty ? nil : replacingOperation, tappedAt: tappedAt),
+                    replacingID: replacingOperation.isEmpty ? nil : replacingOperation, tappedAt: tappedAt, lastTap: lastTap),
                   let config = started.config, let operation = started.doorOperation else { return nil }
             StepTiming.mark("pending.written", operation.id)
             return (config, operation)
@@ -151,7 +153,7 @@ enum DoorActionRuntime {
             awake.end()
             // A tap while this garage's own command runs (KEEP): it sends nothing, and the row
             // says so ("Still moving · wait"), drawn by this intent's own completion reload.
-            if !AlarmLiveSnapshot.refusedAsNew(action, in: .garage, tapped: tappedAt), action != DoorAction.stop.rawValue {
+            if !AlarmLiveSnapshot.refusedAsNew(action, in: .garage, tapped: tappedAt, lastTap: lastTap), action != DoorAction.stop.rawValue {
                 record { try store.noteDoorDuplicateTap(expectedScope: scope, entityID: entityID) }
             }
             return

@@ -51,15 +51,19 @@ final class AlarmKeyHome {
     func tap(_ place: AlarmKeyPlace, _ index: Int = 0, at seconds: TimeInterval, letIn: TimeInterval? = nil) throws -> String? {
         let action = key(place, index), tapped = Self.at(seconds), now = Self.at(letIn ?? seconds)
         guard !action.isEmpty else { return nil }
+        let last = try store.noteAlarmTap(in: place, at: tapped)
         if place == .garage {
             let replacing = card.garage?.replacingOperation ?? ""
             return try store.beginDoorOperation(expectedScope: card.requestScope, expectedRevision: card.garage?.actionRevision ?? "",
                 entityID: Self.garage, action: action, replacingID: action == "stop" && !replacing.isEmpty ? replacing : nil,
-                now: now, tappedAt: tapped)?.doorOperation?.id
+                now: now, tappedAt: tapped, lastTap: last)?.doorOperation?.id
         }
         return try store.beginAlarmOperation(expectedScope: card.requestScope, expectedRevision: card.alarmRevision,
-            entityID: place == .door ? Self.lock : Self.panel, action: action, now: now, tappedAt: tapped)?.alarmOperation?.id
+            entityID: place == .door ? Self.lock : Self.panel, action: action, now: now, tappedAt: tapped, lastTap: last)?.alarmOperation?.id
     }
+
+    /// A tap on "Check again" there: it reads the house, sends nothing, and is kept as that place's last tap.
+    func checkAgain(_ place: AlarmKeyPlace, at seconds: TimeInterval) throws { _ = try store.noteAlarmTap(in: place, at: Self.at(seconds)) }
 
     /// Ends the command in `place` as its runtime does when the live read finds the house already so.
     func end(_ place: AlarmKeyPlace, _ id: String, at seconds: TimeInterval, error: String? = nil) throws {
@@ -88,7 +92,10 @@ struct AlarmNewKeyTests {
         Turn(place: .panel, entity: AlarmKeyHome.panel, old: "disarmed", live: "armed_away", first: "armHome", second: "disarm"),
         Turn(place: .panel, entity: AlarmKeyHome.panel, old: "armed_home", live: "disarmed", first: "disarm", second: "armHome")]
 
-    /// Refused, with nothing changed in the store.
+    /// Someone may be waiting for these: only a tap in their place less than a second before holds them back.
+    private static func mayBeWaitedFor(_ action: String) -> Bool { action == "disarm" || action == "stop" }
+
+    /// Refused, with nothing changed in the store but the time of the tap.
     private func refused(_ home: AlarmKeyHome, _ place: AlarmKeyPlace, _ index: Int = 0, at seconds: TimeInterval) throws -> Bool {
         let before = try home.store.snapshot()
         let taken = try home.tap(place, index, at: seconds)
@@ -118,17 +125,23 @@ struct AlarmNewKeyTests {
 
     // MARK: QA-269, and Stop after a Close or Open that sent nothing
 
-    @Test("The key an unsent tap turned round is refused at 0.4 s and taken from 1 s", arguments: turns, [0, 0.4, 0.9, 1, 1.1])
+    @Test("The key an unsent tap turned round is refused at 0.4 s and taken from 1 s, Disarm and Stop from 1 s after that tap",
+          arguments: turns, [0, 0.4, 0.9, 1, 1.1])
     func unsentTap(turn: Turn, after: TimeInterval) throws {
         let home = try turned(turn, drawn: 0.25)
-        #expect(try refused(home, turn.place, at: 0.25 + after) == (after < 1))
+        #expect(try refused(home, turn.place, at: 0.25 + after) == ((Self.mayBeWaitedFor(turn.second) ? 0.25 + after : after) < 1))
     }
 
-    @Test("A first tap that started late after a cold launch, and a card drawn late, count from the drawing", arguments: turns)
+    @Test("A first tap that started late after a cold launch, and a card drawn late, count from the drawing; Disarm and Stop work at once",
+          arguments: turns)
     func late(turn: Turn) throws {
         let home = try turned(turn, tapped: 3, drawn: 4.6)
-        #expect(try refused(home, turn.place, at: 5))
-        #expect(try !refused(home, turn.place, at: 5.7))
+        if Self.mayBeWaitedFor(turn.second) {
+            #expect(try !refused(home, turn.place, at: 4.7))
+        } else {
+            #expect(try refused(home, turn.place, at: 5))
+            #expect(try !refused(home, turn.place, at: 5.7))
+        }
     }
 
     @Test("Judged by when the tap's action started, not by when the store let it in", arguments: turns)
@@ -155,6 +168,27 @@ struct AlarmNewKeyTests {
         #expect(try home.tap(.garage, at: 1.1) != nil)
     }
 
+    @Test("Stop more than a second after the tap on Open or Close works, however new it is", arguments: ["open", "closed"])
+    func lateStop(state: String) throws {
+        let home = AlarmKeyHome()
+        home.set(AlarmKeyHome.garage, state)
+        try home.draw(at: -600)
+        _ = try #require(try home.tap(.garage, at: 0))
+        try home.draw(at: 0.9)
+        #expect(home.key(.garage) == "stop")
+        #expect(try home.tap(.garage, at: 1.05) != nil)
+    }
+
+    @Test("Stop that appears by itself, the garage moved by someone else, works at once")
+    func stopByItself() throws {
+        let home = AlarmKeyHome()
+        try home.draw(at: -600)
+        home.set(AlarmKeyHome.garage, "opening")
+        try home.draw(at: 5)
+        #expect(home.key(.garage) == "stop")
+        #expect(try home.tap(.garage, at: 5.1) != nil)
+    }
+
     @Test("Stop on a garage already moving when its card was first drawn works at once")
     func movingAlready() throws {
         let home = AlarmKeyHome()
@@ -166,12 +200,11 @@ struct AlarmNewKeyTests {
 
     // MARK: QA-273
 
-    @Test("Check again turning into Disarm or an Arm key is refused for a second",
-          arguments: [("armed_away", ["disarm"]), ("triggered", ["disarm"]), ("pending", ["disarm"]), ("disarmed", ["armHome", "armAway"])])
-    func checkAgain(state: String, keys: [String]) throws {
+    @Test("Check again turning into an Arm key is refused for a second")
+    func checkAgain() throws {
+        let keys = ["armHome", "armAway"]
         for index in keys.indices {
             let home = AlarmKeyHome()
-            home.set(AlarmKeyHome.panel, state)
             try home.draw(at: -600)
             try home.draw(at: 0, unreachable: true)
             #expect(home.key(.panel) == "")
@@ -183,12 +216,50 @@ struct AlarmNewKeyTests {
         }
     }
 
-    @Test("In an alarm Disarm waits a second at most: drawing it again, the next state or a refused tap never adds to it")
+    /// "Check again" on the card, tapped at `tapped` (nil: nobody did), and Disarm in its place from 5 s.
+    private func disarmAppears(_ state: String, tapped: TimeInterval?) throws -> AlarmKeyHome {
+        let home = AlarmKeyHome()
+        home.set(AlarmKeyHome.panel, state)
+        try home.draw(at: -600)
+        try home.draw(at: 0, unreachable: true)
+        #expect(home.key(.panel) == "")
+        if let tapped { try home.checkAgain(.panel, at: tapped) }
+        try home.draw(at: 5)
+        #expect(home.key(.panel) == "disarm")
+        return home
+    }
+
+    @Test("Disarm that appears by itself works at once, in an alarm too", arguments: ["armed_away", "pending", "triggered"], [5, 5.4])
+    func disarmByItself(state: String, tapped: TimeInterval) throws {
+        #expect(try disarmAppears(state, tapped: nil).tap(.panel, at: tapped) != nil)
+    }
+
+    @Test("Disarm in place of a tapped Check again: refused within a second of that tap, taken after it",
+          arguments: ["armed_away", "pending", "triggered"])
+    func disarmAfterCheckAgain(state: String) throws {
+        #expect(try refused(disarmAppears(state, tapped: 4.7), .panel, at: 5.2))
+        #expect(try disarmAppears(state, tapped: 4.7).tap(.panel, at: 5.75) != nil)
+        // Tapped at 5.2 on a locked iPhone, the action starts only once it is unlocked: that is its time.
+        #expect(try disarmAppears(state, tapped: 4.7).tap(.panel, at: 7.2) != nil)
+        #expect(try disarmAppears(state, tapped: 3.9).tap(.panel, at: 5) != nil)
+    }
+
+    @Test("A tap in another place, or one timed after this one, never holds Disarm back")
+    func unclearTap() throws {
+        let elsewhere = try disarmAppears("triggered", tapped: nil)
+        try elsewhere.checkAgain(.door, at: 4.9)
+        try elsewhere.checkAgain(.garage, at: 4.9)
+        #expect(try elsewhere.tap(.panel, at: 5.1) != nil)
+        #expect(try disarmAppears("triggered", tapped: 900).tap(.panel, at: 5.1) != nil)
+    }
+
+    @Test("Tapped again and again, Disarm waits a second at most: drawing it again, the next state or a refused tap never adds to it")
     func waitingDisarm() throws {
         let home = AlarmKeyHome()
         home.set(AlarmKeyHome.panel, "armed_away")
         try home.draw(at: -600)
         try home.draw(at: 0, unreachable: true)
+        try home.checkAgain(.panel, at: 4.9)
         home.set(AlarmKeyHome.panel, "pending")
         try home.draw(at: 5)
         for tick in 1...9 {
@@ -209,7 +280,7 @@ struct AlarmNewKeyTests {
         #expect(try home.tap(.panel, at: 120.1) != nil)
     }
 
-    @Test("Working… turning into Try again or into Disarm is refused for a second", arguments: ["disarmed", "armed_home"])
+    @Test("Working… turning into Try again is refused for a second; turning into Disarm it works at once", arguments: ["disarmed", "armed_home"])
     func working(ends: String) throws {
         let home = AlarmKeyHome()
         try home.draw(at: -600)
@@ -220,8 +291,8 @@ struct AlarmNewKeyTests {
         try home.end(.panel, id, at: 4, error: ends == "disarmed" ? "Couldn't confirm" : nil)
         try home.draw(at: 4)
         #expect(home.key(.panel) == (ends == "disarmed" ? "armHome" : "disarm"))
-        #expect(try refused(home, .panel, at: 4.4))
-        #expect(try home.tap(.panel, at: 5) != nil)
+        if ends == "disarmed" { #expect(try refused(home, .panel, at: 4.4)) }
+        #expect(try home.tap(.panel, at: ends == "disarmed" ? 5 : 4.1) != nil)
     }
 
     @Test("A key that kept its place beside one that changed works at once")
@@ -278,7 +349,7 @@ struct AlarmNewKeyTests {
         #expect(!keys.isNew("close", in: .garage, tapped: AlarmKeyHome.at(61.1)))
     }
 
-    @Test("When a drawing couldn't be saved, the next one holds the key for a second at most")
+    @Test("When a drawing couldn't be saved, the next one makes the key new for a second at most, and Stop works at once")
     func lostNote() throws {
         let home = AlarmKeyHome()
         home.set(AlarmKeyHome.garage, "open")
@@ -286,9 +357,11 @@ struct AlarmNewKeyTests {
         _ = try #require(try home.tap(.garage, at: 0))
         // The drawing at 0.1 s was not kept; the one at 31 s is.
         try home.draw(at: 31)
-        #expect(try refused(home, .garage, at: 31.9))
-        try home.draw(at: 31.95)
-        #expect(try home.tap(.garage, at: 32) != nil)
+        try home.draw(at: 31.5)
+        let keys = try #require(try home.store.snapshot().drawnKeys)
+        #expect(keys.isNew("stop", in: .garage, tapped: AlarmKeyHome.at(31.9)))
+        #expect(!keys.isNew("stop", in: .garage, tapped: AlarmKeyHome.at(32)))
+        #expect(try home.tap(.garage, at: 31.6) != nil)
     }
 
     // MARK: Never in the way

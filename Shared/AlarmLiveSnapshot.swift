@@ -57,10 +57,21 @@ enum AlarmLiveSnapshot {
         }
     }
 
+    /// A key in `place` was tapped: kept for the next tap there. When the one before it was; nil: not known,
+    /// a failed write too, and then Disarm and Stop go through.
+    @discardableResult
+    static func noteTap(in place: AlarmKeyPlace, at tapped: Date) -> Date? {
+        guard let store = HaConfigStore.store else { return nil }
+        do { return try store.noteAlarmTap(in: place, at: tapped) } catch {
+            logger.error("Tap's time not kept: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
     /// The store refused this tap because its key had only just appeared: nothing is sent and the card
     /// stays as it is. Logged, so a tap test can tell it from a tap on the old key.
-    static func refusedAsNew(_ action: String, in place: AlarmKeyPlace, tapped: Date) -> Bool {
-        guard HaConfigStore.context()?.drawnKeys?.isNew(action, in: place, tapped: tapped) == true else { return false }
+    static func refusedAsNew(_ action: String, in place: AlarmKeyPlace, tapped: Date, lastTap: Date?) -> Bool {
+        guard HaConfigStore.context()?.drawnKeys?.refuses(action, in: place, tapped: tapped, lastTap: lastTap) == true else { return false }
         StepTiming.mark("key.double-tap", action)
         return true
     }

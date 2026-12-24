@@ -112,6 +112,27 @@ struct AlarmKeySourceTests {
         }
     }
 
+    @Test("Every tap on a key is noted before anything can refuse it, and Check again says where it stands")
+    func tapsNoted() throws {
+        for (file, place, begin) in [("Shared/AlarmActionRuntime.swift", "panel", "beginAlarmOperation("),
+                                     ("Shared/LockStepRuntime.swift", "door", "beginAlarmOperation("),
+                                     ("Shared/DoorActionIntent.swift", "garage", "beginDoorOperation(")] {
+            let source = try Self.source(file)
+            let started = try #require(source.range(of: "let tappedAt = Date.now"), "\(file)")
+            let noted = try #require(source.range(of: "let lastTap = AlarmLiveSnapshot.noteTap(in: .\(place), at: tappedAt)"), "\(file)")
+            let begun = try #require(source.range(of: begin), "\(file)")
+            #expect(started.lowerBound < noted.lowerBound && noted.lowerBound < begun.lowerBound, "\(file)")
+            #expect(source.contains("tappedAt: tappedAt, lastTap: lastTap)"), "\(file)")
+        }
+        #expect(try Self.member("struct LockCheckAgainIntent", in: Self.source("Shared/LockStepRuntime.swift")).contains("noteTap(in: .door, at: .now)"))
+        #expect(try Self.member("struct DoorCheckAgainIntent", in: Self.source("Shared/DoorActionIntent.swift")).contains("noteTap(in: .garage, at: .now)"))
+        let card = try Self.source("Shared/AlarmBeaconView.swift")
+        #expect(card.components(separatedBy: "WidgetRefreshIntent(").count == card.components(separatedBy: "WidgetRefreshIntent(Self.kind, in: .panel)").count)
+        #expect(try Self.source("Shared/WidgetRefreshIntent.swift").contains("if let place = AlarmKeyPlace(rawValue: place) { AlarmLiveSnapshot.noteTap(in: place, at: .now) }"))
+        // The header's ↻ is somewhere else on the card.
+        #expect(try !Self.source("Shared/BeaconFreshness.swift").contains("in: .panel"))
+    }
+
     @Test("No key that sends is drawn anywhere else")
     func nowhereElse() throws {
         func count(_ text: String) -> Int { Self.sending.reduce(0) { $0 + text.components(separatedBy: $1).count - 1 } }
