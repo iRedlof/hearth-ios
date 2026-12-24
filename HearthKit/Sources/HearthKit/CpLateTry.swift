@@ -29,10 +29,11 @@ public func cpLateTryCheck(_ step: CpConfirmStep, origin: String, sentStop: HaBr
     return key.target != nil && key.target == reading.target ? .same(origin: origin) : .gone
 }
 
-/// Whether nothing tells `step`'s target from a later one: ChargePoint gave no start time for it. That is always so while
-/// waiting in line (Leave), and for an offer sent without its window. Such a step ends after its 5 minutes. Stop is
-/// known by its session.
+/// Whether a late `step` could reach a later target than the one it was for: such a step ends after its 5 minutes. Leave always
+/// could: it goes to the brain without its target, so the brain can't refuse it on a newer offer. So could one on an offer
+/// ChargePoint gave no start time for. Stop is known by its session.
 func cpLateTryHasNoTarget(_ step: CpConfirmStep, origin: String) -> Bool {
+    if step == .perform("leave") { return true }
     guard step != .perform("stop"), let key = CpBrainKeyOrigin.decode(origin) else { return false }
     guard case .value? = key.target?.startMs else { return true }
     return false
