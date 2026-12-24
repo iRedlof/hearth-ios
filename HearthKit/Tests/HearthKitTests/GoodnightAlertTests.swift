@@ -280,6 +280,50 @@ struct GoodnightAlertTests {
         #expect(phone.every.count == 2 && phone.every.last?.hasSuffix(": Goodnight may not have finished. Check Test garage, Test Door and the alarm.") == true)
     }
 
+    /// The same with iOS holding its first notice past the limit: the run goes on, and its new name never gets to iOS. The first one
+    /// comes late, not yet due, and is put right at once by the newer run's (`shown`), or that one is only about to put its own up.
+    @Test(arguments: [true, false]) func aReplacedRunsHeldNoticeNeverStaysOverTheNewerRuns(shown: Bool) async throws {
+        let usual = House()
+        _ = await usual.run()
+        let read = try #require(usual.paths.lastIndex(of: "/api/states/\(House.door)"))
+        let (house, phone, shows, released) = (House(), Phone(), Counter(), Counter())
+        defer { _ = released.next() }
+        let clock = house.clock(), ha = house.haConfig()
+        // The newer run takes over 31 s later; its notice is due 200 s after that.
+        let newers = ": Goodnight may not have finished. Check Test Door.", due = Due()
+        house.before = {
+            guard $0 == read else { return }
+            house.pass(31)
+            due.at = clock.now.addingTimeInterval(200)
+            guard let id = try? phone.store.begin(now: clock.now)?.id, shown else { return }
+            #expect((try? phone.store.shows(id, open: ["Test Door"], dueAt: due.at, now: clock.now)) == true)
+            await phone.alert.show(.pending(["Test Door"])!, 200)
+        }
+        var alert = GoodnightAlert(show: { notice, after in
+            if shows.next() == 1 { while released.count == 0 { try? await Task.sleep(for: .milliseconds(5)) } }
+            await phone.alert.show(notice, after)
+        }, remove: { await phone.alert.remove() })
+        alert.scheduleLimit = .milliseconds(20)
+        _ = await alert.covering(clock, home: "home", store: phone.store, steps: GoodnightRuntime.steps(config: GoodnightConfig(enabled: true), haConfig: ha)) {
+            await house.run(ha: ha, clock: clock, ours: $0, open: $1)
+        }
+        #expect(house.services().last == "lock/lock")
+        #expect(phone.every == (shown ? ["in 200" + newers] : []), "the run is over, and iOS still holds its first notice")
+        _ = released.next()
+        let count = shown ? 3 : 1
+        for _ in 0..<2_000 where phone.every.count < count { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<20 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(phone.every.count == count && phone.every.allSatisfy { $0.hasPrefix("in ") }, "none is due at once: \(phone.every)")
+        #expect(!phone.every.contains { $0.contains("Check Test garage") }, "its new name never came: \(phone.every)")
+        if shown { #expect(phone.every.last?.hasSuffix(newers) == true, "\(phone.every)") }
+        #expect(try phone.store.up(now: clock.now) == (shown ? .run(open: ["Test Door"], dueAt: due.at) : .begun))
+    }
+    private final class Due: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored = Date.distantPast
+        var at: Date { get { lock.withLock { stored } } set { lock.withLock { stored = newValue } } }
+    }
+
     /// Paused right at its start and replaced there: it schedules nothing, or gives the notice back.
     @Test func aRunReplacedAtItsStartLeavesNoNotice() async throws {
         // Before its notice goes up: the clock's third look is right before it is scheduled.
