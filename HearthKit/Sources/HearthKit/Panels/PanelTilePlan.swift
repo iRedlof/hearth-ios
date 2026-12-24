@@ -425,6 +425,7 @@ private func panelPageFit(_ tileRows: [[PanelTile]], grid: PanelTileGrid, fullWi
     let tooTall = shown.indices.filter { index in
         guard placed[index] == nil else { return false }
         let names = panelNameCandidates(page.names.words(shown[index]), firstWord: true) { measure.name($0, stepped) <= cells[index].inner }
+        if PanelLowRowTrial.faulty, !page.names.mayShorten(shown[index]) { return false }   // TRIAL
         return !names.isEmpty && panelPlacedTile(shown[index], names: names, font: stepped, compactReading: readings.lines[index],
                                                  readingScale: readings.scale, cell: cells[index], page: page) == nil
     }
@@ -855,3 +856,6 @@ private func panelStarts(_ name: String, withWord word: String) -> Bool {
     guard let next = name.dropFirst(word.count).first, next.isLetter || next.isNumber else { return true }
     return panelIsUnspacedScript(next) || word.last.map(panelIsUnspacedScript) == true
 }
+
+/// TRIAL, never merge: plans with the rule of 671c00f2.
+enum PanelLowRowTrial { @TaskLocal static var faulty = false }
