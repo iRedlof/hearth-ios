@@ -1323,11 +1323,12 @@ struct CardDisarmTests {
                               alone: .init(entityID: House.panel, alert: gate.holds(phone.ownAlert), runs: phone.ownRuns), now: { phone.house.clock().now })
         card.alertsHave = .seconds(600)
         card.began()
+        // iOS has to hold it before the end comes: one that starts later isn't handed over any more (QA-443), and there is nothing to wait for.
+        for _ in 0..<2_000 where gate.asked == 0 { try await Task.sleep(for: .milliseconds(5)) }
         card.saw(Self.reading(phone, "armed_night"))     // as the card does: on before it goes, so nobody armed it since
         card.sent()
         card.saw(Self.reading(phone, "armed_night"))
         let end = Task { await card.ended(confirmed: false) }
-        for _ in 0..<2_000 where gate.asked == 0 { try await Task.sleep(for: .milliseconds(5)) }
         for _ in 0..<40 { try await Task.sleep(for: .milliseconds(5)) }
         #expect(gate.asked == 1 && phone.ownLog.isEmpty, "the last one waits for it")
         gate.open()
