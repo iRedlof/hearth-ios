@@ -390,7 +390,7 @@ for gid, g in seeds.items():
         assert unseen(steps) == ([2] if early else []), (gid, c["row"], steps)
         if early: assert steps[1] == {"wait": 0.3} and (c["expect"]["outcome"] == "early" if len(steps) == 3 else steps[3] == {"wait": 1.6} and "Tap again" in steps[4]["expectDrawn"]), c
         again += len([s for s in steps if "tap" in s]) > len({s["tap"] for s in steps if "tap" in s})
-assert again == 43, again   # two of them: Keep charging, twice (LA-21-KEEP)
+assert again == 45, again   # two of them: Keep charging, twice (LA-21-KEEP); two: the ring of Stop (QA-366)
 tap, wait, seen_ = {"tap": "Leave"}, {"wait": 1.6}, {"expectDrawn": ["Tap Leave again", "Not yet"]}
 assert unseen([tap, wait, tap]) == [2] and unseen([tap, seen_, tap, wait, tap]) == [4] and unseen([tap, wait, seen_, tap]) == []
 # Lock and Unlock swapped in the card would be seen only by what each key sends: each has a case that taps it and judges its command.
@@ -404,7 +404,7 @@ def reads(name):
     body = engine[engine.index(f"    private func {name}("):]; body = body[:body.index("\n    }\n")]
     return set(re.findall(r'step\["(\w+)"\]', body))
 lock, other = reads("runLiveActivity"), reads("perform")
-assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking", "waitKey", "within", "reveal"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
+assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking", "leftOf", "waitKey", "within", "reveal"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
 for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
@@ -417,7 +417,7 @@ for gid, g in seeds.items():
             if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
             if "alertSaid" in s: assert set(s) == {"alertSaid", "lookFor", "never"} and "tap" in steps[i - 1], ("a notification is looked for right after the tap it is about", gid, c["row"]); s = {"alertSaid": s["alertSaid"]}
             if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
-            kind = set(s) - {"sent"} - ({"above", "nearestTo", "leftOf"} if "tapText" in s and g["surface"] == "cp-widget" else set()) - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar", "notifies", "asks", "to"} if "settingTap" in s else set()) - ({"is"} if "settingRead" in s else set())   # each beside the step it qualifies
+            kind = set(s) - {"sent"} - ({"above", "nearestTo", "leftOf"} if "tapText" in s and g["surface"] == "cp-widget" else set()) - ({"leftOf"} if "tapWorking" in s else set()) - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar", "notifies", "asks", "to"} if "settingTap" in s else set()) - ({"is"} if "settingRead" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 # A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges by one function, and only once
@@ -1222,6 +1222,12 @@ for o in {c["expect"]["outcome"] for g in groups for c in g["cases"] for s in c[
     assert "if let was = waitingBlankTaps {" in body and "pass = pass && Self.allCaught(was: was, taken: taken, taps: waitingTaps)" in body, (o, "the catcher's count isn't judged")
 near_text = eng[eng.index('step["tapTextNear"]'):eng.index('step["tapSpot"]')]; assert "TAPMATRIX-SPOT" in near_text and "lastCommandTime" in near_text and "keys[0].label" in near_text
 print("ok   QA-177: every card's stamp is tapped while its reload waits")
+# QA-366: Stop's own ring on the Lock Screen, twice: the slow Stop case with its last tap on the ring left of the word, not on the word. A proof run only.
+ring, word = (next(g for g in groups if g["method"] == "testLiveActivity" + n) for n in ("RingStop", "SlowStop"))
+assert ring["proofOnly"] and ring["seed"] == word["seed"] and len(ring["cases"]) == 2 and all(c["row"] == "LA-ALL-WORKING" and c["expect"] == word["cases"][0]["expect"] for c in ring["cases"])
+assert all(c["target"]["steps"] == [*word["cases"][0]["target"]["steps"][:-1], {"tapWorking": "Stopping…", "leftOf": 11.5}] for c in ring["cases"]), ring["cases"]
+ringTap = eng[eng.index('step["tapWorking"]'):eng.index('step["mark"]', eng.index('step["tapWorking"]'))]
+assert ringTap.index("isWorkingWord(words[0].text, of: word)") < ringTap.index('step["leftOf"]') < ringTap.index("Self.marked(") < ringTap.index("tap(at)"), "the ring is tapped only beside its own word, with a picture of the spot"
 # ChargePoint's moving and waiting parts: proof runs only; an open question is proven open before the tap, and stays.
 spots = [g for g in near if any("tapSpot" in s for c in g["cases"] for s in c["target"].get("steps", []))]
 assert {g["method"] for g in spots} == {"testNearChargePoint" + n for n in ("ClockSpots", "ClockAsks", "ClockLeave", "ClockRejoin", "ClockDone", "ClockUnplugged", "IslandLeave", "IslandAccept", "IslandTapAgain", "IslandKeep",

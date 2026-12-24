@@ -5528,6 +5528,7 @@ final class TapMatrixTests: XCTestCase {
     func testLiveActivitySlowDone() throws { try run("testLiveActivitySlowDone") }
     func testLiveActivityFailDone() throws { try run("testLiveActivityFailDone") }
     func testLiveActivityLostDone() throws { try run("testLiveActivityLostDone") }
+    func testLiveActivityRingStop() throws { try run("testLiveActivityRingStop") }
     func testLiveActivityFailFail() throws { try run("testLiveActivityFailFail") }
     func testLiveActivityFailHang() throws { try run("testLiveActivityFailHang") }
     func testLiveActivityKeepAgain() throws { try run("testLiveActivityKeepAgain") }

@@ -3789,7 +3789,15 @@ final class TapMatrix {
                     guard Self.isWorkingWord(words[0].text, of: word) else {
                         failure = "the key row says '\(words[0].text)', not '\(word)', after \(taps)"; break
                     }
-                    tap(CGPoint(x: words[0].frame.midX, y: words[0].frame.midY)); taps.append(words[0].text)
+                    var at = CGPoint(x: words[0].frame.midX, y: words[0].frame.midY)
+                    if let left = step["leftOf"] as? Double {   // the ring drawn before the word: the screen just before the tap, the spot marked, is its only proof
+                        at.x = words[0].frame.minX - left
+                        guard let id = currentCase, let shown = Self.marked(XCUIScreen.main.screenshot().image, at: at) else { failure = "NOT TAPPED: no picture of the ring"; lastAmbiguity = failure; break }
+                        let name = (1...).lazy.map { Self.spotName(id, $0) }.first { !FileManager.default.fileExists(atPath: Render.outputDir.appendingPathComponent($0).path) } ?? ""
+                        do { try shown.write(to: Render.outputDir.appendingPathComponent(name), options: .withoutOverwriting) } catch { failure = "NOT TAPPED: the ring's picture wasn't saved: \(error)"; lastAmbiguity = failure; break }
+                        NSLog("TAPMATRIX-SPOT %@", "\(at), \(left) pt left of '\(words[0].text)' \(words[0].frame), picture \(name)")
+                    }
+                    tap(at); taps.append(words[0].text)
                 } else if step["mark"] as? Bool == true {
                     // What is judged starts here (the steps before it set the state up, as on the widget).
                     seq = mark(since: seq, step: step); before = regionHash(keyRow(card))

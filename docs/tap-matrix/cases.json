@@ -17749,6 +17749,114 @@
    "cases": [
     {
      "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:23-charging:slow:ring#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "leftOf": 11.5,
+        "tapWorking": "Stopping…"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:23-charging:slow:ring#1",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "leftOf": 11.5,
+        "tapWorking": "Stopping…"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:23-charging:slow:ring",
+   "method": "testLiveActivityRingStop",
+   "proofOnly": true,
+   "seed": {
+    "commandMode": "slow",
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "command": "accept",
       "count": 2,
       "outcome": "sends"

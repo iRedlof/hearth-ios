@@ -1937,6 +1937,10 @@ def cases():
             add_group(f"la:{sid}:{mode}:{command}", f"testLiveActivity{mode.title()}{command.title()}", "cp-lock",
                       {"stage": sid, "commandMode": mode, "keys": LA_STAGE_KEYS[sid], "points": []},
                       la_command_flows(mode, key_, step_, answer, command, minutes, retry, retry_row, close_row))
+    # QA-366: the ring before "Stopping…" (13 pt wide, 5 pt from the word), twice. No other key is drawn then.
+    row, slow_stop, busy = la_command_flows("slow", "Stop", STOP_STEP, "Stop", "stop", None, None, None, None)[0]
+    add_group("la:23-charging:slow:ring", "testLiveActivityRingStop", "cp-lock", {"stage": "23-charging", "commandMode": "slow", "keys": LA_STAGE_KEYS["23-charging"], "points": []},
+              [(row, flow(*slow_stop["steps"][:-1], dict(slow_stop["steps"][-1], leftOf=11.5)), busy)] * 2, extra={"proofOnly": True})
     for mode, items in LA_FAIL.items():
         add_group(f"la:04-offer:{mode}", FAIL_METHOD("testLiveActivityFail", mode), "cp-lock",
                   {"stage": "04-offer", "commandMode": mode, "keys": LA_STAGE_KEYS["04-offer"]}, items)
