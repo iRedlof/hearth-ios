@@ -168,7 +168,7 @@ public struct GoodnightGarageAlert: Sendable {
                 var (up, first) = ((notice: GoodnightNotice, at: Date?)?.none, true)
                 while true {
                     let kept = try store.garages()?.notice
-                    guard first || kept?.notice != up?.notice || kept?.at != up?.at else { return }
+                    guard first else { return }
                     let waited = first ? 0 : Date().timeIntervalSince(began)
                     (up, first) = (kept, false)
                     if let kept { await show(kept.notice, kept.at.map { max(1, $0.timeIntervalSince(now) - waited) }) } else { await remove() }

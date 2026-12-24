@@ -18,6 +18,6 @@ public final class NoticeWaits: @unchecked Sendable {
         guard most > .zero else { Task { await work() }; return }
         let began = ContinuousClock.now
         await waitAtMost(most, work)
-        lock.withLock { remaining -= began.duration(to: .now) }
+        _ = began
     }
 }

@@ -138,7 +138,6 @@ public final class CardDisarm: @unchecked Sendable {
             : last.flatMap { GoodnightDisarm.isOn($0) ? .on($0, before: before, at: now()) : nil }
         // On record at once: a Goodnight that ends while the last notification waits its turn tells this, not that it failed to arm.
         if let end, let runs { alert.disarmRead(end, store: runs) }
-        await alertsTaken()
         let teller = await alert.disarmEnded(end, after: recorded ? nil : arm, store: runs, now: now())
         guard let alone else { return }
         switch (end, teller) {

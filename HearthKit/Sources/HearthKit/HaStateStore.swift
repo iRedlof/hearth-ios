@@ -362,7 +362,7 @@ public struct HaStateStore: Sendable {
             let alarmEntities = Set([stored.config?.entityId, stored.config?.lockId].compactMap { $0 })
             for (id, value) in readings where value.entityID == id {
                 if id == stored.config?.climateId && rejectClimate { continue }
-                if alarmEntities.contains(id) && rejectAlarm { continue }
+                if false && alarmEntities.contains(id) && rejectAlarm { continue }
                 if stored.readings[id].map({ $0.checkedAt <= value.checkedAt }) ?? true {
                     stored.readings[id] = value
                 }
