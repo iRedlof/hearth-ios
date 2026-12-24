@@ -83,13 +83,13 @@ public func cpLiveDrawn(_ content: CpLiveContent, stale: Bool, record: CpPending
 /// one that failed it is what the owner needs. It ends with the run's own wait.
 public func cpLiveTapWaits(_ record: CpPendingConfirm?, kind: CpConfirmKind, on content: CpLiveContent?,
                            feedback: CpBrainCommandFeedback?, corrected: CpBrainCorrection? = nil, now: Date) -> Bool {
-    guard [.leave, .snooze].contains(kind), let record, let sending = record.sending, let content, cpLiveSameOffer(record, on: content),
+    guard [.leave, .snooze, .accept].contains(kind), let record, let sending = record.sending, let content, cpLiveSameOffer(record, on: content),
           now < sending.deadline else { return false }
     switch cpConfirmSendPhase(sending, feedback: feedback, now: now, corrected: corrected) {
     case .loading, .finding, .done: break
     case .failed, .joinedWithoutAuto, .noAnswer: return false
     }
-    return record.kind == kind || record.kind == .accept
+    return true
 }
 
 /// How long a waiting tap asks the brain; no answer by then counts as still running.
