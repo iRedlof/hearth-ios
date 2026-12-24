@@ -162,7 +162,7 @@ struct GoodnightLateStepsTests {
             guard let close = unread.paths.firstIndex(of: "/api/services/cover/close_cover") else { return }
             if unread.paths[close...].contains("/api/states") { unread.status["/api/states"] = 502 }
         }
-        #expect(await unread.run(ha: unread.haConfig(lock: "", panel: "")).summary == "Goodnight didn't finish. No answer from the garage.")
+        #expect(await unread.run(ha: unread.haConfig(lock: "", panel: "")).summary == "Goodnight didn't finish. No answer from the garage. Couldn't read the doors.")
         let unknown = House()
         unknown.status = ["/api/services/cover/close_cover": 502]
         unknown.ignored = [House.garage]
@@ -175,16 +175,15 @@ struct GoodnightLateStepsTests {
     func anOldReadingIsntHowItEnded(state: String, then: String) async {
         let house = House([House.cover(House.garage, "open")])
         if state == "closing" { house.closing = 60 } else { house.ignored = [House.garage] }
-        @Sendable func seen() -> Bool {     // the lights read the house once before
-            guard let close = house.paths.firstIndex(of: "/api/services/cover/close_cover") else { return false }
-            return house.paths[close...].filter { $0 == "/api/states" }.count >= 2
-        }
+        final class Flag: @unchecked Sendable { var isSet = false }
+        let waited = Flag()         // the run waits only once its first reading after the steps is there
+        @Sendable func seen() -> Bool { waited.isSet }
         house.before = { _ in
             guard seen() else { return }
             if then == "502" { house.status["/api/states"] = 502 }
             if then == "not a list" { house.statesReply = "<html>" }
         }
-        if then == "cancelled" { house.wakes = { !seen() } }
+        house.wakes = { waited.isSet = true; return then != "cancelled" }
         let result = await house.run(ha: house.haConfig(lock: "", panel: ""), ours: { then != "another run" || !seen() })
         #expect(seen() && result.summary == "Goodnight didn't finish. No answer from the garage.")
         #expect(house.services().filter { $0 == "cover/close_cover" }.count == 1)
@@ -198,7 +197,7 @@ struct GoodnightLateStepsTests {
         house.onItsWay = { if $0 == "/api/services/light/turn_off" { house.pass(slow) } }
         let result = await house.run()
         #expect(result.summary == "Goodnight didn't finish. " + words)
-        #expect(!result.finished && result.untold == result.summary && house.record == nil)
+        #expect(!result.finished && result.notice?.title == "Goodnight didn't finish" && house.record == nil)
     }
 
     /// The run's last reading is asked for `age` seconds after the first Close left, and takes `takes` to arrive.
@@ -250,7 +249,7 @@ struct GoodnightLateStepsTests {
         let alarm = House(); alarm.closing = 60; alarm.exitDelay = 60
         let arming = await alarm.run()
         #expect(arming.summary == "The garage was still closing. Check that it shut. Alarm is arming.")
-        #expect(arming.untold == "The garage was still closing. Check that it shut.")
+        #expect(arming.untold == "Test garage was still closing. Check that it shut.")
         let armed = House([House.cover(House.garage, "open"), (id: House.panel, state: "armed_away", more: #","supported_features":7"#)])
         armed.closing = 60
         #expect(await armed.run(ha: armed.haConfig(lock: "")).summary
@@ -321,7 +320,8 @@ struct GoodnightLateStepsTests {
         #expect(await none.run().summary == "Goodnight didn't finish. Lights weren't turned off.")
         let unseen = House()
         unseen.before = { _ in if unseen.services().contains("light/turn_off") { unseen.status["/api/states"] = 502 } }
-        #expect(await unseen.run(ha: unseen.haConfig(garage: nil)).summary == "Goodnight didn't finish. No answer from the lights.")
+        #expect(await unseen.run(ha: unseen.haConfig(garage: nil)).summary
+            == "Goodnight didn't finish. Couldn't read the doors. No answer from the lights.")
     }
 
     /// "Keep on" saved while the run is going counts, up to the moment the request leaves.
@@ -362,10 +362,12 @@ struct GoodnightLateStepsTests {
             #expect(result.summary == summary)
             #expect(!result.lightsOff && house.record == nil)
         }
-        for reply in ["[]", "<html>502</html>", #"{"message":"no"}"#, #"[{"entity_id":"light.test_lamp","state":"off"}]"#] {
+        for (reply, doors) in [("[]", "Test Door"), ("<html>502</html>", "the doors"), (#"{"message":"no"}"#, "the doors"),
+                               (#"[{"entity_id":"light.test_lamp","state":"off"}]"#, "Test Door")] {
             let house = House([House.light("test_lamp"), House.light("test_spot")] + House.secure)
             house.before = { _ in if house.services().contains("light/turn_off") { house.statesReply = reply } }
-            #expect(await house.run(ha: house.haConfig(garage: nil)).summary == "Goodnight didn't finish. No answer from the lights.")
+            #expect(await house.run(ha: house.haConfig(garage: nil)).summary
+                == "Goodnight didn't finish. Couldn't read \(doors). No answer from the lights.")
         }
         let arming = House([House.light("test_lamp")] + House.secure)
         arming.offAs = ["light.test_lamp": "unavailable"]
@@ -375,11 +377,59 @@ struct GoodnightLateStepsTests {
 
     // MARK: - Which covers are garages
 
+    /// A picked cover Home Assistant gives no type may be a garage. One that can't be read is a step not done, an
+    /// open one is only named, and a closed one is as asked. One of another type is nobody's garage.
+    @Test func aPickedCoverWithoutATypeIsNamed() async {
+        let unread = "Goodnight didn't finish. Couldn't read Test Side, so it wasn't closed.", open = "Test Side is open. Goodnight doesn't close it."
+        let closing = "Test Side was still closing. Check that it shut."
+        for (state, more, words) in [("unavailable", "", unread), ("unknown", "", unread), ("open", "", open), ("opening", "", open), ("closed", "", nil),
+                                     ("closing", "", closing), ("open", #","device_class":"blind""#, nil), ("unavailable", #","device_class":"blind""#, nil)] as [(String, String, String?)] {
+            let house = House([(id: House.garage, state: "closed", more: #","device_class":"garage""#), (id: "cover.test_side", state: state, more: more)] + House.secure)
+            let result = await house.run(ha: house.haConfig(doors: [House.garage, "cover.test_side"]))
+            #expect(result.summary == words ?? "Goodnight completed successfully.", "\(state) \(more)")
+            #expect((result.notice == nil) == (words != unread && words != closing), "an open one has no notification of its own")
+            #expect((house.record == nil) == (words == unread || words == closing))
+            #expect(!house.services().contains("cover/close_cover"))
+        }
+        // Beside a step that failed it is named too, and never in the notification.
+        let house = House([(id: House.garage, state: "unavailable", more: ""), (id: "cover.test_side", state: "open", more: "")] + House.secure)
+        let result = await house.run(ha: house.haConfig(doors: [House.garage, "cover.test_side"]))
+        #expect(result.summary == "Goodnight didn't finish. Couldn't read the garage, so it wasn't closed. " + open)
+        #expect(result.notice?.body.contains("Test Side") == false)
+    }
+
+    /// One without a type that is closing at its step: how it ends is read, and Goodnight sends it nothing.
+    @Test(arguments: [("closed", "Goodnight completed successfully."), ("open", "Test Side is open. Goodnight doesn't close it.")])
+    func aClosingCoverWithoutATypeIsReadToItsEnd(ends: String, summary: String) async {
+        let house = House([House.cover(House.garage, "closed"), (id: "cover.test_side", state: "closing", more: "")] + House.secure)
+        house.before = { _ in if house.isArmed { house.set("cover.test_side", ends) } }
+        #expect(await house.run(ha: house.haConfig(doors: [House.garage, "cover.test_side"])).summary == summary)
+        #expect(!house.services().contains("cover/close_cover"))
+    }
+
+    /// What the person tapped can't be read: nothing says it all ended as they asked.
+    @Test func lostTapsAreNeverCompleted() async {
+        struct Lost: Error {}
+        let house = House([House.cover(House.garage, "closed")] + House.secure)
+        house.set(House.panel, "armed_night")
+        house.set(House.door, "locked")
+        let result = await house.run(commanded: { _, _ in throw Lost() })
+        #expect(result.summary == "Goodnight may not have finished. Check the doors and the alarm.")
+        #expect(result.notice == .mayNotHaveFinished)
+        #expect(!result.completed && !result.finished && house.record == nil)
+        house.set(House.panel, "armed_away")
+        let another = await house.run(commanded: { _, _ in throw Lost() })
+        #expect(another.summary.hasPrefix("Goodnight may not have finished. Check the doors and the alarm."))
+        #expect(!another.completed && !another.finished, "nor with the alarm on another way")
+        let failed = await House().run(commanded: { _, _ in throw Lost() })
+        #expect(failed.summary.hasPrefix("Goodnight didn't finish. "), "a step that wasn't done is said as always")
+    }
+
     /// The garage picked in Hearth is closed whatever Home Assistant calls it. Any other cover it doesn't
     /// call a garage or gate is left alone, and isn't a failure.
     @Test func thePickedGarageCountsAndOtherCoversAreLeftAlone() async {
         for more in ["", #","device_class":"door""#] {
-            let house = House([(id: House.garage, state: "open", more: more), (id: "cover.test_blind", state: "open", more: "")] + House.secure)
+            let house = House([(id: House.garage, state: "open", more: more), (id: "cover.test_blind", state: "open", more: #","device_class":"blind""#)] + House.secure)
             #expect(await house.run(ha: house.haConfig(doors: ["cover.test_blind", House.garage])).completed)
             #expect(house.commands[0].ids == [House.garage])
             #expect(house.record?.entityIDs == [House.garage, House.door, House.panel])

@@ -327,6 +327,33 @@ struct LockSafetyTests {
         }
     }
 
+    @Test("Locked for a moment just before the repeat begins: its failure is still told, and so is a kill")
+    func bouncesBeforeTheRepeat() async throws {
+        for killed in [false, true] {
+            let house = House(), lock = try await house.tap()
+            try house.send(lock)
+            try house.hold(lock, .wrongEnd)
+            await house.read("locked", at: 30.5)
+            #expect(house.phone.due == nil)
+            #expect(try house.store.beginLockSafetyRetry(expectedScope: "home", operationID: lock.id, now: Self.now + 31))
+            await house.phone.notifier.repeats(lock, name: "Front Door", scope: "home", store: house.store, now: Self.now + 31)
+            #expect(house.phone.due == Self.now + 181)
+            if killed {
+                house.phone.pass()
+                #expect(house.phone.showing == "Couldn't confirm Front Door locked")
+            } else {
+                house.end(.wontLock, lock)
+                #expect(house.phone.showing == "Front Door won't lock" && house.phone.posts == 1)
+            }
+        }
+        // Its check still there: the alert keeps its time.
+        let house = House(), lock = try await house.tap()
+        try house.send(lock)
+        try house.hold(lock, .wrongEnd)
+        await house.phone.notifier.repeats(lock, name: "Front Door", scope: "home", store: house.store, now: Self.now + 31)
+        #expect(house.phone.due == Self.now + 150)
+    }
+
     @Test("The repeat's known failure takes its place; locked ends it")
     func repeatEnds() async throws {
         for (ending, told) in [(LockSafetyEnding.wontLock, "Front Door won't lock"), (.locked, nil)] as [(LockSafetyEnding, String?)] {
@@ -486,6 +513,10 @@ struct LockSafetyTests {
         let claim = try #require(code.range(of: "try store.claimLockSafetyRetrySend("))
         #expect(moves.upperBound < claim.lowerBound)
         #expect(!code.contains("HouseNotify."))   // only the notifier tells
+        // Once readings no longer count, and before the repeat's first read.
+        let marked = try #require(code.range(of: "began = try store.beginLockSafetyRetry(")), owed = try #require(code.range(of: "LockSafety.notifier.repeats("))
+        let runs = try #require(code.range(of: "let ran = await lockSafetyRetry("))
+        #expect(marked.upperBound < owed.lowerBound && owed.upperBound < runs.lowerBound)
         // Interrupted: its alert stays.
         let interrupted = try #require(code.range(of: "case .obsolete:")), next = try #require(code.range(of: "case .rejected:", range: interrupted.upperBound..<code.endIndex))
         #expect(!code[interrupted.upperBound..<next.lowerBound].contains("ended("))

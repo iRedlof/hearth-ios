@@ -152,16 +152,27 @@ print("ok   nothing in the app opens a house confirm, and APP-SHEETS has every s
 # N-CP-LOCAL's push carries the thread the app's own ChargePoint alerts carry: every place that makes an alert is known.
 makers = {f: t.count("UNMutableNotificationContent()") for f, t in swift.items() if "UNMutableNotificationContent()" in t}
 assert makers == {"Shared/CpNotify.swift": 1, "Shared/HouseNotify.swift": 4}, ("a new place makes alerts: does its tap open what it's about?", makers)
-# The fourth, `replace` (#336), is for these only. Goodnight's notice is about the doors and the alarm: its tap opens the
-# Alarm page, which reads them again. The lock's and the alarm's open Hearth, as every safety alert (N-SAFETY).
+# The fourth, `replace` (#336), is for these only. Goodnight's three (its own, its Disarm's, its garages') are about the doors and the
+# alarm: a tap opens the Alarm page, which reads them again. The lock's and the alarm's open Hearth, as every safety alert (N-SAFETY).
+ALARM_PAGE = {"GoodnightAlert.id", "GoodnightAlert.disarmID", "GoodnightGarageAlert.id"}
+def unknown_alerts(found):
+    return set(found) - ALARM_PAGE - {"LockSafetyText.alertID", "ArmSafetyText.alertID"}
+def opens_alarm_page(source):
+    """The ids whose tap asks for the Alarm page, read from the app's tap rule; nothing when the rule isn't the known one."""
+    rule = re.search(r"UNNotificationDefaultActionIdentifier, \[([\w., ]+)\]\.contains\(request\.identifier\) \{\s*await MainActor\.run \{ AlarmPageRequest\.shared\.request = UUID\(\) \}\s*return", source)
+    return set(rule.group(1).split(", ")) if rule else set()
 replaced = [i for t in swift.values() for i in re.findall(r"HouseNotify\.replace\(id: ([\w.]+)", t)]
-assert "GoodnightAlert.id" in replaced and set(replaced) <= {"GoodnightAlert.id", "LockSafetyText.alertID", "ArmSafetyText.alertID"}, ("an alert with no known tap", replaced)
+assert ALARM_PAGE <= set(replaced) and not unknown_alerts(replaced), ("an alert with no known tap", replaced)
+assert unknown_alerts(replaced + ["GoodnightAlert.newID"]) == {"GoodnightAlert.newID"}, "a new alert without a known tap would pass"
 assert sum(t.count("HouseNotify.replace(") for t in swift.values()) == len(replaced), "an alert is shown under an id this check can't read"
 tapped = swift["Hearth/CpPushCenter.swift"]; tapped = tapped[tapped.index("didReceive response: UNNotificationResponse"):]
-assert re.search(r"UNNotificationDefaultActionIdentifier, request\.identifier == GoodnightAlert\.id \{\s*await MainActor\.run \{ AlarmPageRequest\.shared\.request = UUID\(\) \}\s*return", tapped), "a tap on Goodnight's notice doesn't ask for the Alarm page"
+assert opens_alarm_page(tapped) == ALARM_PAGE, ("a tap on one of Goodnight's notices doesn't ask for the Alarm page, or another alert's does", opens_alarm_page(tapped) ^ ALARM_PAGE)
+for one in ALARM_PAGE:   # each by itself: with its name out of the rule, this is red
+    without = re.sub(r"(?:, )?" + re.escape(one) + r"(?=[,\]])", "", tapped, count=1).replace("[, ", "[")
+    assert opens_alarm_page(without) == ALARM_PAGE - {one}, ("its name out of the tap rule goes unseen", one)
 opened = swift["Hearth/HearthApp.swift"]; opened = opened[opened.index(".onChange(of: alarmPage.request, initial: true) {"):]; opened = opened[:opened.index("\n        }\n")]
 assert "presentedSheet = .widgetPage(.alarm, UUID())" in opened, "a tap on Goodnight's notice doesn't open the Alarm page"
-print("ok   every alert shown in another's place is known, and a tap on Goodnight's notice opens the Alarm page")
+print("ok   every alert shown in another's place is known, and a tap on each of Goodnight's three opens the Alarm page")
 assert "content.threadIdentifier = CpBrainPushAlerts.thread" in swift["Shared/CpNotify.swift"], "a phone-made ChargePoint alert has no thread: its tap opens nothing"
 thread = re.search(r'static let thread = "(\w+)"', "".join(t for t in swift.values() if "enum CpBrainPushAlerts" in t)).group(1)
 pushes = {r: t["steps"][0]["push"]["aps"].get("thread-id") for r, t, _ in cases.APP_EXTRA if r.startswith("N-")}

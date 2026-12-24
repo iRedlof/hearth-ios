@@ -29,6 +29,7 @@ final class GoodnightHouse: @unchecked Sendable {
     private var armed: (from: TimeInterval, at: TimeInterval, as: String)?
     private var lastRead: [String: TimeInterval] = [:]
     private var _paths: [String] = []
+    private var _answered: [String] = []
     private var asked = 0
     private var _commands: [Command] = []
     private var _record: ActionHistoryRecord?
@@ -58,6 +59,9 @@ final class GoodnightHouse: @unchecked Sendable {
     var ignored: Set<String> = []
     /// What a light becomes when it is switched off, if not `off`.
     var offAs: [String: String] = [:]
+    /// What a light takes along when it is switched off (a group nothing marks as one), and to what state.
+    var along: [String: [String]] = [:]
+    var alongState = "off"
     /// false: the run is cancelled in its next wait.
     var wakes: @Sendable () -> Bool = { true }
     /// The whole `/api/states` reply, in place of the house's.
@@ -94,7 +98,23 @@ final class GoodnightHouse: @unchecked Sendable {
 
     /// While true, Goodnight's own waits pass no time: a card beside it gets its request out in its own time.
     private var held = false
+    /// Whether Goodnight itself has read the panel after its Arm; the card's own readings don't count.
+    var readAfterArm: Bool {
+        lock.withLock { _answered.lastIndex(of: "/api/services/alarm_control_panel/alarm_arm_night").map { _answered[$0...].contains("/api/states/" + Self.panel) } ?? false }
+    }
     func hold(_ on: Bool) { lock.withLock { held = on } }
+
+    /// For a test that measures real time: until this Mac answers short waits in time again. With every test started at
+    /// once, a limit of 2 s ends after 5. A Mac that never gets quiet is measured all the same.
+    static func quietMac() async {
+        let end = ContinuousClock.now + .seconds(120)
+        var inTime = 0
+        while inTime < 5, ContinuousClock.now < end {
+            let began = ContinuousClock.now
+            try? await Task.sleep(for: .milliseconds(50))
+            inTime = ContinuousClock.now - began < .milliseconds(250) ? inTime + 1 : 0
+        }
+    }
 
     /// Someone else changes a device.
     func set(_ id: String, _ state: String) {
@@ -115,29 +135,31 @@ final class GoodnightHouse: @unchecked Sendable {
         GoodnightClock(now: { self.lock.withLock { (Self.tap.addingTimeInterval(self.wall), self.instant.advanced(by: .seconds(self.continuous))) } })
     }
 
+    /// `chosen` false: the person never chose Doors, so the house's own count.
     func haConfig(doors: [String] = [], garage: String? = GoodnightHouse.garage, lock: String = GoodnightHouse.door,
-                  panel: String = GoodnightHouse.panel) -> HaConfig {
+                  panel: String = GoodnightHouse.panel, chosen: Bool = true) -> HaConfig {
         HaConfig(baseUrl: "https://home.invalid", token: signedIn ? "" : "inert", entityId: panel, refreshToken: signedIn ? "inert" : "", lockId: lock,
-                 doorIdsJson: "[" + doors.map { #""\#($0)""# }.joined(separator: ",") + "]", garageId: garage ?? "")
+                 doorIdsJson: "[" + doors.map { #""\#($0)""# }.joined(separator: ",") + "]", doorsChosen: chosen, garageId: garage ?? "")
     }
 
     func run(_ config: GoodnightConfig = GoodnightConfig(enabled: true), ha: HaConfig? = nil, clock: GoodnightClock? = nil,
              latest: (@Sendable () -> GoodnightConfig)? = nil, ours: @escaping @Sendable () -> Bool = { true },
              commanded: @escaping @Sendable (String, Date) throws -> PersonCommand? = { _, _ in nil },
-             arms: HaStateStore? = nil, willArm: @Sendable () async -> Void = {},
+             arms: HaStateStore? = nil, open: @escaping @Sendable ([String]) async -> Void = { _ in },
+             watch: GoodnightGarageWatch = GoodnightGarageWatch(), willArm: @Sendable () async -> Void = {},
              willLock: @Sendable () async -> Void = {}) async -> GoodnightResult {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let ha = ha ?? haConfig()
-        let client = client(ha) {
+        let client = client(ha, asking: {
             // Counted here, not by `paths`: a request stopped at the last check never gets there.
             let hook = self.lock.withLock { () -> ((@Sendable (Int) async -> Void)?, Int) in
                 defer { self.asked += 1 }
                 return (self.before, self.asked)
             }
             await hook.0?(hook.1)
-        }
-        return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, arms: arms, willArm: willArm, willLock: willLock, client: client,
+        }, answered: { path in self.lock.withLock { self._answered.append(path) } })
+        return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, arms: arms, open: open, watch: watch, willArm: willArm, willLock: willLock, client: client,
                                           calendar: calendar, sleep: {
                                               while self.lock.withLock({ self.held }) { try await Task.sleep(for: .milliseconds(1)) }
                                               guard self.wakes() else { throw CancellationError() }
@@ -153,10 +175,11 @@ final class GoodnightHouse: @unchecked Sendable {
     }
 
     /// Home Assistant as one of Hearth's processes reaches it. `asking` runs right before a request leaves.
-    func client(_ ha: HaConfig, asking: @escaping @Sendable () async -> Void = {}) -> HaClient {
+    func client(_ ha: HaConfig, asking: @escaping @Sendable () async -> Void = {}, answered: @escaping @Sendable (String) -> Void = { _ in }) -> HaClient {
         let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
             let answer = try self.answer($0)
             await self.lock.withLock { self.onItsWay }?($0.url!.path)
+            answered($0.url!.path)
             return answer
         }
         guard signedIn else { return HaClient(ha, tokenProvider: { await asking(); return "inert" }, transport: transport) }
@@ -209,7 +232,8 @@ final class GoodnightHouse: @unchecked Sendable {
             return
         }
         if new == "closing" { closingUntil[id] = continuous + closing }
-        states = states.map { $0.id == id ? ($0.id, new == "off" ? offAs[id] ?? new : new, $0.more) : $0 }
+        let taken = new == "off" ? along[id] ?? [] : []
+        states = states.map { $0.id == id ? ($0.id, new == "off" ? offAs[id] ?? new : new, $0.more) : taken.contains($0.id) ? ($0.id, alongState, $0.more) : $0 }
     }
 
     private func row(_ entity: (id: String, state: String, more: String)) -> String {

@@ -146,7 +146,8 @@ struct LightsProvider: TimelineProvider {
         return LightsEntry(date: .now, panel: panel)
     }
 
-    /// The page now, and again as each waiting tap runs out: its tile takes no tap while it waits (`lightsRedrawDates`).
+    /// The page now, and again as each waiting tap runs out: its tile takes no tap while it waits (`lightsRedrawDates`), and
+    /// if iOS then refuses the redraw its step asks for, it says "No answer" until the next one.
     private static func render(size: PanelSize, now: Date, persists: Bool)
         async -> (entries: [LightsEntry], remaining: [String: LightPending]) {
         let snap = await fetch()
@@ -163,7 +164,7 @@ struct LightsProvider: TimelineProvider {
         }
         let later = lightsRedrawDates(remaining: result.remaining, after: now).map { date in
             LightsEntry(date: date, panel: lightsPagedPanel(snap, hidden: hidden, pending: result.remaining, stored: result.page,
-                                                            size: size, now: date).panel)
+                                                            size: size, readAt: now, now: date).panel)
         }
         return ([LightsEntry(date: now, panel: result.panel)] + later, result.remaining)
     }

@@ -121,6 +121,33 @@ struct LightsPagedPanelTests {
         #expect(p.pending == ["light.desk_lamp"])
     }
 
+    /// The entry a timeline already holds for the moment a tap runs out: iOS may refuse the redraw its step asks for, and what was
+    /// read before the light answered must not then stand there as if it were still so (QA-390).
+    @Test("A tap that runs out with nothing read since says No answer, never the old state", arguments: [true, false])
+    func ranOutUnread(turnOn: Bool) throws {
+        let id = turnOn ? "light.pantry_light" : "light.desk_lamp"
+        let tap = LightPending(turnOn: turnOn, at: fixtureNow.addingTimeInterval(-1))
+        let stored = turnOn ? LightsPageState(page: 1, onSignature: fixtureOnSignature) : nil
+        let end = try #require(lightsRedrawDates(remaining: [id: tap], after: fixtureNow).first)
+        let later = lightsPagedPanel(snapA, hidden: autoHiddenA, pending: [id: tap], stored: stored, size: .large,
+                                     readAt: fixtureNow, now: end).panel
+        let shown = try tile(later, id)
+        #expect(shown.reading == "No answer")
+        #expect(shown.showsTap && shown.live)
+        #expect(shown.turnOn == turnOn, "its tap asks for the same again")
+        #expect(later.pending.isEmpty, "a key again")
+        let others = later.tiles.filter { $0.id != id }
+        #expect(!others.isEmpty && others.allSatisfy { $0.reading != "No answer" })
+    }
+
+    @Test("A light read after its tap ran out shows what was read")
+    func ranOutThenRead() throws {
+        let old = ["light.desk_lamp": LightPending(turnOn: false, at: fixtureNow.addingTimeInterval(-lightPendingTTL - 1))]
+        let (p, _, remaining) = panel(pending: old)
+        #expect(try tile(p, "light.desk_lamp").reading.hasPrefix("On"))
+        #expect(remaining.isEmpty)
+    }
+
     @Test("Only the page's pending lights are marked; an expired tap is dropped")
     func pendingScopedToPage() {
         let pending = [

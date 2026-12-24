@@ -182,6 +182,7 @@ enum DoorActionRuntime {
         // ("Can't confirm the garage closed") is scheduled with the system now, so it comes even if
         // this process does not live that long; a read that finds it closed cancels it.
         await GarageCloseSafety.cancelAllUnconfirmed()
+        await GoodnightShared.garageSuperseded(entityID, home: config.baseUrl)
         if isClose { GarageCloseSafety.scheduleUnconfirmed(operation) }
         let result: GarageStepResult
         do {
@@ -256,16 +257,6 @@ enum DoorActionRuntime {
             // went, so a Close's scheduled "Can't confirm the garage closed" goes too.
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .notSent, heldSince: heldSince) }
         case .notSent:
-            record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: "Couldn't confirm · Refresh to check") }
-        case .refusedNotSent where isStep:
-            // HA's 401 with the sign-in good (QA-193): "Close wasn't sent", and a Close's alert is owed.
-            record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .refusedNotSent, heldSince: heldSince) }
-        case .refusedNotSent:
-            record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: HaClientText.notSent) }
-        case .refusedUnconfirmed where isStep:
-            // The same 401, and the read told nothing: "No answer from the garage", and a Close's alert is owed.
-            record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .refusedUnconfirmed, heldSince: heldSince) }
-        case .refusedUnconfirmed:
             record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: "Couldn't confirm · Refresh to check") }
         case .didntClose:
             // Open, stopped or going up at the window: a definite failure; its alert is owed.

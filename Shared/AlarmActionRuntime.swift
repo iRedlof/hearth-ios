@@ -32,8 +32,8 @@ enum AlarmActionRuntime {
                 entityID: entityID, action: action), let config = started.config,
               let operation = started.alarmOperation else { return }
         ArmSafety.notifier.replaced()
-        let disarm = action == AlarmAction.disarm.rawValue ? GoodnightShared.disarm(store, home: config.baseUrl) : nil
-        if let disarm { await disarm.began() } else { await GoodnightShared.superseded() }
+        let disarm = action == AlarmAction.disarm.rawValue ? GoodnightShared.disarm(store, entityID: entityID, home: config.baseUrl) : nil
+        if let disarm { disarm.began() } else { await GoodnightShared.superseded() }
         await notify()
         // "Couldn't confirm" is with iOS before anything is sent, so an Arm that iOS ends is still told (QA-233).
         // It never holds the Arm up for long, and never stops it.

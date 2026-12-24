@@ -327,13 +327,14 @@ public enum WidgetSendFailure: Equatable, Sendable {
     case deliveryUnknown
     /// Stopped by its dispatch deadline before the request went (`WidgetNotSent`): never sent.
     case notSent
-    /// Home Assistant answered 401 while the sign-in is good (QA-193): "wasn't sent" once a read agrees.
+    /// Home Assistant answered 401, whether or not the sign-in could be renewed (QA-193, QA-292): it may have begun, so a
+    /// read decides. "Wasn't sent" once that read agrees, "No answer" without one.
     case refusedNotSent
 }
 
 public func widgetSendFailure(_ error: Error) -> WidgetSendFailure {
     if error is WidgetNotSent { return .notSent }
-    if let ha = error as? HaError, ha.message == HaClientText.notSent { return .refusedNotSent }
+    if let ha = error as? HaError, ha.message == HaClientText.notSent || haAnswered401(ha) { return .refusedNotSent }
     if let ha = error as? HaError, (400..<500).contains(ha.code) { return .refused(ha.message) }
     return .deliveryUnknown
 }

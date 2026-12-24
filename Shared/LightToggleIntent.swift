@@ -3,8 +3,8 @@ import WidgetKit
 import HearthKit
 import os
 
-/// Toggle a light straight from the widget tile (`light.turn_on` / `turn_off`), then reload so the
-/// tile verifies against real HA state (never fakes success). Lights aren't gated.
+/// Toggle a light straight from the widget tile (`light.turn_on` / `turn_off`). The tile shows its result, or waits if
+/// that takes longer, and is redrawn from real HA state when the command has ended (never fakes success). Lights aren't gated.
 struct LightToggleIntent: AppIntent {
     static var title: LocalizedStringResource { "Toggle light" }
     static var isDiscoverable: Bool { false }
@@ -20,67 +20,70 @@ struct LightToggleIntent: AppIntent {
         try await WidgetChange.perform(kind: LightsPageStore.widgetKind) { try await change() }
     }
 
+    /// Records the tap, hands its command off (`runLightStep`) and waits a moment for the result (`LightTapWait`): iOS draws
+    /// nothing while an intent runs. Without one the redraw after it says "Turning off…", and the step redraws at its end.
     private func change() async throws -> some IntentResult {
-        guard let config = HaConfigStore.load() else { return .result() }
+        let clock = WidgetDispatchClock()
+        guard let context = HaConfigStore.context(), let config = context.config else { return .result() }
+        let id = id, turnOn = turnOn, scope = context.scope
         guard id.hasPrefix("light.") else { return .result() }
-        // A second tap while this light is still "Turning on…" the same way does nothing (F-105
-        // Q16, QA-98): the first tap's call is the one that counts.
-        guard !lightTapIsRepeat(LightsPendingStore.load()[id], turnOn: turnOn, now: .now) else {
-            #if DEBUG
-            // The tap tests' only proof that this tap arrived: it changes nothing else. No light is named.
-            Logger(subsystem: "com.rohit.hearth", category: "LightTap").notice("light tap sends nothing: a repeat")
-            #endif
-            return .result()
+        let awake = CpProcessAwake(reason: "Light command"), wait = LightTapWait()
+        let begun = widgetStepPerform(begin: { () -> LightPending? in
+            // A second tap while this light is still "Turning on…" the same way does nothing (F-105
+            // Q16, QA-98): the first tap's call is the one that counts.
+            guard !lightTapIsRepeat(LightsPendingStore.load()[id], turnOn: turnOn, now: .now) else {
+                #if DEBUG
+                // The tap tests' only proof that this tap arrived: it changes nothing else. No light is named.
+                Self.logger.notice("light tap sends nothing: a repeat")
+                #endif
+                return nil
+            }
+            // Pending (never flipped) until a reload shows HA agreeing or the entry expires. Claimed
+            // before the read, so a tap landing during it is a repeat too.
+            let pending = LightPending(turnOn: turnOn, at: .now)
+            LightsPendingStore.set(id, pending)
+            StepTiming.mark("pending.written", "light")
+            return pending
+        }, step: { pending in
+            await Self.run(id, pending, client: HaClient(config), clock: clock, wait: wait, isCurrent: {
+                guard let now = HaConfigStore.context() else { return false }
+                return now.scope == scope && haSameConnection(now.config, config)
+            })
+            awake.end()
+        }, handedOff: { task in awake.onExpiry { task.cancel() } })
+        if let begun {
+            // Counted from the tap, so a slow read or command can't stretch it, nor can a clock moved back.
+            let ending = await wait.ending(within: min(lightTapWaitLimit, lightTapWaitLimit - Date.now.timeIntervalSince(begun.at)))
+            if let ending, ending.redraws { WidgetReloads.changed(kind: LightsPageStore.widgetKind) }
+        } else {
+            awake.end()
         }
-        // Pending (never flipped) until a reload shows HA agreeing or the entry expires. Claimed
-        // before the read, so a tap landing during it is a repeat too.
-        let pending = LightPending(turnOn: turnOn, at: .now)
-        LightsPendingStore.set(id, pending)
-        let client = HaClient(config)
-        let current: Fav
-        do {
-            current = try favouriteFromState(await client.stateJson(id), id: id)
-        } catch {
-            LightsPendingStore.drop([id], evaluated: [id: pending])
-            throw error
-        }
-        guard current.available else {
-            LightsPendingStore.drop([id], evaluated: [id: pending])
-            return .result()
-        }
-        do {
-            try await client.callService(domain: "light", service: turnOn ? "turn_on" : "turn_off", entityId: id)
-        } catch {
-            LightsPendingStore.drop([id], evaluated: [id: pending])
-            throw error
-        }
-        // iOS reloads once after the intent; wait briefly so that reload sees HA's new state.
-        await waitForHomeAssistant(client, pending: pending)
-        WidgetReloads.changed(kind: LightsPageStore.widgetKind)
+        StepTiming.mark("intent.return", "light")
         return .result()
     }
 
-    /// Re-reads the light every `lightTogglePollInterval` until it shows the requested state (the
-    /// pending tap is then cleared) or `lightTogglePollLimit` passes (the tile's pending rules and
-    /// TTL take over). A failed re-read is no answer yet; the wait goes on. Each re-read gets only
-    /// the time left, so a slow Home Assistant can't stretch the wait.
-    private func waitForHomeAssistant(_ client: HaClient, pending: LightPending) async {
-        let started = Date.now
-        while !Task.isCancelled {
-            do { try await Task.sleep(for: .seconds(lightTogglePollInterval)) } catch { return }
-            let id = id
-            let left = lightTogglePollTimeLeft(elapsed: Date.now.timeIntervalSince(started))
-            let reading = await withinTimeLimit(left) { try? favouriteFromState(await client.stateJson(id), id: id) }
-            switch lightTogglePollStep(on: reading?.on, available: reading?.available ?? false, turnOn: turnOn,
-                                       elapsed: Date.now.timeIntervalSince(started)) {
-            case .reached:
-                LightsPendingStore.drop([id], evaluated: [id: pending])
-                return
-            case .giveUp:
-                return
-            case .wait:
-                continue
-            }
-        }
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "LightTap")
+
+    private static func run(_ id: String, _ pending: LightPending, client: HaClient, clock: WidgetDispatchClock,
+                            wait: LightTapWait, isCurrent: @escaping @Sendable () -> Bool) async {
+        let ending = await runLightStep(turnOn: pending.turnOn, tappedAt: pending.at, isReplaced: {
+            lightTapIsReplaced(stored: LightsPendingStore.load()[id], tap: pending)
+        }, read: {
+            let light = try favouriteFromState(await client.stateJson(id), id: id)
+            return LightReading(on: light.on, available: light.available)
+        }, mayLeave: {
+            // A command iOS held back is not sent late, nor to a home signed out of since (F-61).
+            clock.inTime(id: "light") && isCurrent()
+        }, send: { mayLeave in
+            clock.preflight(ended: .now)
+            StepTiming.mark("ha.call", "light")
+            try await client.callService(domain: "light", service: pending.turnOn ? "turn_on" : "turn_off", entityId: id,
+                                         isAuthorized: mayLeave)
+            StepTiming.mark("ha.answered", "light")
+        })
+        logger.notice("light command \(ending.rawValue, privacy: .public)")
+        // Only this tap's own mark: a newer tap keeps its own (#296 review).
+        if ending.clearsMark { LightsPendingStore.drop([id], evaluated: [id: pending]) }
+        if wait.end(ending), ending.redraws { WidgetReloads.changed(kind: LightsPageStore.widgetKind) }
     }
 }

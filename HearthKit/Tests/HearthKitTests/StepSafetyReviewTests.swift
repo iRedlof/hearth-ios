@@ -170,10 +170,12 @@ struct StepSafetyReviewTests {
                                     dispatchedAt: ha.start, sendUncertain: true) == .noAnswer)
     }
 
-    @Test("C2: only HA's 4xx is a refusal")
+    @Test("C2: only HA's 4xx is a refusal, and a 401 is read first (QA-292)")
     func onlyFourXXRefuses() {
         #expect(widgetSendFailure(HaError("Home Assistant replied 400", code: 400)) == .refused("Home Assistant replied 400"))
-        #expect(widgetSendFailure(HaError("Signed out: sign in again", code: 401)) == .refused("Signed out: sign in again"))
+        #expect(widgetSendFailure(HaError("Signed out: sign in again", code: 401)) == .refusedNotSent)
+        #expect(widgetSendFailure(HaError(HaClientText.unavailable, code: 401)) == .refusedNotSent)
+        #expect(widgetSendFailure(HaError(HaClientText.unavailable, code: 503)) == .deliveryUnknown)
         #expect(widgetSendFailure(HaError("Home Assistant replied 500", code: 500)) == .deliveryUnknown)
         #expect(widgetSendFailure(HaError("Can't reach home")) == .deliveryUnknown)
         #expect(widgetSendFailure(URLError(.cannotConnectToHost)) == .deliveryUnknown)

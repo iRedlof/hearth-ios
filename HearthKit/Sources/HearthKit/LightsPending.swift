@@ -13,8 +13,12 @@ public struct LightPending: Codable, Equatable, Sendable {
 /// How long a tap stays pending without Home Assistant confirming it, in seconds.
 public let lightPendingTTL: TimeInterval = 10
 
-/// How soon the widget re-reads Home Assistant while a tap is pending, in seconds.
+/// How often the All lights page re-reads Home Assistant while a tap is pending, in seconds.
 let lightsPendingReloadDelay: TimeInterval = 2
+
+/// How long after a tap has run out the widget reads by itself, in seconds. The light's own step redraws at its end
+/// (`runLightStep`); this timed read is only for a step iOS ended first, and the step's redraw replaces it.
+let lightStepLostDelay: TimeInterval = 5
 
 /// The pending taps that are still live, beside the lights exactly as Home Assistant reports them.
 /// A pending light is never flipped (ruling R5): `lights` is returned unchanged and the tile draws
@@ -42,9 +46,10 @@ public func lightTapIsRepeat(_ pending: LightPending?, turnOn: Bool, now: Date) 
     return age >= 0 && age < lightPendingTTL
 }
 
-/// When the widget should next reload: soon while any tap is pending, otherwise nil (the normal policy).
+/// When a widget drawing `remaining` should next read by itself: once its oldest tap has surely ended, otherwise nil (the
+/// normal policy). Not sooner: each tap's own step redraws with its result, and a timed refresh is not to be spent on it (QA-390).
 public func lightsNextReload(remaining: [String: LightPending], now: Date) -> Date? {
-    remaining.isEmpty ? nil : now.addingTimeInterval(lightsPendingReloadDelay)
+    remaining.values.map(\.at).min().map { max(now, $0.addingTimeInterval(lightPendingTTL + lightStepLostDelay)) }
 }
 
 /// When a widget drawing `remaining` must redraw by itself, soonest first: as each tap runs out. Its tile takes no tap
@@ -62,8 +67,8 @@ public func lightsPendingAfterDrop(current: [String: LightPending], ids: Set<Str
     current.filter { id, entry in !(ids.contains(id) && evaluated[id] == entry) }
 }
 
-/// How long a widget tap waits after its call for Home Assistant to show the change, in seconds.
-public let lightTogglePollLimit: TimeInterval = 3
+/// How long after a widget tap its step looks for the change, in seconds: as long as its tile waits.
+public let lightTogglePollLimit: TimeInterval = lightPendingTTL
 
 /// How often a widget tap re-reads its light while it waits, in seconds.
 public let lightTogglePollInterval: TimeInterval = 0.5

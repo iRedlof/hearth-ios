@@ -9,9 +9,13 @@ import os
 public struct GoodnightAlert: Sendable {
     /// "safety-": it shows with Hearth in the foreground too (`houseSafetyAlertPresentsInForeground`).
     public static let id = "safety-goodnight"
+    /// For a Disarm from the card that no Goodnight tells about (QA-224): beside Goodnight's, which may say
+    /// what the doors didn't do.
+    public static let disarmID = "safety-disarm"
     public static let title = "Goodnight"
-    public static let mayNotHaveFinished = "Goodnight may not have finished. Check the doors and the alarm."
     public static let alreadyRunning = "Goodnight is already running."
+    /// The run before this one gave a sign of life less than 30 s ago (`GoodnightRunStore`). iOS may have ended it since.
+    public static let mayBeRunning = "Goodnight may still be running. Try again in 30 seconds."
     /// Just after nothing more can be sent.
     public static let delay: TimeInterval = GoodnightClock.runLimit + 10
     /// A run that ends later than this may have lost its answer: iOS gives an action 30 s in the
@@ -22,23 +26,31 @@ public struct GoodnightAlert: Sendable {
     let show: @Sendable (_ notice: GoodnightNotice, _ after: TimeInterval?) async -> Void
     /// Takes it away, shown or not.
     let remove: @Sendable () async -> Void
+    /// A run's end tells the person's Disarm from here on: the Disarm's own notification goes.
+    let tellsDisarm: @Sendable () async -> Void
+    /// How long a command waits for iOS to take a notice.
+    var scheduleLimit = Duration.seconds(2)
+    /// The phone's clock, only for how long iOS took with a notice (it may pause Hearth meanwhile).
+    var wall: @Sendable () -> Date = { Date() }
 
     public init(show: @escaping @Sendable (_ notice: GoodnightNotice, _ after: TimeInterval?) async -> Void,
-                remove: @escaping @Sendable () async -> Void) {
-        self.show = show; self.remove = remove
+                remove: @escaping @Sendable () async -> Void, tellsDisarm: @escaping @Sendable () async -> Void = {}) {
+        self.show = show; self.remove = remove; self.tellsDisarm = tellsDisarm
     }
 
     /// Runs `body` as the only Goodnight going, under the notification, and returns what the action
-    /// answers. `body` gets a check to ask right before each send: false once another run took over.
+    /// answers. `body` gets a check to ask right before each send: false once another run took over; and
+    /// where to say which steps are still open, so that the notification names only those.
+    /// `steps`: all of the run's (`GoodnightRuntime.steps`).
     ///
     /// Without a shared folder the run still goes: a Goodnight that doesn't run is worse than two.
-    public func covering(_ clock: GoodnightClock, home: String, store: GoodnightRunStore?,
-                         _ body: (_ ours: @escaping @Sendable () -> Bool) async -> GoodnightResult) async -> String {
+    public func covering(_ clock: GoodnightClock, home: String, store: GoodnightRunStore?, steps: [String],
+                         _ body: (_ ours: @escaping @Sendable () -> Bool, _ open: @escaping @Sendable ([String]) async -> Void) async -> GoodnightResult) async -> String {
         var id: UUID?
         var kept: GoodnightArmCheck?
         if let store {
             do {
-                guard let begun = try store.begin(now: clock.now) else { return Self.alreadyRunning }
+                guard let begun = try store.begin(now: clock.now) else { return Self.mayBeRunning }
                 (id, kept) = begun
             } catch { Self.log(error) }
         }
@@ -47,18 +59,54 @@ public struct GoodnightAlert: Sendable {
             guard let store, let id else { return true }
             do { return try store.heard(id, now: clock.now) } catch { Self.log(error); return nil }
         }
-        // Paused by iOS right here, it may come back after another run took over: that one has the notice.
+        let turns = NoticeTurns()
+        // The Arm never waits longer for iOS than `scheduleLimit`: the notice then goes up by itself.
+        let opened: @Sendable ([String]) async -> Void = { [id] steps in
+            await waitAtMost(scheduleLimit) {
+                await turns.take {
+                    // Paused by iOS before or while it goes up, another run may have taken over: that one has the notice.
+                    let dueAt = clock.now.addingTimeInterval(max(1, Self.delay - clock.age))
+                    if let store, let id {
+                        do { guard try store.shows(id, open: steps, dueAt: dueAt, now: clock.now) else { return } } catch { Self.log(error) }
+                    }
+                    await showOpen(steps, dueAt, clock.now)
+                    if let store, standing() == false { await putUp(store, now: clock.now) }
+                }
+            }
+        }
+        await opened(steps)
         guard standing() != false else { return Self.alreadyRunning }
-        await show(GoodnightNotice(body: Self.mayNotHaveFinished), Self.delay)
-        guard standing() != false else { await handBack(store, clock); return Self.alreadyRunning }
-        let result = await body { standing() == true }
-        guard standing() != false else { return result.summary }     // the notification is the newer run's now
+        let ended = await body({ standing() == true }, { open in
+            guard standing() == true else { return }
+            await opened(open)
+        })
+        guard standing() != false else { return ended.summary }     // the notification is the newer run's now
+        let answer = Answer(ended.summary)
+        await turns.take { [id, kept] in answer.value = await finish(ended, id, kept, clock, home: home, store) }
+        return answer.value
+    }
+
+    private final class Answer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: String
+        init(_ value: String) { stored = value }
+        var value: String {
+            get { lock.withLock { stored } }
+            set { lock.withLock { stored = newValue } }
+        }
+    }
+
+    /// The run's end: its notice becomes what is still to be told. Returns what the action answers.
+    private func finish(_ ended: GoodnightResult, _ id: UUID?, _ kept: GoodnightArmCheck?, _ clock: GoodnightClock, home: String,
+                        _ store: GoodnightRunStore?) async -> String {
+        let result = disarmed(ended, id, store)
         let seen = clock.within(Self.seenWithin) && !Task.isCancelled
         let untold = seen ? nil : result.untold
         var check = [.arming, .alreadyArming].contains(result.alarm) ? result.arm.map { GoodnightArmCheck($0, home: home, untold: untold, now: clock.now) } : nil
         // Still arming from the Goodnight before this one: its check goes on.
         if result.alarm == .alreadyArming, var before = kept, before.home == home, !before.shown {
             before.untold = untold
+            before.untoldAt = untold == nil ? nil : clock.now
             check = before
         }
         let arm = result.arm.map { GoodnightArmCheck($0, home: home, untold: untold, now: clock.now) }
@@ -68,32 +116,78 @@ public struct GoodnightAlert: Sendable {
                 if let disarm = try store.disarm(during: id), disarm.isGoing { check = (check ?? arm).disarming(disarm, now: clock.now) }
             } catch { Self.log(error) }
         }
+        let left = check == nil && !seen ? result.notice : nil
         if let check {
             // Scheduled before it is stored: a reading that settles it always finds it to remove.
             await show(check.notice(), check.noticeAt.timeIntervalSince(clock.now))
-        } else if seen { await remove() } else { await show(GoodnightNotice(body: result.summary), nil) }
+        } else if let left { await show(left, nil) } else { await remove() }
         if let store, let id {
             do {
-                switch try store.end(id, check: check, arm: arm, seenOn: result.arm?.seenOn, untold: untold,
+                switch try store.end(id, check: check, arm: arm, seenOn: result.arm?.seenOn, untold: untold, left: left,
                                      confirmed: result.arm != nil && result.armed, now: clock.now) {
-                case .dropped: if let check { await withdraw(check) }
-                case .stillOn(let state): if let arm { await show(arm.notice(disarm: state), nil) }
+                case .replaced: await putUp(store, now: clock.now)
+                case .dropped: if check != nil { await putUp(store, now: clock.now) }
+                case .stillOn:
+                    await putUp(store, now: clock.now)
+                    await tellsDisarm()
                 // Disarmed in the last moment: the notice says the other thing.
-                case .waits(let kept): if let kept, kept != check { await show(kept.notice(), kept.noticeAt.timeIntervalSince(clock.now)) }
+                case .waits(let kept):
+                    if let kept, kept != check { await putUp(store, now: clock.now) }
+                    if kept?.disarm != nil { await tellsDisarm() }
                 }
             } catch { Self.log(error) }
         }
         return result.summary
     }
 
-    /// This run's notice went up over a newer run's. One still going replaces it at its end; one that has
-    /// ended gets its own back, or none.
-    private func handBack(_ store: GoodnightRunStore?, _ clock: GoodnightClock) async {
-        guard let store else { return }
+    /// `result`, with the person's Disarm if the card has confirmed it, or if it left after this run's Arm and a later reading of
+    /// the run's found the alarm off: the card may be a moment behind.
+    private func disarmed(_ result: GoodnightResult, _ id: UUID?, _ store: GoodnightRunStore?) -> GoodnightResult {
+        guard let store, let id else { return result }
         do {
-            let (running, check) = try store.current()
-            if running { return }
-            if let check { await show(check.notice(), check.noticeAt.timeIntervalSince(clock.now)) } else { await remove() }
+            switch try store.disarm(during: id) {
+            case .off(let at): return result.disarmed(at: at)
+            // Without a reading from before it, it never left (`GoodnightRunStore.neverSent`): the card reads before it sends.
+            case .sent(let at, _?):
+                guard result.alarm == .armedOther(GoodnightResult.isNotArmed), let arm = result.arm, let off = arm.seenOff,
+                      arm.sentAt < at, at < off else { return result }
+                return result.disarmed(at: off)
+            case .sent, .asked, .on, nil: return result
+            }
+        } catch { Self.log(error) }
+        return result
+    }
+
+    /// The notice for a run iOS ends, due just after nothing more can be sent.
+    private func showOpen(_ steps: [String], _ dueAt: Date, _ now: Date) async {
+        guard let notice = GoodnightNotice.pending(steps) else { return await remove() }
+        await show(notice, dueAt.timeIntervalSince(now))
+    }
+
+    /// Makes the notification what the record says, and again if that changed while iOS took it: a Goodnight that began, or
+    /// also ended, meanwhile never loses its own to an older run or check (QA-225). If iOS paused Hearth for hours meanwhile,
+    /// what changed then isn't news any more and isn't told now.
+    private func putUp(_ store: GoodnightRunStore, now start: Date) async {
+        let began = wall()
+        let current = { start.addingTimeInterval(max(0, wall().timeIntervalSince(began))) }
+        do {
+            var now = start
+            var up = try store.up(now: now)
+            while true {
+                switch up {
+                case .run(let open, let dueAt): await showOpen(open, dueAt, current())
+                case .begun: return
+                case .waits(let notice, let at):
+                    let left = at.timeIntervalSince(current())
+                    await show(notice, left > 0 ? left : nil)
+                case .left(let left): await show(left.notice, nil)
+                case .nothing: await remove()
+                }
+                // Time alone changes nothing: a notice nobody has seen yet stays.
+                guard try store.up(now: now) != up else { return }
+                now = current()
+                up = try store.up(now: now)
+            }
         } catch { Self.log(error) }
     }
 
@@ -101,54 +195,94 @@ public struct GoodnightAlert: Sendable {
     /// or not; off or in another mode, the notice says so instead.
     public func settle(by reading: HaStateReading?, home: String, store: GoodnightRunStore, now: Date = .now) async {
         do {
-            guard let (check, settled) = try store.settle(by: reading, home: home, now: now) else { return }
-            switch settled {
-            case .notArmed(let words): await show(check.notice(words), nil)
-            case .stillOn(let state): await show(check.notice(disarm: state), nil)
-            case .armed, .disarmed, .waiting: await withdraw(check)
-            }
+            if try store.settle(by: reading, home: home, now: now) != nil { await putUp(store, now: now) }
         } catch { Self.log(error) }
+    }
+
+    // MARK: - The card's Disarm
+
+    /// What a step of the card's Disarm put on record. The notification follows with `show`, apart: iOS can be slow to take it.
+    struct Recorded: Sendable {
+        /// This tells how the Disarm ends.
+        var tells = false
+        var show: @Sendable () async -> Void = {}
     }
 
     /// The card's Disarm began: a Goodnight's Arm is now watched until it is off.
-    func disarmBegan(store: GoodnightRunStore, now: Date) async {
+    func disarmBegan(store: GoodnightRunStore, now: Date) -> Recorded {
         do {
-            guard let (check, waits) = try store.disarmBegan(now: now) else { return }
-            if waits { await show(check.notice(), check.noticeAt.timeIntervalSince(now)) } else { await withdraw(check) }
-        } catch { Self.log(error) }
+            guard let (check, waits) = try store.disarmBegan(now: now) else { return Recorded() }
+            return Recorded(tells: waits) {
+                if waits { await schedule(check, store, now: now) } else { await waitAtMost(scheduleLimit) { await putUp(store, now: now) } }
+            }
+        } catch { Self.log(error); return Recorded() }
     }
 
     /// It came within a minute of `arm`: watched from now on, also with that run over.
-    func disarmFollows(_ arm: HearthArm, home: String, store: GoodnightRunStore, now: Date) async {
+    /// `alone`: in place of the Disarm's own check.
+    func disarmFollows(_ arm: HearthArm, home: String, alone: Bool = false, store: GoodnightRunStore, now: Date) -> Recorded {
         do {
-            guard let check = try store.disarmFollows(arm, home: home, now: now) else { return }
+            guard let check = try store.disarmFollows(arm, home: home, alone: alone, now: now) else { return Recorded(tells: try store.check()?.disarm != nil) }
+            return Recorded(tells: true) { await schedule(check, store, now: now) }
+        } catch { Self.log(error); return Recorded() }
+    }
+
+    /// A Disarm of its own is on record before anything else: iOS may end Hearth, or a Goodnight that would tell it, at any time.
+    func recordDisarm(_ entityID: String, home: String, store: GoodnightRunStore, now: Date) -> GoodnightArmCheck? {
+        do { return try store.disarmAlone(entityID, home: home, now: now) } catch { Self.log(error); return nil }
+    }
+
+    /// Its notice is with the system before the Disarm is sent, unless iOS takes longer than that may wait.
+    /// Taken late, maybe after the Disarm had ended, it is put right by what the record says then.
+    func schedule(_ check: GoodnightArmCheck, _ store: GoodnightRunStore, now: Date) async {
+        await waitAtMost(scheduleLimit) {
             await show(check.notice(), check.noticeAt.timeIntervalSince(now))
-        } catch { Self.log(error) }
+            do {
+                guard try store.up(now: now) != .waits(check.told(now).notice(), at: check.noticeAt) else { return }
+                await putUp(store, now: now)
+            } catch { Self.log(error) }
+        }
     }
 
-    func disarmSent(store: GoodnightRunStore, now: Date) {
-        do { try store.disarmSent(now: now) } catch { Self.log(error) }
+    func disarmSent(before: String?, store: GoodnightRunStore, now: Date) {
+        do { try store.disarmSent(before: before, now: now) } catch { Self.log(error) }
     }
 
-    /// `end` nil: nothing readable says. `metArm`: it came after an Arm of Hearth's own, so its failure is told even with no check waiting.
-    func disarmEnded(_ end: GoodnightDisarm?, metArm: Bool, store: GoodnightRunStore?, now: Date) async {
+    enum Teller { case told, runGoing, nobody }
+
+    /// `end` nil: nothing readable says. `arm`: the Arm of Hearth's own it came after; its failure is then told even with
+    /// no check waiting. `runGoing`: a Goodnight's end should tell it, if iOS lets it get there.
+    @discardableResult
+    func disarmEnded(_ end: GoodnightDisarm?, after arm: HearthArm?, store: GoodnightRunStore?, now: Date) async -> Teller {
         var (running, check, waits) = (false, GoodnightArmCheck?.none, false)
-        if let store { do { (running, check, waits) = try store.disarmEnded(end) } catch { Self.log(error) } }
-        if running || waits { return }      // told by that run's end, or by the notice already waiting
-        if case .off = end { if let check { await withdraw(check) }; return }
-        guard metArm || check != nil else { return }
-        let state: String? = if case .on(let state) = end { state } else { nil }
-        await show(check?.notice(disarm: state) ?? GoodnightDisarm.notice(state), nil)
+        if let store { do { (running, check, waits) = try store.disarmEnded(end, now: now) } catch { Self.log(error) } }
+        if running { return .runGoing }
+        if waits { return .told }      // by the notice already waiting
+        let ended = check
+        if case .off = end {
+            if ended != nil, let store { await waitAtMost(scheduleLimit) { await putUp(store, now: now) } }
+            return .told
+        }
+        if ended != nil, let store { await waitAtMost(scheduleLimit) { await putUp(store, now: now) }; return .told }
+        guard let arm else { return .nobody }
+        await waitAtMost(scheduleLimit) { await show((end ?? .asked).notice(target: arm.target), nil) }
+        return .told
+    }
+
+    /// The Disarm ended while a Goodnight is going, whose end tells it and takes this away. iOS may end that run first,
+    /// so it stays scheduled, with what is known now.
+    func disarmWaits(_ end: GoodnightDisarm?, store: GoodnightRunStore, now: Date) async {
+        do { if let check = try store.disarmWaits(end, now: now) { await schedule(check, store, now: now) } } catch { Self.log(error) }
     }
 
     /// An Arm from the card began: it has its own answer, so Goodnight stops watching its Arm.
-    public func superseded(store: GoodnightRunStore, now: Date = .now) async {
-        do { if let check = try store.supersede(now: now) { await withdraw(check) } } catch { Self.log(error) }
-    }
+    public func superseded(store: GoodnightRunStore, now: Date = .now) async { await superseded(nil, store: store, now: now) }
 
-    /// Takes the alarm's notice away; what nobody was told stays told.
-    private func withdraw(_ check: GoodnightArmCheck) async {
-        if let untold = check.untold { await show(GoodnightNotice(body: untold), nil) } else { await remove() }
+    /// `only`: that check, unless another has come in its place.
+    func superseded(_ only: GoodnightArmCheck?, store: GoodnightRunStore, now: Date) async {
+        do {
+            if try store.supersede(only, now: now) != nil { await waitAtMost(scheduleLimit) { await putUp(store, now: now) } }
+        } catch { Self.log(error) }
     }
 
     static func log(_ error: Error) {
@@ -156,5 +290,22 @@ public struct GoodnightAlert: Sendable {
         Logger(subsystem: "com.rohit.hearth", category: "Goodnight")
             .error("goodnight store failed: \(error.localizedDescription, privacy: .public)")
         #endif
+    }
+}
+
+/// One notice at a time goes to iOS: one it takes late is followed by the newest, never the other way round.
+private actor NoticeTurns {
+    private var next: (@Sendable () async -> Void)?
+    private var going: Task<Void, Never>?
+
+    /// Returns once `work`, or what came in its place meanwhile, is done.
+    func take(_ work: @escaping @Sendable () async -> Void) async {
+        next = work
+        let task = going ?? Task {
+            while let work = next { next = nil; await work() }
+            going = nil
+        }
+        going = task
+        await task.value
     }
 }

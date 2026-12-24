@@ -11,13 +11,15 @@ public struct GoodnightArm: Sendable, Equatable {
     /// The last reading that found it arming or armed, by when it was asked.
     var seenOn: SeenOn?
     struct SeenOn: Equatable, Sendable { let state: String; let at: Date }
+    /// When the reading was asked that found the alarm off after this run's own Arm; nil for an Arm it only found.
+    var seenOff: Date?
 }
 
 /// An alarm still arming when its Goodnight ended (QA-206). Its notice is scheduled for after the exit
 /// delay; a reading of Hearth's before or after that decides it. Kept for every process of Hearth's.
 public struct GoodnightArmCheck: Codable, Sendable, Equatable {
     /// Words agreed for the notice: it says only that nothing confirmed it.
-    static let words = "Couldn't confirm the alarm armed · Check again"
+    static let words = "Couldn't confirm the alarm armed"
     static let slack: TimeInterval = 30
     static let unknownDelay: TimeInterval = 120
     /// A reading this long after the Arm can still show it didn't arm. Later, someone may have
@@ -32,8 +34,10 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
     let target: String
     let sentAt: Date
     var noticeAt: Date
-    /// What else the run didn't do, when nobody saw its answer.
+    /// What the doors didn't do, when nobody saw the run's answer.
     var untold: String?
+    /// When that run ended.
+    var untoldAt: Date?
     /// Its notice has been counted as shown.
     var shown = false
     /// The person's Disarm that came after this Arm: from then on "disarmed" is what is waited for.
@@ -44,23 +48,55 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
         let due = arm.sentAt.addingTimeInterval(arm.exitDelay.map { $0 + Self.slack } ?? Self.unknownDelay)
         noticeAt = max(due, now.addingTimeInterval(Self.slack))
         self.untold = untold
+        untoldAt = untold == nil ? nil : now
+    }
+
+    /// As it is told at `now`: long after the run a door is old news, and may be shut by then. Only the alarm is told.
+    func told(_ now: Date) -> Self {
+        guard now.timeIntervalSince(untoldAt ?? sentAt) > Self.tellsFor else { return self }
+        var check = self
+        check.untold = nil
+        return check
+    }
+
+    /// The person's Disarm at `now` that no Goodnight tells about (QA-224). No Arm came before it, so whatever
+    /// mode it is on in later is someone's newer Arm, unless it was on that way already.
+    init(disarmOf entityID: String, home: String, now: Date) {
+        self.home = home; self.entityID = entityID; target = ""; sentAt = now
+        noticeAt = now.addingTimeInterval(GoodnightDisarm.cardHas)
+        disarm = .asked
     }
 
     /// When a widget should read, to settle it before its notice.
     public var readAt: Date { noticeAt.addingTimeInterval(-Self.slack + 5) }
 
-    func notice(_ words: String = Self.words) -> GoodnightNotice {
-        disarm == nil ? GoodnightNotice(body: [untold, words].compactMap { $0 }.joined(separator: " ")) : notice(disarm: nil)
+    func notice() -> GoodnightNotice {
+        if let disarm {
+            let notice = disarm.notice(target: target)
+            return GoodnightNotice(title: notice.title, body: [notice.body, untold].compactMap { $0 }.joined(separator: " "))
+        }
+        guard let untold else { return .unconfirmed }
+        return GoodnightNotice(title: GoodnightNotice.didntFinish, body: untold + " " + Self.words + ".")
     }
 
-    /// The person's Disarm isn't confirmed; `state` as last read.
-    func notice(disarm state: String?) -> GoodnightNotice {
-        let notice = GoodnightDisarm.notice(state)
-        return GoodnightNotice(title: notice.title, body: [notice.body, untold].compactMap { $0 }.joined(separator: " "))
+    /// A reading found it not as asked.
+    func notice(notArmed line: String) -> GoodnightNotice {
+        guard let untold else { return .later(line) }
+        return GoodnightNotice(title: GoodnightNotice.didntFinish, body: untold + " " + line)
+    }
+
+    /// The person's Disarm ended with the alarm on, and the notification says so from now on. It is kept: the
+    /// next reading that finds the alarm off takes the notification away.
+    func stillOn(_ disarm: GoodnightDisarm, now: Date) -> Self {
+        var check = self
+        check.disarm = disarm
+        check.noticeAt = now
+        check.shown = true
+        return check
     }
 
     /// From then on "disarmed" can't be a panel that hasn't shown the Arm yet.
-    private var landedBy: Date { sentAt.addingTimeInterval(HearthArm.mayLandFor) }
+    private var landedBy: Date { target.isEmpty ? sentAt : sentAt.addingTimeInterval(HearthArm.mayLandFor) }
 
     /// The person's Disarm began, or got further. Its notice leaves the card the time to confirm it.
     func disarming(_ disarm: GoodnightDisarm, now: Date) -> Self {
@@ -83,6 +119,7 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
         guard let reading, home == self.home, reading.checkedAt > sentAt, reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
               let state = alarmObservation(reading, entityID: entityID)?.state else { return .waiting }
         if let disarm {
+            if case .on(_, _, let at) = disarm { return state == "disarmed" && reading.checkedAt > at ? .disarmed : .waiting }
             if state == "disarmed" { return reading.checkedAt > max(disarm.sentAt ?? noticeAt, landedBy) ? .disarmed : .waiting }
             return GoodnightDisarm.isOn(state) && reading.checkedAt >= readAt && reading.checkedAt.timeIntervalSince(sentAt) <= Self.tellsFor
                 ? .stillOn(state) : .waiting
@@ -96,22 +133,41 @@ public struct GoodnightArmCheck: Codable, Sendable, Equatable {
 
 /// How far the card's Disarm after a Goodnight's Arm got.
 enum GoodnightDisarm: Codable, Sendable, Equatable {
-    case asked, sent(Date)
+    case asked
+    /// `before`: the alarm as last read before it went.
+    case sent(Date, before: String?)
     /// Confirmed, or read in this state after it.
-    case off(Date), on(String)
+    case off(Date)
+    /// Still on when read `at`; `before`: as read before the Disarm went.
+    case on(String, before: String?, at: Date)
 
-    /// The card's wait for the Arm, its send and its readings, with room to spare.
-    static let cardHas: TimeInterval = 75
+    /// The card has 90 s, and until they are over no other reading settles anything (`HaStateStore`): the one before the
+    /// notice (`GoodnightArmCheck.readAt`) comes after them.
+    static let cardHas: TimeInterval = 120
 
-    var sentAt: Date? { if case .sent(let at) = self { at } else { nil } }
+    var sentAt: Date? { if case .sent(let at, _) = self { at } else { nil } }
+    var before: String? {
+        switch self {
+        case .sent(_, let before), .on(_, let before, _): before
+        case .asked, .off: nil
+        }
+    }
     var isGoing: Bool { self == .asked || sentAt != nil }
 
     /// `state` says the alarm isn't disarmed.
     static func isOn(_ state: String) -> Bool { state.hasPrefix("armed_") || ["arming", "pending", "triggered"].contains(state) }
 
-    /// What the notification says of a Disarm that isn't confirmed. nil: nothing readable says.
-    static func notice(_ state: String?) -> GoodnightNotice {
+    /// What the notification says of a Disarm that isn't confirmed. `target`: what Hearth's own Arm asked for.
+    /// Armed another way than that and than before the Disarm, someone armed it since: the Disarm didn't fail.
+    func notice(target: String) -> GoodnightNotice {
         let failed = "Your Disarm didn't go through."
+        var state: String?
+        if case .on(let on, let before, _) = self {
+            if on.hasPrefix("armed_"), on != target, on != before {
+                return GoodnightNotice(title: "The alarm is armed", body: "Check the alarm.")
+            }
+            state = on
+        }
         return switch state {
         case nil: GoodnightNotice(title: "Couldn't confirm the alarm is disarmed", body: "Check the alarm.")
         case "triggered": GoodnightNotice(title: "The alarm is going off", body: failed)

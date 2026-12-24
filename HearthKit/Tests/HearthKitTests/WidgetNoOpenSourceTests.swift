@@ -103,6 +103,8 @@ struct WidgetNoOpenSourceTests {
         // A waiting tile is no key (a catcher over a key's label would take its tap), so the timeline ends its wait.
         #expect(try Self.source("Shared/Panels/LightsPagedPanelView.swift").contains("if tile.tile.live && !tile.pending {"))
         #expect(try Self.source("HearthWidgets/HearthWidgetBundle.swift").contains("lightsRedrawDates(remaining: result.remaining, after: now)"))
+        #expect(try Self.source("HearthWidgets/HearthWidgetBundle.swift").contains("size: size, readAt: now, now: date).panel)"),
+                "the entry drawn ahead knows when its lights were read")
     }
 
     /// iOS gives a tap on its own timers and waiting look to a key close by: on the garage's moving bar three taps out of three
