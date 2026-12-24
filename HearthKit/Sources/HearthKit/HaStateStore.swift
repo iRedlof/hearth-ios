@@ -904,7 +904,7 @@ public struct HaStateStore: Sendable {
     public func noteAlarmTap(in place: AlarmKeyPlace, at tapped: Date) throws -> Date? {
         try locked {
             var stored = try read()
-            let before = stored.alarmTaps?[place.rawValue]
+            let before = stored.alarmTaps?.values.max()
             stored.alarmTaps = (stored.alarmTaps ?? [:]).merging([place.rawValue: tapped]) { $1 }
             try write(stored)
             return before
