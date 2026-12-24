@@ -6,7 +6,8 @@ import Testing
 /// #304 review (P1): no tile of Favourites or Quick actions moves, grows or goes because of what a tile says
 /// or because a notice comes or goes. A second tap in the same spot must reach the same tile: another tile's
 /// tap is a new one, and its command would go out (#307 lets each drawing of one tile send once).
-@Suite("Favourites / Quick tiles: a tile's place never depends on what it says (F-108e, #304 P1)")
+/// Each test plans thousands of cards, so it lets the other tests run between them (`TakesTurns`).
+@Suite("Favourites / Quick tiles: a tile's place never depends on what it says (F-108e, #304 P1)", .takesTurns)
 struct PanelTilePlacesTests {
     typealias T = PanelTilePlanTests
 
@@ -97,7 +98,7 @@ struct PanelTilePlacesTests {
     }
 
     /// Before, during and after a message, and when a state word changes: the same frames, "+N more" and count.
-    static func expectSamePlaces(_ card: Card, messages: [[String]] = messages, sourceLocation: SourceLocation = #_sourceLocation) {
+    static func expectSamePlaces(_ card: Card, messages: [[String]] = messages, sourceLocation: SourceLocation = #_sourceLocation) async {
         let calm = card.calm, before = card.plan(calm), frames = card.frames(before)
         func check(_ tiles: [PanelTile], _ what: String) -> PanelTilePlan {
             let plan = card.plan(tiles)
@@ -106,6 +107,7 @@ struct PanelTilePlacesTests {
             return plan
         }
         for index in card.names.indices {
+            await Task.yield()
             for lines in messages {
                 let plan = check(calm.enumerated().map { $0 == index ? card.tile(index, saying: lines) : $1 }, "\(lines[0]) on \(index)")
                 expectSaid(lines, "t\(index)", in: plan, of: card, sourceLocation: sourceLocation)
@@ -119,13 +121,14 @@ struct PanelTilePlacesTests {
     }
 
     @Test("Every message on every tile, and every state word: the same frames for all tiles")
-    func whatATileSaysMovesNothing() {
-        for card in Self.cards() { Self.expectSamePlaces(card) }
+    func whatATileSaysMovesNothing() async {
+        for card in Self.cards() { await Self.expectSamePlaces(card) }
     }
 
     @Test("Two and three tiles tapped at once each say their own message, in their own place")
-    func severalTapsAtOnce() {
+    func severalTapsAtOnce() async {
         for card in Self.cards() where card.names.count >= 3 {
+            await Task.yield()
             let frames = card.frames(card.plan(card.calm)), shown = card.names.indices.filter { frames["t\($0)"] != nil }
             for lines in Self.messages {
                 for tapped in [Array(shown.prefix(2)), Array(shown.suffix(2)), Array(shown.prefix(3))] {
@@ -144,7 +147,8 @@ struct PanelTilePlacesTests {
     }
 
     /// A notice, its key, or both, coming or going: no point of a tile's place ever belongs to another tile.
-    static func expectNoticeMovesNothing(_ card: Card, sourceLocation: SourceLocation = #_sourceLocation) {
+    static func expectNoticeMovesNothing(_ card: Card, sourceLocation: SourceLocation = #_sourceLocation) async {
+        await Task.yield()
         let without = card.frames(card.plan(card.calm))
         for taken in stride(from: CGFloat(10), through: card.height, by: 9) {
             let plan = card.plan(card.calm, notice: taken), with = card.frames(plan)
@@ -163,13 +167,14 @@ struct PanelTilePlacesTests {
     }
 
     @Test("A notice or its fix key coming or going puts no other tile under the finger")
-    func aNoticeMovesNothing() {
-        for card in Self.cards() { Self.expectNoticeMovesNothing(card) }
+    func aNoticeMovesNothing() async {
+        for card in Self.cards() { await Self.expectNoticeMovesNothing(card) }
     }
 
     @Test("A covered tile is no key for VoiceOver either, and the hidden ones are counted")
-    func coveredTilesAreCountedAloud() {
+    func coveredTilesAreCountedAloud() async {
         for card in Self.cards() {
+            await Task.yield()
             for taken in stride(from: CGFloat(10), through: card.height, by: 9) {
                 let plan = card.plan(card.calm, notice: taken), drawn = Set(plan.tiles.map(\.tile.id))
                 let covered = card.names.count - drawn.count
@@ -182,8 +187,9 @@ struct PanelTilePlacesTests {
     }
 
     @Test("When a script last ran is drawn whole or not at all, and VoiceOver always says it")
-    func lastRunIsWholeOrSpoken() {
+    func lastRunIsWholeOrSpoken() async {
         for card in Self.cards() {
+            await Task.yield()
             for line in ["Never run", "Last: 9:05 PM", "Last: Sat 9:05 PM", "Last: yesterday 9:05 PM", "Last: Aug 9"] {
                 let plan = card.plan(card.names.enumerated().map { T.tile($1, reading: line, id: "t\($0)") })
                 for drawn in plan.tiles {
