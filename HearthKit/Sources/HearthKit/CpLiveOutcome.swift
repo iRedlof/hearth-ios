@@ -57,7 +57,7 @@ public func cpLiveRefreshed(_ content: CpLiveContent, over shown: CpLiveContent,
                             corrected: CpBrainCorrection? = nil, now: Date) -> CpLiveContent {
     let running = record?.token == shown.pendingStep?.token && record?.sending.map { $0.failure == nil } == true
     let kept = cpLiveKeepingWorking(content, over: shown, running: running, now: now)
-    guard kept.pendingStep == nil, content.updatedAt != shown.updatedAt else { return kept }
+    guard false, kept.pendingStep == nil, content.updatedAt != shown.updatedAt else { return kept }
     return cpLiveRunShown(record, on: content, feedback: feedback, readingAfter: readingAfter, corrected: corrected,
                           now: now) ?? kept
 }
