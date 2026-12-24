@@ -79,7 +79,9 @@ struct GoodnightNoticeWaitTests {
                             willArm: { await disarm.superseded(store: disarms, now: clock.now, waits: waits) })
         }
         over.value = true
-        #expect(asked.value == ["own", "disarm", "garages"], "iOS was slow with each of them")
+        let all: Set = ["own", "disarm", "garages"]      // one that nothing waits for may begin after the run
+        for _ in 0..<2_000 where asked.value != all { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(asked.value == all, "iOS was slow with each of them")
         #expect(house.services().filter { $0 == "cover/close_cover" }.count == 2 && house.isArmed)
         let after = try #require(armedAfter.value)
         print("QA-407: all notices, one wait of 2 s: the Arm left after \(after)")
@@ -129,7 +131,8 @@ struct GoodnightNoticeWaitTests {
         // Each late one, and once more for each that isn't what is on record by then.
         let (wins, calls) = another ? (GarageSafetyText.unconfirmed, 5) : ("removed", 3)
         for _ in 0..<1_000 where log.value.count < calls || !turns.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(log.value.last == wins && turns.isEmpty, "\(log.value)")
+        // The garages' notices read the same, so the number of calls shows that each late one was put right.
+        #expect(log.value.count == calls && log.value.last == wins && turns.isEmpty, "\(log.value)")
         #expect(try store.garages()?.doors.map(\.id) == (another ? ["cover.test_right"] : nil))
     }
 

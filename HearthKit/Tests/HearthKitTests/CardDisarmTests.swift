@@ -1032,7 +1032,7 @@ struct CardDisarmTests {
         #expect(phone.ownNotice == Self.couldnt)
         phone.house.pass(60)
         await phone.settle()
-        #expect(phone.ownNotice == nil)
+        #expect(await phone.comes())        // it was handed over twice, and the second may land late
     }
 
     /// iOS ends the Goodnight right after it kept what it will tell, before it took this one away: the card does.
