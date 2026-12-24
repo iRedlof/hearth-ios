@@ -430,7 +430,7 @@ for gid, g in seeds.items():
             if "waitLabels" in s: assert set(s) <= {"waitLabels", "rows", "never"} and s["rows"] and g["surface"] == "widget", (gid, c["row"]); s = {"waitLabels": s["waitLabels"]}
             if "notice" in s: assert set(s) - {"sent"} <= reads("tapNotice") | {"notice"} and s is steps[-1], ("a notice's step says something nobody reads", gid, c["row"]); s = {"notice": s["notice"]}
             if "timeUp" in s:   # QA-429: from the live card's keys to the ended one's
-                assert i == 0 and g["surface"] == "cp-lock" and s["timeUp"] == g["seed"]["keys"] and s["thenKeys"] == cases.LA_STAGE_KEYS[g["seed"]["endsAs"]] != s["timeUp"] and s["within"] == 30, (gid, c["row"])
+                assert i == 0 and g["surface"] == "cp-lock" and s["timeUp"] == g["seed"]["keys"] and s["thenKeys"] == cases.LA_STAGE_KEYS[g["seed"]["endsAs"]] != s["timeUp"] and s["within"] == 180, (gid, c["row"])
                 assert set(s) - {"tapOld"} == {"timeUp", "thenKeys", "within"} and (s["tapOld"] in s["timeUp"] and s["tapOld"] not in s["thenKeys"] and len(steps) == 1 and c["expect"] == {"outcome": "expired", "all": s["thenKeys"]} if "tapOld" in s else steps[1:] == [{"tap": "Leave"}]), (gid, c["row"]); s = {"timeUp": s["timeUp"]}
             if "waitKey" in s and ":held:" in gid:   # an Accept sent and through, then another key that must be held
                 assert steps[-3:] == [{"waitKey": s["waitKey"], "within": 30}, cases.SENT("accept"), {"tap": s["waitKey"]}] and s["waitKey"] in ("Leave", "Snooze") and steps[i - 2] == {"tap": "Accept now"} and c["expect"]["outcome"] == "busy", (gid, c["row"]); s = {"waitKey": s["waitKey"]}

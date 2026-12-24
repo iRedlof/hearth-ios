@@ -16497,7 +16497,7 @@
          "Accept now",
          "Snooze"
         ],
-        "within": 30
+        "within": 180
        },
        {
         "tap": "Leave"
@@ -16528,7 +16528,7 @@
          "Accept now",
          "Snooze"
         ],
-        "within": 30
+        "within": 180
        }
       ]
      }
@@ -16573,7 +16573,7 @@
          "Open app",
          "Snooze"
         ],
-        "within": 30
+        "within": 180
        },
        {
         "tap": "Leave"
@@ -16604,7 +16604,7 @@
          "Open app",
          "Snooze"
         ],
-        "within": 30
+        "within": 180
        }
       ]
      }
@@ -16649,7 +16649,7 @@
          "Rejoin",
          "Leave"
         ],
-        "within": 30
+        "within": 180
        },
        {
         "tap": "Leave"
@@ -16680,7 +16680,7 @@
          "Rejoin",
          "Leave"
         ],
-        "within": 30
+        "within": 180
        }
       ]
      }

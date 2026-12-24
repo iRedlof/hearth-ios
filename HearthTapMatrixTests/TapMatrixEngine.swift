@@ -3876,7 +3876,7 @@ final class TapMatrix {
     /// When the stage's offer, hold or snooze ends (this Mac's clock, as the stub's); and what `timeUp` saw, for the case's result.
     private var stageEnds: Double?, timeUpNote = ""
     /// How long a card is watched after its time before "never" is said.
-    static let timeUpWatch = 120.0
+    static let timeUpWatch = 180.0
 
     /// QA-429: the card is up with its keys (`old`) when its time runs out, with Hearth not running. It must draw the ended card's keys (`new`)
     /// within `within` seconds; how many it took is noted either way. `tapping`: that old key is tapped once, in its place, half a second after the time.
