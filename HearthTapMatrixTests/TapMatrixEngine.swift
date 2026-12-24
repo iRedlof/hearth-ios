@@ -3746,8 +3746,8 @@ final class TapMatrix {
         let reseed = { self.unlock(); _ = start(); self.home(); self.lockAndWake() }
         let baseRow = regionHash(keyRow(card))
         // The stage's own keys must be drawn (by OCR) before anything is judged on it.
-        let drawnBase = ScreenText.read(card)
-        let baseRowText = ScreenText.read(keyRow(card))
+        let drawnBase = readCard(card)
+        let baseRowText = readKeys(card)
         guard stageKeys.allSatisfy({ ScreenText.keys($0, in: baseRowText).count == 1 }) else {
             Render.shot("tapmatrix__\(gid)__keys-not-drawn", group: "tap-matrix", reached: gid, shows: ScreenText.describe(drawnBase), source: "SpringBoard")
             unlock()
@@ -3775,7 +3775,7 @@ final class TapMatrix {
             for step in steps where failure == nil {
                 if let label = step["tap"] as? String {
                     guard let at = lockKey(label, in: card) else {
-                        failure = "key '\(label)' isn't drawn\(taps.isEmpty ? "" : " after \(taps)") (OCR read: \(ScreenText.describe(ScreenText.read(card))))"
+                        failure = "key '\(label)' isn't drawn\(taps.isEmpty ? "" : " after \(taps)") (OCR read: \(ScreenText.describe(readCard(card))))"
                         break
                     }
                     lockTappedAt = Date().timeIntervalSince1970
@@ -3787,7 +3787,7 @@ final class TapMatrix {
                     while at == nil, lastAmbiguity == nil, Date().timeIntervalSince(asked) < limit { at = lockKey(label, in: card) }
                     guard at != nil else {
                         lastAmbiguity = lastAmbiguity ?? "NOT TAPPED: '\(label)' couldn't be tapped again within \(Int(limit)) s"
-                        failure = "the key '\(label)' didn't come back after \(taps) (OCR read: \(ScreenText.describe(ScreenText.read(card))))"; break
+                        failure = "the key '\(label)' didn't come back after \(taps) (OCR read: \(ScreenText.describe(readCard(card))))"; break
                     }
                 } else if step["reveal"] as? Bool == true {
                     guard stubPost("/_stub/reveal", [:]) else { failure = "HARNESS FAULT: the stub had no hidden request to show"; lastAmbiguity = failure; break }
@@ -3798,9 +3798,9 @@ final class TapMatrix {
                     Thread.sleep(forTimeInterval: wait)
                 } else if let word = step["tapWorking"] as? String {
                     // The command's own word in the key row ("Accepting…"): the one line there that ends in "…".
-                    let words = ScreenText.read(keyRow(card)).filter { Self.isWorkingWord($0.text) }
+                    let words = readKeys(card).filter { Self.isWorkingWord($0.text) }
                     guard words.count == 1 else {
-                        failure = "\(words.count) working words in the key row after \(taps) (OCR read: \(ScreenText.describe(ScreenText.read(card))))"; break
+                        failure = "\(words.count) working words in the key row after \(taps) (OCR read: \(ScreenText.describe(readCard(card))))"; break
                     }
                     guard Self.isWorkingWord(words[0].text, of: word) else {
                         failure = "the key row says '\(words[0].text)', not '\(word)', after \(taps)"; break
@@ -3811,10 +3811,10 @@ final class TapMatrix {
                     seq = mark(since: seq, step: step); before = regionHash(keyRow(card))
                 } else if let words = step["expectDrawn"] as? [String] {
                     // The step is proven open by its own words before anything else (LA-X-STALE, re-review I-4).
-                    var drawn = ScreenText.read(card)
+                    var drawn = readCard(card)
                     let until = Date().addingTimeInterval(3)
                     while !ScreenText.drawsAll(words, in: drawn) && Date() < until {   // it may still be drawing
-                        Thread.sleep(forTimeInterval: 0.5); drawn = ScreenText.read(card)
+                        Thread.sleep(forTimeInterval: 0.5); drawn = readCard(card)
                     }
                     guard ScreenText.drawsAll(words, in: drawn) else {
                         failure = "the step isn't drawn after \(taps): no \(words) (OCR read: \(ScreenText.describe(drawn)))"
@@ -3827,7 +3827,7 @@ final class TapMatrix {
                 // As on the widget: the key row's lines, all of them, exactly; anything misread is no symptom.
                 let front = frontmost(), log = provenLog(since: seq)
                 let fault = lastAmbiguity ?? (lockCell() == nil ? "the Live Activity isn't showing" : nil) ?? Self.logFault(log)
-                let keys = ScreenText.read(keyRow(card)).map(\.text).sorted()
+                let keys = readKeys(card).map(\.text).sorted()
                 record(gid: gid, row: row, target: describe(target), pass: false, detail: failure,
                        facts: facts(tapped: !taps.isEmpty, front: front, screen: nil, log: log, keys: keys, fault: fault))
                 if frontmost() != "springboard" { home(); lockAndWake() }
@@ -3882,14 +3882,14 @@ final class TapMatrix {
         func drawn(_ keys: [String], _ row: [ScreenText.Line]) -> Bool { keys.allSatisfy { ScreenText.keys($0, in: row).count == 1 } }
         func since(_ t: Double) -> String { String(format: "%.1f s", Date().timeIntervalSince1970 - t) }
         let place = tapping.flatMap { lockKey($0, in: card) }
-        guard let ends = stageEnds, drawn(old, ScreenText.read(keyRow(card))), tapping == nil || place != nil, Date().timeIntervalSince1970 < ends - 2 else {
+        guard let ends = stageEnds, drawn(old, readKeys(card)), tapping == nil || place != nil, Date().timeIntervalSince1970 < ends - 2 else {
             lastAmbiguity = "NOT PROVEN: the card wasn't up with \(old) before its time ran out"
             return lastAmbiguity
         }
         Thread.sleep(forTimeInterval: max(0, ends + 0.5 - Date().timeIntervalSince1970))
         if let tapping, let place {
             Render.shot("tapmatrix__time-up__before-the-old-key", group: "tap-matrix", reached: currentCase ?? "", shows: "the card as '\(tapping)' is tapped", source: "SpringBoard")
-            let stood = drawn(old, ScreenText.read(keyRow(card)))
+            let stood = drawn(old, readKeys(card))
             lockTappedAt = Date().timeIntervalSince1970
             timeUpNote = "'\(tapping)' tapped \(since(ends)) after the time, \(stood ? "still drawn" : "no longer drawn"); "
             tap(CGPoint(x: place.midX, y: place.midY))
@@ -3898,7 +3898,7 @@ final class TapMatrix {
         }
         let gone = old.filter { !new.contains($0) } + ["Not yet"]
         while Date().timeIntervalSince1970 < ends + Self.timeUpWatch {
-            let row = ScreenText.read(keyRow(card))
+            let row = readKeys(card)
             if drawn(new, row), gone.allSatisfy({ ScreenText.keys($0, in: row).isEmpty }) {
                 let took = Date().timeIntervalSince1970 - ends
                 timeUpNote += "the card seen changed \(since(ends)) after its time"
@@ -3906,7 +3906,7 @@ final class TapMatrix {
             }
             Thread.sleep(forTimeInterval: 0.5)
         }
-        return "OLD CARD: \(timeUpNote)no \(new) \(Int(Self.timeUpWatch)) s after its time (OCR read: \(ScreenText.describe(ScreenText.read(card))))"
+        return "OLD CARD: \(timeUpNote)no \(new) \(Int(Self.timeUpWatch)) s after its time (OCR read: \(ScreenText.describe(readCard(card))))"
     }
 
     /// Where the Lock Screen's list starts (iPhone 17 Pro, no Lock Screen widgets; probe P2's
@@ -3941,6 +3941,17 @@ final class TapMatrix {
         CGRect(x: card.minX + 150, y: card.maxY - 46, width: card.width - 160, height: 40)
     }
 
+    /// The key row's words, a key drawn on two lines ("Not" over "yet", Snooze's four: QA-427) as one. Each word must still be read whole:
+    /// a key that is missing, cut off or says something else is no key.
+    private func readKeys(_ card: CGRect) -> [ScreenText.Line] { ScreenText.stacked(ScreenText.read(keyRow(card))) }
+
+    /// The whole card's words, its key row read as `readKeys` does; nothing above the keys is joined.
+    private func readCard(_ card: CGRect) -> [ScreenText.Line] { Self.keysJoined(ScreenText.read(card), keysFrom: keyRow(card).minY) }
+
+    static func keysJoined(_ lines: [ScreenText.Line], keysFrom y: CGFloat) -> [ScreenText.Line] {
+        lines.filter { $0.frame.midY < y } + ScreenText.stacked(lines.filter { $0.frame.midY >= y })
+    }
+
     /// Key i of n in the card's key row: the surface panel right of the rail, split evenly.
     private func keyPoint(_ i: Int, of n: Int, in card: CGRect) -> CGPoint {
         let w = card.width, sx = min(1, w / 352), t = max(0, min(1, (w - 352) / 51))
@@ -3955,7 +3966,7 @@ final class TapMatrix {
     private func lockKey(_ label: String, in card: CGRect) -> CGRect? {
         let deadline = Date().addingTimeInterval(3)
         repeat {
-            let hits = ScreenText.keys(label, in: ScreenText.read(keyRow(card)))
+            let hits = ScreenText.keys(label, in: readKeys(card))
             if hits.count == 1 { return hits[0] }
             if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: '\(label)' drawn \(hits.count) times in the key row"; return nil }
             Thread.sleep(forTimeInterval: 0.5)
@@ -3986,12 +3997,12 @@ final class TapMatrix {
         let changed = after != before
         let sent = log.commands.map { $0.0 } + log.services
         // Words, not pixels (review C1): what the card draws after the tap, read by OCR.
-        let drawn = front == "springboard" ? ScreenText.read(card) : []
+        let drawn = front == "springboard" ? readCard(card) : []
         let quiet = Self.isQuiet(front: front, log)
         var pass: Bool
         switch outcome {
         case "noop", "reads", "step", "early", "closes":
-            let row = front == "springboard" ? ScreenText.read(keyRow(card)) : []
+            let row = front == "springboard" ? readKeys(card) : []
             // The plug re-check is allowed only beside a read (round-4 review); anything else sent is a send.
             let calm = outcome == "reads"
                 ? front == "springboard" && (log.commandsBesidesRecheck.map { $0.0 } + log.services).isEmpty && log.opens.isEmpty
@@ -4004,20 +4015,20 @@ final class TapMatrix {
                                  stageKeys: stageKeys, provenOpen: provenOpen)
         case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
         case "busy":   // the working word alone in the key row, still, and nothing sent or opened (its ring moves: no pixels)
-            let row = front == "springboard" ? ScreenText.read(keyRow(card)).map(\.text) : []
-            pass = Self.lockBusy(quiet: quiet, row: row)
+            let row = front == "springboard" ? readKeys(card).map(\.text) : []
+            pass = Self.lockBusy(quiet: quiet, row: row) || expect["orKeys"] as? Bool == true && Self.lockKeysOnly(quiet: quiet, row: row, keys: stageKeys)
         case "openAppKey":   // F-110a, as on the widget: no Hearth sheet, nothing sent or opened by Hearth
             // and the card still in place on the Lock Screen afterwards (its site drawn where it was).
             if front != "springboard" || lockCell() == nil { home(); lockAndWake() }
             // The Lock Screen must be showing (its own activity cell in the tree) before its words count: a
             // Home Screen card draws the same site.
             let locked = lockCell() != nil
-            let cardStays = locked && !ScreenText.find(Self.site, in: ScreenText.read(card)).isEmpty
+            let cardStays = locked && !ScreenText.find(Self.site, in: readCard(card)).isEmpty
             pass = (front != "hearth" || screen == nil || screen == "home") && log.commands.isEmpty && log.services.isEmpty
                 && log.opens.isEmpty && cardStays
             if !cardStays { NSLog("TAPMATRIX the Live Activity isn't in place after the Open-app key (Lock Screen showing: %@)", "\(locked)") }
         case "expired":   // an old key tapped after its time: nothing sent or opened, and the ended card's keys stand
-            let row = front == "springboard" ? ScreenText.read(keyRow(card)) : [], keys = expect["all"] as? [String] ?? []
+            let row = front == "springboard" ? readKeys(card) : [], keys = expect["all"] as? [String] ?? []
             pass = quiet && !keys.isEmpty && keys.allSatisfy { ScreenText.keys($0, in: row).count == 1 }
         case "opensUrl": pass = log.opens.contains { $0.hasPrefix(expect["url"] as? String ?? "") }
         case "opensApp", "exception": pass = Self.opensAppPass(front: front, screen: screen, log: log, expect: expect)
@@ -4071,15 +4082,21 @@ final class TapMatrix {
     }
 
     /// A command's own word while it runs ("Accepting…"; OCR can read the "…" as dots).
-    static func isWorkingWord(_ text: String) -> Bool { text.range(of: "^\\p{L}[\\p{L}' ]*(…|\\.{2,3})$", options: .regularExpression) != nil }
+    /// (Before it OCR may read the turning ring as a dot: "• Rejoining...".)
+    static func isWorkingWord(_ text: String) -> Bool { text.range(of: "^(?:[•·∙◦○●] ?)?\\p{L}[\\p{L}' ]*(…|\\.{2,3})$", options: .regularExpression) != nil }
 
     /// The working word is this command's own ("Stopping…" is not "Stopping Auto…"), its dots aside.
     static func isWorkingWord(_ text: String, of word: String) -> Bool {
-        let letters = { (s: String) in s.trimmingCharacters(in: CharacterSet(charactersIn: "….")) }
+        let letters = { (s: String) in s.trimmingCharacters(in: CharacterSet(charactersIn: "….•·∙◦○● ")) }
         return isWorkingWord(text) && letters(text) == letters(word)
     }
 
     /// The key row while a command runs (pure, self-tested): its working word and nothing else.
+    /// A held tap whose card has read a newer state meanwhile: the stage's own keys, each once, and no question.
+    static func lockKeysOnly(quiet: Bool, row: [String], keys: [String]) -> Bool {
+        quiet && !keys.isEmpty && row.filter { !$0.isEmpty }.count == keys.count && keys.allSatisfy { k in row.filter { ScreenText.isKey($0, label: k) }.count == 1 }
+    }
+
     static func lockBusy(quiet: Bool, row: [String]) -> Bool { quiet && row.count == 1 && isWorkingWord(row[0]) }
 
     /// The Lock Screen's in-place verdicts, by words (review C1). Pure, so its self-test

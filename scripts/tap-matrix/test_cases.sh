@@ -390,15 +390,16 @@ for gid, g in seeds.items():
         assert unseen(steps) == ([2] if early else []), (gid, c["row"], steps)
         if early: assert steps[1] == {"wait": 0.3} and (c["expect"]["outcome"] == "early" if len(steps) == 3 else steps[3] == {"wait": 1.6} and "Tap again" in steps[4]["expectDrawn"]), c
         if not gid.endswith(":every-read"): again += len([s for s in steps if "tap" in s]) > len({s["tap"] for s in steps if "tap" in s})
-assert again == 43, again   # two of them: Keep charging, twice (LA-21-KEEP)
+assert again == 45, again   # two of them: Keep charging, twice (LA-21-KEEP); two the Accept before a held key
 # The harder home (every read a new state) taps and judges exactly what the usual one does, for every command that runs, fails or gets no answer.
 for gid, g in seeds.items():
     if not gid.endswith(":every-read"): assert "times" not in g["seed"], gid; continue
     usual = seeds[gid.removesuffix(":every-read")]
     assert g["seed"]["times"] == "every-read" and all(g["seed"].get(k) == usual["seed"].get(k) for k in ("stage", "commandMode", "keys", "cardFrom")), gid
-    assert [(c["row"], c["target"], c["expect"]) for c in g["cases"]] == [(c["row"], c["target"], c["expect"]) for c in usual["cases"]], gid
+    held = {"orKeys": True} if ":held:" in gid else {}   # its card may have read the newer state already
+    assert [(c["row"], c["target"], c["expect"]) for c in g["cases"]] == [(c["row"], c["target"], {**c["expect"], **held}) for c in usual["cases"]] and all("orKeys" not in c["expect"] for c in usual["cases"]), gid
 moving = {gid.removesuffix(":every-read") for gid in seeds if gid.endswith(":every-read")}
-assert moving == {gid for gid in seeds if re.fullmatch(r"la:(?!21-not-charging:again)[^:]+:(slow|fail|lost)(:\w+)?", gid)}, moving
+assert moving == {gid for gid in seeds if re.fullmatch(r"la:(?!21-not-charging:again)[^:]+:(slow|fail|lost|held)(:\w+)?", gid)}, moving
 # A card is started in the waitlist only, so a stage outside it is reached from one inside (cpLiveShouldStart), on the Lock Screen and the island.
 for gid, g in seeds.items():
     if g["surface"] in ("cp-lock", "cp-island", "cp-compact"):
@@ -428,7 +429,9 @@ for gid, g in seeds.items():
             if "timeUp" in s:   # QA-429: from the live card's keys to the ended one's
                 assert i == 0 and g["surface"] == "cp-lock" and s["timeUp"] == g["seed"]["keys"] and s["thenKeys"] == cases.LA_STAGE_KEYS[g["seed"]["endsAs"]] != s["timeUp"] and s["within"] == 30, (gid, c["row"])
                 assert set(s) - {"tapOld"} == {"timeUp", "thenKeys", "within"} and (s["tapOld"] in s["timeUp"] and s["tapOld"] not in s["thenKeys"] and len(steps) == 1 and c["expect"] == {"outcome": "expired", "all": s["thenKeys"]} if "tapOld" in s else steps[1:] == [{"tap": "Leave"}]), (gid, c["row"]); s = {"timeUp": s["timeUp"]}
-            if "waitKey" in s: assert "wait" in steps[i - 1] and steps[i - 2] == {"tap": s["waitKey"]} == steps[-1] and s["within"] <= 240, ("a key waited for is tapped again", gid, c["row"]); s = {"waitKey": s["waitKey"]}
+            if "waitKey" in s and ":held:" in gid:   # an Accept sent and through, then another key that must be held
+                assert steps[-3:] == [{"waitKey": s["waitKey"], "within": 30}, cases.SENT("accept"), {"tap": s["waitKey"]}] and s["waitKey"] in ("Leave", "Snooze") and steps[i - 2] == {"tap": "Accept now"} and c["expect"]["outcome"] == "busy", (gid, c["row"]); s = {"waitKey": s["waitKey"]}
+            if "waitKey" in s and set(s) != {"waitKey"}: assert "wait" in steps[i - 1] and steps[i - 2] == {"tap": s["waitKey"]} == steps[-1] and s["within"] <= 240, ("a key waited for is tapped again", gid, c["row"]); s = {"waitKey": s["waitKey"]}
             if "within" in s: assert g["surface"] != "cp-lock" and set(s) in ({"tap", "within"}, {"tapPending", "within"}) and i, ("within limits a tap after another", gid, c["row"]); s = {k: v for k, v in s.items() if k != "within"}
             if "tapTwice" in s: assert set(s) - {"nth"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
             if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}

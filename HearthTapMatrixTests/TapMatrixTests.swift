@@ -4378,13 +4378,18 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(pass("early", draws: none), "Tap again not drawn, but early passed")
         XCTAssertFalse(pass("noop", changed: true, draws: every), "a no-op that changed the card passed")
         // A command running on the Lock Screen: its word alone in the key row, and nothing sent or opened.
-        for word in ["Accepting…", "Accepting...", "Keeping on…"] { XCTAssertTrue(TapMatrix.lockBusy(quiet: true, row: [word]), word) }
+        for word in ["Accepting…", "Accepting...", "Keeping on…", "• Rejoining...", "·Rejoining…"] { XCTAssertTrue(TapMatrix.lockBusy(quiet: true, row: [word]), word) }
         XCTAssertFalse(TapMatrix.lockBusy(quiet: false, row: ["Accepting…"]), "a tap that sent or opened something passed")
         XCTAssertTrue(TapMatrix.isWorkingWord("Stopping Auto...", of: "Stopping Auto…"), "dots read for the mark")
         for (read, asked) in [("Stopping…", "Stopping Auto…"), ("Stopping Auto…", "Stopping…"), ("Enabling Auto…", "Stopping Auto…"), ("Stopping", "Stopping…")] {
             XCTAssertFalse(TapMatrix.isWorkingWord(read, of: asked), "'\(read)' passed as '\(asked)'")
         }
-        for row in [[], ["Accept now"], ["Accepting…", "Snooze"], ["27:45"], ["Accepting… now"]] { XCTAssertFalse(TapMatrix.lockBusy(quiet: true, row: row), "\(row)") }
+        XCTAssertTrue(TapMatrix.isWorkingWord("• Rejoining...", of: "Rejoining…")); XCTAssertFalse(TapMatrix.isWorkingWord("• Rejoining...", of: "Leaving…"), "a dot hid another word")
+        XCTAssertTrue(TapMatrix.lockKeysOnly(quiet: true, row: ["Accept now", "Snooze"], keys: ["Accept now", "Snooze"]))
+        for (sent, row) in [(true, ["Accept now", "Snooze"]), (false, ["Accept now"]), (false, ["10 min", "Not yet"]), (false, ["Accept now", "Snooze", "Not yet"]), (false, [])] {
+            XCTAssertFalse(TapMatrix.lockKeysOnly(quiet: !sent, row: row, keys: ["Accept now", "Snooze"]), "\(sent) \(row)")
+        }
+        for row in [[], ["•"], ["• Accept now"], ["Accept now"], ["Accepting…", "Snooze"], ["27:45"], ["Accepting… now"]] { XCTAssertFalse(TapMatrix.lockBusy(quiet: true, row: row), "\(row)") }
         // Re-review C-1: keys are whole lines, phrases whole words.
         XCTAssertFalse(ScreenText.isKey("1 snooze left", label: "Snooze"), "'1 snooze left' counted as the Snooze key")
         XCTAssertFalse(ScreenText.isKey("Tap Leave again to give up your place", label: "Leave"), "a caption counted as the Leave key")
@@ -5335,6 +5340,32 @@ final class TapMatrixTests: XCTestCase {
         let stackedLines = ScreenText.stacked(ScreenText.recognize(try XCTUnwrap(two.cgImage), region: CGRect(origin: .zero, size: small)))
         XCTAssertEqual(ScreenText.keys("Not yet", in: stackedLines).count, 1, "a two-line key wasn't read as its label: \(ScreenText.describe(stackedLines))")
         XCTAssertEqual(ScreenText.stacked(lines).count, lines.count, "two keys side by side were joined: \(ScreenText.describe(lines))")
+        // QA-427: Snooze's four keys on the Lock Screen card, each on two lines, under the question. A key missing, cut off or saying something else is none.
+        func snooze(_ keys: [(String, String)]) throws -> [ScreenText.Line] {
+            let area = CGSize(width: 220, height: 80)
+            let drawn = UIGraphicsImageRenderer(size: area, format: format).image { ctx in
+                UIColor.black.setFill(); ctx.fill(CGRect(origin: .zero, size: area))
+                let font: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: UIColor.white]
+                ("Snooze for how long?" as NSString).draw(at: CGPoint(x: 8, y: 14), withAttributes: font)
+                for (i, key) in keys.enumerated() {
+                    for (word, y) in [(key.0, 42.0), (key.1, 57.0)] {
+                        let w = (word as NSString).size(withAttributes: font).width
+                        (word as NSString).draw(at: CGPoint(x: 28 + 54 * CGFloat(i) - w / 2, y: y), withAttributes: font)
+                    }
+                }
+            }
+            return TapMatrix.keysJoined(ScreenText.recognize(try XCTUnwrap(drawn.cgImage), region: CGRect(origin: .zero, size: area)), keysFrom: 38)
+        }
+        let names = ["Not yet", "10 min", "30 min", "60 min"], four = [("Not", "yet"), ("10", "min"), ("30", "min"), ("60", "min")]
+        let whole = try snooze(four)
+        for name in names { XCTAssertEqual(ScreenText.keys(name, in: whole).count, 1, "\(name): \(ScreenText.describe(whole))") }
+        XCTAssertTrue(ScreenText.drawsAll(["Snooze for how long?"], in: whole) && whole.count == 5, "the question was joined to a key: \(ScreenText.describe(whole))")
+        for (why, keys) in [("missing", [four[0], ("", ""), four[2], four[3]]), ("its second line cut off", [four[0], ("10", ""), four[2], four[3]]), ("cut within a word", [four[0], ("10", "mi"), four[2], four[3]]),
+                            ("other words", [four[0], ("15", "min"), four[2], four[3]])] {
+            let read = try snooze(keys)
+            XCTAssertEqual(ScreenText.keys("10 min", in: read).count, 0, "\(why), and still read as '10 min': \(ScreenText.describe(read))")
+            XCTAssertEqual(ScreenText.keys("30 min", in: read).count, 1, "\(why): its neighbour was lost: \(ScreenText.describe(read))")
+        }
     }
 
     /// The three working cases on the app's own views (its render fixtures), not on made-up frames: what moves there is
@@ -5541,6 +5572,10 @@ final class TapMatrixTests: XCTestCase {
     func testLiveActivityStale00() throws { try run("testLiveActivityStale00") }
     func testLiveActivityStale01() throws { try run("testLiveActivityStale01") }
     func testLiveActivityStale02() throws { try run("testLiveActivityStale02") }
+    func testLiveActivityHeldSnooze() throws { try run("testLiveActivityHeldSnooze") }
+    func testLiveActivityMovingHeldSnooze() throws { try run("testLiveActivityMovingHeldSnooze") }
+    func testLiveActivityHeldLeave() throws { try run("testLiveActivityHeldLeave") }
+    func testLiveActivityMovingHeldLeave() throws { try run("testLiveActivityMovingHeldLeave") }
     func testLiveActivityTimeUp04() throws { try run("testLiveActivityTimeUp04") }
     func testLiveActivityTimeUp20() throws { try run("testLiveActivityTimeUp20") }
     func testLiveActivityTimeUp19() throws { try run("testLiveActivityTimeUp19") }

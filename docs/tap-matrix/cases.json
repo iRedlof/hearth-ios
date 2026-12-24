@@ -16101,6 +16101,270 @@
     {
      "expect": {
       "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:04-offer:held:snooze#0",
+     "row": "LA-16-10",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 4
+       },
+       {
+        "waitKey": "Snooze",
+        "within": 30
+       },
+       {
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
+       },
+       {
+        "tap": "Snooze"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:held:snooze",
+   "method": "testLiveActivityHeldSnooze",
+   "seed": {
+    "commandMode": "ok",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "04-offer"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "orKeys": true,
+      "outcome": "busy"
+     },
+     "id": "la:04-offer:held:snooze:every-read#0",
+     "row": "LA-16-10",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 4
+       },
+       {
+        "waitKey": "Snooze",
+        "within": 30
+       },
+       {
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
+       },
+       {
+        "tap": "Snooze"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:held:snooze:every-read",
+   "method": "testLiveActivityMovingHeldSnooze",
+   "seed": {
+    "commandMode": "ok",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "04-offer",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:07-offer-no-snoozes:held:leave#0",
+     "row": "LA-17-LEAVE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 4
+       },
+       {
+        "waitKey": "Leave",
+        "within": 30
+       },
+       {
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:07-offer-no-snoozes:held:leave",
+   "method": "testLiveActivityHeldLeave",
+   "seed": {
+    "commandMode": "ok",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "orKeys": true,
+      "outcome": "busy"
+     },
+     "id": "la:07-offer-no-snoozes:held:leave:every-read#0",
+     "row": "LA-17-LEAVE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 4
+       },
+       {
+        "waitKey": "Leave",
+        "within": 30
+       },
+       {
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:07-offer-no-snoozes:held:leave:every-read",
+   "method": "testLiveActivityMovingHeldLeave",
+   "seed": {
+    "commandMode": "ok",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "07-offer-no-snoozes",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
        "Tap Leave again to give up your place",
        "Not yet",
        "Leave"
