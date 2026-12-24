@@ -1,0 +1,51 @@
+import Foundation
+
+// QA-416: "Try again" on the Live Activity works for as long as the no-answer step is shown, not only for its 5 minutes.
+// A late tap only ever does what was asked then: for the same offer, hold, snooze or question (its start time names it), or
+// for the same charging session. The brain is read first, so an old Snooze never acts on a newer offer.
+
+/// What a late Try again may do, from the brain's answer read for it.
+public enum CpLateTry: Equatable, Sendable {
+    /// Still what was asked for: send, with this origin (Stop's names its session itself).
+    case same(origin: String)
+    /// Another one, none, or already done: send nothing, close the step.
+    case gone
+    /// The brain could not be read: send nothing, the step stays.
+    case unread
+}
+
+/// `origin`: the target captured at the first tap. `sentStop`: the session the first Stop was sent for. `done`: the first try
+/// is known to have gone through. `reading`: the brain's answer asked for after this tap; nil when it could not be read.
+public func cpLateTryCheck(_ step: CpConfirmStep, origin: String, sentStop: HaBrainStopTarget?, done: Bool,
+                           reading: CpBrainViewRecord?) -> CpLateTry {
+    if done { return .gone }
+    guard let reading else { return .unread }
+    guard let key = CpBrainKeyOrigin.decode(origin), key.scope == reading.scope, !cpLateTryHasNoTarget(step, origin: origin) else { return .gone }
+    if step == .perform("stop") {
+        guard let sentStop, let live = reading.stopTarget, live.sessionId == sentStop.sessionId, reading.canStop == true,
+              let named = CpBrainKeyOrigin(scope: key.scope, target: key.target, canStop: true, stopTarget: live).encoded else { return .gone }
+        return .same(origin: named)
+    }
+    return key.target != nil && key.target == reading.target ? .same(origin: origin) : .gone
+}
+
+/// Whether nothing tells `step`'s target from a later one: ChargePoint gave no start time for it. That is always so while
+/// waiting in line (Leave), and for an offer sent without its window. Such a step ends after its 5 minutes. Stop is
+/// known by its session.
+func cpLateTryHasNoTarget(_ step: CpConfirmStep, origin: String) -> Bool {
+    guard step != .perform("stop"), let key = CpBrainKeyOrigin.decode(origin) else { return false }
+    guard case .value? = key.target?.startMs else { return true }
+    return false
+}
+
+/// Whether a tap at `now` comes after the step's own time, while the Live Activity still shows it.
+public func cpLateTryIsLate(_ record: CpPendingConfirm, now: Date) -> Bool {
+    record.surface == .liveActivity && record.sending != nil && now >= record.expiresAt
+}
+
+/// Whether such a late tap is still taken: the same choice again, on a step that shows no answer and whose target can be told.
+func cpLateTryIsTaken(_ record: CpPendingConfirm, answer: CpConfirmAnswer, feedback: CpBrainCommandFeedback?, now: Date) -> Bool {
+    guard cpLateTryIsLate(record, now: now), record.request != nil, let sending = record.sending, answer.wire == sending.answer,
+          case .choose(let step) = answer else { return false }
+    return !cpLateTryHasNoTarget(step, origin: record.origin) && cpConfirmSendPhase(sending, feedback: feedback, now: now) == .noAnswer
+}

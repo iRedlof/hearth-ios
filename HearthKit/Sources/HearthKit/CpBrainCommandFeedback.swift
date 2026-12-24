@@ -50,6 +50,9 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
         }
     }
 
+    /// The session this Stop was sent for; nil for any other command.
+    public var sentStop: HaBrainStopTarget? { sent?.stopTarget }
+
     /// Whether `next` is this command tapped again while nobody knows how it ended (QA-312): the
     /// same word, minutes and offer or session, while the card still shows it running or not
     /// answered. It then goes out as the same request, looked for first, so the brain runs it once.

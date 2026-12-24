@@ -115,7 +115,7 @@ public func cpLiveFailedContent(shown: CpLiveContent, answer: String, token: Str
 /// could not be written) draws as that working step, or, stale, no answer: never the live keys.
 public func cpLiveDrawn(_ content: CpLiveContent, stale: Bool,
                         sending: (token: String, answer: String)? = nil,
-                        earlyTap: (token: String, at: Date)? = nil) -> CpLiveContent {
+                        earlyTap: (token: String, at: Date)? = nil, now: Date = Date()) -> CpLiveContent {
     var shown = content
     // The step's own early tap (the App Group record's `earlyTapAt`): drawn with its caption even
     // when its redraw could not be written.
@@ -130,10 +130,28 @@ public func cpLiveDrawn(_ content: CpLiveContent, stale: Bool,
     }
     guard stale else { return shown }
     guard let step = shown.pendingStep else { return shown }
-    if step.kind.hasPrefix(cpLiveNoAnswerKindPrefix) { return shown }
-    guard step.kind.hasPrefix(cpLiveWorkingKindPrefix) else { return shown.withoutStep }
+    if step.kind.hasPrefix(cpLiveNoAnswerKindPrefix) { return cpLiveNoAnswerIsOver(shown, now: now) ? shown.withoutStep : shown }
+    guard step.kind.hasPrefix(cpLiveWorkingKindPrefix), !cpLiveNoAnswerIsOver(shown, now: now) else { return shown.withoutStep }
     shown.pendingStep = cpLiveNoAnswerStep(step)
     return shown
+}
+
+/// When `content`'s no-answer step ends by itself, or will once its working step ran out: the card's 5 minutes, only for
+/// a step whose late Try again could not tell its target (`cpLateTryHasNoTarget`); nil for any other.
+private func cpLiveNoAnswerEnds(_ content: CpLiveContent) -> Date? {
+    if let step = cpLiveStepChoice(content, prefix: cpLiveNoAnswerKindPrefix) {
+        return cpLateTryHasNoTarget(step, origin: content.origin) ? content.stepUntil : nil
+    }
+    guard let step = cpLiveStepChoice(content, prefix: cpLiveWorkingKindPrefix),
+          cpLateTryHasNoTarget(step, origin: content.origin) else { return nil }
+    return content.stepUntil?.addingTimeInterval(CpBrainCommandFeedback.failureShownFor)
+}
+
+private func cpLiveNoAnswerIsOver(_ content: CpLiveContent, now: Date) -> Bool { cpLiveNoAnswerEnds(content).map { now >= $0 } ?? false }
+
+/// `content` with the no-answer `step`: until its end when it has one (it then goes stale and closes by itself).
+private func cpLiveShowingNoAnswer(_ content: CpLiveContent, _ step: CpLiveStep, over shown: CpLiveContent) -> CpLiveContent {
+    cpLiveNoAnswerEnds(shown).map { content.showing(step, until: $0) } ?? cpLivePersisting(content, step)
 }
 
 /// A confirm step the owner tapped too soon: the same key and token, drawn with "Tap again".
@@ -184,14 +202,15 @@ public func cpLiveKeepingWorking(_ content: CpLiveContent, over shown: CpLiveCon
           content.updatedAt == shown.updatedAt, content.origin == shown.origin else { return content }
     let kept: CpLiveContent
     if let unanswered = cpLiveStepChoice(shown, prefix: cpLiveNoAnswerKindPrefix) {
-        // No answer stays until the brain's state changes or the owner cancels (no time of its own).
-        guard cpLiveHasKey(content, for: unanswered) else { return content }
-        kept = cpLivePersisting(content, step)
+        // No answer stays until the brain's state changes or the owner cancels; one with no target to know it by, 5 minutes.
+        guard cpLiveHasKey(content, for: unanswered), !cpLiveNoAnswerIsOver(shown, now: now) else { return content }
+        kept = cpLiveShowingNoAnswer(content, step, over: shown)
     } else if let working = cpLiveStepChoice(shown, prefix: cpLiveWorkingKindPrefix), running {
         guard cpLiveHasKey(content, for: working) else { return content }
         if let until = shown.stepUntil, until > now { return content.showing(step, until: until) }
         // Past its deadline with no answer: kept as no answer, never the keys it was tapped from.
-        kept = cpLivePersisting(content, cpLiveNoAnswerStep(step))
+        guard !cpLiveNoAnswerIsOver(shown, now: now) else { return content }
+        kept = cpLiveShowingNoAnswer(content, cpLiveNoAnswerStep(step), over: shown)
     } else if let failed = cpLiveStepChoice(shown, prefix: cpLiveFailedKindPrefix), let until = shown.stepUntil,
               until > now, cpLiveHasKey(content, for: failed) {
         kept = content.showing(step, until: until)

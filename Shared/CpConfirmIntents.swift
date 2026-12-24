@@ -211,6 +211,7 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     let requestIds = (0..<count).map { _ in CpBrainCommandRequest.newRequestId() }
     // Checked against the target the surface shows now: a card changed under the step sends nothing.
     // From the tap (`now: tapAt`): the run's start is its tap, the key its diagnostics share (F-96).
+    let earlier = CpPendingConfirmStore.load(surface)
     let outcome = CpPendingConfirmStore.answer(surface, token: token, answer: answer, now: tapAt,
                                                shownOrigin: CpPendingConfirmStore.shownOrigin(surface), runId: runId,
                                                requestIds: requestIds, keepsStep: brainMode)
@@ -268,13 +269,45 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
             break
         }
     }
-    await CpConfirmHandoff.send(chosen.step, origin: chosen.origin, via: via, requestIds: sending.requestIds,
+    var origin = chosen.origin
+    if let earlier, cpLateTryIsLate(earlier, now: tapAt) {
+        guard let checked = await cpConfirmLateOrigin(chosen.step, earlier: earlier, token: token, runId: runId, wire: wire) else { return }
+        origin = checked
+    }
+    await CpConfirmHandoff.send(chosen.step, origin: origin, via: via, requestIds: sending.requestIds,
                                 stillCurrent: { await MainActor.run { CpPendingConfirmStore.load(surface)?.sending?.runId == runId } },
                                 ended: { result in
                                     await cpConfirmSettle(surface, token: token, runId: runId, wire: wire,
                                                           end: cpConfirmSendEnd(result: result), step: chosen.step,
                                                           tapAt: tapAt)
                                 })
+}
+
+/// A Try again after the step's 5 minutes (QA-416, `cpLateTryCheck`): the brain read first, then the origin to send with; nil
+/// when nothing may be sent. Another offer or session, or one already done, closes the step onto the card as read; a brain
+/// that could not be read puts the step back as it was. The step is this run's already, so a second tap finds it busy.
+@MainActor private func cpConfirmLateOrigin(_ step: CpConfirmStep, earlier: CpPendingConfirm, token: String, runId: String,
+                                            wire: String) async -> String? {
+    let before = CpBrainCommands.latestFeedback()
+    let read = await CpBrainViewCache.read()
+    guard CpPendingConfirmStore.load(.liveActivity)?.sending?.runId == runId else { return nil }
+    let id = earlier.sending?.requestId.lowercased()
+    func first(_ feedback: CpBrainCommandFeedback?) -> CpBrainCommandFeedback? { feedback?.requestId.lowercased() == id ? feedback : nil }
+    let check = cpLateTryCheck(step, origin: earlier.origin, sentStop: first(before)?.sentStop,
+                               done: first(CpBrainCommands.latestFeedback())?.done == true,
+                               reading: read?.failure == nil ? read?.record : nil)
+    switch check {
+    case .same(let origin): return origin
+    case .gone:
+        CpPendingConfirmStore.clear(.liveActivity)
+        await CpLiveActivityController.drawStep(nil, closing: token)
+        await CpLiveActivityController.syncFromStore()
+    case .unread:
+        // The step as it was before the tap, so the next one is taken again.
+        do { try CpPendingConfirmStore.save(earlier) } catch { CpPendingConfirmStore.clear(.liveActivity) }
+        await CpLiveActivityController.drawFailed(answer: wire, token: token, line: CpBrainCommandText.timeout)
+    }
+    return nil
 }
 
 /// The step drawn again: loading (`wire`, the choice) or closed (nil).

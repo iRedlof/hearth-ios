@@ -197,7 +197,8 @@ public func cpPendingConfirmAnswer(_ record: CpPendingConfirm?, surface: CpConfi
                                    answer: CpConfirmAnswer, now: Date, shownOrigin: String? = nil,
                                    feedback: CpBrainCommandFeedback? = nil) -> CpPendingConfirmOutcome {
     guard let record, record.surface == surface, !token.isEmpty, record.token == token else { return .notCurrent }
-    guard cpPendingConfirmLive(record, now: now) else { return .expired }
+    guard cpPendingConfirmLive(record, now: now)
+        || cpLateTryIsTaken(record, answer: answer, feedback: feedback, now: now) else { return .expired }
     if let sending = record.sending {
         // A running choice ignores every tap; a failed one takes Try again (the same choice) or
         // Cancel; one the brain confirmed has closed.
