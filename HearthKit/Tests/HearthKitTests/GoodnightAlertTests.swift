@@ -635,7 +635,7 @@ struct GoodnightAlertTests {
         let start = try #require(perform.range(of: "GoodnightClock()")), stamp = try #require(perform.range(of: "WidgetChange.perform("))
         #expect(start.lowerBound < stamp.lowerBound, "the limits count from the tap, not from after the widgets' stamp")
         #expect(perform.contains("await GoodnightShared.alert.covering(clock, home: haConfig.baseUrl, store: GoodnightShared.store,"))
-        #expect(perform.contains("steps: GoodnightRuntime.steps(config: config, haConfig: haConfig)) { ours, open in"))
+        #expect(perform.contains("steps: GoodnightRuntime.steps(config: config, haConfig: haConfig), waits: waits) { ours, open in"))
         #expect(perform.contains("arms: HaConfigStore.store, open: open,\n"))
         #expect(perform.contains("clock: clock, latest: { GoodnightStore.load() }, ours: ours,"))
         #expect(perform.contains(#".result(dialog: "\(answer)")"#))

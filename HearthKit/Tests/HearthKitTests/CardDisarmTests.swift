@@ -1542,6 +1542,6 @@ struct CardDisarmTests {
         #expect(shared.contains("[store, disarmStore].compactMap { (try? $0?.check())?.readAt }"))
         #expect(shared.contains("await alert.superseded(store: store) }\n        await disarmSuperseded()"))
         let intent = try String(contentsOf: root.appendingPathComponent("Shared/RunGoodnightIntent.swift"), encoding: .utf8)
-        #expect(intent.contains("willArm: { ArmSafety.superseded(); await GoodnightShared.disarmSuperseded() },"))
+        #expect(intent.contains("willArm: { ArmSafety.superseded(); await GoodnightShared.disarmSuperseded(waits) },"))
     }
 }
