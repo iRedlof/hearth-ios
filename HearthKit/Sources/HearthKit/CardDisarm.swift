@@ -30,7 +30,7 @@ public final class CardDisarm: @unchecked Sendable {
 
     /// How long the Disarm's end waits for the notifications from before it, all together and from the tap on, so that none
     /// comes over the last one. The Disarm itself waits for none of them.
-    var alertsHave = Duration.seconds(2)
+    var alertsHave = Duration.seconds(3)
     private var tappedAt: ContinuousClock.Instant?
     private var alerts: [Task<Void, Never>] = []
 
@@ -81,7 +81,7 @@ public final class CardDisarm: @unchecked Sendable {
         let (tappedAt, alerts) = lock.withLock { (self.tappedAt, self.alerts) }
         guard let tappedAt else { return }
         let left = alertsHave - tappedAt.duration(to: .now)
-        if left > .zero { await waitAtMost(left) { for alert in alerts { await alert.value } } }
+        if left > .zero { await waitAtMost(min(left, .seconds(600))) { for alert in alerts { await alert.value } } }
     }
 
     /// Waits for Hearth's own Arm to end. nil: none can still arm the panel, so the Disarm goes as always.
