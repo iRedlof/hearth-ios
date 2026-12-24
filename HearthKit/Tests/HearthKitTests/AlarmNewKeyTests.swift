@@ -70,6 +70,14 @@ final class AlarmKeyHome {
         if let place = AlarmKeyPlace.tapped(place) { try checkAgain(place, at: seconds) }
     }
 
+    /// Changes the stored file as `edit` does.
+    func editFile(_ edit: (inout [String: Any]) throws -> Void) throws {
+        let file = url.appendingPathComponent("ha-state.json")
+        var stored = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        try edit(&stored)
+        try JSONSerialization.data(withJSONObject: stored).write(to: file)
+    }
+
     /// The store can't be written while `body` runs.
     func whileUnwritable(_ body: () throws -> Void) throws {
         let lock = url.appendingPathComponent("ha-state.lock")
@@ -500,6 +508,48 @@ struct AlarmNewKeyTests {
         #expect(try home.tap(.panel, at: 0.1) != nil)
         let turned = try turned(Self.turns[0], drawn: 0.25)
         #expect(try turned.tap(.garage, at: -500) != nil)
+    }
+
+    /// `kind`: the keys as the builds before `ownArm` wrote them, or a record that is no record at all.
+    private func spoil(_ home: AlarmKeyHome, _ kind: String) throws {
+        try home.editFile { stored in
+            var keys = try #require(stored["drawnKeys"] as? [String: Any])
+            let taps = try #require(stored["alarmTaps"] as? [String: Any])
+            #expect(keys.removeValue(forKey: "ownArm") != nil && !taps.isEmpty)
+            switch kind {
+            case "earlier keys": stored["drawnKeys"] = keys
+            case "broken keys": stored["drawnKeys"] = "?"
+            default: stored["alarmTaps"] = "?"
+            }
+        }
+    }
+
+    @Test("Keys or taps that can't be read are left out alone: sign-in, readings, the Arm and its open check stay",
+          arguments: ["earlier keys", "broken keys", "broken taps"])
+    func unreadableRecord(kind: String) throws {
+        let home = AlarmKeyHome()
+        try home.draw(at: -600)
+        let arm = try #require(try home.tap(.panel, at: 0))
+        #expect(try home.store.beginFirstArmCheck(expectedScope: "fixture", operationID: arm, now: AlarmKeyHome.at(1)))
+        let before = try home.store.snapshot()
+        try spoil(home, kind)
+        let after = try home.store.snapshot()
+        #expect(after.config?.token == "fixture" && after.config?.entityId == before.config?.entityId && after.scope == before.scope)
+        #expect(after.readings.mapValues(\.json) == before.readings.mapValues(\.json) && !after.readings.isEmpty)
+        #expect(after.alarmOperation == before.alarmOperation && after.alarmOperation?.id == arm)
+        #expect(after.armCheck == before.armCheck && after.armCheck != nil)
+        #expect(after.alarmRevision == before.alarmRevision)
+        #expect((after.drawnKeys == nil) == (kind != "broken taps"))
+    }
+
+    @Test("After an unreadable record Disarm goes through, and the next drawing keeps the keys again",
+          arguments: ["earlier keys", "broken keys", "broken taps"])
+    func tapAfterUnreadableRecord(kind: String) throws {
+        let home = try disarmAppears("armed_away", tapped: 4.9)
+        try spoil(home, kind)
+        #expect(try home.tap(.panel, at: 5.1) != nil)
+        try home.draw(at: 6)
+        #expect(try home.store.snapshot().drawnKeys != nil)
     }
 
     @Test("Drawing the same card again writes nothing")

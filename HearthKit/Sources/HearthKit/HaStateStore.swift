@@ -1,4 +1,5 @@
 import Foundation
+import os
 #if canImport(Darwin)
 import Darwin
 #else
@@ -215,8 +216,16 @@ public struct HaStateStore: Sendable {
             doorActionRevision = try values.decodeIfPresent(String.self, forKey: .doorActionRevision)
                 ?? "door-action-legacy:\(scope):\(collectionRevision)"
             guard !doorActionRevision.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-            drawnKeys = try values.decodeIfPresent(AlarmDrawnKeys.self, forKey: .drawnKeys)
-            alarmTaps = try values.decodeIfPresent([String: Date].self, forKey: .alarmTaps)
+            // These two only cover the last second or so of the Alarm card. One that can't be read, such as after a
+            // field was added, is left out alone: never the sign-in, a check or the alarm's controls with it.
+            drawnKeys = Self.cardRecord(AlarmDrawnKeys.self, .drawnKeys, in: values)
+            alarmTaps = Self.cardRecord([String: Date].self, .alarmTaps, in: values)
+        }
+        private static func cardRecord<T: Decodable>(_ type: T.Type, _ key: CodingKeys, in values: KeyedDecodingContainer<CodingKeys>) -> T? {
+            do { return try values.decodeIfPresent(type, forKey: key) } catch {
+                Logger(subsystem: "com.rohit.hearth", category: "AlarmCard").error("Unreadable \(key.rawValue, privacy: .public) left out")
+                return nil
+            }
         }
         /// Without an unchanged Arm's line that the panel has moved on from (`armLeftPassed`), and without a failed
         /// Arm the panel shows as armed after all. While that Arm's own check is open it stays: its retry and its
