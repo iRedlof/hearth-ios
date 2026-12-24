@@ -139,6 +139,7 @@ public final class CardDisarm: @unchecked Sendable {
         // On record at once: a Goodnight that ends while the last notification waits its turn tells this, not that it failed to arm.
         if let end, let runs { alert.disarmRead(end, store: runs) }
         await alertsTaken()
+        for given in lock.withLock({ self.alerts }) { await given.value }
         let teller = await alert.disarmEnded(end, after: recorded ? nil : arm, store: runs, now: now())
         guard let alone else { return }
         switch (end, teller) {
