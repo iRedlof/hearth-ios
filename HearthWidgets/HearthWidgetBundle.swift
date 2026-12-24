@@ -456,7 +456,6 @@ struct AlarmProvider: TimelineProvider {
             let next = [progress.reloadAt ?? Date().addingTimeInterval(interval), GoodnightShared.readAt()].compactMap { $0 }.min()!
             StepTiming.mark(entry.snap.lockProgress != nil || entry.snap.garage?.progress != nil
                             ? "provider.done.step" : "provider.done")
-            AlarmLiveSnapshot.noteKeys(entries.map { (at: $0.date, card: $0.snap) })
             return (entries, next)
         }
     }
