@@ -99,7 +99,8 @@ public struct GoodnightRunStore: Sendable {
                 if let open = run.open, let dueAt = run.dueAt { return .run(open: open, dueAt: dueAt) }
                 return .begun
             }
-            if let check = stored.check { return .waits(check.told(now).notice(), at: check.noticeAt) }
+            // Told already: due whatever `now` is, which may be from before that if iOS took long with a notice (QA-421).
+            if let check = stored.check { return .waits(check.told(now).notice(), at: check.shown ? min(check.noticeAt, now) : check.noticeAt) }
             // Not news any more after that, as a door.
             if let left = stored.left, now.timeIntervalSince(left.at) <= GoodnightArmCheck.tellsFor { return .left(left) }
             return .nothing
