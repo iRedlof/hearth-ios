@@ -101,18 +101,18 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
         if done || CpBrainCommandRequest.settingsOnlyWords.contains(command) { return display }
         if let failure, let endedAt {
             guard now.timeIntervalSince(endedAt) < Self.failureShownFor else { return display }
-            return drawn(on: display, error: failure, now: now)
+            return cpApplyingOperation(display, operation(error: failure), now: now)
         }
         if let stillWorkingSince {
             let since = now.timeIntervalSince(stillWorkingSince)
             if since < Self.stillWorkingShownFor { return stillWorking(on: display) }
             guard since < Self.stillWorkingShownFor + Self.failureShownFor else { return display }
-            return drawn(on: display, error: CpBrainCommandText.timeout, now: now)
+            return cpApplyingOperation(display, operation(error: CpBrainCommandText.timeout), now: now)
         }
         let age = now.timeIntervalSince(startedAt)
-        if age < Self.pendingFor { return drawn(on: display, error: nil, now: now) }
+        if age < Self.pendingFor { return cpApplyingOperation(display, operation(error: nil), now: now) }
         guard age < Self.pendingFor + Self.failureShownFor else { return display }
-        return drawn(on: display, error: CpBrainCommandText.timeout, now: now)
+        return cpApplyingOperation(display, operation(error: CpBrainCommandText.timeout), now: now)
     }
 
     /// How soon a widget showing this command running asks to read the brain again, if the brain's
@@ -153,23 +153,9 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     /// The command drawn running, its line "Still working…" in place of "Joining…".
     private func stillWorking(on display: CpSnapshot) -> CpSnapshot {
         // Drawn as of its start, so the running look holds while the brain still runs it.
-        var value = drawn(on: display, error: nil, now: startedAt)
+        var value = cpApplyingOperation(display, operation(error: nil), now: startedAt)
         if value.deadline != nil { value.statusLine = CpBrainCommandText.stillWorking } else {
             value.sub = CpBrainCommandText.stillWorking
-        }
-        return value
-    }
-
-    /// The card with the command running, or failed with `error`. Turning Auto off has its own words
-    /// (QA-209): HearthCore's `cpApplyingOperation` doesn't know it, and says "Working…" and "Didn't work".
-    private func drawn(on display: CpSnapshot, error: String?, now: Date) -> CpSnapshot {
-        var value = cpApplyingOperation(display, operation(error: error), now: now)
-        guard command == CpBrainCommandRequest.autoOffName else { return value }
-        if value.working {
-            let words = cpConfirmWorkingLabel(.setAuto(.pause))
-            if value.deadline != nil { value.statusLine = words } else { value.sub = words }
-        } else if error != nil, value.deadline != nil {
-            value.statusLine = "Didn't stop Auto"
         }
         return value
     }
