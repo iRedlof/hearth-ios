@@ -203,6 +203,33 @@ killed (`kill -9`, a crash, a closed terminal) the lock stays, and every later r
 changed, so check `/dashboard/brain-sandbox` (watch-only ON, Auto off, not in line). Never remove
 `hold-until` this way.
 
+### A trial in two parts
+
+The sandbox makes one ChargePoint call per 3 s, and a run starts with a read of the profile once the place
+shows. So one place in line, left by 17 s, can be too short for Auto on and off **and** the leave that names
+its target. The full run then ends as `NOT TESTED`. The same trial can be done in two parts:
+
+```bash
+scripts/brain-e2e.sh --part a   # everything, and a plain leave
+scripts/brain-e2e.sh --part b   # 32 min to 24 h later: a join and only the leave that names its target
+```
+
+- Both parts run from the same commit (a worktree with any change is refused), on the same version and image.
+  Each counts as a run and keeps every guard and limit above.
+- B directly follows an A that passed, and an A is good for one B. If either part fails, is `NOT TESTED` or is
+  cut short, **both run again**.
+- Between B's join and its leave there is no Auto and no other step. B waits until the place **and** its target
+  show: the brain shows the place first when it still has to read the site's plugs.
+- Each part saves its results, and the ChargePoint calls its commands made, in
+  `~/.local/state/hearth/brain-e2e/parts`: no ids, tokens or addresses. B writes the record when every check of
+  both passed. The record holds the SHA-256 of both files.
+
+**A named leave that ends after the plain one was sent.** It can end at about 16 s, when the plain leave is due;
+the plain leave is then sent all the same. The step passes only if the brain's timeline shows that ChargePoint
+answered the named leave's own call with 200, and that every call of the plain leave went out at least 500 ms
+after that answer. "Not in line" from the plain leave alone proves nothing. Calls that overlap, or lines that
+are missing: `NOT TESTED`. The full run judges it the same way.
+
 `--write-record` writes the pass record only when all 11 checks passed and the account was put back.
 It never overwrites one. The `imageDigest` is read from GHCR exactly as `scripts/brain-promote.sh`
 reads it, so the promotion gate accepts it. Commit the record, then promote
