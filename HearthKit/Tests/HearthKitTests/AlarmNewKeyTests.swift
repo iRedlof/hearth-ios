@@ -92,9 +92,6 @@ struct AlarmNewKeyTests {
         Turn(place: .panel, entity: AlarmKeyHome.panel, old: "disarmed", live: "armed_away", first: "armHome", second: "disarm"),
         Turn(place: .panel, entity: AlarmKeyHome.panel, old: "armed_home", live: "disarmed", first: "disarm", second: "armHome")]
 
-    /// Someone may be waiting for these: only a tap in their place less than a second before holds them back.
-    private static func mayBeWaitedFor(_ action: String) -> Bool { action == "disarm" || action == "stop" }
-
     /// Refused, with nothing changed in the store but the time of the tap.
     private func refused(_ home: AlarmKeyHome, _ place: AlarmKeyPlace, _ index: Int = 0, at seconds: TimeInterval) throws -> Bool {
         let before = try home.store.snapshot()
@@ -125,18 +122,18 @@ struct AlarmNewKeyTests {
 
     // MARK: QA-269, and Stop after a Close or Open that sent nothing
 
-    @Test("The key an unsent tap turned round is refused at 0.4 s and taken from 1 s, Disarm and Stop from 1 s after that tap",
+    @Test("The key an unsent tap turned round is refused at 0.4 s and taken from 1 s, Stop from 1 s after that tap",
           arguments: turns, [0, 0.4, 0.9, 1, 1.1])
     func unsentTap(turn: Turn, after: TimeInterval) throws {
         let home = try turned(turn, drawn: 0.25)
-        #expect(try refused(home, turn.place, at: 0.25 + after) == ((Self.mayBeWaitedFor(turn.second) ? 0.25 + after : after) < 1))
+        #expect(try refused(home, turn.place, at: 0.25 + after) == ((turn.second == "stop" ? 0.25 + after : after) < 1))
     }
 
-    @Test("A first tap that started late after a cold launch, and a card drawn late, count from the drawing; Disarm and Stop work at once",
+    @Test("A first tap that started late after a cold launch, and a card drawn late, count from the drawing; Stop works at once",
           arguments: turns)
     func late(turn: Turn) throws {
         let home = try turned(turn, tapped: 3, drawn: 4.6)
-        if Self.mayBeWaitedFor(turn.second) {
+        if turn.second == "stop" {
             #expect(try !refused(home, turn.place, at: 4.7))
         } else {
             #expect(try refused(home, turn.place, at: 5))
@@ -235,13 +232,91 @@ struct AlarmNewKeyTests {
     }
 
     @Test("Disarm in place of a tapped Check again: refused within a second of that tap, taken after it",
-          arguments: ["armed_away", "pending", "triggered"])
+          arguments: ["armed_away", "pending"])
     func disarmAfterCheckAgain(state: String) throws {
         #expect(try refused(disarmAppears(state, tapped: 4.7), .panel, at: 5.2))
         #expect(try disarmAppears(state, tapped: 4.7).tap(.panel, at: 5.75) != nil)
         // Tapped at 5.2 on a locked iPhone, the action starts only once it is unlocked: that is its time.
         #expect(try disarmAppears(state, tapped: 4.7).tap(.panel, at: 7.2) != nil)
         #expect(try disarmAppears(state, tapped: 3.9).tap(.panel, at: 5) != nil)
+        #expect(try disarmAppears(state, tapped: 3.9).tap(.panel, at: 5.4) != nil)
+    }
+
+    @Test("While the alarm is going off Disarm refuses nothing, whatever was tapped before")
+    func goingOff() throws {
+        #expect(try disarmAppears("triggered", tapped: 4.9).tap(.panel, at: 5.1) != nil)
+        #expect(try disarmAfterArm("triggered").tap(.panel, at: 4.4) != nil)
+        #expect(try disarmAfterArm("triggered", workingDrawn: false).tap(.panel, at: 4) != nil)
+    }
+
+    /// Arm home tapped on the card at 0, "Working…" drawn or not, and Disarm in its place from 4 s.
+    private func disarmAfterArm(_ state: String, workingDrawn: Bool = true) throws -> AlarmKeyHome {
+        let home = AlarmKeyHome()
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(.panel, at: 0))
+        if workingDrawn {
+            try home.draw(at: 0.1)
+            #expect(home.key(.panel) == "")
+        }
+        home.set(AlarmKeyHome.panel, state)
+        try home.end(.panel, id, at: 4)
+        try home.draw(at: 4)
+        #expect(home.key(.panel) == "disarm")
+        return home
+    }
+
+    @Test("Disarm in place of the card's own Arm takes no tap for a second, then the next one works",
+          arguments: ["armed_home", "arming"], [true, false])
+    func disarmAfterOwnArm(state: String, workingDrawn: Bool) throws {
+        let home = try disarmAfterArm(state, workingDrawn: workingDrawn)
+        #expect(try refused(home, .panel, at: 4.4))
+        try home.draw(at: 4.6)
+        #expect(try refused(home, .panel, at: 4.9))
+        #expect(try home.tap(.panel, at: 5.1) != nil)
+    }
+
+    @Test("An entry the card was already given before the Arm doesn't make it someone else's")
+    func ownArmDuringGarage() throws {
+        let home = AlarmKeyHome()
+        home.set(AlarmKeyHome.garage, "open")
+        try home.draw(at: -600)
+        let close = try #require(try home.tap(.garage, at: 0))
+        _ = try home.store.claimGarageStepDispatch(expectedScope: "fixture", operationID: close, now: AlarmKeyHome.at(0.1))
+        try home.draw(at: 58)
+        #expect(try home.store.snapshot().drawnKeys?.later.isEmpty == false)
+        let arm = try #require(try home.tap(.panel, at: 58.5))
+        home.set(AlarmKeyHome.panel, "armed_home"); home.set(AlarmKeyHome.garage, "closed")
+        try home.end(.panel, arm, at: 62)
+        try home.end(.garage, close, at: 62)
+        try home.draw(at: 62)
+        #expect(home.key(.panel) == "disarm")
+        #expect(try refused(home, .panel, at: 62.4))
+    }
+
+    @Test("Disarm after an own Arm that first ended in Check again works at once")
+    func ownArmThenCheckAgain() throws {
+        let home = AlarmKeyHome()
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(.panel, at: 0))
+        try home.draw(at: 0.1)
+        try home.store.markLockSendUncertain(expectedScope: "fixture", operationID: id)
+        try home.end(.panel, id, at: 4, error: "Couldn't confirm")
+        try home.draw(at: 4)
+        #expect(home.key(.panel) == "")
+        home.set(AlarmKeyHome.panel, "armed_home")
+        try home.draw(at: 20)
+        #expect(home.key(.panel) == "disarm")
+        #expect(try home.tap(.panel, at: 20.4) != nil)
+    }
+
+    @Test("Disarm after an Arm made somewhere else works at once")
+    func someoneElsesArm() throws {
+        let home = AlarmKeyHome()
+        try home.draw(at: -600)
+        home.set(AlarmKeyHome.panel, "armed_away")
+        try home.draw(at: 5)
+        #expect(home.key(.panel) == "disarm")
+        #expect(try home.tap(.panel, at: 5.1) != nil)
     }
 
     @Test("A tap in another place, or one timed after this one, never holds Disarm back")
@@ -263,7 +338,7 @@ struct AlarmNewKeyTests {
         home.set(AlarmKeyHome.panel, "pending")
         try home.draw(at: 5)
         for tick in 1...9 {
-            if tick == 5 { home.set(AlarmKeyHome.panel, "triggered") }
+            if tick == 5 { home.set(AlarmKeyHome.panel, "armed_home") }
             #expect(try refused(home, .panel, at: 5 + Double(tick) / 10))
             try home.draw(at: 5.05 + Double(tick) / 10)
         }
@@ -280,7 +355,7 @@ struct AlarmNewKeyTests {
         #expect(try home.tap(.panel, at: 120.1) != nil)
     }
 
-    @Test("Working… turning into Try again is refused for a second; turning into Disarm it works at once", arguments: ["disarmed", "armed_home"])
+    @Test("Working… turning into Try again or into Disarm is refused for a second", arguments: ["disarmed", "armed_home"])
     func working(ends: String) throws {
         let home = AlarmKeyHome()
         try home.draw(at: -600)
@@ -291,8 +366,8 @@ struct AlarmNewKeyTests {
         try home.end(.panel, id, at: 4, error: ends == "disarmed" ? "Couldn't confirm" : nil)
         try home.draw(at: 4)
         #expect(home.key(.panel) == (ends == "disarmed" ? "armHome" : "disarm"))
-        if ends == "disarmed" { #expect(try refused(home, .panel, at: 4.4)) }
-        #expect(try home.tap(.panel, at: ends == "disarmed" ? 5 : 4.1) != nil)
+        #expect(try refused(home, .panel, at: 4.4))
+        #expect(try home.tap(.panel, at: 5) != nil)
     }
 
     @Test("A key that kept its place beside one that changed works at once")

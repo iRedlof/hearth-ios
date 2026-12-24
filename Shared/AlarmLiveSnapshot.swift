@@ -71,7 +71,10 @@ enum AlarmLiveSnapshot {
     /// The store refused this tap because its key had only just appeared: nothing is sent and the card
     /// stays as it is. Logged, so a tap test can tell it from a tap on the old key.
     static func refusedAsNew(_ action: String, in place: AlarmKeyPlace, tapped: Date, lastTap: Date?) -> Bool {
-        guard HaConfigStore.context()?.drawnKeys?.refuses(action, in: place, tapped: tapped, lastTap: lastTap) == true else { return false }
+        guard let context = HaConfigStore.context(),
+              context.drawnKeys?.refuses(action, in: place, tapped: tapped, lastTap: lastTap,
+                                         goingOff: alarmGoingOff(context.config.flatMap { context.readings[$0.entityId] })) == true
+        else { return false }
         StepTiming.mark("key.double-tap", action)
         return true
     }

@@ -608,7 +608,7 @@ public struct HaStateStore: Sendable {
                   (action == .lock ? doorKindForID(entityID) == .lock : doorKindForID(entityID) == .garage)
             else { return nil }
             // The key has just replaced another under the finger (QA-252, QA-269, QA-273).
-            if stored.drawnKeys?.refuses(action.rawValue, in: .garage, tapped: tappedAt ?? now, lastTap: lastTap) == true { return nil }
+            if stored.drawnKeys?.refuses(action.rawValue, in: .garage, tapped: tappedAt ?? now, lastTap: lastTap, goingOff: false) == true { return nil }
             if let pending = stored.doorOperation, pending.pending {
                 guard action == .stop, pending.entityID == entityID,
                       replacingID == pending.id,
@@ -813,7 +813,8 @@ public struct HaStateStore: Sendable {
                     || (LockAction(rawValue: action) != nil && config.hasLock && config.lockId == entityID) else { return nil }
             // The key has just replaced another under the finger (QA-269, QA-273).
             let place: AlarmKeyPlace = LockAction(rawValue: action) == nil ? .panel : .door
-            if stored.drawnKeys?.refuses(action, in: place, tapped: tappedAt ?? now, lastTap: lastTap) == true { return nil }
+            if stored.drawnKeys?.refuses(action, in: place, tapped: tappedAt ?? now, lastTap: lastTap,
+                                         goingOff: alarmGoingOff(stored.readings[config.entityId])) == true { return nil }
             if jammedRetry {
                 guard action == LockAction.unlock.rawValue,
                       lockJammedUnlockRetryAllowed(stored.alarmOperation, entityID: entityID, now: now) else { return nil }
@@ -832,6 +833,7 @@ public struct HaStateStore: Sendable {
                 operation.jammedRetryUntil = stored.alarmOperation?.endedAt?.addingTimeInterval(unlockRetryWindow)
             }
             stored.alarmOperation = operation
+            if AlarmAction(rawValue: action)?.isArm == true { stored.drawnKeys = stored.drawnKeys?.armStarted() }
             if AlarmAction(rawValue: action) != nil { stored.armCheck = nil } else { stored.lockCheck = nil }
             stored.toldFailures?[entityID] = nil
             stored.alarmRevision = UUID().uuidString
