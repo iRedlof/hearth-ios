@@ -140,16 +140,21 @@ public func alarmExitDelay(_ json: String) -> TimeInterval? {
     return ["exit_delay", "delay"].lazy.compactMap { (attributes[$0] as? NSNumber)?.doubleValue }.first { $0 > 0 && $0 <= 600 }
 }
 
+extension AlarmOperation {
+    /// An Arm whose first check may still be saved. Also after its end, if iOS was slow: it was sent, and nothing else
+    /// tells how it went. `told`: the panel's last told failure.
+    func mayBeginFirstCheck(told: ToldFailure?) -> Bool {
+        guard AlarmAction(rawValue: action)?.isArm == true, alertOver != true, told?.operationID != id else { return false }
+        return pending || sendUncertain == true || (dispatchedAt != nil && notSent != true && left == nil)
+    }
+}
+
 extension HaStateStore {
     /// Before the first Arm is sent. false: it is over or replaced already.
     func beginFirstArmCheck(expectedScope: String, operationID: String, now: Date) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID,
-                  // Also after its end, if iOS was slow: it was sent, and nothing else tells how it went.
-                  operation.pending || operation.sendUncertain == true
-                    || (operation.dispatchedAt != nil && operation.notSent != true && operation.left == nil),
-                  state.armCheck == nil, state.toldFailures?[operation.entityID]?.operationID != operationID, operation.alertOver != true,
-                  AlarmAction(rawValue: operation.action)?.isArm == true else { return (false, false) }
+                  state.armCheck == nil, operation.mayBeginFirstCheck(told: state.toldFailures?[operation.entityID]) else { return (false, false) }
             state.armCheck = ArmSafetyCheck(first: operation, now: now)
             return (true, true)
         }.value
