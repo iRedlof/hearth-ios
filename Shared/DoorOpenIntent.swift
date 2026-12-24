@@ -21,6 +21,10 @@ struct DoorOpenIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: DoorActionRuntime.kind) { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
         try await DoorActionRuntime.perform(scope: scope, revision: revision, entityID: id, action: "open")
         return .result()
     }

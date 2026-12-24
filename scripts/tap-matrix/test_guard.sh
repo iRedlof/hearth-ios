@@ -28,11 +28,28 @@ expect_fail "I3: a new button in the in-widget confirm step fails" "UNMAPPED Sha
 fresh; inject Shared/CpCard/CpCardView.swift "    @ViewBuilder private func routed(_ route: CpKeyRoute, origin: String) -> some View {" \
   "        Button(intent: InjectedStepAnswerIntent()) { label() }"
 expect_fail "I3: a new step / key route on the card fails" "UNMAPPED Shared/CpCard/CpCardView.swift"
+fresh; inject Shared/AlarmGarageRowView.swift "    @ViewBuilder private var control: some View {" \
+  "        GrownKey(intent: InjectedDoorIntent()) { label(\"New\") }"
+expect_fail "QA-177: a new GrownKey fails as a new Button does" "UNMAPPED Shared/AlarmGarageRowView.swift"
+fresh; inject Shared/Panels/LightsPager.swift "struct LightsPagerKey: View {" \
+  "    var injected: some View { UsableKey(intent: InjectedPageIntent(), enabled: true, dimmed: 1) { Text(\"x\") } }"
+expect_fail "QA-223: a new UsableKey fails as a new Button does" "UNMAPPED Shared/Panels/LightsPager.swift"
 fresh; inject HearthWidgets/CpLiveActivityWidget.swift "struct CpLiveActivityWidget: Widget {" \
   "    var injected: some View { Text(\"x\").widgetURL(injectedLink) }"
 expect_fail "F-103: a new Live Activity widgetURL fails" "UNMAPPED HearthWidgets/CpLiveActivityWidget.swift"
 fresh; inject Shared/BeaconFreshness.swift "import SwiftUI" "private let injectedFace = Text(\"x\").invalidatableContent()"
 expect_fail "QA-89: a new .invalidatableContent() fails until mapped" "invalidatable-label"
+expect_fail "a bare waiting look fails even when mapped (2026-12-23: a tap on it unlocked)" "WAITING LOOK Shared/BeaconFreshness.swift"
+for bare in "invalidatableContent ()" "waitingLook { EmptyView() }" "waitingLook(true) { Color.clear }" "waitingLook {"; do
+  fresh; inject Shared/BeaconFreshness.swift "import SwiftUI" "private let injectedFace = Text(\"x\").$bare"
+  expect_fail "a waiting look with no known catcher over it fails (.$bare)" "WAITING LOOK Shared/BeaconFreshness.swift"
+done
+fresh; inject Shared/BeaconFreshness.swift "import SwiftUI" "private let injectedClock = Text(Date(), style: .timer)"
+expect_fail "a new system timer fails until what catches a tap on it is known" "TIMER Shared/BeaconFreshness.swift"
+fresh; inject Shared/BeaconFreshness.swift "import SwiftUI" "private let injectedFace = Text(\"x\").allowsHitTesting(false)"
+expect_fail "allowsHitTesting on a widget's card fails" "HIT TESTING Shared/BeaconFreshness.swift"
+fresh; inject Shared/WaitingLook.swift "import SwiftUI" "private let injectedFace = Text(\"x\").invalidatableContent()"
+expect_fail "a second use where the look is made fails" "WAITING LOOK Shared/WaitingLook.swift"
 fresh; python3 -I - "$t/r/CpCardStages/CpCardStageInputs.swift" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()
 s = s.replace('CpCardStageInput(id: "28-overdue"', 'CpCardStageInput(id: "29-injected", title: "", caption: "", state: state(nil, now: now)),\n            CpCardStageInput(id: "28-overdue"', 1)

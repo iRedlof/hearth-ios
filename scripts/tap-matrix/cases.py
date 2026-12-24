@@ -744,7 +744,7 @@ WIDGET_STATES = [
         ("W-ALARM-NODOOR", flow({"tapKey": "^No door selected"}), expect("opensApp", screen="widgetPage"))]),
     ("lock-held", "Home Alarm", "medium", "Front door", {"haPatch": unlocked}, [
         ("W-LOCK-CHECK", flow(TAP("Lock Front Door"), WAIT(33), SENT("lock.lock"), TAP("Check again Front Door")), expect("reads")),
-        ("W-ALL-WORKING", flow(TAP("Lock Front Door"), WAIT(1.5), SENT("lock.lock"), {"tapText": "^Locking…$"}), working(ring=True, line=LOCK_LINE))]),
+        ("W-ALL-WORKING", flow(TAP("Lock Front Door"), WAIT(1.5), SENT("lock.lock"), {"tapText": "^Locking…$"}), working(ring=False, line=LOCK_LINE))]),   # only the word since 2026-12-23: no ring, no seconds; the line's words change at 3 s
     ("lock-jammed", "Home Alarm", "medium", "Front door", {}, [
         ("W-LOCK-RETRY", flow(TAP("Unlock Front Door"), WAIT(2), STUB(haPatch={LOCK: {"state": "jammed"}}), WAIT(31), SENT("lock.unlock"),
                               TAP("Try again, Unlock Front Door")), expect("sends", service="lock.unlock"))]),
@@ -753,7 +753,7 @@ WIDGET_STATES = [
         ("W-GARAGE-CHECK", flow(TAP("Open Garage"), WAIT(63), SENT("cover.open_cover"), TAP("Check again Garage")), expect("reads"))]),
     ("thermo-choices", "Thermostat", "medium", "Hallway", {}, [
         ("W-THERMO-CHOICE", flow(TAP("Mode, Heat"), WAIT(2.5), MARK, TAP("Set mode to Cool")), expect("sends", service="climate.set_hvac_mode")),
-        ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapKey": "^Raise heat setpoint"}),
+        ("W-ALL-DISABLED", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Raise heat setpoint, .*, unavailable$"}),
          expect("noop"))]),
     ("thermo-failed", "Thermostat", "medium", "Hallway", {"serviceMode": "fail"}, [
         ("W-THERMO-FAILED", flow({"tapKey": "^Raise heat setpoint"}, WAIT(5), SENT("climate.set_temperature"), {"tapText": "^Home Assistant replied 500$"}),
@@ -772,14 +772,19 @@ WIDGET_STATES = [
     ("quick-unavailable", "Quick", "medium", "Movie", {"haPatch": {"script.movie_time": {"state": "unavailable"}}}, [
         ("W-TILE-UNAVAIL", flow({"tapText": "^Movie time, Unavailable$"}), expect("noop"))]),
     ("lights-unavailable", "Lights", "medium", "Kitchen", {}, [
-        ("W-ALL-DISABLED", key("Previous page"), expect("noop")),
+        ("W-ALL-DISABLED", flow({"tapText": "^Previous page, unavailable$"}), expect("noop")),
         ("W-LIGHTS-UNAVAIL", flow(STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs"), {"tapText": "^Kitchen, Unavailable$"}),
          expect("noop"))]),
-    # #296: a second tap while the tile says "Turning off…" sends nothing. The house confirms after the pending time
+    # #296: a second tap while the tile says "Turning off…" sends nothing (the tile is no key then, #290). The house confirms after the pending time
     # (lightPendingTTL, 10 s) is over, and the second tap must come before that, or it is a new tap.
     ("lights-pending", "Lights", "medium", "Kitchen", {"confirmAfter": 20}, [
-        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tap": "Kitchen, Turning off…", "within": 9.0}),
+        ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tapPending": "Kitchen, Turning off…", "within": 9.0}),
          expect("sends", service="light.turn_off", count=1))]),
+    # QA-223: "+" and "−" at their limits opened Hearth.
+    ("thermo-limit", "Thermostat", "medium", "Hallway", {"haPatch": {"climate.hallway": {"attributes": {"temperature": 95}}}}, [
+        ("W-ALL-DISABLED", flow({"tapText": "^Raise heat setpoint, now 95°, unavailable$"}), expect("noop"))]),
+    ("thermo-limit-low", "Thermostat", "medium", "Hallway", {"haPatch": {"climate.hallway": {"attributes": {"temperature": 45}}}}, [
+        ("W-ALL-DISABLED", flow({"tapText": "^Lower heat setpoint, now 45°, unavailable$"}), expect("noop"))]),
 ]
 
 # --- deep links (section 7): the system opens the URL; the landing is asserted ---------------------
@@ -1917,7 +1922,7 @@ final class TapMatrixTests: XCTestCase {{
     /// found, two looks a few seconds apart then agree, and without those parts they don't.
     func testSelfWorking() throws {{
         for (state, pattern, moving) in [("alarm-pending_arm", "^Working…", TapMatrix.Moving(ring: false, line: [])),
-                                         ("alarm-progress-lock_timed", "^Locking…$", .init(ring: true, line: {json.dumps(LOCK_LINE, ensure_ascii=False)})),
+                                         ("alarm-progress-lock_timed", "^Locking…$", .init(ring: false, line: [])),   // since the fix nothing moves on it
                                          ("chargepoint-working_accept", "^Accepting…$", .init(ring: true, line: []))] {{
             let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
             func look(_ moving: TapMatrix.Moving?, before pattern: String = pattern) throws -> TapMatrix.CardPicture {{
@@ -1961,7 +1966,7 @@ final class TapMatrixTests: XCTestCase {{
             }}
             app.terminate()
         }}
-        // The lock's line before and after its time shows, where the rail draws it: it grows from its right edge.
+        // The lock's line in its two wordings, where the rail draws it: the same place, and no time after either.
         func line(_ state: String) throws -> TapMatrix.CardPicture {{
             let app = Render.launch(["-parityState", state], appearance: .dark, demoHouse: false)
             defer {{ app.terminate() }}
@@ -1972,8 +1977,7 @@ final class TapMatrixTests: XCTestCase {{
             return TapMatrix.CardPicture(width: 1, height: 1, scale: 1, pixels: [0, 0, 0, 0], countdowns: [], working: parts)
         }}
         let early = try line("alarm-progress-lock_named"), timed = try line("alarm-progress-lock_timed")
-        XCTAssertNil(TapMatrix.pictureDiffers(before: early, after: timed), "the line's time moved it: \\(early.working), \\(timed.working)")
-        XCTAssertTrue((early.working.first?.at.minX ?? 0) > (timed.working.first?.at.minX ?? 0) + 2, "the line didn't grow to the left: \\(early.working), \\(timed.working)")
+        XCTAssertNil(TapMatrix.pictureDiffers(before: early, after: timed), "the line moved: \\(early.working), \\(timed.working)")
     }}
 
 {funcs}

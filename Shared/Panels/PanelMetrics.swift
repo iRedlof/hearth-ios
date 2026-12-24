@@ -52,7 +52,7 @@ enum PanelMetrics {
     /// Between the header, the notice and the items, and above the keys.
     static let sectionGap = CGFloat(PanelLayout.sectionGap)
     /// Above and below a well that is centred between the header and the keys.
-    static let middlePadding: CGFloat = 8
+    static let middlePadding = CGFloat(PanelLayout.middlePadding)
     static let noticeGap: CGFloat = 4
     static let secondaryOpacity: Double = 0.78
     static let dimGlyphOpacity: Double = 0.45

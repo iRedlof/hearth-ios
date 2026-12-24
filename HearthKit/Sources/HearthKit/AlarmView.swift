@@ -51,7 +51,7 @@ private let railOldDataLine = "Not checked recently"
 /// when it was last checked; never a made-up state.
 public func cardFor(_ state: String?, error: String?, changedAt: Date?, checkedAt: Date?, now: Date,
                     zone: TimeZone = .current, locale: Locale = .current) -> CardView {
-    if let error, error.hasPrefix("Set up") { return CardView("Set up", .unknown, "Tap to connect") }
+    if let error, error.hasPrefix("Set up") { return CardView("Set up", .unknown, PanelCopy.setupDetail) }
     if let error {
         if state == nil { return CardView("—", .unknown, error) }
         let checked = sinceLabel(checkedAt, now: now, zone: zone, locale: locale)?

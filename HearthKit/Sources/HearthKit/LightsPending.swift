@@ -47,6 +47,12 @@ public func lightsNextReload(remaining: [String: LightPending], now: Date) -> Da
     remaining.isEmpty ? nil : now.addingTimeInterval(lightsPendingReloadDelay)
 }
 
+/// When a widget drawing `remaining` must redraw by itself, soonest first: as each tap runs out. Its tile takes no tap
+/// while it waits, so with no answer and no reload it would stay dead. A little after the end, so the tap has run out for sure.
+public func lightsRedrawDates(remaining: [String: LightPending], after now: Date) -> [Date] {
+    Array(Set(remaining.values.map { $0.at.addingTimeInterval(lightPendingTTL + 0.01) }.filter { $0 > now })).sorted()
+}
+
 /// The pending record after a render drops `ids`, the taps it found confirmed or expired. `current`
 /// is the record read again just before writing; an entry is dropped only while it is still the one
 /// the render evaluated (`evaluated`), so a tap recorded while the widget was drawing (a light tapped

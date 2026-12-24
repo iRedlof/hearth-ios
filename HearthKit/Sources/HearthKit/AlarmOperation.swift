@@ -100,7 +100,7 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
         if progress.phase(now: now) == .working {
             let drawn = progress.drawnTime(now: now)
             result.commandPending = true
-            result.commandFeedback = progress.line(now: drawn).text(now: drawn)
+            result.commandFeedback = progress.line(now: drawn).words
             result.lockProgress = progress
             result.lockProgressDrawnAt = drawn
             result.actions = []

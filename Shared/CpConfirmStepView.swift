@@ -41,7 +41,7 @@ struct CpConfirmStepView: View {
             // draws no new entry; the system's own pending look on the question shows it is working.
             // Never on the keys: a key holding invalidatable content loses its tap to the widget's
             // full-bleed control under it (`CpWidgetTapCatcher`, F-103).
-            .invalidatableContent()
+            .waitingLook { CpWidgetTapCatcher() }
             HStack(spacing: PanelMetrics.keySpacing) {
                 ForEach(buttons, id: \.title) { button in key(button) }
             }

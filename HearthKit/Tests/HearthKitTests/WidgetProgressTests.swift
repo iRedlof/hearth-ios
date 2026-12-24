@@ -41,23 +41,23 @@ struct WidgetProgressTests {
         }
     }
 
-    @Test("A step is named, says what it waits for from 3 s, then counts up from 10 s")
+    @Test("A step is named, then says what it waits for from 3 s; nothing counts up (QA-370)")
     func lineCadence() {
         let progress = WidgetProgress(action: .garageOpen, startedAt: Self.tap, name: "Garage")
         #expect(progress.line(now: Self.tap) == .named("Opening garage…"))
         #expect(progress.line(now: Self.tap.addingTimeInterval(2.9)) == .named("Opening garage…"))
         #expect(progress.line(now: Self.tap.addingTimeInterval(3)) == .waiting("Waiting for the door sensor…"))
-        #expect(progress.line(now: Self.tap.addingTimeInterval(10)) == .waitingSince("Waiting for the door sensor…", Self.tap))
+        #expect(progress.line(now: Self.tap.addingTimeInterval(59)) == .waiting("Waiting for the door sensor…"))
         // A phone clock behind the tap still names the step.
         #expect(progress.line(now: Self.tap.addingTimeInterval(-5)) == .named("Opening garage…"))
     }
 
-    @Test("The short forms: the key's word, then Confirming…, then Confirming… with the time")
+    @Test("The short forms: the key's word, then Confirming…")
     func shortLine() {
         let progress = WidgetProgress(action: .lock, startedAt: Self.tap, name: "Front Door")
         #expect(progress.shortLine(now: Self.tap) == .named("Locking…"))
         #expect(progress.shortLine(now: Self.tap.addingTimeInterval(4)) == .waiting("Confirming…"))
-        #expect(progress.shortLine(now: Self.tap.addingTimeInterval(12)) == .waitingSince("Confirming…", Self.tap))
+        #expect(progress.shortLine(now: Self.tap.addingTimeInterval(12)) == .waiting("Confirming…"))
     }
 
     @Test("The garage works for a whole minute before no answer; the lock for 30 s")
@@ -78,18 +78,17 @@ struct WidgetProgressTests {
         #expect(garage.drawnTime(now: Self.tap.addingTimeInterval(59.5)) == Self.tap.addingTimeInterval(59))
     }
 
-    @Test("The ring runs from the tap to the deadline; the travel bar over the expected 30 s")
-    func ringAndTravel() {
+    @Test("The ring runs from the tap to the deadline")
+    func ring() {
         let garage = WidgetProgress(action: .garageOpen, startedAt: Self.tap, name: "Garage")
         #expect(garage.ring == Self.tap...Self.tap.addingTimeInterval(60))
-        #expect(garage.travel == Self.tap...Self.tap.addingTimeInterval(30))
     }
 
-    @Test("Redraws are the line changes and the deadline only, after now")
+    @Test("Redraws are the line's change and the deadline only, after now")
     func redrawDates() {
         let lock = WidgetProgress(action: .lock, startedAt: Self.tap, name: "Front Door")
-        #expect(lock.redrawDates(now: Self.tap) == [3, 10, 30].map { Self.tap.addingTimeInterval($0) })
-        #expect(lock.redrawDates(now: Self.tap.addingTimeInterval(5)) == [10, 30].map { Self.tap.addingTimeInterval($0) })
+        #expect(lock.redrawDates(now: Self.tap) == [3, 30].map { Self.tap.addingTimeInterval($0) })
+        #expect(lock.redrawDates(now: Self.tap.addingTimeInterval(5)) == [Self.tap.addingTimeInterval(30)])
         #expect(lock.redrawDates(now: Self.tap.addingTimeInterval(31)).isEmpty)
     }
 
@@ -158,14 +157,14 @@ struct AlarmProgressTimelineTests {
         json: #"{"entity_id":"cover.garage","state":"closed","attributes":{"device_class":"garage","supported_features":11}}"#,
         checkedAt: tap.addingTimeInterval(-5))
 
-    @Test("A running garage step: entries at 3 s, 10 s and its 60 s deadline; a read after its expected 30 s, then after the deadline")
+    @Test("A running garage step: entries at 3 s and its 60 s deadline; a read after its expected 30 s, then after the deadline")
     func garageEntries() {
         var operation = DoorOperation(entityID: "cover.garage", action: "open", startedAt: Self.tap)
         operation.duplicateTapAt = Self.tap.addingTimeInterval(1)
         let context = HaStoreSnapshot(config: Self.config, scope: "scope", readings: ["cover.garage": Self.garage],
                                       doorOperation: operation)
         let timeline = alarmProgressTimeline(context, now: Self.tap)
-        #expect(timeline.redraws == [3, 5, 10, 60].map { Self.tap.addingTimeInterval($0) })
+        #expect(timeline.redraws == [3, 5, 60].map { Self.tap.addingTimeInterval($0) })
         #expect(timeline.reloadAt == Self.tap.addingTimeInterval(31))
         #expect(alarmProgressTimeline(context, now: Self.tap.addingTimeInterval(32)).reloadAt == Self.tap.addingTimeInterval(62))
         // The deadline entry draws no answer with Check again, from the same record.

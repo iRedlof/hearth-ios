@@ -15,6 +15,10 @@ struct FavToggleIntent: AppIntent {
     init(_ id: String, turnOn: Bool) { self.id = id; self.turnOn = turnOn }
 
     func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: "com.rohit.hearth.favourites") { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
         guard let config = HaConfigStore.load() else { return .result() }
         guard config.favouriteIds.contains(id) else { return .result() }
         let client = HaClient(config)
@@ -22,7 +26,7 @@ struct FavToggleIntent: AppIntent {
         guard current.available else { return .result() }
         try await client.callService(domain: current.domain,
                                      service: turnOn ? "turn_on" : "turn_off", entityId: id)
-        WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.favourites")
+        WidgetReloads.changed(kind: "com.rohit.hearth.favourites")
         return .result()
     }
 }
