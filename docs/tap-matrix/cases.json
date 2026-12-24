@@ -8452,6 +8452,32 @@
    "cases": [
     {
      "expect": {
+      "outcome": "noop"
+     },
+     "id": "cpw:23-charging:no-session#0",
+     "row": "CPW-ALL-OFFKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapText": "^Stop$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:23-charging:no-session",
+   "method": "testCpWidgetStopNoSession",
+   "seed": {
+    "stage": "23-charging",
+    "stopTarget": "none"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "all": [
        "Snooze for how long?",
        "Not yet",
@@ -61388,6 +61414,7 @@
  "readsNotJudged": {
   "CPB-STEP-TEXT": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "CPW-13-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
+  "CPW-ALL-OFFKEY": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "CPW-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"

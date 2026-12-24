@@ -1895,6 +1895,9 @@ def cases():
         for mode in ("slow", "fail", "lost"):
             add_group(f"cpw:{sid}:{mode}:{command}", f"testCpWidget{mode.title()}{command.title()}", "cp-widget",
                       {"stage": sid, "commandMode": mode}, command_flows(mode, answer, command, minutes, retry, retry_row, close_row, key_))
+    # Without a session to name, Stop is drawn and is no key: a tap on it sends nothing and opens nothing.
+    add_group("cpw:23-charging:no-session", "testCpWidgetStopNoSession", "cp-widget", {"stage": "23-charging", "stopTarget": "none"},
+              [("CPW-ALL-OFFKEY", flow({"tapText": "^Stop$"}), expect("noop"))])
     for i, (sid, items) in enumerate(CPW_STALE.items()):
         add_group(f"cpw:{sid}:stale", f"testCpWidgetStale{i // 3:02d}", "cp-widget", {"stage": sid}, items)
     for sid, key_, answer, command, others in BEACON_COMMANDS:

@@ -5440,6 +5440,7 @@ final class TapMatrixTests: XCTestCase {
     func testCpWidgetSlowDone() throws { try run("testCpWidgetSlowDone") }
     func testCpWidgetFailDone() throws { try run("testCpWidgetFailDone") }
     func testCpWidgetLostDone() throws { try run("testCpWidgetLostDone") }
+    func testCpWidgetStopNoSession() throws { try run("testCpWidgetStopNoSession") }
     func testCpWidgetStale00() throws { try run("testCpWidgetStale00") }
     func testCpWidgetStale01() throws { try run("testCpWidgetStale01") }
     func testCpWidgetStale02() throws { try run("testCpWidgetStale02") }

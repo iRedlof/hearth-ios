@@ -850,6 +850,22 @@ stop = lambda t: stub.charger({"command": "stop", "target": t})
 assert stop(shown["stopTarget"]) == "right" and stop({"sessionId": 8}) == "wrong" and stop(shown["target"]) == "wrong" and stub.charger({"command": "stop"}) == "none"
 assert stub.charger({"command": "leave"}) == "none" and stub.charger({"command": "leave", "target": shown["target"]}) == "wrong"
 stub.STATE["snapshot"] = {}; assert stub.charger({"command": "accept", "target": offer}) == "wrong", "no offer is shown, and one was named"
+# Stop's session, by the brain's own rule: only a whole number above 0 that may be stopped, else null, and the key is always there.
+charging = lambda **c: {"phone": {"state": {"charging": c}}}
+for c, want in ((dict(canStop=True, sessionId=9), {"sessionId": 9}), (dict(canStop=False, sessionId=9), None), (dict(sessionId=9), None), (dict(canStop=True), None),
+                (dict(canStop=True, sessionId=0), None), (dict(canStop=True, sessionId=True), None), (dict(canStop=True, sessionId="9"), None), (dict(canStop=1, sessionId=9), None)):
+    stub.STATE["snapshot"] = charging(**c); s = stub.current_snapshot(); assert "stopTarget" in s and s["stopTarget"] == want, (c, s["stopTarget"])
+stub.STATE["snapshot"] = {}; assert stub.current_snapshot()["stopTarget"] is None
+stub.STATE["snapshot"] = charging(canStop=True, sessionId=9); assert stop({"sessionId": 9}) == "right" and stop({"sessionId": 8}) == "wrong"
+stub.STATE["noSession"] = True; assert stub.current_snapshot()["stopTarget"] is None and stop({"sessionId": 9}) == "wrong", "a stage without a session names one"
+brain_ = source("brain/Sources/BrainCore/Runtime/BrainPhoneView.swift").split("static func stopTarget(", 1)[1].split("\n    }\n", 1)[0]
+assert "identity.sessionID" in brain_ and "charging?.canStop == true else { return nil }" in brain_ and "StopTarget(sessionId: session)" in brain_, "the brain's rule for stopTarget changed"
+assert "c.encodeExplicitly(dto.stopTarget.map { StopTargetJSON(sessionId: $0.sessionId) }, forKey: .stopTarget)" in source("brain/Sources/BrainCore/API/SnapshotDTO.swift"), "null or absent"
+assert "var stopIsLive: Bool { canStop == true && stopTarget != nil }" in source("HearthCore/Sources/HearthCore/CpBrainKeyOrigin.swift")
+none_ = [g for g in groups if "stopTarget" in g["seed"]]
+assert [(g["id"], g["seed"]["stopTarget"], [(c["row"], c["target"]["steps"], c["expect"]["outcome"]) for c in g["cases"]]) for g in none_] == [
+    ("cpw:23-charging:no-session", "none", [("CPW-ALL-OFFKEY", [{"tapText": "^Stop$"}], "noop")])] and '"afterService", "stopTarget"]' in eng
+print("ok   Stop's session is the brain's own: named where it may be stopped, null elsewhere, and one stage without it")
 stub.STATE.clear(); stub.STATE.update(was)
 assert set(stub.TARGETED) | {"stop"} == set(symptoms.TARGETED)
 import re as _re
@@ -1449,7 +1465,7 @@ assert 'catcher = "chargePoint"' in fn("runCard") and 'catcher = "widget"' in fn
 left, reads = cases.not_proven_landed(groups), cases.reads_not_judged(groups)
 assert {"LA-ALL-EDGE", "LA-ALL-BLANK", "LA-ALL-INERT", "DI-X-ALL-BLANK", "DI-X-INLINE", "DI-X-CHARGING", "DI-X-WORKING"} <= set(left), left
 assert {r for r in left if r.startswith(("W-", "CPW-", "CPB-"))} == {r for r, s, how in cases.off_key_rows(groups) if how == "key" and s in ("widget", "cp-widget")}, left
-assert set(reads) == {"CPB-STEP-TEXT", "CPW-13-WORKING", "CPW-ALL-WORKING", "W-ALL-DISABLED", "W-ALL-WORKING"}, reads
+assert set(reads) == {"CPB-STEP-TEXT", "CPW-13-WORKING", "CPW-ALL-OFFKEY", "CPW-ALL-WORKING", "W-ALL-DISABLED", "W-ALL-WORKING"}, reads
 # The island: on every stage where it draws keys (cpLiveIslandDrawsKeys: not in line, not charging), each key of the live card is tapped.
 no_keys = {"01-joined-no-place", "02-in-line", "02-in-line-long-levels", "02-in-line-6levels-leave-asks", "03-in-line-auto-off", "X-pending",   # in line
            "23-charging", "24-charging-slowed", "25-charging-no-numbers", "26-charging-numbers-unavailable", "X-canstop-false", "X-lapsed"}
