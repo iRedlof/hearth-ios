@@ -83,8 +83,9 @@ enum CpPendingConfirmStore {
     @MainActor
     static func open(_ request: CpConfirmRequest, on surface: CpConfirmSurface, now: Date = .now) -> CpPendingConfirm? {
         let context = CpCardSource.confirmContext(CpCardSource.current(now: now))
-        let record = cpOpenPendingConfirm(request, surface: surface, context: context,
+        var record = cpOpenPendingConfirm(request, surface: surface, context: context,
                                           token: UUID().uuidString, now: now)
+        if surface == .liveActivity { record.deadline = CpLiveActivityController.shownContent?.deadline }
         do {
             try save(record)
             logger.notice("\(surface.rawValue, privacy: .public) confirm opened: \(request.kind.rawValue, privacy: .public)")
