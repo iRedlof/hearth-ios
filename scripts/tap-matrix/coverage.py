@@ -51,7 +51,7 @@ NO_HIT_TESTING = {
     "HearthWidgets/ReadableConceptWidget.swift": "the concept widget (Debug)",
 }
 # What a `.waitingLook` may lay over its content: a catcher that takes the tap and does nothing.
-CATCHERS = r"\{\s*(?:CpWidgetTapCatcher\(\)|WidgetTapCatcher\(kind: [\w.]+\)|stampCatcher)\s*\}"
+CATCHERS = r"\{\s*(?:CpWidgetTapCatcher\(\)|WidgetTapCatcher\(kind: [\w.]+\))\s*\}"
 # The DEBUG-only harness and probe sources are not shipping UI.
 SKIP_FILES = {"Shared/TapProbe.swift", "Shared/TapMatrixSeams.swift"}
 PATTERNS = [
