@@ -140,10 +140,20 @@ public struct GoodnightAlert: Sendable {
         return result.summary
     }
 
-    /// `result`, with the person's Disarm if the card has confirmed it.
+    /// `result`, with the person's Disarm if the card has confirmed it, or if it left after this run's Arm and a later reading of
+    /// the run's found the alarm off: the card may be a moment behind.
     private func disarmed(_ result: GoodnightResult, _ id: UUID?, _ store: GoodnightRunStore?) -> GoodnightResult {
         guard let store, let id else { return result }
-        do { if case .off(let at) = try store.disarm(during: id) { return result.disarmed(at: at) } } catch { Self.log(error) }
+        do {
+            switch try store.disarm(during: id) {
+            case .off(let at): return result.disarmed(at: at)
+            case .sent(let at, _):
+                guard result.alarm == .armedOther(GoodnightResult.isNotArmed), let arm = result.arm, let off = arm.seenOff,
+                      arm.sentAt < at, at < off else { return result }
+                return result.disarmed(at: off)
+            case .asked, .on, nil: return result
+            }
+        } catch { Self.log(error) }
         return result
     }
 
