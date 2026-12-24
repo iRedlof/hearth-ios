@@ -331,7 +331,7 @@ struct WidgetChangeSourceTests {
     /// Where these lines ask WidgetKit for a reload. The pattern takes about 10 s for the whole source, so only lines
     /// with the text it starts with are tried; `tried` tells that there were some.
     static func reloads(in lines: [String]) -> (tried: Int, calls: [Int]) {
-        let tried = lines.indices.filter { lines[$0].contains(".reload") }
+        let tried = lines.indices.filter { lines[$0].contains(".reloadd") }
         return (tried.count, tried.filter { lines[$0].contains(/\.reload(AllTimelines|Timelines)\(/) })
     }
 

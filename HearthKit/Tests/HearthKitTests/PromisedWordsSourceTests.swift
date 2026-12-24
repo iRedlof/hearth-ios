@@ -20,7 +20,7 @@ struct PromisedWordsSourceTests {
     private static func folded(_ text: String) -> Data { Data(text.folding(options: .caseInsensitive, locale: nil).utf8) }
 
     private static func readCode() throws -> [(file: String, text: String, folded: Data)] {
-        try ["Hearth", "HearthWidgets", "Shared", "HearthKit/Sources"].flatMap { folder -> [(file: String, text: String, folded: Data)] in
+        try ["Hearth", "HearthWidget", "Shared", "HearthKit/Sources"].flatMap { folder -> [(file: String, text: String, folded: Data)] in
             let base = root.appendingPathComponent(folder)
             var failure: (any Error)?
             // Without the handler, a folder that can't be opened is passed over in silence.
