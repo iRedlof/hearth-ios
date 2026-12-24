@@ -326,7 +326,7 @@ judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
 assert sorted(judges) == ["judge", "judgeApp", "judgeLock", "judgeMoved", "judgeOverdue"], judges
 passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
 assert passes == ['"DISCOVERY"', '"DISCOVERY"', '"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
-assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 11 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
+assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 9 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
 print("ok   evidence: the five judges, and only they, pass a tap, each by the one rule for what it may send")
 # Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
 # method's first case, an alarm reset and the probes, which judge nothing.
@@ -1364,7 +1364,7 @@ def due(answer, group=Answer(0, "/g")):
 assert due(Answer(0, "1798033055.25\n")) == 1798033055.25 and due(Answer(1, "", "Error: Could not find key 'cp.widget.nextReadAt' in domain '/g'.")) is None
 for odd in (Answer(0, "nan"), Answer(0, ""), Answer(0, "-5"), Answer(1, "", "Unable to lookup")): assert isinstance(due(odd), str)
 assert isinstance(due(Answer(0, "7"), Answer(2, "", "no device")), str)
-# A tap on nothing once the card's own read is overdue (#290): made so in the App Group of this run's own Simulator, or by a light nobody confirms.
+# A tap on nothing once the card's own read is overdue (#290): made so in the App Group of this run's own Simulator, for Lights by way of its extension (DEBUG).
 asked = []
 def wrote(rc, group=Answer(0, "/g\n")):
     real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: asked.append(a) or (group if a[2] == "get_app_container" else Answer(rc))
@@ -1378,6 +1378,18 @@ assert [c["id"] for c in two] == ["ws:lights-overdue#0", "cpw:overdue#0"] or [c[
 for c in two:
     category, words = c["target"]["said"]; swift = source("HearthWidgets/CpWidget.swift" if category == "CpTimeline" else "HearthWidgets/WidgetTimelineServe.swift")
     assert f'category: "{category}")' in swift and words in swift and c["expect"] == {"outcome": "noop"}, "the app no longer says when a tap drew the kept card"
+# Lights: the extension takes the test's time over, before the app's own rule and never around it; no word of it is in a Release build.
+serve, seam, keep = (source(p) for p in ("HearthWidgets/WidgetTimelineServe.swift", "HearthWidgets/WidgetDueSeam.swift", "HearthKit/Sources/HearthKit/Widgets/WidgetKeptTimeline.swift"))
+assert "#if DEBUG\n        WidgetDueSeam.apply(key, to: kept)\n        #endif\n        // A blank tap's reload" in serve and serve.count("WidgetDueSeam") == 1, "the hook isn't Debug only, or not before the rule"
+assert seam.startswith("#if DEBUG\n") and seam.endswith("#endif\n") and seam.count("#if") == seam.count("#endif") == 1 and "isLoopbackStub(home)," in seam and "completion" not in seam and "WidgetKeptTimelines.drawsKept(scheduled: hit.nextReload, now: askedAt)" in serve
+debug = "".join(re.findall(r"#if DEBUG\n(.*?)#endif", keep, re.S)); assert keep.count("func makeDue(") == debug.count("func makeDue(") == 1 and keep.count("func isLoopbackStub(") == debug.count("func isLoopbackStub(") == 1
+swifts = [os.path.join(d, f) for top in ("Hearth", "HearthWidgets", "Shared", "HearthKit/Sources") for d, _, fs in os.walk(top) for f in fs if f.endswith(".swift")]
+assert [p for p in swifts if "tapMatrix.widgetDue" in source(p)] == ["HearthWidgets/WidgetDueSeam.swift"]
+family = {"small": "systemSmall", "medium": "systemMedium", "large": "systemLarge"}
+for g in json.load(open("docs/tap-matrix/cases.json"))["groups"]:
+    for c in g["cases"]:
+        if c["target"]["kind"] == "overdue" and g["id"] != "cpw:overdue": assert c["target"]["widget"].endswith("|" + family[g["seed"]["family"]]) and '"' + c["target"]["widget"].split("|")[0] + '"' in source("Shared/LightsPageStore.swift"), g["id"]
+b = fun("judgeOverdue"); assert b.index('stubPost("/_stub/card-due"') < b.index("let tapping = ") < b.index("tap(p)") < b.index("taken = widget == nil || left?") < b.index("verdict == .pass && !taken") < b.index("var pass = verdict == .pass"), "a tap on a card that kept nothing could pass"
 print("ok   #290: an overdue card reads once for a tap on nothing, and not for the next one")
 # A tile that takes no tap between live ones (#304): its judge, the card's record it goes by, and the app's own words and numbers.
 b = fun("judgeMoved")

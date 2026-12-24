@@ -19,6 +19,9 @@ enum WidgetTimelineServe {
         let askedAt = Date()
         let change = WidgetChange.current(kind: kind)
         nonisolated(unsafe) let completion = completion
+        #if DEBUG
+        WidgetDueSeam.apply(key, to: kept)
+        #endif
         // A blank tap's reload (WidgetKit makes one after every intent): the kept timeline, on its own schedule.
         if WidgetBlankTapStore.stamps.spend(kind: kind, family: size, now: askedAt),
            let hit = kept.kept(key, unchangedAt: change, as: Entry.self),

@@ -24885,14 +24885,13 @@
      "id": "ws:lights-overdue#0",
      "row": "W-ALL-BLANK",
      "target": {
-      "key": "Bedroom, Off",
       "kind": "overdue",
       "own": "states\\.light",
       "said": [
        "WidgetTimeline",
        "after a blank tap, the kept timeline"
       ],
-      "sent": "light.turn_on",
+      "widget": "com.rohit.hearth.lights|systemMedium",
       "x": 0.5,
       "y": 0.02
      }
@@ -24902,7 +24901,6 @@
    "method": "testOverdueLights",
    "ownRead": "^/api/template .*states\\.light",
    "seed": {
-    "confirmAfter": 20,
     "family": "medium",
     "gallery": "Lights",
     "marker": "Kitchen"

@@ -676,9 +676,16 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/_stub/tile-card":
             return self.reply(200, tile_card(parse_qs(u.query).get("size", [""])[0]))
         if p == "/_stub/card-due":
-            if method == "POST":   # ChargePoint's card made overdue: its next read was due so many seconds ago
-                return self.reply(200, {"ok": True}) if set_card_due(time.time() - float((parsed or {}).get("ago", 60))) else self.reply(500, {"error": "not set"})
-            return self.reply(200, {"due": card_due(method=(parse_qs(u.query).get("method") or [None])[0])})
+            # ChargePoint's card made overdue: its next read was due so many seconds ago. "widget": another card, whose time only its extension
+            # keeps; it takes this one over (`WidgetDueSeam`, DEBUG) and then the value is gone.
+            q = parse_qs(u.query)
+            widget = (parsed or {}).get("widget") if method == "POST" else (q.get("widget") or [None])[0]
+            if widget is not None and not re.fullmatch(r"com\.rohit\.hearth\.[a-z]+\|system[A-Z][A-Za-z]+", str(widget)):
+                return self.reply(400, {"error": "no such widget"})
+            key = "tapMatrix.widgetDue." + widget if widget else "cp.widget.nextReadAt"
+            if method == "POST":
+                return self.reply(200, {"ok": True}) if set_card_due(time.time() - float((parsed or {}).get("ago", 60)), key) else self.reply(500, {"error": "not set"})
+            return self.reply(200, {"due": card_due(key, method=(q.get("method") or [None])[0])})
         if p == "/_stub/app-log":
             q = parse_qs(u.query)
             return self.reply(200, app_log(q.get("category", [""])[0], float(q.get("since", ["0"])[0])))

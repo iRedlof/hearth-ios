@@ -99,6 +99,34 @@ struct WidgetKeptTimelineTests {
         #expect(kept.admit(key, now: now.addingTimeInterval(2.5), stamp: "a", as: Int.self) { _ in } == .read)   // and it does read
     }
 
+    #if DEBUG
+    @Test("The tap matrix's overdue time: the tap after it reads by the app's own rule, the next one doesn't")
+    func madeDueByTheTest() {
+        let kept = WidgetKeptTimelines(), key = "lights", past = now.addingTimeInterval(-60)
+        func draws(_ at: Date) -> Bool {
+            kept.kept(key, unchangedAt: "a", as: Int.self).map { WidgetKeptTimelines.drawsKept(scheduled: $0.nextReload, now: at) } ?? false
+        }
+        #expect(!kept.makeDue(key, at: past), "nothing is kept yet")
+        #expect(kept.admit(key, now: now, stamp: "a", as: Int.self) { _ in } == .read)
+        _ = kept.finish([7], nextReload: now.addingTimeInterval(900), for: key, at: now, stamp: "a")
+        #expect(draws(now.addingTimeInterval(1)))
+        #expect(!kept.makeDue(key, at: now.addingTimeInterval(1800)), "a read is never put off")
+        #expect(kept.makeDue(key, at: past))
+        #expect(!draws(now.addingTimeInterval(1)))
+        #expect(kept.kept(key, as: Int.self)?.entries == [7], "only the time changes")
+        #expect(kept.admit(key, now: now.addingTimeInterval(1), stamp: "a", as: Int.self) { _ in } == .read)
+        _ = kept.finish([8], nextReload: now.addingTimeInterval(901), for: key, at: now.addingTimeInterval(1), stamp: "a")
+        #expect(draws(now.addingTimeInterval(3)))
+    }
+
+    @Test("Only the stub on this Mac lets the test set that time")
+    func onlyTheLoopbackStub() {
+        for home in ["https://127.0.0.1:8443", "https://localhost:8443/"] { #expect(WidgetKeptTimelines.isLoopbackStub(home)) }
+        for home in ["http://127.0.0.1:8443", "https://127.0.0.1.example.com", "https://a@127.0.0.1", "https://ha.example.com",
+                     "https://192.168.1.2:8123", "https://127.0.0.1/api", ""] { #expect(!WidgetKeptTimelines.isLoopbackStub(home), "\(home)") }
+    }
+    #endif
+
     @Test("Changed while it read: read again within 30 s at most")
     func reloadAfterAChange() {
         #expect(WidgetKeptTimelines.reload(after: now.addingTimeInterval(900), now: now)

@@ -81,7 +81,7 @@ def MOVED(tile, beside, sides, rounds, ids, waits, **every):
 
 def OVERDUE(x, y, own, category, kept, **waiting):
     """An empty part (x, y of the card) tapped twice, the first time once the card's own read is overdue (TapMatrixEngine `overdue`). `own`: that
-    read's request; `category`, `kept`: the app's log line for a tap that only drew the kept card; `key`, `sent`: what makes Lights wait."""
+    read's request; `category`, `kept`: the app's log line for a tap that only drew the kept card; `widget`: a card that keeps its time in memory."""
     return {"kind": "overdue", "x": x, "y": y, "own": own, "said": [category, kept], **waiting}
 
 
@@ -1966,8 +1966,8 @@ def cases():
         add_group(f"ws:{sid}", method, "widget", dict({"gallery": "Home Alarm", "family": "medium", "marker": "Front door"}, **extra), door_cases(*words),
                   extra={"tellApart": WIDGETS["Home Alarm"]["identity"]})
     # A tap on nothing once the card's own read is overdue (#290): exactly one read, no command; a second one right after reads nothing.
-    add_group("ws:lights-overdue", "testOverdueLights", "widget", {"gallery": "Lights", "family": "medium", "marker": "Kitchen", "confirmAfter": 20},
-              [("W-ALL-BLANK", OVERDUE(0.5, 0.02, "states\\.light", "WidgetTimeline", "after a blank tap, the kept timeline", key="Bedroom, Off", sent="light.turn_on"), expect("noop"))],
+    add_group("ws:lights-overdue", "testOverdueLights", "widget", {"gallery": "Lights", "family": "medium", "marker": "Kitchen"},
+              [("W-ALL-BLANK", OVERDUE(0.5, 0.02, "states\\.light", "WidgetTimeline", "after a blank tap, the kept timeline", widget="com.rohit.hearth.lights|systemMedium"), expect("noop"))],
               extra={"tellApart": WIDGETS["Lights"]["identity"]})
     # #304: Guest mode, beside Corner lamp and under Bedroom fan. Few taps a round, as iOS's drawing uses up part of the 3 s; one round taps twice.
     at, sides = dict(zip(DEMO_FAVOURITES, FAV_IDS)), {"left": "Corner lamp", "top": "Bedroom fan"}
