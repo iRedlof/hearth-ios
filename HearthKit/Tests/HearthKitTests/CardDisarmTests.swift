@@ -44,6 +44,8 @@ struct CardDisarmTests {
         /// iOS answers no call about a notification until this is off again.
         var iosHangs: Bool { get { lock.withLock { hanging } } set { lock.withLock { hanging = newValue } } }
         private var hanging = false
+        /// How long the card's notifications may take, if not as in the app.
+        var alertsHave: Duration?
         private func hangs() async { while iosHangs { try? await Task.sleep(for: .milliseconds(5)) } }
 
         /// The Disarm's own notification, until a Goodnight tells it (QA-224).
@@ -98,6 +100,7 @@ struct CardDisarmTests {
                 self.house.pass($0)
                 try await Task.sleep(for: .milliseconds(3))      // the Goodnight beside it gets its turn
             })
+            if let alertsHave { disarm.alertsHave = alertsHave }
             disarm.began()
             do {
                 let waited = Date()
@@ -990,8 +993,8 @@ struct CardDisarmTests {
 
     enum Before: String, CaseIterable { case nothing, stuckArm, stuckArmAndGoodnightsCheck, goodnightsCheck }
 
-    /// Every call about a notification hangs, with Hearth's own Arm stuck too: the Disarm still leaves, once, and what
-    /// iOS takes much later says how it ended.
+    /// iOS answers no call about a notification before the Disarm has left, with Hearth's own Arm stuck too: it leaves all the
+    /// same, once, without waiting for one (QA-398), and what iOS takes later says how it ended.
     @Test(arguments: Before.allCases) func whateverTheNotificationsDoTheDisarmLeaves(before: Before) async throws {
         await House.quietMac()
         let phone = Self.armed("armed_night")
@@ -1004,17 +1007,23 @@ struct CardDisarmTests {
             _ = try phone.runs.end(id, check: GoodnightArmCheck(arm, home: "home", untold: nil, now: House.tap), confirmed: false, now: House.tap)
         }
         phone.iosHangs = true
-        phone.house.onItsWay = { if $0 == Self.disarmPath { #expect(phone.log.isEmpty && phone.ownLog.isEmpty, "sent before iOS had any") } }
+        phone.alertsHave = .seconds(20)      // a Disarm that waits for them is far too late, on a busy Mac too
+        let tapped = Date()
+        phone.house.onItsWay = {
+            guard $0 == Self.disarmPath else { return }
+            #expect(phone.log.isEmpty && phone.ownLog.isEmpty, "sent before iOS had any")
+            #expect(Date().timeIntervalSince(tapped) < 10, "it waited for a notification")
+            phone.iosHangs = false
+        }
         _ = await phone.disarm()
         #expect(phone.house.services() == [Self.disarm] && phone.state == "disarmed")
-        phone.iosHangs = false
         for _ in 0..<400 where phone.log.isEmpty && phone.ownLog.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
         try await Task.sleep(for: .milliseconds(300))
         #expect(phone.notice == nil && phone.ownNotice == nil, "\(phone.log) \(phone.ownLog)")
     }
 
-    /// Together they have 2 s from the tap on. Waiting for Hearth's own Arm uses the same time, so nothing comes on top of it.
-    @Test(arguments: [false, true]) func theNotificationsShareOneLimit(stuckArm: Bool) async throws {
+    /// Nothing before the Disarm waits for them. Its end does, for what is left of their 2 s from the tap on, and then goes on.
+    @Test(arguments: [false, true]) func onlyTheEndWaitsForTheNotifications(stuckArm: Bool) async throws {
         await House.quietMac()
         final class Last: @unchecked Sendable {
             private let lock = NSLock()
@@ -1027,7 +1036,7 @@ struct CardDisarmTests {
         let card = CardDisarm(store: phone.store, alert: phone.alert, runs: phone.runs, home: "home",
                               alone: .init(entityID: House.panel, alert: phone.ownAlert, runs: phone.ownRuns), now: { phone.house.clock().now }, sleep: {
             phone.house.pass($0)
-            try await Task.sleep(for: .milliseconds(60))      // 40 looks: longer than the notifications have
+            try await Task.sleep(for: .milliseconds(3))
             last.at = Date()
         })
         #expect(card.alertsHave == .seconds(2))
@@ -1035,13 +1044,15 @@ struct CardDisarmTests {
         card.began()
         #expect(try await (card.lateArm(House.panel) != nil) == stuckArm)
         let waited = Date().timeIntervalSince(last.at)
-        #expect(stuckArm ? waited < 1 : (1.5..<3.5).contains(waited), "\(waited)")
+        #expect(waited < 1, "\(waited)")
+        await card.ended(confirmed: true)      // comes back with iOS still silent
+        #expect(phone.log.isEmpty && phone.ownLog.isEmpty)
         phone.iosHangs = false
     }
 
-    /// Once Goodnight's notification tells the Disarm, its own is gone before the Disarm leaves: iOS may end Hearth right after
-    /// that. `waiting`: Goodnight's check was there already; else it comes with Hearth's own Arm.
-    @Test(arguments: [false, true]) func toldByGoodnightItsOwnGoesBeforeItLeaves(waiting: Bool) async throws {
+    /// Once Goodnight's notification tells the Disarm, its own goes, also if iOS ends Hearth before the Disarm has ended.
+    /// `waiting`: Goodnight's check was there already; else it comes with Hearth's own Arm.
+    @Test(arguments: [false, true]) func toldByGoodnightItsOwnGoes(waiting: Bool) async throws {
         let phone = Self.armed("armed_night")
         if waiting {
             let id = try #require(try phone.runs.begin(now: House.tap)).id
@@ -1055,8 +1066,14 @@ struct CardDisarmTests {
                               alone: .init(entityID: House.panel, alert: phone.ownAlert, runs: phone.ownRuns), now: { phone.house.clock().now })
         card.began()
         #expect(try await (card.lateArm(House.panel) == nil) == waiting)
+        // The Disarm doesn't wait for them, so they may still be on their way.
+        for _ in 0..<1_000 {
+            if try phone.notice == Self.couldnt && phone.ownNotice == nil && phone.ownRuns.check() == nil { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
         #expect(phone.notice == Self.couldnt && phone.ownNotice == nil)
-        #expect(try phone.runs.check()?.disarm != nil && phone.ownRuns.check() == nil)
+        #expect(try phone.runs.check()?.disarm != nil)
+        #expect(try phone.ownRuns.check() == nil)
     }
 
     /// Taken away late, only the check it was meant for goes.
