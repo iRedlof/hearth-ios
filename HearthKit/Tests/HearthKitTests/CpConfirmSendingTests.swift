@@ -260,6 +260,41 @@ struct CpConfirmSendingTests {
         }
     }
 
+    /// QA-416: Stop, and Join + Auto as one request: a new id after an end ChargePoint never confirmed, the same after no answer.
+    @Test(arguments: [(CpConfirmKind.stop, CpConfirmAnswer.choose(.perform("stop"))), (.join, .choose(.setAuto(.join)))])
+    func tryAgainAfterAnUnconfirmedEndIsNewForStopAndJoinWithAuto(kind: CpConfirmKind, answer: CpConfirmAnswer) throws {
+        guard case .choose(let step) = answer else { return }
+        for (end, retry) in [(CpConfirmSendEnd.failed(CP_ACTION_UNCERTAIN), false), (.unsettled, true)] {
+            let book = MemoryBook()
+            book.records[.widget] = try CpPendingConfirmTests.open(kind)
+            #expect(book.book.answer(.widget, token: Self.token, answer: answer, now: Self.at(2), runId: "run-1",
+                                     requestIds: [Self.requestId]) == .send(step, origin: Self.origin))
+            book.book.finish(.widget, token: Self.token, runId: "run-1", end: end, now: Self.at(8))
+            let deadline = try #require(book.records[.widget]?.sending?.deadline)
+            let again = book.book.answer(.widget, token: Self.token, answer: answer, now: deadline, runId: "run-2", requestIds: ["new"])
+            #expect(again == (retry ? .retry(step, origin: Self.origin) : .send(step, origin: Self.origin)))
+            #expect(book.records[.widget]?.sending?.requestIds == [retry ? Self.requestId : "new"])
+        }
+    }
+
+    /// The written no-answer step stays as it is once stale and over a refresh of the same state; a new state replaces it.
+    @Test func theLiveActivitysWrittenNoAnswerStepStandsUntilTheStateChanges() throws {
+        let now = CpCardModelTests.now, until = now.addingTimeInterval(300)
+        let shown = try #require(cpLiveContent(CpCardSurfaceParityTests.state("ACCEPT_PENDING"), origin: "fixture", checkedAt: now))
+        let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:accept", origin: "fixture", token: "t", until: until))
+        let ended = try #require(cpLiveFailedContent(shown: working, answer: "perform:accept", token: "t", until: until, line: CP_ACTION_UNCERTAIN))
+        for stale in [false, true] {
+            #expect(cpLiveDrawn(ended, stale: stale) == ended)
+        }
+        for at in [now.addingTimeInterval(20), until.addingTimeInterval(20)] {
+            let kept = cpLiveKeepingWorking(shown, over: ended, running: false, now: at)
+            #expect(kept.pendingStep == ended.pendingStep)
+            #expect(CpCardModel.live(kept, account: nil, now: now).caption?.text == cpCardNoAnswerCaption)
+        }
+        let held = try #require(cpLiveContent(CpCardSurfaceParityTests.state("PENDING_PLUG_IN"), origin: "fixture", checkedAt: now))
+        #expect(cpLiveKeepingWorking(held, over: ended, running: false, now: now).pendingStep == nil)
+    }
+
     @Test func tryAgainOnACardThatChangedSendsNothing() throws {
         let book = MemoryBook()
         try Self.answeredJoin(book)
