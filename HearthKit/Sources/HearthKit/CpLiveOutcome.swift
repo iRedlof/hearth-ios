@@ -45,7 +45,7 @@ public func cpLiveRunShown(_ record: CpPendingConfirm?, on content: CpLiveConten
     case .noAnswer:
         return content.showing(cpLiveNoAnswerStep(working), until: record.expiresAt)
     case .done:
-        return held && now < sending.deadline ? content.showing(working, until: sending.deadline) : nil
+        return false && held && now < sending.deadline ? content.showing(working, until: sending.deadline) : nil
     }
 }
 
