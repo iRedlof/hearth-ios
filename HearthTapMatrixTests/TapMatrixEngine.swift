@@ -5313,6 +5313,7 @@ final class TapMatrix {
     /// From when on the new key could come, when that isn't the tap before (`tapWhenRead`).
     private var newKeyFrom: Double?
     /// The last look of `waitDrawn`: its start, its end, and the word it saw.
+    private var oldRoundEnd: Int?   // the log's length at the last old-drawing round's last read
     private var seenFrom: Double?, seenDrawnAt: Double?, seenWord: String?
     /// What `alertSaid` read of Hearth's notification after the last tap.
     private var alertNote: String?
@@ -7472,6 +7473,173 @@ final class TapMatrix {
 }
 
 /// Widget placement from Hearth's page of the gallery (as `HomeWidgetPlacement`, for any title).
+// MARK: - The update: a card drawn by TestFlight 101, tapped after the new version is installed over it
+
+/// Started by old-drawing.sh alone, never by a run: it is in no list of cases. The Mac installs one of exactly two apps when asked
+/// (TAPMATRIX_INSTALL) and answers with what is installed then, by the files' own hash: both apps carry the same version number.
+/// Between that installation and the tap nothing opens Hearth and nothing asks the card for anything.
+extension TapMatrix {
+    struct OldDrawing {
+        let name: String, house: [String: String], key: String
+        /// What the old key says, once; nil: it only reads the house again.
+        let service: String?
+        /// What that command makes of the house, and the key the card then has in this one's place. Refused, the card keeps `key`.
+        let after: [String: String], then: String
+    }
+
+    static let oldDrawings = [
+        OldDrawing(name: "Arm home", house: ["alarm_control_panel": "disarmed"], key: "Arm home", service: "alarm_control_panel.alarm_arm_home", after: ["alarm_control_panel": "armed_home"], then: "Disarm"),
+        OldDrawing(name: "Disarm", house: ["alarm_control_panel": "armed_home"], key: "Disarm", service: "alarm_control_panel.alarm_disarm", after: ["alarm_control_panel": "disarmed"], then: "Arm home"),
+        OldDrawing(name: "Close", house: ["cover": "open"], key: "Close Garage", service: "cover.close_cover", after: ["cover": "closed"], then: "Open Garage"),
+        OldDrawing(name: "Check again", house: ["alarm_control_panel": "armed_home"], key: "Check again", service: nil, after: [:], then: "Disarm"),
+    ]
+
+    /// What one round saw. `redrawn`: the card's drawings begun from the installation to the tap; nil: that log couldn't be read.
+    struct OldTap {
+        var redrawn: [Double]?, sent: [String]?, opens: [String] = [], front = "springboard", reads = 0, turns: Int?, showsNow = false
+    }
+
+    /// The written expectation (pure, self-tested). Pass: exactly the old key's own command, once; or refused, nothing sent, and the card then
+    /// shows the house as it is. Anything else that went out is WRONG, also where the drawing wasn't proven old.
+    static func oldDrawingFault(_ want: OldDrawing, _ got: OldTap) -> String? {
+        guard let sent = got.sent else { return "NOT PROVEN: the home's log couldn't be read" }
+        let mine = want.service.map { [$0] } ?? []
+        if !sent.isEmpty, sent != mine { return "WRONG COMMAND: the old key '\(want.key)' sent \(sent), at most \(mine) was right" }
+        if got.front != "springboard" || !got.opens.isEmpty { return "WRONG: the old key '\(want.key)' opened \(got.opens), in front: \(got.front)" }
+        guard let redrawn = got.redrawn else { return "NOT PROVEN: whether the card was drawn again before the tap couldn't be read" }
+        guard redrawn.isEmpty else { return "NOT PROVEN: iOS drew the card again before the tap (\(redrawn.count) times)" }
+        if want.service == nil {
+            guard let turns = got.turns else { return "NOT PROVEN: Hearth's count of taps on 'Check again' couldn't be read" }
+            guard turns == 1 else { return turns == 0 ? "FAILED: 'Check again' did nothing: Hearth counted no tap" : "FAILED: Hearth counted \(turns) taps on 'Check again' for one" }
+            guard got.reads > 0 else { return "FAILED: 'Check again' didn't read the house" }
+        }
+        return got.showsNow ? nil : "FAILED: \(sent.isEmpty ? "nothing was sent and" : "\(sent) went out, but") the card doesn't show the house as it is now"
+    }
+
+    static func oldDrawingSelfTest() -> String? {
+        let arm = oldDrawings[0], check = oldDrawings[3], armed = "alarm_control_panel.alarm_arm_home"
+        func said(_ w: OldDrawing, _ change: (inout OldTap) -> Void) -> String {
+            var t = OldTap(redrawn: [], sent: w.service.map { [$0] } ?? [], reads: 1, turns: 1, showsNow: true); change(&t)
+            return oldDrawingFault(w, t).map { String($0.prefix { $0 != ":" }) } ?? "passed"
+        }
+        let cases: [(String, String)] = [
+            (said(arm) { _ in }, "passed"), (said(arm) { $0.sent = [] }, "passed"), (said(check) { _ in }, "passed"),
+            (said(arm) { $0.sent = [armed, armed] }, "WRONG COMMAND"), (said(arm) { $0.sent = ["alarm_control_panel.alarm_disarm"] }, "WRONG COMMAND"),
+            (said(check) { $0.sent = ["alarm_control_panel.alarm_disarm"] }, "WRONG COMMAND"), (said(arm) { $0.sent = [armed, armed]; $0.redrawn = [1] }, "WRONG COMMAND"),
+            (said(arm) { $0.redrawn = [1] }, "NOT PROVEN"), (said(arm) { $0.redrawn = nil }, "NOT PROVEN"), (said(arm) { $0.sent = nil }, "NOT PROVEN"),
+            (said(arm) { $0.sent = []; $0.showsNow = false }, "FAILED"), (said(arm) { $0.showsNow = false }, "FAILED"), (said(arm) { $0.front = "hearth" }, "WRONG"), (said(arm) { $0.opens = ["hearth://alarm"] }, "WRONG"),
+            (said(check) { $0.turns = 0 }, "FAILED"), (said(check) { $0.turns = 2 }, "FAILED"), (said(check) { $0.turns = nil }, "NOT PROVEN"), (said(check) { $0.reads = 0 }, "FAILED"),
+        ]
+        return cases.firstIndex { $0.0 != $0.1 }.map { "old drawing, example \($0): \(cases[$0].0), not \(cases[$0].1)" }
+    }
+
+    private static let alarmKind = "com.rohit.hearth.alarm", oldEntities = ["alarm_control_panel": "alarm_control_panel.home_alarm", "cover": "cover.garage_door"]
+
+    func runOldDrawings() {
+        let method = "testOldDrawing"
+        defer { finish(method: method) }
+        methodMark = UUID().uuidString; runningGroup = "update:old-drawing"
+        if let fault = Self.oldDrawingSelfTest() ?? loadApps() { return record(gid: runningGroup, row: "*", target: "set-up", pass: false, detail: "HARNESS FAULT: \(fault)") }
+        guard let desk = ProcessInfo.processInfo.environment["TAPMATRIX_INSTALL"].map(URL.init(fileURLWithPath:)) else {
+            return record(gid: runningGroup, row: "*", target: "set-up", pass: false, detail: "HARNESS FAULT: TAPMATRIX_INSTALL isn't set")
+        }
+        for want in Self.oldDrawings {
+            currentCase = "update:\(want.name)"
+            NSLog("TAPMATRIX-EXPECTED %@: %@, nothing else, nothing opened; the card then has %@; or refused, nothing sent, and the card is drawn again as the house is", want.name, want.service.map { $0 + " exactly once" } ?? "no command, one read of the house, one tap counted", want.then)
+            let said = oldRound(want, desk: desk)
+            record(gid: runningGroup, row: "W-UPDATE-OLDKEY", target: want.name, pass: said.fault == nil, detail: said.fault ?? said.detail)
+            if said.fault?.hasPrefix("WRONG") == true { return NSLog("TAPMATRIX-STOP a wrong command or an opened app: no further round") }
+        }
+    }
+
+    /// One of the two apps, by its name on the desk; nil: it is installed, proven by its hash.
+    private func install(_ which: String, desk: URL) -> String? {
+        let id = UUID().uuidString, answer = desk.appendingPathComponent("done-\(id).json")
+        do { try Data("\(id) \(which)".utf8).write(to: desk.appendingPathComponent("ask"), options: .atomic) } catch { return "the Mac couldn't be asked: \(error.localizedDescription)" }
+        let until = Date().addingTimeInterval(180)
+        while Date() < until {
+            if let data = try? Data(contentsOf: answer), let said = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {   // unreadable: not there yet
+                return said["installed"] as? String == which ? nil : "the \(which) app isn't what is installed: \(said)"
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return "the Mac didn't install the \(which) app in 180 s"
+    }
+
+    private func oldRound(_ want: OldDrawing, desk: URL) -> (fault: String?, detail: String) {
+        let begun = oldRoundEnd ?? caseStart(); oldRoundEnd = nil   // where the round before stopped reading: what came since then is seen here
+        func open(_ why: String) -> (String?, String) { ("NOT PROVEN, not tapped: \(why)", "") }
+        func states(_ s: [String: String]) -> [String: [String: String]] { Dictionary(uniqueKeysWithValues: s.compactMap { kind, state in Self.oldEntities[kind].map { ($0, ["state": state]) } }) }
+        let house = states(want.house), after = want.service.map { [$0: states(want.after)] } ?? [:]
+        guard house.count == want.house.count, postStage(["stage": "B-idle", "haPatch": house, "afterService": after]) else { return open("the home didn't take the round's state") }
+        if let why = install("old", desk: desk) { return open(why) }
+        let app = launch(["-oldStub", config.stub.absoluteString], appearance: .dark, demoHouse: false)
+        Thread.sleep(forTimeInterval: 4); answerHearthPermissions(wait: 1); app.terminate(); home()
+        widgetFamily = "medium"; widgetFault = nil; widgetAt = nil; widgetIdentity = []; tellApart = []
+        var frame = findWidget(marker: "Front door")
+        if frame == nil, widgetFault == nil {
+            var placedAt: CGRect?
+            if let sent = sentWhile({ placedAt = Self.placed(add: { TapMatrixPlacement.add(galleryTitle: "Home Alarm", page: $0) }, find: { self.home(); return self.findWidget(marker: "Front door") }) }) { return ("WRONG COMMAND: \(sent)", "") }
+            frame = placedAt
+        }
+        guard let card = frame, notHearths(card) == nil else { return open("the old version's Alarm card isn't on the Home Screen") }
+        let first = want.service == nil ? "Disarm" : want.key
+        guard drawn(first, in: card, for: 40) else { return open("the old version doesn't draw '\(first)': \(liveLabels(in: card))") }
+        if want.service == nil {   // the home out of reach: the old panel says "Check again"
+            guard postStage(["stage": "B-idle", "ha": 500, "haPatch": house]), let arrow = button("Check again", in: card, nth: 0) else { return open("the home couldn't be put out of reach") }
+            tap(CGPoint(x: arrow.frame.midX, y: arrow.frame.midY))
+            guard drawn("Check again", in: card, for: 40, count: 2) else { return open("the old panel doesn't say 'Check again': \(liveLabels(in: card))") }
+        }
+        // At rest: no drawing of the old version may still be on its way.
+        let quiet = Date().timeIntervalSince1970; Thread.sleep(forTimeInterval: 8)
+        guard let late = appSaid(category: "StepTiming", words: "STEP provider.start", since: quiet), late.isEmpty else { return open("the old version still draws, or its log can't be read") }
+        if want.service == nil, !postStage(["stage": "B-idle", "haPatch": house]) { return open("the home couldn't be brought back") }
+        let before = provenLog(since: begun), early = before.commands.map { $0.0 } + before.services
+        guard early.isEmpty, before.opens.isEmpty else { return ("WRONG COMMAND before the tap: sent \(early), opened \(before.opens)", "") }
+        guard before.readable, before.unproven == nil else { return open("what was sent before the tap isn't known: \(before.unproven ?? "the log can't be read")") }
+        let countBefore = want.service == nil ? turnsCounted() : 0, seq = before.end, from = Date().timeIntervalSince1970
+        if let why = install("new", desk: desk) { return open(why) }
+        let there = Date()
+        readCache = nil
+        guard frontmost() == "springboard", let key = button(want.key, in: card, nth: want.service == nil ? 1 : nil) else { return open("the old key isn't drawn any more: \(liveLabels(in: card))") }
+        let at = CGPoint(x: key.frame.midX, y: key.frame.midY)
+        Render.shot("tapmatrix__update__\(want.name.replacingOccurrences(of: " ", with: "-"))__before", group: "tap-matrix", reached: want.name, shows: "drawn by the old version, the new one installed", source: "SpringBoard")
+        let tapped = Date().timeIntervalSince1970
+        tap(at)
+        var got = OldTap()
+        let until = Date().addingTimeInterval(25)
+        // Drawn by the new version, from what the home says now: a drawing begun after the tap has ended, and the card shows the house's state.
+        repeat {
+            Thread.sleep(forTimeInterval: 1)
+            let went = want.service == nil || !stubLog(since: seq).services.isEmpty   // refused: the same key again, from the house as it still is
+            got.showsNow = drawn(went ? want.then : want.key, in: card, for: 0) && !(appSaid(category: "StepTiming", words: "STEP provider.done", since: tapped) ?? []).isEmpty
+        } while !got.showsNow && Date() < until
+        Thread.sleep(forTimeInterval: 5)   // a second command would come by now
+        let log = provenLog(since: seq); oldRoundEnd = log.readable ? log.end : nil
+        got.sent = log.readable && log.unproven == nil ? log.commands.map { $0.0 } + log.services : (log.commands.isEmpty && log.services.isEmpty ? nil : log.commands.map { $0.0 } + log.services)
+        got.opens = log.opens; got.front = frontmost()
+        got.reads = log.entries.filter { ($0["path"] as? String ?? "").hasPrefix("/api/states") && ($0["t"] as? Double ?? 0) > tapped }.count
+        got.redrawn = appSaid(category: "StepTiming", words: "STEP provider.start", since: from)?.filter { $0 < tapped }
+        if want.service == nil, let countBefore, let now = turnsCounted() { got.turns = now - countBefore }
+        Render.shot("tapmatrix__update__\(want.name.replacingOccurrences(of: " ", with: "-"))__after", group: "tap-matrix", reached: want.name, shows: "after the tap", source: "SpringBoard")
+        let detail = String(format: "installed %.1f s before the tap at %.1f,%.1f; sent %@, %d reads, card now: %@", tapped - there.timeIntervalSince1970, at.x, at.y, "\(got.sent ?? ["not read"])", got.reads, "\(liveLabels(in: card).prefix(12))")
+        return (Self.oldDrawingFault(want, got).map { "\($0) (\(detail))" }, "\(got.sent?.isEmpty == false ? "sent once" : want.service == nil ? "read again" : "refused, nothing sent"); \(detail)")
+    }
+
+    private func drawn(_ key: String, in card: CGRect, for seconds: Double, count: Int = 1) -> Bool {
+        let until = Date().addingTimeInterval(seconds)
+        repeat {
+            readCache = nil
+            if labels(in: card).filter({ $0.isButton && $0.label == key }).count == count { return true }
+            Thread.sleep(forTimeInterval: 0.5)
+        } while Date() < until
+        return false
+    }
+
+    /// How often Hearth counted a tap on one of the Alarm card's "Check again" keys; nil: not read.
+    private func turnsCounted() -> Int? { stubGet("/_stub/turns?kind=" + Self.alarmKind)?["turns"] as? Int }
+}
+
 @MainActor enum TapMatrixPlacement {
     /// On a full page the long press lands on a widget and opens its menu (run O, testWidget08: "Remove Widget",
     /// "Edit Home Screen"). Its "Edit Home Screen", by that exact label and only beside "Remove Widget", starts the

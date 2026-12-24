@@ -778,6 +778,12 @@ class Handler(BaseHTTPRequestHandler):
             card, asking = (q.get("card") or [None])[0], (q.get("method") or [None])[0]
             return self.reply(200, {kind: blank_taps(key, asking) if kind in DATA["catchers"] else None
                                     for kind, key in (("widget", "widget.blankTaps"), ("chargePoint", "cp.widget.blankTaps")) if card in (None, kind)})
+        if p == "/_stub/turns":   # Hearth's own count of the taps on a card's "Check again" (RefreshTurns); null: not read
+            kind = (parse_qs(u.query).get("kind") or [""])[0]
+            if not re.fullmatch(r"com\.rohit\.hearth\.[a-z]+", kind):
+                return self.reply(400, {"error": "no such widget"})
+            turns = blank_taps("widget.refreshTurns." + kind)
+            return self.reply(200, {"turns": turns if isinstance(turns, int) else None})
         if p == "/_stub/tile-card":
             return self.reply(200, tile_card(parse_qs(u.query).get("size", [""])[0]))
         if p == "/_stub/card-due":

@@ -4464,6 +4464,12 @@ final class TapMatrixTests: XCTestCase {
         try TapMatrix(config: config).run(method: method)
     }
 
+    /// The update from TestFlight 101: started by old-drawing.sh alone, in no list of cases, so no run taps it.
+    func testOldDrawing() throws {
+        guard ProcessInfo.processInfo.environment["TAPMATRIX_INSTALL"] != nil, let config = TapMatrix.Config.load() else { throw XCTSkip("only for old-drawing.sh") }
+        try TapMatrix(config: config).runOldDrawings()
+    }
+
     /// The locator rule (review): a locator that matches more than one element is an error.
     func testSelfResolver() {
         XCTAssertNil(TapMatrix.resolverSelfTest())
@@ -5542,6 +5548,7 @@ final class TapMatrixTests: XCTestCase {
     func testSelfNear() {
         XCTAssertNil(NearPoints.selfTest())
         XCTAssertNil(IslandPicture.selfTest())
+        XCTAssertNil(TapMatrix.oldDrawingSelfTest())
         // A card with a rail is read right of it; the Beacon's open step has none and is read whole.
         func card(rail: UInt8) -> TapMatrix.CardPicture {
             let w = 1050, h = 492
