@@ -73,6 +73,16 @@ final class CpLayoutProbe: @unchecked Sendable {
     func content(_ name: String, height: CGFloat) { lock.lock(); contents[name] = height; lock.unlock() }
     func room(_ name: String, height: CGFloat) { lock.lock(); rooms[name] = height; lock.unlock() }
 
+    /// How far a box's content reaches past its room; nil when it wasn't laid out.
+    func overflow(_ name: String) -> CGFloat? {
+        lock.lock(); defer { lock.unlock() }
+        guard let content = contents[name], let room = rooms[name] else { return nil }
+        return max(0, content - room)
+    }
+
+    /// The boxes laid out, by name.
+    func boxes() -> Set<String> { lock.lock(); defer { lock.unlock() }; return Set(contents.keys) }
+
     /// The lines seen and every flag (category, then "context [category] what"), once laid out.
     func result() -> (lines: Int, flags: [(category: String, line: String)]) {
         lock.lock(); defer { lock.unlock() }
@@ -215,7 +225,67 @@ struct CpFitAuditScreen: View {
     }
 
     @MainActor static func run() -> String {
-        controlRun ? runControls() : runFixtures()
+        if setupRun { return runSetup() }
+        return controlRun ? runControls() : runFixtures()
+    }
+
+    /// `-cpFitAuditSetup`: the brain's two setup cards only (QA-399).
+    static var setupRun: Bool { ProcessInfo.processInfo.arguments.contains("-cpFitAuditSetup") }
+    static let setupSizes = [CGSize(width: 292, height: 141), CGSize(width: 338, height: 158)]
+
+    /// Both setup sentences at every card text size and every Dynamic Type size, each beside the same card with the
+    /// header it had before QA-399 (no brain origin: neither time nor ↻). `worse` counts the layouts whose body reaches
+    /// further past its room than that one's, so whose key is cut more. One line per layout in `cp-fit-audit-setup.txt`.
+    @MainActor static func runSetup() -> String {
+        var checked = 0, worse = 0, unread = 0, beforeCut = 0
+        var forms: [CpHeaderForm: Int] = [:]
+        var rows: [String] = [], normal: [String] = []
+        let cards = ParityCatalog.chargePointCards(now: Date()).filter { ["brain_signed_out", "brain_no_location"].contains($0.id) }
+        for fixture in cards {
+            var before = fixture.card
+            before.brainOrigin = nil
+            for size in setupSizes {
+                for textSize in CardTextSize.allCases {
+                    for type in DynamicTypeSize.allCases {
+                        let context = "\(fixture.id) \(Int(size.width))x\(Int(size.height)) \(textSize.rawValue) \(type)"
+                        let now = setupProbe(fixture.card, size: size, textSize: textSize, type: type)
+                        let old = setupProbe(before, size: size, textSize: textSize, type: type)
+                        checked += 1
+                        guard let reach = now.overflow("body"), let oldReach = old.overflow("body"),
+                              let form = CpHeaderForm.allCases.first(where: { now.boxes().contains("header-\($0.rawValue)") }) else {
+                            unread += 1; rows.append("\(context) not laid out"); continue
+                        }
+                        forms[form, default: 0] += 1
+                        if oldReach > 0 { beforeCut += 1 }
+                        if reach > oldReach + setupTolerance { worse += 1 }
+                        if type == .large, textSize == .normal { normal.append(form.rawValue) }
+                        rows.append(String(format: "%@ %@ past %.1f before %.1f", context, form.rawValue, reach, oldReach))
+                    }
+                }
+            }
+        }
+        let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("cp-fit-audit-setup.txt")
+        do { try rows.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8) }
+        catch { NSLog("[CpFitAudit] cannot write %@: %@", file.path, error.localizedDescription) }
+        let drawn = CpHeaderForm.allCases.map { "\($0.rawValue)=\(forms[$0] ?? 0)" }.joined(separator: " ")
+        return "checked=\(checked) cards=\(cards.count) unread=\(unread) worse=\(worse) beforeCut=\(beforeCut) \(drawn) "
+            + "normal=\(normal.joined(separator: ","))"
+    }
+
+    private static let setupTolerance: CGFloat = 0.5
+
+    @MainActor private static func setupProbe(_ card: CpSnapshot, size: CGSize, textSize: CardTextSize,
+                                              type: DynamicTypeSize) -> CpLayoutProbe {
+        let probe = CpLayoutProbe(context: "setup")
+        let view = CpBeaconView(card)
+            .cardStyle(CardStyle(background: .status, textSize: textSize, smallPrint: true))
+            .environment(\.panelSize, .medium)
+            .environment(\.dynamicTypeSize, type)
+            .environment(\.cpLayoutProbe, probe)
+            .widgetContainer(size: size)
+        _ = ImageRenderer(content: view).uiImage
+        return probe
     }
 
     /// The negative controls, each built to raise one flag: a line drawn wider than its frame
