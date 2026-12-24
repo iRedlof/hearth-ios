@@ -9,8 +9,6 @@ import Testing
 struct GoodnightNoticeWaitTests {
     typealias House = GoodnightHouse
     private static let night = "/api/services/alarm_control_panel/alarm_arm_night"
-    private static let limit = Duration.milliseconds(400)
-
     private final class Noted<Value: Sendable>: @unchecked Sendable {
         private let lock = NSLock()
         private var stored: Value
@@ -19,34 +17,69 @@ struct GoodnightNoticeWaitTests {
         func change(_ body: (inout Value) -> Void) { lock.withLock { body(&stored) } }
     }
 
-    /// iOS takes no notice until the run is over. The Goodnight's own notices share one limit and the garages' another here,
-    /// as each is made alone; the app gives both the same one (`theAppGivesTheRunOneWait`).
+    /// Notices that iOS answers only once the Arm has gone. If none of that happens for a long while, it answers them all, and `waitedFor`
+    /// says that the Arm waited for them: no clock decides, so a busy Mac can't.
+    private final class SlowIos: @unchecked Sendable {
+        private let lock = NSLock()
+        private var (released, gaveUp, names) = (false, false, Set<String>())
+        var waitedFor: Bool { lock.withLock { gaveUp } }
+        var asked: Set<String> { lock.withLock { names } }
+        func armLeft() { lock.withLock { released = true } }
+        func takes(_ name: String) async {
+            lock.withLock { _ = names.insert(name) }
+            for _ in 0..<4_000 {
+                if lock.withLock({ released }) { return }
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            lock.withLock { if !released { (released, gaveUp) = (true, true) } }
+        }
+    }
+
+    /// iOS takes no notice until the Arm has gone. All the run's notices share one short wait here; each one's own limit is so
+    /// long that a notice waiting on that would never let the Arm go.
     @Test(arguments: [["cover.test_left"], ["cover.test_left", "cover.test_right"]])
     func theArmLeavesInTimeHoweverManyNoticesIosIsSlowWith(garages: [String]) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("goodnight-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let house = House(garages.map { House.cover($0, "open", name: $0) } + House.secure)
         let store = GoodnightRunStore(directory: folder), clock = house.clock(), ha = house.haConfig(doors: garages, garage: nil)
-        let armedAfter = Noted<Duration?>(nil), over = Noted(false)
-        let hangs: @Sendable () async -> Void = { for _ in 0..<4_000 where !over.value { try? await Task.sleep(for: .milliseconds(5)) } }
-        var own = GoodnightAlert(show: { _, _ in await hangs() }, remove: {})
-        var doors = GoodnightGarageAlert(show: { _, _ in await hangs() }, remove: {})
-        (own.scheduleLimit, doors.limit) = (Self.limit, Self.limit)
-        await House.quietMac()
+        let ios = SlowIos(), waits = NoticeWaits(.milliseconds(50)), usedUp = Noted(false), armedAfter = Noted<Duration?>(nil)
+        var own = GoodnightAlert(show: { _, _ in await ios.takes("own") }, remove: {})
+        var doors = GoodnightGarageAlert(show: { _, _ in await ios.takes("garages") }, remove: {})
+        (own.scheduleLimit, doors.limit) = (.seconds(600), .seconds(600))
         let began = ContinuousClock.now
         house.onItsWay = {
             guard $0 == Self.night else { return }
             armedAfter.value = began.duration(to: .now)
-            over.value = true
+            usedUp.value = waits.isUsedUp
+            ios.armLeft()
         }
-        _ = await own.covering(clock, home: "home", store: store, steps: GoodnightRuntime.steps(config: GoodnightConfig(enabled: true), haConfig: ha)) { [doors] ours, open in
-            await house.run(ha: ha, clock: clock, ours: ours, open: open, watch: doors.watch(home: "home", store: store))
+        _ = await own.covering(clock, home: "home", store: store, steps: GoodnightRuntime.steps(config: GoodnightConfig(enabled: true), haConfig: ha), waits: waits) { [doors] ours, open in
+            await house.run(ha: ha, clock: clock, ours: ours, open: open, watch: doors.watch(home: "home", store: store, waits: waits))
         }
-        over.value = true
+        ios.armLeft()
         #expect(house.services().filter { $0 == "cover/close_cover" }.count == garages.count && house.isArmed)
+        #expect(!ios.waitedFor, "the Arm left before iOS had answered any of them")
+        #expect(usedUp.value, "and the one wait they share was over by then, so none after it was waited for")
         let after = try #require(armedAfter.value)
         print("QA-407: \(garages.count) garage(s): the Arm left after \(after)")
-        #expect(after < Self.limit * 3, "two limits at most, not one for each notice: \(after)")
+    }
+
+    /// 2 s in all. Used up, a notice still goes to iOS, and nothing waits for it, also if iOS never answers.
+    @Test func aUsedUpWaitWaitsForNothing() async {
+        #expect(!NoticeWaits().isUsedUp && NoticeWaits().left == .seconds(2))
+        let waits = NoticeWaits(.milliseconds(20)), ios = SlowIos()
+        await waits.wait { await ios.takes("first") }
+        let left = waits.left
+        #expect(waits.isUsedUp)
+        for name in ["second", "third"] {
+            await waits.wait { await ios.takes(name) }
+            #expect(waits.left == left, "a wait for the \(name) would have counted")
+        }
+        #expect(!ios.waitedFor)
+        for _ in 0..<2_000 where ios.asked.count < 3 { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(ios.asked == ["first", "second", "third"], "each went to iOS")
+        ios.armLeft()
     }
 
     /// As the app runs it: Goodnight's own notice, two garages' and the one that ends an earlier Disarm share one wait of 2 s.
@@ -58,34 +91,33 @@ struct GoodnightNoticeWaitTests {
         let store = GoodnightRunStore(directory: folder), disarms = GoodnightRunStore(directory: folder.appendingPathComponent("Disarm"))
         let clock = house.clock(), ha = house.haConfig(doors: garages, garage: nil)
         _ = try disarms.disarmAlone(House.panel, home: "home", now: House.tap.addingTimeInterval(-20))
-        let armedAfter = Noted<Duration?>(nil), over = Noted(false), asked = Noted<Set<String>>([])
-        let hangs: @Sendable (String) async -> Void = { name in
-            asked.change { $0.insert(name) }
-            for _ in 0..<6_000 where !over.value { try? await Task.sleep(for: .milliseconds(5)) }
-        }
-        let own = GoodnightAlert(show: { _, _ in await hangs("own") }, remove: { await hangs("own") })
-        let disarm = GoodnightAlert(show: { _, _ in await hangs("disarm") }, remove: { await hangs("disarm") })
-        let doors = GoodnightGarageAlert(show: { _, _ in await hangs("garages") }, remove: { await hangs("garages") })
+        let ios = SlowIos(), usedUp = Noted(false), armedAfter = Noted<Duration?>(nil)
+        var own = GoodnightAlert(show: { _, _ in await ios.takes("own") }, remove: { await ios.takes("own") })
+        var disarm = GoodnightAlert(show: { _, _ in await ios.takes("disarm") }, remove: { await ios.takes("disarm") })
+        var doors = GoodnightGarageAlert(show: { _, _ in await ios.takes("garages") }, remove: { await ios.takes("garages") })
+        // A notice that waited on its own limit, not on the shared wait, would never let the Arm go.
+        (own.scheduleLimit, disarm.scheduleLimit, doors.limit) = (.seconds(600), .seconds(600), .seconds(600))
         let waits = NoticeWaits()
-        await House.quietMac()
         let began = ContinuousClock.now
         house.onItsWay = {
             guard $0 == Self.night else { return }
             armedAfter.value = began.duration(to: .now)
-            over.value = true
+            usedUp.value = waits.isUsedUp
+            ios.armLeft()
         }
-        _ = await own.covering(clock, home: "home", store: store, steps: GoodnightRuntime.steps(config: GoodnightConfig(enabled: true), haConfig: ha), waits: waits) { ours, open in
+        _ = await own.covering(clock, home: "home", store: store, steps: GoodnightRuntime.steps(config: GoodnightConfig(enabled: true), haConfig: ha), waits: waits) { [doors, disarm] ours, open in
             await house.run(ha: ha, clock: clock, ours: ours, open: open, watch: doors.watch(home: "home", store: store, waits: waits),
                             willArm: { await disarm.superseded(store: disarms, now: clock.now, waits: waits) })
         }
-        over.value = true
+        ios.armLeft()
         let all: Set = ["own", "disarm", "garages"]      // one that nothing waits for may begin after the run
-        for _ in 0..<2_000 where asked.value != all { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(asked.value == all, "iOS was slow with each of them")
+        for _ in 0..<2_000 where ios.asked != all { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(ios.asked == all, "iOS was slow with each of them")
         #expect(house.services().filter { $0 == "cover/close_cover" }.count == 2 && house.isArmed)
         let after = try #require(armedAfter.value)
         print("QA-407: all notices, one wait of 2 s: the Arm left after \(after)")
-        #expect(after >= .milliseconds(1_950) && after < .milliseconds(3_000), "once 2 s, and what this Mac adds: \(after)")
+        #expect(after >= .milliseconds(1_950), "it gave them their 2 s: \(after)")
+        #expect(!ios.waitedFor && usedUp.value, "and no more: it left before iOS had answered, with the one wait used up")
     }
 
     /// The notice before the Arm takes 2 s and the sign-in's renewal 2.5 s: the Arm still leaves within 5 s of the panel's reading.
