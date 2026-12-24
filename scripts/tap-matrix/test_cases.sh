@@ -326,7 +326,7 @@ judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
 assert sorted(judges) == ["judge", "judgeApp", "judgeLock", "judgeMoved", "judgeOverdue"], judges
 passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
 assert passes == ['"DISCOVERY"', '"DISCOVERY"', '"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
-assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 9 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
+assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 11 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
 print("ok   evidence: the five judges, and only they, pass a tap, each by the one rule for what it may send")
 # Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
 # method's first case, an alarm reset and the probes, which judge nothing.
@@ -1371,6 +1371,11 @@ def wrote(rc, group=Answer(0, "/g\n")):
     try: return stub.set_card_due(1798033055.5)
     finally: stub.subprocess.run = real
 assert wrote(0) and asked[-1] == ["xcrun", "simctl", "spawn", "U", "defaults", "write", "/g/Library/Preferences/group.com.rohit.hearth", "cp.widget.nextReadAt", "-float", "1798033055.500"], asked[-1:]
+def cleared(rc):
+    real, stub.subprocess.run = stub.subprocess.run, lambda a, **k: asked.append(a) or (Answer(0, "/g\n") if a[2] == "get_app_container" else Answer(rc))
+    try: return stub.set_card_due(None, "tapMatrix.widgetDue.w")
+    finally: stub.subprocess.run = real
+assert cleared(0) and asked[-1][5:] == ["delete", "/g/Library/Preferences/group.com.rohit.hearth", "tapMatrix.widgetDue.w"] and not cleared(1), asked[-1:]
 assert not wrote(1) and not wrote(0, Answer(2, "", "no device"))
 two = [c for g in json.load(open("docs/tap-matrix/cases.json"))["groups"] for c in g["cases"] if c["target"]["kind"] == "overdue"]
 source = lambda p: open(p, encoding="utf-8").read()
@@ -1389,7 +1394,9 @@ family = {"small": "systemSmall", "medium": "systemMedium", "large": "systemLarg
 for g in json.load(open("docs/tap-matrix/cases.json"))["groups"]:
     for c in g["cases"]:
         if c["target"]["kind"] == "overdue" and g["id"] != "cpw:overdue": assert c["target"]["widget"].endswith("|" + family[g["seed"]["family"]]) and '"' + c["target"]["widget"].split("|")[0] + '"' in source("Shared/LightsPageStore.swift"), g["id"]
-b = fun("judgeOverdue"); assert b.index('stubPost("/_stub/card-due"') < b.index("let tapping = ") < b.index("tap(p)") < b.index("taken = widget == nil || left?") < b.index("verdict == .pass && !taken") < b.index("var pass = verdict == .pass"), "a tap on a card that kept nothing could pass"
+b = fun("judgeOverdue"); assert b.index('stubPost("/_stub/card-due"') < b.index("tap(p)") < b.index("let took = Self.takenOver(") < b.index("if took == .unreadable { return fault(") < b.index("if took == .left {") < b.index("guard dueRemoved(widget)") < b.index("unjudged = mark(since: seq") < b.index("the card had kept nothing, attempt") < b.index("let again = ") < b.rindex("tap(p)") and b.count("tap(p)") == 2, "a card that kept nothing is tapped again, or judged"
+assert b.count("defer {") == 1 and b.index("defer { if let widget, !dueRemoved(widget) { fault(") < b.index("while lost < 4") and "return" not in b[b.index("let widget = "):b.index("defer {")] and b.index("defer {") < b.index('stubPost("/_stub/card-due"'), "a way out leaves the test's time behind"
+r = fun("dueRemoved"); assert r.index('["clear": true') < r.rindex("Self.takenOver(stubGet(path)) == .taken") and r.count("return true") == 1
 print("ok   #290: an overdue card reads once for a tap on nothing, and not for the next one")
 # A tile that takes no tap between live ones (#304): its judge, the card's record it goes by, and the app's own words and numbers.
 b = fun("judgeMoved")

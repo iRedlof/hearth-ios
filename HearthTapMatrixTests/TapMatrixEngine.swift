@@ -2620,6 +2620,25 @@ final class TapMatrix {
         return kept == 1 ? .pass : .fail("\(kept) of the 2 taps drew the kept card, the second alone may")
     }
 
+    /// Whether a card's extension took over the time the test set (pure, self-tested), from the stub's answer: the value is gone, or still there.
+    /// Anything else, no answer too, says nothing.
+    enum TakenOver: Equatable { case taken, left, unreadable }
+    static func takenOver(_ answer: [String: Any]?) -> TakenOver {
+        switch answer?["due"] {
+        case is NSNull: .taken
+        case is Double: .left
+        default: .unreadable
+        }
+    }
+
+    /// The time the test set for `widget` is gone, looked at again after it was removed.
+    private func dueRemoved(_ widget: String) -> Bool {
+        let path = "/_stub/card-due?widget=" + widget.replacingOccurrences(of: "|", with: "%7C")
+        if Self.takenOver(stubGet(path)) == .taken { return true }
+        stubPost("/_stub/card-due", ["clear": true, "widget": widget])
+        return Self.takenOver(stubGet(path)) == .taken
+    }
+
     /// When the card itself read, of these entries: `own` matches the path and the template of its own request.
     private func ownReads(_ log: StubLog, own: String) -> [Double] {
         log.entries.compactMap { e in
@@ -2637,9 +2656,18 @@ final class TapMatrix {
         let target = describe(made), outcome = "noop", own = made["own"] as? String ?? "$^", said = made["said"] as? [String] ?? ["", ""]
         func fault(_ why: String) { record(gid: gid, row: row, target: target, pass: false, detail: "HARNESS FAULT: \(why)") }
         let widget = made["widget"] as? String, query = widget.map { "?widget=" + $0.replacingOccurrences(of: "|", with: "%7C") } ?? ""
-        var seq = seq, lost = 0
+        // On every way out: a later case on this Simulator would take the time over and read once more than it should.
+        defer { if let widget, !dueRemoved(widget) { fault("the time set by the test couldn't be removed, a later Lights case may read once too often") } }
+        var seq = seq, lost = 0, unjudged: Int?   // from where nothing has judged yet what an attempt still sent
         while lost < 4 {
-            if lost > 0 { reseed(); seq = caseStart() }
+            if lost > 0 {
+                reseed()
+                if let from = unjudged {
+                    _ = mark(since: from, step: [:])
+                    if let setupFault { return fault("after an attempt on a card that had kept nothing: \(setupFault)") }
+                }
+                unjudged = nil; seq = caseStart()
+            }
             let f = frame(), p = CGPoint(x: f.minX + f.width * (made["x"] as? Double ?? 0.5), y: f.minY + f.height * (made["y"] as? Double ?? 0.5))
             if let hit = liveElement(at: p, in: f) { return fault("the point is on \(hit), not on an empty part") }
             guard quietLog() else { return fault("NOT TAPPED: the card's own reads didn't end in 45 s") }
@@ -2653,12 +2681,25 @@ final class TapMatrix {
             tap(p)
             let tapped = Date().timeIntervalSince1970
             while ownReads(stubLog(since: seq), own: own).isEmpty, Date().timeIntervalSince1970 < tapped + 6 { Thread.sleep(forTimeInterval: 0.2) }
+            if let widget {
+                // Taken over before that read, or never: nothing was kept (iOS had ended the extension), so that tap had to read. The value goes
+                // before a second tap or a later case could meet it, and what the attempt sent is judged all the same.
+                let took = Self.takenOver(stubGet("/_stub/card-due" + query))
+                if took == .unreadable { return fault("whether the card took the time over can't be read") }
+                if took == .left {
+                    guard dueRemoved(widget) else { return }   // said on the way out
+                    guard frontmost() == "springboard", cardShowing() else {
+                        record(gid: gid, row: row, target: target, pass: false, detail: "the first tap on nothing left the card"); return
+                    }
+                    unjudged = mark(since: seq, step: [:])
+                    if let setupFault { return fault(setupFault) }
+                    lost += 1; NSLog("TAPMATRIX-OVERDUE %@: the card had kept nothing, attempt %d", gid, lost); continue
+                }
+            }
             // The second tap once that read is drawn: during it, it would only join or repeat it.
             if widget != nil { Thread.sleep(forTimeInterval: 2) } else {
                 while Date().timeIntervalSince1970 < tapped + 8, (stubGet("/_stub/card-due")?["due"] as? Double ?? 0) < tapping { Thread.sleep(forTimeInterval: 0.2) }
             }
-            // Gone: the card's extension took it over. An unread answer is no proof of that.
-            let left = widget == nil ? nil : stubGet("/_stub/card-due" + query), taken = widget == nil || left?["due"] is NSNull
             let again = Date().timeIntervalSince1970
             tap(p)
             Thread.sleep(forTimeInterval: 8)
@@ -2669,14 +2710,14 @@ final class TapMatrix {
             let verdict = Self.overdue(reads: reads, tapping: tapping, tapped: tapped, kept: kept, caught: now - was)
             let sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect, front: front, judged: log, last: last, seq: seq)
             let quiet = front == "springboard" && log.readable && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty
-            if verdict == .lost || verdict == .pass && !taken, sealed == nil, quiet, onHome { lost += 1; NSLog("TAPMATRIX-OVERDUE %@: iOS read the card first or nothing was kept, attempt %d", gid, lost); continue }
+            if verdict == .lost, sealed == nil, quiet, onHome { lost += 1; NSLog("TAPMATRIX-OVERDUE %@: iOS read the card first, attempt %d", gid, lost); continue }
             var why: String?
             if case .fail(let fault) = verdict { why = fault }
             var pass = verdict == .pass && quiet && onHome
             if sealed != nil { pass = false }
             let detail = String(format: "front=%@ onHome=%@ sent=%@ opens=%@ own reads %@ s after the first tap, second tap %.1f s after it", front, "\(onHome)", "\(log.commands.map { $0.0 } + log.services)", "\(log.opens)",
                                 "\(reads.map { String(format: "%.1f", $0 - tapped) })", again - tapped)
-                + ", kept draws \(kept.map(String.init) ?? "unread"), taken by the catcher \(was) → \(now), attempts lost \(lost)" + ", the overdue time was set by the test: this shows what the app does with it, not that iOS holds a read back" + (taken ? "" : ", and the card did not take it over") + (why.map { ": \($0)" } ?? "") + (sealed.map { " " + $0 } ?? "")
+                + ", kept draws \(kept.map(String.init) ?? "unread"), taken by the catcher \(was) → \(now), attempts lost \(lost)" + ", the overdue time was set by the test: this shows what the app does with it, not that iOS holds a read back" + (why.map { ": \($0)" } ?? "") + (sealed.map { " " + $0 } ?? "")
             record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome, facts: facts(tapped: true, front: front, screen: nil, log: last, fault: Self.harnessFault(sealed, last)))
             if !pass { Render.shot("tapmatrix__\(gid)__\(row)__overdue", group: "tap-matrix", reached: "\(gid) \(target)", shows: detail, source: "SpringBoard") }
             return

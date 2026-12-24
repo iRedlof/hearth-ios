@@ -248,12 +248,12 @@ def card_due(key="cp.widget.nextReadAt", method=None):
 
 
 def set_card_due(at, key="cp.widget.nextReadAt"):
-    """ChargePoint's own next read, in the App Group of the Simulator this run made; never a phone's."""
+    """A card's next read (None: the value is removed), by default ChargePoint's own, in the App Group of the Simulator this run made; never a phone's."""
     run = lambda *a: subprocess.run(["xcrun", "simctl", *a], capture_output=True, text=True, timeout=20)
     try:
         group = run("get_app_container", DATA["udid"], "com.rohit.hearth", "group.com.rohit.hearth")
-        return group.returncode == 0 and run("spawn", DATA["udid"], "defaults", "write", group.stdout.strip() + "/Library/Preferences/group.com.rohit.hearth",
-                                             key, "-float", f"{at:.3f}").returncode == 0
+        return group.returncode == 0 and run("spawn", DATA["udid"], "defaults", "delete" if at is None else "write", group.stdout.strip() + "/Library/Preferences/group.com.rohit.hearth",
+                                             key, *([] if at is None else ["-float", f"{at:.3f}"])).returncode == 0
     except (subprocess.TimeoutExpired, OSError, TypeError):
         return False
 
@@ -683,6 +683,8 @@ class Handler(BaseHTTPRequestHandler):
             if widget is not None and not re.fullmatch(r"com\.rohit\.hearth\.[a-z]+\|system[A-Z][A-Za-z]+", str(widget)):
                 return self.reply(400, {"error": "no such widget"})
             key = "tapMatrix.widgetDue." + widget if widget else "cp.widget.nextReadAt"
+            if method == "POST" and (parsed or {}).get("clear"):   # not taken over: gone before another tap meets it
+                return self.reply(200, {"ok": True}) if widget and set_card_due(None, key) else self.reply(500, {"error": "not removed"})
             if method == "POST":
                 return self.reply(200, {"ok": True}) if set_card_due(time.time() - float((parsed or {}).get("ago", 60)), key) else self.reply(500, {"error": "not set"})
             return self.reply(200, {"due": card_due(key, method=(q.get("method") or [None])[0])})

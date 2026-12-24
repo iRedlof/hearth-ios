@@ -3185,6 +3185,10 @@ final class TapMatrixTests: XCTestCase {{
         }}
         let tile = CGRect(x: 100, y: 100, width: 80, height: 40), grid = ["L": CGRect(x: 10, y: 100, width: 80, height: 40), "T": CGRect(x: 100, y: 50, width: 80, height: 40), "far": CGRect(x: 10, y: 50, width: 80, height: 40)]
         XCTAssertEqual(TapMatrix.besides(tile, grid), ["left": "L", "top": "T"]); XCTAssertEqual(TapMatrix.besides(tile, ["B": CGRect(x: 100, y: 150, width: 80, height: 40), "R": CGRect(x: 190, y: 100, width: 80, height: 40)]), ["bottom": "B", "right": "R"])
+        // Whether the card took the test's time over: gone, still there, or no answer that says so.
+        XCTAssertEqual(TapMatrix.takenOver(["due": NSNull()]), .taken)
+        XCTAssertEqual(TapMatrix.takenOver(["due": 1_798_033_055.5]), .left)
+        for odd: [String: Any]? in [nil, [:], ["due": "not read: no device"], ["error": "no such widget"]] {{ XCTAssertEqual(TapMatrix.takenOver(odd), .unreadable) }}
         // Two taps on nothing, the first on an overdue card (tapped from 100 to 101): one read, from the first; the second draws the kept card.
         func two(_ reads: [Double], kept: Int? = 1, caught: Int = 2) -> TapMatrix.Overdue {{ TapMatrix.overdue(reads: reads, tapping: 100, tapped: 101, kept: kept, caught: caught) }}
         XCTAssertEqual(two([101.4]), .pass); XCTAssertEqual(two([100.8]), .pass)
