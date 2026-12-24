@@ -519,6 +519,21 @@ struct CpConfirmFindingTests {
         #expect(cpConfirmSendPhase(done, feedback: nil, now: start.addingTimeInterval(6), corrected: other) == .done)
     }
 
+    /// QA-416: ChargePoint said yes, and only the brain's read afterwards failed. The step keeps saying what went through,
+    /// with nothing to tap, then the card; never "Couldn't join · try again".
+    @Test func aConfirmedCommandWhoseCheckFailedNeverSaysItFailed() {
+        let unread = CpBrainCorrection(requestId: "R1", note: "Couldn't confirm with ChargePoint · check the card")
+        let done = sending.done(at: start.addingTimeInterval(4))
+        for (run, ends) in [(done, start.addingTimeInterval(4 + cpConfirmFindingFor)),
+                            (sending, start.addingTimeInterval(cpConfirmWaitBound + cpConfirmFindingFor))] {
+            #expect(cpConfirmSendPhase(run, feedback: nil, now: start.addingTimeInterval(6), corrected: unread) == .finding)
+            #expect(cpConfirmFindingEnds(run) == ends, "the redraw that closes it is planned for then")
+            #expect(cpConfirmSendPhase(run, feedback: nil, now: ends, corrected: unread) == .done)
+        }
+        let other = CpBrainCorrection(requestId: "other", note: unread.note)
+        #expect(cpConfirmSendPhase(sending, feedback: nil, now: start.addingTimeInterval(6), corrected: other) == .loading)
+    }
+
     @Test func theSnapshotCarriesTheCorrection() {
         let data = Data(#"{"corrected":{"id":"6c3e2f0a-1111-4222-8333-944455556666","note":"Join didn't take · Try again"}}"#.utf8)
         #expect(CpBrainViewDecoder.corrected(data) == CpBrainCorrection(requestId: "6c3e2f0a-1111-4222-8333-944455556666",
