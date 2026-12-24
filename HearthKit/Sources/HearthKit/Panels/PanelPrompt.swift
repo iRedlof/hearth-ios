@@ -7,6 +7,8 @@ public enum PanelAction: Sendable, Equatable {
     /// Nothing chosen yet: the key says what to choose ("Choose favourites") and opens the
     /// widget's own page (`widgetSetupDestination`).
     case choose(String)
+    /// A card too small for its text shows nothing else (F-108e): its own page in Hearth.
+    case openHearth
 
     public var label: String {
         switch self {
@@ -14,6 +16,7 @@ public enum PanelAction: Sendable, Equatable {
         case .signIn: "Sign in"
         case .openSettings: "Open Settings"
         case .choose(let label): label
+        case .openHearth: "Open Hearth"
         }
     }
 
@@ -22,7 +25,7 @@ public enum PanelAction: Sendable, Equatable {
     public var shortLabel: String {
         switch self {
         case .openSettings: "Settings"
-        case .connect, .signIn, .choose: label
+        case .connect, .signIn, .choose, .openHearth: label
         }
     }
 
@@ -45,7 +48,7 @@ public enum PanelAction: Sendable, Equatable {
         switch self {
         case .signIn: "Sign in to \(card)"
         case .openSettings: "Open \(card) settings"
-        case .connect, .choose: label
+        case .connect, .choose, .openHearth: label
         }
     }
 }

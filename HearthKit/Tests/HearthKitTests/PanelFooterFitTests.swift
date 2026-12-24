@@ -16,79 +16,78 @@ struct PanelFooterFitTests {
         #expect(panelShortNotice("Home Assistant unavailable") == "Unavailable")
     }
 
-    /// Grid heights per fit (rows, roomy) and the footer's per notice step, in points, as a view
-    /// would measure them: step 0 the full notice (two lines), 1–3 the short form at smaller type,
-    /// nil no notice (the key alone, 34 pt). A step that can't be drawn (the short form on one line)
-    /// measures nil.
-    private let fits = PanelTileFit.choices
-    private func grid(_ fit: PanelTileFit) -> CGFloat {
-        CGFloat(fit.rows) * (fit.roomy ? 40 : 30) + CGFloat(fit.rows - 1) * 6
-    }
+    /// The footer per notice step, in points, as a view would measure it: step 0 the full notice (two
+    /// lines), 1–3 the short form at smaller type, nil no notice (the key alone, 34 pt).
     private func footer(_ step: Int?) -> CGFloat? {
         guard let step else { return 34 }
         return [28, 14, 12, 10][step] + 4 + 34
     }
-    private func plan(_ available: CGFloat, footer: @escaping (Int?) -> CGFloat? = { _ in nil }) -> PanelTileFooterFit {
-        panelTileFooterFit(available: available, fits: fits, gap: 5, noticeSteps: 4, gridHeight: grid,
-                           footerHeight: footer)
+    private let tiles = ["Fan", "Lamp", "Guest", "Desk"].map { PanelTilePlanTests.tile($0) }
+    /// Rows of 36 (compact) with 6 between: 78 for four tiles, 36 for two, 20 for the glyph and name alone.
+    private func body(_ available: CGFloat, noticeSteps: Int = 4, hasKey: Bool = true,
+                      footer: @escaping (Int?) -> CGFloat?) -> PanelTileBody {
+        panelTileBody(available: available, gap: 5, noticeSteps: noticeSteps, hasKey: hasKey, footerHeight: footer) {
+            PanelTilePlanTests.plan(tiles, height: available, notice: $0)
+        }
     }
 
-    @Test("With room: the full notice and the fullest grid")
+    @Test("With room: the full notice and every tile")
     func roomy() {
-        #expect(plan(200, footer: footer) == PanelTileFooterFit(tiles: fits[0], notice: 0))
+        let all = body(220, footer: footer)
+        #expect(all.plan.tiles.count == 4 && all.notice == 0 && !all.opensHearth)
     }
 
-    @Test("A little short: the notice shortens, step by step, before any row goes")
+    @Test("A little short: the notice shortens, step by step, before any tile goes")
     func noticeFirst() {
-        // Full footer 66 + fullest grid 86 + gap 5 = 157; the short form at its steps: 143, 141, 139.
-        #expect(plan(150, footer: footer) == PanelTileFooterFit(tiles: fits[0], notice: 1))
-        #expect(plan(141, footer: footer) == PanelTileFooterFit(tiles: fits[0], notice: 2))
-        #expect(plan(139, footer: footer) == PanelTileFooterFit(tiles: fits[0], notice: 3))
+        // The second row keeps its place, half the body down, and 36 pt above the gap (5) and a footer of 66, 52, 50, 48.
+        for (available, step) in [(CGFloat(220), 0), (219, 1), (192, 1), (188, 2), (184, 3)] {
+            let chosen = body(available, footer: footer)
+            #expect(chosen.plan.tiles.count == 4 && chosen.notice == step, "\(available)")
+        }
     }
 
-    @Test("Shorter: rows give way in the grid's own order, the notice at its smallest")
-    func rowsNext() {
-        // Four compact 66 + 5 + 48 = 119; one roomy row 40 + 5 + 48 = 93; one compact row 30 + 5 + 48 = 83.
-        #expect(plan(120, footer: footer) == PanelTileFooterFit(tiles: fits[1], notice: 3))
-        #expect(plan(95, footer: footer) == PanelTileFooterFit(tiles: fits[2], notice: 3))
-        #expect(plan(85, footer: footer) == PanelTileFooterFit(tiles: fits[3], notice: 3))
+    @Test("Shorter: tiles go only when no shorter notice would keep them")
+    func tilesNext() {
+        let two = body(115, footer: footer)
+        #expect(two.plan.tiles.count == 2 && two.notice == 0, "the full notice again: a shorter one shows no more tiles")
+        // 20 pt are left above the shorter notice: both keep their places, glyph and name only.
+        let low = body(75, footer: footer)
+        #expect(low.plan.tiles.count == 2 && low.plan.tiles.allSatisfy(\.glyphAndName) && low.notice == 2)
     }
 
-    @Test("No room for any row: the notice above its key; then the key alone, never cut")
-    func zeroRows() {
-        #expect(plan(60, footer: footer) == PanelTileFooterFit(tiles: nil, notice: 3))
-        #expect(plan(40, footer: footer) == PanelTileFooterFit(tiles: nil, notice: nil))
+    @Test("No room for any tile: the notice above its key; then the key alone, never cut")
+    func noTiles() {
+        let notice = body(60, footer: footer), key = body(40, footer: footer)
+        #expect(notice.plan.tiles.isEmpty && notice.notice == 3 && !notice.opensHearth)
+        #expect(key.plan.tiles.isEmpty && key.notice == nil && !key.opensHearth, "the fix key is the card's one key")
     }
 
     @Test("A notice step that can't be drawn on its lines (the short form wrapping) is skipped")
     func undrawableSteps() {
         // Only the smallest short step fits one line (AX5 in a narrow body).
         let ax5: (Int?) -> CGFloat? = { step in step == nil ? 34 : step == 3 ? 10 + 4 + 34 : nil }
-        #expect(plan(200, footer: ax5) == PanelTileFooterFit(tiles: fits[0], notice: 3))
-        #expect(plan(40, footer: ax5) == PanelTileFooterFit(tiles: nil, notice: nil))
+        #expect(body(200, footer: ax5).notice == 3)
+        #expect(body(40, footer: ax5).notice == nil)
     }
 
-    @Test("With no notice, the grid steps down to the key alone")
-    func noNotice() {
-        let none = panelTileFooterFit(available: 200, fits: fits, gap: 5, noticeSteps: 0, gridHeight: grid,
-                                      footerHeight: { $0 == nil ? 34 : nil })
-        #expect(none == PanelTileFooterFit(tiles: fits[0], notice: nil))
+    @Test("Nothing fits and nothing else is drawn: \"Open Hearth\", never a blank body (F-108e)")
+    func neverBlank() {
+        let bare: (Int?) -> CGFloat? = { $0 == nil ? 0 : nil }
+        #expect(body(15, noticeSteps: 0, hasKey: false, footer: bare).opensHearth)
+        for available in stride(from: CGFloat(20), through: 220, by: 1) {
+            let chosen = body(available, noticeSteps: 0, hasKey: false, footer: bare)
+            #expect(!chosen.opensHearth && !chosen.plan.tiles.isEmpty, "\(available)")
+        }
+        #expect(PanelAction.openHearth.label == "Open Hearth" && !PanelAction.openHearth.reconnect)
     }
 
-    @Test("Each plan fits its height while the key alone does")
+    @Test("Each body fits its height while the key alone does")
     func alwaysFits() {
         for available in stride(from: CGFloat(34), through: 220, by: 1) {
-            let chosen = plan(available, footer: footer)
-            let used = (chosen.tiles.map { grid($0) + 5 } ?? 0) + (footer(chosen.notice) ?? 0)
-            #expect(used <= available, "\(available)")
+            let chosen = body(available, footer: footer)
+            let grid = chosen.plan.tiles.isEmpty ? 0 : chosen.plan.drawnHeight(gap: 6, moreGap: 2) + 5
+            #expect(grid + (footer(chosen.notice) ?? 0) <= available + 0.001, "\(available)")
         }
-    }
-
-    @Test("Without a footer: the first grid that fits, else the barest (no ViewThatFits)")
-    func plainGrid() {
-        #expect(panelTileFit(available: 200, fits: fits, gridHeight: grid) == fits[0])
-        #expect(panelTileFit(available: 70, fits: fits, gridHeight: grid) == fits[1])
-        #expect(panelTileFit(available: 10, fits: fits, gridHeight: grid) == fits.last)
     }
 }
 
