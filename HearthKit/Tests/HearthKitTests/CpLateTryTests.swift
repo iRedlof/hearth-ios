@@ -41,7 +41,7 @@ import Testing
 
     private static let keyed: [(CpConfirmKind, CpConfirmStep, String)] = [
         (.accept, .perform("accept"), "ACCEPT_PENDING"), (.snooze, .perform("snooze", snoozeMinutes: 30), "PENDING_PLUG_IN"),
-        (.leave, .perform("leave"), "ACCEPT_PENDING"), (.unsnooze, .perform("unsnooze"), "PASS"),
+        (.unsnooze, .perform("unsnooze"), "PASS"),
         (.done, .perform("done"), "CHARGING_FAULT"), (.stop, .perform("stop"), "CHARGING")]
 
     // MARK: Same target
@@ -113,10 +113,14 @@ import Testing
 
     // MARK: No target to know it by: 5 minutes
 
-    /// In line, one place looks like the next: a late Leave could leave a newer one. The same for an offer ChargePoint gives no start for.
-    @Test func leaveWhileWaitingInLineClosesAtFiveMinutes() throws {
-        for (kind, step, phase) in [(CpConfirmKind.leave, CpConfirmStep.perform("leave"), "WAITING"), (.accept, .perform("accept"), "ACCEPT_PENDING")] {
-            let target = Self.target(phase, start: nil), origin = try Self.origin(target)
+    /// Leave goes to the brain without its target, so a late one could give up a newer place or an offer nobody saw, even when the
+    /// brain's last snapshot still names the old one. An offer ChargePoint gives no start for can't be told from the next.
+    @Test func leaveAndAnOfferWithNoStartCloseAtFiveMinutes() throws {
+        let leave = CpConfirmStep.perform("leave"), accept = CpConfirmStep.perform("accept"), start: Int64 = 1_799_999_985_000
+        for (kind, step, phase, start) in [(.leave, leave, "WAITING", nil), (.leave, leave, "ACCEPT_PENDING", start),
+                                           (.leave, leave, "PENDING_PLUG_IN", start), (.accept, accept, "ACCEPT_PENDING", nil)]
+            as [(CpConfirmKind, CpConfirmStep, String, Int64?)] {
+            let target = Self.target(phase, start: start), origin = try Self.origin(target)
             #expect(cpLateTryCheck(step, origin: origin, sentStop: nil, done: false, reading: Self.reading(target)) == .gone)
             let book = try Self.book(kind, step, target: target, unconfirmed: true), expires = try #require(book.records[.liveActivity]?.expiresAt)
             let still = book.book.answer(.liveActivity, token: "t", answer: .choose(step), now: expires.addingTimeInterval(-1), shownOrigin: origin)
