@@ -361,15 +361,23 @@ try: cases.lock_keys("la:x", ["Accept now", "Leave"], [("R", k("Leave"), {})]); 
 except SystemExit: pass
 for w in cases.STAMPED: assert [key for key in seeds["w:" + w]["gated"] if key["row"] == "W-ALL-STAMP" and key["texts"] == ["Checked", "Checking"]], w
 assert len(cases.STAMPED) == 8
-# After its step expired, every key the stage draws is tapped and expects exactly what the live stage's does (LA-X-STALE).
+# QA-430, two questions apart. (1) A tap on a step that is over sends nothing: the step is still drawn past its 10 s, its answer
+# tapped. (2) When it closes by itself: measured, up to 180 s. After either, every key the stage draws does what the live stage's does.
 live = {c["target"]["label"]: c["expect"] for c in seeds["la:04-offer"]["cases"] if c["target"].get("kind") == "key"}
-stale = {}
-for c in seeds["la:04-offer:stale"]["cases"]:
-    steps = c["target"]["steps"]
-    assert c["row"] == "LA-X-STALE" and steps[:4] == [{"tap": "Accept now"}, {"wait": 1.6}, {"expectDrawn": [cases.ACCEPT_STEP["all"][0], "Not yet"]}, {"wait": 40}], c
-    if len(steps) > 4: assert len(steps) == 5; stale[steps[4]["tap"]] = c["expect"]
-assert stale == {k_: live[k_] for k_ in cases.LA_STAGE_KEYS["04-offer"]} and len(stale) == 2, stale
-print("ok   LA-X-STALE: after its step expired, each key acts as on the live stage")
+opened = [{"tap": "Accept now"}, {"wait": 1.6}, {"expectDrawn": [cases.ACCEPT_STEP["all"][0], "Not yet"]}]
+closed = {"closesIn": {"gone": ["Not yet", cases.ACCEPT_STEP["all"][0]], "within": 180}}
+got = [(c["row"], c["target"]["steps"], c["expect"]) for c in seeds["la:04-offer:stale"]["cases"]]
+over = dict(cases.expect("closes"), absent=[cases.ACCEPT_STEP["all"][0]])
+nothing = {"mark": True, "sent": []}
+assert got == [("LA-X-STALE", opened + [{"lateTap": "Accept now"}], over), ("LA-X-STALE", opened + [closed], over)] + [
+    ("LA-X-STALE", opened + [closed, nothing, {"tap": k_}], live[k_]) for k_ in cases.LA_STAGE_KEYS["04-offer"]], got
+late = [c for gid, g in seeds.items() if gid.startswith("la:") and gid.endswith(":stale") and gid != "la:04-offer:stale" for c in g["cases"]]
+assert len(late) == 8 == len(cases.LA_EXPIRED_MORE)
+for c in late:   # opened, tapped late (nothing sent up to the mark), closed by that tap, then the key
+    s_ = c["target"]["steps"]
+    assert [next(iter(x)) for x in s_] == ["tap", "wait", "expectDrawn", "lateTap", "closesIn", "mark", "tap"] and s_[5] == nothing, c
+    assert s_[3]["lateTap"] in ("Leave", "Accept", "Rejoin", "10 min", "I'm done", "Stop") and s_[4]["closesIn"]["within"] == 12 and "Not yet" in s_[4]["closesIn"]["gone"], c
+print("ok   LA-X-STALE: a late tap sends nothing, the close is timed, and each key then acts as on the live stage")
 # A key's word tapped again is the step's answer, so the step must be seen first (LA-17-LEAVE, 2026-12-22): on the Lock
 # Screen by the case itself, elsewhere by the engine. Only an early tap can't wait: "Tap again" then proves the step.
 def unseen(steps):
@@ -377,6 +385,7 @@ def unseen(steps):
     tapped, seen, out = set(), False, []
     for i, s in enumerate(steps):
         if "Not yet" in s.get("expectDrawn", []) or "waitKey" in s: seen = True   # Keep charging has no step: its key is back, looked for
+        if "closesIn" in s: tapped = set()   # the step is seen gone: the word is the stage's own key again
         if "tap" in s:
             if s["tap"] in tapped and not seen: out.append(i)
             tapped.add(s["tap"]); seen = False
@@ -404,7 +413,7 @@ def reads(name):
     body = engine[engine.index(f"    private func {name}("):]; body = body[:body.index("\n    }\n")]
     return set(re.findall(r'step\["(\w+)"\]', body))
 lock, other = reads("runLiveActivity"), reads("perform")
-assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking", "leftOf", "waitKey", "within", "reveal"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
+assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking", "leftOf", "waitKey", "within", "reveal", "lateTap", "closesIn"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
 for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
@@ -522,6 +531,9 @@ assert not [(a, b) for a in titles_ for b in titles_ if a is not b and a.startsw
 tap = open("HearthTapMatrixTests/TapMatrixEngine.swift", encoding="utf-8").read().split("private func tapStripTile(")[1].split("\n    }\n")[0]
 assert tap.count("tapStill(") == 1 and "return tapStill(at.el, name: name, was: at.match)" in tap, "a tile is tapped only as it was just read: never the heading's own Add"
 print("ok   every label the cases tap in the app is one of its own words")
+# A late tap is late: past the step's own time, counted from its key's tap, with room for a slow start of Hearth (4.1 s seen).
+life = int(re.search(r"CP_PENDING_CONFIRM_SECONDS: TimeInterval = (\d+)", open("HearthKit/Sources/HearthKit/CpPendingConfirm.swift", encoding="utf-8").read()).group(1))
+assert float(re.search(r"static let lateAfter: TimeInterval = (\d+)", engine).group(1)) >= life + 5
 print("ok   a key's word is tapped again only once its step is seen drawn (the early taps: then 'Tap again')")
 # The Lock Screen's words are the drawn ones, from the app's own source (testLiveActivity12, 2026-12-22: it looked for the spoken one).
 def source(path): return open(path, encoding="utf-8").read()
