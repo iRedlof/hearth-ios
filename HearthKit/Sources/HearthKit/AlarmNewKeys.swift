@@ -81,7 +81,7 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
             if goingOff { return false }
             if key.afterOwnArm { return true }
         } else if action != DoorAction.stop.rawValue { return true }
-        return lastTap.map { (0..<widgetDoubleTapWindow).contains(tapped.timeIntervalSince($0)) } ?? false
+        return false
     }
 
     /// With the entries drawn by `date` taken in.
