@@ -17,36 +17,10 @@ struct PanelTilePlanCoreTextTests {
     /// The state line's sizes in the app (`PanelMetrics.readingScales`).
     static let scales: [CGFloat] = [1, 0.95, 0.9, 0.85, 0.8, 0.75]
 
-    /// What was measured once, kept: the same few strings are asked for thousands of times.
-    private final class Kept<Value: Sendable>: @unchecked Sendable {
-        private let lock = NSLock()
-        private var values: [String: Value] = [:]
-        func value(_ key: String, _ make: () -> Value) -> Value {
-            if let known = lock.withLock({ values[key] }) { return known }
-            let made = make()
-            lock.withLock { values[key] = made }
-            return made
-        }
-    }
-    private static let keptHyphens = Kept<[String.Index]>()
-    static func hyphens(_ word: String, _ name: String) -> [String.Index] {
-        keptHyphens.value("\(word)|\(name)") { panelSystemHyphens(word, name: name, languages: ["en-US"]) }
-    }
+    static let hyphens = panelKeptHyphens { panelSystemHyphens($0, name: $1, languages: ["en-US"]) }
 
-    /// `measure`, each string measured once per font.
-    static func keptMeasure(_ textScale: CGFloat = 1) -> PanelTileMeasure {
-        let real = measure(textScale), kept = Kept<CGFloat>()
-        var measure = PanelTileMeasure(
-            name: { text, font in kept.value("n\(font)\(text)") { real.name(text, font) } },
-            nameHeight: { lines, font in kept.value("h\(font)\(lines)") { real.nameHeight(lines, font) } },
-            reading: { text, scale in kept.value("r\(scale)\(text)") { real.reading(text, scale) } },
-            readingHeight: { text, scale in kept.value("s\(scale)\(text)") { real.readingHeight(text, scale) } },
-            moreLineHeight: real.moreLineHeight)
-        measure.action = real.action.map { action in
-            PanelActionMeasure(glyphWidth: action.glyphWidth, line: { text, scale in kept.value("a\(scale)\(text)") { action.line(text, scale) } })
-        }
-        return measure
-    }
+    /// `measure`, each string measured once per font, as one drawing of the app does.
+    static func keptMeasure(_ textScale: CGFloat = 1) -> PanelTileMeasure { measure(textScale).kept() }
 
     /// A font's size as the app draws it: Dynamic Type rounds to whole points (10.45 to 10, 8.25 to 8).
     static func drawnSize(_ size: CGFloat) -> CGFloat { size.rounded() }

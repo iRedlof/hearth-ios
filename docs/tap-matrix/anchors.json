@@ -381,11 +381,6 @@
    "CPB-JOINSTEP-AUTORUN",
    "CPB-STEP-LOADING"
   ],
-  "Shared/CpConfirmStepView.swift::CpConfirmStepView.body::invalidatable-label::waitingLook": [
-   "CPB-STEP-LOADING",
-   "CPB-JOINSTEP-JOIN",
-   "CPB-JOINSTEP-AUTORUN"
-  ],
   "Shared/CpConfirmStepView.swift::CpConfirmStepView.key::button-intent::CpConfirmAnswerIntent": [
    "CPB-JOINSTEP-AUTORUN",
    "CPB-JOINSTEP-JOIN",
@@ -412,6 +407,12 @@
   ],
   "Shared/CpConfirmStepView.swift::CpConfirmStepView.key::link::cpExcludedChargersLink": [
    "CPB-ZERO-STEP"
+  ],
+  "Shared/CpConfirmStepView.swift::CpConfirmStepView.question::invalidatable-label::waitingLook": [
+   "CPB-STEP-TEXT",
+   "CPB-STEP-LOADING",
+   "CPB-JOINSTEP-JOIN",
+   "CPB-JOINSTEP-AUTORUN"
   ],
   "Shared/CpLiveIslandViews.swift::CpLiveIslandCardKeys.body::key-face::CpLiveIslandKey": [
    "DI-X-WORKING"
