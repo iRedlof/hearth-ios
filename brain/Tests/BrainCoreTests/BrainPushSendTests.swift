@@ -52,8 +52,10 @@ import Testing
         #expect(state == (try Self.fixture() as? NSDictionary))
         #expect(try push.contentState() == Self.offer)
         #expect(state["deadline"] as? Double == 818_000_000, "dates are seconds since 2001 (deferredToDate)")
-        // An offer's own deadline is its stale date.
-        #expect(push.aps["stale-date"] as? Int == Int(Self.offer.deadline!.timeIntervalSince1970))
+        // The golden offer's deadline is before this clock (`t0`), so no stale date goes out (QA-429). One
+        // still to come is the stale date: `aPastDeadlineIsNeverSentAsTheStaleDate`.
+        #expect(try #require(Self.offer.deadline) < t0)
+        #expect(push.aps["stale-date"] == nil)
     }
 
     @Test func anUndatedStateGoesStaleThirtyMinutesAfterThePush() async throws {
