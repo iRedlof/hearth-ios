@@ -50,6 +50,8 @@ public enum AlarmActionResult: Sendable, Equatable {
     /// Home Assistant answered 401 (QA-193) and no read says how it ended: it started and never got there, or the
     /// read told nothing. Nothing may send it again (`alarmSafetyRetryApplies`).
     case refusedUnconfirmed
+    /// An Arm Home Assistant refused, and the panel is armed another way or going off: this state. Someone else's.
+    case refusedLeft(String)
 }
 
 /// Reads live state, posts at most once, then observes the bound entity until its exact target.
@@ -95,8 +97,21 @@ public func executeAlarmAction(entityID: String, action: String,
             refused = true
         } }
     } catch {
-        // A panel that is off may refuse it: the readings say how it is.
-        guard lateArm != nil, case .refused = widgetSendFailure(error) else { throw error }
+        guard case .refused = widgetSendFailure(error) else { throw error }
+        // A panel that is off may refuse a late Arm's Disarm: the readings say how it is.
+        if lateArm == nil {
+            guard AlarmAction(rawValue: action)?.isArm == true else { throw error }
+            // It may have been armed a moment before: its state decides, and the Arm isn't sent again.
+            guard let left = try await armAfterRefusal(entityID, isCurrent: isCurrent, read: read, observe: observe, wait: wait)
+            else { return .refusedUnconfirmed }
+            guard isCurrent() else { return .obsolete }
+            switch left {
+            case command.target: return .confirmed
+            case "disarmed", "disarming": throw error
+            case "arming", "pending": refused = true
+            default: return .refusedLeft(left)
+            }
+        }
     }
     var shown = isArmOn(state.state)
     for _ in 0..<max(0, confirmationAttempts) {
@@ -116,6 +131,27 @@ public func executeAlarmAction(entityID: String, action: String,
         if isArmOn(observed.state) { shown = true }
     }
     return refused ? .refusedUnconfirmed : .unconfirmed
+}
+
+private let refusedArmReads = 3
+
+/// The panel's state after Home Assistant refused an Arm, read a few times as it can be behind the panel.
+/// nil: nothing readable.
+private func armAfterRefusal(_ entityID: String, isCurrent: @Sendable () -> Bool,
+                             read: @Sendable () async throws -> HaStateReading,
+                             observe: @Sendable (HaStateReading) async throws -> Void,
+                             wait: @Sendable () async throws -> Void) async throws -> String? {
+    var last: String?
+    for number in 0..<refusedArmReads {
+        if number > 0 { try await wait() }
+        guard isCurrent() else { return last }
+        guard let reading = try? await read(), let state = alarmObservation(reading, entityID: entityID)?.state,
+              !["unknown", "unavailable"].contains(state) else { continue }
+        try await observe(reading)
+        last = state
+        if !["disarmed", "disarming"].contains(state) { return state }
+    }
+    return last
 }
 
 /// What the one read after a command answered 401 says (QA-193): Home Assistant can refuse after the change

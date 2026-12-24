@@ -364,7 +364,7 @@ public struct GoodnightRuntime: Sendable {
                     if mode == nil, ["unlocked", "unlocking"].contains(seen.value) { return Secured(outcome: .notDone) }
                 }
                 return Secured(outcome: .noAnswer, sentAt: sentAt.value, theirs: sent.value == .theirs)
-            case .rejected, .obsolete:
+            case .rejected, .obsolete, .refusedLeft:
                 if let left = undoneSince() { return Secured(outcome: .left(left)) }
                 if let mode, let left = GoodnightResult.alarmLeft(seen.value, wanted: mode) { return Secured(outcome: left, seen: seen.value) }
                 // Already locking when read: nothing to send, and its end isn't known yet.

@@ -493,6 +493,24 @@ public func alarmSafetyRetryApplies(_ result: AlarmActionResult, action: String,
     return enabled && !sendUncertain && (result == .rejected || result == .unconfirmed)
 }
 
+/// How an Arm that was rejected before anything was sent ends, by what the panel read.
+public enum ArmNeverSent: Equatable, Sendable {
+    /// Going off: said on the card, no alert follows.
+    case left(String)
+    /// Someone else armed it, or it has no such mode: "Arm wasn't sent".
+    case notSent
+    /// Unreadable: Safety alerts' retry may still send it.
+    case unread
+}
+
+public func armNeverSent(_ state: String?) -> ArmNeverSent {
+    switch state {
+    case nil, "unknown"?, "unavailable"?: .unread
+    case "triggered"?: .left("triggered")
+    default: .notSent
+    }
+}
+
 /// The rail's words for an Alarm action whose send's delivery is unknown and that HA never
 /// confirmed: no answer, with Check again (a re-read only), never Try again.
 public let alarmNoAnswer = "No answer from the alarm"

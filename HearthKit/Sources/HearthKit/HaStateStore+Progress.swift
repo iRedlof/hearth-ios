@@ -11,6 +11,7 @@ struct HaCommandState {
     var alarmOperation: AlarmOperation?
     var alarmRevision: String
     var collectionReads: [String: String]
+    var armCheck: ArmSafetyCheck?
 
     /// Keeps a validated reply as the entity's reading, unless a newer one is already kept.
     mutating func keep(_ reading: HaStateReading) {
@@ -307,6 +308,19 @@ extension HaStateStore {
                   operation.pending else { return (false, false) }
             operation.notSent = true
             operation.error = alarmNotSentTitle(operation.action) + " · " + widgetCheckAgain
+            state.alarmOperation = operation
+            state.alarmRevision = UUID().uuidString
+            return (true, true)
+        })
+    }
+
+    /// An Arm that changed nothing: the panel is in `state`, not by this tap (`armLeftWords`).
+    public func finishArmLeft(expectedScope: String, operationID: String, state left: String) throws -> HaStoreSnapshot? {
+        try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
+                  operation.pending else { return (false, false) }
+            operation.left = left
+            operation.error = armLeftWords(left, action: operation.action)
             state.alarmOperation = operation
             state.alarmRevision = UUID().uuidString
             return (true, true)
