@@ -4770,6 +4770,12 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(stepPass(before: ["Not yet"]), "a step whose Not yet was drawn before the tap passed")
         XCTAssertFalse(stepPass(words: []), "a step that names no words passed")
         XCTAssertFalse(stepPass(words: ["Accept now"], after: ["Accept now"]), "a step of base keys only (nothing new drawn) passed")
+        let left = ["b:Leave=1", "b:Not yet=0", "buttons=6", "texts=14"]
+        XCTAssertTrue(TapMatrix.oneTextMore(["b:Leave=1", "b:Not yet=0", "buttons=6", "texts=15"], than: left), "the line a failure leaves wasn't allowed")
+        for other in [left, ["b:Leave=1", "b:Not yet=0", "buttons=6", "texts=16"], ["b:Leave=1", "b:Not yet=0", "buttons=6", "texts=13"], ["b:Leave=1", "b:Not yet=1", "buttons=6", "texts=15"],
+                      ["b:Leave=1", "b:Not yet=0", "buttons=7", "texts=15"], ["b:Leave=1", "buttons=6", "texts=15"], []] {
+            XCTAssertFalse(TapMatrix.oneTextMore(other, than: left), "\(other) passed as the base")
+        }
         XCTAssertTrue(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 1], absentDrawn: []), "a live close failed")
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: [:], absentDrawn: []), "a close with no base keys passed")
         XCTAssertFalse(TapMatrix.liveCloses(keyCounts: ["Accept now": 1, "Snooze": 0], absentDrawn: []), "a close with a key missing passed")
@@ -5508,6 +5514,7 @@ final class TapMatrixTests: XCTestCase {
     func testCpWidgetSlowDone() throws { try run("testCpWidgetSlowDone") }
     func testCpWidgetFailDone() throws { try run("testCpWidgetFailDone") }
     func testCpWidgetLostDone() throws { try run("testCpWidgetLostDone") }
+    func testCpWidgetStopNoSession() throws { try run("testCpWidgetStopNoSession") }
     func testCpWidgetStale00() throws { try run("testCpWidgetStale00") }
     func testCpWidgetStale01() throws { try run("testCpWidgetStale01") }
     func testCpWidgetStale02() throws { try run("testCpWidgetStale02") }
@@ -5603,6 +5610,7 @@ final class TapMatrixTests: XCTestCase {
     func testLiveActivitySlowDone() throws { try run("testLiveActivitySlowDone") }
     func testLiveActivityFailDone() throws { try run("testLiveActivityFailDone") }
     func testLiveActivityLostDone() throws { try run("testLiveActivityLostDone") }
+    func testLiveActivityRingStop() throws { try run("testLiveActivityRingStop") }
     func testLiveActivityFailFail() throws { try run("testLiveActivityFailFail") }
     func testLiveActivityFailHang() throws { try run("testLiveActivityFailHang") }
     func testLiveActivityMovingSlowSnooze() throws { try run("testLiveActivityMovingSlowSnooze") }

@@ -253,8 +253,8 @@ final class TapMatrix {
         currentMarker = widgetFrame(containing: Self.site) != nil ? Self.site : "ChargePoint"
         startHomeBase(gid)
         signatureKeys = labels(in: frame).filter(\.isButton).map(\.label)
-        baseSignature = liveSignature(frame)
-        defer { currentMarker = nil; endHomeBase(); baseSignature = nil }
+        baseSignature = liveSignature(frame); stillSaid = seed["mayStillSay"] as? String
+        defer { currentMarker = nil; endHomeBase(); baseSignature = nil; stillSaid = nil }
         let explicit = group["cases"] as? [[String: Any]] ?? []
         var explicitLabels = Set<String>()
         // One frame for the group: re-located only after a case brought an app forward.
@@ -3469,7 +3469,13 @@ final class TapMatrix {
         // At its base: by the card's live elements where it has a scope (the headless display holds a
         // widget's old picture, so its pixels can't tell a step or a new stage, 2026-12-21), else pixels.
         func atBase() -> Bool {
-            if let sig = baseSignature { return liveSignature(frame()) == sig }
+            if let sig = baseSignature {
+                guard let now = liveSignature(frame()) else { return false }
+                if now == sig { return true }
+                guard let line = stillSaid, Self.oneTextMore(now, than: sig), liveCount(line, button: false, in: frame()) == 1 else { return false }
+                NSLog("TAPMATRIX base: every key as before, and one text more: '%@'", line)
+                return true
+            }
             return bodyHash(frame()) == base
         }
         if atBase() { return true }
@@ -3568,6 +3574,16 @@ final class TapMatrix {
 
     /// The card's live elements at its base, by digit shape (sorted), for ensureBase; nil without a scope.
     private var baseSignature: [String]?
+    /// The line a failed or unanswered command leaves on its card for 5 minutes, whatever is read then (CpBrainCommandFeedback.failureShownFor),
+    /// in the groups that name one (`mayStillSay`): the next case starts on that card.
+    private var stillSaid: String?
+
+    /// Two signatures alike in every key and in the number of keys, the first with exactly one text more (pure, self-tested).
+    static func oneTextMore(_ now: [String], than base: [String]) -> Bool {
+        guard now.count == base.count, now.dropLast() == base.dropLast(), let a = now.last, let b = base.last, a.hasPrefix("texts="), b.hasPrefix("texts="),
+              let more = Int(a.dropFirst(6)), let less = Int(b.dropFirst(6)) else { return false }
+        return more == less + 1
+    }
     /// The base's keys the signature counts (set with it).
     private var signatureKeys: [String] = []
     func liveSignature(_ frame: CGRect) -> [String]? {
@@ -3807,7 +3823,15 @@ final class TapMatrix {
                     guard Self.isWorkingWord(words[0].text, of: word) else {
                         failure = "the key row says '\(words[0].text)', not '\(word)', after \(taps)"; break
                     }
-                    tap(CGPoint(x: words[0].frame.midX, y: words[0].frame.midY)); taps.append(words[0].text)
+                    var at = CGPoint(x: words[0].frame.midX, y: words[0].frame.midY)
+                    if let left = step["leftOf"] as? Double {   // the ring drawn before the word: the screen just before the tap, the spot marked, is its only proof
+                        at.x = words[0].frame.minX - left
+                        guard let id = currentCase, let shown = Self.marked(XCUIScreen.main.screenshot().image, at: at) else { failure = "NOT TAPPED: no picture of the ring"; lastAmbiguity = failure; break }
+                        let name = (1...).lazy.map { Self.spotName(id, $0) }.first { !FileManager.default.fileExists(atPath: Render.outputDir.appendingPathComponent($0).path) } ?? ""
+                        do { try shown.write(to: Render.outputDir.appendingPathComponent(name), options: .withoutOverwriting) } catch { failure = "NOT TAPPED: the ring's picture wasn't saved: \(error)"; lastAmbiguity = failure; break }
+                        NSLog("TAPMATRIX-SPOT %@", "\(at), \(left) pt left of '\(words[0].text)' \(words[0].frame), picture \(name)")
+                    }
+                    tap(at); taps.append(words[0].text)
                 } else if step["mark"] as? Bool == true {
                     // What is judged starts here (the steps before it set the state up, as on the widget).
                     seq = mark(since: seq, step: step); before = regionHash(keyRow(card))
@@ -4749,7 +4773,7 @@ final class TapMatrix {
         var body: [String: Any] = ["id": stage]
         if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
         body["ha"] = seed["ha"] as? Int ?? 200
-        for k in ["haPatch", "serviceMode", "confirmAfter", "home", "link", "after", "lateReads", "afterService", "times", "endsIn", "endsAs"] { if let v = seed[k] { body[k] = v } }
+        for k in ["haPatch", "serviceMode", "confirmAfter", "home", "link", "after", "lateReads", "afterService", "times", "endsIn", "endsAs", "stopTarget"] { if let v = seed[k] { body[k] = v } }
         let answer = stubAnswer("/_stub/stage", body)
         stageEnds = answer?["ends"] as? Double
         return answer != nil && (seed["endsIn"] == nil || stageEnds != nil) && stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])

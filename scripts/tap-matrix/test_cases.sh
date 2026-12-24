@@ -390,7 +390,7 @@ for gid, g in seeds.items():
         assert unseen(steps) == ([2] if early else []), (gid, c["row"], steps)
         if early: assert steps[1] == {"wait": 0.3} and (c["expect"]["outcome"] == "early" if len(steps) == 3 else steps[3] == {"wait": 1.6} and "Tap again" in steps[4]["expectDrawn"]), c
         if not gid.endswith(":every-read"): again += len([s for s in steps if "tap" in s]) > len({s["tap"] for s in steps if "tap" in s})
-assert again == 45, again   # two of them: Keep charging, twice (LA-21-KEEP); two the Accept before a held key
+assert again == 47, again   # two of them: Keep charging, twice (LA-21-KEEP); two the Accept before a held key; two: the ring of Stop (QA-366)
 # The harder home (every read a new state) taps and judges exactly what the usual one does, for every command that runs, fails or gets no answer.
 for gid, g in seeds.items():
     if not gid.endswith(":every-read"): assert "times" not in g["seed"], gid; continue
@@ -422,7 +422,7 @@ def reads(name):
     body = engine[engine.index(f"    private func {name}("):]; body = body[:body.index("\n    }\n")]
     return set(re.findall(r'step\["(\w+)"\]', body))
 lock, other = reads("runLiveActivity"), reads("perform")
-assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking", "waitKey", "within", "reveal", "timeUp", "thenKeys", "tapOld"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
+assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking", "leftOf", "waitKey", "within", "reveal", "timeUp", "thenKeys", "tapOld"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
 for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
@@ -440,7 +440,7 @@ for gid, g in seeds.items():
             if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
             if "alertSaid" in s: assert set(s) == {"alertSaid", "lookFor", "never"} and "tap" in steps[i - 1], ("a notification is looked for right after the tap it is about", gid, c["row"]); s = {"alertSaid": s["alertSaid"]}
             if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
-            kind = set(s) - {"sent"} - ({"above", "nearestTo", "leftOf"} if "tapText" in s and g["surface"] == "cp-widget" else set()) - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar", "notifies", "asks", "to"} if "settingTap" in s else set()) - ({"is"} if "settingRead" in s else set())   # each beside the step it qualifies
+            kind = set(s) - {"sent"} - ({"above", "nearestTo", "leftOf"} if "tapText" in s and g["surface"] == "cp-widget" else set()) - ({"leftOf"} if "tapWorking" in s else set()) - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar", "notifies", "asks", "to"} if "settingTap" in s else set()) - ({"is"} if "settingRead" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
 # A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges by one function, and only once
@@ -913,6 +913,30 @@ stop = lambda t: stub.charger({"command": "stop", "target": t})
 assert stop(shown["stopTarget"]) == "right" and stop({"sessionId": 8}) == "wrong" and stop(shown["target"]) == "wrong" and stub.charger({"command": "stop"}) == "none"
 assert stub.charger({"command": "leave"}) == "none" and stub.charger({"command": "leave", "target": shown["target"]}) == "wrong"
 stub.STATE["snapshot"] = {}; assert stub.charger({"command": "accept", "target": offer}) == "wrong", "no offer is shown, and one was named"
+# Stop's session, by the brain's own rule: only a whole number above 0 that may be stopped, else null, and the key is always there.
+charging = lambda **c: {"phone": {"state": {"charging": c}}}
+for c, want in ((dict(canStop=True, sessionId=9), {"sessionId": 9}), (dict(canStop=False, sessionId=9), None), (dict(sessionId=9), None), (dict(canStop=True), None),
+                (dict(canStop=True, sessionId=0), None), (dict(canStop=True, sessionId=True), None), (dict(canStop=True, sessionId="9"), None), (dict(canStop=1, sessionId=9), None)):
+    stub.STATE["snapshot"] = charging(**c); s = stub.current_snapshot(); assert "stopTarget" in s and s["stopTarget"] == want, (c, s["stopTarget"])
+stub.STATE["snapshot"] = {}; assert stub.current_snapshot()["stopTarget"] is None
+stub.STATE["snapshot"] = charging(canStop=True, sessionId=9); assert stop({"sessionId": 9}) == "right" and stop({"sessionId": 8}) == "wrong"
+stub.STATE["noSession"] = True; assert stub.current_snapshot()["stopTarget"] is None and stop({"sessionId": 9}) == "wrong", "a stage without a session names one"
+brain_ = source("brain/Sources/BrainCore/Runtime/BrainPhoneView.swift").split("static func stopTarget(", 1)[1].split("\n    }\n", 1)[0]
+assert "identity.sessionID" in brain_ and "charging?.canStop == true else { return nil }" in brain_ and "StopTarget(sessionId: session)" in brain_, "the brain's rule for stopTarget changed"
+assert "c.encodeExplicitly(dto.stopTarget.map { StopTargetJSON(sessionId: $0.sessionId) }, forKey: .stopTarget)" in source("brain/Sources/BrainCore/API/SnapshotDTO.swift"), "null or absent"
+assert "var stopIsLive: Bool { canStop == true && stopTarget != nil }" in source("HearthCore/Sources/HearthCore/CpBrainKeyOrigin.swift")
+none_ = [g for g in groups if "stopTarget" in g["seed"]]
+assert [(g["id"], g["seed"]["stopTarget"], [(c["row"], c["target"]["steps"], c["expect"]["outcome"]) for c in g["cases"]]) for g in none_] == [
+    ("cpw:23-charging:no-session", "none", [("CPW-ALL-OFFKEY", [{"tapText": "^Stop$"}], "noop")])] and '"afterService", "stopTarget"]' in eng
+stays = {g["id"]: g["seed"]["mayStillSay"] for g in groups if "mayStillSay" in g["seed"]}
+assert stays == {f"cpw:{sid}:{mode}:{c}": w for sid, c, w in (("04-offer", "snooze", "Didn't snooze"), ("07-offer-no-snoozes", "leave", "Didn't leave"), ("19-snoozed", "unsnooze", "Didn't rejoin"),
+                 ("23-charging", "stop", "Didn't stop"), ("21-not-charging", "done", "Didn't work")) for mode in ("fail", "lost")}, stays
+line_ = source("HearthCore/Sources/HearthCore/CpWidgetCommands.swift").split("func cpFailedLine(", 1)[1].split("\n}\n", 1)[0]
+for c, w in cases.STAYS_SAID.items(): assert re.search(rf'case [^\n]*"{c}"[^\n]*: "{w}"', line_) or (f'"{c}"' not in line_ and f'default: "{w}"' in line_), (c, w)
+assert "failureShownFor: TimeInterval = 5 * 60" in source("HearthKit/Sources/HearthKit/CpBrainCommandFeedback.swift"), "how long a failure stays said changed"
+e_ = fun("ensureBase"); assert e_.index("if now == sig { return true }") < e_.index("Self.oneTextMore(now, than: sig), liveCount(line, button: false, in: frame()) == 1 else { return false }")
+print("ok   after a failed or unanswered command the next case starts on the card that still says so: that one line more, every key as before")
+print("ok   Stop's session is the brain's own: named where it may be stopped, null elsewhere, and one stage without it")
 stub.STATE.clear(); stub.STATE.update(was)
 assert set(stub.TARGETED) | {"stop"} == set(symptoms.TARGETED)
 import re as _re
@@ -1285,6 +1309,12 @@ for o in {c["expect"]["outcome"] for g in groups for c in g["cases"] for s in c[
     assert "if let was = waitingBlankTaps {" in body and "pass = pass && Self.allCaught(was: was, taken: taken, taps: waitingTaps)" in body, (o, "the catcher's count isn't judged")
 near_text = eng[eng.index('step["tapTextNear"]'):eng.index('step["tapSpot"]')]; assert "TAPMATRIX-SPOT" in near_text and "lastCommandTime" in near_text and "keys[0].label" in near_text
 print("ok   QA-177: every card's stamp is tapped while its reload waits")
+# QA-366: Stop's own ring on the Lock Screen, twice: the slow Stop case with its last tap on the ring left of the word, not on the word. A proof run only.
+ring, word = (next(g for g in groups if g["method"] == "testLiveActivity" + n) for n in ("RingStop", "SlowStop"))
+assert ring["proofOnly"] and ring["seed"] == word["seed"] and len(ring["cases"]) == 2 and all(c["row"] == "LA-ALL-WORKING" and c["expect"] == word["cases"][0]["expect"] for c in ring["cases"])
+assert all(c["target"]["steps"] == [*word["cases"][0]["target"]["steps"][:-1], {"tapWorking": "Stopping…", "leftOf": 11.5}] for c in ring["cases"]), ring["cases"]
+ringTap = eng[eng.index('step["tapWorking"]'):eng.index('step["mark"]', eng.index('step["tapWorking"]'))]
+assert ringTap.index("isWorkingWord(words[0].text, of: word)") < ringTap.index('step["leftOf"]') < ringTap.index("Self.marked(") < ringTap.index("tap(at)"), "the ring is tapped only beside its own word, with a picture of the spot"
 # ChargePoint's moving and waiting parts: proof runs only; an open question is proven open before the tap, and stays.
 spots = [g for g in near if any("tapSpot" in s for c in g["cases"] for s in c["target"].get("steps", []))]
 assert {g["method"] for g in spots} == {"testNearChargePoint" + n for n in ("ClockSpots", "ClockAsks", "ClockLeave", "ClockRejoin", "ClockDone", "ClockUnplugged", "IslandLeave", "IslandAccept", "IslandTapAgain", "IslandKeep",
@@ -1506,7 +1536,7 @@ assert 'catcher = "chargePoint"' in fn("runCard") and 'catcher = "widget"' in fn
 left, reads = cases.not_proven_landed(groups), cases.reads_not_judged(groups)
 assert {"LA-ALL-EDGE", "LA-ALL-BLANK", "LA-ALL-INERT", "DI-X-ALL-BLANK", "DI-X-INLINE", "DI-X-CHARGING", "DI-X-WORKING"} <= set(left), left
 assert {r for r in left if r.startswith(("W-", "CPW-", "CPB-"))} == {r for r, s, how in cases.off_key_rows(groups) if how == "key" and s in ("widget", "cp-widget")}, left
-assert set(reads) == {"CPB-STEP-TEXT", "CPW-13-WORKING", "CPW-ALL-WORKING", "W-ALL-DISABLED", "W-ALL-WORKING"}, reads
+assert set(reads) == {"CPB-STEP-TEXT", "CPW-13-WORKING", "CPW-ALL-OFFKEY", "CPW-ALL-WORKING", "W-ALL-DISABLED", "W-ALL-WORKING"}, reads
 # The island: on every stage where it draws keys (cpLiveIslandDrawsKeys: not in line, not charging), each key of the live card is tapped.
 no_keys = {"01-joined-no-place", "02-in-line", "02-in-line-long-levels", "02-in-line-6levels-leave-asks", "03-in-line-auto-off", "X-pending",   # in line
            "23-charging", "24-charging-slowed", "25-charging-no-numbers", "26-charging-numbers-unavailable", "X-canstop-false", "X-lapsed"}

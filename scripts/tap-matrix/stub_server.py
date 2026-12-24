@@ -13,7 +13,7 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
   snapshot (`<data>/stages/<id>.json`, its times moved to now); `command` answers 202 with the request
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
 - Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost|hidden][, "after": {command: stage id}][, "ha": 401]
-  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang|late|late-fail][, "home": "big"][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>][, "readHold": <seconds from the next read until any read is answered>]
+  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang|late|late-fail][, "home": "big"][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>][, "readHold": <seconds from the next read until any read is answered>][, "stopTarget": "none"]
   [, "times": steady|every-read (the state's time: the brain's own, or none, so each read's `now` counts as a new state)][, "endsIn": <seconds>, "endsAs": <stage id> (the offer, hold or snooze ends then, and from then on that stage is served for the same offer)][, "lateReads": {"from", "until", "for"}][, "afterService": {service: {entity_id: {"state"}}}]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
   [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
@@ -37,7 +37,7 @@ SETTINGS = {"acceptMode": "rightAway", "watchOnly": True, "historyDays": 30,
 CHARGERS = [{"deviceId": 14, "name": "HBR7-14", "level": "P1", "ports": 1, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": False, "shared": None},
             {"deviceId": 15, "name": "HBR7-15", "level": "P1", "ports": 2, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": True, "shared": None}]
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldFrom": 0, "heldUntil": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "liveAt": 0, "times": "steady", "ends": None, "endsAs": None, "kept": [], "home": None,
+         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldFrom": 0, "heldUntil": 0, "posts": 0, "link": None, "noSession": False, "settings": copy.deepcopy(SETTINGS), "lost": {}, "liveAt": 0, "times": "steady", "ends": None, "endsAs": None, "kept": [], "home": None,
          "lateReads": None, "afterService": {}, "goodnightAt": None}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
@@ -144,6 +144,15 @@ def timed(body, ends):
         phone["display"]["deadline"] = iso(ends)
 
 
+def stop_target(snap):
+    """The brain's own rule for the snapshot's `stopTarget` (BrainPhone.stopTarget, SnapshotDTO; the same in 0.3.41): the session ChargePoint
+    lets this account stop, else null. The key is always sent. The app's Stop is a key only with it (CpBrainKeyOrigin.stopIsLive)."""
+    charging = ((snap.get("phone") or {}).get("state") or {}).get("charging") or {}
+    session = charging.get("sessionId")
+    whole = isinstance(session, int) and not isinstance(session, bool) and session > 0
+    return {"sessionId": session} if whole and charging.get("canStop") is True else None
+
+
 def current_snapshot():
     with LOCK:
         if STATE["endsAs"] and time.time() >= STATE["ends"]:   # its time is over: the brain says so from its next read on, as a new state
@@ -151,6 +160,7 @@ def current_snapshot():
             STATE["endsAs"] = None
             stamp()
         ends = STATE["ends"]
+        no_session = STATE["noSession"]
         snap, export_now, rows = STATE["snapshot"], STATE["exportNow"], [dict(r) for r in STATE["rows"]]
         live = STATE["liveAt"] if STATE["times"] == "steady" else None
         delta, settings = STATE.get("delta", 0.0), copy.deepcopy(STATE["settings"]) if STATE["link"] == "bound" else None
@@ -163,6 +173,8 @@ def current_snapshot():
         timed(body, ends)
     if live and isinstance(body.get("phone"), dict):   # without it the app takes the answer's own `now`: a new time on every read
         body["phone"]["updatedAt"] = iso(live)
+    if no_session or "stopTarget" not in snap:   # the exported stages have none; "stopTarget": "none" is a brain that names no session
+        body["stopTarget"] = None if no_session else stop_target(snap)
     if settings is not None:   # the linked account; its run is what the stage's own card says
         phone = snap.get("phone") or {}
         waitlist = (phone.get("state") or {}).get("waitlist") or {}
@@ -771,6 +783,7 @@ class Handler(BaseHTTPRequestHandler):
                 STATE["goodnightAt"] = None
                 STATE["after"] = parsed.get("after") if isinstance(parsed.get("after"), dict) else {}
                 STATE["link"] = "bound" if parsed.get("link") == "bound" else None
+                STATE["noSession"] = parsed.get("stopTarget") == "none"
             fault = lock_tile_record(parsed.get("tileRecord") == "locked")
             if fault:
                 return self.reply(500, {"error": fault})

@@ -7423,6 +7423,7 @@
    "method": "testCpWidgetFailSnooze",
    "seed": {
     "commandMode": "fail",
+    "mayStillSay": "Didn't snooze",
     "stage": "04-offer"
    },
    "surface": "cp-widget"
@@ -7532,6 +7533,7 @@
    "method": "testCpWidgetLostSnooze",
    "seed": {
     "commandMode": "lost",
+    "mayStillSay": "Didn't snooze",
     "stage": "04-offer"
    },
    "surface": "cp-widget"
@@ -7667,6 +7669,7 @@
    "method": "testCpWidgetFailLeave",
    "seed": {
     "commandMode": "fail",
+    "mayStillSay": "Didn't leave",
     "stage": "07-offer-no-snoozes"
    },
    "surface": "cp-widget"
@@ -7766,6 +7769,7 @@
    "method": "testCpWidgetLostLeave",
    "seed": {
     "commandMode": "lost",
+    "mayStillSay": "Didn't leave",
     "stage": "07-offer-no-snoozes"
    },
    "surface": "cp-widget"
@@ -7901,6 +7905,7 @@
    "method": "testCpWidgetFailUnsnooze",
    "seed": {
     "commandMode": "fail",
+    "mayStillSay": "Didn't rejoin",
     "stage": "19-snoozed"
    },
    "surface": "cp-widget"
@@ -8000,6 +8005,7 @@
    "method": "testCpWidgetLostUnsnooze",
    "seed": {
     "commandMode": "lost",
+    "mayStillSay": "Didn't rejoin",
     "stage": "19-snoozed"
    },
    "surface": "cp-widget"
@@ -8135,6 +8141,7 @@
    "method": "testCpWidgetFailStop",
    "seed": {
     "commandMode": "fail",
+    "mayStillSay": "Didn't stop",
     "stage": "23-charging"
    },
    "surface": "cp-widget"
@@ -8234,6 +8241,7 @@
    "method": "testCpWidgetLostStop",
    "seed": {
     "commandMode": "lost",
+    "mayStillSay": "Didn't stop",
     "stage": "23-charging"
    },
    "surface": "cp-widget"
@@ -8366,6 +8374,7 @@
    "method": "testCpWidgetFailDone",
    "seed": {
     "commandMode": "fail",
+    "mayStillSay": "Didn't work",
     "stage": "21-not-charging"
    },
    "surface": "cp-widget"
@@ -8462,7 +8471,34 @@
    "method": "testCpWidgetLostDone",
    "seed": {
     "commandMode": "lost",
+    "mayStillSay": "Didn't work",
     "stage": "21-not-charging"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "cpw:23-charging:no-session#0",
+     "row": "CPW-ALL-OFFKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapText": "^Stop$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpw:23-charging:no-session",
+   "method": "testCpWidgetStopNoSession",
+   "seed": {
+    "stage": "23-charging",
+    "stopTarget": "none"
    },
    "surface": "cp-widget"
   },
@@ -18422,6 +18458,131 @@
     ],
     "points": [],
     "stage": "21-not-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:23-charging:slow:ring#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "leftOf": 11.5,
+        "tapWorking": "Stopping…"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:23-charging:slow:ring#1",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "leftOf": 11.5,
+        "tapWorking": "Stopping…"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:23-charging:slow:ring",
+   "method": "testLiveActivityRingStop",
+   "proofOnly": true,
+   "seed": {
+    "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
+    "commandMode": "slow",
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging"
    },
    "surface": "cp-lock"
   },
@@ -63837,6 +63998,7 @@
  "readsNotJudged": {
   "CPB-STEP-TEXT": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "CPW-13-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
+  "CPW-ALL-OFFKEY": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "CPW-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
