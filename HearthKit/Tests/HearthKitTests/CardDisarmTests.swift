@@ -321,6 +321,44 @@ struct CardDisarmTests {
                               "now: Goodnight didn't finish / Door wasn't locked."])
     }
 
+    /// QA-443, the fault as it is: iOS takes the warning for later only once the Disarm that worked has ended. By order, not by the clock.
+    @Test func aWarningTakenAfterTheDisarmEndedTellsTheDoorOnce() async throws {
+        final class Held: @unchecked Sendable {
+            private let lock = NSLock()
+            private var (free, came) = (false, 0)
+            var asked: Int { lock.withLock { came } }
+            func open() { lock.withLock { free = true } }
+            func pass() async {
+                lock.withLock { came += 1 }
+                while !lock.withLock({ free }) { try? await Task.sleep(for: .milliseconds(5)) }
+            }
+        }
+        let phone = Self.phone(), held = Held(), t = House.tap
+        defer { held.open() }
+        let id = try #require(try phone.runs.begin(now: t)).id
+        #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: t, now: t))
+        _ = try phone.runs.end(id, check: nil, untold: "Door wasn't locked.", confirmed: true, now: t)
+        phone.house.set(House.panel, "armed_night")
+        phone.house.pass(12)
+        let slow = GoodnightAlert(show: { if $1 != nil { await held.pass() }; await phone.alert.show($0, $1) }, remove: { await phone.alert.remove() })
+        let card = CardDisarm(store: phone.store, alert: slow, runs: phone.runs, home: "home", now: { phone.house.clock().now })
+        card.alertsHave = .milliseconds(20)     // used up, as by a slow iOS
+        card.began()
+        #expect(try await card.lateArm(House.panel) != nil)
+        card.saw(phone.house.alarmReading)
+        card.sent()
+        phone.house.set(House.panel, "disarmed")
+        card.saw(phone.house.alarmReading)
+        await card.ended(confirmed: true)
+        for _ in 0..<2_000 where held.asked == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        let door = "now: Goodnight didn't finish / Door wasn't locked."
+        #expect(held.asked == 1)
+        #expect(phone.log == [door], "the end tells it while iOS still holds the other")
+        held.open()
+        for _ in 0..<200 where phone.log.count < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(phone.log == [door], "QA-443: nothing after that")
+    }
+
     /// It isn't news again long after the run: by then the door may be locked, and only the alarm is told.
     @Test(arguments: [(300.0, "now: Goodnight didn't finish / Door wasn't locked."), (7 * 3600, nil)] as [(TimeInterval, String?)])
     func whatTheRunToldIsntNewsHoursLater(later: TimeInterval, says: String?) async throws {
