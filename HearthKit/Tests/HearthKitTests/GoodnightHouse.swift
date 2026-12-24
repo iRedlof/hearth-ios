@@ -29,6 +29,7 @@ final class GoodnightHouse: @unchecked Sendable {
     private var armed: (from: TimeInterval, at: TimeInterval, as: String)?
     private var lastRead: [String: TimeInterval] = [:]
     private var _paths: [String] = []
+    private var _answered: [String] = []
     private var asked = 0
     private var _commands: [Command] = []
     private var _record: ActionHistoryRecord?
@@ -94,6 +95,10 @@ final class GoodnightHouse: @unchecked Sendable {
 
     /// While true, Goodnight's own waits pass no time: a card beside it gets its request out in its own time.
     private var held = false
+    /// Whether Goodnight itself has read the panel after its Arm; the card's own readings don't count.
+    var readAfterArm: Bool {
+        lock.withLock { _answered.lastIndex(of: "/api/services/alarm_control_panel/alarm_arm_night").map { _answered[$0...].contains("/api/states/" + Self.panel) } ?? false }
+    }
     func hold(_ on: Bool) { lock.withLock { held = on } }
 
     /// Someone else changes a device.
@@ -129,14 +134,14 @@ final class GoodnightHouse: @unchecked Sendable {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let ha = ha ?? haConfig()
-        let client = client(ha) {
+        let client = client(ha, asking: {
             // Counted here, not by `paths`: a request stopped at the last check never gets there.
             let hook = self.lock.withLock { () -> ((@Sendable (Int) async -> Void)?, Int) in
                 defer { self.asked += 1 }
                 return (self.before, self.asked)
             }
             await hook.0?(hook.1)
-        }
+        }, answered: { path in self.lock.withLock { self._answered.append(path) } })
         return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, arms: arms, willArm: willArm, willLock: willLock, client: client,
                                           calendar: calendar, sleep: {
                                               while self.lock.withLock({ self.held }) { try await Task.sleep(for: .milliseconds(1)) }
@@ -153,10 +158,11 @@ final class GoodnightHouse: @unchecked Sendable {
     }
 
     /// Home Assistant as one of Hearth's processes reaches it. `asking` runs right before a request leaves.
-    func client(_ ha: HaConfig, asking: @escaping @Sendable () async -> Void = {}) -> HaClient {
+    func client(_ ha: HaConfig, asking: @escaping @Sendable () async -> Void = {}, answered: @escaping @Sendable (String) -> Void = { _ in }) -> HaClient {
         let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
             let answer = try self.answer($0)
             await self.lock.withLock { self.onItsWay }?($0.url!.path)
+            answered($0.url!.path)
             return answer
         }
         guard signedIn else { return HaClient(ha, tokenProvider: { await asking(); return "inert" }, transport: transport) }

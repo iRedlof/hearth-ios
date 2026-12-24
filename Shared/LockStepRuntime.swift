@@ -209,6 +209,9 @@ enum LockStepRuntime {
             return false
         }
         guard began else { return false }
+        await waitAtMost(LockSafetyText.scheduleLimit) {
+            await LockSafety.notifier.repeats(operation, name: lockName(config), scope: scope, store: store)
+        }
         await notify()   // "Still locking", taps refused, while the retry runs (at most 20 s)
         let stillOurs: @Sendable () -> Bool = {
             guard let current = HaConfigStore.context(), current.scope == scope,

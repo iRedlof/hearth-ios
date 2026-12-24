@@ -24,15 +24,18 @@ public struct AlarmHouseTable: Codable, Sendable, Equatable {
     public var stale: Bool
     /// The open doors in a few words, for a rail with no room for the table: "Deck open", "2 open".
     public var openLine: String?
-    /// Why an arm failed, as Android says it under "Didn't arm": "Deck open", "2 doors open".
+    /// The doors open just now as Android says them under "Didn't arm": "Deck open", "2 doors open". nil when a
+    /// door's reading failed: it may be shut by now.
     public var openDoorsLine: String?
+    /// When the last of those doors opened: named as the cause only for an Arm tapped after it. nil: not known.
+    public var openDoorsSince: Date?
     /// The door that opened as the alarm went off ("Deck"); nil when no house door is the cause.
     public var triggerCause: String?
 
     public init(rows: [AlarmHouseRow], stale: Bool, openLine: String?, openDoorsLine: String? = nil,
-                triggerCause: String? = nil) {
+                openDoorsSince: Date? = nil, triggerCause: String? = nil) {
         self.rows = rows; self.stale = stale; self.openLine = openLine
-        self.openDoorsLine = openDoorsLine; self.triggerCause = triggerCause
+        self.openDoorsLine = openDoorsLine; self.openDoorsSince = openDoorsSince; self.triggerCause = triggerCause
     }
 }
 
@@ -127,13 +130,16 @@ public func alarmHouseTable(_ readings: [AlarmHouseReading], garageTitle: String
     let openLabels = merged.filter(\.open).map(\.label)
     let single = openLabels.count == 1 ? openLabels[0] + AlarmHouseText.openSuffix : nil
     let openLine = openLabels.isEmpty ? nil : single ?? "\(openLabels.count)" + AlarmHouseText.openSuffix
-    let openDoorsLine = openLabels.isEmpty ? nil : single ?? "\(openLabels.count)" + AlarmHouseText.doorsOpenSuffix
+    let openDoorsLine = openLabels.isEmpty || stale ? nil : single ?? "\(openLabels.count)" + AlarmHouseText.doorsOpenSuffix
+    let opened = entries.filter(\.open).map(\.since)
+    let openDoorsSince = opened.contains(nil) ? nil : opened.compactMap(\.self).max()
     let cause = triggeredAt.flatMap { houseTriggerCause(entries, triggeredAt: $0) }
     func row(_ entry: HouseEntry) -> AlarmHouseRow {
         AlarmHouseRow(name: entry.label, value: entry.value, open: entry.open, spoken: entry.spoken)
     }
     func table(_ rows: [AlarmHouseRow]) -> AlarmHouseTable {
-        AlarmHouseTable(rows: rows, stale: stale, openLine: openLine, openDoorsLine: openDoorsLine, triggerCause: cause)
+        AlarmHouseTable(rows: rows, stale: stale, openLine: openLine, openDoorsLine: openDoorsLine,
+                        openDoorsSince: openDoorsSince, triggerCause: cause)
     }
     guard merged.count > limit else { return table(merged.map(row)) }
     let ranked = merged.enumerated().sorted { lhs, rhs in

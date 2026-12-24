@@ -17,6 +17,7 @@ struct CardDisarmTests {
         private let lock = NSLock()
         private var all: [String] = []
         private var _looks = 0
+        private var beforeSend: (@Sendable () async -> Void)?
         private var card: Task<AlarmActionResult?, Never>?
 
         init(_ house: House, garage: String? = nil) {
@@ -65,6 +66,7 @@ struct CardDisarmTests {
                 let result = try await executeAlarmAction(entityID: panel, action: "disarm", isCurrent: { true },
                     read: { HaStateReading(entityID: panel, json: try await client.stateJson(panel), checkedAt: now()) },
                     send: { command in
+                        await self.lock.withLock { self.beforeSend }?()
                         let preflight = now()
                         guard clock.claimed(try self.store.claimLockStepDispatch(expectedScope: "scope", operationID: operation.id, now: now(),
                                 preflightEnded: preflight, monotonicAge: clock.monotonicAge), preflight: preflight, id: operation.id) == .claimed
@@ -95,6 +97,15 @@ struct CardDisarmTests {
             }
         }
 
+        /// The Disarm leaves only once Goodnight has read the panel after its Arm: the order the table is for (QA-305).
+        func lookFirst() {
+            lock.withLock {
+                beforeSend = {
+                    for _ in 0..<5_000 where !self.house.readAfterArm { try? await Task.sleep(for: .milliseconds(1)) }
+                    #expect(self.house.readAfterArm, "Goodnight reads after its Arm")
+                }
+            }
+        }
         func tap() { lock.withLock { card = Task { await self.disarm() } } }
         /// Until the card has looked `times` times, or a while if it never does.
         func waits(_ times: Int) async {
@@ -649,32 +660,32 @@ struct CardDisarmTests {
 
         arming | beforeTheArm | works | NOT DONE: You disarmed the alarm, so Goodnight didn't arm it. | - | 1
         arming | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
-        arming | beforeTheArm | a401 | NOT DONE: The alarm was already arming. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        arming | beforeTheArm | a401 | NOT DONE: The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
         arming | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         arming | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
         arming | atTheArm | fails | NOT DONE: The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
-        arming | atTheArm | a401 | NOT DONE: The alarm was already arming. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        arming | atTheArm | a401 | NOT DONE: The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
         arming | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         arming | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
         arming | aLaterStep | fails | NOT DONE: The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
-        arming | aLaterStep | a401 | NOT DONE: The alarm was already arming. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        arming | aLaterStep | a401 | NOT DONE: The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
         arming | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         arming | afterTheRun | works | NOT DONE: The alarm was already arming. | - | 1
         arming | afterTheRun | fails | NOT DONE: The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
-        arming | afterTheRun | a401 | NOT DONE: The alarm was already arming. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        arming | afterTheRun | a401 | NOT DONE: The alarm was already arming. | now: The alarm is still arming / Your Disarm didn't go through. Check the alarm. | 1
         arming | afterTheRun | noAnswer | NOT DONE: The alarm was already arming. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
 
         armed_home | beforeTheArm | works | NOT DONE: You disarmed the alarm, so Goodnight didn't arm it. | - | 1
         armed_home | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm is armed Home, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
-        armed_home | beforeTheArm | a401 | NOT DONE: The alarm is armed Home, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_home | beforeTheArm | a401 | NOT DONE: The alarm is armed Home, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_home | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_home | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
         armed_home | atTheArm | fails | NOT DONE: The alarm is armed Home, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
-        armed_home | atTheArm | a401 | NOT DONE: The alarm is armed Home, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_home | atTheArm | a401 | NOT DONE: The alarm is armed Home, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_home | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_home | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
         armed_home | aLaterStep | fails | NOT DONE: The alarm is armed Home, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
-        armed_home | aLaterStep | a401 | NOT DONE: The alarm is armed Home, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_home | aLaterStep | a401 | NOT DONE: The alarm is armed Home, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_home | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_home | afterTheRun | works | Goodnight completed successfully. The alarm was already armed Home, so it wasn't changed to Night. | - | 1
         armed_home | afterTheRun | fails | Goodnight completed successfully. The alarm was already armed Home, so it wasn't changed to Night. | - | 1
@@ -683,15 +694,15 @@ struct CardDisarmTests {
 
         armed_away | beforeTheArm | works | NOT DONE: You disarmed the alarm, so Goodnight didn't arm it. | - | 1
         armed_away | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm is armed Away, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
-        armed_away | beforeTheArm | a401 | NOT DONE: The alarm is armed Away, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_away | beforeTheArm | a401 | NOT DONE: The alarm is armed Away, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_away | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_away | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
         armed_away | atTheArm | fails | NOT DONE: The alarm is armed Away, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
-        armed_away | atTheArm | a401 | NOT DONE: The alarm is armed Away, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_away | atTheArm | a401 | NOT DONE: The alarm is armed Away, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_away | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_away | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
         armed_away | aLaterStep | fails | NOT DONE: The alarm is armed Away, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
-        armed_away | aLaterStep | a401 | NOT DONE: The alarm is armed Away, not Night. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_away | aLaterStep | a401 | NOT DONE: The alarm is armed Away, not Night. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_away | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_away | afterTheRun | works | Goodnight completed successfully. The alarm was already armed Away, so it wasn't changed to Night. | - | 1
         armed_away | afterTheRun | fails | Goodnight completed successfully. The alarm was already armed Away, so it wasn't changed to Night. | - | 1
@@ -700,15 +711,15 @@ struct CardDisarmTests {
 
         armed_night | beforeTheArm | works | NOT DONE: You disarmed the alarm, so Goodnight didn't arm it. | - | 1
         armed_night | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
-        armed_night | beforeTheArm | a401 | NOT DONE: The alarm is still armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_night | beforeTheArm | a401 | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_night | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_night | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
         armed_night | atTheArm | fails | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
-        armed_night | atTheArm | a401 | NOT DONE: The alarm is still armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_night | atTheArm | a401 | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_night | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_night | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
         armed_night | aLaterStep | fails | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
-        armed_night | aLaterStep | a401 | NOT DONE: The alarm is still armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        armed_night | aLaterStep | a401 | NOT DONE: The alarm is still armed. | now: The alarm is still armed / Your Disarm didn't go through. Check the alarm. | 1
         armed_night | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         armed_night | afterTheRun | works | Goodnight completed successfully. | - | 1
         armed_night | afterTheRun | fails | Goodnight completed successfully. | - | 1
@@ -717,15 +728,15 @@ struct CardDisarmTests {
 
         triggered | beforeTheArm | works | NOT DONE: You disarmed the alarm, so Goodnight didn't arm it. | - | 1
         triggered | beforeTheArm | fails | NOT DONE: Garage wasn't closed. The alarm is going off, so Goodnight didn't change it. | now: The alarm is going off / Your Disarm didn't go through. | 1
-        triggered | beforeTheArm | a401 | NOT DONE: The alarm is going off, so Goodnight didn't change it. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        triggered | beforeTheArm | a401 | NOT DONE: The alarm is going off, so Goodnight didn't change it. | now: The alarm is going off / Your Disarm didn't go through. | 1
         triggered | beforeTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         triggered | atTheArm | works | NOT DONE: The alarm isn't armed. | - | 1
         triggered | atTheArm | fails | NOT DONE: The alarm is going off, so Goodnight didn't change it. | now: The alarm is going off / Your Disarm didn't go through. | 1
-        triggered | atTheArm | a401 | NOT DONE: The alarm is going off, so Goodnight didn't change it. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        triggered | atTheArm | a401 | NOT DONE: The alarm is going off, so Goodnight didn't change it. | now: The alarm is going off / Your Disarm didn't go through. | 1
         triggered | atTheArm | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         triggered | aLaterStep | works | NOT DONE: The alarm isn't armed. | - | 1
         triggered | aLaterStep | fails | NOT DONE: The alarm is going off, so Goodnight didn't change it. | now: The alarm is going off / Your Disarm didn't go through. | 1
-        triggered | aLaterStep | a401 | NOT DONE: The alarm is going off, so Goodnight didn't change it. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
+        triggered | aLaterStep | a401 | NOT DONE: The alarm is going off, so Goodnight didn't change it. | now: The alarm is going off / Your Disarm didn't go through. | 1
         triggered | aLaterStep | noAnswer | NOT DONE: Couldn't confirm the alarm armed. | later: Couldn't confirm the alarm is disarmed / Check the alarm. | 1
         triggered | afterTheRun | works | NOT DONE: The alarm is going off, so Goodnight didn't change it. | - | 1
         triggered | afterTheRun | fails | NOT DONE: The alarm is going off, so Goodnight didn't change it. | - | 1
@@ -752,13 +763,18 @@ struct CardDisarmTests {
             #expect(notice ?? "-" == row[4], name)
             #expect(sent == Int(row[5]), name)
             #expect(recorded == (answer == "Goodnight completed successfully."), name)
-            // A 401 may come after it worked, so only the next reading says that it didn't.
-            guard ends == .a401, row[4].hasPrefix("later") else { continue }
-            phone.house.pass(100)
-            await phone.settle()
-            #expect(phone.notice?.hasPrefix("now: The alarm is ") == true && phone.notice?.contains("Your Disarm didn't go through.") == true, name)
-            #expect(phone.house.services().filter { $0 == Self.disarm }.count == 1, name)
         }
+    }
+
+    /// A 401 may come after it worked. With no reading after it, only the next good one says that it didn't.
+    @Test func aDisarmAnswered401WithNoReadingIsToldByTheNextOne() async throws {
+        let (_, phone, sent, _) = try await Self.cell(.armed_home, .aLaterStep, .a401, unread: true)
+        #expect(phone.notice == "later: Couldn't confirm the alarm is disarmed / Check the alarm." && sent == 1)
+        phone.house.status = [:]
+        phone.house.pass(100)
+        await phone.settle()
+        #expect(phone.notice == "now: The alarm is still armed / Your Disarm didn't go through. Check the alarm.")
+        #expect(phone.house.services().filter { $0 == Self.disarm }.count == 1)
     }
 
     /// Signed in, the card reads once more after a 401: that reading tells it at once.
@@ -771,7 +787,8 @@ struct CardDisarmTests {
         #expect(phone.notice == words && sent == 1)
     }
 
-    private static func cell(_ start: Start, _ when: When, _ ends: Ends, signedIn: Bool = false) async throws -> (String, Phone, Int, Bool) {
+    private static func cell(_ start: Start, _ when: When, _ ends: Ends, signedIn: Bool = false,
+                             unread: Bool = false) async throws -> (String, Phone, Int, Bool) {
         let house = House([(id: House.panel, state: start.rawValue, more: #","supported_features":7"#),
                            (id: House.garage, state: "open", more: #","device_class":"garage""#)])
         house.signedIn = signedIn
@@ -784,7 +801,7 @@ struct CardDisarmTests {
             house.set(House.garage, "closed")
         }
         house.onItsWay = { path in
-            if path == Self.disarmPath, ends == .noAnswer { house.status = [read: 502] }
+            if path == Self.disarmPath, ends == .noAnswer || unread { house.status = [read: 502] }
             let now = switch when {
             case .beforeTheArm: path == "/api/states/" + House.garage
             case .atTheArm: path == (start == .disarmed ? Self.armPath : read)
@@ -794,6 +811,7 @@ struct CardDisarmTests {
             guard now, once.first() else { return }
             // While the Arm is on its way the card waits for it.
             if when == .atTheArm, start == .disarmed {
+                phone.lookFirst()
                 if ends == .fails { house.ignored = [House.garage, House.panel] }
                 if ends == .a401 { house.status = [Self.disarmPath: 401] }
                 phone.tap()

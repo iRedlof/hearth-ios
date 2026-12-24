@@ -148,7 +148,6 @@ public enum CpBrainCommandText {
 
     static func finalLine(_ error: Error) -> String? {
         guard let ha = error as? HaError else { return nil }
-        if haRefusedThoughSignedIn(ha) { return ha.message }   // it never reached the brain
         guard finalLines.contains(ha.message) else { return nil }
         return ha.message
     }
@@ -322,8 +321,8 @@ public enum CpBrainCommandRun {
     }
 
     /// The command's POST: nil when the brain took it, or gave no answer at all (a lost 202 may
-    /// still have reached it, so its row is looked for); else the final result. An answer that says
-    /// there is no brain to ask is final.
+    /// still have reached it, so its row is looked for; so may any 401, QA-292); else the final result. An
+    /// answer that says there is no brain to ask is final.
     private static func post(_ request: CpBrainCommandRequest, target: HaBrainTarget?, requestId: String,
                              calls: CpBrainCommandCalls) async -> CpBrainCommandResult? {
         do {
@@ -338,6 +337,8 @@ public enum CpBrainCommandRun {
             return CpBrainCommandText.line(for: reply).map { .failed($0) }
         } catch {
             if let line = CpBrainCommandText.finalLine(error) { return .failed(line) }
+            // Never a failure: Try again after one is a new request, and this one may have been done.
+            if haAnswered401(error) { return nil }
             guard HaClient.brainProbe(for: error) == .noAnswer else { return .failed(CpBrainCommandText.line(for: error)) }
             return nil
         }
@@ -360,8 +361,13 @@ public enum CpBrainCommandRun {
             if Task.isCancelled { break }
             // A read that fails, or a row not there yet, is asked again until the bound. The read's
             // error is not the outcome: the brain may still finish the request.
-            guard let data = try? await calls.snapshotJson(),
-                  let outcome = CpBrainRequestRow.outcome(of: requestId, in: data) else { continue }
+            let data: Data
+            do { data = try await calls.snapshotJson() } catch {
+                // Signed out: no later read can answer either. Not known how it ended; the card's own read asks for the sign-in.
+                if haSignedOut(error) { break }
+                continue
+            }
+            guard let outcome = CpBrainRequestRow.outcome(of: requestId, in: data) else { continue }
             switch outcome {
             case .running:
                 if !seenRunning { await seen.mark() }

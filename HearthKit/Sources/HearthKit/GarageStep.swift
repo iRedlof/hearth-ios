@@ -17,12 +17,6 @@ public enum GarageStepResult: Equatable, Sendable {
     case noAnswer
     /// Its dispatch deadline passed before it was sent, so it never was (F-62): "Open wasn't sent".
     case notSent
-    /// Home Assistant answered 401 while the sign-in is good, and the door hasn't moved (QA-193): "Open wasn't
-    /// sent", and for a Close's alert a refusal like any other.
-    case refusedNotSent
-    /// The same 401, and the read after it told nothing: "No answer from the garage", and for a Close's alert a
-    /// refusal like any other.
-    case refusedUnconfirmed
     /// A Close whose final read at the window's end found the door open (or stopped, or
     /// unchanged): a definite failure, "Garage didn't close", with Try again (roadmap "Garage
     /// Close at the 60 s window"). An Open never ends this way: it keeps its own no answer.
@@ -87,18 +81,15 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
         case .notSent: return .notSent
         case .refused(let message): return .refused(message)
         case .refusedNotSent:
-            // A 401 can come after the door already started (a permission missing inside its template).
-            let reading = try? await read()
-            let door = reading.flatMap { doorCommandObservation($0, entityID: entityID, now: now()) }
-            switch refusedReading(door?.state, from: doorFromState(initial.json)?.state,
-                                  done: door.map { command.action.done($0.state) } ?? false, moving: command.action.moving(door?.state)) {
-            case .done:
-                if let reading { try await observe(reading) }
-                return .confirmed
-            case .unchanged: return .refusedNotSent
-            case .unknown: return .refusedUnconfirmed
-            case .moving:
-                if let reading { try await observe(reading) }   // then read on, as after any send
+            // A 401 can come after the door already started (a permission missing inside its template), and the
+            // garage may show "open" or "closing" for a while without looking (QA-292). Only the door at its end says
+            // so at once; else read on to the window, as after an unknown delivery.
+            uncertain = true
+            await deliveryUnknown()
+            if let reading = try? await read(), let door = doorCommandObservation(reading, entityID: entityID, now: now()) {
+                guard isCurrent() else { return .obsolete }
+                try await observe(reading)
+                if command.action.done(door.state) { return .confirmed }
             }
         case .deliveryUnknown:
             // It may have reached HA: keep reading, end as no answer, never Try again.
@@ -136,11 +127,6 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
         try await observe(reading)
         if command.action.done(observed.state) { return .confirmed }
     }
-}
-
-extension DoorAction {
-    /// The door is on its way to this action's end.
-    func moving(_ state: String?) -> Bool { self == .open ? state == "opening" : self == .close && state == "closing" }
 }
 
 /// Whether a Close's scheduled "Can't confirm the garage closed" goes with this ending: it closed, or nothing

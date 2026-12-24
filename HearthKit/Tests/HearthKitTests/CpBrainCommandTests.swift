@@ -256,11 +256,34 @@ import Testing
         (HaError(HaBrainText.notAllowed, code: 403), HaBrainText.notAllowed),
         (HaError(HaBrainText.notInstalled, code: 404), HaBrainText.unreachable),
         (HaError(HaBrainText.brainError, code: 502), HaBrainText.unreachable),
-        (HaError("Signed out: sign in again", code: 401), CpBrainText.haSignIn),
     ])
     func noBrainToAskNeverShowsACodeOrFallsBack(error: HaError, copy: String) async {
         let calls = FakeBrain(reply: .failure(error), polls: [])
         #expect(await run(.action("accept")!, calls: calls) == .failed(copy))
+    }
+
+    /// A 401 doesn't say the brain never got it, signed out or not (QA-292): its row tells, and it is never sent again.
+    @Test(arguments: [HaClientText.notSent, HaClientText.unavailable, "Signed out: sign in again", "Sign-in rejected: check the token"])
+    func a401IsReadBeforeAnythingIsSaid(message: String) async {
+        let refused = HaError(message, code: 401), clock = FakeClock(Self.t0)
+        func end(_ polls: [FakeBrain.Poll]) async -> (result: CpBrainCommandResult, reads: Int, sent: Int) {
+            let brain = FakeBrain(reply: .failure(refused), polls: polls)
+            let result = await CpBrainCommandRun.run(.action("join")!, target: Self.offerTarget, requestId: Self.requestId, calls: brain.calls,
+                                                     clock: { clock.now }, sleep: { clock.advance($0) })
+            return (result, await brain.polls, await brain.sent.count)
+        }
+        let done = await end([outcome("running"), outcome("finished")])
+        #expect(done.result == .done && done.reads == 2 && done.sent == 1)
+        let failed = await end([outcome("failed", note: nil)])
+        #expect(failed.result == .failed(CpBrainCommandText.notDone) && failed.sent == 1)
+        // Not found: not known, so Try again reads the row first and goes with the same id, which the brain runs once.
+        let unseen = await end([])
+        #expect(unseen.result == .failed(CpBrainCommandText.timeout) && unseen.sent == 1)
+        #expect(cpConfirmSendEnd(result: unseen.result) == .unsettled)
+        // The reading refused too: no more of them.
+        let dead = await end([.failure(HaError("Signed out: sign in again", code: 401)), outcome("finished")])
+        #expect(dead.result == .failed(CpBrainCommandText.timeout) && dead.reads == 1 && dead.sent == 1)
+        #expect(cpConfirmSendEnd(result: dead.result) == .unsettled)
     }
 
     @Test func noCopyHasACodeOrATruncation() {
