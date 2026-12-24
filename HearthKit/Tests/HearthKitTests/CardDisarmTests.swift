@@ -77,6 +77,14 @@ struct CardDisarmTests {
             return alert
         }
 
+        /// iOS has exactly these notifications, now or soon: no Disarm waits until it has them (QA-398).
+        func comes(goodnights: String? = nil, own: String? = nil) async -> Bool {
+            for _ in 0..<2_000 where notice != goodnights || ownNotice != own { try? await Task.sleep(for: .milliseconds(5)) }
+            return notice == goodnights && ownNotice == own
+        }
+        /// The Disarm is on record as asked for and not sent yet.
+        func isAsked(_ runs: GoodnightRunStore) -> Bool { (try? runs.check())?.disarm == .asked }
+
         func goodnight() async -> String {
             let clock = house.clock()
             return await alert.covering(clock, home: "home", store: runs, steps: ["the alarm"]) { ours, open in
@@ -789,7 +797,11 @@ struct CardDisarmTests {
 
     @Test func aDisarmThatWorksLeavesNothing() async throws {
         let phone = Self.armed()
-        phone.house.onItsWay = { if $0 == Self.disarmPath { #expect(phone.ownNotice == Self.couldnt, "with the system before it is sent") } }
+        phone.house.onItsWay = {
+            guard $0 == Self.disarmPath else { return }
+            #expect(phone.isAsked(phone.ownRuns), "on record before it leaves")
+            #expect(await phone.comes(own: Self.couldnt), "and with the system while it is on its way: \(phone.ownLog)")
+        }
         #expect(await phone.disarm() == .confirmed)
         #expect(phone.ownLog == [Self.couldnt, "removed"] && phone.log.isEmpty)
         #expect(try phone.ownRuns.check() == nil)
@@ -819,7 +831,7 @@ struct CardDisarmTests {
         #expect(try await card.lateArm(House.panel) == nil)
         card.saw(phone.house.alarmReading)
         card.sent()                 // and nothing after it: `ended` never comes
-        #expect(phone.ownNotice == Self.couldnt)
+        #expect(await phone.comes(own: Self.couldnt))
         phone.house.pass(100)
         phone.house.set(House.panel, ends)
         await phone.settle()
@@ -843,6 +855,37 @@ struct CardDisarmTests {
         await phone.ownAlert.settle(by: off, home: "home", store: phone.ownRuns, now: now.addingTimeInterval(max(after, 1)))
         #expect(phone.ownNotice == (over ? nil : Self.couldnt))
         #expect(try (phone.ownRuns.check() == nil) == over)
+    }
+
+    /// iOS ends Hearth while the Disarm still waits for Hearth's own Arm, so its check doesn't know of that Arm yet. "Disarmed" is
+    /// then from before the Arm: Hearth takes no reading of the alarm while the Disarm is pending, 90 s, and by then the Arm has landed.
+    @Test(arguments: [("armed_night", "now: The alarm is armed / Check the alarm."), ("disarmed", nil)])
+    func endedWhileItWaitsForHearthsArmAnEarlyDisarmedTakesNothingAway(later: String, notice: String?) async throws {
+        let phone = Self.phone(), tap = phone.house.clock().now
+        #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: tap, now: tap))
+        _ = try #require(try phone.store.beginAlarmOperation(expectedScope: "scope", expectedRevision: phone.store.snapshot().alarmRevision,
+                                                             entityID: House.panel, action: "disarm", now: tap))
+        let card = CardDisarm(store: phone.store, alert: phone.alert, runs: phone.runs, home: "home",
+                              alone: .init(entityID: House.panel, alert: phone.ownAlert, runs: phone.ownRuns), now: { tap }, sleep: { _ in throw CancellationError() })
+        card.began()
+        await #expect(throws: CancellationError.self) { _ = try await card.lateArm(House.panel) }     // and nothing after it
+        #expect(await phone.comes(own: Self.couldnt))
+
+        /// As `AlarmLiveSnapshot.fetch` does it.
+        func reads(_ state: String, at age: TimeInterval) async throws {
+            let now = tap.addingTimeInterval(age)
+            let context = try phone.store.expireAlarmOperation(now: now)
+            let json = #"{"entity_id":"\#(House.panel)","state":"\#(state)","attributes":{}}"#
+            let merged = try #require(try phone.store.merge([House.panel: HaStateReading(entityID: House.panel, json: json, checkedAt: now)],
+                                                            expectedScope: "scope", expectedAlarmRevision: context.alarmRevision, checkedAt: now))
+            await phone.ownAlert.settle(by: merged.readings[House.panel], home: "home", store: phone.ownRuns, now: now)
+        }
+        for age in [1.0, 5, 30, 59, 89] {
+            try await reads("disarmed", at: age)
+            #expect(try phone.ownNotice == Self.couldnt && phone.ownRuns.check() != nil, "\(age) s after the tap")
+        }
+        try await reads(later, at: 100)
+        #expect(phone.ownNotice == notice, "\(phone.ownLog)")
     }
 
     /// After an Arm of Hearth's own that may still land, "disarmed" can be from before it: that check waits as before.
@@ -922,7 +965,8 @@ struct CardDisarmTests {
             if ends == .fails { phone.house.ignored = [House.panel] }
             phone.house.onItsWay = {
                 guard $0 == Self.disarmPath else { return }
-                #expect(phone.ownNotice == Self.couldnt, "with the system before it is sent")
+                #expect(phone.isAsked(phone.ownRuns), "on record before it leaves")
+                #expect(await phone.comes(own: Self.couldnt), "and with the system while it is on its way: \(phone.ownLog)")
                 if during { _ = try? phone.runs.heard(id, now: phone.house.clock().now) }
                 if ends == .noAnswer { phone.house.status = ["/api/states/" + House.panel: 502] }
             }
@@ -960,7 +1004,9 @@ struct CardDisarmTests {
         phone.house.ignored = [House.panel]
         phone.house.onItsWay = {
             guard $0 == Self.disarmPath else { return }
-            #expect(phone.notice == Self.couldnt && phone.ownNotice == nil, "\(phone.ownLog)")
+            #expect(phone.isAsked(phone.runs), "on Goodnight's record before it leaves")
+            #expect(await phone.comes(goodnights: Self.couldnt), "\(phone.log) \(phone.ownLog)")
+            #expect(phone.ownLog.allSatisfy { $0 == "removed" }, "never two at a time: \(phone.ownLog)")
         }
         _ = await phone.disarm()
         #expect(phone.house.services() == [Self.arm, Self.disarm])
@@ -980,6 +1026,7 @@ struct CardDisarmTests {
         #expect(try await card.lateArm(House.panel) != nil)
         card.saw(phone.house.alarmReading)
         card.sent()                 // and nothing after it
+        #expect(await phone.comes(own: Self.couldnt))
         phone.house.pass(20)
         await phone.settle()
         #expect(phone.ownNotice == Self.couldnt)
@@ -995,7 +1042,8 @@ struct CardDisarmTests {
         phone.house.ignored = [House.panel]
         phone.house.onItsWay = {
             guard $0 == Self.disarmPath else { return }
-            #expect(phone.ownNotice == Self.couldnt)
+            #expect(phone.isAsked(phone.ownRuns), "on record before it leaves")
+            #expect(await phone.comes(own: Self.couldnt), "\(phone.ownLog)")
             let arm = GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: House.tap), home: "home", untold: nil, now: House.tap)
             _ = try? phone.runs.end(id, check: nil, arm: arm, confirmed: false, now: phone.house.clock().now)
             if !answers { phone.house.status = ["/api/states/" + House.panel: 502] }
@@ -1069,11 +1117,19 @@ struct CardDisarmTests {
         })
         #expect(card.alertsHave == .seconds(2))
         last.at = Date()
+        let tapped = ContinuousClock.now
         card.began()
         #expect(try await (card.lateArm(House.panel) != nil) == stuckArm)
         let waited = Date().timeIntervalSince(last.at)
         #expect(waited < 1, "\(waited)")
-        await card.ended(confirmed: true)      // comes back with iOS still silent
+        // How it ended goes on record, and to iOS, only once those from before it have had their time.
+        let told = stuckArm ? phone.runs : phone.ownRuns
+        #expect(try told.check() != nil)
+        let end = Task { await card.ended(confirmed: true) }
+        for _ in 0..<4_000 where try told.check() != nil { try await Task.sleep(for: .milliseconds(5)) }
+        let after = tapped.duration(to: .now)
+        #expect(try told.check() == nil && after >= .milliseconds(1_950), "its end didn't wait for them: \(after)")
+        await end.value      // comes back with iOS still silent
         #expect(phone.log.isEmpty && phone.ownLog.isEmpty)
         phone.iosHangs = false
     }

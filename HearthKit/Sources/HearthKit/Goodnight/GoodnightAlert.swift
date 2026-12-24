@@ -220,7 +220,7 @@ public struct GoodnightAlert: Sendable {
         do { return try store.disarmAlone(entityID, home: home, now: now) } catch { Self.log(error); return nil }
     }
 
-    /// Its notice is with the system before the Disarm is sent, unless iOS takes longer than that may wait.
+    /// Hands its notice to iOS and waits for that, `scheduleLimit` at most. The Disarm itself doesn't wait for it (QA-398).
     /// Taken late, maybe after the Disarm had ended, it is put right by what the record says then.
     func schedule(_ check: GoodnightArmCheck, _ store: GoodnightRunStore, now: Date) async {
         await waitAtMost(scheduleLimit) {
