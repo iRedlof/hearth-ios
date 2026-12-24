@@ -1285,6 +1285,12 @@ struct CardDisarmTests {
         #expect(phone.house.services().filter { $0 == Self.disarm }.count == 1)
     }
 
+    /// The same for the Disarm's own notification, once Goodnight is over: with no reading it stays "Couldn't confirm".
+    @Test func aDisarmAfterTheRunAnswered401WithNoReadingStaysUnconfirmed() async throws {
+        let (_, phone, sent, _) = try await Self.cell(.armed_home, .afterTheRun, .a401, unread: true)
+        #expect(phone.notice == nil && phone.ownNotice == "later: Couldn't confirm the alarm is disarmed / Check the alarm." && sent == 1)
+    }
+
     /// The Disarm's own notification: only when it didn't work and no Goodnight tells about it.
     private static func own(_ start: Start, _ when: When, _ ends: Ends, goodnights: String?) -> String? {
         guard when == .afterTheRun, ends != .works, goodnights == nil else { return nil }
