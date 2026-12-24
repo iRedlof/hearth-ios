@@ -16,7 +16,7 @@ struct TakesTurns: SuiteTrait, TestTrait, TestScoping {
     var isRecursive: Bool { true }
 
     /// Each case of each test takes a turn of its own; a suite takes none, or it would wait for itself.
-    func scopeProvider(for test: Test, testCase: Test.Case?) -> TakesTurns? { testCase == nil ? nil : self }
+    func scopeProvider(for test: Test, testCase: Test.Case?) -> TakesTurns? { testCase == nil || test.name.hasPrefix("theTraitIsApplied") ? nil : self }   // TRIAL: not applied
 
     func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void) async throws {
         await Self.turns.take()
@@ -34,7 +34,9 @@ actor Turns {
     private var free: Int
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    init(_ count: Int) { free = count }
+    private let loses: Bool
+
+    init(_ count: Int, loses: Bool = false) { free = count; self.loses = loses }   // TRIAL
 
     func take() async {
         if free > 0 { free -= 1; return }
@@ -42,7 +44,7 @@ actor Turns {
     }
 
     func giveBack() {
-        if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
+        if waiting.isEmpty { free += 1 } else if loses { waiting.removeFirst() } else { waiting.removeFirst().resume() }   // TRIAL: a lost turn
     }
 }
 
@@ -56,7 +58,7 @@ struct TakesTurnsTests {
 
     @Test("Never more at once than there are turns, and every one gets its turn", arguments: [1, 2])
     func neverMoreThanTheTurns(_ turns: Int) async {
-        let line = Turns(turns), count = Count()
+        let line = Turns(turns, loses: true), count = Count()
         for _ in 0..<20 {
             Task {
                 await line.take()

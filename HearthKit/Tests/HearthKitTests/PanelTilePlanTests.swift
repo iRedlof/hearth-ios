@@ -8,7 +8,7 @@ import Testing
 /// first word, then that name alone gets smaller, breaks at a syllable or takes a full row (F-108e),
 /// and fewer tiles only when the height runs out. Never clipped, never "…", never a tile
 /// without its name. Measured with a fixed-width font, so every width and height is exact.
-@Suite("Favourites / Quick tiles: F-108's measured fit and drop order", .takesTurns)
+@Suite("Favourites / Quick tiles: F-108's measured fit and drop order")
 struct PanelTilePlanTests {
     /// The medium card's metrics (PanelMetrics), at growth 1.
     static let geometry = PanelTileGeometry(gap: 6, horizontalPadding: 8, verticalPadding: 3, glyph: 14, glyphGap: 4,
