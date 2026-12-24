@@ -24588,6 +24588,156 @@
    "cases": [
     {
      "expect": {
+      "count": 1,
+      "entity": "light.corner_lamp",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light.turn_on"
+     },
+     "id": "ws:favourites-beside-waiting#0",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Corner lamp, Off"
+       },
+       {
+        "waitDrawn": "Corner lamp, Turning on…"
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "Corner lamp, Turning on…",
+         "up": 3.0
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "input_boolean.guest_mode",
+      "exact": true,
+      "outcome": "sends",
+      "service": "input_boolean.turn_on"
+     },
+     "id": "ws:favourites-beside-waiting#1",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Guest mode, Off"
+       },
+       {
+        "waitDrawn": "Guest mode, Turning on…"
+       },
+       {
+        "tapSpot": {
+         "along": -0.032,
+         "over": "Guest mode, Turning on…",
+         "up": -28.0
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:favourites-beside-waiting",
+   "method": "testTileBesideWaiting",
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Favourites",
+    "marker": "Coffee",
+    "serviceMode": "hang"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Favourites$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "script.all_lights_off",
+      "exact": true,
+      "outcome": "sends",
+      "service": "script.turn_on"
+     },
+     "id": "ws:quick-beside-waiting#0",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "All lights off, Never run"
+       },
+       {
+        "waitDrawn": "All lights off, running"
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "All lights off, running",
+         "up": 3.0
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "script.clean_floor",
+      "exact": true,
+      "outcome": "sends",
+      "service": "script.turn_on"
+     },
+     "id": "ws:quick-beside-waiting#1",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Clean floor, Never run"
+       },
+       {
+        "waitDrawn": "Clean floor, running"
+       },
+       {
+        "tapSpot": {
+         "along": -0.032,
+         "over": "Clean floor, running",
+         "up": -28.0
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:quick-beside-waiting",
+   "method": "testTileBesideWaiting",
+   "ownRead": "^/api/states/script\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Quick",
+    "marker": "Movie",
+    "serviceMode": "hang"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Quick actions$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "outcome": "noop"
      },
      "id": "ws:alarm-door-before#0",

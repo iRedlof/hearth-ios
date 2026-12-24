@@ -956,6 +956,14 @@ def cannot_pass(all_groups):
 assert not cannot_pass(groups), cannot_pass(groups)
 for o in ("busy", "opensApp", "sends"): assert cannot_pass([{"id": "g", "cases": [{"row": "R", "target": {"steps": [{"tapText": "x"}]}, "expect": {"outcome": o}}]}]), o
 assert "liveTextLabels(in: frame()).contains(word)" in covered and "changed && workingText == nil" in judge
+# QA-390: beside a tile of Quick and of Favourites that waits: seen waiting, then one tap in the 6 pt between it and the tile above, or beside it. The catcher takes it; the one command is the tile's own.
+beside = [g for g in groups if g["method"] == "testTileBesideWaiting"]
+assert [(g["seed"]["gallery"], g["seed"]["serviceMode"], bool(g.get("proofOnly"))) for g in beside] == [("Favourites", "hang", False), ("Quick", "hang", False)]
+for g in beside:
+    spots_ = [c["target"]["steps"] for c in g["cases"]]
+    assert all(s[1]["waitDrawn"] == s[2]["tapSpot"]["over"] != s[0]["tap"] and s[1]["waitDrawn"].split(",")[0] == s[0]["tap"].split(",")[0] and len(s) == 3 for s in spots_), g["id"]
+    assert [(s[2]["tapSpot"]["up"], s[2]["tapSpot"]["along"]) for s in spots_] == [(3.0, 0.5), (-28.0, -0.032)] and len({c["expect"]["entity"] for c in g["cases"]}) == 2, g["id"]
+    assert all(c["row"] == "W-TILE-RUNNING" and c["expect"]["outcome"] == "sends" and c["expect"]["count"] == 1 and c["expect"]["exact"] for c in g["cases"]), g["id"]
 # What moves in each working case, and where the app draws it: its own rings, sizes and words.
 moving = {(g["id"], c["row"]): c["expect"]["moving"] for g in groups for c in g["cases"] if c["expect"].get("moving")}
 assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []}, ("near:ChargePoint-04-offer:RingSpots", "CPW-13-WORKING"): {"ring": True, "line": []}, ("near:ChargePoint-21-not-charging:KeepRing", "CPW-ALL-WORKING"): {"ring": True, "line": []},

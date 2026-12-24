@@ -1962,6 +1962,13 @@ def cases():
         add_group(f"ws:{sid}", f"testWidgetState{i // 2:02d}", "widget",
                   dict({"gallery": gallery, "family": family, "marker": marker}, **extra), items,
                   extra={"tellApart": WIDGETS[gallery + ("#small" if family == "small" else "")]["identity"]})
+    # Beside a tile that waits (QA-390): 3 pt over it, in the gap to the tile above, and 3 pt left of it, in the gap to its neighbour (tiles are 94 by 56 pt, 6 pt apart).
+    for gallery, marker, service, word, tiles_ in (("Favourites", "Coffee", None, "Turning on…", (("Corner lamp, Off", "light.corner_lamp"), ("Guest mode, Off", "input_boolean.guest_mode"))),
+                                                   ("Quick", "Movie", "script.turn_on", "running", (("All lights off, Never run", "script.all_lights_off"), ("Clean floor, Never run", "script.clean_floor")))):
+        add_group(f"ws:{gallery.lower()}-beside-waiting", "testTileBesideWaiting", "widget", {"gallery": gallery, "family": "medium", "marker": marker, "serviceMode": "hang"},
+                  [("W-TILE-RUNNING", flow(TAP(tile), WAIT_DRAWN(waits), SPOT(over=waits, up=up, along=along)), ONE(service or entity.split(".")[0] + ".turn_on", entity, count=1, exact=True))
+                   for (tile, entity), (up, along) in zip(tiles_, ((3.0, 0.5), (-28.0, -0.032))) for waits in (tile.split(",")[0] + ", " + word,)],
+                  extra={"tellApart": WIDGETS[gallery]["identity"]})
     for sid, method, extra, *words in DOOR_STATES:
         add_group(f"ws:{sid}", method, "widget", dict({"gallery": "Home Alarm", "family": "medium", "marker": "Front door"}, **extra), door_cases(*words),
                   extra={"tellApart": WIDGETS["Home Alarm"]["identity"]})
