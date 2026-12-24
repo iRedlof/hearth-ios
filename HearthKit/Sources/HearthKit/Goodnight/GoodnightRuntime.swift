@@ -712,6 +712,7 @@ public struct GoodnightRuntime: Sendable {
             // Not once seen on, the panel may only be behind: then this says nothing yet.
             let behind = !alarm.found && alarm.sent?.seenOn == nil && asked < sent.sentAt.addingTimeInterval(HearthArm.mayLandFor)
             alarm.outcome = behind ? .noAnswer : .armedOther(GoodnightResult.isNotArmed)
+            if !behind, !alarm.found { alarm.sent?.seenOff = asked }
             return
         }
         if state.state == sent.target, left(sent.entityID) != nil {      // the person's Disarm hasn't worked, or not yet

@@ -11,6 +11,8 @@ public struct GoodnightArm: Sendable, Equatable {
     /// The last reading that found it arming or armed, by when it was asked.
     var seenOn: SeenOn?
     struct SeenOn: Equatable, Sendable { let state: String; let at: Date }
+    /// When the reading was asked that found the alarm off after this run's own Arm; nil for an Arm it only found.
+    var seenOff: Date?
 }
 
 /// An alarm still arming when its Goodnight ended (QA-206). Its notice is scheduled for after the exit
