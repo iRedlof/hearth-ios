@@ -34,7 +34,7 @@ extension CpBrainCommandFeedback {
         case "join":
             guard let phase, cpInLinePhases.contains(phase) || CP_HELD.contains(phase) || phase == "CHARGING" else { return false }
             return sent?.word != "joinAuto" || state.autoOn
-        case "leave": return state.waitlist == .notQueued
+        case "leave": return state.waitlist == .notQueued && state.charging == nil // as the brain's own check (`landed`)
         case "accept":
             guard let phase, CP_HELD.contains(phase) || phase == "CHARGING" else { return false }
             guard case .value(let asked)? = sent?.target?.deviceId, let offer, offer.deviceId > 0 else { return true }

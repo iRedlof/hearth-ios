@@ -269,7 +269,8 @@ public struct CpBrainCommandFeedbackStore: Sendable {
 
     /// A command ended. Only the command that is showing is changed; a later one keeps its place.
     /// A known end stays: a second wait on the same id (QA-312) may have had no answer.
-    /// Done still replaces a failure: only the brain's own row says done, a failure can be one refused try.
+    /// Done still replaces a failure: only the brain's own row, or a reading that shows it (`note`), says done; a failure can be
+    /// one refused try. Once done, nothing later changes it.
     public func finish(requestId: String, result: CpBrainCommandResult, at date: Date) throws {
         try storage.update { data in
             guard let data, let record = try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: data),
