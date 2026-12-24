@@ -1,8 +1,8 @@
 import Foundation
 import Testing
 
-/// QA-429: a Live Activity is never sent with a stale date already past (`sentStaleDate`, tested in
-/// HearthCore). This pins that every place that sends one goes through it, or sends none.
+/// QA-429: a Live Activity is never sent with a stale date already past (`sentStaleDate`,
+/// CpLiveSentStaleDateTests). This pins that every place that sends one goes through it, or sends none.
 @Suite("Live Activity: no stale date already past is sent")
 struct CpLiveStaleDateWiringTests {
     private static let root = URL(fileURLWithPath: #filePath)

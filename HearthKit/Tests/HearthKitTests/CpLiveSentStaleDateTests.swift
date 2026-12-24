@@ -1,6 +1,7 @@
 import Foundation
 import Testing
-@testable import HearthCore
+import HearthCore
+@testable import HearthKit
 
 /// QA-429: Hearth opened after an offer, hold or snooze had run out started its Live Activity with
 /// that past deadline as the stale date, and the Lock Screen stayed empty. A stale date that has
