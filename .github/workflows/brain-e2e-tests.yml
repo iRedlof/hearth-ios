@@ -1,0 +1,53 @@
+name: Brain E2E script tests
+
+# The tests of scripts/brain-e2e.sh and scripts/brain-leave-now.sh, against a fake Home Assistant on
+# 127.0.0.1. No secrets, and nothing real is reached. The live E2E itself never runs here
+# (docs/BRAIN-TESTING.md).
+
+on:
+  pull_request:
+    paths:
+      - "scripts/brain-e2e.sh"
+      - "scripts/brain-e2e/**"
+      - "scripts/brain-leave-now.sh"
+      - "scripts/brain-promote.sh"
+      - ".github/workflows/brain-e2e-tests.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/brain-e2e.sh"
+      - "scripts/brain-e2e/**"
+      - "scripts/brain-leave-now.sh"
+      - "scripts/brain-promote.sh"
+      - ".github/workflows/brain-e2e-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brain-e2e-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  script-tests:
+    name: brain-e2e script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+      - name: aiohttp, for the fake Home Assistant
+        # A venv: the tests start Python isolated (-I), which skips a user install.
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet "aiohttp==3.12.15"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Run the tests
+        run: scripts/brain-e2e/test/run-tests.sh
