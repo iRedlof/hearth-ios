@@ -49,7 +49,8 @@ import Testing
     @Test(arguments: [CpBrainCommandText.timeout, CP_ACTION_UNCERTAIN, "Not charging"])
     func tryAgainNamesTheFirstStopsSessionWhateverTheCardShowsNow(failure: String) async throws {
         let first = try #require(try Self.store(failure: failure).latest(scope: F.scope))
-        let again = try #require(cpStopAgainOrigin(Self.stop, origin: Self.origin(), failure: failure, first: first))
+        let plain = try Self.origin()
+        let again = try #require(cpStopAgainOrigin(Self.stop, origin: plain, failure: failure, first: first))
         // Another session is on the card by now: the send neither takes it nor reads for it.
         let newer = CpBrainViewRecord(scope: F.scope, brainNow: F.t0, state: F.offered, display: F.iPhoneDisplay(F.offered), observedAt: F.t0,
                                       requestedAt: F.t0, receivedAt: F.t0, target: Self.target, canStop: true, stopTarget: try Self.session(8))
