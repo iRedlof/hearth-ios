@@ -468,11 +468,12 @@ struct GoodnightAlertTests {
 
     /// iOS takes no notice until the Arm has gone: the Arm doesn't wait for it, and the late one never comes over the end's.
     @Test func theArmDoesntWaitForIOSToTakeANotice() async throws {
-        let (house, phone, held, shows) = (House(), Phone(), Counter(), Counter())
+        let (house, phone, held, shows, armWaited) = (House(), Phone(), Counter(), Counter(), Counter())
         house.onItsWay = { if $0.hasSuffix(Self.night) { _ = held.next() } }
         var alert = GoodnightAlert(show: { notice, after in
             if shows.next() == 1 {
                 for _ in 0..<2_000 where held.count == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+                if held.count == 0 { _ = armWaited.next() }
                 // Then as late as can be: after the end's, if that one didn't wait for its turn.
                 for _ in 0..<200 where !phone.every.contains("removed") { try? await Task.sleep(for: .milliseconds(5)) }
             }
@@ -480,10 +481,10 @@ struct GoodnightAlertTests {
         }, remove: { await phone.alert.remove() })
         #expect(alert.scheduleLimit == .seconds(2))
         alert.scheduleLimit = .milliseconds(20)
-        let clock = house.clock(), began = Date()
+        let clock = house.clock()
         let answer = await alert.covering(clock, home: "home", store: phone.store, steps: ["the garage", "the alarm"]) { await house.run(clock: clock, ours: $0, open: $1) }
         #expect(answer == "Goodnight completed successfully." && house.isArmed)
-        #expect(Date().timeIntervalSince(began) < 5)
+        #expect(armWaited.count == 0)
         try await Task.sleep(for: .milliseconds(200))
         #expect(phone.log == [Self.scheduled, "removed"])
         #expect(phone.every.drop { $0 != "removed" }.allSatisfy { $0 == "removed" }, "the late one never came after it, not even for a moment: \(phone.every)")

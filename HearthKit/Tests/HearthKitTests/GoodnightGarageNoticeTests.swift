@@ -144,11 +144,9 @@ struct GoodnightGarageNoticeTests {
         #expect(Phone().alert.limit == .seconds(2))
         let (house, phone) = (House(), Phone())
         phone.taken = { [weak phone] in phone?.log.contains("removed") != false }      // only once it is over
-        let began = Date()
         #expect(await phone.goodnight(house) == "Goodnight completed successfully.")
-        #expect(Date().timeIntervalSince(began) < 5)
         for _ in 0..<400 where phone.log.count < 3 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(phone.log == ["removed", "in 180: " + Self.cant, "removed"], "it came late, and went again")
+        #expect(phone.log == ["removed", "in 180: " + Self.cant, "removed"], "a Close that waited would have it come first")
     }
 
     // MARK: - After it
