@@ -103,7 +103,7 @@ enum IslandPicture {
     private static func words(_ f: CGRect) -> String { String(format: "%.1f,%.1f %.1fx%.1f", f.minX, f.minY, f.width, f.height) }
 
     /// The picture with the tap's point and the frames of the keys as they were read.
-    static func marked(_ p: Picture, at: CGPoint, keys: [CGRect]) -> Data? {
+    @MainActor static func marked(_ p: Picture, at: CGPoint, keys: [CGRect]) -> Data? {
         guard let image = p.image else { return nil }
         let size = CGSize(width: CGFloat(p.width) / p.scale, height: CGFloat(p.height) / p.scale)
         let format = UIGraphicsImageRendererFormat(); format.scale = p.scale
@@ -119,7 +119,7 @@ enum IslandPicture {
     // MARK: - Self-test
 
     /// A screen with the open Island at (14, 14) and two keys, as measured in the pictures of 2026-12-24.
-    static func example(island: CGRect? = CGRect(x: 14, y: 14, width: 374, height: 160), keys: [CGRect] = exampleKeys, screen: UIColor = .init(red: 0.1, green: 0.1, blue: 0.2, alpha: 1)) -> Picture? {
+    @MainActor static func example(island: CGRect? = CGRect(x: 14, y: 14, width: 374, height: 160), keys: [CGRect] = exampleKeys, screen: UIColor = .init(red: 0.1, green: 0.1, blue: 0.2, alpha: 1)) -> Picture? {
         let size = CGSize(width: 402, height: height), format = UIGraphicsImageRendererFormat()
         format.scale = 3; format.opaque = true; format.preferredRange = .standard
         let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
@@ -136,7 +136,7 @@ enum IslandPicture {
     }
     static let exampleKeys = [CGRect(x: 48, y: 125, width: 150, height: 34), CGRect(x: 204, y: 125, width: 150, height: 34)]
 
-    static func selfTest() -> String? {
+    @MainActor static func selfTest() -> String? {
         guard let open = example(), let closed = example(island: nil), let dark = example(screen: .black), let one = example(keys: [exampleKeys[0]]) else { return "no picture was drawn" }
         guard let island = shape(in: open), abs(island.minX - 14) < 0.7, abs(island.minY - 14) < 0.7, abs(island.maxX - 388) < 0.7, abs(island.maxY - 174) < 0.7 else {
             return "the open Island wasn't measured: \(String(describing: shape(in: open)))"

@@ -239,7 +239,7 @@ printf '#!/bin/bash\ncat "$PLAY/log"\n[ -f "$PLAY/file" ] && cp "$PLAY/file" "$T
 printf '#!/bin/bash\n[ "$1" = -b ] && shift\nexec "$@"\n' > "$bin/taskpolicy"; printf '#!/bin/bash\n/bin/sleep 0.1\n' > "$bin/sleep"; printf '#!/bin/bash\n' > "$bin/sync"   # the session's 5 s poll and disk sync
 printf '#!/bin/bash\necho "{}"\n' > "$bin/plutil"
 chmod +x "$bin"/*
-echo U-1 > "$s/w/udid"; echo http://127.0.0.1:1 > "$s/w/stub.url"
+echo U-1 > "$s/w/udid"; echo http://127.0.0.1:1 > "$s/w/stub.url"; echo "$s/ev/stub-log.jsonl" > "$s/w/stub.log-path"
 cat > docs/tap-matrix/cases.json <<'J'
 {"groups":[{"id":"w","surface":"widget","method":"testW","seed":{},"discover":{"rules":[{"row":"R-OK"}]},"cases":[]}],"notAutomated":{}}
 J
@@ -281,16 +281,19 @@ if file is not None: open(play + "/file", "w").write("\n".join(file) + ("\n" if 
 P
 session() {   # session <method>: what sim_session.sh's method step does with $PLAY; $code is its exit
   : > "$s/r.jsonl"; : > "$s/w/methods.jsonl"; echo "$1" > "$s/w/expected-methods.txt"; code=0
+  : > "$s/ev/stub-log.jsonl"; echo 0 > "$s/w/stop.mark"; rm -f "$s/ev/STOPPED"   # the stub step's: a home nobody asked anything, read up to here (stop_rule.py)
   out="$(env PATH="$bin:$PATH" TAPMATRIX_WORK="$s/w" TAPMATRIX_EVIDENCE="$s/ev" TAPMATRIX_RESULTS_FILE="$s/r.jsonl" TAPMATRIX_XCTESTRUN=x TAPMATRIX_RUN=r1 \
     TAPMATRIX_SHORT=x TAPMATRIX_DEVICE=x TAPMATRIX_ONLY= TAPMATRIX_APP=x bash "$SESSION" method "$@" 2>&1)" || code=$?
 }
 SESSION="${SESSION:-$here/sim_session.sh}"
-judged() {   # judged <damage> <want exit 0|1> <want record> <words in the session's log> <label>
-  python3 -I "$s/play.py" "$play" "$1"; session testW; [ "$code" = 0 ] || code=1
+judged() {   # judged <damage> <want exit 0|1|86> <want record> <words in the session's log> <label>; 86: the stop rule couldn't read the harness's own file
+  local stop=0
+  python3 -I "$s/play.py" "$play" "$1"; session testW; case "$code" in 0|86) ;; *) code=1 ;; esac
+  [ "$2" != 86 ] || stop=1
   rm -f "$t/out.json"; python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$s/r.jsonl" --coverage "$t/cov.json" --out "$t/out.json" \
     --build "$t/build.json" --mode "$t/scoped.json" --scope s --methods "$s/w/methods.jsonl" --expected-methods "$s/w/expected-methods.txt" >/dev/null
   got="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["result"])' "$t/out.json")"
-  if [ "$code" = "$2" ] && [ "$got" = "$3" ] && grep -q -- "$4" <<<"$out"; then echo "ok   $5"
+  if [ "$code" = "$2" ] && [ "$got" = "$3" ] && grep -q -- "$4" <<<"$out" && [ "$(grep -c "STOP: can't be checked: JSONDecodeError" <<<"$out")" = $stop ] && [ "$(grep -c "STOP:" <<<"$out")" = $stop ]; then echo "ok   $5"
   else echo "FAIL $5: exit $code, record $got, log: $out"; exit 1; fi
 }
 judged fine 0 passed "testW: 2 passed, 0 failed" "results: (control) 3,000-character results are stored whole, and the record passes"
@@ -300,13 +303,13 @@ judged missing 1 failed "0 passed, 1 failed" "results: a missing widget is a sto
 judged missing-rc0 1 failed "but xcodebuild exited 0" "results: a recorded failure with exit 0 fails the method"
 judged none 1 failed "no result at all" "results: a method with no result fails, and the log says so"
 judged log-cut 1 failed "don't parse" "results: a log line that doesn't parse fails the method"
-judged file-cut 1 failed "don't parse" "results: a stored line that doesn't parse fails the method"
+judged file-cut 86 failed "don't parse" "results: a stored line that doesn't parse fails the method"
 judged file-short 1 failed "3 results logged, 2 stored\|2 results logged, 1 stored" "results: a result logged and not stored fails the method"
 judged log-short 1 failed "1 results logged, 2 stored" "results: a result stored and not logged fails the method"
 judged bad-lost-both-rc0 1 failed "the end line says 3 results" "results: a failed result missing from both is caught by the end count"
-judged crash 1 failed "didn't finish" "results: a crash in the middle of a long line fails the method"
-judged crash-rc0 1 failed "didn't finish" "results: the same with exit 0 fails the method"
-judged watchdog 1 failed "didn't finish" "results: a stop in the middle of a long line fails the method"
+judged crash 86 failed "didn't finish" "results: a crash in the middle of a long line fails the method"
+judged crash-rc0 86 failed "didn't finish" "results: the same with exit 0 fails the method"
+judged watchdog 86 failed "didn't finish" "results: a stop in the middle of a long line fails the method"
 judged no-file 1 failed "2 results logged, 0 stored" "results: no result file fails the method"
 judged launches 1 failed "13 app launches" "results: more app launches than 12 in one method fails it"
 judged end-failed 1 failed "the end line says 1 failed, the results say 0" "results: the end line's failed count must match"
@@ -361,7 +364,7 @@ printf '#!/bin/bash\nexec python3 -I "%s/hang.py"\n' "$s" > "$bin/xcodebuild"
 hung() {   # hung <what the rows are> <results stored> <label>: the clock says how long it was left
   python3 -I "$s/play.py" "$play" "$1"; rm -f "$play/asked"; echo 1000 > "$play/clock"; LOAD=12 session testW "$s/settle.jsonl"
   local took=$(($(cat "$play/clock") - 1000))
-  python3 -I - "$s/w/methods.jsonl" "$s/r.jsonl" "$2" <<'P' && [ "$code" != 0 ] && [ "$code" != 75 ] && [ "$took" -lt 600 ] && grep -q "its last line was written, but xcodebuild hung" <<<"$out" && ! grep -q "LOST" <<<"$out" && [ "$(cat "$play/asked")" = INT ] \
+  python3 -I - "$s/w/methods.jsonl" "$s/r.jsonl" "$2" <<'P' && [ "$code" != 0 ] && [ "$code" != 75 ] && [ "$code" != 86 ] && [ "$took" -lt 600 ] && grep -q "its last line was written, but xcodebuild hung" <<<"$out" && ! grep -q "LOST" <<<"$out" && [ "$(cat "$play/asked")" = INT ] \
     && echo "ok   hang: $3" || { echo "FAIL hang, $3: exit $code after $took s, $(cat "$s/w/methods.jsonl") $out"; exit 1; }
 import json, sys
 e, r = [[json.loads(l) for l in open(f) if l.strip()] for f in sys.argv[1:3]]
@@ -377,14 +380,15 @@ python3 -I -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["result"] 
 ANSWER=0 hung fine 2 "one that ends with exit 0 when asked to stop hasn't passed"
 DEAF=1 hung bad 3 "one that doesn't answer the request to stop is ended all the same"
 # Not this method's last line, or none: nothing is stopped early, the method's own limit applies (the stand-in ends by itself after 8 s, minutes by the clock).
-unhung() {
+unhung() {   # unhung <the exit code> <label>: 86 only where the result file itself is cut, so that the stop rule can't read it
   rm -f "$play/asked"; echo 1000 > "$play/clock"; HANG=8 LOAD=12 session testW "$s/settle.jsonl"
   local took=$(($(cat "$play/clock") - 1000))
-  [ "$took" -gt 240 ] && [ ! -e "$play/asked" ] && ! grep -q "hung" <<<"$out" && grep -q '"rc": 65' "$s/w/methods.jsonl" && grep -q '"watchdog": false' "$s/w/methods.jsonl" \
-    && echo "ok   hang: (control) $1" || { echo "FAIL hang control, $1: $took s, exit $code, $out"; exit 1; }
+  [ "$took" -gt 240 ] && [ ! -e "$play/asked" ] && ! grep -q "hung" <<<"$out" && [ "$code" = "$1" ] && grep -q "\"rc\": $1," "$s/w/methods.jsonl" && grep -q '"watchdog": false' "$s/w/methods.jsonl" \
+    && [ "$(grep -c "STOP:" <<<"$out")" = "$([ "$1" = 86 ] && echo 1 || echo 0)" ] \
+    && echo "ok   hang: (control) $2" || { echo "FAIL hang control, $2: $took s, exit $code, $out"; exit 1; }
 }
-python3 -I "$s/play.py" "$play" crash; unhung "without a last line nothing is stopped early"
-python3 -I "$s/play.py" "$play" bad; sed 's/"method": "testW"/"method": "testW2"/' "$play/log" > "$play/log.2"; mv "$play/log.2" "$play/log"; unhung "nor on another method's last line"
+python3 -I "$s/play.py" "$play" crash; unhung 86 "without a last line nothing is stopped early"
+python3 -I "$s/play.py" "$play" bad; sed 's/"method": "testW"/"method": "testW2"/' "$play/log" > "$play/log.2"; mv "$play/log.2" "$play/log"; unhung 65 "nor on another method's last line"
 cp "$s/xcodebuild" "$bin/xcodebuild"; python3 -I "$s/play.py" "$play" fine; LOAD=12 session testW "$s/settle.jsonl"
 [ "$code" = 0 ] && grep -q "testW: 2 passed" <<<"$out" && ! grep -q "hung" <<<"$out" && echo "ok   hang: the next method runs as ever" || { echo "FAIL after a hang: $code $out"; exit 1; }
 echo 1000 > "$play/clock"; LOAD=12 session testW; [ "$code" = 0 ] && ! grep -q "sysctl\|syntax" <<<"$out" && echo "ok   settle: none of it on this Mac" || { echo "FAIL during on this Mac: $code $out"; exit 1; }

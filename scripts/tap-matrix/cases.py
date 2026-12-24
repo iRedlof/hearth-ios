@@ -2503,14 +2503,14 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNil(TapMatrix.sealFault(judged: none, last: none)); XCTAssertNil(TapMatrix.sealFault(judged: sent, last: sent))
         XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: sent), "a late send")
         var tapped = check; tapped["body"] = ["command": "checkPlugs", "via": "widget"]
-        let byWidget = Log(entries: [tapped]), own = Log.Rechecks(app: 1, after: 10), key = Log.Rechecks(widget: 1, after: 10)
-        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: sent, was: own), "a late send, Hearth in front")
+        let byWidget = Log(entries: [tapped]), appOwn = Log.Rechecks(app: 1, after: 10), key = Log.Rechecks(widget: 1, after: 10)
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: sent, was: appOwn), "a late send, Hearth in front")
         XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: again), "a late re-check on the Home Screen")
-        XCTAssertNil(TapMatrix.sealFault(judged: none, last: again, was: own), "the app's own re-check")
+        XCTAssertNil(TapMatrix.sealFault(judged: none, last: again, was: appOwn), "the app's own re-check")
         XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: again, was: .init(app: 1, after: 30)), "the app's, before it came forward")
-        XCTAssertNotNil(TapMatrix.sealFault(judged: again, last: Log(entries: [check, check]), was: own), "the app's second one")
-        XCTAssertNil(TapMatrix.sealFault(judged: again, last: Log(entries: [check, check]), was: own, now: .init(app: 2, after: 10)), "the harness's own launch since")
-        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: byWidget, was: own), "a widget's late re-check excused as the app's")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: again, last: Log(entries: [check, check]), was: appOwn), "the app's second one")
+        XCTAssertNil(TapMatrix.sealFault(judged: again, last: Log(entries: [check, check]), was: appOwn, now: .init(app: 2, after: 10)), "the harness's own launch since")
+        XCTAssertNotNil(TapMatrix.sealFault(judged: none, last: byWidget, was: appOwn), "a widget's late re-check excused as the app's")
         XCTAssertNil(TapMatrix.sealFault(judged: none, last: byWidget, was: key), "a refresh key's own re-check")
         XCTAssertNotNil(TapMatrix.sealFault(judged: byWidget, last: Log(entries: [tapped, tapped]), was: key), "a refresh key's second one")
         // An expected page whose link is reported late (the "°" of the small Thermostat, 2026-12-22): the verdict as the judge makes it, from
@@ -3222,18 +3222,18 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNotNil(held([100], [], 109, 109.5), "a second tap too late was judged")
         XCTAssertNotNil(held([], [], 103, 104), "a second tap with no command running was judged")
         // The app's own refusal of that second tap: once, in its time, while the first command was still running.
-        let no = "refused", said = {{ (t: Double) in (t: t, text: no) }}
+        let no = "refused", refusedAt = {{ (t: Double) in (t: t, text: no) }}
         let refusal = {{ (lines: [(t: Double, text: String)]?) in TapMatrix.refusal(lines, text: no, sent: 100, tapping: 103, tapped: 104) }}
-        XCTAssertTrue(refusal([(t: 101, text: "another line"), said(103.9)]) == (nil, true), "the app's refusal wasn't seen")
-        XCTAssertTrue(refusal([said(105.9)]).refused, "a refusal just after the tap came back wasn't its own")
+        XCTAssertTrue(refusal([(t: 101, text: "another line"), refusedAt(103.9)]) == (nil, true), "the app's refusal wasn't seen")
+        XCTAssertTrue(refusal([refusedAt(105.9)]).refused, "a refusal just after the tap came back wasn't its own")
         XCTAssertTrue(refusal([]) == (nil, false), "no refusal line passed")
-        XCTAssertTrue(refusal([said(103.5), said(104)]) == (nil, false), "two refusals passed as one")
-        XCTAssertTrue(refusal([said(102.9)]) == (nil, false), "a refusal from before the second tap passed")
-        XCTAssertTrue(refusal([said(102.9), said(103.5)]) == (nil, false), "a refusal before the tap and one after it passed")
-        XCTAssertTrue(refusal([said(106.1)]) == (nil, false), "a refusal long after the tap passed")
+        XCTAssertTrue(refusal([refusedAt(103.5), refusedAt(104)]) == (nil, false), "two refusals passed as one")
+        XCTAssertTrue(refusal([refusedAt(102.9)]) == (nil, false), "a refusal from before the second tap passed")
+        XCTAssertTrue(refusal([refusedAt(102.9), refusedAt(103.5)]) == (nil, false), "a refusal before the tap and one after it passed")
+        XCTAssertTrue(refusal([refusedAt(106.1)]) == (nil, false), "a refusal long after the tap passed")
         XCTAssertNotNil(refusal(nil).fault, "an unread app log was judged")
         XCTAssertFalse(refusal(nil).refused, "an unread app log passed")
-        XCTAssertNotNil(TapMatrix.refusal([said(109.4)], text: no, sent: 100, tapping: 108, tapped: 108.8).fault, "a refusal after the first command's time was judged")
+        XCTAssertNotNil(TapMatrix.refusal([refusedAt(109.4)], text: no, sent: 100, tapping: 108, tapped: 108.8).fault, "a refusal after the first command's time was judged")
         XCTAssertNotNil(TapMatrix.refusal([], text: "", sent: 100, tapping: 103, tapped: 104).fault, "a case that names no refusal was judged")
         func stepTo(_ to: Int) -> [String: Any] {{ ["method": "POST", "path": "/api/services/climate/set_temperature", "body": ["entity_id": "climate.hallway", "temperature": to]] }}
         let once: [String: Any] = ["service": "climate.set_temperature", "entity": "climate.hallway", "temperature": 73.0, "count": 1]
