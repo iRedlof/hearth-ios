@@ -381,6 +381,12 @@
    "CPB-JOINSTEP-AUTORUN",
    "CPB-STEP-LOADING"
   ],
+  "Shared/CpConfirmStepView.swift::CpConfirmStepView.eyebrow::invalidatable-label::waitingLook": [
+   "CPB-STEP-TEXT",
+   "CPB-STEP-LOADING",
+   "CPB-JOINSTEP-JOIN",
+   "CPB-JOINSTEP-AUTORUN"
+  ],
   "Shared/CpConfirmStepView.swift::CpConfirmStepView.key::button-intent::CpConfirmAnswerIntent": [
    "CPB-JOINSTEP-AUTORUN",
    "CPB-JOINSTEP-JOIN",

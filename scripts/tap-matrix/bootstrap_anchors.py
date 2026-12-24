@@ -29,6 +29,7 @@ RULES = [
     ("CpCardView.swift::CpCardView.refresh::invalidatable-label", ["CPW-ALL-REFRESH"]),
     ("BeaconFreshness.swift::BeaconFreshness.refreshLabel::invalidatable-label", ["W-ALL-REFRESH", "CPB-ALL-REFRESH"]),
     ("CpConfirmStepView.swift::CpConfirmStepView.question::invalidatable-label", ["CPB-STEP-TEXT", "CPB-STEP-LOADING", "CPB-JOINSTEP-JOIN", "CPB-JOINSTEP-AUTORUN"]),
+    ("CpConfirmStepView.swift::CpConfirmStepView.eyebrow::invalidatable-label", ["CPB-STEP-TEXT", "CPB-STEP-LOADING", "CPB-JOINSTEP-JOIN", "CPB-JOINSTEP-AUTORUN"]),
     ("Panels/LightsTile.swift::LightsTile.body::invalidatable-label", ["W-LIGHTS-TILE-PENDING"]),
     ("CpCardView.swift::CpCardView.refresh::", ["CPW-ALL-REFRESH", "CPW-ALL-DOT"]),
     ("CpCardView.swift::CpCardView.keyRow::key-face", ["CPW-ALL-WORKING", "CPW-13-WORKING", "LA-ALL-WORKING"]),

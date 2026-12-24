@@ -56,6 +56,29 @@ final class CpFitAuditTests: XCTestCase {
         app.terminate()
     }
 
+    /// QA-399: the "Checked" time and ↻ on the brain's setup cards never push the key further off than the header without
+    /// them did: both sentences, 292x141 and 338x158, every card text size, every Dynamic Type size, in the real view.
+    func testTheBrainsSetupCardNeverLosesItsKeyToTheHeader() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-cpFitAudit", "-cpFitAuditSetup"]
+        app.launch()
+        let label = app.staticTexts["cp-fit-audit"]
+        XCTAssertTrue(label.waitForExistence(timeout: 30), "no audit report")
+        wait(for: [expectation(for: NSPredicate(format: "label BEGINSWITH 'checked='"), evaluatedWith: label)], timeout: 120)
+        let report = label.label
+        NSLog("[CpFitAudit] setup %@", report)
+        XCTAssertEqual(Self.value(report, "checked"), 2 * 2 * Self.cardTextSizes * 12, report)
+        XCTAssertEqual(Self.value(report, "unread"), 0, report)
+        XCTAssertEqual(Self.value(report, "worse"), 0, report)
+        // It looked: some layouts were cut before already, and every form of the header was drawn.
+        for seen in ["beforeCut", "full", "reload", "bare"] { XCTAssertGreaterThan(Self.value(report, seen), 0, "\(seen): \(report)") }
+        // At normal text every one of them has "Check again" (testCpBeacon09 taps it).
+        let normal = (Self.field(report, "normal") ?? "").split(separator: ",")
+        XCTAssertEqual(normal.count, 4, report)
+        XCTAssertFalse(normal.contains("bare"), report)
+        app.terminate()
+    }
+
     /// The negative controls (`-cpFitAuditControl`): a fitted line drawn wider than its frame, a
     /// body middle taller than its room, and a real idle card with a plugs line too long to fit. The
     /// audit must flag every one, so a pass above means it looked.

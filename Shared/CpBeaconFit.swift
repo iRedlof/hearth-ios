@@ -147,21 +147,36 @@ struct CpBodyFit {
     /// The header's name (F-82, F-88), measured beside the stamp and reload button it shares the row
     /// with: whole at the header's steps, else its leading whole words at the smallest ("Harbor"),
     /// else its first word broken over two lines. Never "…".
-    func headerTitle(_ snap: CpSnapshot, smallPrint: Bool) -> CpFittedLine {
+    func headerTitle(_ snap: CpSnapshot, form: CpHeaderForm = .full, smallPrint: Bool) -> CpFittedLine {
+        let steps = PanelMetrics.titleShrinkSteps.map(Double.init)
+        return cpFitShown(snap.site, rule: CpLineRule(scales: steps, wrapLines: 1, mustShow: true),
+                          wrap: titleWrap(snap, form: form, smallPrint: smallPrint))
+    }
+
+    /// Breaks the header's name in the room that `form` leaves it.
+    private func titleWrap(_ snap: CpSnapshot, form: CpHeaderForm, smallPrint: Bool) -> (String, Double, Int) -> [String]? {
         var room = width
-        if snap.showsFreshness {
+        if snap.showsFreshness, form != .bare {
             var freshness = PanelMetrics.reloadButtonSize
-            if let time = panelCheckedTime(snap.checkedAt), cardShowsCheckedStamp(smallPrint: smallPrint) {
+            if form == .full, let time = panelCheckedTime(snap.checkedAt), cardShowsCheckedStamp(smallPrint: smallPrint) {
                 let stamp = [snap.working ? "Checking" : "Checked", time]
                     .map { measurer.naturalWidth($0, token: .caption, weight: .regular) }.max() ?? 0
                 freshness += stamp + PanelMetrics.stampSpacing
             }
             room -= freshness + PanelMetrics.headerSpacing
         }
-        let steps = PanelMetrics.titleShrinkSteps.map(Double.init)
-        let wrap = CpLineMeasure(width: max(1, room), measurer: measurer)
+        return CpLineMeasure(width: max(1, room), measurer: measurer)
             .wrapSystem(size: PanelMetrics.titleSize * textScale, weight: .bold, tracking: 0)
-        return cpFitShown(snap.site, rule: CpLineRule(scales: steps, wrapLines: 1, mustShow: true), wrap: wrap)
+    }
+
+    /// The header forms this width takes: the time, then ↻, is given up before the title breaks or shortens, as in every
+    /// header (F-108d). The last form stays whatever its title does.
+    func headerForms(_ snap: CpSnapshot, smallPrint: Bool) -> [CpHeaderForm] {
+        let forms = snap.headerForms
+        return forms.filter { form in
+            form == forms.last || cpShowsWhole(headerTitle(snap, form: form, smallPrint: smallPrint), of: snap.site,
+                                               wrap: titleWrap(snap, form: form, smallPrint: smallPrint))
+        }
     }
 
     /// The gap between the level and its charger on one line.

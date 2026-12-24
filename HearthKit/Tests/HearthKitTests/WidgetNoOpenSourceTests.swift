@@ -97,7 +97,8 @@ struct WidgetNoOpenSourceTests {
         #expect(users == ["Shared/WaitingLook.swift"])
         for (path, catcher) in [("Shared/CpCard/CpCardView.swift", ".waitingLook(card.surface == .widget) { CpWidgetTapCatcher() }"),
                                 ("Shared/Panels/LightsTile.swift", ".waitingLook(pending) { WidgetTapCatcher(kind: LightsPageStore.widgetKind) }"),
-                                ("Shared/CpConfirmStepView.swift", ".waitingLook { CpWidgetTapCatcher() }")] {
+                                ("Shared/CpConfirmStepView.swift", ".waitingLook(!waitsAboveTitle) { CpWidgetTapCatcher() }"),
+                                ("Shared/CpConfirmStepView.swift", ".waitingLook(waitsAboveTitle) { CpWidgetTapCatcher() }")] {
             #expect(try Self.source(path).contains(catcher), "\(path)")
         }
         // A waiting tile is no key (a catcher over a key's label would take its tap), so the timeline ends its wait.
@@ -120,7 +121,9 @@ struct WidgetNoOpenSourceTests {
                       "Shared/WaitingLook.swift": 1,              // the look itself
                       "Shared/Panels/LightsTile.swift": 1,        // a waiting light
                       "Shared/Panels/BeaconPanelKey.swift": 2,    // inside a key: its ring
-                      "Shared/CpCard/CpCardView.swift": 2, "Shared/CpConfirmStepView.swift": 2, "Shared/CpLiveIslandViews.swift": 3]
+                      "Shared/CpCard/CpCardView.swift": 2, "Shared/CpLiveIslandViews.swift": 3,
+                      // Its timer, and one waiting look in either of two places, by text size (QA-401).
+                      "Shared/CpConfirmStepView.swift": 3]
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         var found: [String: Int] = [:], rings: [String: Int] = [:], withKeys: Set<String> = []
