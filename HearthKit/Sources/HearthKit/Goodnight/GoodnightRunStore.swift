@@ -103,7 +103,7 @@ public struct GoodnightRunStore: Sendable {
                 // A failed Disarm that was told: due whatever `now` is, which may be from before that if iOS took long with a notice
                 // (QA-421). One only counted as shown (`countShown`) keeps its time, or it would alert again.
                 var at = check.noticeAt
-                if check.shown, case .on? = check.disarm { at = min(at, now) }
+                if check.shown { at = min(at, now) }
                 return .waits(check.told(now).notice(), at: at)
             }
             // Not news any more after that, as a door.
