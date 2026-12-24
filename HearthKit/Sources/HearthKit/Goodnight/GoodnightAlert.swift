@@ -30,6 +30,8 @@ public struct GoodnightAlert: Sendable {
     let tellsDisarm: @Sendable () async -> Void
     /// How long a command waits for iOS to take a notice.
     var scheduleLimit = Duration.seconds(2)
+    /// The phone's clock, only for how long iOS took with a notice (it may pause Hearth meanwhile).
+    var wall: @Sendable () -> Date = { Date() }
 
     public init(show: @escaping @Sendable (_ notice: GoodnightNotice, _ after: TimeInterval?) async -> Void,
                 remove: @escaping @Sendable () async -> Void, tellsDisarm: @escaping @Sendable () async -> Void = {}) {
@@ -152,24 +154,28 @@ public struct GoodnightAlert: Sendable {
     }
 
     /// Makes the notification what the record says, and again if that changed while iOS took it: a Goodnight that began, or
-    /// also ended, meanwhile never loses its own to an older run or check (QA-225).
-    private func putUp(_ store: GoodnightRunStore, now: Date) async {
-        let began = Date()
+    /// also ended, meanwhile never loses its own to an older run or check (QA-225). If iOS paused Hearth for hours meanwhile,
+    /// what changed then isn't news any more and isn't told now.
+    private func putUp(_ store: GoodnightRunStore, now start: Date) async {
+        let began = wall()
+        let current = { start.addingTimeInterval(max(0, wall().timeIntervalSince(began))) }
         do {
+            var now = start
             var up = try store.up(now: now)
             while true {
                 switch up {
-                case .run(let open, let dueAt): await showOpen(open, dueAt, now)
+                case .run(let open, let dueAt): await showOpen(open, dueAt, current())
                 case .begun: return
                 case .waits(let notice, let at):
-                    let left = at.timeIntervalSince(now) - Date().timeIntervalSince(began)
+                    let left = at.timeIntervalSince(current())
                     await show(notice, left > 0 ? left : nil)
                 case .left(let left): await show(left.notice, nil)
                 case .nothing: await remove()
                 }
-                let next = try store.up(now: now)
-                guard next != up else { return }
-                up = next
+                // Time alone changes nothing: a notice nobody has seen yet stays.
+                guard try store.up(now: now) != up else { return }
+                now = current()
+                up = try store.up(now: now)
             }
         } catch { Self.log(error) }
     }

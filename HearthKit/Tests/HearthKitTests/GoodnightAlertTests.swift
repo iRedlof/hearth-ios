@@ -430,6 +430,42 @@ struct GoodnightAlertTests {
         #expect(try phone.store.up(now: t.addingTimeInterval(61)) == .begun, "nor over the next one's")
     }
 
+    /// iOS pauses Hearth while it takes an old check's notice, and a newer Goodnight fails meanwhile. Seconds later that is
+    /// still told; hours later it isn't news, so nothing alerts about it.
+    @Test(arguments: [(5.0, true), (4 * 3600.0, false)]) func aPauseOfHoursTellsNoOldResult(pause: TimeInterval, told: Bool) async throws {
+        let (phone, once, waited) = (Phone(), Counter(), Counter()), t = House.tap, now = t.addingTimeInterval(100)
+        let failed = GoodnightNotice(title: GoodnightNotice.didntFinish, body: "Test Door wasn't locked.")
+        let check = GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: t), home: "home", untold: nil, now: t)
+        let first = try #require(try phone.store.begin(now: t)).id
+        _ = try phone.store.end(first, check: check, confirmed: false, now: t)
+        var alert = GoodnightAlert(show: { notice, after in
+            if once.next() == 1 {
+                let newer = try! phone.store.begin(now: now)!.id
+                _ = try! phone.store.end(newer, check: nil, left: failed, confirmed: false, now: now)
+                _ = waited.next()
+            }
+            await phone.alert.show(notice, after)
+        }, remove: { await phone.alert.remove() })
+        alert.wall = { t.addingTimeInterval(waited.count == 0 ? 0 : pause) }
+        let off = HaStateReading(entityID: House.panel, json: #"{"entity_id":"\#(House.panel)","state":"disarmed"}"#, checkedAt: now)
+        await alert.settle(by: off, home: "home", store: phone.store, now: now)
+        #expect(phone.every.count == 2)
+        #expect(phone.every.last == (told ? "now: Goodnight didn't finish. Test Door wasn't locked." : "removed"))
+    }
+
+    /// The pause alone takes nothing away: a notice that nobody has seen yet stays.
+    @Test func aPauseOfHoursKeepsTheNoticeItWasPutUpFor() async throws {
+        let (phone, waited) = (Phone(), Counter()), t = House.tap, now = t.addingTimeInterval(100)
+        let check = GoodnightArmCheck(GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: t), home: "home", untold: nil, now: t)
+        let first = try #require(try phone.store.begin(now: t)).id
+        _ = try phone.store.end(first, check: check, confirmed: false, now: t)
+        var alert = GoodnightAlert(show: { notice, after in _ = waited.next(); await phone.alert.show(notice, after) }, remove: { await phone.alert.remove() })
+        alert.wall = { t.addingTimeInterval(waited.count == 0 ? 0 : 4 * 3600) }
+        let off = HaStateReading(entityID: House.panel, json: #"{"entity_id":"\#(House.panel)","state":"disarmed"}"#, checkedAt: now)
+        await alert.settle(by: off, home: "home", store: phone.store, now: now)
+        #expect(phone.every.count == 1 && phone.every.first?.hasPrefix("now: ") == true)
+    }
+
     /// iOS takes no notice until the Arm has gone: the Arm doesn't wait for it, and the late one never comes over the end's.
     @Test func theArmDoesntWaitForIOSToTakeANotice() async throws {
         let (house, phone, held, shows) = (House(), Phone(), Counter(), Counter())
