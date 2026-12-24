@@ -40,7 +40,7 @@ import Testing
     }
 
     private static let keyed: [(CpConfirmKind, CpConfirmStep, String)] = [
-        (.accept, .perform("accept"), "ACCEPT_PENDING"), (.snooze, .perform("snooze", snoozeMinutes: 15), "PENDING_PLUG_IN"),
+        (.accept, .perform("accept"), "ACCEPT_PENDING"), (.snooze, .perform("snooze", snoozeMinutes: 30), "PENDING_PLUG_IN"),
         (.leave, .perform("leave"), "ACCEPT_PENDING"), (.unsnooze, .perform("unsnooze"), "PASS"),
         (.done, .perform("done"), "CHARGING_FAULT"), (.stop, .perform("stop"), "CHARGING")]
 
