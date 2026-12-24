@@ -143,6 +143,7 @@ public func cpConfirmSendPhase(_ sending: CpConfirmSending, feedback: CpBrainCom
         let reading = unread || readingAfter?.lowercased() == sending.requestId.lowercased()
         return reading && now < doneAt.addingTimeInterval(cpConfirmFindingFor) ? .finding : .done
     }
+    if mine?.stopIsOver == true { return .done }
     if let failure = sending.failure { return cpConfirmFailurePhase(failure) }
     if let mine, let failure = mine.failure, mine.endedAt != nil, failure != CpBrainCommandText.timeout {
         return cpConfirmFailurePhase(failure)

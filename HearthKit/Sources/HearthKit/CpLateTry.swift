@@ -29,6 +29,15 @@ public func cpLateTryCheck(_ step: CpConfirmStep, origin: String, sentStop: HaBr
     return key.target != nil && key.target == reading.target ? .same(origin: origin) : .gone
 }
 
+/// The origin a Try again within the step's 5 minutes is sent with. Stop's names the session the first Stop was sent for (`first`:
+/// that request's record), never the one on the card by now: Hearth Brain compares it before it stops anything. Nil: that session
+/// isn't known any more, so nothing may be sent. `failure`: how the first try failed; when no Stop left the phone, this is the first.
+public func cpStopAgainOrigin(_ step: CpConfirmStep, origin: String, failure: String?, first: CpBrainCommandFeedback?) -> String? {
+    guard step == .perform("stop"), let key = CpBrainKeyOrigin.decode(origin), !key.stopIsLive else { return origin }
+    guard let session = first?.sentStop else { return failure == CpBrainCommandText.stopUnavailable ? origin : nil }
+    return CpBrainKeyOrigin(scope: key.scope, target: key.target, canStop: true, stopTarget: session).encoded
+}
+
 /// Whether a late `step` could reach a later target than the one it was for: such a step ends after its 5 minutes. Leave always
 /// could: it goes to the brain without its target, so the brain can't refuse it on a newer offer. So could one on an offer
 /// ChargePoint gave no start time for. Stop is known by its session.

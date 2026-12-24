@@ -34,6 +34,8 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     var deadlineBefore: Date? = nil
     /// A reading made after it shows what it asked for (`isShown(by:)`): an unknown end is then none. Optional, as above.
     var shown: Bool? = nil
+    /// This Stop was tried again (`triesAgain`). Optional, as above.
+    var again: Bool? = nil
 
     /// A command as it went to the brain: its word, snooze's minutes, and the offer or the session.
     public struct Sent: Codable, Sendable, Equatable {
@@ -52,6 +54,10 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
 
     /// The session this Stop was sent for; nil for any other command.
     public var sentStop: HaBrainStopTarget? { sent?.stopTarget }
+
+    /// A Stop tried again whose session Hearth Brain found over: nothing is left to stop, so the step closes and the card stays as
+    /// it is (QA-416). A first Stop refused for it still says so.
+    var stopIsOver: Bool { again == true && failure == CpBrainCommandText.sessionChanged }
 
     /// Whether `next` is this command tapped again while nobody knows how it ended (QA-312): the
     /// same word, minutes and offer or session, while the card still shows it running or not
@@ -94,21 +100,21 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
         case .stillRunning:
             return CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId,
                                           startedAt: startedAt, endedAt: nil, failure: nil, done: false,
-                                          stillWorkingSince: date, sent: sent, deadlineBefore: deadlineBefore, shown: shown)
+                                          stillWorkingSince: date, sent: sent, deadlineBefore: deadlineBefore, shown: shown, again: again)
         case .failed(let line) where shown == true && CpBrainCommandText.isUnknownEnd(line):
             return ended(.done, at: date)
         case .done, .failed:
             let failure: String? = if case .failed(let line) = result { line } else { nil }
             return CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId,
                                           startedAt: startedAt, endedAt: date, failure: failure,
-                                          done: result == .done, sent: sent, deadlineBefore: deadlineBefore, shown: shown)
+                                          done: result == .done, sent: sent, deadlineBefore: deadlineBefore, shown: shown, again: again)
         }
     }
 
     /// The card with this command's state drawn on it, as the phone's own commands are
     /// (`cpApplyingOperation`); the card unchanged once the feedback has had its time.
     public func applied(to display: CpSnapshot, now: Date) -> CpSnapshot {
-        if done || CpBrainCommandRequest.settingsOnlyWords.contains(command) { return display }
+        if done || stopIsOver || CpBrainCommandRequest.settingsOnlyWords.contains(command) { return display }
         if let failure, let endedAt {
             guard now.timeIntervalSince(endedAt) < Self.failureShownFor else { return display }
             return drawn(on: display, error: failure, now: now)
@@ -137,7 +143,7 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     /// had its time. A widget timeline gives each its own entry, so the card never stays on
     /// "Joining…" past the wait, even when nothing reloads it.
     public func redrawDates(after now: Date) -> [Date] {
-        if done || CpBrainCommandRequest.settingsOnlyWords.contains(command) { return [] }
+        if done || stopIsOver || CpBrainCommandRequest.settingsOnlyWords.contains(command) { return [] }
         let dates: [Date]
         if failure != nil, let endedAt {
             dates = [endedAt.addingTimeInterval(Self.failureShownFor)]
@@ -245,8 +251,21 @@ public struct CpBrainCommandFeedbackStore: Sendable {
             // An unreadable record is only one with nothing to keep.
             let earlier = stored.flatMap { try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: $0) }
             let deadline = earlier?.requestId == requestId ? earlier?.deadlineBefore : before.flatMap(cpDeadline)
+            let again = earlier?.again == true && sent?.stopTarget != nil && earlier?.sentStop?.sessionId == sent?.stopTarget?.sessionId ? true : nil
             return try JSONEncoder().encode(CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId, startedAt: date,
-                                                                   endedAt: nil, failure: nil, done: false, sent: sent, deadlineBefore: deadline))
+                                                                   endedAt: nil, failure: nil, done: false, sent: sent, deadlineBefore: deadline,
+                                                                   again: again))
+        }
+    }
+
+    /// Try again was tapped on the Stop sent as `requestId`: marked before anything is sent, and carried over by `begin` to the
+    /// next request for the same session. Any other command is left as it is.
+    public func triesAgain(requestId: String) throws {
+        try storage.update { stored in
+            guard let stored, var record = try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: stored),
+                  record.requestId.lowercased() == requestId.lowercased(), record.sentStop != nil, record.again != true else { return nil }
+            record.again = true
+            return try JSONEncoder().encode(record)
         }
     }
 

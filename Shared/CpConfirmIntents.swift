@@ -255,6 +255,8 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     }
     await cpConfirmRedraw(surface, token: token, wire: wire)
     guard let sending = CpPendingConfirmStore.load(surface)?.sending, sending.runId == runId else { return }
+    let first = CpBrainCommands.latestFeedback().flatMap { $0.requestId.lowercased() == earlier?.sending?.requestId.lowercased() ? $0 : nil }
+    if chosen.step == .perform("stop"), let first { CpBrainCommands.triesStopAgain(first.requestId) }
     if outcome.retries != nil {
         let row = await CpBrainCommands.requestRow(sending.requestId)
         switch cpConfirmRetryStep(row.read ? row.outcome : nil) {
@@ -273,6 +275,11 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     if let earlier, cpLateTryIsLate(earlier, now: tapAt) {
         guard let checked = await cpConfirmLateOrigin(chosen.step, earlier: earlier, token: token, runId: runId, wire: wire) else { return }
         origin = checked
+    } else if let tried = earlier?.sending {
+        guard let named = cpStopAgainOrigin(chosen.step, origin: origin, failure: tried.failure, first: first) else {
+            return await cpConfirmClose(surface, token: token)
+        }
+        origin = named
     }
     await CpConfirmHandoff.send(chosen.step, origin: origin, via: via, requestIds: sending.requestIds,
                                 stillCurrent: { await MainActor.run { CpPendingConfirmStore.load(surface)?.sending?.runId == runId } },
@@ -298,16 +305,24 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
                                reading: read?.failure == nil ? read?.record : nil)
     switch check {
     case .same(let origin): return origin
-    case .gone:
-        CpPendingConfirmStore.clear(.liveActivity)
-        await CpLiveActivityController.drawStep(nil, closing: token)
-        await CpLiveActivityController.syncFromStore()
+    case .gone: await cpConfirmClose(.liveActivity, token: token)
     case .unread:
         // The step as it was before the tap, so the next one is taken again.
         do { try CpPendingConfirmStore.save(earlier) } catch { CpPendingConfirmStore.clear(.liveActivity) }
         await CpLiveActivityController.drawFailed(answer: wire, token: token, line: CpBrainCommandText.timeout)
     }
     return nil
+}
+
+/// The step closed onto the card as it is now, nothing said about a failure. A newer step is left open.
+@MainActor private func cpConfirmClose(_ surface: CpConfirmSurface, token: String) async {
+    if CpPendingConfirmStore.load(surface)?.token == token { CpPendingConfirmStore.clear(surface) }
+    switch surface {
+    case .widget: CpPendingConfirmStore.reloadWidget(.intent)
+    case .liveActivity:
+        await CpLiveActivityController.drawStep(nil, closing: token)
+        await CpLiveActivityController.syncFromStore()
+    }
 }
 
 /// The step drawn again: loading (`wire`, the choice) or closed (nil).
@@ -335,7 +350,13 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     switch surface {
     case .widget: CpPendingConfirmStore.reloadWidget(.ownWait)
     case .liveActivity:
-        if case .failed(let line)? = settled { await CpLiveActivityController.drawFailed(answer: wire, token: token, line: line) }
+        guard case .failed(let line)? = settled else { return }
+        // A Stop tried again whose session is over: nothing failed, the step closes.
+        if CpPendingConfirmStore.load(surface).flatMap({ CpPendingConfirmStore.phase($0) }) == .done {
+            await cpConfirmClose(surface, token: token)
+        } else {
+            await CpLiveActivityController.drawFailed(answer: wire, token: token, line: line)
+        }
     }
 }
 

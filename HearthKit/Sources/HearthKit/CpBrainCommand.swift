@@ -129,6 +129,8 @@ public enum CpBrainCommandText {
     public static let cardChanged = CpFeedback.detailsChanged.message
     /// Stop on a brain that has no `stop` yet (its snapshot's `capabilities.stop`).
     public static let stopUnavailable = "Update Hearth Brain to stop charging from here — use the ChargePoint app"
+    /// The brain's note on a Stop whose session is over or another one (its `ActionNotes.sessionChanged`), word for word.
+    static let sessionChanged = "The charging session changed — check again"
     /// Watch-only off without the owner's confirmation: never sent.
     public static let confirmFirst = "Confirm turning watch-only off first"
 

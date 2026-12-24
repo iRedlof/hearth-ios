@@ -160,6 +160,9 @@ enum CpBrainCommands {
         }
     }
 
+    /// Try again was tapped on a Stop (`CpBrainCommandFeedbackStore.triesAgain`).
+    static func triesStopAgain(_ requestId: String) { record("again") { try $0.triesAgain(requestId: requestId) } }
+
     /// A reading in hand: when it shows what the last command asked for, that command is no longer unanswered (QA-416).
     static func note(_ reading: CpBrainViewRecord) { record("note") { try $0.note(reading) } }
 
