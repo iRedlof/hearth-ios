@@ -929,16 +929,19 @@ NOTICES = [
 # The words are the app's own (AlarmSnapshot.railDetailSpoken), read before anything is judged.
 BACK, PATIO, ARM_HOME = "binary_sensor.back_door", "binary_sensor.patio_door", "alarm_control_panel.alarm_arm_home"
 DOOR_STATES = [
-    # (id, method, seed extras, what the line says)
-    ("alarm-door-before", "testWidgetDoorBefore", {"haPatch": {BACK: {"state": "on"}}}, "^Didn.t arm, Main open$"),
-    ("alarm-doors-before", "testWidgetDoorsBefore", {"haPatch": {BACK: {"state": "on"}, PATIO: {"state": "on"}}}, "^Didn.t arm, 2 doors open$"),
-    ("alarm-door-after", "testWidgetDoorAfter", {"afterService": {ARM_HOME: {BACK: {"state": "on", "in": 3}}}}, "^Didn.t arm$"),
+    # (id, method, seed extras, what the card says as a whole: its door rows and the rail's line; what it mustn't say; the line tapped)
+    ("alarm-door-before", "testWidgetDoorBefore", {"haPatch": {BACK: {"state": "on"}}}, ["^Main, open ", "^Didn.t arm, Main open$"], None, "^Main open$"),
+    ("alarm-doors-before", "testWidgetDoorsBefore", {"haPatch": {BACK: {"state": "on"}, PATIO: {"state": "on"}}},
+     ["^Main, open ", "^Deck, open ", "^Didn.t arm, 2 doors open$"], None, "^2 doors open$"),
+    # The card must know that the door is open: without that, no line would prove nothing.
+    ("alarm-door-after", "testWidgetDoorAfter", {"afterService": {ARM_HOME: {BACK: {"state": "on", "in": 3}}}},
+     ["^Main, open ", "^Didn.t arm$"], "^Didn.t arm, |^Main open$|doors? open$", "^Didn.t arm$"),
 ]
 
 
-def door_cases(said):
-    armed = [TAP("Arm home"), WAIT(26), {"waitText": said}, SENT(ARM_HOME)]
-    return [("W-ALARM-DOOR", flow(*armed, {"tapText": said, "atRest": True}), expect("noop")),
+def door_cases(said, never, line):
+    armed = [TAP("Arm home"), WAIT(26), dict({"waitLabels": said}, **({"never": never} if never else {})), SENT(ARM_HOME)]
+    return [("W-ALARM-DOOR", flow(*armed, {"tapText": line, "atRest": True}), expect("noop")),
             ("W-ALARM-RETRY", flow(*armed, TAP("Try again: Arm home")), ONE(ARM_HOME, ALARM))]
 
 
@@ -1948,8 +1951,8 @@ def cases():
         add_group(f"ws:{sid}", f"testWidgetState{i // 2:02d}", "widget",
                   dict({"gallery": gallery, "family": family, "marker": marker}, **extra), items,
                   extra={"tellApart": WIDGETS[gallery + ("#small" if family == "small" else "")]["identity"]})
-    for sid, method, extra, said in DOOR_STATES:
-        add_group(f"ws:{sid}", method, "widget", dict({"gallery": "Home Alarm", "family": "medium", "marker": "Front door"}, **extra), door_cases(said),
+    for sid, method, extra, *words in DOOR_STATES:
+        add_group(f"ws:{sid}", method, "widget", dict({"gallery": "Home Alarm", "family": "medium", "marker": "Front door"}, **extra), door_cases(*words),
                   extra={"tellApart": WIDGETS["Home Alarm"]["identity"]})
     # A tap on nothing once the card's own read is overdue (#290): exactly one read, no command; a second one right after reads nothing.
     add_group("ws:lights-overdue", "testOverdueLights", "widget", {"gallery": "Lights", "family": "medium", "marker": "Kitchen", "confirmAfter": 20},
@@ -2225,6 +2228,13 @@ final class TapMatrixTests: XCTestCase {{
         let armed: [String: Any] = ["method": "POST", "path": "/api/services/alarm_control_panel/alarm_arm_night", "t": 100.0]
         XCTAssertNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [armed]), now: 110.5)); XCTAssertNotNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [armed]), now: 109), "too soon after a command")
         XCTAssertNil(TapMatrix.restFault(TapMatrix.StubLog(entries: []), now: 5)); XCTAssertNotNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [], readable: false), now: 5), "an unread log was quiet")
+        // W-ALARM-DOOR: the card knows the open door and names it as the reason only where it should.
+        let rail = ["Didn't arm", "Main, open 22 seconds", "Main", "Open 22s", "Deck, shut", "Arm home"], after = ["^Main, open ", "^Didn.t arm$"], never = "^Didn.t arm, |^Main open$|doors? open$"
+        XCTAssertNil(TapMatrix.labelFault(rail, want: after, never: never)); XCTAssertNil(TapMatrix.labelFault(rail + ["Didn't arm, Main open", "Main open"], want: ["^Main, open ", "^Didn.t arm, Main open$"], never: nil))
+        XCTAssertNotNil(TapMatrix.labelFault(rail + ["Didn't arm, Main open", "Main open"], want: after, never: never), "named though it opened after the Arm")
+        XCTAssertNotNil(TapMatrix.labelFault(["Didn't arm", "Main, shut", "Deck, shut"], want: after, never: never), "the card never knew the door was open")
+        XCTAssertNotNil(TapMatrix.labelFault(["Didn't arm", "Main, no signal"], want: after, never: never), "a door that couldn't be read")
+        XCTAssertNotNil(TapMatrix.labelFault([], want: after, never: never)); XCTAssertNotNil(TapMatrix.labelFault(rail + ["Main, open 3 minutes"], want: after, never: never), "said in two ways")
         // LA-21-KEEP again: one request, however often it is sent, and the brain asked first.
         func still(_ id: String, _ t: Double, _ seq: Int, kind: String = "request") -> [String: Any] {{
             ["kind": kind, "method": "POST", "path": "/api/hearth_brain/x/phone/command", "body": ["command": "still", "requestId": id], "t": t, "seq": seq]

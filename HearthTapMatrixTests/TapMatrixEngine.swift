@@ -592,6 +592,16 @@ final class TapMatrix {
                         if hits.count != 1 { Thread.sleep(forTimeInterval: 0.3) }
                     } while hits.count != 1 && Date() < until
                     guard hits.count == 1 else { lastAmbiguity = "\(hits.count) texts match /\(pattern)/ after 12 s: \(hits)"; return false }
+                } else if let want = step["waitLabels"] as? [String] {
+                    // What the card says as a whole, in one picture of its tree: an element that isn't a text counts too (the Alarm rail's line
+                    // and its door rows are said so, 2026-12-21's trees).
+                    let until = Date().addingTimeInterval(12), never = step["never"] as? String
+                    var why: String?
+                    repeat {
+                        why = Self.labelFault(liveLabels(in: frame), want: want, never: never)
+                        if why != nil { Thread.sleep(forTimeInterval: 0.3) }
+                    } while why != nil && Date() < until
+                    if let why { lastAmbiguity = "NOT PROVEN: \(why)"; return false }
                 } else if let words = step["stepOpen"] as? [String] {
                     // What follows is judged on the open step, not on the card before it: every word of it drawn, then
                     // the card shown afresh (a quick page away and back: a full re-host would outlast the step).
@@ -4996,6 +5006,23 @@ final class TapMatrix {
         func walk(_ n: XCUIElementSnapshot) { if n.elementType == .staticText, !n.label.isEmpty { out.append(n.label) }; n.children.forEach(walk) }
         walk(snap)
         return out
+    }
+
+    /// Everything the card says, whatever kind of element says it.
+    private func liveLabels(in frame: CGRect) -> [String] {
+        guard let scope = scopeFor(frame), let snap = try? scope.snapshot() else { return [] }
+        var out: [String] = []
+        func walk(_ n: XCUIElementSnapshot) { if !n.label.isEmpty { out.append(n.label) }; n.children.forEach(walk) }
+        walk(snap)
+        return out
+    }
+
+    /// Why a card's labels aren't what a case waits for, or nil (pure, self-tested): each of `want` is said in exactly one way, nothing says `never`.
+    static func labelFault(_ labels: [String], want: [String], never: String?) -> String? {
+        func said(_ pattern: String) -> [String] { Set(labels.filter { $0.range(of: pattern, options: .regularExpression) != nil }).sorted() }
+        if let never, case let wrong = said(never), !wrong.isEmpty { return "the card says \(wrong), which it mustn't" }
+        for pattern in want where said(pattern).count != 1 { return "\(said(pattern).count) labels match /\(pattern)/: \(said(pattern)); the card says \(Set(labels).sorted())" }
+        return nil
     }
 
     /// The card's scope element for `frame`, re-found by the group's marker when it no longer is the card

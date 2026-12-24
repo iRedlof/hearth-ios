@@ -24602,7 +24602,10 @@
         "wait": 26
        },
        {
-        "waitText": "^Didn.t arm, Main open$"
+        "waitLabels": [
+         "^Main, open ",
+         "^Didn.t arm, Main open$"
+        ]
        },
        {
         "mark": true,
@@ -24612,7 +24615,7 @@
        },
        {
         "atRest": true,
-        "tapText": "^Didn.t arm, Main open$"
+        "tapText": "^Main open$"
        }
       ]
      }
@@ -24635,7 +24638,10 @@
         "wait": 26
        },
        {
-        "waitText": "^Didn.t arm, Main open$"
+        "waitLabels": [
+         "^Main, open ",
+         "^Didn.t arm, Main open$"
+        ]
        },
        {
         "mark": true,
@@ -24686,7 +24692,11 @@
         "wait": 26
        },
        {
-        "waitText": "^Didn.t arm, 2 doors open$"
+        "waitLabels": [
+         "^Main, open ",
+         "^Deck, open ",
+         "^Didn.t arm, 2 doors open$"
+        ]
        },
        {
         "mark": true,
@@ -24696,7 +24706,7 @@
        },
        {
         "atRest": true,
-        "tapText": "^Didn.t arm, 2 doors open$"
+        "tapText": "^2 doors open$"
        }
       ]
      }
@@ -24719,7 +24729,11 @@
         "wait": 26
        },
        {
-        "waitText": "^Didn.t arm, 2 doors open$"
+        "waitLabels": [
+         "^Main, open ",
+         "^Deck, open ",
+         "^Didn.t arm, 2 doors open$"
+        ]
        },
        {
         "mark": true,
@@ -24773,7 +24787,11 @@
         "wait": 26
        },
        {
-        "waitText": "^Didn.t arm$"
+        "never": "^Didn.t arm, |^Main open$|doors? open$",
+        "waitLabels": [
+         "^Main, open ",
+         "^Didn.t arm$"
+        ]
        },
        {
         "mark": true,
@@ -24806,7 +24824,11 @@
         "wait": 26
        },
        {
-        "waitText": "^Didn.t arm$"
+        "never": "^Didn.t arm, |^Main open$|doors? open$",
+        "waitLabels": [
+         "^Main, open ",
+         "^Didn.t arm$"
+        ]
        },
        {
         "mark": true,
