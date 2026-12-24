@@ -121,7 +121,9 @@ struct WidgetNoOpenSourceTests {
                       "Shared/WaitingLook.swift": 1,              // the look itself
                       "Shared/Panels/LightsTile.swift": 1,        // a waiting light
                       "Shared/Panels/BeaconPanelKey.swift": 2,    // inside a key: its ring
-                      "Shared/CpCard/CpCardView.swift": 2, "Shared/CpConfirmStepView.swift": 2, "Shared/CpLiveIslandViews.swift": 3]
+                      "Shared/CpCard/CpCardView.swift": 2, "Shared/CpLiveIslandViews.swift": 3,
+                      // Its timer, and one waiting look in either of two places, by text size (QA-401).
+                      "Shared/CpConfirmStepView.swift": 3]
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         var found: [String: Int] = [:], rings: [String: Int] = [:], withKeys: Set<String> = []

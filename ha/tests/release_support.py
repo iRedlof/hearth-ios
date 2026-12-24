@@ -81,9 +81,12 @@ def fake_env(fake_bin: Path, registry: str = "ok", digest: str = DIGEST) -> dict
     }
 
 
-def e2e_check_names(root: Path = REPO) -> list[str]:
-    """The `name` half of each `name:function` in scripts/brain-e2e.sh's CHECKS, in run order."""
+def e2e_check_names(root: Path = REPO, part: str = "") -> list[str]:
+    """The `name` half of each `name:function` in scripts/brain-e2e.sh's CHECKS, in run order.
+
+    `part` "PART_A_" or "PART_B_" reads that part's list.
+    """
     text = (root / E2E_SCRIPT).read_text()
-    match = re.search(r'^readonly CHECKS="([^"]*)"', text, re.MULTILINE)
+    match = re.search(rf'^readonly {part}CHECKS="([^"]*)"', text, re.MULTILINE)
     assert match is not None, "scripts/brain-e2e.sh has no CHECKS"
     return [entry.split(":", 1)[0] for entry in match.group(1).split()]
