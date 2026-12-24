@@ -10,20 +10,24 @@ struct NoticeHandoverTests {
     /// iOS: whether it says no, how often it was asked, and what it was handed.
     private final class Phone: @unchecked Sendable {
         private let lock = NSLock()
-        private var (_denied, _asked, _taken, _answers, _hangs) = (false, 0, 0, true, false)
+        private var (_denied, _asked, _handed, _taken, _answers, _hangs) = (false, 0, 0, 0, true, false)
         var denied: Bool { get { lock.withLock { _denied } } set { lock.withLock { _denied = newValue } } }
         /// false: it never says whether notifications are allowed.
         var answers: Bool { get { lock.withLock { _answers } } set { lock.withLock { _answers = newValue } } }
         /// It never takes a notice.
         var hangs: Bool { get { lock.withLock { _hangs } } set { lock.withLock { _hangs = newValue } } }
         var asked: Int { lock.withLock { _asked } }
+        /// Counted as it gets there, taken or not.
+        var handed: Int { lock.withLock { _handed } }
         var taken: Int { lock.withLock { _taken } }
-        func handOver(limit: Duration = .seconds(20)) async {
+        /// `limit`: so long that only a test that gives its own can reach it; the app's 500 ms are for an iOS that doesn't answer.
+        func handOver(limit: Duration = .seconds(600)) async {
             await NoticeHandover.handOver(denied: {
                 self.lock.withLock { self._asked += 1 }
                 while !self.answers { try? await Task.sleep(for: .milliseconds(2)) }
                 return self.denied
             }, limit: limit) {
+                self.lock.withLock { self._handed += 1 }
                 while self.hangs { try? await Task.sleep(for: .milliseconds(2)) }
                 self.lock.withLock { self._taken += 1 }
             }
@@ -46,13 +50,23 @@ struct NoticeHandoverTests {
         return (store, try #require(begun?.alarmOperation))
     }
 
-    /// Runs `work` as a command does before its send. false: the command would still wait after 10 s, though iOS takes nothing.
+    /// Runs `work` as a command does before its send, while iOS takes no notice at all: only work that waits for none ends then.
+    /// No time decides, as a busy Mac can take 20 s for it (12-24): the looks, a minute at least, only end a test whose work does wait.
     private static func leaves(_ phone: Phone, _ work: @escaping @Sendable () async -> Void) async -> Bool {
         phone.hangs = true
-        let start = Date()
-        await waitAtMost(.seconds(10), work)
+        let ended = Ended()
+        let task = Task { await work(); ended.set() }
+        for _ in 0..<12_000 where !ended.isSet { try? await Task.sleep(for: .milliseconds(5)) }
+        let left = ended.isSet
         phone.hangs = false
-        return Date().timeIntervalSince(start) < 8
+        await task.value
+        return left
+    }
+    private final class Ended: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored = false
+        var isSet: Bool { lock.withLock { stored } }
+        func set() { lock.withLock { stored = true } }
     }
 
     @Test("Denied: an Arm leaves without waiting, nothing is handed over, and its check is saved")
@@ -60,7 +74,7 @@ struct NoticeHandoverTests {
         let phone = Phone(), (store, arm) = try Self.begun("armAway", Self.panel)
         phone.denied = true
         #expect(await Self.leaves(phone) { _ = await phone.arm.first(arm, scope: "home", store: store, now: Self.now) })
-        #expect(phone.taken == 0)
+        #expect(phone.asked >= 1 && phone.handed == 0 && phone.taken == 0, "asked, and never handed one")
         #expect(try store.snapshot().armCheck?.operationID == arm.id)
     }
 
@@ -69,7 +83,7 @@ struct NoticeHandoverTests {
         let phone = Phone(), (store, lock) = try Self.begun("lock", Self.door)
         phone.denied = true
         #expect(await Self.leaves(phone) { await phone.door.begin(lock, name: "Front Door", scope: "home", store: store, now: Self.now) })
-        #expect(phone.taken == 0)
+        #expect(phone.asked >= 1 && phone.handed == 0 && phone.taken == 0, "asked, and never handed one")
         #expect(try store.snapshot().lockCheck?.operationID == lock.id)
     }
 
