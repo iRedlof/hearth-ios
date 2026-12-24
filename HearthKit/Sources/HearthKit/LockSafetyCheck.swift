@@ -97,14 +97,14 @@ public enum LockSafetyText {
 /// What Safety alerts have scheduled, by id: it goes when they are switched off. Not Goodnight's own notice, which
 /// doesn't depend on them.
 public func goesWithSafetyAlerts(_ identifier: String) -> Bool {
-    identifier == ArmSafetyText.alertID || identifier == LockSafetyText.alertID || identifier.hasPrefix(GarageSafetyText.unconfirmedPrefix)
+    [ArmSafetyText.alertID, LockSafetyText.alertID, GoodnightAlert.disarmID].contains(identifier) || identifier.hasPrefix(GarageSafetyText.unconfirmedPrefix)
 }
 
 /// Safety alerts show while Hearth is in the foreground too (their ids start "safety-").
 public func houseSafetyAlertPresentsInForeground(_ identifier: String) -> Bool { identifier.hasPrefix("safety-") }
 
 /// Runs `work` and waits for it, but no longer than `limit`: it then goes on by itself. An alert that iOS is slow
-/// to take never holds a Lock or an Arm up.
+/// to take never holds a Lock, an Arm or a Disarm up.
 public func waitAtMost(_ limit: Duration, _ work: @escaping @Sendable () async -> Void) async {
     let (ended, end) = AsyncStream<Void>.makeStream()
     Task { await work(); end.finish() }

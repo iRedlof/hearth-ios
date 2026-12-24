@@ -188,11 +188,11 @@ struct ArmSafetyRetryTests {
                 let name = file.lastPathComponent
                 if ["executeAlarmAction(", "alarmCommand(", "alarm_arm", "domain: \"alarm_control_panel\", service"].contains(where: code.contains) {
                     arming.append(name)
-                    #expect(code.contains("beginAlarmOperation(") || code.contains("if plan.armMode != nil { await willArm() }"), "\(name) arms on its own")
+                    #expect(code.contains("beginAlarmOperation(") || code.contains("if plan.armMode != nil, left(haConfig.entityId) == nil { await willArm() }"), "\(name) arms on its own")
                 }
                 if code.contains("GoodnightRuntime.run(") {
                     goodnights += 1
-                    #expect(code.contains("willArm: { ArmSafety.superseded() }"), "\(name): a Goodnight that doesn't stop an earlier Arm")
+                    #expect(code.contains("willArm: { ArmSafety.superseded();"), "\(name): a Goodnight that doesn't stop an earlier Arm")
                 }
             }
         }

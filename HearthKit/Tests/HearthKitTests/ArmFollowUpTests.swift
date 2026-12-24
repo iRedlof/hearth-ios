@@ -116,7 +116,7 @@ struct ArmFollowUpTests {
 
     @Test("Only Safety alerts' own go with the switch: never Goodnight's or another feature's")
     func whichGo() {
-        for id in [ArmSafetyText.alertID, LockSafetyText.alertID, GarageSafetyText.unconfirmedPrefix + "a"] { #expect(goesWithSafetyAlerts(id)) }
+        for id in [ArmSafetyText.alertID, LockSafetyText.alertID, GoodnightAlert.disarmID, GarageSafetyText.unconfirmedPrefix + "a"] { #expect(goesWithSafetyAlerts(id)) }
         for id in [GoodnightAlert.id, "leaveby-1", "travel-1"] { #expect(!goesWithSafetyAlerts(id)) }
     }
 
@@ -130,7 +130,7 @@ struct ArmFollowUpTests {
         let off = try #require(page.range(of: "if !newValue { ArmSafety.switchedOff() }"))
         #expect(saved.upperBound < off.lowerBound)   // so nothing schedules again in between
         let shared = try String(contentsOf: root.appendingPathComponent("Shared/ArmSafety.swift"), encoding: .utf8)
-        #expect(shared.contains("await HouseNotify.cancelAll(where: goesWithSafetyAlerts)"))
+        #expect(shared.contains("await GoodnightShared.disarmSuperseded()\n            await HouseNotify.cancelAll(where: goesWithSafetyAlerts)"))
     }
 
     /// The garage has no retry, and a Lock's retry can send more than once.

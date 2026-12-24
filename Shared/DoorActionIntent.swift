@@ -182,6 +182,7 @@ enum DoorActionRuntime {
         // ("Can't confirm the garage closed") is scheduled with the system now, so it comes even if
         // this process does not live that long; a read that finds it closed cancels it.
         await GarageCloseSafety.cancelAllUnconfirmed()
+        await GoodnightShared.garageSuperseded(entityID, home: config.baseUrl)
         if isClose { GarageCloseSafety.scheduleUnconfirmed(operation) }
         let result: GarageStepResult
         do {

@@ -59,6 +59,9 @@ final class GoodnightHouse: @unchecked Sendable {
     var ignored: Set<String> = []
     /// What a light becomes when it is switched off, if not `off`.
     var offAs: [String: String] = [:]
+    /// What a light takes along when it is switched off (a group nothing marks as one), and to what state.
+    var along: [String: [String]] = [:]
+    var alongState = "off"
     /// false: the run is cancelled in its next wait.
     var wakes: @Sendable () -> Bool = { true }
     /// The whole `/api/states` reply, in place of the house's.
@@ -120,16 +123,18 @@ final class GoodnightHouse: @unchecked Sendable {
         GoodnightClock(now: { self.lock.withLock { (Self.tap.addingTimeInterval(self.wall), self.instant.advanced(by: .seconds(self.continuous))) } })
     }
 
+    /// `chosen` false: the person never chose Doors, so the house's own count.
     func haConfig(doors: [String] = [], garage: String? = GoodnightHouse.garage, lock: String = GoodnightHouse.door,
-                  panel: String = GoodnightHouse.panel) -> HaConfig {
+                  panel: String = GoodnightHouse.panel, chosen: Bool = true) -> HaConfig {
         HaConfig(baseUrl: "https://home.invalid", token: signedIn ? "" : "inert", entityId: panel, refreshToken: signedIn ? "inert" : "", lockId: lock,
-                 doorIdsJson: "[" + doors.map { #""\#($0)""# }.joined(separator: ",") + "]", garageId: garage ?? "")
+                 doorIdsJson: "[" + doors.map { #""\#($0)""# }.joined(separator: ",") + "]", doorsChosen: chosen, garageId: garage ?? "")
     }
 
     func run(_ config: GoodnightConfig = GoodnightConfig(enabled: true), ha: HaConfig? = nil, clock: GoodnightClock? = nil,
              latest: (@Sendable () -> GoodnightConfig)? = nil, ours: @escaping @Sendable () -> Bool = { true },
              commanded: @escaping @Sendable (String, Date) throws -> PersonCommand? = { _, _ in nil },
-             arms: HaStateStore? = nil, willArm: @Sendable () async -> Void = {},
+             arms: HaStateStore? = nil, open: @escaping @Sendable ([String]) async -> Void = { _ in },
+             watch: GoodnightGarageWatch = GoodnightGarageWatch(), willArm: @Sendable () async -> Void = {},
              willLock: @Sendable () async -> Void = {}) async -> GoodnightResult {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
@@ -142,7 +147,7 @@ final class GoodnightHouse: @unchecked Sendable {
             }
             await hook.0?(hook.1)
         }, answered: { path in self.lock.withLock { self._answered.append(path) } })
-        return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, arms: arms, willArm: willArm, willLock: willLock, client: client,
+        return await GoodnightRuntime.run(config: config, haConfig: ha, clock: clock ?? self.clock(), latest: latest, ours: ours, commanded: commanded, arms: arms, open: open, watch: watch, willArm: willArm, willLock: willLock, client: client,
                                           calendar: calendar, sleep: {
                                               while self.lock.withLock({ self.held }) { try await Task.sleep(for: .milliseconds(1)) }
                                               guard self.wakes() else { throw CancellationError() }
@@ -215,7 +220,8 @@ final class GoodnightHouse: @unchecked Sendable {
             return
         }
         if new == "closing" { closingUntil[id] = continuous + closing }
-        states = states.map { $0.id == id ? ($0.id, new == "off" ? offAs[id] ?? new : new, $0.more) : $0 }
+        let taken = new == "off" ? along[id] ?? [] : []
+        states = states.map { $0.id == id ? ($0.id, new == "off" ? offAs[id] ?? new : new, $0.more) : taken.contains($0.id) ? ($0.id, alongState, $0.more) : $0 }
     }
 
     private func row(_ entity: (id: String, state: String, more: String)) -> String {
