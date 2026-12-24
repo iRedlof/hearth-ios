@@ -19,6 +19,11 @@ struct CpConfirmStepView: View {
     /// The entry's date: what a loading step's line says by then (`cpConfirmLoadingLine`).
     var now: Date = .now
     @Environment(\.cardStyle) private var cardStyle
+    @Environment(\.dynamicTypeSize) private var dynamicType
+
+    /// Where the waiting look is (`question`): at the accessibility sizes the title comes down to the keys on a short
+    /// widget, so it is on the line above, still 50 pt or more from them (calculated, 292x141, QA-401).
+    private var waitsAboveTitle: Bool { dynamicType.isAccessibilitySize }
 
     private var look: BeaconLook { beaconLook(cardStyle) }
     private var textScale: CGFloat { look.textScale }
@@ -37,7 +42,7 @@ struct CpConfirmStepView: View {
                 question(messageLines: 0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            // Its running time is a system timer; the waiting look is the title's alone (`question`).
+            // Its running time is a system timer; the waiting look is never on it all (`question`).
             .overlay { CpWidgetTapCatcher() }
             HStack(spacing: PanelMetrics.keySpacing) {
                 ForEach(buttons, id: \.title) { button in key(button) }
@@ -122,6 +127,7 @@ struct CpConfirmStepView: View {
                 .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
                 .minimumScaleFactor(PanelMetrics.promptMessageShrink)
         }
+        .waitingLook(waitsAboveTitle) { CpWidgetTapCatcher() }
     }
 
     private func question(messageLines: Int) -> some View {
@@ -133,7 +139,7 @@ struct CpConfirmStepView: View {
                 // entry; the system's own waiting look shows it is working. On this first line only: iOS gives a tap
                 // on it to a key close by, and the question reaches the keys (a tap above Auto-run joined, QA-381).
                 // Never on the keys: a key holding it loses its tap to the catcher under the card (F-103).
-                .waitingLook { CpWidgetTapCatcher() }
+                .waitingLook(!waitsAboveTitle) { CpWidgetTapCatcher() }
             if messageLines > 0 {
                 messageText.font(HearthFont.footnote.font(scale: textScale))
                     .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
