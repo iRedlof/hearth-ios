@@ -1552,7 +1552,7 @@ final class TapMatrix {
     /// read: another light there is "moved" and not tapped. `silent`: the house must never have answered. Nil, or what went wrong.
     private func tapTile(_ tile: [String: Any], in frame: CGRect) -> String? {
         let name = tile["name"] as? String ?? "?", back = tile["back"] as? String ?? "?", limit = tile["limit"] as? Double ?? 15
-        if let turns = tile["turns"] as? Int { return tapTileInTurns(name, turns, limit: limit, in: frame) }
+        if let turns = tile["turns"] as? Int { return tapTileInTurns(name, turns, limit: limit, direct: tile["direct"] as? Bool == true, in: frame) }
         // `ends`: how the key's label may begin once its wait is over (`back` alone if not given); before `notBefore` seconds none may be drawn.
         let ends = tile["ends"] as? [String] ?? [back], notBefore = tile["notBefore"] as? Double ?? 0, once = tile["once"] as? Double
         let endStates = ends.map { String($0.dropFirst(name.count)) }
@@ -1601,17 +1601,18 @@ final class TapMatrix {
             sent += 1; tileOpenings = (sent, times); if waits { openingsInMethod += 1 }
             let tapped = Date()
             func passed() -> TimeInterval { Date().timeIntervalSince(tapped) }
-            var turningFrom: Double?, unansweredFrom: Double?
+            var turningFrom: Double?, turningTo: Double?, unansweredFrom: Double?
             func look() {
-                if turningFrom == nil, waiting.count > 0 { turningFrom = passed() }
+                if waiting.count > 0 { turningTo = passed(); turningFrom = turningFrom ?? turningTo }
                 if unansweredFrom == nil, unanswered.count > 0 { unansweredFrom = passed() }
             }
             if tile["refused"] as? Bool == true {   // its key looks the same before and after, so the home's own "no" is waited for first
                 func saidNo() -> Bool { stubLog(since: caseSeq).entries.filter { $0["answered"] != nil && $0["code"] as? Int == 400 }.count >= sent }
                 while !saidNo(), passed() < 8 { look(); Thread.sleep(forTimeInterval: 0.1) }
                 guard saidNo() else { return "NOT PROVEN: the home never refused tap \(sent)" }
-                while passed() < 8 { look(); Thread.sleep(forTimeInterval: 0.1) }
-                if let at = unansweredFrom { return String(format: "\(name) says No answer %.1f s after its tap, though the home refused it", at) }
+                let no = passed()
+                while passed() < no + 8 { look(); Thread.sleep(forTimeInterval: 0.1) }
+                if let why = Self.refusalFault(no: no, turningTo: turningTo, unanswered: unansweredFrom) { return "\(name) \(why)" }
             }
             if waits {
                 while waiting.count == 0, passed() < 8 { Thread.sleep(forTimeInterval: 0.1) }
@@ -1635,6 +1636,12 @@ final class TapMatrix {
             while live.count == 0, passed() < 60 { look(); Thread.sleep(forTimeInterval: 0.1) }
             times.append(passed()); look()
             tileWords.append(Self.tileSaid(turning: turningFrom, unanswered: ends.count > 1 ? .some(unansweredFrom) : nil))
+            if let more = tile["watch"] as? Double, unansweredFrom != nil {   // what comes after "No answer", before the next tap: written down only
+                let until = passed() + more
+                while unanswered.count > 0, passed() < until { Thread.sleep(forTimeInterval: 0.1) }
+                let now = labels(in: frame).map(\.label).filter { $0.hasPrefix(name + ", ") }
+                tileWords.append(String(format: "%.1f s after the tap it says %@", passed(), Set(now).sorted().joined(separator: " | ")))
+            }
             NSLog("TAPMATRIX %@", String(format: "\(name) is a key again %.1f s after its tap", passed()))
             tileOpenings = (sent, times)
             if let why = answered() { return why }
@@ -1658,6 +1665,19 @@ final class TapMatrix {
         return faults.contains { $0 == nil } ? nil : faults.first ?? "no state is meant"
     }
 
+    /// Why a tile didn't take the home's "no" as it should (`no`: when it came): it is a key again within 3 s, and never says "No answer". A tile
+    /// that waited its whole 10 s and then read the old state would look right by its last words alone.
+    static func refusalFault(no: Double, turningTo: Double?, unanswered: Double?) -> String? {
+        if let at = unanswered { return String(format: "says No answer %.1f s after its tap, though the home refused it", at) }
+        if let at = turningTo, at > no + 3 { return String(format: "still waited %.1f s after the home's no", at - no) }
+        return nil
+    }
+    /// Two taps in time by this Mac's clock: from before the first to after the second. Not by the commands: iOS may run the second one's intent
+    /// only once the first has ended.
+    static func tappedTogether(_ took: TimeInterval, within: Double) -> Bool { took >= 0 && took <= within }
+    /// A light that answers at once, and in none of its openings did the tap itself show the result.
+    static func neverDirect(turningSeen: [Bool]) -> Bool { !turningSeen.isEmpty && turningSeen.allSatisfy { $0 } }
+
     /// What a tile said after its tap, for the detail. `unanswered`: nil where "No answer" isn't expected.
     static func tileSaid(turning: Double?, unanswered: Double??) -> String {
         (turning.map { String(format: "\"Turning…\" seen from %.1f s", $0) } ?? "\"Turning…\" never seen")
@@ -1679,8 +1699,8 @@ final class TapMatrix {
         return (p, then, Self.notThere(name, state: String(keys[0].label.dropFirst(name.count)), under: lights(on: scope, card: frame).map { Self.lightsUnder(p, $0) }))
     }
 
-    /// Two lights (`names`), the second tapped while the first one's tap still waits (QA-390): the home's own log must have the two commands at
-    /// most `within` s apart, else nothing is proven. Both points are read before the first tap, as nothing may come between the two.
+    /// Two lights (`names`), the second tapped while the first one's tap still waits (QA-390): both taps within `within` s, else nothing is
+    /// proven. How far apart the home got the commands is written down. Both points are read before the first tap, as nothing may come between the two.
     private func tapTwoTiles(_ two: [String: Any], in frame: CGRect) -> String? {
         let within = two["within"] as? Double ?? 0.8, limit = two["limit"] as? Double ?? 15
         guard let scope = scopeFor(frame) else { return "NOT TAPPED: the card can't be read" }
@@ -1693,13 +1713,13 @@ final class TapMatrix {
         guard points.count == 2 else { return "NOT TAPPED: two lights are meant" }
         let tapped = Date()
         for p in points { tap(p) }
+        let took = Date().timeIntervalSince(tapped)
         func passed() -> TimeInterval { Date().timeIntervalSince(tapped) }
         var sent: [Double] = []
         while passed() < 8 { sent = stubLog(since: caseSeq).serviceTimes; if sent.count >= 2 { break }; Thread.sleep(forTimeInterval: 0.2) }
         guard sent.count >= 2 else { return "LOST: the home got \(sent.count) commands for two taps" }
-        let gap = sent[1] - sent[0]
-        guard gap <= within else { return String(format: "NOT PROVEN: the second command came %.2f s after the first, at most %.1f s are meant", gap, within) }
-        tileWords = [String(format: "the commands came %.2f s apart", gap)]
+        guard Self.tappedTogether(took, within: within) else { return String(format: "NOT PROVEN: the two taps took %.2f s, at most %.1f s are meant", took, within) }
+        tileWords = [String(format: "both taps in %.2f s, the commands %.2f s apart", took, sent[1] - sent[0])]
         for label in after {
             let live = scope.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label))
             while live.count == 0, passed() < limit { Thread.sleep(forTimeInterval: 0.1) }
@@ -1710,21 +1730,25 @@ final class TapMatrix {
     }
 
     /// The same light tapped `turns` times in a row, off and on, each time as soon as its key shows the new state. It moves each time, so
-    /// its key is looked for before every tap.
-    private func tapTileInTurns(_ name: String, _ turns: Int, limit: Double, in frame: CGRect) -> String? {
+    /// its key is looked for before every tap. `direct`: the home answers at once, so the tap itself should show the result; "Turning…" in one turn
+    /// is written down (a busy Mac can cause it), in all of them nothing is proven.
+    private func tapTileInTurns(_ name: String, _ turns: Int, limit: Double, direct: Bool, in frame: CGRect) -> String? {
         guard let scope = scopeFor(frame) else { return "NOT TAPPED: the card can't be read" }
-        var times: [Double] = []
+        let turning = scope.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name + ", Turning o"))
+        var times: [Double] = [], turningSeen: [Bool] = []
         for turn in 1...max(1, turns) {
             let key = switchable(name, on: scope, in: frame)
             guard key.why == nil, key.then.hasSuffix(turn % 2 == 1 ? "Off" : "On") else { return "NOT TAPPED before tap \(turn): \(key.why ?? "it doesn't show tap \(turn - 1)")" }
             tap(key.at)
             tileOpenings = (turn, times)
             let tapped = Date(), live = scope.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", key.then))
-            while live.count == 0, Date().timeIntervalSince(tapped) < limit { Thread.sleep(forTimeInterval: 0.1) }
-            guard live.count > 0 else { return String(format: "\(key.then) wasn't drawn within %.0f s of tap \(turn)", limit) }
+            var seen = false
+            while live.count == 0, Date().timeIntervalSince(tapped) < limit { seen = seen || turning.count > 0; Thread.sleep(forTimeInterval: 0.1) }
+            guard live.count > 0 else { return String(format: "\(key.then) wasn't drawn within %.1f s of tap \(turn)", limit) }
             times.append(Date().timeIntervalSince(tapped)); tileOpenings = (turn, times)
+            turningSeen.append(seen); tileWords = ["not direct in turns: \(turningSeen.indices.filter { turningSeen[$0] }.map { String($0 + 1) }.joined(separator: ", "))".replacingOccurrences(of: "turns: $", with: "turns: none", options: .regularExpression)]
         }
-        return nil
+        return direct && Self.neverDirect(turningSeen: turningSeen) ? "NOT PROVEN: every one of the \(turns) taps showed Turning… first, though the home answers at once" : nil
     }
 
     /// The screen now, kept as evidence; nil: no picture.

@@ -5196,6 +5196,11 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertEqual(TapMatrix.turned("Kitchen, On · 80%", name: "Kitchen"), "Kitchen, Off"); XCTAssertEqual(TapMatrix.turned("Kitchen, Off", name: "Kitchen"), "Kitchen, On")
         XCTAssertNil(TapMatrix.turned("Kitchen, Turning off…", name: "Kitchen"))
         XCTAssertTrue(TapMatrix.tileSaid(turning: 1, unanswered: .some(nil)).contains("NOT PROVEN")); XCTAssertFalse(TapMatrix.tileSaid(turning: nil, unanswered: nil).contains("No answer"))
+        // The home's "no": a key again within 3 s, and no "No answer". Two taps in time by this Mac's clock. A quick light at least once shown by its tap.
+        XCTAssertNil(TapMatrix.refusalFault(no: 0.4, turningTo: nil, unanswered: nil)); XCTAssertNil(TapMatrix.refusalFault(no: 0.4, turningTo: 3.3, unanswered: nil))
+        XCTAssertNotNil(TapMatrix.refusalFault(no: 0.4, turningTo: 3.5, unanswered: nil), "a key back late passed"); XCTAssertNotNil(TapMatrix.refusalFault(no: 0.4, turningTo: nil, unanswered: 5))
+        XCTAssertTrue(TapMatrix.tappedTogether(0.8, within: 0.8)); XCTAssertFalse(TapMatrix.tappedTogether(0.81, within: 0.8), "taps too far apart passed")
+        XCTAssertTrue(TapMatrix.neverDirect(turningSeen: [true, true, true]), "never direct passed"); XCTAssertFalse(TapMatrix.neverDirect(turningSeen: [true, false, true])); XCTAssertFalse(TapMatrix.neverDirect(turningSeen: []))
         // Two lights: one command for each, never two for one.
         let both: [String: Any] = ["service": "light.", "entities": ["light.kitchen", "light.porch"], "count": 2]
         func lit(_ ids: String...) -> TapMatrix.StubLog { TapMatrix.readLog(["seq": ids.count, "entries": ids.map { ["method": "POST", "path": "/api/services/light/turn_off", "body": ["entity_id": $0]] }], since: 0) }

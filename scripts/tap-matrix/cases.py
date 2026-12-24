@@ -1299,14 +1299,14 @@ NEAR_ANSWERED = {"Answered": (dict(confirmAfter=1), [LIGHT_ROW(TILE(waits=False,
                  "Late": (dict(confirmAfter=5), [LIGHT_ROW(TILE(back=OUT, limit=9.5, again=True))] * 3),
                  # One tap on the tile while it waits, just before the light answers: the catcher's, and the result still comes in time.
                  "LateTapped": (dict(confirmAfter=5), [LIGHT_ROW(TILE(once=4.2, back=OUT, limit=9.5, again=True))])}
-NEAR_LIGHT_ENDS = {"Quick": ({}, [LIGHT_ROW(TILE(waits=False, back=OUT, limit=8, again=True))] * 3),
+NEAR_LIGHT_ENDS = {"Quick": ({}, [LIGHT_ROW(TILE(turns=3, direct=True, limit=8))]),
                    "Refused": ({"serviceMode": "refuse"}, [LIGHT_ROW(TILE(waits=False, refused=True, back=LIT_AGAIN, again=True))]),
                    # A 500 doesn't say that nothing was switched, and a held answer says nothing: both wait to the end. The command's request gives up
                    # after 10 s (HaClient), and only then is the redraw asked for, so its key may come later than "No answer", which stands ready.
-                   "ServerError": ({"serviceMode": "fail"}, [LIGHT_ROW(TILE(again=True, limit=20, **UNANSWERED))]),
-                   "NoAnswer": ({"serviceMode": "hang"}, [LIGHT_ROW(TILE(again=True, limit=20, **UNANSWERED))]),
+                   "ServerError": ({"serviceMode": "fail"}, [LIGHT_ROW(TILE(again=True, limit=20, watch=5, **UNANSWERED))]),
+                   "NoAnswer": ({"serviceMode": "hang"}, [LIGHT_ROW(TILE(again=True, limit=20, watch=5, **UNANSWERED))]),
                    "Two": (dict(confirmAfter=3), [LIGHT_ROW(flow({"tapTwoTiles": {"names": ["Kitchen", "Porch"], "within": 0.8, "limit": 15}}), expect("sends", service="light.", entities=["light.kitchen", "light.porch"], count=2, exact=True))] * 2),
-                   "Turns": ({}, [LIGHT_ROW(TILE(turns=12, limit=12))])}
+                   "Turns": ({}, [LIGHT_ROW(TILE(turns=12, limit=9.5))])}   # under the 10 s after which a tile gives up
 # The stamp while its look is really waiting: the garage's command gets no answer yet (stub "hang"), and the time is tapped at
 # the middle of its lower edge, over Unlock, where it unlocked. Only the garage's own command may be sent.
 NEAR_HELD = [("W-NEAR-STAMP", flow({"tapWaiting": {"match": "^Open Garage$", "text": TIME_WORDS, "after": after, "caught": True}}),
@@ -3339,6 +3339,11 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertEqual(TapMatrix.turned("Kitchen, On · 80%", name: "Kitchen"), "Kitchen, Off"); XCTAssertEqual(TapMatrix.turned("Kitchen, Off", name: "Kitchen"), "Kitchen, On")
         XCTAssertNil(TapMatrix.turned("Kitchen, Turning off…", name: "Kitchen"))
         XCTAssertTrue(TapMatrix.tileSaid(turning: 1, unanswered: .some(nil)).contains("NOT PROVEN")); XCTAssertFalse(TapMatrix.tileSaid(turning: nil, unanswered: nil).contains("No answer"))
+        // The home's "no": a key again within 3 s, and no "No answer". Two taps in time by this Mac's clock. A quick light at least once shown by its tap.
+        XCTAssertNil(TapMatrix.refusalFault(no: 0.4, turningTo: nil, unanswered: nil)); XCTAssertNil(TapMatrix.refusalFault(no: 0.4, turningTo: 3.3, unanswered: nil))
+        XCTAssertNotNil(TapMatrix.refusalFault(no: 0.4, turningTo: 3.5, unanswered: nil), "a key back late passed"); XCTAssertNotNil(TapMatrix.refusalFault(no: 0.4, turningTo: nil, unanswered: 5))
+        XCTAssertTrue(TapMatrix.tappedTogether(0.8, within: 0.8)); XCTAssertFalse(TapMatrix.tappedTogether(0.81, within: 0.8), "taps too far apart passed")
+        XCTAssertTrue(TapMatrix.neverDirect(turningSeen: [true, true, true]), "never direct passed"); XCTAssertFalse(TapMatrix.neverDirect(turningSeen: [true, false, true])); XCTAssertFalse(TapMatrix.neverDirect(turningSeen: []))
         // Two lights: one command for each, never two for one.
         let both: [String: Any] = ["service": "light.", "entities": ["light.kitchen", "light.porch"], "count": 2]
         func lit(_ ids: String...) -> TapMatrix.StubLog {{ TapMatrix.readLog(["seq": ids.count, "entries": ids.map {{ ["method": "POST", "path": "/api/services/light/turn_off", "body": ["entity_id": $0]] }}], since: 0) }}

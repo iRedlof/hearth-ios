@@ -49415,61 +49415,10 @@
       "steps": [
        {
         "tapTile": {
-         "again": true,
-         "back": "Kitchen, Off",
+         "direct": true,
          "limit": 8,
          "name": "Kitchen",
-         "waits": false
-        }
-       }
-      ]
-     }
-    },
-    {
-     "expect": {
-      "count": 1,
-      "entity": "light.kitchen",
-      "exact": true,
-      "outcome": "sends",
-      "service": "light."
-     },
-     "id": "near:LightsMedium:Quick#1",
-     "row": "W-LIGHTS-TILE-PENDING",
-     "target": {
-      "kind": "flow",
-      "steps": [
-       {
-        "tapTile": {
-         "again": true,
-         "back": "Kitchen, Off",
-         "limit": 8,
-         "name": "Kitchen",
-         "waits": false
-        }
-       }
-      ]
-     }
-    },
-    {
-     "expect": {
-      "count": 1,
-      "entity": "light.kitchen",
-      "exact": true,
-      "outcome": "sends",
-      "service": "light."
-     },
-     "id": "near:LightsMedium:Quick#2",
-     "row": "W-LIGHTS-TILE-PENDING",
-     "target": {
-      "kind": "flow",
-      "steps": [
-       {
-        "tapTile": {
-         "again": true,
-         "back": "Kitchen, Off",
-         "limit": 8,
-         "name": "Kitchen",
-         "waits": false
+         "turns": 3
         }
        }
       ]
@@ -49561,7 +49510,8 @@
          "limit": 20,
          "name": "Kitchen",
          "notBefore": 9.5,
-         "silent": true
+         "silent": true,
+         "watch": 5
         }
        }
       ]
@@ -49610,7 +49560,8 @@
          "limit": 20,
          "name": "Kitchen",
          "notBefore": 9.5,
-         "silent": true
+         "silent": true,
+         "watch": 5
         }
        }
       ]
@@ -49727,7 +49678,7 @@
       "steps": [
        {
         "tapTile": {
-         "limit": 12,
+         "limit": 9.5,
          "name": "Kitchen",
          "turns": 12
         }
