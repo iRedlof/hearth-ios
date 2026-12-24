@@ -123,7 +123,7 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     public var isRunning: Bool { endedAt == nil }
 
     /// The moments after `now` when `applied(to:now:)` draws the card differently with no new
-    /// answer: a running command's deadline (it then reads as the timeout), and when a failure has
+    /// answer: a running command's deadline (it then reads as unanswered), and when a failure has
     /// had its time. A widget timeline gives each its own entry, so the card never stays on
     /// "Joining…" past the wait, even when nothing reloads it.
     public func redrawDates(after now: Date) -> [Date] {
@@ -163,6 +163,7 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     /// The card with the command running, or failed with `error`. Turning Auto off has its own words
     /// (QA-209): HearthCore's `cpApplyingOperation` doesn't know it, and says "Working…" and "Didn't work".
     private func drawn(on display: CpSnapshot, error: String?, now: Date) -> CpSnapshot {
+        if error == CpBrainCommandText.timeout { return unanswered(on: display) }
         var value = cpApplyingOperation(display, operation(error: error), now: now)
         guard command == CpBrainCommandRequest.autoOffName else { return value }
         if value.working {
@@ -170,6 +171,18 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
             if value.deadline != nil { value.statusLine = words } else { value.sub = words }
         } else if error != nil, value.deadline != nil {
             value.statusLine = "Didn't stop Auto"
+        }
+        return value
+    }
+
+    /// Nobody knows how the command ended (QA-416): the open step's own words stay, never "Didn't …".
+    private func unanswered(on display: CpSnapshot) -> CpSnapshot {
+        var value = display
+        if value.deadline != nil {
+            value.statusLine = cpCardNoAnswerCaption
+            value.railNotes = [CpBrainCommandText.timeout]
+        } else {
+            value.sub = cpCardNoAnswerCaption
         }
         return value
     }
