@@ -195,13 +195,31 @@ struct CpLiveOutcomeTests {
         #expect(waits(.leave, at: Self.wait - 1) && !waits(.leave, at: Self.wait), "its own wait at most")
         #expect(!cpLiveTapWaits(nil, kind: .leave, on: Self.offer(), feedback: nil, now: Self.at(3)))
         let failed = try Self.record(.accept, on: Self.offer(), ends: .failed("no"))
-        let done = try Self.record(.accept, on: Self.offer(), ends: .done)
-        for ended in [failed, done] {
-            #expect(!cpLiveTapWaits(ended, kind: .leave, on: Self.offer(at: 6), feedback: nil, now: Self.at(6)))
-            #expect(!cpLiveTapWaits(ended, kind: .snooze, on: Self.offer(at: 6), feedback: nil, now: Self.at(6)))
-        }
+        #expect(!cpLiveTapWaits(failed, kind: .leave, on: Self.offer(at: 6), feedback: nil, now: Self.at(6)))
+        #expect(!cpLiveTapWaits(failed, kind: .snooze, on: Self.offer(at: 6), feedback: nil, now: Self.at(6)))
         #expect(cpLiveWaitingTap(.ended("no")) == .open)
         #expect(cpLiveWaitingTap(.finished) == .readCard, "the offer it was tapped on has been accepted")
+    }
+
+    @Test("An Accept that went through holds Leave and Snooze until the card is read, for its own wait at most")
+    func leaveAndSnoozeWaitAfterAccept() throws {
+        let done = try Self.record(.accept, on: Self.offer(), ends: .done), pushed = Self.offer(at: 6)
+        let undone = CpBrainCorrection(requestId: "r1", note: "It didn't take")
+        for kind in [CpConfirmKind.leave, .snooze] {
+            #expect(cpLiveTapWaits(done, kind: kind, on: pushed, feedback: nil, now: Self.at(6)), "\(kind): the charger is taken")
+            #expect(!cpLiveTapWaits(done, kind: kind, on: pushed, feedback: nil, corrected: undone, now: Self.at(6)))
+            #expect(!cpLiveTapWaits(done, kind: kind, on: pushed, feedback: nil, now: Self.at(Self.wait)), "never locked up")
+            #expect(!cpLiveTapWaits(done, kind: kind, on: Self.offer(at: 6, deadline: 1800), feedback: nil, now: Self.at(6)))
+        }
+    }
+
+    @Test("A tap held after a success draws the step again; without a tap a success draws nothing")
+    func heldTapIsAnswered() throws {
+        let done = try Self.record(.accept, on: Self.offer(), ends: .done), pushed = Self.offer(at: 6)
+        let held = cpLiveRunShown(done, on: pushed, feedback: nil, held: true, now: Self.at(6))
+        #expect(held.flatMap(cpLiveWorkingLabel) == "Accepting…" && held?.stepUntil == Self.at(Self.wait))
+        #expect(cpLiveRunShown(done, on: pushed, feedback: nil, now: Self.at(6)) == nil)
+        #expect(cpLiveRunShown(done, on: pushed, feedback: nil, held: true, now: Self.at(Self.wait)) == nil)
     }
 
     @Test("Accept never waits: whatever runs, failed, ended, was never answered or is stuck in the record")
@@ -279,10 +297,11 @@ struct CpLiveOutcomeTests {
         let opens = try #require(open.range(of: "CpPendingConfirmStore.open("))
         #expect(held.lowerBound < opens.lowerBound)
         let wait = try #require(intents.components(separatedBy: "func cpLiveTapHeld(").dropFirst().first)
-        let redraw = try #require(wait.range(of: "drawRun(token: record.token)"))
+        let redraw = try #require(wait.range(of: "drawRun(token: record.token, held: true)"))
         let asks = try #require(wait.range(of: "cpLiveRunningRow("))
         let again = try #require(wait.range(of: "now.sending?.runId == sending.runId"))
         let acts = try #require(wait.range(of: "switch cpLiveWaitingTap("))
+        #expect(wait.contains("if done { .finished } else { await cpLiveRunningRow("), "known to have gone through: only the card is read")
         #expect(redraw.lowerBound < asks.lowerBound, "the tap is answered before the brain is asked")
         #expect(asks.lowerBound < again.lowerBound && again.lowerBound < acts.lowerBound, "the same run, checked after the answer")
         #expect(controller.contains("base.updatedAt != shown.updatedAt"), "never the taken offer's keys")

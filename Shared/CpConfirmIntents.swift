@@ -317,13 +317,16 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
 
 /// A first tap on a Live Activity key while a command it must wait for runs (QA-428,
 /// `cpLiveTapWaits`): the running step is drawn again at once, then the brain is asked how that
-/// command stands. True: nothing opens.
+/// command stands, unless it is known to have gone through. True: nothing opens.
 @MainActor private func cpLiveTapHeld(_ kind: CpConfirmKind) async -> Bool {
     guard CpBrainModeCache.runsChargePoint, let record = CpPendingConfirmStore.load(.liveActivity), let sending = record.sending,
           cpLiveTapWaits(record, kind: kind, on: CpLiveActivityController.shownContent,
-                         feedback: CpBrainCommands.latestFeedback(), now: Date()) else { return false }
-    await CpLiveActivityController.drawRun(token: record.token)
-    let row = await cpLiveRunningRow(sending.requestId)
+                         feedback: CpBrainCommands.latestFeedback(), corrected: CpBrainViewCache.current()?.corrected,
+                         now: Date()) else { return false }
+    await CpLiveActivityController.drawRun(token: record.token, held: true)
+    let phase = CpPendingConfirmStore.phase(record)
+    let done = phase == .done || phase == .finding
+    let row: CpBrainRequestRow.Outcome? = if done { .finished } else { await cpLiveRunningRow(sending.requestId) }
     // The run it asked about must still be the step's: a tap or a Try again since owns it now.
     guard let now = CpPendingConfirmStore.load(.liveActivity), now.token == record.token,
           now.sending?.runId == sending.runId else { return true }
@@ -331,7 +334,7 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     case .open:
         return false
     case .readCard:
-        CpPendingConfirmStore.finish(.liveActivity, token: record.token, runId: sending.runId, end: .done)
+        if !done { CpPendingConfirmStore.finish(.liveActivity, token: record.token, runId: sending.runId, end: .done) }
         _ = await CpBrainViewCache.read()
         await CpLiveActivityController.syncFromStore()
         return true

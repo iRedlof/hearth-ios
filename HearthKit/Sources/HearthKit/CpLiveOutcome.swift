@@ -29,9 +29,10 @@ public func cpLiveSameOffer(_ record: CpPendingConfirm, on content: CpLiveConten
 
 /// `content` with the step `record`'s run has on it now; nil when it has none: no run, a confirmed
 /// one, another or a newer offer, its time over, or its key gone. `readingAfter`, `corrected`: as
-/// `cpConfirmSendPhase`.
+/// `cpConfirmSendPhase`. `held`: a tap waits for this run (`cpLiveTapWaits`), so a confirmed one is
+/// drawn as working too, until the card is read or its wait is over: no tap goes without a reaction.
 public func cpLiveRunShown(_ record: CpPendingConfirm?, on content: CpLiveContent, feedback: CpBrainCommandFeedback?,
-                           readingAfter: String? = nil, corrected: CpBrainCorrection? = nil, now: Date) -> CpLiveContent? {
+                           readingAfter: String? = nil, corrected: CpBrainCorrection? = nil, held: Bool = false, now: Date) -> CpLiveContent? {
     guard let record, let sending = record.sending, cpPendingConfirmLive(record, now: now),
           cpLiveSameOffer(record, on: content), let command = record.sentStep.flatMap(cpLiveKeyCommand),
           cpLiveOffers(content, command: command, now: now) else { return nil }
@@ -44,7 +45,7 @@ public func cpLiveRunShown(_ record: CpPendingConfirm?, on content: CpLiveConten
     case .noAnswer:
         return content.showing(cpLiveNoAnswerStep(working), until: record.expiresAt)
     case .done:
-        return nil
+        return held && now < sending.deadline ? content.showing(working, until: sending.deadline) : nil
     }
 }
 
@@ -75,14 +76,19 @@ public func cpLiveDrawn(_ content: CpLiveContent, stale: Bool, record: CpPending
     return run
 }
 
-/// Whether a first tap on `kind`'s key waits, because `record`'s command still runs for this offer:
+/// Whether a first tap on `kind`'s key waits, because `record`'s command still runs for this offer,
+/// or went through and the card that shows it has not been read yet (the old offer's keys still stand):
 /// only Leave and Snooze, after an Accept (they could give up the charger it takes) or after
 /// themselves. Accept never waits: after a Leave or Snooze that worked the brain refuses it, and after
 /// one that failed it is what the owner needs. It ends with the run's own wait.
 public func cpLiveTapWaits(_ record: CpPendingConfirm?, kind: CpConfirmKind, on content: CpLiveContent?,
-                           feedback: CpBrainCommandFeedback?, now: Date) -> Bool {
+                           feedback: CpBrainCommandFeedback?, corrected: CpBrainCorrection? = nil, now: Date) -> Bool {
     guard [.leave, .snooze].contains(kind), let record, let sending = record.sending, let content, cpLiveSameOffer(record, on: content),
-          cpConfirmSendPhase(sending, feedback: feedback, now: now) == .loading else { return false }
+          now < sending.deadline else { return false }
+    switch cpConfirmSendPhase(sending, feedback: feedback, now: now, corrected: corrected) {
+    case .loading, .finding, .done: break
+    case .failed, .joinedWithoutAuto, .noAnswer: return false
+    }
     return record.kind == kind || record.kind == .accept
 }
 

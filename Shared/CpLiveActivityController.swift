@@ -276,13 +276,14 @@ enum CpLiveActivityController {
     }
 
     /// The step of `token`'s run on the newest content there is (`cpLiveRunShown`): running, failed or
-    /// no answer. Nothing when it has none there, or the activity shows another step.
-    static func drawRun(token: String) async {
+    /// no answer. Nothing when it has none there, or the activity shows another step. `held`: for a tap
+    /// that waits for it.
+    static func drawRun(token: String, held: Bool = false) async {
         guard enabledHere, !inExtension else { return }
-        await CpLiveSyncGate.shared.run { await drawRunNow(token: token) }
+        await CpLiveSyncGate.shared.run { await drawRunNow(token: token, held: held) }
     }
 
-    private static func drawRunNow(token: String) async {
+    private static func drawRunNow(token: String, held: Bool = false) async {
         guard let live = showing, let record = CpPendingConfirmStore.load(.liveActivity), record.token == token else { return }
         let shown = live.content.state
         guard shown.pendingStep == nil || shown.pendingStep?.token == token else { return }
@@ -292,7 +293,7 @@ enum CpLiveActivityController {
         // one would bring back the keys of an offer that is taken.
         let read = shown.pendingStep != nil && base.updatedAt != shown.updatedAt
         let over = read && CpPendingConfirmStore.phase(record) == .done ? base : nil
-        guard let next = runShown(record, on: base) ?? over, next != shown else { return }
+        guard let next = runShown(record, on: base, held: held) ?? over, next != shown else { return }
         guard cpLiveLocalWrite(next, over: shown, localStart: CpLiveStartTimes.time(live.id)) != .refused else {
             log.notice("Live Activity run not drawn: this brain state's step writes are used up")
             return
@@ -301,11 +302,11 @@ enum CpLiveActivityController {
         if cpLiveWorkingLabel(next) != nil, let until = next.stepUntil { endAtDeadline(token: token, until: until) }
     }
 
-    private static func runShown(_ record: CpPendingConfirm?, on content: CpLiveContent) -> CpLiveContent? {
+    private static func runShown(_ record: CpPendingConfirm?, on content: CpLiveContent, held: Bool) -> CpLiveContent? {
         guard record?.sending != nil else { return nil }
         let brain = CpBrainViewCache.current()
         return cpLiveRunShown(record, on: content, feedback: CpBrainCommands.latestFeedback(),
-                              readingAfter: brain?.readingAfter, corrected: brain?.corrected, now: Date())
+                              readingAfter: brain?.readingAfter, corrected: brain?.corrected, held: held, now: Date())
     }
 
     /// The run under the activity's working step failed: the row says so ("Couldn't accept") with
