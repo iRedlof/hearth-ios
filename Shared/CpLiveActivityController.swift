@@ -711,7 +711,7 @@ enum CpLiveActivityController {
     /// without one rather than not at all, and the brain pushes alerts instead.
     private static func request(_ content: CpLiveContent, accountName: String?, forPush: Bool) throws {
         let attributes = CpLiveActivityAttributes(accountName: accountName)
-        let state = ActivityContent(state: content, staleDate: content.sentStaleDate(content.activityStaleDate, at: Date()))
+        let state = ActivityContent(state: content, staleDate: content.activityStaleDate)
         // ActivityKit stamps every start with this phone's clock: each one is recorded, so later
         // local writes are stamped after it and the brain is told it with the token.
         guard forPush else {

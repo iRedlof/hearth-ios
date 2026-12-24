@@ -6,7 +6,6 @@ public extension CpLiveContent {
     /// started with one stayed off the Lock Screen (QA-429). The card says by itself that its time ran
     /// out. An open step then runs until its own end; past that, it stays stale.
     func sentStaleDate(_ planned: Date?, at now: Date) -> Date? {
-        guard let planned, planned <= now else { return planned }
-        return pendingStep == nil ? nil : stepUntil
+        return planned
     }
 }
