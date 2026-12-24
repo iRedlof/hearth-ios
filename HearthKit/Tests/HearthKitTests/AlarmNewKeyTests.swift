@@ -29,7 +29,8 @@ final class AlarmKeyHome {
     func set(_ id: String, _ state: String) { states[id] = state }
 
     /// The provider: reads the home (unless `reads` is false or a command runs), then hands over its timeline.
-    func draw(at seconds: TimeInterval, reads: Bool = true, unreachable: Bool = false) throws {
+    /// `handedOver`: when that is, if its read took long.
+    func draw(at seconds: TimeInterval, reads: Bool = true, unreachable: Bool = false, handedOver: TimeInterval? = nil) throws {
         let now = Self.at(seconds), before = try store.snapshot()
         if reads, before.alarmOperation?.pending != true, before.doorOperation?.pending != true {
             let ids = [Self.garage, Self.lock, Self.panel]
@@ -40,7 +41,7 @@ final class AlarmKeyHome {
         let context = try store.snapshot()
         card = alarmStoredSnapshot(context, now: now)
         let later = alarmProgressTimeline(context, now: now).redraws.map { (at: $0, card: alarmStoredSnapshot(context, now: $0)) }
-        try store.noteAlarmKeys([(at: now, card: card)] + later, now: now)
+        try store.noteAlarmKeys([(at: now, card: card)] + later, now: Self.at(handedOver ?? seconds))
     }
 
     /// What the key in `place` sends on the card as drawn; "" when it sends nothing.
@@ -482,6 +483,29 @@ struct AlarmNewKeyTests {
         #expect(!keys.isNew("stop", in: .garage, tapped: AlarmKeyHome.at(59.5)))
         #expect(keys.isNew("close", in: .garage, tapped: AlarmKeyHome.at(60.4)))
         #expect(!keys.isNew("close", in: .garage, tapped: AlarmKeyHome.at(61.1)))
+    }
+
+    @Test("Try again whose time had passed before the timeline was handed over counts from the hand-over")
+    func entryAlreadyDue() throws {
+        let home = AlarmKeyHome()
+        home.set(AlarmKeyHome.garage, "open")
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(.garage, at: 0))
+        #expect(try home.store.claimGarageStepDispatch(expectedScope: "fixture", operationID: id, now: AlarmKeyHome.at(0.1)) == .claimed)
+        _ = try home.store.observeDoorOperation(expectedScope: "fixture", operationID: id, reading: home.reading(AlarmKeyHome.garage, at: 58))
+        try home.draw(at: 58.1)
+        // The read began at 59 s, before the 60 s deadline, and ended at 62 s.
+        try home.draw(at: 59, handedOver: 62)
+        let keys = try #require(try home.store.snapshot().drawnKeys)
+        func refuses(_ seconds: TimeInterval) -> Bool {
+            keys.refuses("close", in: .garage, tapped: AlarmKeyHome.at(seconds), lastTap: nil, goingOff: false)
+        }
+        #expect(refuses(62) && refuses(62.2) && refuses(62.9))
+        #expect(!refuses(63.1))
+        // Drawing it again doesn't start the second again.
+        try home.draw(at: 62.5)
+        let again = try #require(try home.store.snapshot().drawnKeys)
+        #expect(!again.isNew("close", in: .garage, tapped: AlarmKeyHome.at(63.1)))
     }
 
     @Test("When a drawing couldn't be saved, the next one makes the key new for a second at most, and Stop works at once")

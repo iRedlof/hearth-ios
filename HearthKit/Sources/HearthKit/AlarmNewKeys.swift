@@ -44,7 +44,8 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     public func drawing(_ cards: [(at: Date, card: AlarmSnapshot)], now: Date) -> AlarmDrawnKeys {
         guard let first = cards.first else { return self }
         var next = at(now).showing(alarmKeyCommands(first.card), ownArm: ownArmRuns(first.card), from: now)
-        next.later = cards.dropFirst().map { Later(at: $0.at, keys: alarmKeyCommands($0.card), ownArm: ownArmRuns($0.card)) }
+        // After a slow read an entry's time can be over already: iOS draws it now, so its keys count from now.
+        next.later = cards.dropFirst().map { Later(at: max($0.at, now), keys: alarmKeyCommands($0.card), ownArm: ownArmRuns($0.card)) }
         return next.withoutUnchangedLater()
     }
 
