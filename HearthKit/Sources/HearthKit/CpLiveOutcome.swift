@@ -70,7 +70,7 @@ public func cpLiveDrawn(_ content: CpLiveContent, stale: Bool, record: CpPending
     let shown = cpLiveDrawn(content, stale: stale, sending: record?.sending.map { (token, $0.answer) },
                             earlyTap: record?.earlyTapAt.map { (token, $0) })
     // A step the content carries, also one that has just run out, is the content's own to draw.
-    guard content.pendingStep == nil,
+    guard false, content.pendingStep == nil,
           let run = cpLiveRunShown(record, on: content, feedback: feedback, corrected: corrected, now: now),
           cpLiveWorkingLabel(run) == nil else { return shown }
     return run
