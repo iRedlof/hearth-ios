@@ -134,7 +134,7 @@ stub xcrun '[ "${SIMCTL:-}" = devices ] && { case "$2" in
 stub df 'gb=100; [ "$2" = "${LOW:-}" ] && gb="$LOW_GB"; printf "Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/x 1 1 %s 1%% /\n" $((gb * 1048576))'
 stub swap 'case "$1" in xcode) cp "$T/new.plist" "$T/X.app/Contents/version.plist" ;; sim) cp "$T/new-sim.plist" "$T/coresim.plist" ;; gone) rm "$T/X.app/Contents/version.plist" ;; esac'
 stub xcodebuild 'echo BUILD >> "$T/calls"; [ "${HANG_AT:-}" = build ] && { hang & hang; }; while [ "$1" != -derivedDataPath ]; do shift; done
-mkdir -p "$2/Build/Products/Debug-iphonesimulator/Hearth.app"; touch "$2/Build/Products/HearthTapMatrix_x.xctestrun"; [ -z "${LINKED:-}" ] || ln -s "$T/dd" "$2/Build/Products/elsewhere"; [ "${SWAP_AT:-}" = build ] && swap "$SWAP"
+mkdir -p "$2/Build/Products/Debug-iphonesimulator/Hearth.app"; touch "$2/Build/Products/HearthTapMatrix_x.xctestrun"; [ -z "${LINKED:-}" ] || ln -s "$T/X.app" "$2/Build/Products/elsewhere"; [ "${SWAP_AT:-}" = build ] && swap "$SWAP"
 [ -n "${BUILD_FAILS:-}" ] && { echo "error: missing SDK file"; exit 65; }; echo "** TEST BUILD SUCCEEDED **"'
 # BADCOPY: the build's copy isn't the build.
 stub cp '/bin/cp "$@"; rc=$?; [ -z "${BADCOPY:-}" ] || case "$*" in *Build/Products*) touch "${@: -1}/stray" ;; esac; exit $rc'
@@ -171,7 +171,7 @@ expect() {   # expect <label> <command…>: a check on what the last run left
   local label="$1"; shift
   if "$@"; then [ -n "${VERBOSE:-}" ] && echo "ok   $label"; else [ -n "${VERBOSE:-}" ] && echo "FAIL $label"; fails=$((fails + 1)); fi
 }
-no_copy() { local w; w="$(sed -n 's/^TAPMATRIX-DIR //p' <<< "$out")"; [ -d "$w" ] && [ ! -e "$w/products" ]; }   # what the last check's run left in its folder
+no_copy() { local w; w="$(sed -n 's/^TAPMATRIX-DIR //p' <<< "$out" | tail -1)"; [ -n "$w" ] && [ -d "$w" ] && [ ! -e "$w/products" ]; }   # what the last check's run left in its own folder, the last it names
 called() { grep -qx -- "$1" "$t/calls"; }
 not() { ! "$@"; }
 voided() { [ -n "$(find "$t/evidence" -name VOID.txt)" ] && [ -z "$(find "$t/evidence" -name results.jsonl -not -path '*/local-*')" ] && [ ! -d "$t/dd" ] && ! called RECORD; }
