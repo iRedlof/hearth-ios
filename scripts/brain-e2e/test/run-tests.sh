@@ -829,7 +829,7 @@ expect "A: every check, the leave under its own name" saved_part a '[.checks[].n
     "plain-leave-and-clean","no-secrets-in-log","production-untouched"] and all(.checks[]; .result == "passed")'
 expect "A: it writes no record" no_record
 expect "A: saved with its commit, image and join" saved_part a \
-    ".passed and .scriptCommit == \"$PART_COMMIT\" and .version == \"0.3.0\" and (.imageDigest | startswith(\"sha256:\")) and (.joinSentAt | fromdateiso8601) > 0"
+    ".passed and .scriptCommit == \"$PART_COMMIT\" and .version == \"0.3.0\" and (.imageDigest | startswith(\"sha256:\")) and (.joinSentAt | test(\"^[0-9T:-]{19}[.][0-9]{3}Z\$\"))"
 expect "A: saved with ChargePoint's answer to the leave" saved_part a \
     '[.commands[] | select(.command == "leave") | .outcome, .calls[-1].call, .calls[-1].status] == ["finished", "leave", "200"]'
 PART_A="$WORK/part-a.json"
@@ -868,7 +868,7 @@ two_part_gate() {
     sed 's/^version: ".*"$/version: "0.3.0"/' "$REPO_ROOT/ha/hearth_brain/config.yaml" >"$gate/ha/hearth_brain/config.yaml"
     git -C "$gate" init -q && git -C "$gate" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t
     jq --arg c "$(git -C "$gate" rev-parse HEAD)" --argjson back "$1" '.scriptCommit = $c | .parts |= map(.scriptCommit = $c)
-        | .parts[0].joinSentAt |= (fromdateiso8601 + $back | todateiso8601)' "$WORK/two-parts.json" >"$gate/ha/releases/0.3.0.json"
+        | .parts[0].joinSentAt |= (.[19:] as $rest | .[0:19] + "Z" | fromdateiso8601 + $back | todateiso8601 | .[0:19] + $rest)' "$WORK/two-parts.json" >"$gate/ha/releases/0.3.0.json"
     # shellcheck disable=SC2016 # the fake curl's own variables
     printf '#!/usr/bin/env bash\ncase "${*: -1}" in\n*/token*) echo "{\\"token\\":\\"t\\"}" ;;\n*) printf "docker-content-digest: %%s\\r\\n\\r\\n" "$FAKE_DIGEST" ;;\nesac\n' >"$gate/bin/curl"
     chmod +x "$gate/bin/curl"
@@ -887,6 +887,74 @@ two_part_gate 0
 expect "the promotion gate accepts the record B wrote" rc_is 0
 two_part_gate 600
 expect "... and refuses it with joins 30 minutes apart" rc_is 1
+
+# The gap between the joins, to the millisecond (QA-419), in part B's preflight and in the record it writes: the
+# library alone, with its clock set. The parts are the two that passed above.
+GAP_B="$(find "$(parts_state)" -name '2*-b.json' | sort | tail -1)"
+gap_case() { # gap_case <preflight|record> <A's joinSentAt> <B's join or now, epoch ms>
+    local dir
+    dir="$(mktemp -d "$WORK/gap.XXXXXX")"
+    mkdir -p "$dir/state/parts"
+    jq --arg at "$2" '.joinSentAt = $at' "$PART_A" >"$dir/state/parts/a.json"
+    echo a-saved >"$dir/state/parts/last"
+    set +e
+    # shellcheck disable=SC2016 # the inner shell's variables
+    OUT="$(env -i PATH="$PATH" DIR="$dir" WHAT="$1" AT_MS="$3" B="$GAP_B" LIB="$E2E_DIR/lib/parts.sh" SCRIPT="$SCRIPT" \
+        COMMIT="$PART_COMMIT" bash -c '
+        set -euo pipefail
+        say() { echo "$*"; }
+        warn() { echo "$*" >&2; }
+        refuse() { echo "$2" >&2; exit "$1"; }
+        now_ms() { echo "$AT_MS"; }
+        now_epoch() { echo "$((AT_MS / 1000))"; }
+        PYTHON=python3 EXIT_CONFIG=78 EXIT_TEMPFAIL=75 EXIT_CHECK_FAILED=1 TEST_HARNESS=1 PART=b
+        BRAIN_E2E_SCRIPT_COMMIT="$COMMIT" STATE_DIR="$DIR/state" RELEASES_DIR="$DIR/releases" BRAIN_VERSION=0.3.0
+        . "$LIB"
+        [ "$WHAT" = record ] || { prepare_part; exit; }
+        eval "$(awk "/^readonly PART_[AB]_CHECKS=\"/ { on = 1 } on { print } on && /\"\$/ { on = 0 }" "$SCRIPT")"
+        jq --arg at "$(iso_of_ms "$AT_MS")" ".joinSentAt = \$at" "$B" >"$DIR/b.json"
+        PART_A_FILE="$DIR/state/parts/a.json" PART_FILE="$DIR/b.json"
+        write_two_part_record' 2>&1)"
+    RC=$?
+    set -e
+    GAP_DIR="$dir"
+}
+# 1798065300 is 2026-12-23T22:35:00Z, so 32 minutes later is 1798067220.
+for what in preflight record; do
+    code=75
+    [ "$what" = preflight ] || code=1
+    gap_case "$what" 2026-12-23T22:35:00.000Z 1798067220000
+    expect "$what, joins 32 min apart to the millisecond: good" rc_is 0
+    gap_case "$what" 2026-12-23T22:35:00.999Z 1798067220999
+    expect "$what, the same late in the second: good" rc_is 0
+    gap_case "$what" 2026-12-23T22:35:00.008Z 1798067220009
+    expect "$what, a millisecond more: good" rc_is 0
+    gap_case "$what" 2026-12-23T22:35:00.500Z 1798067220499
+    expect "$what, a millisecond short: refused" rc_is "$code"
+    gap_case "$what" 2026-12-23T22:35:00.999Z 1798067220000
+    expect "$what, 32 min in whole seconds but really short: refused" rc_is "$code"
+    expect "... for the gap, not as unreadable" out_lacks "can't be read"
+    gap_case "$what" 2026-12-23T22:35:00Z 1798067220000
+    expect "$what, a join in whole seconds counts as late in its second: refused" rc_is "$code"
+    gap_case "$what" 2026-12-23T22:35:00Z 1798067220999
+    expect "$what, a join in whole seconds, far enough apart: good" rc_is 0
+    gap_case "$what" 2026-12-23T22:35:00.250Z 1798151700250
+    expect "$what, 24 h to the millisecond: good" rc_is 0
+    gap_case "$what" 2026-12-23T22:35:00.250Z 1798151700251
+    expect "$what, a millisecond over 24 h: refused" rc_is "$code"
+done
+gap_case record 2026-12-23T22:35:00.123Z 1798067223045
+expect "the record keeps both joins to the millisecond" jq -e '[.parts[].joinSentAt]
+    == ["2026-12-23T22:35:00.123Z", "2026-12-23T23:07:03.045Z"]' "$GAP_DIR/releases/0.3.0.json"
+# A `date` without %N: the clock still counts milliseconds.
+mkdir -p "$WORK/old-date"
+# shellcheck disable=SC2016 # the fake date's own variables
+printf '#!/bin/sh\ncase "$1" in +%%s.%%N) echo "$(/bin/date +%%s).N" ;; *) exec /bin/date "$@" ;; esac\n' >"$WORK/old-date/date"
+chmod +x "$WORK/old-date/date"
+# shellcheck disable=SC2016 # the inner shell's variables
+expect "a date without %N: still milliseconds" env PATH="$WORK/old-date:$PATH" LIB="$E2E_DIR/lib/guard.sh" bash -c '
+    . "$LIB"; PYTHON=python3
+    for _ in 1 2 3; do t="$(now_ms)"; [[ "$t" =~ ^[0-9]{13}$ ]] || exit 1; [ "${t:10}" = 000 ] || exit 0; sleep 0.01; done; exit 1'
 
 part_b target-late 4 3
 expect "B, the target shows 2 s after the place: it waits for it and passes" rc_is 0
