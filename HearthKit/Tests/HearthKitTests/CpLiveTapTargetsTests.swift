@@ -234,6 +234,24 @@ struct CpLiveTapSourceTests {
         #expect(widget.contains(".widgetURL(cpDetailsLink)"))
     }
 
+    @Test("The leading catcher reaches over the camera, behind its content and never down to the keys (QA-426)")
+    func catcherOverCamera() throws {
+        let widget = try Self.source("HearthWidgets/CpLiveActivityWidget.swift")
+        // No region covers the camera, so a tap there opened Hearth: one region's catcher reaches across it.
+        #expect(widget.contains("Self.caught(CpLiveExpandedLeading(content: context.state), reach: Self.cameraReach)"))
+        #expect(widget.components(separatedBy: "reach: Self.cameraReach").count == 2, "one catcher reaches, no other")
+        // A background never changes its region's size; the reach is negative padding on the catcher alone.
+        #expect(widget.contains("region.background { CpLiveTapCatcher().padding(reach) }"))
+        let line = try #require(widget.split(separator: "\n").first { $0.contains("static let cameraReach = EdgeInsets(") })
+        let sides = line.matches(of: #/(top|leading|bottom|trailing): (-?\d+)/#).map { (String($0.output.1), Int($0.output.2) ?? 0) }
+        let reach = Dictionary(uniqueKeysWithValues: sides)
+        #expect(reach.count == 4)
+        #expect((reach["trailing"] ?? 0) <= -126, "the camera's cut-out is about 126 pt wide")
+        #expect((reach["top"] ?? 0) < 0, "the content starts below the camera's top edge")
+        #expect(reach["leading"] == 0)
+        #expect(reach["bottom"] == 0, "the keys are in the region below: the catcher must not come near them")
+    }
+
     @Test("No card key links to Hearth's details sheet")
     func noKeyOpensDetails() throws {
         let view = try Self.source("Shared/CpCard/CpCardView.swift")
