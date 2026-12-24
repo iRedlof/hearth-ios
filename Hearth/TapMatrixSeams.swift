@@ -205,7 +205,7 @@ enum TapMatrixSeams {
             return NSLog("[TapMatrix] refused Goodnight: the saved home isn't the loopback stub")
         }
         Task {
-            let held = await MainActor.run { UIApplication.shared.beginBackgroundTask(withName: "tapMatrix.goodnight") }
+            let held = await beginGoodnight()
             note(["kind": "goodnight", "run": "started"])
             do {
                 _ = try await RunGoodnightIntent().perform()
@@ -213,8 +213,25 @@ enum TapMatrixSeams {
             } catch {
                 note(["kind": "goodnight", "run": "failed: \(error)"])
             }
-            await MainActor.run { UIApplication.shared.endBackgroundTask(held) }
+            await endGoodnight(held)
         }
+    }
+
+    /// The run's background task, ended once: by the run, or by iOS when its time is over, which the stub is told.
+    private final class Held: @unchecked Sendable { var id = UIBackgroundTaskIdentifier.invalid }
+
+    @MainActor private static func beginGoodnight() -> Held {
+        let held = Held()
+        held.id = UIApplication.shared.beginBackgroundTask(withName: "tapMatrix.goodnight") {
+            note(["kind": "goodnight", "run": "expired"]) { Task { @MainActor in endGoodnight(held) } }
+        }
+        return held
+    }
+
+    @MainActor private static func endGoodnight(_ held: Held) {
+        guard held.id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(held.id)
+        held.id = .invalid
     }
 
     /// The id of a notice the person tapped, told to the stub before anything is done about it: a banner shows no id.
@@ -232,18 +249,22 @@ enum TapMatrixSeams {
         note(["kind": "scope", "scope": scope])
     }
 
-    private static func note(_ body: [String: String]) {
-        guard let stub = stubURL else { return }
+    /// `done`: once the stub has it, or it can't be told (2 s at most).
+    private static func note(_ body: [String: String], done: (@Sendable () -> Void)? = nil) {
+        guard let stub = stubURL else { done?(); return }
         var request = URLRequest(url: stub.appendingPathComponent("_stub/event"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if done != nil { request.timeoutInterval = 2 }
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         } catch {
+            done?()
             return NSLog("[TapMatrix] open note not encoded: \(error)")
         }
         URLSession.shared.dataTask(with: request) { _, _, error in
             if let error { NSLog("[TapMatrix] open note not delivered: \(error.localizedDescription)") }
+            done?()
         }.resume()
     }
 }

@@ -25150,6 +25150,7 @@
          "Goodnight may not have finished"
         ],
         "notice": "Goodnight didn't finish",
+        "page": "Hidden lights",
         "sent": [
          "light.turn_off",
          "lock.lock",
@@ -25444,6 +25445,7 @@
          "Goodnight"
         ],
         "notice": "The alarm is still armed",
+        "refused": "alarm_control_panel.alarm_disarm",
         "sent": [
          "alarm_control_panel.alarm_disarm"
         ]
@@ -25507,6 +25509,7 @@
          "Goodnight"
         ],
         "notice": "The alarm is still armed",
+        "refused": "alarm_control_panel.alarm_disarm",
         "sent": [
          "alarm_control_panel.alarm_disarm"
         ]

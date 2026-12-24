@@ -583,7 +583,8 @@ class Handler(BaseHTTPRequestHandler):
             if mode in ("fail", "late-fail"):
                 return self.reply(500, {"message": "tap-matrix stub service failure"})
             if mode == "refuse":   # Home Assistant's own "no": known not to have run
-                return self.reply(400, {"message": "tap-matrix stub refuses the service"})
+                self.reply(400, {"message": "tap-matrix stub refuses the service"})
+                return record({"kind": "control", "answered": ".".join(p[len("/api/services/"):].split("/")[:2]), "code": 400})
             if mode == "hang":
                 time.sleep(SERVICE_HANG_S)
             else:

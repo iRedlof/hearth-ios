@@ -37,7 +37,10 @@ for g in cases.cases():
     assert last["notice"] not in last["never"] and last["never"] and last["sent"] and g["seed"]["gallery"] == "Home Alarm", g["id"]
     assert bool(g["seed"].get("goodnight")) != bool(g["seed"].get("safetyAlerts")) and ("goodnight" in steps[0]) == bool(g["seed"].get("goodnight")), g["id"]
     if last["hearth"] == "ended" and "goodnight" in steps[0]: assert steps[0]["goodnight"]["after"] == "cover.close_cover" and g["seed"]["serviceMode"] == "hang", g["id"]
-    if "disarm" in g["id"]: assert last["sent"] == ["alarm_control_panel.alarm_disarm"], g["id"]
+    # A refusal's notice comes at once: only there the answered refusal stands for the 10 quiet seconds. Over another page: that page is proven.
+    assert last.get("refused") == ("alarm_control_panel.alarm_disarm" if "disarm" in g["id"] else None), g["id"]
+    if "disarm" in g["id"]: assert last["sent"] == [last["refused"]] and g["seed"]["serviceMode"] == "refuse", g["id"]
+    assert (last.get("page") == "Hidden lights") == (last["hearth"] == "front"), g["id"]
 kit = open(sys.argv[1] + "/../../HearthKit/Sources/HearthKit/Goodnight/GoodnightAlert.swift").read() + open(sys.argv[1] + "/../../HearthKit/Sources/HearthKit/Goodnight/GoodnightGarageCheck.swift").read()
 assert set(re.findall(r'public static let (?:id|disarmID) = "([^"]+)"', kit)) == ids, "a notice's id isn't the app's"
 texts = "".join(open(sys.argv[1] + "/../../HearthKit/Sources/HearthKit/" + f).read() for f in ("Goodnight/GoodnightNotice.swift", "GarageStep.swift", "Goodnight/GoodnightArmCheck.swift"))
@@ -50,6 +53,9 @@ run = seam[seam.index("private static func runGoodnight()"):]; run = run[:run.in
 assert run.index("arguments.contains(goodnightFlag)") < run.index("loopbackStub(home) == stub") < run.index("RunGoodnightIntent()"), "Goodnight can run elsewhere than against the stub"
 seeds = seam[seam.index("static func applyLaunchArguments()"):]; seeds = seeds[:seeds.index("\n        #else")]
 assert seeds.index("loopbackStub(raw)") < seeds.index("forgetBrainCommand()") < seeds.rindex("WidgetReloads.all(.app)\n        noteScope()") < seeds.index("runGoodnight()"), "the seed's order"
+assert '"expired"' in seam and seam.count("endGoodnight(held)") == 2, "the run's background task has no end of its own"
+pages = open(sys.argv[1] + "/../../Hearth/Widgets/WidgetPage.swift").read()
+assert pages.count("title: HiddenLightsCopy.title") == 1 and pages.index("case .lights:") < pages.index("title: HiddenLightsCopy.title") < pages.index("case .quick:"), "another page has the Lights page's row"
 print("ok   the seams: Goodnight only against the stub; a seed forgets the last ChargePoint command first")
 assert cases.lint_specific(g(("R", k("Accept"), {"outcome": "step", "all": ["Not yet"]})))
 print("ok   a step that names only Not yet fails")
@@ -661,6 +667,7 @@ with tempfile.TemporaryDirectory() as d:
         try: call("/api/services/light/turn_on", {"entity_id": "light.b"}); return 200
         except urllib.error.HTTPError as e: return e.code
     assert (code("refuse"), code("fail"), code("ok"), code("nonsense")) == (400, 500, 200, 200)
+    said = [e for e in stub.LOG if e.get("answered")]; assert [(e["answered"], e["code"]) for e in said] == [("light.turn_on", 400)], "only a refusal is written down as answered"
     stub.SERVICE_LATE_S, began = 0.3, time.time(); assert (code("late"), code("late-fail"), code("ok")) == (200, 500, 200) and time.time() - began >= 0.6, "a late service answers late, then as asked"
     # A held reload: nothing is answered from the first read on, for that long; then as ever, and a new stage ends it.
     held = lambda: call("/_stub/held")[1]["held"]

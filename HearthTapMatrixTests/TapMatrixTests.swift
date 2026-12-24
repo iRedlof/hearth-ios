@@ -3992,9 +3992,13 @@ final class TapMatrixTests: XCTestCase {
     /// key's command, a button only a rule for any button covers is unmapped, a gated key not drawn is missing.
     func testSelfEvidence() {
         // N-GOODNIGHT: which notice it was, where Hearth is before its tap, a quiet home, and what its page read.
-        let told: [String: Any] = ["event": ["kind": "notice", "id": "safety-goodnight"]], panel: [String: Any] = ["method": "GET", "path": "/api/states/alarm.a"]
+        let told: [String: Any] = ["event": ["kind": "notice", "id": "safety-goodnight"]], app = ["User-Agent": "Hearth/1 CFNetwork"]
+        let panel: [String: Any] = ["method": "GET", "path": "/api/states/alarm.a", "headers": app]
         func notice(_ entries: [[String: Any]], _ id: String = "safety-goodnight") -> String? { TapMatrix.noticeFault(entries, id: id, reads: ["alarm.a"]) }
-        XCTAssertNil(notice([told, panel])); XCTAssertNil(notice([told, ["method": "GET", "path": "/api/states"]]), "all of them at once")
+        XCTAssertNil(notice([told, panel])); XCTAssertNil(notice([told, ["method": "GET", "path": "/api/states", "headers": app]]), "all of them at once")
+        for path in ["/api/states/alarm.a", "/api/states"] {
+            XCTAssertNotNil(notice([told, ["method": "GET", "path": path, "headers": ["User-Agent": "HearthWidgets/1 CFNetwork"]]]), "only the card read it")
+        }
         XCTAssertNotNil(notice([panel]), "a tap Hearth never heard of"); XCTAssertNotNil(notice([told, told, panel]), "two notices"); XCTAssertNotNil(notice([told]), "nothing read again")
         for other in ["safety-disarm", "safety-goodnight-garage"] { XCTAssertNotNil(notice([told, panel], other), "another notice") }
         for id in ["safety-goodnight", "safety-disarm", "safety-goodnight-garage"] {   // its id out of the app's rule: Hearth opens at Home
@@ -4007,6 +4011,17 @@ final class TapMatrixTests: XCTestCase {
         let armed: [String: Any] = ["method": "POST", "path": "/api/services/alarm_control_panel/alarm_arm_night", "t": 100.0]
         XCTAssertNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [armed]), now: 110.5)); XCTAssertNotNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [armed]), now: 109), "too soon after a command")
         XCTAssertNil(TapMatrix.restFault(TapMatrix.StubLog(entries: []), now: 5)); XCTAssertNotNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [], readable: false), now: 5), "an unread log was quiet")
+        // A refused Disarm: sent once and answered before the tap; and what a case declares was sent, no less.
+        let off = "alarm_control_panel.alarm_disarm", disarm: [String: Any] = ["method": "POST", "path": "/api/services/alarm_control_panel/alarm_disarm", "t": 100.0]
+        let no: [String: Any] = ["kind": "control", "answered": off, "code": 400]
+        func refusal(_ entries: [[String: Any]]) -> String? { TapMatrix.refusedFault(TapMatrix.StubLog(entries: entries), service: off) }
+        XCTAssertNil(refusal([disarm, no])); XCTAssertNotNil(refusal([disarm]), "not answered yet"); XCTAssertNotNil(refusal([no]), "never sent")
+        XCTAssertNotNil(refusal([disarm, no, disarm]), "a second Disarm"); XCTAssertNotNil(refusal([disarm, no, armed]), "another command")
+        XCTAssertNotNil(TapMatrix.refusedFault(TapMatrix.StubLog(entries: [disarm, no], readable: false), service: off), "an unread log")
+        let night = "alarm_control_panel.alarm_arm_night"
+        XCTAssertNil(TapMatrix.setupMissing(TapMatrix.StubLog(entries: [armed]), declared: [night])); XCTAssertNil(TapMatrix.setupMissing(TapMatrix.StubLog(entries: []), declared: []))
+        XCTAssertNotNil(TapMatrix.setupMissing(TapMatrix.StubLog(entries: [armed]), declared: [night, "lock.lock"]), "a command that never went out")
+        XCTAssertNotNil(TapMatrix.setupMissing(TapMatrix.StubLog(entries: [armed]), declared: [night, night]), "once for twice")
         XCTAssertEqual(TapMatrix.operations(of: ["kind": "flow", "steps": [["goodnight": ["sends": ["light.turn_off", "lock.lock"]]]]], expect: [:], keys: [:]), ["lock.lock"], "a run's own commands")
         // A double tap is two taps 0.3 to 1 s apart.
         XCTAssertEqual(TapMatrix.markGap(written: [10], starts: [10.4, 9.9]), " first tap written → second tap's start: 0.400 s")

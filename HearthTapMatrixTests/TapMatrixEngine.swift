@@ -1001,18 +1001,42 @@ final class TapMatrix {
         }
         let seen = Date().timeIntervalSince(since), words = own.label
         if let why = Self.placeFault(step["hearth"] as? String ?? "", hearth.state) { lastAmbiguity = "NOT TAPPED: \(why)"; return false }
-        let last = provenLog(since: caseSeq)
-        if let why = Self.restFault(last, now: Date().timeIntervalSince1970) { lastAmbiguity = "NOT TAPPED: \(why)"; return false }
+        // A banner stays about 5 s: one look, and no other page of Hearth over it.
+        if let page = step["page"] as? String, !(pageShows("widgetPage", page, wait: 0)
+            && hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'screen.' AND identifier != 'screen.home'")).count == 1) {
+            lastAmbiguity = "NOT TAPPED: Hearth doesn't draw its '\(page)' page under the notice"; return false
+        }
+        let last = provenLog(since: caseSeq), declared = step["sent"] as? [String] ?? []
+        // A refusal puts its notice up at once: there the one command must be answered already. Everywhere else the home has been quiet.
+        let early = (step["refused"] as? String).map { Self.refusedFault(last, service: $0) } ?? Self.restFault(last, now: Date().timeIntervalSince1970)
+        if let early { lastAmbiguity = "NOT TAPPED: \(early)"; return false }
         markSeq = mark(since: caseSeq, step: step)
+        setupFault = setupFault ?? Self.setupMissing(last, declared: declared)
         guard tapStill(own, name: "the notice '\(title)'") else { return false }
-        noticeTitle = title
+        noticeTitle = title; noticeTappedAt = Date()
+        let runs = Self.events("goodnight", in: last.entries).compactMap { $0["run"] as? String }
         alertNote = String(format: " notice '%@' seen %.0f s after the start%@, Hearth %@", words, seen,
                            step["refreshAt"] != nil && refreshAt == nil ? " (after a tap on ↻)" : "", step["hearth"] as? String ?? "?")
+            + (runs.isEmpty ? "" : ", its run: \(runs.joined(separator: ", "))")
         return true
     }
 
     /// The notice a case tapped, for its verdict.
-    private var noticeTitle: String?
+    private var noticeTitle: String?, noticeTappedAt = Date.distantPast
+
+    /// Whether Hearth's page `screen` draws `title` (its own title, or a row only it has).
+    private func pageShows(_ screen: String, _ title: String, wait: TimeInterval) -> Bool {
+        let sheet = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", "screen.\(screen)")).firstMatch
+        let own = sheet.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title)).firstMatch
+        return wait > 0 ? own.waitForExistence(timeout: wait) : own.exists
+    }
+
+    /// Why the home hasn't refused `service`, sent exactly once, or nil (pure, self-tested).
+    static func refusedFault(_ log: StubLog, service: String) -> String? {
+        guard log.readable, log.unproven == nil else { return "LOG FAULT: \(log.unproven ?? "the stub's log couldn't be read")" }
+        guard log.services == [service], log.commands.isEmpty else { return "sent \(log.commands.map { $0.0 } + log.services), not one \(service)" }
+        return log.entries.contains { $0["answered"] as? String == service && $0["code"] as? Int == 400 } ? nil : "\(service) isn't answered with 400 yet"
+    }
 
     /// Hearth isn't where the case needs it just before the tap (pure, self-tested); nil: it is.
     static func placeFault(_ want: String, _ state: XCUIApplication.State) -> String? {
@@ -1037,7 +1061,9 @@ final class TapMatrix {
     static func noticeFault(_ entries: [[String: Any]], id: String, reads: [String]) -> String? {
         let ids = events("notice", in: entries).map { $0["id"] as? String ?? "?" }
         guard ids == [id] else { return "NOTICE: Hearth was told of \(ids), not of \(id)" }
-        let paths = Set(entries.filter { $0["method"] as? String == "GET" }.compactMap { $0["path"] as? String })
+        // Hearth's own reads: the card on the Home Screen reads the same things by itself.
+        let own = entries.filter { (($0["headers"] as? [String: Any])?["User-Agent"] as? String ?? "").hasPrefix("Hearth/") }
+        let paths = Set(own.filter { $0["method"] as? String == "GET" }.compactMap { $0["path"] as? String })
         let missing = paths.contains("/api/states") ? [] : reads.filter { !paths.contains("/api/states/" + $0) }
         return missing.isEmpty ? nil : "NOT READ AGAIN after the tap: \(missing.joined(separator: ", "))"
     }
@@ -3120,9 +3146,7 @@ final class TapMatrix {
             // Hearth's own sheet, and no other app opened on the way (minor, re-review).
             pass = Self.opensAppPass(front: front, screen: screen, log: log, expect: expect)
             if pass, let title = expect["title"] as? String {   // APP-SHEETS: its own title, inside that sheet
-                let sheet = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", "screen.\(want)")).firstMatch
-                pass = sheet.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title))
-                    .firstMatch.waitForExistence(timeout: 3)
+                pass = pageShows(want, title, wait: 3)
                 if !pass { titleMiss = "title '\(title)' not in screen.\(want); the app draws \(appLabels().prefix(15))" }
             }
             if let id = expect["notice"] as? String {   // which notice it was, what its page read, and that it doesn't come back
@@ -3132,6 +3156,8 @@ final class TapMatrix {
                 let again = noticeTitle.map { title in
                     springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.waitForExistence(timeout: 5)
                 } ?? true
+                // After every notice, 10 s in which nothing more may be sent (`verdictFault` reads the log after them).
+                Thread.sleep(forTimeInterval: max(0, 10 - Date().timeIntervalSince(noticeTappedAt)))
                 if again { fault = [fault, "the notice came again after its tap"].compactMap { $0 }.joined(separator: "; ") }
                 pass = pass && fault == nil
                 stepDetail += fault.map { " " + $0 } ?? " its id \(id), read again: \(reads.joined(separator: ", ")), and it didn't come back"
@@ -6355,6 +6381,13 @@ final class TapMatrix {
         let extra = log.sends(excusing: .init(app: 1)).filter { s in left.firstIndex(of: s).map { left.remove(at: $0) } == nil }
         guard log.settingsSent == 0 else { return "SETUP: before the judged tap: \(log.settingsSent) settings saved in the brain" }
         return extra.isEmpty && log.opens.allSatisfy { $0.hasPrefix("hearth://") } ? log.unproven.map { "SETUP: \($0)" } : "SETUP: before the judged tap: sent \(extra), opened \(log.opens)"
+    }
+
+    /// What a notice's case declares and the steps before its tap never sent (`setupSend` finds only what is too much), or nil.
+    static func setupMissing(_ log: StubLog, declared: [String]) -> String? {
+        var sent = log.commands.map { $0.0 } + log.services
+        let missing = declared.filter { want in sent.firstIndex(of: want).map { sent.remove(at: $0) } == nil }
+        return missing.isEmpty ? nil : "SETUP: before the judged tap: never sent \(missing)"
     }
 
     /// Hearth gone after it came forward: a crash, or it left the front where the case needs it there.
