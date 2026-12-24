@@ -4192,6 +4192,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpw:18-offer-time-up#0",
@@ -4529,6 +4543,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpw:20-on-hold#0",
@@ -5573,6 +5601,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpw:27-complete#0",
@@ -5699,6 +5741,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpw:28-overdue#0",
@@ -5825,6 +5881,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpw:X-canstop-false#0",
@@ -5951,6 +6021,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpw:X-hold-up#0",
@@ -6094,6 +6178,16 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "hearth://brain-page",
+        "onOpenURL"
+       ],
+       [
+        "stub:/dashboard/brain",
+        "openFirst"
+       ]
+      ],
       "outcome": "opensUrl",
       "url": "hearth://brain-page"
      },
@@ -6106,6 +6200,20 @@
     },
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpw:X-lapsed#1",
@@ -6508,6 +6616,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpw:X-prompt-up#0",
@@ -6831,6 +6953,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpw:X-snooze-up#0",
@@ -7417,6 +7553,100 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 30,
+      "outcome": "sends"
+     },
+     "id": "cpw:04-offer:fail:snooze#2",
+     "row": "CPW-16-30",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "^Couldn't snooze · try again$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "waitDrawn": "10 min"
+       },
+       {
+        "waitDrawn": "30 min"
+       },
+       {
+        "waitDrawn": "60 min"
+       },
+       {
+        "tap": "30 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 60,
+      "outcome": "sends"
+     },
+     "id": "cpw:04-offer:fail:snooze#3",
+     "row": "CPW-16-60",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "waitText": "^Couldn't snooze · try again$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "waitDrawn": "10 min"
+       },
+       {
+        "waitDrawn": "30 min"
+       },
+       {
+        "waitDrawn": "60 min"
+       },
+       {
+        "tap": "60 min"
+       }
+      ]
+     }
     }
    ],
    "id": "cpw:04-offer:fail:snooze",
@@ -7524,6 +7754,112 @@
        },
        {
         "tap": "Not yet"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 30,
+      "outcome": "sends"
+     },
+     "id": "cpw:04-offer:lost:snooze#2",
+     "row": "CPW-16-30",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "waitText": "^Snoozing…$"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "waitDrawn": "10 min"
+       },
+       {
+        "waitDrawn": "30 min"
+       },
+       {
+        "waitDrawn": "60 min"
+       },
+       {
+        "tap": "30 min"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 60,
+      "outcome": "sends"
+     },
+     "id": "cpw:04-offer:lost:snooze#3",
+     "row": "CPW-16-60",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "waitText": "^Snoozing…$"
+       },
+       {
+        "wait": 38
+       },
+       {
+        "waitDrawn": "No answer yet · may still go through"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "waitDrawn": "10 min"
+       },
+       {
+        "waitDrawn": "30 min"
+       },
+       {
+        "waitDrawn": "60 min"
+       },
+       {
+        "tap": "60 min"
        }
       ]
      }
@@ -8708,6 +9044,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpw:20-on-hold:stale#0",
@@ -8936,6 +9286,16 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "hearth://brain-page",
+        "onOpenURL"
+       ],
+       [
+        "stub:/dashboard/brain",
+        "openFirst"
+       ]
+      ],
       "outcome": "opensUrl",
       "url": "hearth://brain-page"
      },
@@ -9069,7 +9429,18 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle:slow:join",
+   "method": "testCpBeaconSlowJoin",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "all": [
@@ -9079,7 +9450,7 @@
       "keysSame": true,
       "outcome": "busy"
      },
-     "id": "cpb:B-idle:slow:join#1",
+     "id": "cpb:B-idle:slow:join:2#0",
      "row": "CPB-STEP-LOADING",
      "target": {
       "kind": "flow",
@@ -9107,7 +9478,18 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle:slow:join:2",
+   "method": "testCpBeaconSlowJoinCase2",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "all": [
@@ -9117,7 +9499,7 @@
       "keysSame": true,
       "outcome": "busy"
      },
-     "id": "cpb:B-idle:slow:join#2",
+     "id": "cpb:B-idle:slow:join:3#0",
      "row": "CPB-STEP-LOADING",
      "target": {
       "kind": "flow",
@@ -9147,8 +9529,8 @@
      }
     }
    ],
-   "id": "cpb:B-idle:slow:join",
-   "method": "testCpBeaconSlowJoin",
+   "id": "cpb:B-idle:slow:join:3",
+   "method": "testCpBeaconSlowJoinCase3",
    "seed": {
     "commandMode": "slow",
     "stage": "B-idle"
@@ -9196,12 +9578,23 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle:fail:join",
+   "method": "testCpBeaconFailJoin",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "outcome": "closes"
      },
-     "id": "cpb:B-idle:fail:join#1",
+     "id": "cpb:B-idle:fail:join:2#0",
      "row": "CPB-STEP-FAILED",
      "target": {
       "kind": "flow",
@@ -9237,8 +9630,8 @@
      }
     }
    ],
-   "id": "cpb:B-idle:fail:join",
-   "method": "testCpBeaconFailJoin",
+   "id": "cpb:B-idle:fail:join:2",
+   "method": "testCpBeaconFailJoinCase2",
    "seed": {
     "commandMode": "fail",
     "stage": "B-idle"
@@ -9283,12 +9676,23 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle:lost:join",
+   "method": "testCpBeaconLostJoin",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "outcome": "closes"
      },
-     "id": "cpb:B-idle:lost:join#1",
+     "id": "cpb:B-idle:lost:join:2#0",
      "row": "CPB-STEP-FAILED",
      "target": {
       "kind": "flow",
@@ -9321,8 +9725,8 @@
      }
     }
    ],
-   "id": "cpb:B-idle:lost:join",
-   "method": "testCpBeaconLostJoin",
+   "id": "cpb:B-idle:lost:join:2",
+   "method": "testCpBeaconLostJoinCase2",
    "seed": {
     "commandMode": "lost",
     "stage": "B-idle"
@@ -9367,7 +9771,18 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle:slow:joinAuto",
+   "method": "testCpBeaconSlowJoinAuto",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "all": [
@@ -9376,7 +9791,7 @@
       "keysSame": true,
       "outcome": "busy"
      },
-     "id": "cpb:B-idle:slow:joinAuto#1",
+     "id": "cpb:B-idle:slow:joinAuto:2#0",
      "row": "CPB-STEP-LOADING",
      "target": {
       "kind": "flow",
@@ -9406,8 +9821,8 @@
      }
     }
    ],
-   "id": "cpb:B-idle:slow:joinAuto",
-   "method": "testCpBeaconSlowJoinAuto",
+   "id": "cpb:B-idle:slow:joinAuto:2",
+   "method": "testCpBeaconSlowJoinAutoCase2",
    "seed": {
     "commandMode": "slow",
     "stage": "B-idle"
@@ -9455,12 +9870,23 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle:fail:joinAuto",
+   "method": "testCpBeaconFailJoinAuto",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "outcome": "closes"
      },
-     "id": "cpb:B-idle:fail:joinAuto#1",
+     "id": "cpb:B-idle:fail:joinAuto:2#0",
      "row": "CPB-STEP-FAILED",
      "target": {
       "kind": "flow",
@@ -9496,8 +9922,8 @@
      }
     }
    ],
-   "id": "cpb:B-idle:fail:joinAuto",
-   "method": "testCpBeaconFailJoinAuto",
+   "id": "cpb:B-idle:fail:joinAuto:2",
+   "method": "testCpBeaconFailJoinAutoCase2",
    "seed": {
     "commandMode": "fail",
     "stage": "B-idle"
@@ -9542,12 +9968,23 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle:lost:joinAuto",
+   "method": "testCpBeaconLostJoinAuto",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "outcome": "closes"
      },
-     "id": "cpb:B-idle:lost:joinAuto#1",
+     "id": "cpb:B-idle:lost:joinAuto:2#0",
      "row": "CPB-STEP-FAILED",
      "target": {
       "kind": "flow",
@@ -9580,8 +10017,8 @@
      }
     }
    ],
-   "id": "cpb:B-idle:lost:joinAuto",
-   "method": "testCpBeaconLostJoinAuto",
+   "id": "cpb:B-idle:lost:joinAuto:2",
+   "method": "testCpBeaconLostJoinAutoCase2",
    "seed": {
     "commandMode": "lost",
     "stage": "B-idle"
@@ -9626,7 +10063,18 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle-auto:slow:autoOff",
+   "method": "testCpBeaconSlowAutoOff",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "B-idle-auto"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "all": [
@@ -9635,7 +10083,7 @@
       "keysSame": true,
       "outcome": "busy"
      },
-     "id": "cpb:B-idle-auto:slow:autoOff#1",
+     "id": "cpb:B-idle-auto:slow:autoOff:2#0",
      "row": "CPB-STEP-LOADING",
      "target": {
       "kind": "flow",
@@ -9663,7 +10111,18 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle-auto:slow:autoOff:2",
+   "method": "testCpBeaconSlowAutoOffCase2",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "B-idle-auto"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "all": [
@@ -9672,7 +10131,7 @@
       "keysSame": true,
       "outcome": "busy"
      },
-     "id": "cpb:B-idle-auto:slow:autoOff#2",
+     "id": "cpb:B-idle-auto:slow:autoOff:3#0",
      "row": "CPB-STEP-STOPWORDS",
      "target": {
       "kind": "flow",
@@ -9702,8 +10161,8 @@
      }
     }
    ],
-   "id": "cpb:B-idle-auto:slow:autoOff",
-   "method": "testCpBeaconSlowAutoOff",
+   "id": "cpb:B-idle-auto:slow:autoOff:3",
+   "method": "testCpBeaconSlowAutoOffCase3",
    "seed": {
     "commandMode": "slow",
     "stage": "B-idle-auto"
@@ -9751,12 +10210,23 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle-auto:fail:autoOff",
+   "method": "testCpBeaconFailAutoOff",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "B-idle-auto"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "outcome": "closes"
      },
-     "id": "cpb:B-idle-auto:fail:autoOff#1",
+     "id": "cpb:B-idle-auto:fail:autoOff:2#0",
      "row": "CPB-STEP-FAILED",
      "target": {
       "kind": "flow",
@@ -9790,12 +10260,23 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle-auto:fail:autoOff:2",
+   "method": "testCpBeaconFailAutoOffCase2",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "B-idle-auto"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "outcome": "closes"
      },
-     "id": "cpb:B-idle-auto:fail:autoOff#2",
+     "id": "cpb:B-idle-auto:fail:autoOff:3#0",
      "row": "CPB-STEP-STOPWORDS",
      "target": {
       "kind": "flow",
@@ -9831,8 +10312,8 @@
      }
     }
    ],
-   "id": "cpb:B-idle-auto:fail:autoOff",
-   "method": "testCpBeaconFailAutoOff",
+   "id": "cpb:B-idle-auto:fail:autoOff:3",
+   "method": "testCpBeaconFailAutoOffCase3",
    "seed": {
     "commandMode": "fail",
     "stage": "B-idle-auto"
@@ -9877,12 +10358,23 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle-auto:lost:autoOff",
+   "method": "testCpBeaconLostAutoOff",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "B-idle-auto"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "outcome": "closes"
      },
-     "id": "cpb:B-idle-auto:lost:autoOff#1",
+     "id": "cpb:B-idle-auto:lost:autoOff:2#0",
      "row": "CPB-STEP-FAILED",
      "target": {
       "kind": "flow",
@@ -9915,8 +10407,8 @@
      }
     }
    ],
-   "id": "cpb:B-idle-auto:lost:autoOff",
-   "method": "testCpBeaconLostAutoOff",
+   "id": "cpb:B-idle-auto:lost:autoOff:2",
+   "method": "testCpBeaconLostAutoOffCase2",
    "seed": {
     "commandMode": "lost",
     "stage": "B-idle-auto"
@@ -9961,7 +10453,18 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle-paused:slow:autoOn",
+   "method": "testCpBeaconSlowAutoOn",
+   "seed": {
+    "commandMode": "slow",
+    "stage": "B-idle-paused"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "all": [
@@ -9970,7 +10473,7 @@
       "keysSame": true,
       "outcome": "busy"
      },
-     "id": "cpb:B-idle-paused:slow:autoOn#1",
+     "id": "cpb:B-idle-paused:slow:autoOn:2#0",
      "row": "CPB-STEP-LOADING",
      "target": {
       "kind": "flow",
@@ -10000,8 +10503,8 @@
      }
     }
    ],
-   "id": "cpb:B-idle-paused:slow:autoOn",
-   "method": "testCpBeaconSlowAutoOn",
+   "id": "cpb:B-idle-paused:slow:autoOn:2",
+   "method": "testCpBeaconSlowAutoOnCase2",
    "seed": {
     "commandMode": "slow",
     "stage": "B-idle-paused"
@@ -10049,12 +10552,23 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle-paused:fail:autoOn",
+   "method": "testCpBeaconFailAutoOn",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "B-idle-paused"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "outcome": "closes"
      },
-     "id": "cpb:B-idle-paused:fail:autoOn#1",
+     "id": "cpb:B-idle-paused:fail:autoOn:2#0",
      "row": "CPB-STEP-FAILED",
      "target": {
       "kind": "flow",
@@ -10090,8 +10604,8 @@
      }
     }
    ],
-   "id": "cpb:B-idle-paused:fail:autoOn",
-   "method": "testCpBeaconFailAutoOn",
+   "id": "cpb:B-idle-paused:fail:autoOn:2",
+   "method": "testCpBeaconFailAutoOnCase2",
    "seed": {
     "commandMode": "fail",
     "stage": "B-idle-paused"
@@ -10136,12 +10650,23 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "cpb:B-idle-paused:lost:autoOn",
+   "method": "testCpBeaconLostAutoOn",
+   "seed": {
+    "commandMode": "lost",
+    "stage": "B-idle-paused"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "outcome": "closes"
      },
-     "id": "cpb:B-idle-paused:lost:autoOn#1",
+     "id": "cpb:B-idle-paused:lost:autoOn:2#0",
      "row": "CPB-STEP-FAILED",
      "target": {
       "kind": "flow",
@@ -10174,8 +10699,8 @@
      }
     }
    ],
-   "id": "cpb:B-idle-paused:lost:autoOn",
-   "method": "testCpBeaconLostAutoOn",
+   "id": "cpb:B-idle-paused:lost:autoOn:2",
+   "method": "testCpBeaconLostAutoOnCase2",
    "seed": {
     "commandMode": "lost",
     "stage": "B-idle-paused"
@@ -10317,6 +10842,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpb:B-idle-auto:stale#0",
@@ -10868,6 +11407,20 @@
     },
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpb:B-idle-auto#2",
@@ -11124,6 +11677,20 @@
     },
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpb:B-idle-paused#2",
@@ -11383,6 +11950,16 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "hearth://update",
+        "onOpenURL"
+       ],
+       [
+        "https://testflight.apple.com/join/z9buRMPv",
+        "openFirst"
+       ]
+      ],
       "outcome": "opensUrl",
       "url": "https://testflight.apple.com/join/z9buRMPv"
      },
@@ -11449,6 +12026,16 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "hearth://brain-page",
+        "onOpenURL"
+       ],
+       [
+        "stub:/dashboard/brain",
+        "openFirst"
+       ]
+      ],
       "outcome": "opensUrl",
       "url": "hearth://brain-page"
      },
@@ -11515,6 +12102,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpb:X-waiting#0",
@@ -11580,6 +12181,16 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "hearth://brain-page",
+        "onOpenURL"
+       ],
+       [
+        "stub:/dashboard/brain",
+        "openFirst"
+       ]
+      ],
       "outcome": "opensUrl",
       "url": "hearth://brain-page"
      },
@@ -11592,6 +12203,16 @@
     },
     {
      "expect": {
+      "links": [
+       [
+        "hearth://brain-page",
+        "onOpenURL"
+       ],
+       [
+        "stub:/dashboard/brain",
+        "openFirst"
+       ]
+      ],
       "outcome": "opensUrl",
       "url": "hearth://brain-page"
      },
@@ -11659,6 +12280,16 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "hearth://brain-page",
+        "onOpenURL"
+       ],
+       [
+        "stub:/dashboard/brain",
+        "openFirst"
+       ]
+      ],
       "outcome": "opensUrl",
       "url": "hearth://brain-page"
      },
@@ -11725,6 +12356,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "cpb:probe-403#0",
@@ -11941,10 +12586,34 @@
     },
     {
      "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:02-in-line#1",
+     "row": "LA-02A-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
       "command": "leave",
       "outcome": "sends"
      },
-     "id": "la:02-in-line#1",
+     "id": "la:02-in-line#2",
      "row": "LA-02A-LEAVE",
      "target": {
       "kind": "flow",
@@ -11966,30 +12635,6 @@
        },
        {
         "tap": "Leave"
-       }
-      ]
-     }
-    },
-    {
-     "expect": {
-      "absent": [
-       "Tap Leave again to give up your place"
-      ],
-      "outcome": "closes"
-     },
-     "id": "la:02-in-line#2",
-     "row": "LA-02A-NOTYET",
-     "target": {
-      "kind": "flow",
-      "steps": [
-       {
-        "tap": "Leave"
-       },
-       {
-        "wait": 1.6
-       },
-       {
-        "tap": "Not yet"
        }
       ]
      }
@@ -12161,10 +12806,10 @@
         "tap": "Accept now"
        },
        {
-        "wait": 0.3
+        "wait": 0.15
        },
        {
-        "tap": "Accept now"
+        "tapWhere": "Snooze"
        }
       ]
      }
@@ -12252,10 +12897,10 @@
         "tap": "Accept now"
        },
        {
-        "wait": 0.3
+        "wait": 0.15
        },
        {
-        "tap": "Accept now"
+        "tapWhere": "Snooze"
        },
        {
         "wait": 1.6
@@ -12291,10 +12936,10 @@
         "tap": "Accept now"
        },
        {
-        "wait": 0.3
+        "wait": 0.15
        },
        {
-        "tap": "Accept now"
+        "tapWhere": "Snooze"
        },
        {
         "wait": 1.6
@@ -12760,6 +13405,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "la:18-offer-time-up#0",
@@ -13020,6 +13679,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "la:20-on-hold#0",
@@ -13427,6 +14100,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "la:27-complete#0",
@@ -13603,6 +14290,16 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "hearth://brain-page",
+        "onOpenURL"
+       ],
+       [
+        "stub:/dashboard/brain",
+        "openFirst"
+       ]
+      ],
       "outcome": "opensUrl",
       "url": "hearth://brain-page"
      },
@@ -13615,6 +14312,20 @@
     },
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "la:X-lapsed#1",
@@ -13716,6 +14427,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "la:X-canstop-false#0",
@@ -13809,6 +14534,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "la:X-prompt-up#0",
@@ -15134,6 +15873,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "la:28-overdue#0",
@@ -15214,6 +15967,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "la:X-hold-up#0",
@@ -15318,6 +16085,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "la:X-snooze-up#0",
@@ -15992,6 +16773,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "la:20-on-hold:stale#0",
@@ -16251,6 +17046,7 @@
       "all": [
        "…"
       ],
+      "held": true,
       "outcome": "busy"
      },
      "id": "la:04-offer:held:snooze#0",
@@ -16316,6 +17112,7 @@
       "all": [
        "…"
       ],
+      "held": true,
       "orKeys": true,
       "outcome": "busy"
      },
@@ -16383,6 +17180,7 @@
       "all": [
        "…"
       ],
+      "held": true,
       "outcome": "busy"
      },
      "id": "la:07-offer-no-snoozes:held:leave#0",
@@ -16448,6 +17246,7 @@
       "all": [
        "…"
       ],
+      "held": true,
       "orKeys": true,
       "outcome": "busy"
      },
@@ -17957,7 +18756,39 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "la:23-charging:fail:stop",
+   "method": "testLiveActivityFailStop",
+   "seed": {
+    "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
+    "commandMode": "fail",
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "absent": [
@@ -17965,7 +18796,7 @@
       ],
       "outcome": "closes"
      },
-     "id": "la:23-charging:fail:stop#1",
+     "id": "la:23-charging:fail:stop2#0",
      "row": "LA-23-STOP",
      "target": {
       "kind": "flow",
@@ -18011,8 +18842,8 @@
      }
     }
    ],
-   "id": "la:23-charging:fail:stop",
-   "method": "testLiveActivityFailStop",
+   "id": "la:23-charging:fail:stop2",
+   "method": "testLiveActivityFailStopCase2",
    "seed": {
     "cardFrom": "20-on-hold",
     "cardKeys": [
@@ -18090,7 +18921,39 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "la:23-charging:lost:stop",
+   "method": "testLiveActivityLostStop",
+   "seed": {
+    "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
+    "commandMode": "lost",
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "absent": [
@@ -18098,7 +18961,7 @@
       ],
       "outcome": "closes"
      },
-     "id": "la:23-charging:lost:stop#1",
+     "id": "la:23-charging:lost:stop2#0",
      "row": "LA-23-STOP",
      "target": {
       "kind": "flow",
@@ -18143,8 +19006,8 @@
      }
     }
    ],
-   "id": "la:23-charging:lost:stop",
-   "method": "testLiveActivityLostStop",
+   "id": "la:23-charging:lost:stop2",
+   "method": "testLiveActivityLostStopCase2",
    "seed": {
     "cardFrom": "20-on-hold",
     "cardKeys": [
@@ -19854,7 +20717,40 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "la:23-charging:fail:stop:every-read",
+   "method": "testLiveActivityMovingFailStop",
+   "seed": {
+    "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
+    "commandMode": "fail",
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "absent": [
@@ -19862,7 +20758,7 @@
       ],
       "outcome": "closes"
      },
-     "id": "la:23-charging:fail:stop:every-read#1",
+     "id": "la:23-charging:fail:stop2:every-read#0",
      "row": "LA-23-STOP",
      "target": {
       "kind": "flow",
@@ -19908,8 +20804,8 @@
      }
     }
    ],
-   "id": "la:23-charging:fail:stop:every-read",
-   "method": "testLiveActivityMovingFailStop",
+   "id": "la:23-charging:fail:stop2:every-read",
+   "method": "testLiveActivityMovingFailStopCase2",
    "seed": {
     "cardFrom": "20-on-hold",
     "cardKeys": [
@@ -19988,7 +20884,40 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "id": "la:23-charging:lost:stop:every-read",
+   "method": "testLiveActivityMovingLostStop",
+   "seed": {
+    "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
+    "commandMode": "lost",
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
     {
      "expect": {
       "absent": [
@@ -19996,7 +20925,7 @@
       ],
       "outcome": "closes"
      },
-     "id": "la:23-charging:lost:stop:every-read#1",
+     "id": "la:23-charging:lost:stop2:every-read#0",
      "row": "LA-23-STOP",
      "target": {
       "kind": "flow",
@@ -20041,8 +20970,8 @@
      }
     }
    ],
-   "id": "la:23-charging:lost:stop:every-read",
-   "method": "testLiveActivityMovingLostStop",
+   "id": "la:23-charging:lost:stop2:every-read",
+   "method": "testLiveActivityMovingLostStopCase2",
    "seed": {
     "cardFrom": "20-on-hold",
     "cardKeys": [
@@ -21806,6 +22735,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "di:27-complete#0",
@@ -22131,6 +23074,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "di:18-offer-time-up#0",
@@ -22456,6 +23413,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "di:20-on-hold#0",
@@ -22675,8 +23646,10 @@
     },
     {
      "expect": {
-      "command": "leave",
-      "outcome": "sends"
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
+      "outcome": "closes"
      },
      "id": "di:X-offer-no-deadline#2",
      "row": "DI-X-KEYS",
@@ -22690,17 +23663,15 @@
         "wait": 1.6
        },
        {
-        "tap": "Leave"
+        "tap": "Not yet"
        }
       ]
      }
     },
     {
      "expect": {
-      "absent": [
-       "Tap Leave again to give up your place"
-      ],
-      "outcome": "closes"
+      "command": "leave",
+      "outcome": "sends"
      },
      "id": "di:X-offer-no-deadline#3",
      "row": "DI-X-KEYS",
@@ -22714,7 +23685,7 @@
         "wait": 1.6
        },
        {
-        "tap": "Not yet"
+        "tap": "Leave"
        }
       ]
      }
@@ -23261,6 +24232,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "di:28-overdue#0",
@@ -23285,6 +24270,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "di:X-hold-up#0",
@@ -23325,6 +24324,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "di:X-prompt-up#0",
@@ -23349,6 +24362,20 @@
    "cases": [
     {
      "expect": {
+      "links": [
+       [
+        "chargepoint://",
+        "onOpenURL"
+       ],
+       [
+        "chargepoint://",
+        "openFirst"
+       ],
+       [
+        "https://apps.apple.com/app/id356866743",
+        "openFirst"
+       ]
+      ],
       "outcome": "openAppKey"
      },
      "id": "di:X-snooze-up#0",
@@ -24875,7 +25902,7 @@
         }
        },
        {
-        "wait": 31
+        "waitDrawn": "Try again, Unlock Front Door"
        },
        {
         "mark": true,
@@ -24891,7 +25918,7 @@
     }
    ],
    "id": "ws:lock-jammed",
-   "method": "testWidgetState02",
+   "method": "testWidgetState02Case2",
    "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
@@ -25074,7 +26101,7 @@
     }
    ],
    "id": "ws:garage-double-open",
-   "method": "testWidgetState03",
+   "method": "testWidgetState03Case2",
    "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
@@ -25293,7 +26320,7 @@
     }
    ],
    "id": "ws:garage-double-old",
-   "method": "testWidgetState04",
+   "method": "testWidgetState04Case2",
    "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
     "family": "medium",
@@ -55058,6 +56085,144 @@
     {
      "expect": {
       "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCamera#0",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "card": [
+          155,
+          22
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCamera#1",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "card": [
+          155,
+          22
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCamera#2",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "card": [
+          219,
+          22
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCamera#3",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "card": [
+          186,
+          76
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCamera#4",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-04-offer:IslandCamera",
+   "method": "testNearChargePointIslandCamera",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
        "Keep charging"
       ],
       "outcome": "busy"
@@ -63630,19 +64795,19 @@
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "CPB-NOTALLOWED": {
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "CPB-SIGNEDOUT-PHONE": {
    "approval": {
@@ -63666,10 +64831,10 @@
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "CPB-ZERO-STEP": {
    "approval": {
@@ -63720,37 +64885,37 @@
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "CPW-20-OPEN": {
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "CPW-27-OPEN": {
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "CPW-28-OPEN": {
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "CPW-ALL-DOT": {
    "approval": {
@@ -63765,28 +64930,28 @@
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "CPW-X-HOLDUP-OPEN": {
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "CPW-X-LAPSED-OPEN": {
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "CPW-X-LATEDONE": {
    "approval": {
@@ -63801,19 +64966,19 @@
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "CPW-X-SNOOZEUP-OPEN": {
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "DL-CPOPEN": {
    "approval": {
@@ -63855,55 +65020,55 @@
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "LA-20-OPEN": {
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "LA-27-OPEN": {
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "LA-X-CANSTOPFALSE": {
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "LA-X-LAPSED-OPEN": {
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "LA-X-PROMPTUP": {
    "approval": {
     "by": "glimpse-82",
     "date": "2026-12-20",
-    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts no Hearth sheet, nothing sent, the card stays"
+    "ruling": "F-110a: approved substitute (ChargePoint can't be installed on the Simulator); the key is pinned by coverage.py and the Simulator case asserts one hand-over to the App Store page (Safari or that page in front, not ChargePoint), nothing sent, the card stays; ChargePoint's own app opening isn't proven"
    },
    "substitute": true,
-   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
+   "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves that Hearth hands it on once to the App Store page (in front then: Safari or that page, not ChargePoint), nothing sent, the card stays; that ChargePoint's own app opens isn't proven"
   },
   "W-ALARM-TITLE": {
    "approval": {

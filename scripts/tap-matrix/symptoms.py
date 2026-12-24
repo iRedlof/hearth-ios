@@ -113,6 +113,12 @@ def _declared(expect, facts):
     return False
 
 
+def _links(opened, want):
+    """Exactly the links a case names, in their order (TapMatrix.areLinks): "stub:/path" is that page of the test home."""
+    fits = lambda url, w: re.fullmatch(r"https://127\.0\.0\.1:[0-9]+" + re.escape(w[5:]), url) is not None if w.startswith("stub:") else url == w
+    return len(opened) == len(want) and all(fits(u, w[0]) for u, w in zip(opened, want))
+
+
 def send_problem(expect, facts):
     """What a PASSED tap sent or opened that its case doesn't declare, or why that can't be told; None: nothing.
     The harness's own rule (TapMatrix.undeclared) judged again from the stored facts, so a pass that sent
@@ -132,7 +138,9 @@ def send_problem(expect, facts):
     if outcome in ("sends", "appSends") or outcome == "inPlace" and declares:
         extra = [] if _declared(expect, facts) else extra + ["(not exactly what the case declares)"]
     opened = list(opens)
-    if outcome in ("opensApp", "exception"):
+    if (expect or {}).get("links") is not None:
+        opened = [] if _links(opened, expect["links"]) else opened + ["(not exactly the links the case declares)"]
+    elif outcome in ("opensApp", "exception"):
         link = next((u for u in opened if u.startswith("hearth://")), None)
         if link is not None:
             opened.remove(link)
@@ -284,6 +292,16 @@ def _send_examples():
            ("snooze 10 on another charger", False, e("sends", command="snooze", minutes=10), ["snooze 10 wrong"]),
            ("in place, by its words", True, e("inPlace", all=["x"]), []), ("in place, by its send", True, e("inPlace", command="still"), ["still"]),
            ("in place, by its words, and a send", False, e("inPlace", all=["x"]), ["still"])]
+    named = [("Open app", e("openAppKey", links=[["chargepoint://", "onOpenURL"], ["chargepoint://", "openFirst"], ["https://apps.apple.com/app/id356866743", "openFirst"]]),
+              ["open chargepoint://", "open chargepoint://", "open https://apps.apple.com/app/id356866743"]),
+             ("Sign in", e("opensUrl", url="hearth://brain-page", links=[["hearth://brain-page", "onOpenURL"], ["stub:/dashboard/brain", "openFirst"]]),
+              [page, "open https://127.0.0.1:18480/dashboard/brain"])]
+    for name, want, right in named:
+        out += [(f"{name}: its links", True, want, right), (f"{name}: only the first", False, want, right[:1]), (f"{name}: none", False, want, []),
+                (f"{name}: the last one twice", False, want, right + right[-1:]), (f"{name}: another order", False, want, right[::-1]),
+                (f"{name}: and a foreign link", False, want, right + ["open https://example.com/"]), (f"{name}: and a command", False, want, right + ["leave"])]
+    out += [("Open app: only two", False, named[0][1], named[0][2][:2]), ("Sign in: another page of the test home", False, named[1][1], [page, "open https://127.0.0.1:18480/dashboard/lights"]),
+            ("Sign in: another host", False, named[1][1], [page, "open https://192.0.2.1:18480/dashboard/brain"]), ("a dead key that opens ChargePoint", False, e("noop"), named[0][2])]
     for outcome in ("noop", "step", "early", "closes", "reads", "refused", "busy", "drawn", "inPlace", "openAppKey", "opensApp", "exception", "opensUrl",
                     "appShows", "appAbsent", "systemAlert", "appReads", "appNoSend", "appSaves", "anything new"):
         out += [(f"{outcome}: a tap that unlocks the door", False, e(outcome), ["lock.unlock"]), (f"{outcome}: nothing sent", True, e(outcome), []),

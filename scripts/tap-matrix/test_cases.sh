@@ -387,10 +387,10 @@ for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
         early = c["row"] in ("LA-11-EARLY", "LA-12-ACCEPT", "LA-12-NOTYET")
-        assert unseen(steps) == ([2] if early else []), (gid, c["row"], steps)
-        if early: assert steps[1] == {"wait": 0.3} and (c["expect"]["outcome"] == "early" if len(steps) == 3 else steps[3] == {"wait": 1.6} and "Tap again" in steps[4]["expectDrawn"]), c
+        assert unseen(steps) == [], (gid, c["row"], steps)
+        if early: assert steps[1:3] == [{"wait": 0.15}, {"tapWhere": "Snooze"}] and (c["expect"]["outcome"] == "early" if len(steps) == 3 else steps[3] == {"wait": 1.6} and "Tap again" in steps[4]["expectDrawn"]), c
         if not gid.endswith(":every-read"): again += len([s for s in steps if "tap" in s]) > len({s["tap"] for s in steps if "tap" in s})
-assert again == 47, again   # two of them: Keep charging, twice (LA-21-KEEP); two the Accept before a held key; two: the ring of Stop (QA-366)
+assert again == 45, again   # two of them: Keep charging, twice (LA-21-KEEP); two the Accept before a held key; two: the ring of Stop (QA-366)
 # The harder home (every read a new state) taps and judges exactly what the usual one does, for every command that runs, fails or gets no answer.
 for gid, g in seeds.items():
     if not gid.endswith(":every-read"): assert "times" not in g["seed"], gid; continue
@@ -398,8 +398,11 @@ for gid, g in seeds.items():
     assert g["seed"]["times"] == "every-read" and all(g["seed"].get(k) == usual["seed"].get(k) for k in ("stage", "commandMode", "keys", "cardFrom")), gid
     held = {"orKeys": True} if ":held:" in gid else {}   # its card may have read the newer state already
     assert [(c["row"], c["target"], c["expect"]) for c in g["cases"]] == [(c["row"], c["target"], {**c["expect"], **held}) for c in usual["cases"]] and all("orKeys" not in c["expect"] for c in usual["cases"]), gid
+for gid, g in seeds.items():   # only Hearth's own record tells a held tap from one that missed: every such case asks for it, and no other does
+    for c in g["cases"]: assert (c["expect"].get("held") is True) == (":held:" in gid), gid
 moving = {gid.removesuffix(":every-read") for gid in seeds if gid.endswith(":every-read")}
-assert moving == {gid for gid in seeds if re.fullmatch(r"la:(?!21-not-charging:again)[^:]+:(slow|fail|lost|held)(:\w+)?", gid)}, moving
+assert moving == {gid for gid, g in seeds.items() if not g.get("proofOnly") and re.fullmatch(r"la:(?!21-not-charging:again)[^:]+:(slow|fail|lost|held)(:\w+)?", gid)}, moving
+assert [gid for gid, g in seeds.items() if g.get("proofOnly") and re.fullmatch(r"la:[^:]+:(slow|fail|lost|held)(:\w+)?", gid)] == ["la:23-charging:slow:ring"], "a proof-only command without its harder home"
 # A card is started in the waitlist only, so a stage outside it is reached from one inside (cpLiveShouldStart), on the Lock Screen and the island.
 for gid, g in seeds.items():
     if g["surface"] in ("cp-lock", "cp-island", "cp-compact"):
@@ -422,13 +425,15 @@ def reads(name):
     body = engine[engine.index(f"    private func {name}("):]; body = body[:body.index("\n    }\n")]
     return set(re.findall(r'step\["(\w+)"\]', body))
 lock, other = reads("runLiveActivity"), reads("perform")
-assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking", "leftOf", "waitKey", "within", "reveal", "timeUp", "thenKeys", "tapOld"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
+assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking", "leftOf", "waitKey", "within", "reveal", "timeUp", "thenKeys", "tapOld", "tapWhere"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
 for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
             if "waitLabels" in s: assert set(s) <= {"waitLabels", "rows", "never"} and s["rows"] and g["surface"] == "widget", (gid, c["row"]); s = {"waitLabels": s["waitLabels"]}
             if "notice" in s: assert set(s) - {"sent"} <= reads("tapNotice") | {"notice"} and s is steps[-1], ("a notice's step says something nobody reads", gid, c["row"]); s = {"notice": s["notice"]}
+            if "tapWhere" in s and g["surface"] == "cp-lock":   # a tap where another key stood, on the question that has just taken its place
+                assert set(s) == {"tapWhere"} and s["tapWhere"] == "Snooze" and i == 2 and steps[:2] == [{"tap": "Accept now"}, {"wait": 0.15}] and c["row"] in ("LA-11-EARLY", "LA-12-ACCEPT", "LA-12-NOTYET"), (gid, c["row"])
             if "timeUp" in s:   # QA-429: from the live card's keys to the ended one's
                 assert i == 0 and g["surface"] == "cp-lock" and s["timeUp"] == g["seed"]["keys"] and s["thenKeys"] == cases.LA_STAGE_KEYS[g["seed"]["endsAs"]] != s["timeUp"] and s["within"] == 180, (gid, c["row"])
                 assert set(s) - {"tapOld"} == {"timeUp", "thenKeys", "within"} and (s["tapOld"] in s["timeUp"] and s["tapOld"] not in s["thenKeys"] and len(steps) == 1 and c["expect"] == {"outcome": "expired", "all": s["thenKeys"]} if "tapOld" in s else steps[1:] == [{"tap": "Leave"}]), (gid, c["row"]); s = {"timeUp": s["timeUp"]}
@@ -448,6 +453,7 @@ for gid, g in seeds.items():
 for name in ("judge", "judgeLock"):
     body = engine[engine.index(f"    private func {name}("):]; body = body[:body.index("\n    }\n")]
     assert body.count("= self.landing(log, front: front, byLink: ") == 1 and "currentScreen()" not in body and "if landing.missed { pass = false }" in body, name
+    assert body.index("= self.landing(log,") < body.index("let linked = awaitLinks(") < body.index("if linked.fault != nil { pass = false }") < body.index("provenLog(since: seq)"), ("a case that names its links fails without exactly those", name)
     assert body.index("= self.landing(log,") < body.index("if landing.missed") < body.index("provenLog(since: seq)"), name
 land = engine[engine.index("    static func landing(first:"):]; land = land[:land.index("\n    }\n")]
 assert land.index("screen: front == \"hearth\" ? screen() : nil") < land.index("out.screen == expect[\"screen\"]") < land.index("while out.missed") < land.index("out.screen = screen()"), "the page is read before its link is waited for, and again after"
@@ -605,6 +611,9 @@ with tempfile.TemporaryDirectory() as d:
     assert {k: v for k, v in stub.STATE.items() if k != "lost"} == kept_state, "the closed step took more with it"
     accept("b"); assert sent() == ["accept", "accept"], sent()
     accept("b"); accept("c"); assert sent() == ["accept"] * 4 + ["accept (a new request id)"], sent()
+    snooze = lambda rid, m: call(phone + "command", {"command": "snooze", "minutes": m, "requestId": rid})
+    call("/_stub/stage", {"id": "s", "commandMode": "lost"}); stub.LOG.clear(); snooze("a", 10); snooze("a", 10); snooze("b", 30); assert sent() == ["snooze"] * 3, sent()
+    snooze("c", 30); snooze("d", 10); assert sent() == ["snooze"] * 4 + ["snooze (a new request id)", "snooze", "snooze (a new request id)"], sent()
     # The state's time, as the brain gives it (LiveRevision): the same on every read, later after each command's end, a failed one too; it stays while a command runs or is lost. "every-read": none, so the app takes each answer's own `now`.
     open(d + "/stages/p.json", "w").write('{"now": "2026-12-22T00:00:00Z", "phone": {"observedAt": "2026-12-21T23:58:00Z"}}')
     def state_time(): return call(phone + "snapshot")[1]["phone"].get("updatedAt")
@@ -639,6 +648,14 @@ with tempfile.TemporaryDirectory() as d:
         try: call("/_stub/stage", {"id": "live", **bad}); raise SystemExit(f"taken: {bad}")
         except urllib.error.HTTPError as e: assert e.code == 400
     print("ok   the stub: an offer ends when asked, and is the ended card's from then on")
+    # Hearth's own records of a tap: uploaded, in its ring or not yet, each once; another name, an earlier tap and a half-written line never count.
+    rec = lambda at, name="confirmOpen", **k: {"kind": "intent", "name": name, "surface": "liveActivity", "tapAt": at, "outcome": "cancelled", "code": "busy", **k}
+    line = lambda e: json.dumps({"scope": "s", "entry": e}) + "\n"
+    got = stub.intents_since([{"entries": [rec(101.0), rec(50.0)]}, None], json.dumps({"entries": [{"seq": 1, "entry": rec(101.0)}, {"seq": 2, "entry": rec(102.0, outcome="done", code=None)}]}), line(rec(103.0)) + line(rec(104.0, name="confirmCancel")) + '{"scope": "s", "ent', "confirmOpen", 100)
+    assert [(e["tapAt"], e["outcome"]) for e in got] == [(101.0, "cancelled"), (102.0, "done"), (103.0, "cancelled")] and set(got[0]) == {"surface", "outcome", "code", "tapAt"}, got
+    assert stub.intents_since([], "", "", "confirmOpen", 0) == [] and stub.intents_since([{"entries": [rec("2026-12-24T00:00:00Z")]}], "", "", "confirmOpen", 0)[0]["tapAt"] == stub.parse_iso("2026-12-24T00:00:00Z")
+    log_ = open("Shared/CpPhoneLog.swift", encoding="utf-8").read(), open("HearthKit/Sources/HearthKit/CpPhoneDiagnosticsStore.swift", encoding="utf-8").read()
+    assert '"Library/Application Support/CPBrain"' in log_[0] and 'name = "cp-phone-diagnostics"' in log_[1] and 'Self.name + ".pending"' in log_[1] and '"entries.jsonl"' in log_[1], "where Hearth keeps its records changed"
     # hidden: as lost, until the harness lets the brain show it: then running for good. Nothing to show is an error; a new stage forgets it.
     show = lambda: call("/_stub/reveal", {})
     call("/_stub/stage", {"id": "s", "commandMode": "hidden"}); stub.LOG.clear(); accept("a"); accept("a"); assert rows() == [] and sent() == ["accept"] * 2, sent()
@@ -881,7 +898,7 @@ assert {k[1] for k in answers if k[0] == "cpb"} == {"join", "joinAuto", "autoOff
 modes = {}
 for gid, g in seeds.items():
     mode = g["seed"].get("commandMode")
-    if gid.startswith(("cpw:", "cpb:")) and mode: modes.setdefault((gid[:3], gid.split(":")[3].replace("unsnooze", "rejoin") if gid.count(":") == 3 else "accept"), {})[mode] = g["cases"]
+    if gid.startswith(("cpw:", "cpb:")) and mode: modes.setdefault((gid[:3], gid.split(":")[3].replace("unsnooze", "rejoin") if gid.count(":") >= 3 else "accept"), {}).setdefault(mode, []).extend(g["cases"])
 assert set(modes) == set(answers), set(modes) ^ set(answers)
 for (surface, command), by in modes.items():
     assert set(by) == ({"fail", "lost", "hang"} if command == "accept" else {"fail", "lost", "slow"}), (surface, command)
@@ -891,6 +908,13 @@ for (surface, command), by in modes.items():
             assert names in ([command], []) and (names or c["expect"].get("count") == 2), (surface, command, mode)
             if c["expect"]["outcome"] == "sends":
                 assert c["expect"]["command"] == command and (surface == "cpb" or command == "accept" or c["row"] in answers[surface, command]), (command, c["row"])
+for gid, g in seeds.items():   # each on a card nothing was asked on before
+    if gid.startswith("cpb:") and g["seed"].get("commandMode") in ("slow", "fail", "lost"): assert len(g["cases"]) == 1 and [x["method"] for x in groups].count(g["method"]) == 1, gid
+store_ = source("Shared/CpPendingConfirmStore.swift"); import safety_alerts
+assert '"cp.pendingConfirm.\\(surface.rawValue)"' in store_ and set(safety_alerts.OPEN_STEPS) == {"cp.pendingConfirm.widget", "cp.pendingConfirm.liveActivity"}, "where Hearth keeps an open question changed"
+for mode in ("fail", "lost"):   # each length after a failed and an unanswered Snooze, once, with its own minutes
+    cs = seeds[f"cpw:04-offer:{mode}:snooze"]["cases"]; assert [(c["row"], c["target"]["steps"][-1]["tap"], c["expect"].get("minutes")) for c in cs] == \
+        [("CPW-16-10", "10 min", 10), ("CPW-16-NOTYET", "Not yet", None), ("CPW-16-30", "30 min", 30), ("CPW-16-60", "60 min", 60)] and all(c["expect"].get("count", 1) == 1 for c in cs), mode
 print("ok   every ChargePoint widget command: working, failed and unanswered, each sent once")
 # B-zero (ruling c): its yes-answer is never tapped.
 zero = [s.get("tap") for c in seeds["cpb:B-zero"]["cases"] for s in c["target"].get("steps", [])]
@@ -950,8 +974,10 @@ for e in symptoms.SEND_EXAMPLES:
     assert (symptoms.send_problem(e["expect"], symptoms.log_facts(e["log"])) is None) is e["ok"], e["name"]
 lapsed = next(c for c in seeds["la:X-lapsed"]["cases"] if c["row"] == "LA-X-LAPSED-SIGNIN")
 signin = dict(group="la:X-lapsed", case=lapsed["id"], row=lapsed["row"], target="key Sign in", outcome="opensUrl")
-assert symptoms.pass_problem(groups, dict(signin, facts=symptoms.log_facts(["open hearth://brain-page"]))) is None
-assert "leave" in symptoms.pass_problem(groups, dict(signin, facts=symptoms.log_facts(["open hearth://brain-page", "leave"])))
+both = ["open hearth://brain-page", "open https://127.0.0.1:18480/dashboard/brain"]   # Hearth hands its own link on to the brain's page
+assert symptoms.pass_problem(groups, dict(signin, facts=symptoms.log_facts(both))) is None
+assert "not exactly the links" in symptoms.pass_problem(groups, dict(signin, facts=symptoms.log_facts(both[:1])))
+assert "leave" in symptoms.pass_problem(groups, dict(signin, facts=symptoms.log_facts([*both, "leave"])))
 for case in ("la:X-lapsed#99", None): assert symptoms.pass_problem(groups, dict(signin, case=case, facts=symptoms.log_facts([])))
 heat = dict(group="w:Thermostat", row="W-THERMO-STEP", target="button Raise heat setpoint, now 68° (1 of 2)", outcome="sends")
 up = "climate.set_temperature climate.hallway t="
@@ -1316,7 +1342,23 @@ assert all(c["target"]["steps"] == [*word["cases"][0]["target"]["steps"][:-1], {
 ringTap = eng[eng.index('step["tapWorking"]'):eng.index('step["mark"]', eng.index('step["tapWorking"]'))]
 assert ringTap.index("isWorkingWord(words[0].text, of: word)") < ringTap.index('step["leftOf"]') < ringTap.index("Self.marked(") < ringTap.index("tap(at)"), "the ring is tapped only beside its own word, with a picture of the spot"
 # ChargePoint's moving and waiting parts: proof runs only; an open question is proven open before the tap, and stays.
-spots = [g for g in near if any("tapSpot" in s for c in g["cases"] for s in c["target"].get("steps", []))]
+spots = [g for g in near if any("tapSpot" in s for c in g["cases"] for s in c["target"].get("steps", [])) and g["method"] != "testNearChargePointIslandCamera"]
+# The gap around the open Island's camera (QA-426): twice left of it, once right, once below, and one look without a tap: that one shows what stays by itself.
+camera = [g for g in near if g["method"] == "testNearChargePointIslandCamera"]
+assert len(camera) == 1 and camera[0]["surface"] == "cp-island" and camera[0]["seed"]["stage"] == "04-offer"
+assert [[s["tapSpot"]["card"] for s in c["target"]["steps"] if "tapSpot" in s] for c in camera[0]["cases"]] == [[[155, 22]], [[155, 22]], [[219, 22]], [[186, 76]], []], "the camera's gap"
+assert all(c["expect"] == {"outcome": "busy", "all": ["Accept now", "Snooze"]} for c in camera[0]["cases"]), "a tap beside the camera does nothing, and the offer stays"
+# A Live Activity card without a time limit stays the same card when it is seeded again (QA-182): nothing taps Leave or Snooze after a case that sent, and a
+# command that fails or is lost is its method's only case. Every other card is a new offer: made anew after each case that sends.
+for m in {g["method"] for g in groups if g["surface"] in ("cp-lock", "cp-island") and g["seed"].get("stage") in cases.NO_LIMIT}:
+    mine = [(g, c) for g in groups if g["method"] == m for c in g["cases"]]
+    if mine[0][0]["seed"].get("commandMode") in ("fail", "lost"): assert len(mine) == 1, ("the card would still say how the case before ended", m)
+    sent = [i for i, (_, c) in enumerate(mine) if c["expect"].get("command") in ("leave", "accept", "snooze")]
+    after = [c["id"] for _, c in mine[sent[0] + 1:] if re.search('"(Leave|Snooze)"', json.dumps(c["target"]))] if sent else []
+    assert not after, ("held after the case before it", after)
+lock = eng[eng.index("private func runLiveActivity("):]; assert lock.index("let again = ranOut || used") < lock.index("used = Self.sendsCommand(c)") < lock.index("if again || regionHash(keyRow(card)) != baseRow { reseed() }")
+# A method has 12 launches: each state that took them all in practice is alone in its method.
+assert all(len([g for g in groups if g["method"] == next(x["method"] for x in groups if x["id"] == "ws:" + sid)]) == 1 for sid in cases.STATE_ALONE), "two states in a method that has launches for one"
 assert {g["method"] for g in spots} == {"testNearChargePoint" + n for n in ("ClockSpots", "ClockAsks", "ClockLeave", "ClockRejoin", "ClockDone", "ClockUnplugged", "IslandLeave", "IslandAccept", "IslandTapAgain", "IslandKeep",
                                                                           "IslandSnooze", "IslandRejoin", "IslandDone", "IslandUnplugged")}
 assert all(c["expect"]["outcome"] == "busy" and c["expect"]["all"] and "tapSpot" in c["target"]["steps"][-1] for g in spots for c in g["cases"])

@@ -2873,6 +2873,419 @@ final class TapMatrixTests: XCTestCase {
   },
   {
    "expect": {
+    "links": [
+     [
+      "chargepoint://",
+      "onOpenURL"
+     ],
+     [
+      "chargepoint://",
+      "openFirst"
+     ],
+     [
+      "https://apps.apple.com/app/id356866743",
+      "openFirst"
+     ]
+    ],
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "open chargepoint://",
+    "open chargepoint://",
+    "open https://apps.apple.com/app/id356866743"
+   ],
+   "name": "Open app: its links",
+   "ok": true
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "chargepoint://",
+      "onOpenURL"
+     ],
+     [
+      "chargepoint://",
+      "openFirst"
+     ],
+     [
+      "https://apps.apple.com/app/id356866743",
+      "openFirst"
+     ]
+    ],
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "open chargepoint://"
+   ],
+   "name": "Open app: only the first",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "chargepoint://",
+      "onOpenURL"
+     ],
+     [
+      "chargepoint://",
+      "openFirst"
+     ],
+     [
+      "https://apps.apple.com/app/id356866743",
+      "openFirst"
+     ]
+    ],
+    "outcome": "openAppKey"
+   },
+   "log": [],
+   "name": "Open app: none",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "chargepoint://",
+      "onOpenURL"
+     ],
+     [
+      "chargepoint://",
+      "openFirst"
+     ],
+     [
+      "https://apps.apple.com/app/id356866743",
+      "openFirst"
+     ]
+    ],
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "open chargepoint://",
+    "open chargepoint://",
+    "open https://apps.apple.com/app/id356866743",
+    "open https://apps.apple.com/app/id356866743"
+   ],
+   "name": "Open app: the last one twice",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "chargepoint://",
+      "onOpenURL"
+     ],
+     [
+      "chargepoint://",
+      "openFirst"
+     ],
+     [
+      "https://apps.apple.com/app/id356866743",
+      "openFirst"
+     ]
+    ],
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "open https://apps.apple.com/app/id356866743",
+    "open chargepoint://",
+    "open chargepoint://"
+   ],
+   "name": "Open app: another order",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "chargepoint://",
+      "onOpenURL"
+     ],
+     [
+      "chargepoint://",
+      "openFirst"
+     ],
+     [
+      "https://apps.apple.com/app/id356866743",
+      "openFirst"
+     ]
+    ],
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "open chargepoint://",
+    "open chargepoint://",
+    "open https://apps.apple.com/app/id356866743",
+    "open https://example.com/"
+   ],
+   "name": "Open app: and a foreign link",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "chargepoint://",
+      "onOpenURL"
+     ],
+     [
+      "chargepoint://",
+      "openFirst"
+     ],
+     [
+      "https://apps.apple.com/app/id356866743",
+      "openFirst"
+     ]
+    ],
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "open chargepoint://",
+    "open chargepoint://",
+    "open https://apps.apple.com/app/id356866743",
+    "leave"
+   ],
+   "name": "Open app: and a command",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "hearth://brain-page",
+      "onOpenURL"
+     ],
+     [
+      "stub:/dashboard/brain",
+      "openFirst"
+     ]
+    ],
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "open https://127.0.0.1:18480/dashboard/brain"
+   ],
+   "name": "Sign in: its links",
+   "ok": true
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "hearth://brain-page",
+      "onOpenURL"
+     ],
+     [
+      "stub:/dashboard/brain",
+      "openFirst"
+     ]
+    ],
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page"
+   ],
+   "name": "Sign in: only the first",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "hearth://brain-page",
+      "onOpenURL"
+     ],
+     [
+      "stub:/dashboard/brain",
+      "openFirst"
+     ]
+    ],
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [],
+   "name": "Sign in: none",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "hearth://brain-page",
+      "onOpenURL"
+     ],
+     [
+      "stub:/dashboard/brain",
+      "openFirst"
+     ]
+    ],
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "open https://127.0.0.1:18480/dashboard/brain",
+    "open https://127.0.0.1:18480/dashboard/brain"
+   ],
+   "name": "Sign in: the last one twice",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "hearth://brain-page",
+      "onOpenURL"
+     ],
+     [
+      "stub:/dashboard/brain",
+      "openFirst"
+     ]
+    ],
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open https://127.0.0.1:18480/dashboard/brain",
+    "open hearth://brain-page"
+   ],
+   "name": "Sign in: another order",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "hearth://brain-page",
+      "onOpenURL"
+     ],
+     [
+      "stub:/dashboard/brain",
+      "openFirst"
+     ]
+    ],
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "open https://127.0.0.1:18480/dashboard/brain",
+    "open https://example.com/"
+   ],
+   "name": "Sign in: and a foreign link",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "hearth://brain-page",
+      "onOpenURL"
+     ],
+     [
+      "stub:/dashboard/brain",
+      "openFirst"
+     ]
+    ],
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "open https://127.0.0.1:18480/dashboard/brain",
+    "leave"
+   ],
+   "name": "Sign in: and a command",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "chargepoint://",
+      "onOpenURL"
+     ],
+     [
+      "chargepoint://",
+      "openFirst"
+     ],
+     [
+      "https://apps.apple.com/app/id356866743",
+      "openFirst"
+     ]
+    ],
+    "outcome": "openAppKey"
+   },
+   "log": [
+    "open chargepoint://",
+    "open chargepoint://"
+   ],
+   "name": "Open app: only two",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "hearth://brain-page",
+      "onOpenURL"
+     ],
+     [
+      "stub:/dashboard/brain",
+      "openFirst"
+     ]
+    ],
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "open https://127.0.0.1:18480/dashboard/lights"
+   ],
+   "name": "Sign in: another page of the test home",
+   "ok": false
+  },
+  {
+   "expect": {
+    "links": [
+     [
+      "hearth://brain-page",
+      "onOpenURL"
+     ],
+     [
+      "stub:/dashboard/brain",
+      "openFirst"
+     ]
+    ],
+    "outcome": "opensUrl",
+    "url": "hearth://brain-page"
+   },
+   "log": [
+    "open hearth://brain-page",
+    "open https://192.0.2.1:18480/dashboard/brain"
+   ],
+   "name": "Sign in: another host",
+   "ok": false
+  },
+  {
+   "expect": {
+    "outcome": "noop"
+   },
+   "log": [
+    "open chargepoint://",
+    "open chargepoint://",
+    "open https://apps.apple.com/app/id356866743"
+   ],
+   "name": "a dead key that opens ChargePoint",
+   "ok": false
+  },
+  {
+   "expect": {
     "outcome": "noop"
    },
    "log": [
@@ -4274,8 +4687,8 @@ final class TapMatrixTests: XCTestCase {
             XCTAssertNotNil(TapMatrix.undeclared(outcome: outcome, expect: ["command": "join"], log: sent, after: 0), outcome)
         }
         // A crash after Hearth came forward (review E), and Hearth where its case needs it.
-        XCTAssertNotNil(TapMatrix.crashFault(outcome: "opensApp", front: "hearth", state: .notRunning), "a crash after it came forward")
-        XCTAssertNotNil(TapMatrix.crashFault(outcome: "opensApp", front: "hearth", state: .runningBackground), "it left again")
+        XCTAssertEqual(TapMatrix.crashFault(outcome: "opensApp", front: "hearth", state: .notRunning)?.hasPrefix("CRASH: "), true, "a crash after it came forward")
+        XCTAssertEqual(TapMatrix.crashFault(outcome: "opensApp", front: "hearth", state: .runningBackground)?.hasPrefix("LEFT: "), true, "it left again: a fault, and no crash")
         XCTAssertNil(TapMatrix.crashFault(outcome: "opensApp", front: "hearth", state: .runningForeground))
         XCTAssertNotNil(TapMatrix.crashFault(outcome: "openAppKey", front: "hearth", state: .notRunning))
         XCTAssertNil(TapMatrix.crashFault(outcome: "openAppKey", front: "hearth", state: .runningBackground))
@@ -4384,12 +4797,42 @@ final class TapMatrixTests: XCTestCase {
         for (read, asked) in [("Stopping…", "Stopping Auto…"), ("Stopping Auto…", "Stopping…"), ("Enabling Auto…", "Stopping Auto…"), ("Stopping", "Stopping…")] {
             XCTAssertFalse(TapMatrix.isWorkingWord(read, of: asked), "'\(read)' passed as '\(asked)'")
         }
+        // "Open app" and "Sign in": exactly their links, in order, each the way it has to come; anything else fails and, if it isn't one of them, stops a run.
+        do {
+            typealias T = TapMatrix
+            func log(_ links: [(String, String)], more: [[String: Any]] = []) -> T.StubLog {
+                T.StubLog(entries: [["kind": "control"]] + links.map { ["kind": "event", "event": ["kind": "open", "url": $0.0, "via": $0.1]] } + more)
+            }
+            let cp = ("chargepoint://", "onOpenURL"), tried = ("chargepoint://", "openFirst"), store = ("https://apps.apple.com/app/id356866743", "openFirst"), stub = "https://127.0.0.1:18480"
+            let page = ("hearth://brain-page", "onOpenURL"), brain = (stub + "/dashboard/brain", "openFirst"), other = ("https://example.com/", "openFirst")
+            for (outcome, right, want) in [("openAppKey", [cp, tried, store], [cp, tried, store]), ("opensUrl", [page, brain], [page, ("stub:/dashboard/brain", "openFirst")])] {
+                let expect: [String: Any] = ["outcome": outcome, "links": want.map { [$0.0, $0.1] }], links = T.links(expect) ?? []
+                XCTAssertNil(T.linksFault(links, log(right), stub: stub)); XCTAssertNil(T.wrongCommand(expect: expect, steps: [], tiles: nil, log: log(right)))
+                for (wrong, stops) in [([right[0]], false), (Array(right.dropLast()), false), (right.reversed(), false), (right + [right[right.count - 1]], true), (right + [other], true),
+                                       ([], false), (right.map { ($0.0, "onOpenURL") }, false)] {
+                    XCTAssertNotNil(T.linksFault(links, log(wrong), stub: stub), "\(outcome): \(wrong)")
+                    XCTAssertEqual(T.wrongCommand(expect: expect, steps: [], tiles: nil, log: log(wrong)) != nil, stops, "\(outcome): \(wrong)")
+                }
+                XCTAssertNotNil(T.linksFault(links, log(right), stub: "https://127.0.0.1:18481") ?? (outcome == "openAppKey" ? "" : nil), "another test home's page")
+            }
+            XCTAssertTrue(T.isHandedOver(front: "safari", fault: nil)); XCTAssertFalse(T.isHandedOver(front: "hearth", fault: nil), "Hearth stayed in front")
+            XCTAssertFalse(T.isHandedOver(front: "springboard", fault: nil), "no app came"); XCTAssertFalse(T.isHandedOver(front: "safari", fault: "LINKS"))
+        }
+        XCTAssertTrue(TapMatrix.isWorkingWord(") Accepting...", of: "Accepting…"), "the turning ring read as a bracket"); XCTAssertFalse(TapMatrix.isWorkingWord(") Accept now"))
         XCTAssertTrue(TapMatrix.isWorkingWord("• Rejoining...", of: "Rejoining…")); XCTAssertFalse(TapMatrix.isWorkingWord("• Rejoining...", of: "Leaving…"), "a dot hid another word")
         // A stage started from a hold: the hold's own card, no card, or both at once is not the stage.
         let hold = ["09:41", "On hold", "Open app", "Snooze"]
-        XCTAssertTrue(TapMatrix.isStage(["09:41", "Charging", "Stop"], keys: ["Stop"], others: ["Open app", "Snooze"])); XCTAssertTrue(TapMatrix.isStage(["Charging", "Open app"], keys: ["Open app"], others: ["Snooze", "Stop"]))
+        func stage(_ lines: [String], _ keys: [String], _ others: [String], joined: [String]? = nil) -> Bool { TapMatrix.isStage(lines, joined: joined ?? lines, keys: keys, others: others) }
+        XCTAssertTrue(stage(["09:41", "Charging", "Stop"], ["Stop"], ["Open app", "Snooze"])); XCTAssertTrue(stage(["Charging", "Open app"], ["Open app"], ["Snooze", "Stop"]))
+        XCTAssertTrue(stage(["Keep", "charging"], ["Keep charging"], ["Snooze"], joined: ["Keep charging"]))
+        XCTAssertFalse(stage(["Open app", "to plug in", "Snooze"], ["Open app"], ["Snooze"], joined: ["Open app", "to plug in Snooze"]), "a hold's key joined to the text above it was taken for absent")
+        let refused: [String: Any] = ["outcome": "cancelled", "code": "busy"], late: [String: Any] = ["outcome": "failed", "code": "notOpened"], opened: [String: Any] = ["outcome": "done"]
+        XCTAssertNil(TapMatrix.tapFault([refused], outcome: ("cancelled", "busy"))); XCTAssertNil(TapMatrix.tapFault([late], outcome: nil))
+        for (said, held) in [(nil, false), ([], false), ([opened], false), ([late, late], false), ([opened], true), ([late], true), ([refused, refused], true), ([], true)] as [([[String: Any]]?, Bool)] {
+            XCTAssertNotNil(TapMatrix.tapFault(said, outcome: held ? ("cancelled", "busy") : nil), "\(String(describing: said)) passed, held \(held)")
+        }
         for (lines, keys, others) in [(hold, ["Stop"], ["Open app", "Snooze"]), (hold, ["Open app"], ["Snooze", "Stop"]), (["09:41"], ["Stop"], ["Snooze"]), (["Stop", "Snooze"], ["Stop"], ["Snooze"]), (["Stop"], [], ["Snooze"]), (["Stop"], ["Stop"], [])] {
-            XCTAssertFalse(TapMatrix.isStage(lines, keys: keys, others: others), "\(lines) passed for \(keys)")
+            XCTAssertFalse(stage(lines, keys, others), "\(lines) passed for \(keys)")
         }
         XCTAssertTrue(TapMatrix.lockKeysOnly(quiet: true, row: ["Accept now", "Snooze"], keys: ["Accept now", "Snooze"]))
         for (sent, row) in [(true, ["Accept now", "Snooze"]), (false, ["Accept now"]), (false, ["10 min", "Not yet"]), (false, ["Accept now", "Snooze", "Not yet"]), (false, [])] {
@@ -5067,6 +5510,14 @@ final class TapMatrixTests: XCTestCase {
 
     func testSelfNear() {
         XCTAssertNil(NearPoints.selfTest())
+        XCTAssertNil(IslandPicture.selfTest())
+        // A card with a rail is read right of it; the Beacon's open step has none and is read whole.
+        func card(rail: UInt8) -> TapMatrix.CardPicture {
+            let w = 1050, h = 492
+            let row = (0..<w).flatMap { x -> [UInt8] in x < 378 ? [rail, 46, 41, 255] : [42, 46, 41, 255] }
+            return TapMatrix.CardPicture(width: w, height: h, scale: 3, pixels: Array(repeatElement(row, count: h).joined()), countdowns: [])
+        }
+        XCTAssertTrue(TapMatrix.railDrawn(card(rail: 247))); XCTAssertFalse(TapMatrix.railDrawn(card(rail: 42)))
         // A tap that must reach no key: caught by the card's catcher exactly once, and nothing read (review of c7164d63).
         XCTAssertTrue(TapMatrix.caught(reads: 0, noReads: true, was: 4, now: 5))
         XCTAssertFalse(TapMatrix.caught(reads: 1, noReads: true, was: 4, now: 5), "a tap that only caused a read passed")
@@ -5520,17 +5971,32 @@ final class TapMatrixTests: XCTestCase {
     func testCpWidgetStale02() throws { try run("testCpWidgetStale02") }
     func testCpWidgetStale03() throws { try run("testCpWidgetStale03") }
     func testCpBeaconSlowJoin() throws { try run("testCpBeaconSlowJoin") }
+    func testCpBeaconSlowJoinCase2() throws { try run("testCpBeaconSlowJoinCase2") }
+    func testCpBeaconSlowJoinCase3() throws { try run("testCpBeaconSlowJoinCase3") }
     func testCpBeaconFailJoin() throws { try run("testCpBeaconFailJoin") }
+    func testCpBeaconFailJoinCase2() throws { try run("testCpBeaconFailJoinCase2") }
     func testCpBeaconLostJoin() throws { try run("testCpBeaconLostJoin") }
+    func testCpBeaconLostJoinCase2() throws { try run("testCpBeaconLostJoinCase2") }
     func testCpBeaconSlowJoinAuto() throws { try run("testCpBeaconSlowJoinAuto") }
+    func testCpBeaconSlowJoinAutoCase2() throws { try run("testCpBeaconSlowJoinAutoCase2") }
     func testCpBeaconFailJoinAuto() throws { try run("testCpBeaconFailJoinAuto") }
+    func testCpBeaconFailJoinAutoCase2() throws { try run("testCpBeaconFailJoinAutoCase2") }
     func testCpBeaconLostJoinAuto() throws { try run("testCpBeaconLostJoinAuto") }
+    func testCpBeaconLostJoinAutoCase2() throws { try run("testCpBeaconLostJoinAutoCase2") }
     func testCpBeaconSlowAutoOff() throws { try run("testCpBeaconSlowAutoOff") }
+    func testCpBeaconSlowAutoOffCase2() throws { try run("testCpBeaconSlowAutoOffCase2") }
+    func testCpBeaconSlowAutoOffCase3() throws { try run("testCpBeaconSlowAutoOffCase3") }
     func testCpBeaconFailAutoOff() throws { try run("testCpBeaconFailAutoOff") }
+    func testCpBeaconFailAutoOffCase2() throws { try run("testCpBeaconFailAutoOffCase2") }
+    func testCpBeaconFailAutoOffCase3() throws { try run("testCpBeaconFailAutoOffCase3") }
     func testCpBeaconLostAutoOff() throws { try run("testCpBeaconLostAutoOff") }
+    func testCpBeaconLostAutoOffCase2() throws { try run("testCpBeaconLostAutoOffCase2") }
     func testCpBeaconSlowAutoOn() throws { try run("testCpBeaconSlowAutoOn") }
+    func testCpBeaconSlowAutoOnCase2() throws { try run("testCpBeaconSlowAutoOnCase2") }
     func testCpBeaconFailAutoOn() throws { try run("testCpBeaconFailAutoOn") }
+    func testCpBeaconFailAutoOnCase2() throws { try run("testCpBeaconFailAutoOnCase2") }
     func testCpBeaconLostAutoOn() throws { try run("testCpBeaconLostAutoOn") }
+    func testCpBeaconLostAutoOnCase2() throws { try run("testCpBeaconLostAutoOnCase2") }
     func testCpBeaconStale() throws { try run("testCpBeaconStale") }
     func testCpBeacon00() throws { try run("testCpBeacon00") }
     func testCpBeacon01() throws { try run("testCpBeacon01") }
@@ -5606,7 +6072,9 @@ final class TapMatrixTests: XCTestCase {
     func testLiveActivityLostUnsnooze() throws { try run("testLiveActivityLostUnsnooze") }
     func testLiveActivitySlowStop() throws { try run("testLiveActivitySlowStop") }
     func testLiveActivityFailStop() throws { try run("testLiveActivityFailStop") }
+    func testLiveActivityFailStopCase2() throws { try run("testLiveActivityFailStopCase2") }
     func testLiveActivityLostStop() throws { try run("testLiveActivityLostStop") }
+    func testLiveActivityLostStopCase2() throws { try run("testLiveActivityLostStopCase2") }
     func testLiveActivitySlowDone() throws { try run("testLiveActivitySlowDone") }
     func testLiveActivityFailDone() throws { try run("testLiveActivityFailDone") }
     func testLiveActivityLostDone() throws { try run("testLiveActivityLostDone") }
@@ -5624,7 +6092,9 @@ final class TapMatrixTests: XCTestCase {
     func testLiveActivityMovingLostUnsnooze() throws { try run("testLiveActivityMovingLostUnsnooze") }
     func testLiveActivityMovingSlowStop() throws { try run("testLiveActivityMovingSlowStop") }
     func testLiveActivityMovingFailStop() throws { try run("testLiveActivityMovingFailStop") }
+    func testLiveActivityMovingFailStopCase2() throws { try run("testLiveActivityMovingFailStopCase2") }
     func testLiveActivityMovingLostStop() throws { try run("testLiveActivityMovingLostStop") }
+    func testLiveActivityMovingLostStopCase2() throws { try run("testLiveActivityMovingLostStopCase2") }
     func testLiveActivityMovingSlowDone() throws { try run("testLiveActivityMovingSlowDone") }
     func testLiveActivityMovingFailDone() throws { try run("testLiveActivityMovingFailDone") }
     func testLiveActivityMovingLostDone() throws { try run("testLiveActivityMovingLostDone") }
@@ -5661,8 +6131,11 @@ final class TapMatrixTests: XCTestCase {
     func testWidgetState00() throws { try run("testWidgetState00") }
     func testWidgetState01() throws { try run("testWidgetState01") }
     func testWidgetState02() throws { try run("testWidgetState02") }
+    func testWidgetState02Case2() throws { try run("testWidgetState02Case2") }
     func testWidgetState03() throws { try run("testWidgetState03") }
+    func testWidgetState03Case2() throws { try run("testWidgetState03Case2") }
     func testWidgetState04() throws { try run("testWidgetState04") }
+    func testWidgetState04Case2() throws { try run("testWidgetState04Case2") }
     func testWidgetState05() throws { try run("testWidgetState05") }
     func testWidgetState06() throws { try run("testWidgetState06") }
     func testWidgetState07() throws { try run("testWidgetState07") }
@@ -6134,6 +6607,7 @@ final class TapMatrixTests: XCTestCase {
     func testNearChargePointIslandRejoin() throws { try run("testNearChargePointIslandRejoin") }
     func testNearChargePointIslandDone() throws { try run("testNearChargePointIslandDone") }
     func testNearChargePointIslandUnplugged() throws { try run("testNearChargePointIslandUnplugged") }
+    func testNearChargePointIslandCamera() throws { try run("testNearChargePointIslandCamera") }
     func testNearChargePointIslandKeep() throws { try run("testNearChargePointIslandKeep") }
     func testNearAlarmGarageRuns() throws { try run("testNearAlarmGarageRuns") }
     func testNearAlarmGarageRunsP2() throws { try run("testNearAlarmGarageRunsP2") }

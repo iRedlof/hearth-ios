@@ -21,7 +21,7 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
 Every request is logged (Authorization redacted) to memory and to --log as JSONL.
 Standard library only; run with `python3 -I`.
 """
-import argparse, copy, datetime, json, math, os, re, ssl, subprocess, sys, threading, time
+import argparse, copy, datetime, json, math, os, re, socket, ssl, struct, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -405,12 +405,13 @@ def patched_lights(text):
                        if patch.get(l.get("entity_id"), {}).get("state") else l for l in lights])
 
 
-def lose(rid, command, path):
+def lose(rid, command, path, minutes=None):
     """lost: the brain accepts the request (202) and never shows a row of it. The phone's Try again must then send the
     SAME request (the brain runs an id once). Which it did is logged; another id is logged as a command of its own
-    name too, so every verdict that counts commands sees one that no case declares."""
+    name too, so every verdict that counts commands sees one that no case declares. A Snooze of another length is another wish, with a
+    request of its own (CpBrainCommandFeedback.repeats: the same word and minutes)."""
     with LOCK:
-        first = STATE["lost"].setdefault(command, rid)
+        first = STATE["lost"].setdefault(command if minutes is None else f"{command} {minutes}", rid)
     record({"kind": "lost", "command": command, "sameRequest": rid == first})
     if rid != first:
         record({"kind": "lost", "method": "POST", "path": path, "body": {"command": f"{command} (a new request id)", "requestId": rid}})
@@ -497,8 +498,57 @@ def app_said(category, words, since):
     return said_since(got.stdout.splitlines(), words, since) if got.returncode == 0 else None
 
 
+def seconds(value):
+    """A record's time: seconds, or the ISO text an upload carries."""
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else parse_iso(value) if isinstance(value, str) else None
+
+
+def intents_since(uploads, ring, pending, name, since):
+    """Hearth's own records of taps on `name` made at `since` or later, each once: those it uploaded, its ring's and the lines not in it yet."""
+    entries = [e for b in uploads for e in (b.get("entries") or [] if isinstance(b, dict) else [])]
+    entries += [k.get("entry") for k in (json.loads(ring).get("entries") or [] if ring else [])]
+    for line in pending.splitlines():
+        try:
+            entries.append(json.loads(line).get("entry"))
+        except ValueError:
+            pass   # the line being written now: the next look has it
+    found = {}
+    for e in entries:
+        at = seconds(e.get("tapAt")) if isinstance(e, dict) and e.get("kind") == "intent" and e.get("name") == name else None
+        if at is not None and at >= since:
+            found[(e.get("surface"), e.get("outcome"), e.get("code"), round(at, 1))] = {"surface": e.get("surface"), "outcome": e.get("outcome"), "code": e.get("code"), "tapAt": at}
+    return sorted(found.values(), key=lambda e: e["tapAt"])
+
+
+def app_intents(name, since):
+    """`intents_since` in the run's Simulator; None: its App Group can't be read. Read only, names and times, never an account."""
+    if not DATA.get("udid"):
+        return None
+    try:
+        got = subprocess.run(["xcrun", "simctl", "get_app_container", DATA["udid"], "com.rohit.hearth", "group.com.rohit.hearth"], capture_output=True, text=True, timeout=20)
+        if got.returncode != 0:
+            return None
+        base = os.path.join(got.stdout.strip(), "Library", "Application Support", "CPBrain", "cp-phone-diagnostics")
+        read = lambda p: open(p, encoding="utf-8").read() if os.path.exists(p) else ""
+        pending, ring = read(base + ".pending/entries.jsonl"), read(base + ".json")   # in this order: a line moves from the first to the second
+        with LOCK:
+            uploads = [e.get("body") for e in LOG if e.get("method") == "POST" and str(e.get("path")).endswith("/phone/diagnostics")]
+        return intents_since(uploads, ring, pending, name, since)
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        return None
+
+
 OPEN = {}   # connections whose request hasn't come yet: the caller's address -> when it connected
 SILENT_S = 20   # a connection may take this long to say what it wants (longer than the app waits for an answer)
+
+
+def received(fd):
+    """How many bytes came in on a connection (macOS: tcp_connection_info.tcpi_rxbytes); None: it can't be told."""
+    try:
+        with socket.socket(fileno=os.dup(fd)) as s:
+            return struct.unpack_from("=Q", s.getsockopt(socket.IPPROTO_TCP, 0x106, 256), 88)[0]
+    except (OSError, TypeError, struct.error):
+        return None
 
 
 class StubServer(ThreadingHTTPServer):
@@ -519,10 +569,13 @@ class StubServer(ThreadingHTTPServer):
         super().process_request(request, client_address)
 
     def process_request_thread(self, request, client_address):
+        spoke, dup = None, None   # information for a silent connection only: no verdict reads it, and nothing waits for it
         try:
             request.settimeout(SILENT_S)
             if self.tls:
+                spoke, dup = False, os.dup(request.fileno())   # a failed handshake closes the socket itself
                 request = self.tls.wrap_socket(request, server_side=True)
+                spoke = True
             self.finish_request(request, client_address)
         except OSError:   # it went away or never spoke TLS: logged below if its request never came
             pass
@@ -532,8 +585,10 @@ class StubServer(ThreadingHTTPServer):
             with LOCK:
                 opened = OPEN.get(client_address)
             if opened is not None:
-                record({"kind": "noRequest", "opened": opened})
+                record({"kind": "noRequest", "opened": opened, "handshake": spoke, "bytes": received(dup), "openFor": round(time.time() - opened, 3)})
                 arrived(client_address)
+            if dup is not None:
+                os.close(dup)
             self.shutdown_request(request)
 
 
@@ -696,7 +751,7 @@ class Handler(BaseHTTPRequestHandler):
                 if mode == "hidden" and rid not in [r["id"] for r in STATE["kept"]]:
                     STATE["kept"].append({"id": rid, "outcome": "running", "command": (parsed or {}).get("command")})
             if mode in ("lost", "hidden"):
-                lose(rid, (parsed or {}).get("command"), urlparse(self.path).path)
+                lose(rid, (parsed or {}).get("command"), urlparse(self.path).path, (parsed or {}).get("minutes"))
                 return self.reply(202, {"requestId": rid})
             row = {"id": rid, "outcome": "running", "command": (parsed or {}).get("command")}
             with LOCK:
@@ -809,6 +864,10 @@ class Handler(BaseHTTPRequestHandler):
             q = parse_qs(u.query)
             said = app_said((q.get("category") or [""])[0], (q.get("words") or [""])[0], float((q.get("since") or ["0"])[0]))
             return self.reply(200, {"count": len(said), "at": said}) if said is not None else self.reply(500, {"error": "the Simulator's log can't be read"})
+        if p == "/_stub/intents":
+            q = parse_qs(u.query)
+            found = app_intents((q.get("name") or [""])[0], float((q.get("since") or ["0"])[0]))
+            return self.reply(200, {"intents": found}) if found is not None else self.reply(500, {"error": "Hearth's own records can't be read"})
         if p == "/_stub/push" and method == "POST":
             # A notification for the run's own Simulator (N-* rows): simctl push, on this host.
             udid = DATA.get("udid")
