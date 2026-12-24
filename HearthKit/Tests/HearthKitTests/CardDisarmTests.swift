@@ -1103,54 +1103,90 @@ struct CardDisarmTests {
         #expect(phone.notice == nil && phone.ownNotice == nil, "\(phone.log) \(phone.ownLog)")
     }
 
-    /// Nothing before the Disarm waits for them. Its end does, for what is left of their 2 s from the tap on, and then goes on.
+    /// Nothing before the Disarm waits for them. Its end does, for `alertsHave` at most, and it comes back with iOS still silent.
+    /// No time decides here: iOS stays silent until the test has looked (QA-422).
     @Test(arguments: [false, true]) func onlyTheEndWaitsForTheNotifications(stuckArm: Bool) async throws {
-        await House.quietMac()
-        final class Last: @unchecked Sendable {
+        final class Reached: @unchecked Sendable {
             private let lock = NSLock()
-            private var stored = Date()
-            var at: Date { get { lock.withLock { stored } } set { lock.withLock { stored = newValue } } }
+            private var reached = false
+            var isSo: Bool { lock.withLock { reached } }
+            func set() { lock.withLock { reached = true } }
         }
-        let phone = Self.armed("armed_night"), last = Last()
-        if stuckArm { #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap)) }
-        phone.iosHangs = true
-        var (goodnights, own) = (phone.alert, phone.ownAlert)
-        // Nor may their own limit let them go first (QA-422).
-        if stuckArm { (goodnights.scheduleLimit, own.scheduleLimit) = (.seconds(600), .seconds(600)) }
-        let card = CardDisarm(store: phone.store, alert: goodnights, runs: phone.runs, home: "home",
-                              alone: .init(entityID: House.panel, alert: own, runs: phone.ownRuns), now: { phone.house.clock().now }, sleep: {
-            phone.house.pass($0)
-            try await Task.sleep(for: .milliseconds(3))
-            last.at = Date()
-        })
-        #expect(card.alertsHave == .seconds(2))
-        last.at = Date()
-        let tapped = ContinuousClock.now
-        card.began()
-        #expect(try await (card.lateArm(House.panel) != nil) == stuckArm)
-        let waited = Date().timeIntervalSince(last.at)
-        #expect(waited < 1, "\(waited)")
-        // How it ended goes on record, and to iOS, only once those from before it have had their time.
-        let told = stuckArm ? phone.runs : phone.ownRuns
-        #expect(try told.check() != nil)
-        guard !stuckArm else {
-            // The looks for that Arm can take a busy Mac the whole 2 s, so here no time decides: iOS answers only after the looks (QA-422).
+        /// The Disarm up to its end, with iOS silent from the tap on. `limit`: how long one notification waits for iOS by itself.
+        func tapped(each limit: Duration) async throws -> (phone: Phone, card: CardDisarm, told: GoodnightRunStore) {
+            let phone = Self.armed("armed_night"), before = Reached()
+            if stuckArm { #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap)) }
+            phone.iosHangs = true
+            var (goodnights, own) = (phone.alert, phone.ownAlert)
+            (goodnights.scheduleLimit, own.scheduleLimit) = (limit, limit)
+            let card = CardDisarm(store: phone.store, alert: goodnights, runs: phone.runs, home: "home",
+                                  alone: .init(entityID: House.panel, alert: own, runs: phone.ownRuns), now: { phone.house.clock().now }, sleep: {
+                phone.house.pass($0)
+                try await Task.sleep(for: .milliseconds(3))
+            })
+            #expect(card.alertsHave == .seconds(2), "in the app")
+            card.began()
+            let late = Task { () async throws -> Bool in
+                defer { before.set() }
+                return try await card.lateArm(House.panel) != nil
+            }
+            for _ in 0..<4_000 where !before.isSo { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(before.isSo, "nothing before the Disarm waits for them")
+            if !before.isSo { phone.iosHangs = false }
+            #expect(try await late.value == stuckArm)
+            let told = stuckArm ? phone.runs : phone.ownRuns
+            #expect(try told.check() != nil)
+            return (phone, card, told)
+        }
+
+        // How it ended goes on record, and to iOS, only once those from before it have had their time: here as long as iOS is silent.
+        do {
+            let (phone, card, told) = try await tapped(each: .seconds(600)), began = Reached()
+            defer { phone.iosHangs = false }
             card.alertsHave = .seconds(600)
-            let end = Task { await card.ended(confirmed: true) }
-            for _ in 0..<200 where try told.check() != nil { try await Task.sleep(for: .milliseconds(5)) }
+            let end = Task { began.set(); await card.ended(confirmed: true) }
+            for _ in 0..<4_000 where !began.isSo { try await Task.sleep(for: .milliseconds(5)) }
+            for _ in 0..<40 { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(began.isSo)
             #expect(try told.check() != nil, "its end waits for them")
             phone.iosHangs = false
             await end.value
             #expect(try told.check() == nil)
-            return
         }
-        let end = Task { await card.ended(confirmed: true) }
-        for _ in 0..<4_000 where try told.check() != nil { try await Task.sleep(for: .milliseconds(5)) }
-        let after = tapped.duration(to: .now)
-        #expect(try told.check() == nil && after >= .milliseconds(1_950), "its end didn't wait for them: \(after)")
-        await end.value      // comes back with iOS still silent
-        #expect(phone.log.isEmpty && phone.ownLog.isEmpty)
-        phone.iosHangs = false
+        // Their time is all it waits, though not one of them would give up by itself.
+        do {
+            let (phone, card, told) = try await tapped(each: .seconds(600))
+            defer { phone.iosHangs = false }
+            card.alertsHave = .milliseconds(20)
+            let end = Task { await card.ended(confirmed: true) }
+            for _ in 0..<4_000 where try told.check() != nil { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(try told.check() == nil, "its end waits no longer than they have")
+            #expect(phone.log.isEmpty && phone.ownLog.isEmpty)
+            phone.iosHangs = false
+            await end.value
+        }
+        // The last one waits for iOS as every other does, and then the Disarm is over with iOS still silent.
+        do {
+            let (phone, card, _) = try await tapped(each: .milliseconds(20)), over = Reached()
+            defer { phone.iosHangs = false }
+            card.alertsHave = .milliseconds(20)
+            let end = Task { await card.ended(confirmed: true); over.set() }
+            for _ in 0..<4_000 where !over.isSo { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(over.isSo && phone.log.isEmpty && phone.ownLog.isEmpty, "it comes back with iOS still silent")
+            phone.iosHangs = false
+            await end.value
+        }
+        // Longer with more and shorter with less, as above. In the app nothing but that one value of 2 s sets it, counted from the tap on.
+        let code = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/HearthKit/CardDisarm.swift"), encoding: .utf8)
+        #expect(code.contains("    var alertsHave = Duration.seconds(2)\n"))
+        #expect(code.components(separatedBy: "alertsHave").count == 3, "set once and read once")
+        #expect(code.contains("""
+                    let left = alertsHave - tappedAt.duration(to: .now)
+                    if left > .zero { await waitAtMost(left) { for alert in alerts { await alert.value } } }
+            """))
+        #expect(code.components(separatedBy: "waitAtMost(").count == 2 && code.components(separatedBy: "await alertsTaken()").count == 2, "no other wait")
+        #expect(code.contains("tappedAt = .now }") && code.components(separatedBy: "tappedAt = ").count == 2)
     }
 
     /// iOS holds the notifications it gets until this opens.
