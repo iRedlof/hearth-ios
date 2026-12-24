@@ -1208,6 +1208,7 @@ struct CardDisarmTests {
                               alone: .init(entityID: House.panel, alert: gate.holds(phone.ownAlert), runs: phone.ownRuns), now: { phone.house.clock().now })
         card.alertsHave = .seconds(600)
         card.began()
+        card.saw(Self.reading(phone, "armed_night"))     // as the card does: on before it goes, so nobody armed it since
         card.sent()
         card.saw(Self.reading(phone, "armed_night"))
         let end = Task { await card.ended(confirmed: false) }
