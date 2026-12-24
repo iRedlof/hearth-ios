@@ -118,5 +118,5 @@ public func cpLiveWaitingTap(_ row: CpBrainRequestRow.Outcome?) -> CpLiveWaiting
 /// record leaves nothing in the content to close. Stamped as a step's close is, in the same band.
 public func cpLiveRedraw(_ shown: CpLiveContent, localStart: Date? = nil) -> CpLiveStepWrite {
     let drawn = shown.showing(CpLiveStep(kind: "", token: ""), until: .distantFuture)
-    return cpLiveLocalWrite(shown.withoutStep, over: drawn, localStart: localStart)
+    return cpLiveLocalWrite(shown.withoutStep, over: drawn.withoutStep, localStart: localStart)
 }
