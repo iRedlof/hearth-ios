@@ -43,6 +43,8 @@ enum CompactThermostatRenderer {
         var snow = false
         /// A Home Screen slot other than the Pro Max's (the 148 pt and 158 pt squares).
         var side: CGFloat?
+        /// The square's reading row draws its readings "›" (F-105 Q13), as on a live widget.
+        var linked = false
 
         var family: WidgetFamily {
             if case .widget(let family) = content { return family }
@@ -65,7 +67,9 @@ enum CompactThermostatRenderer {
             }
         }
 
-        var file: String { ["built", name, light ? "light" : "dark"].joined(separator: "-") + (snow ? "-snow" : "") }
+        var file: String {
+            ["built", name, light ? "light" : "dark"].joined(separator: "-") + (snow ? "-snow" : "") + (linked ? "-linked" : "")
+        }
         var style: CardStyle { snow ? CardStyle.default.with(background: .colour(.snow)) : .default }
     }
 
@@ -89,6 +93,15 @@ enum CompactThermostatRenderer {
                                    light: false, side: side))
             }
         }
+        // The readings "›" on every Home Screen square, the widest readings included (QA-94).
+        for side: CGFloat in linkedSides {
+            for state in ["heat", "auto-metric", "long-names", "pending"] {
+                all.append(Picture(name: "small\(Int(side))-\(state)", state: state, content: .widget(.systemSmall),
+                                   light: false, side: side, linked: true))
+            }
+        }
+        all += [false, true].map { Picture(name: "D-small", state: "heat", content: .widget(.systemSmall), light: $0,
+                                           snow: $0, linked: true) }
         for light in [false, true] {
             all.append(Picture(name: "settings-preview", state: "heat", content: .settingsPreview, light: light))
             all.append(Picture(name: "gallery-thumbnail", state: "heat", content: .galleryThumbnail, light: light))
@@ -103,6 +116,9 @@ enum CompactThermostatRenderer {
         }
         return all
     }
+
+    /// The iPhones' small widget sides, smallest to the Pro Max's.
+    static let linkedSides: [CGFloat] = [141, 148, 155, 158, 164, 170]
 
     /// Every Home Screen picture's narrowest mode key, from the same geometry the views lay out with.
     /// The state name of the real-home snapshot pictures.
@@ -179,7 +195,8 @@ enum CompactThermostatRenderer {
                 .scaleEffect(WidgetThumbnail.scale)
                 .frame(width: size.width, height: size.height)
         case .widget(let family) where family == .systemSmall || family == .systemMedium:
-            CompactThermostatWidgetView(snapshot, outside: outside, family: family)
+            CompactThermostatWidgetView(snapshot, outside: outside, family: family,
+                                        readingsLink: picture.linked ? thermostatReadingsURL(for: .unavailable) : nil)
                 .cardStyle(picture.style).widgetContainer(size: size)
         case .widget(let family):
             CompactThermostatWidgetView(snapshot, outside: outside, family: family)

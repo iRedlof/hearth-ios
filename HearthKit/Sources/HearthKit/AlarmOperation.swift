@@ -32,10 +32,14 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     public var retryAliveAt: Date?
     /// Its dispatch deadline stopped it before it was sent (F-62): "Arm wasn't sent · Check again".
     public var notSent: Bool?
-    /// A Lock whose send's delivery was unknown and that no read after it answered: its "Can't
-    /// confirm" notice waits until then (`lockConfirmFollowUp`); done once a reading decided it.
-    public var confirmFollowUpUntil: Date?
-    public var confirmFollowUpDone: Bool?
+    /// An Arm that changed nothing, as the panel was going off or armed another way (someone else's): the state it
+    /// was left in. The card says so for as long as it reads that.
+    public var left: String?
+    /// A failed Arm after which the panel read as armed another way: the card says nothing of it any more. The
+    /// record stays, as a late alert may still be owed (`beginFirstArmCheck`).
+    var seenArmed: Bool?
+    /// Something else speaks for it, such as Goodnight's notice: it owes no safety alert any more.
+    var alertOver: Bool?
     public var pending: Bool { error == nil }
     public init(entityID: String, action: String, startedAt: Date, id: String = UUID().uuidString,
                 error: String? = nil) {
@@ -54,13 +58,48 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     }
 }
 
-public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation?,
+/// The panel has moved on from what an unchanged Arm said (`left`): its line is over, also if the panel is
+/// that way again later.
+func armLeftPassed(_ operation: AlarmOperation, reading: HaStateReading?) -> Bool {
+    guard let left = operation.left, let endedAt = operation.endedAt, let reading, reading.checkedAt > endedAt,
+          let state = alarmObservation(reading, entityID: operation.entityID)?.state,
+          !["unknown", "unavailable"].contains(state) else { return false }
+    return state != left
+}
+
+/// How a failed Arm ended after all, by a reading that began after it was sent: armed, as asked or another way, or
+/// still arming. nil: its words stand (QA-174).
+func armShown(_ operation: AlarmOperation, reading: HaStateReading?) -> ArmRetryEnding? {
+    guard !operation.pending, operation.left == nil, let arm = AlarmAction(rawValue: operation.action), arm.isArm,
+          let reading, reading.checkedAt > operation.dispatchedAt ?? operation.startedAt else { return nil }
+    let ending = armEnding(alarmObservation(reading, entityID: operation.entityID)?.state, target: arm.target)
+    return switch ending {
+    case .armed, .otherMode, .stillArming: ending
+    case .notArmed, .triggered, .unknown: nil
+    }
+}
+
+/// While a failed Arm's panel reads as arming: when that must be over, so its words may stand again. Counted from
+/// when it began, so a panel stuck on arming doesn't hide them for good.
+func armArmingUntil(_ operation: AlarmOperation, reading: HaStateReading?) -> Date? {
+    guard let reading, armShown(operation, reading: reading) == .stillArming else { return nil }
+    let changed = alarmObservation(reading, entityID: operation.entityID)?.lastChanged ?? reading.checkedAt
+    let began = min(max(changed, operation.dispatchedAt ?? operation.startedAt), reading.checkedAt)
+    return began.addingTimeInterval(alarmExitDelay(reading.json).map { $0 + ArmSafetyCheck.slack } ?? ArmSafetyCheck.unknownDelay)
+}
+
+/// `panelReading`: takes a failed Arm's words off the card while it shows the alarm armed or arming.
+public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation?, panelReading: HaStateReading? = nil,
                                    lockReading: HaStateReading? = nil, now: Date = .now) -> AlarmSnapshot {
     guard let operation, operation.entityID == snapshot.entityID || operation.entityID == snapshot.lockID else { return snapshot }
     if let step = operation.stepAction, operation.entityID == snapshot.lockID,
        operation.pending || operation.outcome != nil {
         return alarmApplyingLockStep(snapshot, operation, step: step, reading: lockReading, now: now)
     }
+    if let left = operation.left, !operation.pending, statusFor(left).title != snapshot.stateWord { return snapshot }
+    if operation.seenArmed == true, !operation.pending { return snapshot }
+    if snapshot.error == nil, armShown(operation, reading: panelReading) != nil,
+       armArmingUntil(operation, reading: panelReading).map({ now < $0 }) ?? true { return snapshot }
     var result = snapshot
     result.operation = operation
     result.commandPending = operation.pending
@@ -79,6 +118,8 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
     } else if operation.notSent == true {
         // Never sent (its dispatch deadline): Check again, then the normal keys return.
         result.commandFeedback = operation.error ?? alarmNotSentTitle(operation.action)
+    } else if let left = operation.left {
+        result.commandFeedback = armLeftWords(left, action: operation.action)
     } else if operation.sendUncertain == true {
         // Its send's delivery is unknown: it may have gone through; Check again, never Try again.
         result.commandFeedback = alarmNoAnswer
@@ -100,7 +141,7 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
         if progress.phase(now: now) == .working {
             let drawn = progress.drawnTime(now: now)
             result.commandPending = true
-            result.commandFeedback = progress.line(now: drawn).text(now: drawn)
+            result.commandFeedback = progress.line(now: drawn).words
             result.lockProgress = progress
             result.lockProgressDrawnAt = drawn
             result.actions = []
@@ -129,7 +170,7 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
        operation.recheckAt.map({ reading.checkedAt >= $0 }) == true
         || observed.lastChanged.map({ $0 > (operation.heldSince ?? operation.endedAt ?? .distantFuture) }) == true {
         // Never sent: after the re-read (or a change from HA) the card's normal keys come back.
-        if outcome == .notSent {
+        if outcome.saysNotSent {
             var cleared = snapshot
             cleared.operation = nil
             return cleared
@@ -176,6 +217,18 @@ public func alarmFailureWord(_ action: String) -> String {
     }
 }
 
+/// Why an Arm changed nothing (coordinator's wording for a single Arm, 2026-12-22; the second as Goodnight says it).
+public func armLeftWords(_ state: String, action: String) -> String {
+    guard state != "triggered" else { return "The alarm is going off, so it wasn't changed." }
+    let mode = switch AlarmAction(rawValue: action) {
+    case .armHome: "Home"
+    case .armAway: "Away"
+    default: "Night"
+    }
+    let now = ["armed_home": " Home", "armed_away": " Away", "armed_night": " Night", "armed_vacation": " Vacation"][state] ?? ""
+    return "The alarm was already armed\(now), so it wasn't changed to \(mode)."
+}
+
 public enum AlarmKeyText {
     /// The pressed key while its action runs.
     public static let working = "Working…"
@@ -205,6 +258,7 @@ extension AlarmSnapshot {
             case .busy: return lockHeld.forms.first
             }
         }
+        if !operation.pending, operation.left != nil { return nil }
         if !operation.pending, operation.sendUncertain == true || operation.notSent == true { return AlarmKeyText.checkAgain }
         return operation.pending ? AlarmKeyText.working : AlarmKeyText.tryAgain
     }
@@ -239,8 +293,9 @@ extension AlarmSnapshot {
     }
 
     private var houseDetailLines: [String]? {
-        if operationFailed, let operation, operation.sendUncertain != true,
-           AlarmAction(rawValue: operation.action)?.isArm == true, let doors = house?.openDoorsLine {
+        if operationFailed, let operation, operation.sendUncertain != true, operation.notSent != true, operation.left == nil,
+           AlarmAction(rawValue: operation.action)?.isArm == true, let doors = house?.openDoorsLine,
+           let opened = house?.openDoorsSince, opened <= operation.startedAt {
             return [alarmFailureWord(operation.action), doors]
         }
         return houseTriggerLine.map { [$0] }

@@ -1,0 +1,129 @@
+import Foundation
+import Testing
+@testable import HearthKit
+
+@Suite("Notifications not allowed: nothing is handed to iOS and nothing waits for it, but every check stays (QA-398)")
+struct NoticeHandoverTests {
+    private static let panel = "alarm_control_panel.home", door = "lock.front", now = Date(timeIntervalSince1970: 1_800_000_000)
+    private static let config = HaConfig(baseUrl: "https://home.example", token: "t", entityId: panel, lockId: door)
+
+    /// iOS: whether it says no, how often it was asked, and what it was handed.
+    private final class Phone: @unchecked Sendable {
+        private let lock = NSLock()
+        private var (_denied, _asked, _taken, _answers, _hangs) = (false, 0, 0, true, false)
+        var denied: Bool { get { lock.withLock { _denied } } set { lock.withLock { _denied = newValue } } }
+        /// false: it never says whether notifications are allowed.
+        var answers: Bool { get { lock.withLock { _answers } } set { lock.withLock { _answers = newValue } } }
+        /// It never takes a notice.
+        var hangs: Bool { get { lock.withLock { _hangs } } set { lock.withLock { _hangs = newValue } } }
+        var asked: Int { lock.withLock { _asked } }
+        var taken: Int { lock.withLock { _taken } }
+        func handOver(limit: Duration = .seconds(20)) async {
+            await NoticeHandover.handOver(denied: {
+                self.lock.withLock { self._asked += 1 }
+                while !self.answers { try? await Task.sleep(for: .milliseconds(2)) }
+                return self.denied
+            }, limit: limit) {
+                while self.hangs { try? await Task.sleep(for: .milliseconds(2)) }
+                self.lock.withLock { self._taken += 1 }
+            }
+        }
+        var arm: ArmSafetyNotifier {
+            ArmSafetyNotifier(schedule: { _, _ in await self.handOver() }, post: { _ in }, cancelScheduled: {}, remove: {},
+                              enabled: { true }, failed: { Issue.record($0) })
+        }
+        var door: LockSafetyNotifier {
+            LockSafetyNotifier(schedule: { _, _ in await self.handOver() }, post: { _ in }, cancelScheduled: {}, remove: {},
+                               enabled: { true }, failed: { Issue.record($0) })
+        }
+    }
+
+    private static func begun(_ action: String, _ entityID: String) throws -> (HaStateStore, AlarmOperation) {
+        let store = HaStateStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
+                                 initialConfig: config, initialScope: "home")
+        let begun = try store.beginAlarmOperation(expectedScope: "home", expectedRevision: try store.snapshot().alarmRevision,
+                                                  entityID: entityID, action: action, now: now)
+        return (store, try #require(begun?.alarmOperation))
+    }
+
+    /// Runs `work` as a command does before its send. false: the command would still wait after 10 s, though iOS takes nothing.
+    private static func leaves(_ phone: Phone, _ work: @escaping @Sendable () async -> Void) async -> Bool {
+        phone.hangs = true
+        let start = Date()
+        await waitAtMost(.seconds(10), work)
+        phone.hangs = false
+        return Date().timeIntervalSince(start) < 8
+    }
+
+    @Test("Denied: an Arm leaves without waiting, nothing is handed over, and its check is saved")
+    func deniedArm() async throws {
+        let phone = Phone(), (store, arm) = try Self.begun("armAway", Self.panel)
+        phone.denied = true
+        #expect(await Self.leaves(phone) { _ = await phone.arm.first(arm, scope: "home", store: store, now: Self.now) })
+        #expect(phone.taken == 0)
+        #expect(try store.snapshot().armCheck?.operationID == arm.id)
+    }
+
+    @Test("Denied: a Lock leaves without waiting, nothing is handed over, and its check is saved")
+    func deniedLock() async throws {
+        let phone = Phone(), (store, lock) = try Self.begun("lock", Self.door)
+        phone.denied = true
+        #expect(await Self.leaves(phone) { await phone.door.begin(lock, name: "Front Door", scope: "home", store: store, now: Self.now) })
+        #expect(phone.taken == 0)
+        #expect(try store.snapshot().lockCheck?.operationID == lock.id)
+    }
+
+    @Test("Denied: a failed Arm still gets its one retry")
+    func deniedRetry() async throws {
+        let phone = Phone(), (store, arm) = try Self.begun("armAway", Self.panel)
+        phone.denied = true
+        let first = await phone.arm.first(arm, scope: "home", store: store, now: Self.now)
+        #expect(first)
+        #expect(try store.claimLockStepDispatch(expectedScope: "home", operationID: arm.id, now: Self.now + 1) == .claimed)
+        _ = try store.finishAlarmOperation(expectedScope: "home", operationID: arm.id, error: "Couldn't confirm · Refresh to check")
+        #expect(await phone.arm.begin(arm, sent: true, scope: "home", store: store, first: first, now: Self.now + 25))
+        #expect(armRetryMaySend(try store.snapshot(), scope: "home", config: Self.config, operationID: arm.id, now: Self.now + 26))
+        #expect(phone.taken == 0)
+    }
+
+    @Test("Allowed: iOS has the alert before the Arm may leave")
+    func allowed() async throws {
+        let phone = Phone(), (store, arm) = try Self.begun("armAway", Self.panel)
+        #expect(await phone.arm.first(arm, scope: "home", store: store, now: Self.now))
+        #expect(phone.taken == 1)
+    }
+
+    @Test("iOS doesn't say whether it is allowed: the notice is handed over")
+    func noAnswer() async {
+        let phone = Phone()
+        phone.answers = false
+        await phone.handOver(limit: .milliseconds(20))
+        #expect(phone.taken == 1)
+        phone.answers = true
+    }
+
+    @Test("Allowed meanwhile in Settings: the next one is handed over, as iOS is asked each time")
+    func allowedLater() async {
+        let phone = Phone()
+        phone.denied = true
+        await phone.handOver()
+        #expect(phone.taken == 0)
+        phone.denied = false
+        await phone.handOver()
+        #expect(phone.taken == 1 && phone.asked == 2)
+    }
+
+    @Test("Every notice of a command goes this way, and only a clear no skips one")
+    func wired() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("Shared/HouseNotify.swift"), encoding: .utf8)
+        let replace = try #require(source.components(separatedBy: "static func replace(").last?.components(separatedBy: "\n    }\n").first)
+        #expect(replace.contains("NoticeHandover.handOver(denied: { await authorizationStatus() == .denied }"))
+        #expect(replace.components(separatedBy: "current().add(").count == 2)
+        for (file, notices) in [("ArmSafety", 1), ("LockSafety", 1), ("GoodnightShared", 3)] {
+            let code = try String(contentsOf: root.appendingPathComponent("Shared/\(file).swift"), encoding: .utf8)
+            #expect(code.components(separatedBy: "await HouseNotify.replace(id:").count == notices + 1, "\(file)")
+        }
+    }
+}

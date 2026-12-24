@@ -4,7 +4,7 @@
 Every tappable element in the widget and Live Activity sources must have a row in the approved
 intent table (`docs/tap-matrix/intent-table.md`), through `docs/tap-matrix/anchors.json`:
 
-1. Source scan of Shared/ and HearthWidgets/ for `Button(intent:`, `Link(destination:`, `.widgetURL(`,
+1. Source scan of Shared/ and HearthWidgets/ for `Button(intent:`, `GrownKey(intent:` (QA-177), `UsableKey(intent:` (QA-223), `Link(destination:`, `.widgetURL(`,
    `.onTapGesture`, `Toggle(... intent:`, bare key labels (`label()`, a key face drawn with no Button)
    -> anchors: "<file>::<Type>.<member>::<mechanism>::<symbol>[#n]". Line numbers are never part
    of an anchor (they drift).
@@ -18,10 +18,14 @@ intent table (`docs/tap-matrix/intent-table.md`), through `docs/tap-matrix/ancho
 5. F-103 (fail closed): a `.widgetURL(` or `Link(` in a ChargePoint widget / Live Activity source must
    map to a row whose expected outcome opens an app (an explicit key), an EXCEPTION row, or a
    MISMATCH row (a filed bug, reported as known-failing).
+5d. Every system timer (`timerInterval:`, `style: .timer`) is counted in TIMERS with what keeps a tap on it from a key.
 5c. Every `.contentShape(` and `.frame(min…:)` (F-109b: an enlarged touch area) is an anchor that
    must map to an EDGE row (taps 3 pt outside the control expect nothing).
-5b. Every `.invalidatableContent()` (QA-89's root cause: on a control's label it lost the tap to the
-   widget's URL) is an anchor naming the rows whose taps it can steal; the harness proves them.
+5b. Every use of iOS's waiting look (QA-89's root cause: on a control's label it lost the tap to the
+   widget's URL) is an anchor naming the rows whose taps it can steal; the harness proves them. It goes
+   through `waitingLook` with one of CATCHERS: bare, it gives a tap on it to a key close by (an unlock,
+   and a light switched by a tap on the waiting tile beside it, 2026-12-23). How far away the key is excuses
+   nothing: a tap reached one 9 pt away.
 6. `docs/tap-matrix/intent-table.json` must equal the compiled table (`table.py`).
 
 Usage: coverage.py [--repo DIR] [--list] [--json OUT]
@@ -31,11 +35,28 @@ Exit 0: covered. Exit 1: a gap, with one line per problem.
 import argparse, glob, json, os, re, sys
 
 SCAN_DIRS = ["Shared", "HearthWidgets"]
+WAITING_LOOK = "Shared/WaitingLook.swift"
+# A system timer (a ticking text, bar or ring) gives a tap on it to a key close by as well: one on the garage's travel bar armed
+# the home (2026-12-23). {file: (how many it draws, what keeps a tap on each from a key)}; another one fails until it is here.
+TIMERS = {
+    "Shared/WidgetProgressViews.swift": (1, "Stop's ring, in the label of the live key, which takes the tap itself"),
+    "Shared/CpConfirmStepView.swift": (1, "in the question, under its catcher; every key answers busy while it runs"),
+    "Shared/CpCard/CpCardView.swift": (1, "CpWidgetTapCatcher on the widget's countdown"),
+    "Shared/CpLiveIslandViews.swift": (3, "CpLiveTapCatcher on the clock and the bar; the minimal ring has no key"),
+    "Shared/Panels/BeaconPanelKey.swift": (2, "ChargePoint's working key: under CpWidgetTapCatcher on the card; in the question every key answers busy"),
+}
+# `allowsHitTesting(false)` keeps no tap from a key in a widget: it failed on the stamp and on the travel bar (2026-12-23).
+NO_HIT_TESTING = {
+    "Shared/WidgetGalleryView.swift": "the app's gallery", "Shared/ParityCatalog.swift": "the app's parity pages (Debug)",
+    "HearthWidgets/ReadableConceptWidget.swift": "the concept widget (Debug)",
+}
+# What a `.waitingLook` may lay over its content: a catcher that takes the tap and does nothing.
+CATCHERS = r"\{\s*(?:CpWidgetTapCatcher\(\)|WidgetTapCatcher\(kind: [\w.]+\)|stampCatcher)\s*\}"
 # The DEBUG-only harness and probe sources are not shipping UI.
 SKIP_FILES = {"Shared/TapProbe.swift", "Shared/TapMatrixSeams.swift"}
 PATTERNS = [
-    ("button-intent", re.compile(r"Button\(\s*intent:\s*([A-Za-z_][A-Za-z0-9_]*)")),
-    ("button-intent", re.compile(r"Button\(\s*intent:\s*(\w+\(\w*\))")),
+    ("button-intent", re.compile(r"(?:Button|GrownKey|UsableKey)\(\s*intent:\s*([A-Za-z_][A-Za-z0-9_]*)")),
+    ("button-intent", re.compile(r"(?:Button|GrownKey|UsableKey)\(\s*intent:\s*(\w+\(\w*\))")),
     ("toggle-intent", re.compile(r"Toggle\([^)]*intent:\s*([A-Za-z_][A-Za-z0-9_]*)")),
     ("link", re.compile(r'Link\(\s*destination:\s*(URL\(string:\s*"[^"]*"\)!?|[A-Za-z_][\w.]*)')),
     ("widget-url", re.compile(r"\.widgetURL\(\s*([A-Za-z_][\w.]*)")),
@@ -59,6 +80,11 @@ SUBSTITUTE_GUARDS = [
 
 # (row, file, pattern, what): an approved substitute that is valid only while the pattern is present.
 SUBSTITUTE_REQUIRES = [
+    # CPW-X-LATEDONE (signed 2026-12-21, F-110b): the card leaves its asking step at the deadline itself;
+    # QA-111's at-deadline test in HearthKit says so (review of bf707634).
+    ("CPW-X-LATEDONE", "HearthKit/Tests/HearthKitTests/CpCardModelTests.swift",
+     r"QA-111: at the deadline itself.*?func heldExpiresAtTheDeadline.*?until: 0\).*?card\.deadline == Self\.now.*?marker: \.expired",
+     "CpCardModelTests' QA-111 at-deadline test (deadline == now shows the hourglass)"),
     # APP-HOME-UPDATE (glimpse-82): the update control only where UpdateSource has a URL, and that URL
     # is TestFlight's only for a TestFlight install; its unit test says so.
     ("APP-HOME-UPDATE", "Hearth/Home/HomeFooter.swift", r"if let url = updateSource\.url \{\s*Link\(destination: url\)",
@@ -74,6 +100,33 @@ SUBSTITUTE_REQUIRES = [
     ("W-THERMO-LOCKCIRC", "HearthWidgets/HearthWidgetBundle.swift",
      r"struct CompactThermostatEntryView\b.*?content\.widgetURL\(thermostatReadingsURL\(", "the accessory's readings widgetURL"),
 ]
+
+
+def link_spoken_label(lines, n):
+    """The accessibilityLabel applied to THIS Link (review of bf707634): the first one in the modifier
+    chain right after its content closure closes, never another view's within a few lines."""
+    text = "\n".join(lines[n:n + 40])
+    i = text.find('Link(destination: URL(string: "chargepoint://")!)')
+    j = text.find("{", i)
+    if i < 0 or j < 0:
+        return None
+    depth = 0
+    for k in range(j, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[k], 0)
+        if depth == 0:
+            break
+    else:
+        return None
+    chain = []   # the modifiers applied to the Link: only lines (or the rest of its line) starting with "."
+    for part in text[k + 1:].split("\n"):
+        part = part.strip()
+        if not part:
+            continue
+        if not part.startswith("."):
+            break
+        chain.append(part)
+    m = re.search(r"\.accessibilityLabel\(([^)]*)\)", " ".join(chain))
+    return m.group(1).strip() if m else None
 
 
 def strip_comment(line):
@@ -126,8 +179,10 @@ def scan(repo):
                         # .contentShape( and frame(min…) is an anchor that must name its EDGE row.
                         if re.search(r"\.contentShape\(|\.frame\(\s*min(Width|Height):", line):
                             hits.append(("hit-shape", "contentShape" if "contentShape" in line else "frameMin"))
-                        if ".invalidatableContent(" in line:
-                            hits.append(("invalidatable-label", "invalidatableContent"))
+                        look = re.search(r"\binvalidatableContent\b|\.waitingLook\b", line)
+                        if look and rel != WAITING_LOOK:
+                            caught = re.search(r"\.waitingLook\s*(?:\([^{]*\))?\s*" + CATCHERS, line)
+                            hits.append(("invalidatable-label", "waitingLook" if caught else "bare"))
                         face = KEY_FACES.search(line)
                         if face and not wraps and not OPENERS.search(line[:face.start()]):
                             hits.append(("key-face", face.group(1)))
@@ -225,8 +280,11 @@ def main():
         if a["mechanism"] == "invalidatable-label":
             # It must name the rows whose taps it can steal; the harness proves those rows on the
             # Simulator (QA-89: on the ChargePoint ↻ it sent the tap to the widget's URL).
+            if a["symbol"] != "waitingLook":
+                problems.append(f"WAITING LOOK {a['file']}:{a['line']}: without a catcher over it, a tap on it goes to a key close by; "
+                                "use .waitingLook with the widget's catcher, on one line")
             for rid in mapped.get(key, []):
-                notes.append(f"prove {rid}: .invalidatableContent() at {a['file']}:{a['line']} (QA-89 root cause)")
+                notes.append(f"prove {rid}: {a['symbol']} at {a['file']}:{a['line']} (QA-89 root cause)")
             continue
         if a["mechanism"] not in ("widget-url", "link", "bare-label", "key-face") or not CP_FILES.match(a["file"]):
             continue
@@ -244,6 +302,21 @@ def main():
         if not ok and key in mapped:
             problems.append(f"F-103 {a['file']}:{a['line']} {a['mechanism']} {a['symbol']} maps to no app-open, "
                             "exception, no-op or filed-bug row")
+    timers = {}
+    for top in SCAN_DIRS:
+        for path in glob.glob(os.path.join(repo, top, "**", "*.swift"), recursive=True):
+            n = sum(len(re.findall(r"\btimerInterval:|\bstyle:\s*\.timer\b|\bProgressView\(\)|\b(?:TimelineView|phaseAnimator|keyframeAnimator|symbolEffect)\b", strip_comment(l))) for l in open(path, encoding="utf-8"))
+            rel = os.path.relpath(path, repo)
+            if n: timers[rel] = n
+            if rel not in NO_HIT_TESTING and any(".allowsHitTesting(" in strip_comment(l) for l in open(path, encoding="utf-8")):
+                problems.append(f"HIT TESTING {rel}: allowsHitTesting keeps no tap from a key in a widget; lay the widget's catcher over it")
+    for rel in sorted(set(timers) | set(TIMERS)):
+        if timers.get(rel, 0) != TIMERS.get(rel, (0,))[0]:
+            problems.append(f"TIMER {rel}: draws {timers.get(rel, 0)} system timers, TIMERS knows {TIMERS.get(rel, (0,))[0]}: a tap on one can go to a key close by")
+    look = os.path.join(repo, WAITING_LOOK)
+    uses = [strip_comment(l) for l in open(look, encoding="utf-8")] if os.path.exists(look) else []
+    if [l.strip() for l in uses if re.search(r"\binvalidatableContent\b", l)] != ["if isOn { invalidatableContent().overlay { catcher() } } else { self }"]:
+        problems.append(f"WAITING LOOK {WAITING_LOOK}: must use invalidatableContent once, with the catcher over it")
     # 3. stages
     listed = set(spec.get("stages", []))
     for sid in sorted(stage_ids(repo) - listed):
@@ -259,6 +332,20 @@ def main():
             for rid in wl[w].get("rows", []):
                 if rid not in by_id:
                     problems.append(f"UNKNOWN row {rid} for widget {w}")
+    # 5c. F-110a: every ChargePoint "Open app" key on the widget, the Live Activity and the island is
+    # exactly Link(chargepoint://) spoken as cpOpenAppKeySpokenLabel; nothing else opens chargepoint://.
+    for g in WIDGET_SOURCES:
+        for path in sorted(glob.glob(os.path.join(repo, g), recursive=True)):
+            lines = [strip_comment(l) for l in open(path, encoding="utf-8")]
+            for n, line in enumerate(lines):
+                if '"chargepoint://' not in line:
+                    continue
+                rel = os.path.relpath(path, repo)
+                if 'Link(destination: URL(string: "chargepoint://")!)' not in line:
+                    problems.append(f"SUBSTITUTE F-110a {rel}:{n + 1}: chargepoint:// opened other than by the Open-app Link")
+                elif link_spoken_label(lines, n) != "cpOpenAppKeySpokenLabel":
+                    problems.append(f"SUBSTITUTE F-110a {rel}:{n + 1}: an Open-app Link not spoken as cpOpenAppKeySpokenLabel "
+                                    f"(its own label: {link_spoken_label(lines, n)})")
     # 5b. what an approved substitute relies on must stay in the code.
     for rid, path, pattern, what in SUBSTITUTE_REQUIRES:
         full = os.path.join(repo, path)

@@ -43,21 +43,29 @@ enum CpBrainCommands {
     /// brain answered the POST (`CpBrainCommandRun.run`), after the card's "running" is recorded.
     /// `requestId`: the id it goes out as (a confirm step makes it first, and keeps it for Try
     /// again: the brain runs one id at most once); nil makes a new one.
+    /// `repeatsEarlier`: with no id given, the same command tapped again before anyone knew how it
+    /// ended goes out as that request, looked for first (QA-312). Settings doesn't ask for it.
     @discardableResult
     static func send(_ request: CpBrainCommandRequest, target: HaBrainTarget?,
-                     via: HaBrainCommandVia, requestId: String? = nil,
+                     via: HaBrainCommandVia, requestId: String? = nil, repeatsEarlier: Bool = false,
                      onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult {
         guard let context = HaConfigStore.context(), let config = context.config else {
             logger.error("brain command \(request.word, privacy: .public) not sent: no Home Assistant")
             await onSent()
             return .failed(CpBrainText.unreachable)
         }
-        let requestId = requestId ?? CpBrainCommandRequest.newRequestId()
-        record("begin") { try $0.begin(scope: context.scope, command: request.feedbackName, requestId: requestId, at: Date()) }
+        let sent = CpBrainCommandFeedback.Sent(request, target: target)
+        let earlier = repeatsEarlier && requestId == nil
+            ? feedbackStore?.earlierRequestId(scope: context.scope, for: sent, now: Date()) : nil
+        if earlier != nil { logger.notice("brain command \(request.word, privacy: .public) repeats the last one: looked for first") }
+        let requestId = requestId ?? earlier ?? CpBrainCommandRequest.newRequestId()
+        record("begin") {
+            try $0.begin(scope: context.scope, command: request.feedbackName, requestId: requestId, sent: sent, at: Date())
+        }
         // The card shows it running: the intent's (or the app's) own reload.
         await CpWidgetOperation.reload(.intent)
         let result = await CpBrainCommandRun.run(request, target: target, requestId: requestId,
-                                                 calls: calls(config, via: via), onSent: onSent)
+                                                 looksFirst: earlier != nil, calls: calls(config, via: via), onSent: onSent)
         record("finish") { try $0.finish(requestId: requestId, result: result, at: Date()) }
         logger.notice("brain command \(request.word, privacy: .public): \(result.logWord, privacy: .public)")
         await refreshAfterCommand()
@@ -71,6 +79,7 @@ enum CpBrainCommands {
     /// known (`stillRunning`), never done.
     @discardableResult
     static func send(steps: [CpBrainCommandRequest], via: HaBrainCommandVia, requestIds: [String]? = nil,
+                     repeatsEarlier: Bool = false,
                      stillCurrent: @escaping @Sendable () async -> Bool = { true },
                      onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult {
         var result = CpBrainCommandResult.failed(CpBrainCommandText.cardChanged)
@@ -81,7 +90,8 @@ enum CpBrainCommands {
                 return .stillRunning
             }
             let id = requestIds.flatMap { index < $0.count ? $0[index] : nil }
-            result = await send(step, target: nil, via: via, requestId: id, onSent: onSent)
+            result = await send(step, target: nil, via: via, requestId: id, repeatsEarlier: repeatsEarlier,
+                                onSent: onSent)
             if result != .done { return result }
         }
         return result

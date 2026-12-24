@@ -454,6 +454,13 @@ private final class CpPushCenterState: @unchecked Sendable {
     @Published var request: UUID?
 }
 
+/// A tap on Goodnight's notification asks Home for the Alarm page, which reads the alarm, the door
+/// and the garage as it opens (QA-206).
+@MainActor final class AlarmPageRequest: ObservableObject {
+    static let shared = AlarmPageRequest()
+    @Published var request: UUID?
+}
+
 /// The app delegate: the alert token, and what a Hearth Brain alert does on screen and on a tap.
 /// Local notifications keep today's behaviour (not shown in the foreground, a tap opens the app).
 final class HearthAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -482,6 +489,10 @@ final class HearthAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
         let request = response.notification.request
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier, [GoodnightAlert.id, GoodnightAlert.disarmID, GoodnightGarageAlert.id].contains(request.identifier) {
+            await MainActor.run { AlarmPageRequest.shared.request = UUID() }
+            return
+        }
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               CpBrainPushAlerts.opensChargePoint(threadId: request.content.threadIdentifier,
                                                  identifier: request.identifier) else { return }

@@ -170,10 +170,12 @@ struct StepSafetyReviewTests {
                                     dispatchedAt: ha.start, sendUncertain: true) == .noAnswer)
     }
 
-    @Test("C2: only HA's 4xx is a refusal")
+    @Test("C2: only HA's 4xx is a refusal, and a 401 is read first (QA-292)")
     func onlyFourXXRefuses() {
         #expect(widgetSendFailure(HaError("Home Assistant replied 400", code: 400)) == .refused("Home Assistant replied 400"))
-        #expect(widgetSendFailure(HaError("Signed out: sign in again", code: 401)) == .refused("Signed out: sign in again"))
+        #expect(widgetSendFailure(HaError("Signed out: sign in again", code: 401)) == .refusedNotSent)
+        #expect(widgetSendFailure(HaError(HaClientText.unavailable, code: 401)) == .refusedNotSent)
+        #expect(widgetSendFailure(HaError(HaClientText.unavailable, code: 503)) == .deliveryUnknown)
         #expect(widgetSendFailure(HaError("Home Assistant replied 500", code: 500)) == .deliveryUnknown)
         #expect(widgetSendFailure(HaError("Can't reach home")) == .deliveryUnknown)
         #expect(widgetSendFailure(URLError(.cannotConnectToHost)) == .deliveryUnknown)
@@ -369,62 +371,9 @@ struct StepSafetyReviewTests {
         #expect(row.commandNotice == "Didn't stop · refresh to check")
     }
 
-    // MARK: "Can't confirm" notices (roadmap, from Android's P1 review)
-
-    @Test("Can't confirm: a Lock of unknown delivery defers its notice to the window + 2 min, re-read only")
-    func lockCantConfirmIsDeferred() throws {
-        let store = try store()
-        let operation = try #require(try beginLock(store))
-        _ = try store.claimLockStepDispatch(expectedScope: "scope", operationID: operation.id, now: Self.tap)
-        try store.markLockSendUncertain(expectedScope: "scope", operationID: operation.id)
-        let marked = try #require(try store.snapshot().alarmOperation)
-        #expect(marked.confirmFollowUpUntil == Self.tap.addingTimeInterval(150))
-        #expect(lockConfirmFollowUpAt(marked) == Self.tap.addingTimeInterval(150))
-        #expect(LockSafetyText.cantConfirm("Front Door") == "Can't confirm Front Door locked")
-        #expect(LockSafetyText.cantConfirmBody == "Check again")
-        _ = try store.finishLockStep(expectedScope: "scope", operationID: operation.id, outcome: .noAnswer, heldSince: nil,
-                                     now: Self.tap.addingTimeInterval(30))
-        // No read after the send answered: nothing decides it; the scheduled notice stands.
-        let ended = try #require(try store.snapshot().alarmOperation)
-        #expect(lockConfirmFollowUp(ended, reading: nil) == .waiting)
-        #expect(try store.settleLockConfirmFollowUp(expectedScope: "scope", operationID: operation.id, reading: nil) == nil)
-        // The card never claims "didn't lock" and never offers Try again on it.
-        let card = alarmStoredSnapshot(try store.snapshot(), now: Self.tap.addingTimeInterval(40))
-        #expect(card.lockHeld?.key == .checkAgain)
-        #expect(card.lockHeld?.forms.first == "No answer from the lock · Check again")
-        // An Unlock of unknown delivery has no such notice.
-        #expect(lockConfirmFollowUpAt(AlarmOperation(entityID: "lock.front", action: "unlock", startedAt: Self.tap)) == nil)
-    }
-
-    @Test("Can't confirm: a later reading decides it once: locked cancels it, unlocked gives didn't lock · Try again")
-    func lockCantConfirmLaterReading() throws {
-        let store = try store()
-        let operation = try #require(try beginLock(store))
-        _ = try store.claimLockStepDispatch(expectedScope: "scope", operationID: operation.id, now: Self.tap)
-        try store.markLockSendUncertain(expectedScope: "scope", operationID: operation.id)
-        _ = try store.finishLockStep(expectedScope: "scope", operationID: operation.id, outcome: .noAnswer, heldSince: nil,
-                                     now: Self.tap.addingTimeInterval(30))
-        let before = HaStateReading(entityID: "lock.front", json: #"{"entity_id":"lock.front","state":"unlocked"}"#,
-                                    checkedAt: Self.tap.addingTimeInterval(-1))
-        #expect(try store.settleLockConfirmFollowUp(expectedScope: "scope", operationID: operation.id, reading: before) == nil)
-        let later = HaStateReading(entityID: "lock.front", json: #"{"entity_id":"lock.front","state":"unlocked"}"#,
-                                   checkedAt: Self.tap.addingTimeInterval(60))
-        let decided = try #require(try store.settleLockConfirmFollowUp(expectedScope: "scope", operationID: operation.id, reading: later))
-        #expect(decided.1 == .didntLock)
-        #expect(LockSafetyText.didntLock("Front Door") == "Front Door didn't lock")
-        #expect(LockSafetyText.didntLockBody == "Try again")
-        // Applied once: a second reader decides nothing.
-        #expect(try store.settleLockConfirmFollowUp(expectedScope: "scope", operationID: operation.id, reading: later) == nil)
-        var locked = try #require(try store.snapshot().alarmOperation)
-        locked.confirmFollowUpDone = nil
-        #expect(lockConfirmFollowUp(locked, reading: HaStateReading(entityID: "lock.front",
-            json: #"{"entity_id":"lock.front","state":"locked"}"#, checkedAt: Self.tap.addingTimeInterval(60))) == .locked)
-    }
-
     @Test("Safety alerts show with Hearth in the foreground")
     func safetyAlertsPresentInForeground() {
-        #expect(houseSafetyAlertPresentsInForeground(LockSafetyText.cantConfirmID("op")))
-        #expect(houseSafetyAlertPresentsInForeground(LockSafetyText.didntLockID))
+        #expect(houseSafetyAlertPresentsInForeground(LockSafetyText.alertID))
         #expect(houseSafetyAlertPresentsInForeground(GarageSafetyText.didntCloseID))
         #expect(houseSafetyAlertPresentsInForeground("leaveby-1") == false)
     }

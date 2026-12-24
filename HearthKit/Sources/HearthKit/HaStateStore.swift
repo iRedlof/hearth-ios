@@ -65,6 +65,10 @@ public struct HaStoreSnapshot: Sendable {
     public let collectionCaches: [String: HaCollectionCache]
     public let doorOperation: DoorOperation?
     public let doorActionRevision: String
+    public let armCheck: ArmSafetyCheck?
+    public let lockCheck: LockSafetyCheck?
+    /// By entity.
+    public let toldFailures: [String: ToldFailure]
 
     /// Also permits an in-memory Settings runtime to supply a coherent, empty-cache context.
     public init(config: HaConfig?, scope: String, readings: [String: HaStateReading] = [:],
@@ -72,9 +76,14 @@ public struct HaStoreSnapshot: Sendable {
                 alarmRevision: String = "initial", alarmOperation: AlarmOperation? = nil,
                 failures: [String: HaStateFailure] = [:], collectionRevision: String = "initial",
                 collectionCaches: [String: HaCollectionCache] = [:], doorOperation: DoorOperation? = nil,
-                doorActionRevision: String = "initial", thermostatSelectionRevision: String? = nil) {
+                doorActionRevision: String = "initial", thermostatSelectionRevision: String? = nil,
+                armCheck: ArmSafetyCheck? = nil, lockCheck: LockSafetyCheck? = nil,
+                toldFailures: [String: ToldFailure] = [:]) {
         self.config = config; self.scope = scope; self.readings = readings
         self.climateRevision = climateRevision; self.climateOperation = climateOperation
+        self.armCheck = armCheck
+        self.lockCheck = lockCheck
+        self.toldFailures = toldFailures
         self.alarmRevision = alarmRevision; self.alarmOperation = alarmOperation
         self.failures = failures; self.collectionRevision = collectionRevision
         self.collectionCaches = collectionCaches; self.doorOperation = doorOperation
@@ -127,6 +136,16 @@ public struct HaStateStore: Sendable {
         var carReadLease: CarReadLease?
         var doorOperation: DoorOperation?
         var doorActionRevision: String
+        /// An Arm's owed alert. Only a newer Arm or Disarm takes it over, never a Lock.
+        var armCheck: ArmSafetyCheck?
+        /// A Lock's. Only a newer Lock or Unlock takes it over.
+        var lockCheck: LockSafetyCheck?
+        var toldFailures: [String: ToldFailure]?
+        /// By entity: the last command a person gave it.
+        var personCommands: [String: PersonCommand]?
+        /// When `personCommands` was found unreadable: until then a person may have given any command.
+        var personCommandsLostAt: Date?
+        var hearthArm: HearthArm?
         init(config: HaConfig?, scope: String, readings: [String: HaStateReading],
              climateRevision: String = UUID().uuidString, climateOperation: ClimateOperation? = nil,
              alarmRevision: String = UUID().uuidString, alarmOperation: AlarmOperation? = nil,
@@ -148,7 +167,7 @@ public struct HaStateStore: Sendable {
         }
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
-            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision
+            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armCheck, lockCheck, toldFailures, personCommands, personCommandsLostAt, hearthArm
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -172,18 +191,46 @@ public struct HaStateStore: Sendable {
             carRouteReadPrefix = try values.decodeIfPresent(String.self, forKey: .carRouteReadPrefix)
             carReadLease = try values.decodeIfPresent(CarReadLease.self, forKey: .carReadLease)
             doorOperation = try values.decodeIfPresent(DoorOperation.self, forKey: .doorOperation)
+            // One that can't be read must not take the alarm's controls with it. Its alert is with the system and still comes.
+            armCheck = try? values.decodeIfPresent(ArmSafetyCheck.self, forKey: .armCheck)
+            lockCheck = try? values.decodeIfPresent(LockSafetyCheck.self, forKey: .lockCheck)
+            toldFailures = try? values.decodeIfPresent([String: ToldFailure].self, forKey: .toldFailures)
+            // These two only order Goodnight and the person's taps. One that can't be read, such as after a field
+            // was added, must not take the alarm's controls with it. Without the taps Goodnight sends nothing to
+            // those devices (`personCommand`); without its Arm, a Disarm goes as always.
+            personCommandsLostAt = try? values.decodeIfPresent(Date.self, forKey: .personCommandsLostAt)
+            do { personCommands = try values.decodeIfPresent([String: PersonCommand].self, forKey: .personCommands) } catch {
+                personCommands = nil
+                personCommandsLostAt = .distantFuture       // `read` knows better
+            }
+            hearthArm = try? values.decodeIfPresent(HearthArm.self, forKey: .hearthArm)
             // A deterministic legacy value remains stable across processes and is persisted on the next mutation.
             // Old collection-revision callbacks do not accidentally become fresh command origins.
             doorActionRevision = try values.decodeIfPresent(String.self, forKey: .doorActionRevision)
                 ?? "door-action-legacy:\(scope):\(collectionRevision)"
             guard !doorActionRevision.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
         }
+        /// Without an unchanged Arm's line that the panel has moved on from (`armLeftPassed`), and without a failed
+        /// Arm the panel shows as armed after all. While that Arm's own check is open it stays: its retry and its
+        /// alert need it, and the check's end takes it away. Armed another way, it is only marked (`seenArmed`).
+        var standingAlarmOperation: AlarmOperation? {
+            guard var operation = alarmOperation else { return nil }
+            let reading = readings[operation.entityID]
+            if armLeftPassed(operation, reading: reading) { return nil }
+            switch armShown(operation, reading: reading) {
+            case .armed where armCheck?.operationID != operation.id: return nil
+            case .otherMode: operation.seenArmed = true
+            default: break
+            }
+            return operation
+        }
         var snapshot: HaStoreSnapshot {
             HaStoreSnapshot(config: config, scope: scope, readings: readings,
                 climateRevision: climateRevision, climateOperation: climateOperation,
-                alarmRevision: alarmRevision, alarmOperation: alarmOperation, failures: failures,
+                alarmRevision: alarmRevision, alarmOperation: standingAlarmOperation, failures: failures,
                 collectionRevision: collectionRevision, collectionCaches: collectionCaches, doorOperation: doorOperation,
-                doorActionRevision: doorActionRevision, thermostatSelectionRevision: thermostatSelectionRevision)
+                doorActionRevision: doorActionRevision, thermostatSelectionRevision: thermostatSelectionRevision,
+                armCheck: armCheck, lockCheck: lockCheck, toldFailures: toldFailures ?? [:])
         }
     }
 
@@ -253,6 +300,9 @@ public struct HaStateStore: Sendable {
             stored.scope = UUID().uuidString
             stored.readings = [:]
             stored.failures = [:]
+            stored.personCommands = nil
+            stored.personCommandsLostAt = nil
+            stored.hearthArm = nil
         }
         if stored.config?.climateId != config?.climateId || stored.config?.resumeId != config?.resumeId
             || config == nil || !haSameConnection(stored.config, config) {
@@ -264,6 +314,10 @@ public struct HaStateStore: Sendable {
             stored.alarmRevision = UUID().uuidString
             stored.alarmOperation = nil
         }
+        if connectionChanged || stored.config?.entityId != config?.entityId { stored.armCheck = nil }
+        if connectionChanged || stored.config?.lockId != config?.lockId { stored.lockCheck = nil }
+        if connectionChanged { stored.toldFailures = nil }
+        stored.toldFailures = stored.toldFailures?.filter { $0.key == config?.entityId || $0.key == config?.lockId }
         if config == nil || haCollectionSelectionChanged(stored.config, config) {
             let carCache = connectionChanged ? nil : stored.collectionCaches["car"]
             let carRead = connectionChanged ? nil : stored.collectionReads["car"]
@@ -524,7 +578,7 @@ public struct HaStateStore: Sendable {
             }
         case .failure(let failure):
             let message = failure.message.isEmpty ? "Couldn't read your home" : failure.message
-            let recoveryMessage = kind == "car" && failure.code == 401 && !beaconNeedsSignIn(message)
+            let recoveryMessage = kind == "car" && haSignedOut(failure) && !beaconNeedsSignIn(message)
                 ? "Sign-in rejected: \(message)" : message
             stored.collectionCaches[kind] = HaCollectionCache(payload: previous?.payload, observedAt: previous?.observedAt,
                 error: recoveryMessage, attemptedAt: now)
@@ -567,6 +621,7 @@ public struct HaStateStore: Sendable {
                 actionRevision: stored.doorActionRevision)
             next.carriedCloseAlertFrom = owing
             stored.doorOperation = next
+            stored.personCommands = (stored.personCommands ?? [:]).adding(action.rawValue, to: entityID, at: now)
             stored.collectionReads.removeValue(forKey: "doors")
             try write(stored)
             return stored.snapshot
@@ -654,13 +709,15 @@ public struct HaStateStore: Sendable {
             var state = HaCommandState(scope: stored.scope, config: stored.config, readings: stored.readings,
                 failures: stored.failures, doorOperation: stored.doorOperation, doorActionRevision: stored.doorActionRevision,
                 alarmOperation: stored.alarmOperation, alarmRevision: stored.alarmRevision,
-                collectionReads: stored.collectionReads)
+                collectionReads: stored.collectionReads, armCheck: stored.armCheck, lockCheck: stored.lockCheck,
+                toldFailures: stored.toldFailures)
             let result = try body(&state)
             if result.changed {
                 stored.readings = state.readings; stored.failures = state.failures
                 stored.doorOperation = state.doorOperation; stored.doorActionRevision = state.doorActionRevision
                 stored.alarmOperation = state.alarmOperation; stored.alarmRevision = state.alarmRevision
-                stored.collectionReads = state.collectionReads
+                stored.collectionReads = state.collectionReads; stored.armCheck = state.armCheck
+                stored.lockCheck = state.lockCheck; stored.toldFailures = state.toldFailures
                 try write(stored)
             }
             return (stored.snapshot, result.value)
@@ -760,10 +817,52 @@ public struct HaStateStore: Sendable {
                 operation.jammedRetryUntil = stored.alarmOperation?.endedAt?.addingTimeInterval(unlockRetryWindow)
             }
             stored.alarmOperation = operation
+            if AlarmAction(rawValue: action) != nil { stored.armCheck = nil } else { stored.lockCheck = nil }
+            stored.toldFailures?[entityID] = nil
             stored.alarmRevision = UUID().uuidString
+            stored.personCommands = (stored.personCommands ?? [:]).adding(action, to: entityID, at: now)
             try write(stored)
             return stored.snapshot
         }
+    }
+
+    /// The command a person gave `entityID` at or after `since`. Throws when that can't be read: then
+    /// nothing may be sent to it.
+    public func personCommand(_ entityID: String, since: Date) throws -> PersonCommand? {
+        try locked { try Self.personCommand(entityID, since: since, in: read()) }
+    }
+
+    private static func personCommand(_ entityID: String, since: Date, in stored: Stored) throws -> PersonCommand? {
+        if let command = stored.personCommands?[entityID], command.at >= since { return command }
+        if let lost = stored.personCommandsLostAt, lost >= since { throw CocoaError(.fileReadCorruptFile) }
+        return nil
+    }
+
+    /// Lets Hearth's own Arm `id` leave now, and keeps that it did. false: a person commanded the panel at or
+    /// after `since`. The same Arm may ask again.
+    public func claimHearthArm(_ id: String, entityID: String, target: String, since: Date, now: Date = .now) throws -> Bool {
+        try locked {
+            var stored = try read()
+            if try Self.personCommand(entityID, since: since, in: stored) != nil { return false }
+            stored.hearthArm = HearthArm(id: id, entityID: entityID, target: target, sentAt: now)
+            try write(stored)
+            return true
+        }
+    }
+
+    /// How that Arm's request ended. nil: it never left.
+    public func endHearthArm(_ id: String, _ ending: HearthArm.Ending?) throws {
+        try locked {
+            var stored = try read()
+            guard var arm = stored.hearthArm, arm.id == id else { return }
+            arm.ending = ending
+            stored.hearthArm = ending == nil ? nil : arm
+            try write(stored)
+        }
+    }
+
+    public func hearthArm(_ entityID: String) throws -> HearthArm? {
+        try locked { try read().hearthArm.flatMap { $0.entityID == entityID ? $0 : nil } }
     }
 
     /// Only the command's own validated live replies can update its telemetry while pending.
@@ -869,10 +968,14 @@ public struct HaStateStore: Sendable {
         var stored = try JSONDecoder().decode(Stored.self, from: Data(contentsOf: file))
         guard stored.version == 1 else { throw CocoaError(.fileReadCorruptFile) }
         // Only a missing legacy key migrates. Persist under the same lock before exporting an origin.
-        if stored.thermostatSelectionRevision == nil {
-            stored.thermostatSelectionRevision = UUID().uuidString
-            try write(stored)
+        let migrates = stored.thermostatSelectionRevision == nil
+        if migrates { stored.thermostatSelectionRevision = UUID().uuidString }
+        // No tap in it can be newer than the file. Kept, so a run that starts after that isn't held up.
+        let lost = stored.personCommandsLostAt == .distantFuture
+        if lost {
+            stored.personCommandsLostAt = try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date ?? Date()
         }
+        if migrates || lost { try write(stored) }
         return stored
     }
     #if DEBUG
@@ -912,6 +1015,8 @@ public struct HaStateStore: Sendable {
     private func write(_ stored: Stored, climatePhase: ClimateOperationPersistencePhase? = nil) throws {
         let staged = directory.appendingPathComponent(".ha-state-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: staged) }
+        var stored = stored
+        stored.alarmOperation = stored.standingAlarmOperation
         let data = try JSONEncoder().encode(stored)
         if let climatePhase, let climateWriter { try climateWriter(climatePhase, data, staged) }
         else { try data.write(to: staged, options: .withoutOverwriting) }

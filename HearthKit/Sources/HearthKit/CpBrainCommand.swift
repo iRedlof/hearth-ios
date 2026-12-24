@@ -147,7 +147,8 @@ public enum CpBrainCommandText {
                                           HaBrainText.noInstall]
 
     static func finalLine(_ error: Error) -> String? {
-        guard let ha = error as? HaError, finalLines.contains(ha.message) else { return nil }
+        guard let ha = error as? HaError else { return nil }
+        guard finalLines.contains(ha.message) else { return nil }
         return ha.message
     }
 
@@ -245,10 +246,12 @@ public enum CpBrainCommandRun {
     /// seen yet is looked for until `ackWindow` or `window`, whichever is sooner. `clock` and
     /// `sleep` pace the reads. `onSent` runs once the brain has answered the POST (accepted,
     /// refused, or no answer), before any wait on the request's row: a confirm step's intent
-    /// returns there (`CpCommandHandoff`), so the widget can draw the command running.
+    /// returns there (`CpCommandHandoff`), so the widget can draw the command running. `looksFirst`:
+    /// `requestId` may have reached the brain before (QA-312): its row is read first, and it is sent
+    /// only when no row is found. The brain runs one id at most once.
     public static func run(_ request: CpBrainCommandRequest, target: HaBrainTarget?,
-                           requestId: String = CpBrainCommandRequest.newRequestId(), calls: CpBrainCommandCalls,
-                           window: TimeInterval = resultWindow, clock: @escaping Clock = Date.init,
+                           requestId: String = CpBrainCommandRequest.newRequestId(), looksFirst: Bool = false,
+                           calls: CpBrainCommandCalls, window: TimeInterval = resultWindow, clock: @escaping Clock = Date.init,
                            sleep: @escaping Sleep = realSleep, timer: @escaping Sleep = realSleep,
                            onSent: @escaping @Sendable () async -> Void = {})
         async -> CpBrainCommandResult {
@@ -266,7 +269,7 @@ public enum CpBrainCommandRun {
         let seen = SeenRunning()
         let first = await withTaskGroup(of: CpBrainCommandResult?.self) { group in
             group.addTask {
-                await send(request, target: target, requestId: requestId, calls: calls, window: window,
+                await send(request, target: target, requestId: requestId, looksFirst: looksFirst, calls: calls, window: window,
                            clock: clock, sleep: sleep, seen: seen, onSent: onSent)
             }
             group.addTask {
@@ -307,11 +310,20 @@ public enum CpBrainCommandRun {
     }
 
     private static func send(_ request: CpBrainCommandRequest, target: HaBrainTarget?, requestId: String,
-                             calls: CpBrainCommandCalls, window: TimeInterval, clock: Clock, sleep: Sleep,
+                             looksFirst: Bool, calls: CpBrainCommandCalls, window: TimeInterval, clock: Clock, sleep: Sleep,
                              seen: SeenRunning, onSent: @Sendable () async -> Void) async -> CpBrainCommandResult {
         let start = clock()
+        let earlier = looksFirst ? await row(of: requestId, calls: calls) : nil
+        let answered: CpBrainCommandResult?
+        switch earlier {
+        case .finished: answered = .done
+        case .ended(let note): answered = .failed(CpBrainRequestRow.ownerLine(note))
+        case .running:
+            await seen.mark()
+            answered = nil
+        case nil: answered = await post(request, target: target, requestId: requestId, calls: calls)
+        }
         // However the POST ended, the brain has had its chance at the request: the hand-off.
-        let answered = await post(request, target: target, requestId: requestId, calls: calls)
         await onSent()
         if let final = answered { return final }
         let bounds = Bounds(unseen: start.addingTimeInterval(min(ackWindow, window)),
@@ -319,9 +331,17 @@ public enum CpBrainCommandRun {
         return await outcome(of: requestId, calls: calls, bounds: bounds, clock: clock, sleep: sleep, seen: seen)
     }
 
-    /// The command's POST: nil when the brain took it, or gave no answer at all (a lost 202 may
-    /// still have reached it, so its row is looked for); else the final result. An answer that says
-    /// there is no brain to ask is final.
+    /// The row `requestId` has now; nil when it has none or the brain can't be read (the same id is
+    /// then sent, as a confirm step's Try again does: `cpConfirmRetryStep`).
+    private static func row(of requestId: String, calls: CpBrainCommandCalls) async -> CpBrainRequestRow.Outcome? {
+        guard let data = try? await calls.snapshotJson() else { return nil }
+        return CpBrainRequestRow.outcome(of: requestId, in: data)
+    }
+
+    /// The command's POST: nil when the brain took it, or may have: no answer at all (a lost 202),
+    /// any 401 (QA-292), and a 502, 503 or 504, which can come from between the phone and the brain
+    /// after the brain took it (QA-312). Its row is then looked for. Else the final result: an
+    /// answer that says the brain refused it, or that there is none.
     private static func post(_ request: CpBrainCommandRequest, target: HaBrainTarget?, requestId: String,
                              calls: CpBrainCommandCalls) async -> CpBrainCommandResult? {
         do {
@@ -336,8 +356,12 @@ public enum CpBrainCommandRun {
             return CpBrainCommandText.line(for: reply).map { .failed($0) }
         } catch {
             if let line = CpBrainCommandText.finalLine(error) { return .failed(line) }
-            guard HaClient.brainProbe(for: error) == .noAnswer else { return .failed(CpBrainCommandText.line(for: error)) }
-            return nil
+            // Never a failure: Try again after one is a new request, and this one may have been done.
+            if haAnswered401(error) { return nil }
+            switch HaClient.brainProbe(for: error) {
+            case .noAnswer, .unreachable: return nil
+            case .present, .notInstalled, .notAllowed, .signedOut: return .failed(CpBrainCommandText.line(for: error))
+            }
         }
     }
 
@@ -350,7 +374,7 @@ public enum CpBrainCommandRun {
 
     private static func outcome(of requestId: String, calls: CpBrainCommandCalls, bounds: Bounds,
                                 clock: Clock, sleep: Sleep, seen: SeenRunning) async -> CpBrainCommandResult {
-        var seenRunning = false
+        var seenRunning = await seen.value
         let fast = fastWait
         var finishedAt: Date?
         while !Task.isCancelled, !bounds.passed(clock(), seenRunning: seenRunning) {
@@ -358,8 +382,13 @@ public enum CpBrainCommandRun {
             if Task.isCancelled { break }
             // A read that fails, or a row not there yet, is asked again until the bound. The read's
             // error is not the outcome: the brain may still finish the request.
-            guard let data = try? await calls.snapshotJson(),
-                  let outcome = CpBrainRequestRow.outcome(of: requestId, in: data) else { continue }
+            let data: Data
+            do { data = try await calls.snapshotJson() } catch {
+                // Signed out: no later read can answer either. Not known how it ended; the card's own read asks for the sign-in.
+                if haSignedOut(error) { break }
+                continue
+            }
+            guard let outcome = CpBrainRequestRow.outcome(of: requestId, in: data) else { continue }
             switch outcome {
             case .running:
                 if !seenRunning { await seen.mark() }

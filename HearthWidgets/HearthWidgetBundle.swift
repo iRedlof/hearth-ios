@@ -45,11 +45,9 @@ struct BatteryProvider: TimelineProvider {
         Task { completion(BatteryEntry(date: .now, snap: await Self.fetch())) }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<BatteryEntry>) -> Void) {
-        nonisolated(unsafe) let completion = completion
-        Task {
+        WidgetTimelineServe.serve(kind: "com.rohit.hearth.battery", family: context.family, completion: completion) {
             let snap = await BatteryProvider.fetch()
-            completion(Timeline(entries: [BatteryEntry(date: .now, snap: snap)],
-                                policy: .after(Date().addingTimeInterval(60 * 60))))   // batteries move slowly → hourly
+            return ([BatteryEntry(date: .now, snap: snap)], Date().addingTimeInterval(60 * 60))   // batteries move slowly → hourly
         }
     }
     private static func fetch() async -> BatterySnapshot {
@@ -86,11 +84,9 @@ struct ActivityProvider: TimelineProvider {
         Task { completion(ActivityEntry(date: .now, snap: await Self.fetch())) }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<ActivityEntry>) -> Void) {
-        nonisolated(unsafe) let completion = completion
-        Task {
+        WidgetTimelineServe.serve(kind: "com.rohit.hearth.activity", family: context.family, completion: completion) {
             let snap = await ActivityProvider.fetch()
-            completion(Timeline(entries: [ActivityEntry(date: .now, snap: snap)],
-                                policy: .after(Date().addingTimeInterval(15 * 60))))
+            return ([ActivityEntry(date: .now, snap: snap)], Date().addingTimeInterval(15 * 60))
         }
     }
     private static func fetch() async -> ActivitySnapshot {
@@ -131,16 +127,15 @@ struct LightsProvider: TimelineProvider {
         let size = Self.size(context.family)
         if context.isPreview { completion(Self.sample(size)); return }
         nonisolated(unsafe) let completion = completion
-        Task { completion(await Self.render(size: size, now: .now, persists: false).entry) }
+        Task { completion(await Self.render(size: size, now: .now, persists: false).entries[0]) }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<LightsEntry>) -> Void) {
         let size = Self.size(context.family)
-        nonisolated(unsafe) let completion = completion
-        Task {
+        WidgetTimelineServe.serve(kind: LightsPageStore.widgetKind, family: context.family, completion: completion) {
             let now = Date.now
-            let (entry, remaining) = await Self.render(size: size, now: now, persists: true)
+            let (entries, remaining) = await Self.render(size: size, now: now, persists: true)
             let next = lightsNextReload(remaining: remaining, now: now) ?? now.addingTimeInterval(Self.reloadInterval)
-            completion(Timeline(entries: [entry], policy: .after(next)))
+            return (entries, next)
         }
     }
 
@@ -151,13 +146,15 @@ struct LightsProvider: TimelineProvider {
         return LightsEntry(date: .now, panel: panel)
     }
 
+    /// The page now, and again as each waiting tap runs out: its tile takes no tap while it waits (`lightsRedrawDates`), and
+    /// if iOS then refuses the redraw its step asks for, it says "No answer" until the next one.
     private static func render(size: PanelSize, now: Date, persists: Bool)
-        async -> (entry: LightsEntry, remaining: [String: LightPending]) {
+        async -> (entries: [LightsEntry], remaining: [String: LightPending]) {
         let snap = await fetch()
         let pending = LightsPendingStore.load()
         let stored = LightsPageStore.load(kind: LightsPageStore.widgetKind, size: size)
-        let result = lightsPagedPanel(snap, hidden: HaConfigStore.load()?.hiddenLightIds ?? [], pending: pending,
-                                      stored: stored, size: size, now: now)
+        let hidden = HaConfigStore.load()?.hiddenLightIds ?? []
+        let result = lightsPagedPanel(snap, hidden: hidden, pending: pending, stored: stored, size: size, now: now)
         // Nothing read yet (a fixture capture's stand-in): the stored page and taps stay as they are.
         if persists && snap.state != .loading {
             if result.page != stored {
@@ -165,7 +162,11 @@ struct LightsProvider: TimelineProvider {
             }
             LightsPendingStore.drop(Set(pending.keys).subtracting(result.remaining.keys), evaluated: pending)
         }
-        return (LightsEntry(date: now, panel: result.panel), result.remaining)
+        let later = lightsRedrawDates(remaining: result.remaining, after: now).map { date in
+            LightsEntry(date: date, panel: lightsPagedPanel(snap, hidden: hidden, pending: result.remaining, stored: result.page,
+                                                            size: size, readAt: now, now: date).panel)
+        }
+        return ([LightsEntry(date: now, panel: result.panel)] + later, result.remaining)
     }
 
     private static func fetch() async -> LightsSnapshot {
@@ -199,21 +200,35 @@ struct QuickProvider: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (QuickEntry) -> Void) {
         if context.isPreview { completion(QuickEntry(date: .now, snap: .sample)); return }
         nonisolated(unsafe) let completion = completion
-        Task { completion(QuickEntry(date: .now, snap: await Self.fetch())) }
+        Task {
+            let snap = await Self.fetch()
+            let now = Date()
+            let drawn = snap.drawing(TileRunRuntime.runs(of: snap.keys.map(\.id), kind: TileRunRuntime.quickKind, family: nil, at: now), at: now)
+            // Shown until the timeline is: what stood here before isn't known, so no tile takes a tap (#304).
+            completion(QuickEntry(date: now, snap: drawn.after(.unknown(drawing: quickPanel(drawn), at: now))))
+        }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuickEntry>) -> Void) {
-        nonisolated(unsafe) let completion = completion
-        Task {
+        WidgetTimelineServe.serve(kind: "com.rohit.hearth.quick", family: context.family, completion: completion) { [family = context.family] in
+            let scope = HaConfigStore.requestScope()
             let snap = await QuickProvider.fetch()
-            completion(Timeline(entries: [QuickEntry(date: .now, snap: snap)],
-                                policy: .after(Date().addingTimeInterval(60 * 60))))
+            // Read after the entities: a run that ended meanwhile is drawn ended.
+            let now = Date()
+            let runs = TileRunRuntime.runs(of: snap.keys.map(\.id), kind: TileRunRuntime.quickKind, family: family, at: now)
+            let history = TileCardRuntime.draw(quickPanel(snap), kind: "com.rohit.hearth.quick", family: family, scope: scope, now: now)
+            let dates = Set([now] + tileRunRedrawDates(runs, after: now) + history.redrawDates(tileRunEndings(runs), after: now)).sorted()
+            let entries = dates.map {
+                QuickEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now).after(history))
+            }
+            return (entries, tileRunNextRead(runs, now: now, normal: now.addingTimeInterval(60 * 60)))
         }
     }
     private static func fetch() async -> QuickSnapshot {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "quick") != nil { return .loading }
         #endif
-        return await fetchQuickSnapshot(HaConfigStore.load())
+        let account = HaConfigStore.context()
+        return await fetchQuickSnapshot(account?.config, names: TileCardRuntime.names(scope: account?.scope))
     }
 }
 
@@ -240,21 +255,35 @@ struct FavouritesProvider: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (FavouritesEntry) -> Void) {
         if context.isPreview { completion(FavouritesEntry(date: .now, snap: .sample)); return }
         nonisolated(unsafe) let completion = completion
-        Task { completion(FavouritesEntry(date: .now, snap: await Self.fetch())) }
+        Task {
+            let snap = await Self.fetch()
+            let now = Date()
+            let drawn = snap.drawing(TileRunRuntime.runs(of: snap.items.map(\.id), kind: TileRunRuntime.favouritesKind, family: nil, at: now), at: now)
+            // Shown until the timeline is: what stood here before isn't known, so no tile takes a tap (#304).
+            completion(FavouritesEntry(date: now, snap: drawn.after(.unknown(drawing: favouritesPanel(drawn), at: now))))
+        }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<FavouritesEntry>) -> Void) {
-        nonisolated(unsafe) let completion = completion
-        Task {
+        WidgetTimelineServe.serve(kind: "com.rohit.hearth.favourites", family: context.family, completion: completion) { [family = context.family] in
+            let scope = HaConfigStore.requestScope()
             let snap = await FavouritesProvider.fetch()
-            completion(Timeline(entries: [FavouritesEntry(date: .now, snap: snap)],
-                                policy: .after(Date().addingTimeInterval(15 * 60))))
+            // Read after the entities: a run that ended meanwhile is drawn ended.
+            let now = Date()
+            let runs = TileRunRuntime.runs(of: snap.items.map(\.id), kind: TileRunRuntime.favouritesKind, family: family, at: now)
+            let history = TileCardRuntime.draw(favouritesPanel(snap), kind: "com.rohit.hearth.favourites", family: family, scope: scope, now: now)
+            let dates = Set([now] + tileRunRedrawDates(runs, after: now) + history.redrawDates(tileRunEndings(runs), after: now)).sorted()
+            let entries = dates.map {
+                FavouritesEntry(date: $0, snap: snap.drawing(runs, at: $0, readAt: now).after(history))
+            }
+            return (entries, tileRunNextRead(runs, now: now, normal: now.addingTimeInterval(15 * 60)))
         }
     }
     private static func fetch() async -> FavSnapshot {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "favourites") != nil { return .loading }
         #endif
-        return await fetchFavouritesSnapshot(HaConfigStore.load())
+        let account = HaConfigStore.context()
+        return await fetchFavouritesSnapshot(account?.config, names: TileCardRuntime.names(scope: account?.scope))
     }
 }
 
@@ -332,13 +361,10 @@ struct CarProvider: TimelineProvider, Sendable {
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<CarEntry>) -> Void) {
         let isPreview = context.isPreview
-        // WidgetKit's completion predates Swift concurrency (not `@Sendable`) and is invoked exactly
-        // once; `nonisolated(unsafe)` is the sanctioned bridge for carrying it into the async `Task`.
-        nonisolated(unsafe) let completion = completion
-        Task {
+        // A blank tap's reload keeps the drawn entry and its ticket: no read, no new ticket (QA-94).
+        WidgetTimelineServe.serve(kind: "com.rohit.hearth.car", family: context.family, completion: completion) {
             let entry = await loadEntry(isPreview: isPreview, callbackKind: "timeline")
-            completion(Timeline(entries: [entry],
-                                policy: .after(Date().addingTimeInterval(15 * 60))))
+            return ([entry], Date().addingTimeInterval(15 * 60))
         }
     }
 
@@ -413,14 +439,12 @@ struct AlarmProvider: TimelineProvider {
         Task { completion(await Self.fetch()) }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<AlarmEntry>) -> Void) {
-        nonisolated(unsafe) let completion = completion
         StepTiming.mark("provider.start")
-        Task {
+        WidgetTimelineServe.serve(kind: "com.rohit.hearth.alarm", family: context.family, completion: completion) {
             let entry = await Self.fetch()
             #if DEBUG
             if ParityCatalog.activeWidgetID(prefix: "alarm") != nil {
-                completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(Self.refreshInterval))))
-                return
+                return ([entry], Date().addingTimeInterval(Self.refreshInterval))
             }
             #endif
             // A running or held step's look changes as entries of this one timeline (progress
@@ -428,10 +452,11 @@ struct AlarmProvider: TimelineProvider {
             let progress = AlarmLiveSnapshot.progressEntries(after: entry.snap, now: entry.date)
             let entries = progress.entries.map { AlarmEntry(date: $0.0, snap: $0.1) }
             let interval = entry.snap.garage?.pending == true ? Self.pendingGarageRefreshInterval : Self.refreshInterval
-            let next = progress.reloadAt ?? Date().addingTimeInterval(interval)
+            // A Goodnight still waiting to hear that the alarm armed asks for a read before its notice.
+            let next = [progress.reloadAt ?? Date().addingTimeInterval(interval), GoodnightShared.readAt()].compactMap { $0 }.min()!
             StepTiming.mark(entry.snap.lockProgress != nil || entry.snap.garage?.progress != nil
                             ? "provider.done.step" : "provider.done")
-            completion(Timeline(entries: entries, policy: .after(next)))
+            return (entries, next)
         }
     }
     private static func fetch() async -> AlarmEntry {
@@ -496,14 +521,13 @@ struct ThermostatProvider: TimelineProvider {
         Task { completion(await Self.fetch(slot)) }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<ThermostatEntry>) -> Void) {
-        nonisolated(unsafe) let completion = completion
         let slot = ThermostatWidgetSlot(context.family)
-        Task {
+        WidgetTimelineServe.serve(kind: "com.rohit.hearth.thermostat", family: context.family, completion: completion) {
             let entry = await Self.fetch(slot)
             let entries = slot.timelinesInlinePicker ? Self.entries(from: entry) : [entry]
             let pending = slot.reloadsAfterPendingCommand && entry.snap.commandPending
             let interval = pending ? Self.pendingRefreshInterval : Self.refreshInterval
-            completion(Timeline(entries: entries, policy: .after(Date().addingTimeInterval(interval))))
+            return (entries, Date().addingTimeInterval(interval))
         }
     }
     /// An opened Mode/Fan row is followed by the same reading with the row closed at the record's expiry,
@@ -590,8 +614,8 @@ private struct ThermostatPlaceholderView: View {
 private struct ThermostatBeaconEntryView: View {
     let entry: ThermostatEntry
     var body: some View {
+        // No whole-card tap (F-104a, QA-94): "Thermostat ›" opens the readings.
         CardStyledContent(beacon: .thermostat) { ParityWidgetContent(prefix: "thermostat") { beacon } }
-            .widgetURL(thermostatReadingsURL(for: entry.payload?.destination ?? .inert))
     }
     // Kept out of `body` so neither expression exceeds the type-checker's complexity budget.
     @ViewBuilder private var beacon: some View {
@@ -601,13 +625,21 @@ private struct ThermostatBeaconEntryView: View {
     }
 }
 
-/// The compact small square and Lock Screen pair. The whole widget opens the thermostat's readings.
+/// The compact small square and Lock Screen pair. On the Lock Screen the whole widget opens the
+/// thermostat's readings (it can hold no control); the small square opens nothing by itself
+/// (F-104a, QA-94): its own keys act, its reading row is the "›" to the readings (F-105 Q13), and a
+/// tap anywhere else lands on the catcher.
 private struct CompactThermostatEntryView: View {
     let entry: ThermostatEntry
     @Environment(\.widgetFamily) private var family
 
-    var body: some View {
-        content.widgetURL(thermostatReadingsURL(for: entry.payload?.destination ?? .inert))
+    @ViewBuilder var body: some View {
+        switch family {
+        case .accessoryRectangular, .accessoryCircular:
+            content.widgetURL(thermostatReadingsURL(for: entry.payload?.destination ?? .inert))
+        default:
+            content
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -622,6 +654,8 @@ private struct CompactThermostatEntryView: View {
 
     // Kept out of `body` so neither expression exceeds the type-checker's complexity budget.
     private var compact: CompactThermostatWidgetView {
-        CompactThermostatWidgetView(entry.snap, outside: entry.payload?.outside, family: family)
+        // The small square's reading row is its "›" to the readings; the Lock Screen's whole widget is.
+        CompactThermostatWidgetView(entry.snap, outside: entry.payload?.outside, family: family,
+            readingsLink: family == .systemSmall ? thermostatReadingsURL(for: entry.payload?.destination ?? .inert) : nil)
     }
 }

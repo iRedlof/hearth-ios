@@ -74,13 +74,27 @@ extension AccountRuntime {
         if key != today, let kept = keptHealth(key) { return kept }
         let lines = await journal.entries(onDayOf: day)
         guard !lines.isEmpty else { return nil }
-        let after = key == today ? [] : await journal.entries(onDayOf: days.bounds(for: day).end)
+        let bounds = days.bounds(for: day)
+        let after = key == today ? [] : await linesAfter(bounds.end, today: today)
         // The phone's lines of the day by the phone's own time: an upload the next morning counts.
         let phone = (lines + after).filter { $0.kind == .phone && days.key(for: $0.phoneAt ?? $0.t) == key }
         let report = DailyHealth.report(day: key, lines: lines, after: after, partial: key == today, at: now,
-                                        phone: phone)
+                                        phone: phone,
+                                        bounds: DateInterval(start: bounds.start, end: bounds.end))
         if !report.partial { await keep(report) }
         return report
+    }
+
+    /// The next day's lines; with none (the brain was off that whole day), what the first day it was
+    /// back says of the outage (`downtime`), so the day it began on counts its part (QA-127).
+    private func linesAfter(_ next: Date, today: String) async -> [JournalEntry] {
+        if journal.hasDay(next) { return await journal.entries(onDayOf: next) }
+        var day = days.bounds(for: next).end
+        while days.key(for: day) <= today {
+            if journal.hasDay(day) { return await journal.entries(onDayOf: day).filter { $0.kind == .downtime } }
+            day = days.bounds(for: day).end
+        }
+        return []
     }
 
     /// One plain alert for a P0 day, while the owner gets any alerts at all.

@@ -28,6 +28,10 @@ struct DoorActionIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: DoorActionRuntime.kind) { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
         try await DoorActionRuntime.perform(scope: scope, revision: revision, entityID: id, action: action,
             replacingOperation: replacingOperation)
         return .result()
@@ -51,6 +55,10 @@ struct DoorCloseIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: DoorActionRuntime.kind) { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
         guard DoorActionPolicy.ungatedIntentAccepts(action) else { return .result() }
         try await DoorActionRuntime.perform(scope: scope, revision: revision, entityID: id, action: action)
         return .result()
@@ -71,6 +79,10 @@ struct DoorCheckAgainIntent: AppIntent {
     init(scope: String, operation: String) { self.scope = scope; self.operation = operation }
 
     func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: DoorActionRuntime.kind) { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
         guard !scope.isEmpty, !operation.isEmpty, let store = HaConfigStore.store else { return .result() }
         _ = try store.recheckDoorOperation(expectedScope: scope, operationID: operation)
         RefreshTurnsStore.bump(kind: DoorActionRuntime.kind)
@@ -94,7 +106,7 @@ enum DoorActionRuntime {
     }
 
     private static func notify() async {
-        WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        WidgetReloads.changed(kind: kind)
         await MainActor.run { RefreshSignal.shared.bump() }
     }
 
@@ -170,6 +182,8 @@ enum DoorActionRuntime {
         // ("Can't confirm the garage closed") is scheduled with the system now, so it comes even if
         // this process does not live that long; a read that finds it closed cancels it.
         await GarageCloseSafety.cancelAllUnconfirmed()
+        // Goodnight's notice about this garage changes while the door is read: only the command waits for it, 2 s at most (QA-407).
+        let superseded = Task { await GoodnightShared.garageSuperseded(entityID, home: config.baseUrl) }
         if isClose { GarageCloseSafety.scheduleUnconfirmed(operation) }
         let result: GarageStepResult
         do {
@@ -186,6 +200,7 @@ enum DoorActionRuntime {
                     HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now)
                 },
                 send: { command in
+                    await superseded.value
                     guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
                     StepTiming.mark("ha.call", id)
                     do {
@@ -227,10 +242,10 @@ enum DoorActionRuntime {
         // HA's own last_changed for the door now: the hold stands until HA reports a change after it.
         let heldSince = GarageCloseSafety.snapshot(store)?.readings[entityID].flatMap { doorFromState($0.json)?.since }
         let isStep = WidgetProgressAction(garage: action) != nil
+        if isClose, garageCloseCancelsUnconfirmed(result) { GarageCloseSafety.cancelUnconfirmed(id) }
         switch result {
         case .confirmed:
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: nil, heldSince: nil) }
-            if isClose { GarageCloseSafety.cancelUnconfirmed(id) }
         case .noAnswer where isStep:
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .noAnswer, heldSince: heldSince) }
             if isClose {
@@ -243,7 +258,6 @@ enum DoorActionRuntime {
             // Its dispatch deadline passed first (F-62): "Open wasn't sent · Check again". Nothing
             // went, so a Close's scheduled "Can't confirm the garage closed" goes too.
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .notSent, heldSince: heldSince) }
-            if isClose { GarageCloseSafety.cancelUnconfirmed(id) }
         case .notSent:
             record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: "Couldn't confirm · Refresh to check") }
         case .didntClose:
@@ -275,7 +289,6 @@ enum GarageCloseSafety {
     private static let readEvery: TimeInterval = 10
     /// A failed read is tried once more this soon, then the next round waits `readEvery`.
     private static let retryAfter: TimeInterval = 1
-    private static let unconfirmedPrefix = "safety-garage-close-unconfirmed-"
 
     /// The store's record, or nil with the failure logged (callers have a fallback for nil).
     static func snapshot(_ store: HaStateStore) -> HaStoreSnapshot? {
@@ -291,15 +304,15 @@ enum GarageCloseSafety {
         guard HouseFeaturesStore.safetyEnabled, let at = garageCloseUnconfirmedAt(operation) else { return }
         let after = at.timeIntervalSinceNow
         guard after > 0 else { return }
-        HouseNotify.schedule(id: unconfirmedPrefix + operation.id, title: GarageSafetyText.unconfirmed,
+        HouseNotify.schedule(id: GarageSafetyText.unconfirmedPrefix + operation.id, title: GarageSafetyText.unconfirmed,
                              body: GarageSafetyText.unconfirmedBody, after: after)
     }
 
-    static func cancelAllUnconfirmed() async { await HouseNotify.cancelAll(prefix: unconfirmedPrefix) }
+    static func cancelAllUnconfirmed() async { await HouseNotify.cancelAll(prefix: GarageSafetyText.unconfirmedPrefix) }
 
     /// A read found the garage closed, or its definite failure was posted: the bound's alert goes.
     static func cancelUnconfirmed(_ operationID: String) {
-        HouseNotify.cancel(ids: [unconfirmedPrefix + operationID])
+        HouseNotify.cancel(ids: [GarageSafetyText.unconfirmedPrefix + operationID])
     }
 
     /// Posts a Close's owed "Garage didn't close" once (`takeGarageCloseAlert`), from whichever
@@ -333,7 +346,7 @@ enum GarageCloseSafety {
         }
         if result == .closed { cancelUnconfirmed(operationID) }
         postOwedAlert(store: store, scope: scope)
-        if reload { WidgetCenter.shared.reloadTimelines(ofKind: DoorActionRuntime.kind) }
+        if reload { WidgetReloads.changed(kind: DoorActionRuntime.kind) }
         return true
     }
 

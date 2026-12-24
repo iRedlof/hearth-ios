@@ -61,11 +61,14 @@ public func lightsHeaderCounts(onCount: Int, total: Int, lastKnown: Bool = false
 /// `hidden`, in widget order; the page is `stored` unless the lit set changed, clamped to the pages
 /// there are. A failed read keeps the stored page and its lit set (clamped): its last-known lights all
 /// read off, which is not a change of what is lit. The prompt, notice and stamp are the other tile
-/// widgets' (`panelPrompt`, `panelFailureNotice`, `panelHeaderChecked`).
+/// widgets' (`panelPrompt`, `panelFailureNotice`, `panelHeaderChecked`). `readAt`: when `snap` was read, for an entry drawn ahead; a
+/// tap that ran out since then reads "No answer", as what was read before it did is no longer known to be so (QA-390).
 public func lightsPagedPanel(_ snap: LightsSnapshot, hidden: Set<String>, pending: [String: LightPending],
-                             stored: LightsPageState?, size: PanelSize, now: Date)
+                             stored: LightsPageState?, size: PanelSize,
+                             readAt: Date? = nil, now: Date)
     -> (panel: LightsPagedPanel, page: LightsPageState, remaining: [String: LightPending]) {
     let applied = applyLightPending(snap.lights, pending: pending, now: now)
+    let unanswered = applyLightPending(snap.lights, pending: pending, now: readAt ?? now).pendingIds.subtracting(applied.pendingIds)
     let ordered = orderedLights(applied.lights, hidden: hidden)
     let pageSize = lightsPageSize(size)
     let pageCount = lightsPageCount(items: ordered.count, pageSize: pageSize)
@@ -74,7 +77,7 @@ public func lightsPagedPanel(_ snap: LightsSnapshot, hidden: Set<String>, pendin
     let state = resolveLightsPage(stored, onSignature: failed ? stored?.onSignature ?? signature : signature,
                                   pageCount: pageCount)
     let tiles = lightsPageTiles(ordered, page: state.page, pageSize: pageSize, unreachable: failed,
-                                pending: applied.remaining)
+                                pending: applied.remaining, unanswered: unanswered)
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !snap.lights.isEmpty,
                              choice: LightsPagedCopy.noneFound, empty: LightsPagedCopy.noneFound)
     let panel = LightsPagedPanel(
@@ -91,15 +94,18 @@ public func lightsPagedPanel(_ snap: LightsSnapshot, hidden: Set<String>, pendin
 /// The tiles of one page. Names and tie-breakers are chosen across every visible light, so a light
 /// keeps the same tie-breaker on any page; one is drawn only while a same-named tile shares the page.
 private func lightsPageTiles(_ ordered: [Light], page: Int, pageSize: Int, unreachable: Bool,
-                             pending: [String: LightPending]) -> [PanelTile] {
-    let named = panelNamedTiles(ordered.map { lightsTile($0, unreachable: unreachable, pending: pending[$0.id]) })
+                             pending: [String: LightPending], unanswered: Set<String>) -> [PanelTile] {
+    let named = panelNamedTiles(ordered.map {
+        lightsTile($0, unreachable: unreachable, pending: pending[$0.id], unanswered: unanswered.contains($0.id))
+    })
     return panelShownTiles(lightsPage(named, page: page, pageSize: pageSize))
 }
 
 /// A light's tile. It is live only when it reports and Home Assistant answered; otherwise it is last
 /// known: "Unavailable" and not tappable. A live light with a tap pending keeps its real state and
-/// reads what was asked for ("Turning on…").
-func lightsTile(_ light: Light, unreachable: Bool, pending: LightPending?) -> PanelTile {
+/// reads what was asked for ("Turning on…"). An `unanswered` one keeps its last look and reads "No answer"; its tap asks for the same
+/// again. Not "Check again", as on a favourite: a tap here switches the light, it doesn't only read it.
+func lightsTile(_ light: Light, unreachable: Bool, pending: LightPending?, unanswered: Bool = false) -> PanelTile {
     let live = light.available && !unreachable
     let lit = live && light.on
     let reading: String
@@ -107,10 +113,12 @@ func lightsTile(_ light: Light, unreachable: Bool, pending: LightPending?) -> Pa
         reading = PanelCopy.unavailable
     } else if let pending {
         reading = pending.turnOn ? LightsPagedCopy.turningOn : LightsPagedCopy.turningOff
+    } else if unanswered {
+        reading = PanelCopy.noAnswer
     } else {
         // One state line: "On · 80%", "On", "Off".
         reading = light.on ? (light.percent.map { "On · \($0)%" } ?? "On") : "Off"
     }
     return PanelTile(id: light.id, name: light.name, reading: reading, icon: LightsPagedCopy.icon, lit: lit,
-                     live: live, turnOn: !light.on, accentARGB: lit ? light.rgb : nil)
+                     live: live, turnOn: !light.on, accentARGB: lit ? light.rgb : nil, showsTap: live && unanswered)
 }

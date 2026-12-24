@@ -11,9 +11,10 @@ final class CpKeysTests: XCTestCase {
         func keys(_ s: String, _ auto: Bool = false) -> [String] {
             cpManualKeys(state(.inLine(place: nil, state: s, stations: 0, offer: nil, auto: auto))).map(\.command)
         }
-        XCTAssertEqual(keys("ACCEPT_PENDING"), ["accept", "leave"])
-        XCTAssertEqual(keys("PENDING_PLUG_IN"), ["open", "leave"])
-        XCTAssertEqual(keys("DIB_PENDING_PLUG_IN"), ["open", "leave"])
+        // An unknown snooze count is Snooze, never Leave (QA-104, F-105 Q5).
+        XCTAssertEqual(keys("ACCEPT_PENDING"), ["accept", "snooze"])
+        XCTAssertEqual(keys("PENDING_PLUG_IN"), ["open", "snooze"])
+        XCTAssertEqual(keys("DIB_PENDING_PLUG_IN"), ["open", "snooze"])
         XCTAssertEqual(keys("PASS", true), ["unsnooze", "leave"])
         XCTAssertEqual(keys("WAITING"), ["leave"])
         XCTAssertEqual(keys("CHARGING_FAULT"), ["still", "done"])

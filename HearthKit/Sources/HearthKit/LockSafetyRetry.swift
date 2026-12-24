@@ -8,23 +8,26 @@ import Foundation
 /// answer, and never for Unlock (the retry is for the safe direction only). The card's keys keep
 /// their own rules: Check again never sends; Try again sends exactly once.
 ///
+/// `enabled` is asked again before each Lock and before the alert: switched off meanwhile, neither happens.
+///
 /// Returns whether the retry ran.
 @discardableResult
-public func lockSafetyRetry(action: String, outcome: WidgetHeldOutcome, enabled: Bool,
+public func lockSafetyRetry(action: String, outcome: WidgetHeldOutcome,
+                            enabled: @autoclosure @escaping @Sendable () -> Bool,
                             execute: @escaping @Sendable () async throws -> Void,
                             verify: @escaping @Sendable () async throws -> Bool,
                             retryDelay: Duration = .seconds(5),
                             sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
                             onFinalFailure: @escaping @Sendable () async -> Void) async -> Bool {
-    guard lockSafetyRetryApplies(action: action, outcome: outcome, enabled: enabled) else { return false }
-    await monitorWithRetry(ClosureActionExecutor(run: execute, check: verify), retryDelay: retryDelay,
-                           sleep: sleep, onFinalFailure: onFinalFailure)
+    guard lockSafetyRetryApplies(action: action, outcome: outcome, enabled: enabled()) else { return false }
+    await monitorWithRetry(ClosureActionExecutor(run: { if enabled() { try await execute() } }, check: verify), retryDelay: retryDelay,
+                           sleep: sleep, onFinalFailure: { if enabled() { await onFinalFailure() } })
     return true
 }
 
 /// Lock only, Safety alerts on, and a definite failure of the card's step.
 public func lockSafetyRetryApplies(action: String, outcome: WidgetHeldOutcome, enabled: Bool) -> Bool {
-    enabled && action == LockAction.lock.rawValue && [.refused, .wrongEnd, .jammed].contains(outcome)
+    enabled && action == LockAction.lock.rawValue && outcome.isDefiniteFailure
 }
 
 private struct ClosureActionExecutor: ActionExecutor {

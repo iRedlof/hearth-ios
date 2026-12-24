@@ -64,6 +64,9 @@ public struct PushDevice: Codable, Sendable, Equatable {
     /// When it last registered or sent a command.
     var lastSeenAt: Date { max(lastRegisteredAt ?? registeredAt, lastCommandAt ?? .distantPast) }
 
+    /// When it last registered.
+    var registrationTime: Date { lastRegisteredAt ?? registeredAt }
+
     /// How a log line or event names it: never the whole id (spec §5.7).
     public var label: String { Self.label(deviceId) }
 
@@ -209,6 +212,19 @@ struct PushBook: Sendable, Equatable {
     func reinstalls(of device: PushDevice) -> [PushDevice] {
         guard let alert = device.alertToken else { return [] }
         return devices.filter { $0.deviceId != device.deviceId && $0.alertToken == alert }
+    }
+
+    /// The book once another account's phone holds `tokens`, `alert` its alert token (QA-48): the
+    /// phone with that alert token is that same phone, so it goes whole; any other phone only
+    /// loses the tokens named, and stays unless none is left.
+    func releasing(_ tokens: [String], alert: String?) -> (book: PushBook, gone: [PushDevice]) {
+        let kept = devices.compactMap { device -> PushDevice? in
+            if let alert, device.alertToken == alert { return nil }
+            let cleared = tokens.reduce(device) { $0.dropping($1) }
+            return cleared.hasNoTokens ? nil : cleared
+        }
+        let keptIds = Set(kept.map(\.deviceId))
+        return (PushBook(devices: kept), devices.filter { !keptIds.contains($0.deviceId) })
     }
 
     /// The book with `deviceId`'s last command at `now`; unchanged for a phone not registered.

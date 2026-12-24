@@ -16,8 +16,6 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
     let accessibilityText: String
     /// A step's line in place of the status (progress transparency): its forms, fitted whole.
     var stepLine: WidgetLineForms? = nil
-    /// The garage's travel bar along the row's bottom edge while its step runs.
-    var travel: ClosedRange<Date>? = nil
     @ViewBuilder let trailing: () -> Trailing
 
     private typealias Metrics = AlarmDoorRowsMetrics
@@ -36,20 +34,19 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
                 status
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: layout.rowHeight)
+            // Text is kept inside the row's height; the key isn't clipped, or its touch area would be (QA-177).
+            .clipShape(AlarmDoorTextClip(side: Metrics.rowHorizontalPadding))
             trailing()
         }
         .padding(.horizontal, Metrics.rowHorizontalPadding)
         .frame(maxWidth: .infinity)
         .frame(height: layout.rowHeight)
-        .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
-        .overlay(alignment: .bottom) {
-            // Flush on the row's bottom edge, under the status's descenders, clipped to its corners.
-            if let travel {
-                WidgetTravelBar(range: travel, tint: ink)
-                    .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
-            }
+        .background {
+            // Clipped to its own shape as well, so its corners are drawn exactly as when the whole row was clipped.
+            Color.clear.background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+                .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
         }
-        .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityText)
     }
@@ -80,13 +77,20 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
     }
 }
 
+/// The row's full height, and past the text's sides up to the row's padding, so no glyph's edge is cut.
+private struct AlarmDoorTextClip: Shape {
+    let side: CGFloat
+    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: -side, dy: 0)) }
+}
+
 /// The trailing pill of a compact door row (Unlock / Lock / Open / Close / Stop / Settings).
 struct AlarmCompactDoorLabel: View {
     let text: String
     let ink: Color
     let fill: Color
     let layout: AlarmDoorRowsLayout
-    /// The key's command runs: its moving ring before the word ("Locking…", "Stop").
+    /// The key's command runs: its moving ring before the word ("Stop"). Only for the label of a real
+    /// key: iOS gives a tap on what moves in a mere label to a key close by (QA-370).
     var ring: ClosedRange<Date>? = nil
 
     private typealias Metrics = AlarmDoorRowsMetrics

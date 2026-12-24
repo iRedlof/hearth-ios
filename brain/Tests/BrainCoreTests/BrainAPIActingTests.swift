@@ -309,12 +309,12 @@ import Testing
         var accept = body("accept")
         accept["target"] = fifty
         #expect(try await post(h, accept).0 == .accepted, "50 ids are accepted")
-        for word in ["join", "leave", "signIn"] {
+        for word in ["join", "joinAuto", "signIn"] {
             var other = body(word)
             other["target"] = ["phase": "WAITING", "deviceId": 1]
             let (status, text) = try await post(h, other)
             #expect(status == .badRequest, "\(word)")
-            #expect(text == #"{"error":"target is only for accept, snooze, rejoin, still and done"}"#)
+            #expect(text == #"{"error":"target is only for accept, snooze, rejoin, still, done and leave"}"#)
         }
     }
 

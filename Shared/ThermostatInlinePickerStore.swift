@@ -32,7 +32,7 @@ enum ThermostatInlinePickerStore {
         thermostatInlineChoices(record: load(), now: now, snapshot: snapshot)
     }
 
-    static func reloadWidget() { WidgetCenter.shared.reloadTimelines(ofKind: widgetKind) }
+    static func reloadWidget() { WidgetReloads.changed(kind: widgetKind) }
 }
 
 /// A newer Mode/Fan tap, or a choice, retires an open request that is still reading the thermostat.

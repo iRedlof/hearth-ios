@@ -80,6 +80,17 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
         switch widgetSendFailure(error) {
         case .notSent: return .notSent
         case .refused(let message): return .refused(message)
+        case .refusedNotSent:
+            // A 401 can come after the door already started (a permission missing inside its template), and the
+            // garage may show "open" or "closing" for a while without looking (QA-292). Only the door at its end says
+            // so at once; else read on to the window, as after an unknown delivery.
+            uncertain = true
+            await deliveryUnknown()
+            if let reading = try? await read(), let door = doorCommandObservation(reading, entityID: entityID, now: now()) {
+                guard isCurrent() else { return .obsolete }
+                try await observe(reading)
+                if command.action.done(door.state) { return .confirmed }
+            }
         case .deliveryUnknown:
             // It may have reached HA: keep reading, end as no answer, never Try again.
             uncertain = true
@@ -117,6 +128,10 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
         if command.action.done(observed.state) { return .confirmed }
     }
 }
+
+/// Whether a Close's scheduled "Can't confirm the garage closed" goes with this ending: it closed, or nothing
+/// was sent. A refusal keeps it until "Garage didn't close" replaces it.
+public func garageCloseCancelsUnconfirmed(_ result: GarageStepResult) -> Bool { result == .confirmed || result == .notSent }
 
 /// After a Close's no answer (its final read found it still closing, or got no answer), the safety
 /// follow-up is deferred, not dropped (roadmap "Garage Close at the 60 s window"): a later read that
@@ -165,6 +180,8 @@ public enum GarageSafetyText {
     public static let didntCloseBody = "Tap to check"
     public static let unconfirmed = "Can't confirm the garage closed"
     public static let unconfirmedBody = "Check again"
+    /// Then the Close's id.
+    public static let unconfirmedPrefix = "safety-garage-close-unconfirmed-"
 }
 
 /// The held ending a garage step reaches at its window's end from the newest reading kept for it

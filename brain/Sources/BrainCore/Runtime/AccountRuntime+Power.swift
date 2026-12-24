@@ -210,7 +210,7 @@ extension AccountRuntime {
             let otherInUse = same && power.otherInUse == true
             // QA-45: numbers ChargePoint will not give are said so, never left blank, beside the
             // move-by time and the other port's use the usual line would carry.
-            let unavailable = staleNumbers.unavailable(for: charging.sessionId) && kw == nil
+            let unavailable = numbersWords.unavailable(for: charging.sessionId) && kw == nil
                 && charging.energyKwh == nil && charging.minutes == nil
             let line = unavailable
                 ? StaleNumbersPolicy.unavailableNote(moveBy: moveByText, otherPortInUse: otherInUse)

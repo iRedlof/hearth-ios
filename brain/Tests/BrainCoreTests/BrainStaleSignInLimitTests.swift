@@ -205,9 +205,9 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: h.file("stale-sign-in.json").path))
     }
 
-    /// A sign-in already under way (the account host's retry ladder): a short wait, so the usual
-    /// line stays, and no stale sign-in is added.
-    @Test func aShortWaitKeepsTheUsualLine() async throws {
+    /// A sign-in already under way (the account host's retry ladder): no stale sign-in is
+    /// added; the numbers are still said to be unavailable (QA-181).
+    @Test func aSignInUnderWayAddsNoneAndTheLineStays() async throws {
         let detail = S.Detail()
         let h = try await S.charging(detail)
         defer { h.cleanup() }
@@ -215,7 +215,7 @@ import Testing
         h.stub.setDefault(.login, .offline(.timedOut))
         _ = await h.runtime.lapse(.account)
         await S.untilDetailReads(h, 6)
-        #expect(try await !S.unavailableShown(h), "not while a sign-in is under way")
+        #expect(try await S.unavailableShown(h))
         let lines = await S.watchLines(h)
         #expect(lines.contains { $0.outcome == "held" && $0.note?.contains("under way") == true }, "\(lines)")
         #expect(!lines.map(\.outcome).contains("stale"))

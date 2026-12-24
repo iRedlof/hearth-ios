@@ -52,7 +52,7 @@ enum PanelMetrics {
     /// Between the header, the notice and the items, and above the keys.
     static let sectionGap = CGFloat(PanelLayout.sectionGap)
     /// Above and below a well that is centred between the header and the keys.
-    static let middlePadding: CGFloat = 8
+    static let middlePadding = CGFloat(PanelLayout.middlePadding)
     static let noticeGap: CGFloat = 4
     static let secondaryOpacity: Double = 0.78
     static let dimGlyphOpacity: Double = 0.45
@@ -117,7 +117,9 @@ enum PanelMetrics {
     /// Under a roomy tile's glyph, before the name.
     static let tileGlyphBottomGap: CGFloat = 1
     static let tileLineGap: CGFloat = 1
-    /// A tile's name takes two lines, then ends in "…"; it is never shrunk.
+    /// Grid tiles (Favourites, Quick actions) take their name lines and sizes from `panelTilePlan`
+    /// (whole words, two lines at most, one shared step down, never "…"); the paged Lights tiles
+    /// still use this.
     static let tileNameLines = 2
     static let nameShrink: CGFloat = 0.85
     /// A reading is a fixed word ("Unavailable"): beside its glyph in half a compact card at

@@ -14,7 +14,7 @@ struct QuickPanelTests {
     @Test("Ready: a calm rail counting the actions")
     func ready() {
         let panel = quickPanel(QuickSnapshot(keys: keys, checkedAt: "10:00 AM"))
-        #expect(panel.rail == PanelRail(icon: "bolt.fill", word: "4 actions", detail: "Tap to run", tone: .calm))
+        #expect(panel.rail == PanelRail(icon: "bolt.fill", word: "4 actions", detail: "Ready to run", tone: .calm))
         #expect(panel.tiles.map(\.id) == keys.map(\.id))
         #expect(panel.tiles.allSatisfy { $0.live && $0.lit && $0.reading == "Never run" && $0.turnOn })
         // Each action's own glyph, from what its name says it does.

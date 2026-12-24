@@ -1,10 +1,11 @@
 import CoreGraphics
 
 /// What gives way, and in which order, when a two-panel widget is short of room (a small iPhone,
-/// Larger text, long names). The views offer these to `ViewThatFits` first to last and SwiftUI
-/// takes the first that fits the widget's height, so nothing overflows its box.
+/// Larger text, long names). Tile grids (Favourites, Quick actions) take only their row counts from
+/// here: `panelTilePlan` measures the rest (F-108). Row lists still offer `PanelRowFit` choices.
 
-/// A tile grid (Lights, Quick actions, Favourites).
+/// A tile grid's rows (Quick actions, Favourites): `PanelSize.tileGrids` reads the row counts; the
+/// stacked/compact choice (`roomy`) is now made per tile by `panelTilePlan`.
 public struct PanelTileFit: Sendable, Equatable, Hashable {
     /// Grid rows shown; each holds `PanelLimits.tileColumns` tiles.
     public let rows: Int
@@ -54,4 +55,87 @@ public struct PanelRailFit: Sendable, Equatable, Hashable {
 public func panelRows<Item>(_ items: [Item], columns: Int) -> [[Item]] {
     guard columns > 0 else { return [] }
     return stride(from: 0, to: items.count, by: columns).map { Array(items[$0..<min($0 + columns, items.count)]) }
+}
+
+/// A notice's short form (F-106b, QA-154, F-106g, the same on Android): one or two words for
+/// what went wrong ("Offline", "No response", "Refused", "Unavailable", "Couldn't update",
+/// "Signed out", "Token rejected", "Not found"); any other notice its first words, before the colon or the dot.
+/// VoiceOver keeps the full notice.
+public func panelShortNotice(_ message: String) -> String {
+    let head = panelNoticeHead(message)
+    let lower = head.lowercased()
+    if head.hasPrefix("Can't reach Home Assistant") { return "Offline" }
+    if lower.contains("didn't respond") { return "No response" }
+    if lower.contains("refused") || panelNoticeReplyCode(head) == 403 { return "Refused" }
+    if head == "Home Assistant unavailable" || panelNoticeReplyCode(head).map({ $0 == 429 || (500...599).contains($0) }) == true {
+        return PanelCopy.unavailable
+    }
+    if head.hasPrefix("Couldn't") || head.hasPrefix("Couldn’t") { return "Couldn't update" }
+    if head.hasPrefix("Signed out") { return "Signed out" }
+    // A 401 on a pasted token: the token was refused, not a sign-in that lapsed.
+    if head.hasPrefix("Sign-in rejected") { return "Token rejected" }
+    if head.hasPrefix("Not found") { return "Not found" }
+    let cut = head.range(of: ":")?.lowerBound
+    return cut.map { String(head[..<$0]).trimmingCharacters(in: .whitespaces) } ?? head
+}
+
+/// The notice without its "· last checked …" part.
+private func panelNoticeHead(_ message: String) -> String {
+    message.range(of: " · ").map { String(message[..<$0.lowerBound]).trimmingCharacters(in: .whitespaces) } ?? message
+}
+
+/// "Home Assistant replied 503": the code Home Assistant answered with.
+private func panelNoticeReplyCode(_ head: String) -> Int? {
+    let prefix = "Home Assistant replied "
+    return head.hasPrefix(prefix) ? Int(head.dropFirst(prefix.count)) : nil
+}
+
+/// Which words a notice step draws (F-106g): the whole notice, the error without its
+/// "· last checked …" part, or its short form.
+public enum PanelNoticeForm: Sendable, Equatable {
+    case full, withoutTime, short
+}
+
+/// The words of `message` in `form`.
+public func panelNoticeText(_ message: String, _ form: PanelNoticeForm) -> String {
+    switch form {
+    case .full: message
+    case .withoutTime: panelNoticeHead(message)
+    case .short: panelShortNotice(message)
+    }
+}
+
+/// One way to draw a notice: its form, at a scale of the caption type, on at most so many lines
+/// (F-106g: the full form, then the error alone, on two; the short form on one, smaller in steps).
+public struct PanelNoticeStep: Sendable, Equatable {
+    public let form: PanelNoticeForm
+    public let scale: CGFloat
+    public let lines: Int
+
+    public static let all = [PanelNoticeStep(form: .full, scale: 1, lines: 2), PanelNoticeStep(form: .withoutTime, scale: 1, lines: 2),
+                             PanelNoticeStep(form: .short, scale: 1, lines: 1), PanelNoticeStep(form: .short, scale: 0.85, lines: 1),
+                             PanelNoticeStep(form: .short, scale: 0.7, lines: 1)]
+}
+
+/// A notice as drawn: its step (into `PanelNoticeStep.all`) and its lines as broken.
+public struct PanelNoticeFit: Sendable, Equatable {
+    public let step: Int
+    public let lines: [String]
+
+    public init(step: Int, lines: [String]) { self.step = step; self.lines = lines }
+}
+
+/// QA-154: the first step whose words break whole into its lines in `room` (its text's width at
+/// that step, beside the glyph) and with which the body still fits (`fits(step, lines)`). Nil: not
+/// even the short form fits; the notice isn't drawn rather than drawn cut. Never "…".
+public func panelNoticeFit(_ message: String, room: (Int) -> CGFloat, measure: (String, CGFloat) -> CGFloat,
+                           fits: (_ step: Int, _ lines: Int) -> Bool) -> PanelNoticeFit? {
+    for (index, step) in PanelNoticeStep.all.enumerated() {
+        let text = panelNoticeText(message, step.form)
+        guard let lines = panelWholeWordLines(text, width: room(index), lines: step.lines,
+                                              measure: { measure($0, step.scale) }),
+              fits(index, lines.count) else { continue }
+        return PanelNoticeFit(step: index, lines: lines)
+    }
+    return nil
 }

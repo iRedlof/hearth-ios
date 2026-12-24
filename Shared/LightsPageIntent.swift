@@ -21,6 +21,10 @@ struct LightsPageIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: LightsPageStore.widgetKind) { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
         guard let size = lightsPageFamilySize(family) else {
             Self.logger.error("Ignoring Lights page turn for unknown family \(family, privacy: .public)")
             return .result()

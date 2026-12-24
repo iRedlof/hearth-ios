@@ -46,6 +46,7 @@ struct HearthApp: App {
                 if TapMatrixSeams.exportRequested { TapMatrixExportScreen() }
                 else if let stage = CpCardStageLiveScreen.launch() { CpCardStageLiveScreen(stageID: stage) }
                 else if let stage = CpCardStageWidgetScreen.launch() { CpCardStageWidgetScreen(stageID: stage) }
+                else if WidgetTapProofScreen.requested() { WidgetTapProofScreen() }
                 else if let live = CpLiveFixture.launch() { CpLiveActivityFixtureScreen(fixture: live) }
                 else if let state = Self.carReadingsFixture() { CarReadingsFixtureHost(state: state) }
                 else if let concept = Self.accessibleFixture() { AccessibleBeaconFixtureScreen(concept: concept) }
@@ -147,6 +148,7 @@ struct ContentView: View {
     @ObservedObject private var garageGate = GarageGate.shared
     @ObservedObject private var cpSetup = CpSetupGate.shared
     @ObservedObject private var cpDetails = CpDetailsRequest.shared
+    @ObservedObject private var alarmPage = AlarmPageRequest.shared
     @ObservedObject private var haSetup = HaSetupGate.shared
     @ObservedObject private var carReadings = CarReadingsGate.shared
     @State private var presentedSheet: HearthSheet?
@@ -173,7 +175,9 @@ struct ContentView: View {
         _config = State(initialValue: inertTabs ? nil : HaConfigStore.load())
     }
 
-    var body: some View {
+    /// Home with its dialogs and the pages a tap elsewhere asks for. Apart from `body`: as one expression
+    /// the two are too much for the compiler.
+    private var requestsView: some View {
         rootView
         .confirmationDialog(climateGate.pick?.title ?? "", isPresented: Binding(
             get: { !inertTabs && climateGate.pick != nil },
@@ -202,6 +206,15 @@ struct ContentView: View {
             retireThermostat()
             presentedSheet = .chargePointPage(route, UUID())
         }
+        .onChange(of: alarmPage.request, initial: true) {
+            // A tap on Goodnight's notification (QA-206).
+            guard alarmPage.request != nil else { return }
+            alarmPage.request = nil
+            guard !inertTabs else { return }
+            retireThermostat()
+            widgetPageFocusesUses = false
+            presentedSheet = .widgetPage(.alarm, UUID())
+        }
         .onChange(of: cpDetails.request, initial: true) {
             // A tap on a ChargePoint notification, Hearth Brain's or the phone's own: the
             // ChargePoint details sheet (F-104, F-107, QA-106).
@@ -216,6 +229,10 @@ struct ContentView: View {
             carReadings.request = nil
             presentCarReadings(request)
         }
+    }
+
+    var body: some View {
+        requestsView
         .onOpenURL { handleOpenURL($0) }
         .onChange(of: haSetup.request, initial: true) {
             guard haSetup.request != nil else { return }
@@ -231,8 +248,11 @@ struct ContentView: View {
             case .widgetPage(let kind):
                 widgetPageFocusesUses = true
                 presentedSheet = .widgetPage(kind, UUID())
-            case .homeAssistant, .signIn:
+            case .homeAssistant:
                 presentedSheet = .homeAssistantPage(UUID())
+            case .signIn:
+                // "Sign in" signs in: the reconnect sheet, never the settings page (QA-96).
+                presentedSheet = .reconnect(UUID(), returningTo: nil)
             }
         }
         .onChange(of: presentedSheet?.id) {
@@ -674,6 +694,13 @@ struct ContentView: View {
             presentedSheet = .chargePointPage(.excludedChargers, UUID())
             return
         }
+        // "Update Hearth" on a ChargePoint card: TestFlight, else Hearth's TestFlight link (QA-105).
+        if cpIsUpdateHearthLink(url) {
+            openFirst(hearthUpdateTargets(hearthUpdateSource(
+                receiptName: Bundle.main.appStoreReceiptURL?.lastPathComponent,
+                hasEmbeddedProfile: Bundle.main.path(forResource: "embedded", ofType: "mobileprovision") != nil)))
+            return
+        }
         // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page; with no
         // Home Assistant address yet, Settings › Home Assistant (QA-101 DL-BRAIN).
         if cpIsBrainPageLink(url) {
@@ -731,6 +758,9 @@ struct ContentView: View {
         case .homeAssistant:
             retireThermostat()
             presentedSheet = .homeAssistantPage(UUID())
+        case .signIn:
+            retireThermostat()
+            presentedSheet = .reconnect(UUID(), returningTo: nil)
         case .chargePoint:
             retireThermostat()
             presentedSheet = .chargePointPage(nil, UUID())

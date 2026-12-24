@@ -19,22 +19,77 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
     /// What tells it apart from another tile showing the same name ("Fixture 3"), drawn after the
     /// reading; nil while its name is the only one (`tileTieBreakers`).
     public let tieBreaker: String?
+    /// Shorter forms of `reading`, most complete first, for a tile too narrow for it.
+    public let shortReadings: [String]
+    /// What VoiceOver says after the name in place of the reading; nil: the reading.
+    public let spoken: String?
+    /// What its tap carries, so one drawing sends at most once (`TileTapToken`).
+    public let tapToken: String
+    /// `reading` is about its last tap ("Running…", "Not sent · Try again", "No answer"), not its state.
+    public let showsTap: Bool
+    /// How its last tap ended, for as long as a notice covered it (`PanelTileCard`), whatever the time.
+    private(set) var kept: PanelKeptMessage?
 
     public init(id: String, name: String, reading: String, icon: String, lit: Bool, live: Bool,
-                turnOn: Bool, accentARGB: UInt32? = nil, tieBreaker: String? = nil) {
+                turnOn: Bool, accentARGB: UInt32? = nil, tieBreaker: String? = nil,
+                shortReadings: [String] = [], spoken: String? = nil, tapToken: String = "",
+                showsTap: Bool = false) {
         self.id = id; self.name = name; self.reading = reading; self.icon = icon
         self.lit = lit; self.live = live; self.turnOn = turnOn; self.accentARGB = accentARGB
-        self.tieBreaker = tieBreaker
+        self.tieBreaker = tieBreaker; self.shortReadings = shortReadings; self.spoken = spoken
+        self.tapToken = tapToken; self.showsTap = showsTap
     }
 
-    /// Its second line, most complete first; the tie-breaker is in every one (`tileReadingLines`).
-    public var readingLines: [String] { tileReadingLines(reading: reading, tieBreaker: tieBreaker) }
+    /// Its second line, most complete first. A state has the tie-breaker in every one
+    /// (`tileReadingLines`); a message gives the tie-breaker up last of all, never itself (F-108e).
+    public var readingLines: [String] {
+        let messages = messageLines
+        guard !messages.isEmpty else { return tileReadingLines(reading: reading, tieBreaker: tieBreaker) }
+        guard let tieBreaker, !tieBreaker.isEmpty else { return messages }
+        return messages.map { "\($0) · \(tieBreaker)" } + [messages[messages.count - 1]]
+    }
+
+    /// Its VoiceOver label; two tiles with one name always differ in it.
+    public var accessibilityLabel: String {
+        let parts = spoken == nil ? [name, reading, tieBreaker ?? ""] : [name, tieBreaker ?? ""]
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ") + (spoken ?? "")
+    }
+
+    /// What matters more than its name while it applies, most complete first ("Unavailable"; "Not sent ·
+    /// Try again", "Not sent"): a tile with room for one of them draws it in the name's place (F-108e).
+    /// Empty: nothing.
+    public var messageLines: [String] {
+        (live && !showsTap) || reading.isEmpty ? [] : [reading] + shortReadings
+    }
 
     /// The same tile with `tieBreaker` in place of its own.
     func with(tieBreaker: String?) -> PanelTile {
         PanelTile(id: id, name: name, reading: reading, icon: icon, lit: lit, live: live, turnOn: turnOn,
-                  accentARGB: accentARGB, tieBreaker: tieBreaker)
+                  accentARGB: accentARGB, tieBreaker: tieBreaker, shortReadings: shortReadings, spoken: spoken,
+                  tapToken: tapToken, showsTap: showsTap).keeping(kept)
     }
+
+    /// The same tile with how its last tap ended.
+    func keeping(_ kept: PanelKeptMessage?) -> PanelTile {
+        var next = self
+        next.kept = kept
+        return next
+    }
+
+    /// A live tile with its last tap drawn on it; one that is not live keeps its own reading.
+    func with(_ look: TileRunLook) -> PanelTile {
+        let shows = live && !look.readings.isEmpty
+        return PanelTile(id: id, name: name, reading: shows ? look.readings[0] : reading, icon: icon, lit: lit, live: live,
+                         turnOn: look.turnOn ?? turnOn, accentARGB: accentARGB, tieBreaker: tieBreaker,
+                         shortReadings: shows ? Array(look.readings.dropFirst()) : shortReadings,
+                         spoken: shows ? look.spoken : spoken, tapToken: look.token, showsTap: shows)
+    }
+}
+
+/// How a tile's last tap ended ("Not sent · Try again", "No answer"), and when.
+struct PanelKeptMessage: Sendable, Equatable {
+    let look: TileRunLook
+    let ended: Date
 }
 
 /// Each shown tile's shortest state line (its tie-breaker alone, else its state), the lines a page
@@ -57,7 +112,9 @@ func panelNamedTiles(_ tiles: [PanelTile]) -> [PanelTile] {
     return tiles.indices.map { index in
         let tile = tiles[index]
         return PanelTile(id: tile.id, name: names[index], reading: tile.reading, icon: tile.icon, lit: tile.lit,
-                         live: tile.live, turnOn: tile.turnOn, accentARGB: tile.accentARGB, tieBreaker: ties[index])
+                         live: tile.live, turnOn: tile.turnOn, accentARGB: tile.accentARGB, tieBreaker: ties[index],
+                         shortReadings: tile.shortReadings, spoken: tile.spoken, tapToken: tile.tapToken,
+                         showsTap: tile.showsTap).keeping(tile.kept)
     }
 }
 
@@ -72,6 +129,12 @@ public struct TilePanel: Sendable, Equatable {
     public let tiles: [PanelTile]
     /// The time after "Checked"; nil: no stamp.
     public let checked: String?
+    /// F-106a: the fix key under the tiles when a read partly answered and the rest needs the person
+    /// (`panelFix`); nil otherwise.
+    public let fix: PanelAction?
+    /// What the card drew before this (`PanelTileCard`); nil: a card that takes no taps.
+    public var history: TileCardHistory?
+    public var drawnAt = Date.distantPast
 }
 
 /// The numbers an on/off rail is built from.

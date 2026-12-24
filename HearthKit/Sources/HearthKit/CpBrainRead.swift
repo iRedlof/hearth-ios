@@ -209,10 +209,13 @@ public enum CpBrainNotice {
         return card
     }
     public static func updateHearth(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.updateHearth, hero: "Update", action: .open, from: last, checkedAt: checkedAt)
+        // Its key updates Hearth (TestFlight / App Store), never the ChargePoint app (QA-105).
+        notice(CpBrainText.updateHearth, hero: "Update", action: .updateHearth, from: last, checkedAt: checkedAt)
     }
+    /// The brain is too old for this Hearth: its key opens the Hearth Brain page, where the brain
+    /// is updated, never the ChargePoint app (F-105 Q10, QA-105).
     public static func updateBrain(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.updateBrain, hero: "Update", action: .open, from: last, checkedAt: checkedAt)
+        notice(CpBrainText.updateBrain, hero: "Update", action: .brainPage, from: last, checkedAt: checkedAt)
     }
     public static func notReadYet(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
         notice(CpBrainText.notReadYet, hero: "Waiting", action: .open, from: last, checkedAt: checkedAt)
@@ -261,10 +264,27 @@ public func cpBrainPageURL(baseUrl: String) -> URL? {
     return parts.url
 }
 
+/// What the ChargePoint card's header shows beside its title: what the card has, ↻ without the time, or neither.
+public enum CpHeaderForm: String, CaseIterable, Sendable { case full, reload, bare }
+
 public extension CpSnapshot {
     /// Whether the header shows the "Checked" time and the reload: hidden on the phone's own setup
-    /// cards (nothing to check yet), shown on a brain notice (the time Hearth last asked).
-    var showsFreshness: Bool { setupSentence.map { CpBrainText.notices.contains($0) } ?? true }
+    /// cards (nothing to check yet), shown on a brain notice (the time Hearth last asked). A card
+    /// from the brain's view shows both even with no place chosen (QA-399): its setup is done on the
+    /// Hearth Brain page, so only a read brings it here. `brainOrigin` tells it from the phone's own:
+    /// `CpBrainCard.actionable` sets it on every such card, and nothing does outside brain mode.
+    var showsFreshness: Bool { brainOrigin != nil || (setupSentence.map { CpBrainText.notices.contains($0) } ?? true) }
+
+    /// Whether the header marks the last check as failed: never on the phone's own setup cards or a
+    /// notice, which say themselves what is wrong.
+    var showsFailedCheck: Bool { stale && (setupSentence == nil || brainOrigin != nil) }
+
+    /// The header's forms, fullest first; the first that leaves the sentence and the keys their room is drawn. The
+    /// brain's setup card gives up the "Checked" time, then ↻ too, before its key is cut (QA-399): the last form is the
+    /// header it had before. Every other card has one.
+    var headerForms: [CpHeaderForm] {
+        setupSentence != nil && brainOrigin != nil ? CpHeaderForm.allCases : [.full]
+    }
 
     /// A ChargePoint card drawn from a view, not one of `CpBrainNotice`'s notices.
     var isBrainCard: Bool { !(setupSentence.map { CpBrainText.notices.contains($0) } ?? false) }

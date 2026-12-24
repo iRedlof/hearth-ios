@@ -87,7 +87,31 @@ struct LightsPendingTests {
     @Test func nextReloadOnlyWhilePending() {
         #expect(lightsNextReload(remaining: [:], now: t) == nil)
         let remaining = ["light.desk": LightPending(turnOn: true, at: t)]
-        #expect(lightsNextReload(remaining: remaining, now: t) == t.addingTimeInterval(2))
+        // The step itself redraws at its end; the timed read is only for a step iOS ended, so it comes after the wait is over (QA-390).
+        #expect(lightsNextReload(remaining: remaining, now: t) == t.addingTimeInterval(lightPendingTTL + lightStepLostDelay))
+        let older = ["light.desk": LightPending(turnOn: true, at: t), "light.porch": LightPending(turnOn: true, at: t.addingTimeInterval(-4))]
+        #expect(lightsNextReload(remaining: older, now: t) == t.addingTimeInterval(lightPendingTTL + lightStepLostDelay - 4))
+    }
+
+    /// A waiting tile takes no tap, so without an answer the widget must draw it live again by itself.
+    @Test("The widget redraws when each waiting tap runs out, and the tile is a key again then",
+          arguments: [0, 0.1, 0.3, 1.0 / 3, 0.7777777, 123.456789])
+    func redrawsWhenTheWaitRunsOut(offset: TimeInterval) {
+        let now = t.addingTimeInterval(offset)
+        let lights = [light("light.desk", on: false), light("light.porch", on: false), light("light.hall", on: false)]
+        let pending = ["light.desk": LightPending(turnOn: true, at: now.addingTimeInterval(-3)),
+                       "light.porch": LightPending(turnOn: true, at: now.addingTimeInterval(-1)),
+                       "light.hall": LightPending(turnOn: true, at: now.addingTimeInterval(-1))]
+        let dates = lightsRedrawDates(remaining: pending, after: now)
+        #expect(dates.count == 2)   // two taps of one moment: one redraw
+        #expect(zip(dates, [7.0, 9.0]).allSatisfy { abs($0.timeIntervalSince(now) - $1) < 0.1 })
+        #expect(applyLightPending(lights, pending: pending, now: dates[0]).pendingIds == ["light.porch", "light.hall"])
+        #expect(applyLightPending(lights, pending: pending, now: dates[1]).pendingIds.isEmpty)
+    }
+
+    @Test func noRedrawIsPlannedWithoutAWaitingTap() {
+        #expect(lightsRedrawDates(remaining: [:], after: t).isEmpty)
+        #expect(lightsRedrawDates(remaining: ["light.desk": LightPending(turnOn: true, at: t.addingTimeInterval(-60))], after: t).isEmpty)
     }
 
     @Test func pendingRecordRoundTripsThroughJSON() throws {
@@ -126,7 +150,7 @@ struct LightsPendingTests {
         #expect(kept == ["light.new": added])
     }
 
-    // MARK: - The widget tap's short wait for Home Assistant (ruling P22)
+    // MARK: - The widget tap's wait for Home Assistant (ruling P22; to the end of the tile's own wait, QA-390)
 
     @Test func togglePollStopsWhenHomeAssistantShowsTheTarget() {
         #expect(lightTogglePollStep(on: true, available: true, turnOn: true, elapsed: 0.5) == .reached)
@@ -145,14 +169,14 @@ struct LightsPendingTests {
         #expect(lightTogglePollStep(on: false, available: true, turnOn: true, elapsed: lightTogglePollLimit) == .giveUp)
         // A clock that moved back ends the wait rather than stretching it.
         #expect(lightTogglePollStep(on: false, available: true, turnOn: true, elapsed: -1) == .giveUp)
-        #expect(lightTogglePollLimit == 3)
+        #expect(lightTogglePollLimit == lightPendingTTL)
         #expect(lightTogglePollInterval == 0.5)
     }
 
     @Test func togglePollReadGetsOnlyTheTimeLeft() {
         #expect(lightTogglePollTimeLeft(elapsed: 0) == lightTogglePollLimit)
-        #expect(lightTogglePollTimeLeft(elapsed: 2.5) == 0.5)
-        #expect(lightTogglePollTimeLeft(elapsed: 4) == 0)
+        #expect(lightTogglePollTimeLeft(elapsed: 9.5) == 0.5)
+        #expect(lightTogglePollTimeLeft(elapsed: 11) == 0)
         #expect(lightTogglePollTimeLeft(elapsed: -1) == 0)   // clock moved back: no time
     }
 
@@ -238,7 +262,7 @@ struct LightTapRepeatTests {
                                        evaluated: ["light.desk": mine]).isEmpty)
         let text = try String(contentsOf: Self.root.appendingPathComponent("Shared/LightToggleIntent.swift"), encoding: .utf8)
         #expect(!text.contains("LightsPendingStore.set(id, nil)"))
-        // The failed read, the unavailable light, the failed call, and the confirmed change.
-        #expect(text.components(separatedBy: "LightsPendingStore.drop([id], evaluated: [id: pending])").count == 5)
+        // One place for every end that is over: the failed read or call, the unavailable light, the confirmed change.
+        #expect(text.components(separatedBy: "LightsPendingStore.drop([id], evaluated: [id: pending])").count == 2)
     }
 }

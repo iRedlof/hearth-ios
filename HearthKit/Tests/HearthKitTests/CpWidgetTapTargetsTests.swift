@@ -44,6 +44,8 @@ struct CpWidgetTapTargetsTests {
         // The explicit keys that open an app, by their own words.
         case .openApp: return key.title == cpOpenAppKeyLabel
         case .brainPage: return key.title == "Sign in"
+        // Update Hearth (QA-105): TestFlight / the App Store, by its own words.
+        case .updateHearth: return key.title == CpPrimaryAction.updateHearth.label
         case .openHearth, .excludedChargers, .off: return false
         }
     }
@@ -88,8 +90,23 @@ struct CpWidgetTapTargetsTests {
 
     @Test("After a blank tap's kept draw the card is read again soon, so a folded-in push is never lost")
     func blankTapReadsAgainSoon() {
-        #expect(CpWidgetBlankTap.nextRead(after: Self.now) == Self.now.addingTimeInterval(CpWidgetBlankTap.readAgain))
+        let soon = Self.now.addingTimeInterval(CpWidgetBlankTap.readAgain)
+        #expect(CpWidgetBlankTap.nextRead(after: Self.now, due: nil) == soon)
+        #expect(CpWidgetBlankTap.nextRead(after: Self.now, due: Self.now.addingTimeInterval(900)) == soon)
         #expect(CpWidgetBlankTap.readAgain <= 60)
+    }
+
+    @Test("Tap after tap never puts the card's next read off: it stays where it was asked for, and once due it is read")
+    func blankTapsNeverPutTheReadOff() {
+        var due: Date? = Self.now.addingTimeInterval(900)
+        var reads: [TimeInterval] = []
+        for after in stride(from: 0.0, through: 90, by: 10) {
+            due = CpWidgetBlankTap.nextRead(after: Self.now.addingTimeInterval(after), due: due)
+            if due == nil { reads.append(after); due = Self.now.addingTimeInterval(after + 900) }   // the read asks for its own next
+        }
+        #expect(reads == [30, 70])   // 30 s after the first tap, then 30 s after the first one that followed that read
+        #expect(CpWidgetBlankTap.nextRead(after: Self.now, due: Self.now) == nil)
+        #expect(CpWidgetBlankTap.nextRead(after: Self.now, due: Self.now.addingTimeInterval(-60)) == nil)
     }
 
     @Test("A card without a key target draws its keys off: drawn, never a tap that opens the app")
@@ -121,10 +138,11 @@ struct CpWidgetTapSourceTests {
     /// open an app (Open app: ChargePoint; the sign-in/setup pages; Hearth; Excluded chargers).
     static let viewLinks: [String: Set<String>] = [
         // (No `cpDetailsLink`: the Live Activity's keys no longer open Hearth's details, QA-109.)
+        // `cpUpdateHearthLink`: "Update Hearth", by its own words (QA-105).
         "Shared/CpCard/CpCardView.swift": ["URL(string: \"chargepoint://\")!", "cpExcludedChargersLink", "cpBrainPageLink",
-                                           "cpHearthHomeLink"],
+                                           "cpHearthHomeLink", "cpUpdateHearthLink"],
         "Shared/CpBeaconView.swift": ["URL(string: \"chargepoint://\")!", "cpBrainPageLink", "cpHearthHomeLink",
-                                      "cpExcludedChargersLink"],
+                                      "cpExcludedChargersLink", "cpUpdateHearthLink"],
         "Shared/CpConfirmStepView.swift": ["cpExcludedChargersLink"],
         "Shared/CpCard/CpWidgetEntryBody.swift": [],
     ]
@@ -179,7 +197,7 @@ struct CpWidgetTapSourceTests {
         let linkCases = cases.filter { $0.contains("Link(") }.map { String($0.split(separator: ":")[0]) }
         // Open app (ChargePoint's app) and the explicit sign-in/setup pages: by their own words.
         #expect(Set(linkCases.map { $0.trimmingCharacters(in: .whitespaces) })
-            .isSubset(of: ["case .brainPage", "case .openHearth", "case .excludedChargers"]))
+            .isSubset(of: ["case .brainPage", "case .openHearth", "case .excludedChargers", "case .updateHearth"]))
         #expect(body[..<end.lowerBound].contains("case .openApp:\n            Link(destination: URL(string: \"chargepoint://\")!)"))
         for intentCase in ["case .confirm", "case .checkAgain", "case .signIn", "case .location"] {
             let line = try #require(cases.first { $0.contains(intentCase) }, "\(intentCase) missing")
@@ -198,7 +216,10 @@ struct CpWidgetTapSourceTests {
         let read = try #require(body.range(of: "await CpProvider.fetchReporting()"))
         #expect(spend.lowerBound < kept.lowerBound && kept.lowerBound < read.lowerBound)
         // Its next reload is soon: a push folded into the blank tap's reload is read then.
-        #expect(body[kept.lowerBound..<read.lowerBound].contains("CpWidgetBlankTap.nextRead(after: .now)"))
+        #expect(body[kept.lowerBound..<read.lowerBound].contains("CpWidgetBlankTap.nextRead(after: .now, due: CpWidgetBlankTapStore.nextReadAt)"))
+        // Every draw notes when it asked for the next read, or a tap would hold it to an old one.
+        #expect(body.components(separatedBy: "completion(Timeline(").count - 1 == 2)
+        #expect(body.components(separatedBy: "CpWidgetBlankTapStore.nextReadAt = ").count - 1 == 3)
     }
 
     /// The text of the first `Button(intent: <intent>…) {` label in `source`, to its closing brace.
@@ -220,13 +241,46 @@ struct CpWidgetTapSourceTests {
         // As the ↻ label's outermost modifier it left WidgetKit no control (the tap fell through and
         // opened Hearth); anywhere in a label it loses the tap to the catcher under the card.
         let card = try Self.source("Shared/CpCard/CpCardView.swift")
-        #expect(!(try Self.buttonLabel(card, intent: "CpWidgetRefreshIntent())")).contains("invalidatableContent"))
+        #expect(!Self.drawsWaitingLook(try Self.buttonLabel(card, intent: "CpWidgetRefreshIntent())")))
         let freshness = try Self.source("Shared/BeaconFreshness.swift")
-        #expect(freshness.contains(".invalidatableContent(!isChargePoint)"), "the Beacon card's ↻ ring")
+        // The Beacon card's ↻ ring: no invalidatable content in its label, for every widget (QA-94).
+        let ring = try #require(freshness.range(of: "private var refreshLabel: some View {"))
+        let ringEnd = try #require(freshness[ring.upperBound...].range(of: "\n    }\n"))
+        #expect(!Self.drawsWaitingLook(freshness[ring.upperBound..<ringEnd.lowerBound]), "the Beacon card's ↻ ring")
         let step = try Self.source("Shared/CpConfirmStepView.swift")
         let keys = try #require(step.range(of: "ForEach(buttons, id: \\.title) { button in key(button) }"))
         let after = step[keys.upperBound...].prefix(80)
-        #expect(!after.contains("invalidatableContent"), "the step's keys")
+        #expect(!Self.drawsWaitingLook(after), "the step's keys")
+    }
+
+    /// The question fills the step down to its keys. With the waiting look on all of it, a tap just above Auto-run
+    /// sent the join (3 of 3 on the Simulator, 2026-12-23): iOS gives a tap on that look to a key close by. The title
+    /// is the question's first line, so the look stays there, far from the keys, in every phase (asking, failed too).
+    /// At the accessibility text sizes the title itself comes down to the keys (292x141): the look is on the line above it
+    /// then (QA-401), about 35 pt or more from them (calculated).
+    @Test("The question's waiting look is on its title, at the largest text on the line above, never on what reaches the keys (QA-381, QA-401)")
+    func questionWaitsOnItsTitle() throws {
+        let code = try Self.source("Shared/CpConfirmStepView.swift").components(separatedBy: "\n")
+            .map { $0.components(separatedBy: "//")[0] }.joined(separator: "\n")
+        let start = try #require(code.range(of: "private func question(messageLines: Int) -> some View {"))
+        let end = try #require(code[start.upperBound...].range(of: "\n    }\n"))
+        let question = code[start.upperBound..<end.lowerBound]
+        let title = try #require(question.range(of: "Text(title)"))
+        let message = try #require(question.range(of: "if messageLines > 0 {"))
+        #expect(question[title.upperBound..<message.lowerBound].contains(".waitingLook(!waitsAboveTitle) { CpWidgetTapCatcher() }"), "the title")
+        let above = try #require(code.range(of: "private var eyebrow: some View {"))
+        let line = code[above.upperBound..<start.lowerBound]
+        #expect(line.contains("\n        }\n        .waitingLook(waitsAboveTitle) { CpWidgetTapCatcher() }\n    }\n"), "the line above it")
+        #expect(code.contains("private var waitsAboveTitle: Bool { dynamicType.isAccessibilitySize }"))
+        #expect(code.components(separatedBy: ".waitingLook").count == 3, "on one of the two, always")
+        #expect(!code.contains("invalidatableContent"))
+        // What ticks in the question ("Confirming… 0:12") keeps the catcher it had.
+        let whole = try #require(code.range(of: ".frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)"))
+        #expect(code[whole.upperBound...].prefix(80).contains(".overlay { CpWidgetTapCatcher() }"), "the question")
+    }
+
+    private static func drawsWaitingLook(_ code: some StringProtocol) -> Bool {
+        code.contains(".invalidatableContent(") || code.contains(".waitingLook")
     }
 
     @Test("The ↻ is a refresh intent that never opens the app")

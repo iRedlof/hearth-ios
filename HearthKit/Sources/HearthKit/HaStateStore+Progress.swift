@@ -11,6 +11,9 @@ struct HaCommandState {
     var alarmOperation: AlarmOperation?
     var alarmRevision: String
     var collectionReads: [String: String]
+    var armCheck: ArmSafetyCheck?
+    var lockCheck: LockSafetyCheck?
+    var toldFailures: [String: ToldFailure]?
 
     /// Keeps a validated reply as the entity's reading, unless a newer one is already kept.
     mutating func keep(_ reading: HaStateReading) {
@@ -238,18 +241,19 @@ extension HaStateStore {
             else { return (false, .late(nil)) }
             operation.dispatchedAt = now
             state.alarmOperation = operation
+            // With the claim itself: a command that may have left never owes an alert no reading can settle.
+            if state.lockCheck?.operationID == operationID { state.lockCheck?.sends(now: now) }
+            if state.armCheck?.operationID == operationID { state.armCheck?.leaves(now: now) }
             return (true, .claimed)
         }.value
     }
 
-    /// The lock step's send may have reached HA: no Safety retry may follow it, and a Lock's
-    /// "Can't confirm" notice is deferred to its bound (`lockConfirmFollowUp`).
+    /// The lock step's send may have reached HA: no Safety retry may follow it.
     public func markLockSendUncertain(expectedScope: String, operationID: String) throws {
         _ = try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   operation.pending else { return (false, false) }
             operation.sendUncertain = true
-            operation.confirmFollowUpUntil = lockConfirmFollowUpAt(operation)
             state.alarmOperation = operation
             return (true, true)
         }
@@ -263,7 +267,7 @@ extension HaStateStore {
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   !operation.pending, operation.stepAction == .lock, !alarmRetryActive(operation, now: now),
                   operation.sendUncertain != true,
-                  [.refused, .wrongEnd, .jammed].contains(operation.outcome) else { return (false, false) }
+                  operation.outcome?.isDefiniteFailure == true else { return (false, false) }
             operation.retrying = true
             operation.retryAliveAt = now
             state.alarmOperation = operation
@@ -278,6 +282,11 @@ extension HaStateStore {
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   alarmRetryActive(operation, now: now) else { return (false, false) }
             operation.retryAliveAt = now   // a sign of life: its call is about to be in flight
+            // From here it may have been sent, even if this process dies: "wasn't sent" goes.
+            if operation.outcome == .refusedNotSent || operation.outcome == .refusedUnconfirmed {
+                operation.outcome = .refused
+                operation.error = widgetHeldLine(.lock, .refused).forms[0]
+            }
             state.alarmOperation = operation
             return (true, true)
         }.value
@@ -308,6 +317,20 @@ extension HaStateStore {
         })
     }
 
+    /// An Arm that changed nothing: the panel is in `state`, not by this tap (`armLeftWords`).
+    public func finishArmLeft(expectedScope: String, operationID: String, state left: String, now: Date = .now) throws -> HaStoreSnapshot? {
+        try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
+                  operation.pending else { return (false, false) }
+            operation.left = left
+            operation.endedAt = now
+            operation.error = armLeftWords(left, action: operation.action)
+            state.alarmOperation = operation
+            state.alarmRevision = UUID().uuidString
+            return (true, true)
+        })
+    }
+
     /// The retry ended: locked (the held line goes) or not (the held line stays, taps allowed again).
     public func endLockSafetyRetry(expectedScope: String, operationID: String, locked: Bool) throws {
         _ = try transactCommands { state -> (changed: Bool, value: Bool) in
@@ -320,21 +343,6 @@ extension HaStateStore {
             state.alarmRevision = UUID().uuidString
             return (true, true)
         }
-    }
-
-    /// Decides a Lock's deferred "Can't confirm" once, from a reading after its send: the one
-    /// caller that applied it gets the snapshot (so a notice is posted, or cancelled, once).
-    public func settleLockConfirmFollowUp(expectedScope: String, operationID: String,
-                                          reading: HaStateReading?) throws -> (HaStoreSnapshot, LockConfirmFollowUp)? {
-        let result = try transactCommands { state -> (changed: Bool, value: LockConfirmFollowUp?) in
-            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
-                  let decision = lockConfirmFollowUp(operation, reading: reading), decision != .waiting
-            else { return (false, nil) }
-            operation.confirmFollowUpDone = true
-            state.alarmOperation = operation
-            return (true, decision)
-        }
-        return result.value.map { (result.snapshot, $0) }
     }
 
     /// A widget reload's read-only check of a pending lock step (see `settleGarageStep`).
@@ -368,8 +376,8 @@ extension HaStateStore {
 func garageCloseEnding(_ operation: inout DoorOperation, outcome: WidgetHeldOutcome?, now: Date) {
     guard operation.stepAction == .garageClose, let outcome else { return }
     switch outcome {
-    case .noAnswer: operation.followUpUntil = now.addingTimeInterval(garageCloseFollowUpFor)
-    case .wrongEnd, .refused: operation.closeAlertDue = true
+    case .noAnswer, .refusedUnconfirmed: operation.followUpUntil = now.addingTimeInterval(garageCloseFollowUpFor)
+    case .wrongEnd, .refused, .refusedNotSent: operation.closeAlertDue = true
     case .jammed, .stillMoving, .notSent: break
     }
 }

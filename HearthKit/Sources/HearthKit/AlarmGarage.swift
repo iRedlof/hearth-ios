@@ -17,8 +17,8 @@ public struct AlarmGarageRow: Codable, Sendable, Equatable {
     public var actionRevision: String   // the door-command origin rendered with the button
     public var replacingOperation: String   // the pending Open/Close a Stop tap takes over
     public var commandNotice: String?   // "Didn't open · try again": why its last command failed
-    /// Its own Open / Close while it runs (progress transparency): the row's line, the key's ring
-    /// and the travel bar. Nil once its deadline passes (then `held` reads no answer).
+    /// Its own Open / Close while it runs (progress transparency): the row's line and the key's
+    /// ring. Nil once its deadline passes (then `held` reads no answer).
     public var progress: WidgetProgress?
     /// The time the step is drawn at (`WidgetProgress.drawnTime`), for its line.
     public var progressDrawnAt: Date?
@@ -249,8 +249,7 @@ public func alarmGarageStatusLines(_ garage: AlarmGarageRow) -> [String] {
     if garage.duplicateTap == true { return [garageStillMoving, "Still moving"] }
     if let held = garage.held { return held.forms }
     if let progress = garage.progress {
-        return widgetProgressForms(progress, now: garage.progressDrawnAt ?? progress.startedAt)
-            .map { $0.text(now: garage.progressDrawnAt ?? progress.startedAt) }
+        return widgetProgressForms(progress, now: garage.progressDrawnAt ?? progress.startedAt).map(\.words)
     }
     guard let notice = garage.commandNotice, !garage.pending else {
         return alarmDoorStatusLines(state: garage.state, since: garage.since, stale: garage.stale)

@@ -264,6 +264,7 @@ public struct CpBeaconView: View {
         // The Hearth Brain page in Home Assistant, by way of the app (`hearth://brain-page`).
         case .brainPage: Link(destination: cpBrainPageLink) { label() }
         case .openHearth: Link(destination: cpHearthHomeLink) { label() }
+        case .updateHearth: Link(destination: cpUpdateHearthLink) { label() }
         // Every charger excluded: Settings › ChargePoint › Excluded chargers, by way of the app.
         case .excludedChargers: Link(destination: cpExcludedChargersLink) { label() }
         case .off: label()
@@ -278,7 +279,9 @@ public struct CpBeaconView: View {
             let fit = CpBodyFit(snap: snap, width: proxy.size.width - 2 * PanelMetrics.bodyHorizontalPadding,
                                 textScale: textScale, dynamicType: dynamicType, look: look)
             ViewThatFits(in: .vertical) {
-                ForEach(Self.floorRowChoices, id: \.self) { rows in rightColumn(floorRows: rows, fit: fit) }
+                ForEach(bodyChoices(fit), id: \.self) { choice in
+                    rightColumn(floorRows: choice.floorRows, header: choice.header, fit: fit)
+                }
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             .cpProbeBox("body", room: true)
@@ -286,19 +289,30 @@ public struct CpBeaconView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    /// Most floors first; the last choice is used even when it does not fit.
+    /// Most floors first; the last choice is used even when it does not fit. A setup card has no floors: its header
+    /// gives way instead (`CpSnapshot.headerForms`).
     private static let floorRowChoices = [5, 4, 3, 2, 1]
+    private struct BodyChoice: Hashable { let floorRows: Int; let header: CpHeaderForm }
+    private func bodyChoices(_ fit: CpBodyFit) -> [BodyChoice] {
+        let headers = fit.headerForms(snap, smallPrint: look.smallPrint)
+        guard headers.count > 1 || headers.first != .full else {
+            return Self.floorRowChoices.map { BodyChoice(floorRows: $0, header: .full) }
+        }
+        return headers.map { BodyChoice(floorRows: 1, header: $0) }
+    }
     /// The least room kept between the header, the detail and the keys.
     private static let detailGap: CGFloat = 2
 
-    private func rightColumn(floorRows: Int, fit: CpBodyFit) -> some View {
+    private func rightColumn(floorRows: Int, header: CpHeaderForm, fit: CpBodyFit) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // The account sits at the foot of the rail now (Android's place for it).
-            BeaconPanelHeader(title: snap.site, kind: Self.kind, checked: panelCheckedTime(snap.checkedAt),
+            BeaconPanelHeader(title: snap.site, kind: Self.kind,
+                              checked: header == .full ? panelCheckedTime(snap.checkedAt) : nil,
                               ink: surfaceInk)
-                .freshness(inFlight: snap.working, shown: snap.showsFreshness,
-                           checkFailed: snap.stale && snap.setupSentence == nil)
-                .fitted(title: fit.headerTitle(snap, smallPrint: look.smallPrint))
+                .freshness(inFlight: snap.working, shown: snap.showsFreshness && header != .bare,
+                           checkFailed: snap.showsFailedCheck)
+                .fitted(title: fit.headerTitle(snap, form: header, smallPrint: look.smallPrint))
+                .cpProbeBox("header-\(header.rawValue)")
             // A container even when there is no detail, so the keys stay at the foot.
             VStack(alignment: .leading, spacing: 0) { detail(floorRows: floorRows, fit: fit) }
                 .cpProbeBox("detail")

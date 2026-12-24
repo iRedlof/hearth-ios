@@ -5,7 +5,7 @@ import os
 // pattern brought to the Home Assistant widget keys:
 // - the tapped key shows a moving ring at once (a timer-driven ring: WidgetKit animates nothing else);
 // - the step is named ("Opening garage…"); from 3 s the line says what it waits for ("Waiting for
-//   the door sensor…"); from 10 s it also counts up from the tap;
+//   the door sensor…"). No running seconds: iOS gives a tap on them to a key close by (QA-370);
 // - it closes only onto the state Home Assistant reports, never before;
 // - a failure, or no answer by the action's deadline, is held in place with the key that fixes it:
 //   Check again re-reads only; Try again re-sends exactly one command.
@@ -18,7 +18,7 @@ public enum WidgetProgressAction: String, Sendable, CaseIterable, Codable {
 
 /// How long an action usually takes, and when it is given up as no answer.
 public struct WidgetProgressTiming: Sendable, Equatable {
-    /// The usual time (the garage's travel bar fills over it).
+    /// The usual time.
     public let expected: TimeInterval
     /// Nothing confirmed by then: no answer.
     public let deadline: TimeInterval
@@ -30,8 +30,6 @@ public struct WidgetProgressTiming: Sendable, Equatable {
 
 /// From this long after the tap the line says what it waits for.
 public let widgetProgressWaitingAfter: TimeInterval = 3
-/// From this long after the tap it also shows how long it has been.
-public let widgetProgressElapsedAfter: TimeInterval = 10
 /// A failed Unlock's Try again is offered this long after the failure (security review of Android #61).
 public let unlockRetryWindow: TimeInterval = 30
 
@@ -145,7 +143,7 @@ extension WidgetProgressAction {
 
 /// What a step draws now.
 public enum WidgetProgressPhase: Equatable, Sendable {
-    /// The command runs: the ring, the named step, the waiting line, the elapsed hint.
+    /// The command runs: the ring, the named step, the waiting line.
     case working
     /// Nothing confirmed by the deadline: no answer, with Check again.
     case noAnswer
@@ -157,28 +155,12 @@ public enum WidgetProgressLine: Equatable, Sendable {
     case named(String)
     /// From 3 s: what it waits for ("Waiting for the door sensor…").
     case waiting(String)
-    /// From 10 s: the same, with the time since the tap counting up from the date.
-    case waitingSince(String, Date)
 
-    /// The words before any time.
     public var words: String {
         switch self {
-        case .named(let words), .waiting(let words), .waitingSince(let words, _): words
+        case .named(let words), .waiting(let words): words
         }
     }
-
-    /// The line with its time as it reads at `now` ("Waiting for the lock… 0:12"), for measuring
-    /// and for VoiceOver; the widget draws the time as a ticking timer instead.
-    public func text(now: Date) -> String {
-        guard case .waitingSince(let words, let since) = self else { return words }
-        return words + " " + widgetElapsed(now.timeIntervalSince(since))
-    }
-}
-
-/// "0:12", "1:05": minutes and two-digit seconds, rounded down, never negative.
-public func widgetElapsed(_ interval: TimeInterval) -> String {
-    let seconds = max(0, Int(interval.isFinite ? interval : 0))
-    return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
 }
 
 /// One running command's progress, drawn from the store's pending operation.
@@ -202,7 +184,6 @@ public struct WidgetProgress: Codable, Equatable, Sendable {
 
     public func line(now: Date) -> WidgetProgressLine {
         let age = now.timeIntervalSince(startedAt)
-        if age >= widgetProgressElapsedAfter { return .waitingSince(action.waitingLine, startedAt) }
         return age >= widgetProgressWaitingAfter ? .waiting(action.waitingLine) : .named(action.word(name: name))
     }
 
@@ -210,36 +191,30 @@ public struct WidgetProgress: Codable, Equatable, Sendable {
     public func shortLine(now: Date) -> WidgetProgressLine {
         let age = now.timeIntervalSince(startedAt)
         let short = WidgetProgressAction.shortWaitingLine
-        if age >= widgetProgressElapsedAfter { return .waitingSince(short, startedAt) }
         return age >= widgetProgressWaitingAfter ? .waiting(short) : .named(action.keyWord)
     }
 
     /// The pressed key's ring fills from the tap to the deadline (`ProgressView(timerInterval:)`).
     public var ring: ClosedRange<Date> { startedAt...deadline }
-    /// The garage's travel bar fills over the usual time.
-    public var travel: ClosedRange<Date> { startedAt...startedAt.addingTimeInterval(action.timing.expected) }
 
-    /// The widget entries a working step needs after `now`: its line changes at 3 s and 10 s, and
-    /// no answer at the deadline. Timer texts tick by themselves between them; these are entries
-    /// of one timeline, not reloads.
+    /// The widget entries a working step needs after `now`: its line changes at 3 s, and
+    /// no answer at the deadline. These are entries of one timeline, not reloads.
     public func redrawDates(now: Date) -> [Date] {
-        [widgetProgressWaitingAfter, widgetProgressElapsedAfter, action.timing.deadline]
+        [widgetProgressWaitingAfter, action.timing.deadline]
             .map { startedAt.addingTimeInterval($0) }
             .filter { $0 > now }
     }
 }
 
 /// A working step's line forms, longest first: the full line, its short form, then the short
-/// form's first word ("Waiting for the lock… 0:12", "Confirming… 0:12", "Confirming…").
+/// form's first word ("Unlocking front door…", "Unlocking…"; "Waiting for the lock…", "Confirming…").
 public func widgetProgressForms(_ progress: WidgetProgress, now: Date) -> [WidgetProgressLine] {
     let full = progress.line(now: now), short = progress.shortLine(now: now)
     let firstWord = short.words.split(separator: " ").first.map(String.init) ?? short.words
     var forms = [full]
     if short != full { forms.append(short) }
-    // The first word alone, unless it is already the whole short form (a timed one never is).
-    var timed = false
-    if case .waitingSince = short { timed = true }
-    if timed || firstWord != short.words { forms.append(.named(firstWord)) }
+    // The first word alone, unless it is already the whole short form.
+    if firstWord != short.words { forms.append(.named(firstWord)) }
     return forms
 }
 
@@ -259,6 +234,17 @@ public enum WidgetHeldOutcome: String, Codable, Sendable, CaseIterable {
     /// sent", with Check again; after the re-read the card's normal keys come back. "No answer" is
     /// only for a command that was sent and not confirmed.
     case notSent
+    /// Home Assistant answered 401 while the sign-in is good, and a read shows nothing changed (QA-193). The
+    /// card says "wasn't sent"; for safety it is a refusal like any other: a Close's alert is owed, and Lock's
+    /// approved retry (F-59) runs.
+    case refusedNotSent
+    /// The same 401, and nothing read says whether it went: the words of no answer, and for safety a refusal.
+    case refusedUnconfirmed
+
+    /// The words are "wasn't sent · Check again".
+    public var saysNotSent: Bool { self == .notSent || self == .refusedNotSent }
+    /// A definite failure, for the safety alerts.
+    public var isDefiniteFailure: Bool { [.refused, .wrongEnd, .jammed, .refusedNotSent, .refusedUnconfirmed].contains(self) }
 }
 
 /// What a held line's key does.
@@ -296,13 +282,13 @@ public func widgetHeldLine(_ action: WidgetProgressAction, _ outcome: WidgetHeld
     let title: String
     let key: WidgetHeldKey
     switch outcome {
-    case .noAnswer:
+    case .noAnswer, .refusedUnconfirmed:
         return WidgetHeldLine(forms: [action.noAnswerTitle + widgetSeparator + widgetCheckAgain,
                                       action.noAnswerTitle, widgetNoAnswer], key: .checkAgain)
     case .stillMoving:
         return WidgetHeldLine(forms: [action.stillMovingTitle + widgetSeparator + widgetCheckAgain,
                                       action.stillMovingTitle], key: .checkAgain)
-    case .notSent:
+    case .notSent, .refusedNotSent:
         // The row already names its door, so the narrowest rows may drop the action word.
         return WidgetHeldLine(forms: [action.notSentTitle + widgetSeparator + widgetCheckAgain, action.notSentTitle,
                                       widgetNotSent], key: .checkAgain)
@@ -341,12 +327,22 @@ public enum WidgetSendFailure: Equatable, Sendable {
     case deliveryUnknown
     /// Stopped by its dispatch deadline before the request went (`WidgetNotSent`): never sent.
     case notSent
+    /// Home Assistant answered 401, whether or not the sign-in could be renewed (QA-193, QA-292): it may have begun, so a
+    /// read decides. "Wasn't sent" once that read agrees, "No answer" without one.
+    case refusedNotSent
 }
 
 public func widgetSendFailure(_ error: Error) -> WidgetSendFailure {
     if error is WidgetNotSent { return .notSent }
+    if let ha = error as? HaError, ha.message == HaClientText.notSent || haAnswered401(ha) { return .refusedNotSent }
     if let ha = error as? HaError, (400..<500).contains(ha.code) { return .refused(ha.message) }
     return .deliveryUnknown
+}
+
+/// Home Assistant answered 401. It can come after the change already began, a permission missing inside its
+/// template, so on its own it never says the command did nothing (QA-193).
+public func haAnswered401(_ error: any Error) -> Bool {
+    haSignedOut(error) || (error as? HaError).map(haRefusedThoughSignedIn) == true
 }
 
 /// A step's command is sent within this long after its preflight read ends (roadmap "Dispatch
@@ -482,7 +478,7 @@ public func widgetSendClassifying(_ send: () async throws -> Void, unknown: () a
     } catch {
         if Task.isCancelled { throw CancellationError() }
         switch widgetSendFailure(error) {
-        case .refused, .notSent: throw error
+        case .refused, .notSent, .refusedNotSent: throw error
         case .deliveryUnknown: await unknown()
         }
     }
@@ -490,11 +486,30 @@ public func widgetSendClassifying(_ send: () async throws -> Void, unknown: () a
 
 /// Whether Safety alerts' existing background retry for an Alarm action may run: only for an Arm
 /// (the safe direction), never for Disarm (ruling F-63: a disarm only ever comes from the user's
-/// own authenticated tap, as Unlock), and never after a send of unknown delivery.
+/// own authenticated tap, as Unlock), never after a send of unknown delivery, and
+/// never after a 401 (QA-193: only Lock's retry may follow one).
 public func alarmSafetyRetryApplies(_ result: AlarmActionResult, action: String, sendUncertain: Bool,
                                     enabled: Bool) -> Bool {
     guard AlarmAction(rawValue: action)?.isArm == true else { return false }
     return enabled && !sendUncertain && (result == .rejected || result == .unconfirmed)
+}
+
+/// How an Arm that was rejected before anything was sent ends, by what the panel read.
+public enum ArmNeverSent: Equatable, Sendable {
+    /// Going off: said on the card, no alert follows.
+    case left(String)
+    /// Someone else armed it, or it has no such mode: "Arm wasn't sent".
+    case notSent
+    /// Unreadable: Safety alerts' retry may still send it.
+    case unread
+}
+
+public func armNeverSent(_ state: String?) -> ArmNeverSent {
+    switch state {
+    case nil, "unknown"?, "unavailable"?: .unread
+    case "triggered"?: .left("triggered")
+    default: .notSent
+    }
 }
 
 /// The rail's words for an Alarm action whose send's delivery is unknown and that HA never
