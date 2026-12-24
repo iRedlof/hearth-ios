@@ -96,6 +96,30 @@ import Testing
         #expect(try push.contentState() == Self.inLine)
     }
 
+    /// QA-429: a start or an update after the offer's deadline carries no stale date, never the past one
+    /// (`CpLiveContent.sentStaleDate`, the phone's own rule); one still to come goes out unchanged.
+    @Test(arguments: [-30.0, 0, 1, 900]) func aPastDeadlineIsNeverSentAsTheStaleDate(_ left: TimeInterval) async throws {
+        var card = Self.offer
+        card.deadline = t0.addingTimeInterval(left)
+        let wanted = left > 0 ? Int(t0.timeIntervalSince1970 + left) : nil
+        let starts = try await Self.ready(PushFixtures.device())
+        defer { starts.cleanup() }
+        await starts.center.enqueue(.liveStart(card, accountName: nil), for: PushFixtures.deviceA)
+        await starts.center.drain()
+        let start = try #require(starts.apns.sent.first)
+        #expect(start.event == "start")
+        #expect(start.aps["stale-date"] as? Int == wanted)
+        #expect(try start.contentState() == card, "the card still says when its time ran out")
+
+        let updates = try await Self.ready(Self.phone)
+        defer { updates.cleanup() }
+        await updates.center.enqueue(.liveUpdate(card, alert: nil, urgent: true), for: PushFixtures.deviceA)
+        await updates.center.drain()
+        let update = try #require(updates.apns.sent.first)
+        #expect(update.event == "update")
+        #expect(update.aps["stale-date"] as? Int == wanted)
+    }
+
     @Test func startWithNoAccountNameLeavesItOut() async throws {
         let h = try await Self.ready(PushFixtures.device())
         defer { h.cleanup() }
