@@ -1130,6 +1130,17 @@ struct CardDisarmTests {
         // How it ended goes on record, and to iOS, only once those from before it have had their time.
         let told = stuckArm ? phone.runs : phone.ownRuns
         #expect(try told.check() != nil)
+        guard !stuckArm else {
+            // The looks for that Arm can take a busy Mac the whole 2 s, so here no time decides: iOS answers only after the looks (QA-422).
+            card.alertsHave = .seconds(600)
+            let end = Task { await card.ended(confirmed: true) }
+            for _ in 0..<200 where try told.check() != nil { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(try told.check() != nil, "its end waits for them")
+            phone.iosHangs = false
+            await end.value
+            #expect(try told.check() == nil)
+            return
+        }
         let end = Task { await card.ended(confirmed: true) }
         for _ in 0..<4_000 where try told.check() != nil { try await Task.sleep(for: .milliseconds(5)) }
         let after = tapped.duration(to: .now)
