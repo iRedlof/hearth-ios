@@ -89,7 +89,7 @@ RULES = [
     ("Panels/BeaconPanelMore.swift", ["W-ALL-MORE"]),
     ("Panels/BeaconPanelPrompt.swift::BeaconPanelPrompt.body", ["W-ALL-SETUP"]),
     ("Panels/BeaconPanelPrompt.swift::BeaconPanelPrompt.key::key-face", ["W-ALL-SETUP", "W-ALL-TAPTO"]),
-    ("Panels/BeaconTilePanelView.swift", ["W-FAV-TILE", "W-QUICK-TILE", "W-TILE-UNAVAIL"]),
+    ("Panels/BeaconTilePanelView.swift", ["W-FAV-TILE", "W-QUICK-TILE", "W-TILE-MOVED", "W-TILE-UNAVAIL"]),
     ("Panels/LightsHeader.swift", ["W-LIGHTS-TITLE", "DL-LIGHTS"]),
     ("Panels/LightsPagedPanelView.swift", ["W-LIGHTS-TILE", "W-LIGHTS-TILE-PENDING"]),
     ("Panels/LightsPager.swift", ["W-LIGHTS-PAGE", "W-ALL-DISABLED"]),

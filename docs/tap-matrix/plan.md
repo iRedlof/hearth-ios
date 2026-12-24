@@ -262,9 +262,16 @@ time: the app's own, once, after it came forward; a ↻ key's own, once. `sympto
 lists every tap that sent or opened something (`sentOrOpened`); `check_record.py` judges that list again from
 `cases.json` at the tested commit.
 
+**A send is judged with its target.** Every case that sends names the device (and the step's temperature or the mode), a rule for
+several keys names each key's own command, and a tile's on or off comes from its own words. Accept, snooze, rejoin, still, done and stop
+must name the charger or session the made-up brain shows at that moment (`charger`, written by the stub). The right service at another
+lock, cover, light, thermostat or charger fails, and a case that names no device can't pass. The record and the gate judge
+each pass again from its stored facts (`calls`, `chargers`); a pass without them is refused.
+
 **Nothing falls between two cases.** Each case starts at the exact place in the log where the last read ended. Whatever
 was sent after a verdict is recorded as a failure of that tap's row ("after its verdict"); each launch the harness made
-since may re-check the plugs once.
+since may re-check the plugs once. A method's last tap has no next case: the log stays open for it as long as for any tap
+before it in that method, from its verdict to the next case of its group, and at least 12 s, as long as a send is waited for.
 
 **A widget is found by its own identity.** The marker finds candidates; all of the group's `identity` must be drawn in
 one of them, and only one. Two that match is a fault. Apple's Batteries has our title but no ↻; Quick's "All lights
@@ -284,6 +291,90 @@ Other rules:
 
 Estimated time is ~60–90 min. One seed serves every no-op and text case of a stage; it is re-seeded
 only after a state-changing tap. The first run measures the real number.
+
+### 4.1 Split over GitHub's Macs, and this one (`.github/workflows/tap-matrix-sim.yml`)
+
+The same Simulator steps on GitHub-hosted `xcode-27` runners, in parallel shards, and optionally on the shared Mac for
+some surfaces, all on **one build**.
+
+**We test what we ship.** The one build comes from the Xcode that builds the release: `release-xcode.json` pins it
+(27.0, 27A266a), `ios-release.yml` must use it in every macOS job, and the gate refuses a record whose build came from
+another. The tests are *run* by the shared Mac's Xcode (27.3), on both sides. The record names both. One difference stays
+and is in every record: tested is a Debug build for the Simulator, shipped is a signed Release build for iPhone.
+So `run.sh` alone on the Mac, which builds with the Mac's Xcode, is for trying things. It says so at its start, and
+a recorded run is refused there. **No release counts on a Mac run's own record**, whatever built it: `check_record.py`
+takes one only with `--pr-proof`, as one PR's own proof, and the release workflow refuses that option. To move the release to another Xcode, change `ios-release.yml` and the pin together.
+
+**A run**
+1. Dispatch the workflow at the commit, with `record`, `shards` and `mac` (what the Mac runs: surfaces, `cp-lock,cp-island,cp-compact`, or single methods, `testLiveActivity01`).
+   - **plan** picks run.sh's methods (`test_ci.sh` proves they are the same) and gives each to exactly one part. The
+     Mac's share also gets the self-tests: it is the same build, so they hold for every part.
+   - **build** makes the one build, bound to the commit and hashed.
+   - **shard k/N** tests it, in 6 chunks, and uploads everything it has after each. At most 4 run at once.
+2. When the shards are done and their results looked at: `mac_parts.sh <run id>` on the Mac, in a worktree at the same
+   commit. The plan has cut the Mac's share into parts of about 45 minutes, before the first tap; each is a
+   `run.sh --part <run id>:<k>` of its own, which downloads that build, never makes one, and makes its own Simulator. The
+   self-tests are in the first part, and no other starts until they passed. A part that was stopped is repeated whole and none
+   of its passes count; one that ran to its end is run again only by the closed list below. 45 minutes is how the plan sizes a
+   part: nothing stops one at that time. `run-first.json`, if it is there, names methods whose parts come first (what has no
+   result yet, so that a surprise shows while there is time); it changes the order only. Then `publish_part.sh <run id>` hands every attempt of every part over, on one branch.
+3. Dispatch the workflow again at the same commit, with `join` (the first run) and `mac_part` (the commit
+   publish_part.sh printed). It joins the parts, writes the record and signs it.
+4. `fetch_ci_record.sh <the joining run>`, and the usual record-only PR.
+Without `mac`, step 1 writes the record itself and steps 2 and 3 fall away.
+
+**What counts.** `ci_assemble.py` lists the join's rules; any of them broken fails the record. In short: one commit, one
+build, one Xcode that runs it, one iOS build (27.0, named in `sim_session.sh`), one device; every part there, finished once.
+No rule there judges a tap: that stays the harness's and `record.py`'s, over all the parts together.
+
+**When something is dropped.** A shard's job says whether the shard *ran*. A red tap doesn't fail the job, it fails the
+record. So "Re-run failed jobs" repeats only what GitHub dropped or somebody stopped, and the finished shards are kept.
+A failure in a stopped attempt stays, whatever the next attempt finds: a failed tap (also in the method that was cut
+short), a method that exited with an error, a watchdog stop, a missing or broken file. Only a clean stop can be run
+again, and both attempts are kept. A finished part run again fails the record,
+except by the rule below. Which attempts ran comes from GitHub's own
+list of jobs, not from what was uploaded: a chunk that ended without its upload fails the record. The one thing that
+can't be known: what a machine that died found since its last upload.
+
+**Repeating a finished part of the Mac's** (`repeats.py`; never a hosted shard). Only when everything that failed in it is one
+of these, where the harness never got to judge the case: one of its two texts for a tap window that was missed, or a test home
+that refused its stage. The code decides, from the stored results. A card that isn't on the Home Screen, a key that isn't
+there, a card that doesn't come back to its base, an alert, a late command, a crash, a self-test, or anything new is a failure, and one failure
+stops the repeat. So does a missed window whose taps before it didn't send exactly what the case declares for them: more, less,
+or nothing (an unread log looks like nothing). The part is repeated whole, at
+most twice, and the reasons are written before its first tap (`repeat.json`). The joining run works them out again. The
+record keeps every attempt, and the gate's summary names each repeat and its reasons.
+
+**A machine that isn't usable.** Some of GitHub's Macs never settle once a Simulator is booted (actions/runner-images#15553).
+`machine_check.sh` is each shard's first step: one Simulator, started once the machine itself is calm (or after 10 min), the load looked at up to 40 times, a minute or more apart. If the load isn't
+at 40 or under twice in a row (a first value, to be set from the samples it keeps), the shard ends as NOT RUN: no chunk
+starts, so there is nothing to judge, and "Re-run failed jobs" gives it another machine. Each method starts the Simulator again
+and sets the load off again, so `settle.sh` waits by the same limit before each method's tests start, outside the method's
+60 min, and `ci_plan.py` warns of a shard that wouldn't fit in its job with every wait at its longest. A machine that doesn't get
+calm ends the shard there: that method is NOT RUN, with no result. Each look is kept (`settle.jsonl`), and then the load as the tests start and
+every 30 s while they run, to set beside each result's time. This Mac doesn't wait.
+
+**A new run never clears an old one.** `ci_runs.py` lists every other run of the workflow at the commit, from GitHub, and
+the record names each with its result; the gate asks GitHub again. A run that was cancelled, had no machine, or whose
+taps the harness couldn't judge is only listed, those taps by name. One with a failed tap or self-test, whose findings are lost, or that is
+still going, stops the release. For the first two a written reason can answer, in `releases/ios/<sha>.reasons.json`
+beside the signed record, in the same PR:
+`{"<run id>": {"attempt": 1, "failed": ["exactly what the gate names"], "reason": "why it isn't the app", "reviewer": "who"}}`.
+A record-only commit holds those two files, and the release conditions' proof (§5.2), and nothing else. This Mac's own runs aren't on GitHub: `run.sh` keeps each
+in a folder of its own, and a part takes that list along. A record made on GitHub alone says "local runs not listed".
+A void run (its Xcode was swapped under it) is never a pass, and what it had found before the swap is a failure like any other.
+What this can't see: a run deleted on GitHub before the record was made; the runs of another commit with the same content
+(an empty commit starts with no history); this Mac's runs from before it kept that list.
+
+**What the gate trusts.** `check_record.py` re-verifies a record's committed bytes against GitHub (`ci_provenance.py`): its
+attestation, from this workflow at that commit, for the run and attempt that signed it; that run; and the run whose shards
+it holds, with exactly the record's shard jobs (by id), each successful, each and the build on GitHub's own machines. The
+Mac's part is the Mac's own word, tied to the one build by its hashes and taken only from the head of the branch made for
+that run (`tap-matrix-part/<run>`, kept until the release). Such a record is called what it is, a Mac run on GitHub's
+build: it and the gate's summary start with how many of its cases ran where (`ranOn`, counted from the results), and `--require-attested` refuses it.
+
+**Times** (measured: trial run 50860636663, 2026-12-21, and this Mac's kept runs). A method costs about 6 min of restart and
+start-up hosted, about 1 min on the Mac, besides its taps. A full run is about 9 h of taps and waits.
 
 ## 5. The pass record, and gating `ios-release.yml`
 
@@ -315,11 +406,15 @@ It is written only by `run.sh`, and **never overwritten** (atomic `ln`, like the
 This mirrors the brain's `ha/releases/<version>.json` and `promotion-gate.yml` pattern.
 
 - **Delivery.** The record for commit X lands through a record-only PR, so main becomes X → Y, where Y
-  adds only `releases/ios/X.json`.
+  adds only `releases/ios/X.json`, `releases/ios/X.reasons.json` where an earlier run needs a reason (§4.1), and
+  `releases/ios/X.conditions.json` where X has `docs/tap-matrix/release-conditions.json`: cases the record doesn't hold, each
+  proven once on the record's own build. The proof carries the stand-in home's raw log; the gate counts and times
+  the commands in it itself (`conditions.py`) and refuses without them. It is made on our own Mac, GitHub attests nothing of it,
+  and the summary says so.
 - **The gate.** A new first step in the `test` job of `.github/workflows/ios-release.yml`, named
   "Tap-matrix pass record", runs `scripts/tap-matrix/check-record.sh "$GITHUB_SHA"`. It finds the record
   R whose `sha` is either `GITHUB_SHA` itself, or an ancestor X with `git diff --name-only X
-  GITHUB_SHA` ⊆ `releases/ios/*`. Then it validates R with jq:
+  GITHUB_SHA` ⊆ those two files. Then it validates R with jq:
   - `result=passed`, `failed=0`, `unmapped=0`;
   - `table.sha256` equals the table at `GITHUB_SHA`;
   - the row count equals the table's;
@@ -439,3 +534,29 @@ lands, a release's job summary prints every substitute with its sign-off, so a r
 - I9: every EDGE point is tapped (no cap).
 - I10: refused, busy and inPlace need positive evidence (the words drawn, or the send); the lint
   refuses them without it.
+
+### 10.3 Near a key (QA-177, 2026-12-22)
+
+- A group's `near` rules (cases.py `NEAR`) tap by geometry (`NearPoints`, self-test testSelfNear):
+  `reading` (each reading within 20 pt of a key, or the closest one, at its point closest to the key),
+  `sweep` (set distances outside the key) and `edges` (2 pt inside its edges). A rule that finds nothing
+  to tap fails. The DISCOVERY line lists every element's frame, so a result gives each key's size.
+- The frames are the accessibility frames. A key whose touch area is grown reports the grown frame, so its
+  edge taps then prove the grown area, which holds the drawn key.
+- Before each tap: the stub's log is quiet for 3 s, and the key is where it was when the point was chosen (else
+  NOT TAPPED, a failure). A no-op tap then sends nothing, reads nothing (beside ↻ that is what to catch) and, on a
+  build whose card has a catcher, adds exactly one to the catcher's count. An edge tap needs its own key's
+  command: service, entity and, for − / +, the temperature one step down or up.
+- Every point off a key expects one answer: no key acts, not even the nearest (no tile's area reaches past its drawing,
+  so the 6 pt between two tiles is the catcher's). Its result names the nearest key by the measured frames, both at a tie.
+- `proofOnly` groups run only when `--only` names them, never in a full run. `near_proof.py plan main|head|repeat`
+  prints the list; `near_proof.py verdict` judges the results: any failed tap in any pass fails, no majority; so does a method
+  that didn't finish, or a planned tap missing from any pass.
+- Passes: safety keys' readings and edges 5, sweeps 3; everything else 3, 3 and 1; 5 wherever main sent a command.
+- Before the merge (coordinator, 2026-12-22): `plan gate` on the fix (every card with a lock, garage, alarm or
+  thermostat key, and Lights; the readings three times, each key at 2 and 11 pt and inside its top and bottom edge once)
+  and `plan gate-main` on main, one point a card. The other cards are tapped by the next full run: every reading
+  once and each key at 7 pt and inside its top and bottom edge. The rest of the repeats stays available.
+- The whole proof: `plan main` on main, `plan head` and `plan repeat --main <main's results>` on the fix. Main must
+  show Lights' time and the square's "68°" sending; if it doesn't, a pass on the fix proves nothing.
+- Not covered: Live Activities and the Lock Screen (their cards expose no text frames).

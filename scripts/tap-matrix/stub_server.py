@@ -12,24 +12,37 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
 - Hearth Brain at /api/hearth_brain/<instance>/phone/…: `snapshot` answers the current stage's
   snapshot (`<data>/stages/<id>.json`, its times moved to now); `command` answers 202 with the request
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
-- Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost][, "after": {command: stage id}][, "ha": 401]
-  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|hang][, "confirmAfter": <seconds until a switched entity reads so>]} or {"probe": <http code>} (the brain
+- Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost|hidden][, "after": {command: stage id}][, "ha": 401]
+  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang|late|late-fail][, "home": "big"][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>][, "readHold": <seconds from the next read until any read is answered>]
+  [, "lateReads": {"from", "until", "for"}][, "afterService": {service: {entity_id: {"state"}}}]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
   [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
 
 Every request is logged (Authorization redacted) to memory and to --log as JSONL.
 Standard library only; run with `python3 -I`.
 """
-import argparse, datetime, json, os, re, ssl, subprocess, sys, threading, time
+import argparse, copy, datetime, json, os, re, ssl, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 LOCK = threading.Lock()
 LOG = []
+# What a linked account's snapshot says beside the card (the brain's SnapshotDTO, SettingsSnapshotJSON), and its site's chargers. Without
+# `settings` the app draws none of the account's rows (CpBrainAccountSettings). Every stage post starts from these again. No `fullSpeedOnly`:
+# this brain has it turned off, leaves it out and refuses it (FullSpeedPolicy, F-44), so the app draws no such switch; test_cases.sh checks that.
+SETTINGS = {"acceptMode": "rightAway", "watchOnly": True, "historyDays": 30,
+            "alerts": {"offer": True, "accepted": True, "snoozed": False, "second": True, "move": True},
+            "location": {"id": "loc-00000000fa4e0001", "name": "Harbor Garage"}, "excludedChargers": [], "avoidShared": False, "includeShared": [],
+            "sharedExcluded": [], "sharedCheckedAt": None, "zeroIncluded": False}
+CHARGERS = [{"deviceId": 14, "name": "HBR7-14", "level": "P1", "ports": 1, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": False, "shared": None},
+            {"deviceId": 15, "name": "HBR7-15", "level": "P1", "ports": 2, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": True, "shared": None}]
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "posts": 0, "link": None, "lost": {}}
+         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldFrom": 0, "heldUntil": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "kept": [], "home": None,
+         "lateReads": None, "afterService": {}, "goodnightAt": None}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
+TARGETED = ("accept", "snooze", "rejoin", "still", "done")   # CpBrainCommandRequest.targetedWords
+SERVICE_LATE_S = 5.0   # late, late-fail: a slow script; under the app's 10 s wait. The engine's `serviceLate` is the same
 SERVICE_HANG_S = 90   # longer than any widget's own hold (it must give up first)
 DELAY = float(os.environ.get("STUB_DELAY", "2"))
 SLOW = 50.0
@@ -69,6 +82,16 @@ def shift(obj, delta, around):
     return obj
 
 
+def charger(body):
+    """Whether a command names the charger or session the brain shows now: "right", "wrong", or "none" (it names none).
+    Accept, snooze, rejoin, still and done name the snapshot's `target`, Stop its `stopTarget`; no other command names any."""
+    word, named = body.get("command"), body.get("target")
+    if named is None:
+        return "none"
+    shown = (current_snapshot() or {}).get({"stop": "stopTarget"}.get(word, "target" if word in TARGETED else ""))
+    return "right" if isinstance(shown, dict) and named == shown else "wrong"
+
+
 def record(entry):
     with LOCK:
         entry["seq"] = len(LOG) + 1
@@ -89,7 +112,7 @@ def load_stage(stage_id):
         # every read moved the offer's startMs each time, so every read was a "changed card" and the
         # widget rightly dropped its open step). Like a real brain, an unchanged state reads the same;
         # only `now` moves, so countdowns count down.
-        STATE.update(stage=stage_id, snapshot=snapshot, exportNow=parse_iso(snapshot["now"]), probe=200, rows=[], lost={},
+        STATE.update(stage=stage_id, snapshot=snapshot, exportNow=parse_iso(snapshot["now"]), probe=200, rows=[], lost={}, kept=[], settings=copy.deepcopy(SETTINGS),
                      commandMode="ok", ha=200, delta=time.time() - (parse_iso(snapshot["now"]) or time.time()))
     return True
 
@@ -97,13 +120,170 @@ def load_stage(stage_id):
 def current_snapshot():
     with LOCK:
         snap, export_now, rows = STATE["snapshot"], STATE["exportNow"], [dict(r) for r in STATE["rows"]]
-        delta = STATE.get("delta", 0.0)
+        delta, settings = STATE.get("delta", 0.0), copy.deepcopy(STATE["settings"]) if STATE["link"] == "bound" else None
     if snap is None:
         return None
     body = shift(snap, delta, export_now or time.time())
     body["now"] = now_iso()
     body["requests"] = rows
+    if settings is not None:   # the linked account; its run is what the stage's own card says
+        phone = snap.get("phone") or {}
+        waitlist = (phone.get("state") or {}).get("waitlist") or {}
+        body.update(settings=settings, account={"hint": "r•••@example.com", "paused": False, "idle": False},
+                    run={"active": waitlist.get("kind") == "inLine", "auto": (phone.get("display") or {}).get("autoOn") is True})
     return body
+
+
+def hold_read():
+    """`readHold`: from the first read after the stage post, no read is answered for that long; the ones after it as ever."""
+    with LOCK:
+        if STATE["readHold"]:
+            now = time.time()
+            STATE["heldFrom"], STATE["heldUntil"], STATE["readHold"] = now, now + STATE["readHold"], 0
+        left = STATE["heldUntil"] - time.time()
+    if left > 0:
+        time.sleep(left)
+
+
+def hold_late(path):
+    """`lateReads` {"from", "until", "for"}: a read asked for between so many seconds after a Goodnight run began waits that long for its
+    answer, and the log says so: an old answer that comes late (N-GOODNIGHT: a run longer than the 30 s iOS gives an action)."""
+    with LOCK:
+        late, began = STATE["lateReads"], STATE["goodnightAt"]
+    age = time.time() - began if began else -1
+    if late and late["from"] <= age < late["until"]:
+        record({"kind": "control", "lateAnswer": path, "asked": round(age, 1), "held": late["for"]})
+        time.sleep(late["for"])
+
+
+def after_service(name):
+    """`afterService` {service: {entity: {"state", ..., "in": seconds}}}: what the house reads from that call on (a garage that says it is
+    closing), or from so many seconds after it (a door opened after the Arm). Never into a later stage."""
+    def change(eid, to):
+        with LOCK:
+            same = STATE["posts"] == post
+            if same:
+                STATE["haPatch"] = {**STATE["haPatch"], eid: dict(STATE["haPatch"].get(eid, {}), **to, since=now_iso())}
+        if same:
+            record({"kind": "control", "afterService": name, "now": {eid: to}})
+    with LOCK:
+        changes, post = STATE["afterService"].get(name) or {}, STATE["posts"]
+    for eid, to in changes.items():
+        now = {k: v for k, v in to.items() if k != "in"}
+        if to.get("in"):
+            timer = threading.Timer(to["in"], change, (eid, now))
+            timer.daemon = True
+            timer.start()
+        else:
+            change(eid, now)
+
+
+def save_settings(change):
+    """PUT …/phone/settings as the brain does it: what is named changes, the rest stays, and the next read says so. The error of
+    a change this brain wouldn't take (400), of which nothing is kept, or None."""
+    flags = lambda v: isinstance(v, dict) and v and set(v) <= set(SETTINGS["alerts"]) and all(isinstance(x, bool) for x in v.values())
+    good = {"acceptMode": lambda v: v in ("rightAway", "lastTwoMinutes"), "alerts": flags, "avoidShared": lambda v: isinstance(v, bool)}
+    if isinstance(change, dict) and "fullSpeedOnly" in change:
+        return "unsupported-setting"
+    if not isinstance(change, dict) or not change or not all(k in good and good[k](v) for k, v in change.items()):
+        return "bad-settings"
+    with LOCK:
+        now = STATE["settings"]
+        STATE["settings"] = {**now, **change, **({"alerts": {**now["alerts"], **change["alerts"]}} if "alerts" in change else {})}
+    return None
+
+
+def blank_taps(key, method=None):
+    """How often a card's catcher was tapped. 0 before the first; an error's text when it can't be read."""
+    said = app_group_value(key, method)
+    if said is None:
+        return 0
+    return int(said) if said.isdigit() else said if said.startswith(("not read:", "no App Group:")) else f"not a count: {said[:80]}"
+
+
+GROUP = {"of": None, "path": None}   # the App Group's folder, kept for the test method that asked: the next one can find the app installed anew
+
+
+def app_group_value(key, method=None):
+    """One value in the app's App Group, as text, read through the Simulator's own `defaults`, so it is never a stale file. None: there is no
+    such key; "not read: …" or "no App Group: …" when it can't be read. `method`: the asking method's own mark; its folder is looked up once.
+    Only a value that was read is taken from a kept folder: anything else, "no such key" too, is asked again where the app is now."""
+    of = (DATA.get("udid"), method)
+    with LOCK:
+        kept = GROUP["path"] if method and GROUP["of"] == of else None
+    if kept and os.path.isdir(kept):
+        try:
+            out = subprocess.run(["xcrun", "simctl", "spawn", DATA["udid"], "defaults", "read", kept + "/Library/Preferences/group.com.rohit.hearth", key],
+                                 capture_output=True, text=True, timeout=20)
+            if out.returncode == 0:
+                return out.stdout.strip()
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+    with LOCK:
+        GROUP.update(of=None, path=None)
+    run = lambda *a: subprocess.run(["xcrun", "simctl", *a], capture_output=True, text=True, timeout=20)
+    try:
+        group = run("get_app_container", DATA["udid"], "com.rohit.hearth", "group.com.rohit.hearth")
+        if group.returncode != 0:
+            return f"no App Group: {group.stderr.strip()[:200]}"
+        out = run("spawn", DATA["udid"], "defaults", "read", group.stdout.strip() + "/Library/Preferences/group.com.rohit.hearth", key)
+        if method and out.returncode == 0:
+            with LOCK:
+                GROUP.update(of=of, path=group.stdout.strip())
+    except (subprocess.TimeoutExpired, OSError, TypeError) as error:
+        return f"not read: {error}"
+    if out.returncode != 0:
+        # Before the first blank tap there is no such key, or no such file yet: `defaults` says so in these two ways.
+        absent = re.search(rf"Could not find key '?{re.escape(key)}'? in domain|Domain .* not found", out.stderr)
+        return None if absent else f"not read: {out.stderr.strip()[:200]}"
+    return out.stdout.strip()
+
+
+def card_due(key="cp.widget.nextReadAt", method=None):
+    """When ChargePoint's widget asked to be read next (seconds since 1970); None: no such key (a build before #290, or nothing drawn yet)."""
+    said = app_group_value(key, method)
+    if said is None or said.startswith(("not read:", "no App Group:")):
+        return said
+    return float(said) if re.fullmatch(r"\d+(\.\d+)?", said) else f"not a time: {said[:80]}"
+
+
+def set_card_due(at, key="cp.widget.nextReadAt"):
+    """A card's next read (None: the value is removed), by default ChargePoint's own, in the App Group of the Simulator this run made; never a phone's."""
+    run = lambda *a: subprocess.run(["xcrun", "simctl", *a], capture_output=True, text=True, timeout=20)
+    try:
+        group = run("get_app_container", DATA["udid"], "com.rohit.hearth", "group.com.rohit.hearth")
+        return group.returncode == 0 and run("spawn", DATA["udid"], "defaults", "delete" if at is None else "write", group.stdout.strip() + "/Library/Preferences/group.com.rohit.hearth",
+                                             key, *([] if at is None else ["-float", f"{at:.3f}"])).returncode == 0
+    except (subprocess.TimeoutExpired, OSError, TypeError):
+        return False
+
+
+# "home": "big": nine more lights, all off, so the Lights widget has pages (medium 6, 6 and 2; large 10 and 4).
+MORE_LIGHTS = {"big": ("Attic", "Cellar", "Den", "Garden", "Hall", "Laundry", "Nursery", "Office", "Studio")}
+
+
+def more_lights():
+    with LOCK:
+        return [("light." + name.lower(), name) for name in MORE_LIGHTS.get(STATE["home"], ())]
+
+
+def app_log(category, since):
+    """What Hearth itself logged in one category since `since`: {"lines": [{"t", "text"}]}, or None with an error when the
+    log can't be read to its end (then it proves nothing)."""
+    try:
+        if not re.fullmatch(r"[A-Za-z]+", category):
+            raise ValueError("not a category")
+        start = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(since))
+        out = subprocess.run(["xcrun", "simctl", "spawn", DATA["udid"], "log", "show", "--start", start, "--style", "ndjson", "--predicate",
+                              f'subsystem == "com.rohit.hearth" AND category == "{category}"'], capture_output=True, text=True, timeout=20)
+        rows = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+        end = rows.pop() if rows else {}
+        if out.returncode != 0 or end.get("finished") != 1 or end.get("count") != len(rows):
+            raise ValueError(f"exit {out.returncode}, {len(rows)} lines, end {end}: {out.stderr.strip()[:200]}")
+        lines = [{"t": datetime.datetime.strptime(r["timestamp"], "%Y-%m-%d %H:%M:%S.%f%z").timestamp(), "text": r["eventMessage"]} for r in rows]
+        return {"lines": [l for l in lines if l["t"] >= since]}
+    except (subprocess.TimeoutExpired, OSError, TypeError, ValueError, KeyError) as error:
+        return {"lines": None, "error": str(error)[:300]}
 
 
 def patched_states(states):
@@ -111,7 +291,8 @@ def patched_states(states):
     with LOCK:
         patch = dict(STATE["haPatch"])
     out = []
-    for s in states:
+    for s in list(states) + [{"entity_id": eid, "state": "off", "attributes": {"friendly_name": name}, "last_changed": states[0].get("last_changed"), "last_updated": states[0].get("last_changed")}
+                             for eid, name in more_lights()]:
         o = patch.get(s.get("entity_id"))
         if o:
             s = dict(s, state=o.get("state", s.get("state")),
@@ -123,6 +304,7 @@ def patched_states(states):
 
 
 SWITCHED = ("switch", "light", "fan", "input_boolean")
+LONGEST_CONFIRM = 3600   # seconds: longer than any test method, so a light that gets this never answers in it
 
 
 def switch(domain, service, body, late=False):
@@ -169,6 +351,7 @@ def patched_lights(text):
         lights = json.loads(text)
     except ValueError:
         return text
+    lights += [{"entity_id": eid, "name": name, "state": "off", "since": lights[0]["since"] if lights else None, "group": False, "brightness": None, "rgb": None} for eid, name in more_lights()]
     return json.dumps([dict(l, state=patch[l["entity_id"]]["state"], since=patch[l["entity_id"]].get("since", l.get("since")))
                        if patch.get(l.get("entity_id"), {}).get("state") else l for l in lights])
 
@@ -200,6 +383,68 @@ def settle(row, mode):
             then = STATE["after"].get(row["command"])
             if then:
                 STATE["snapshot"] = json.load(open(os.path.join(DATA["dir"], "stages", f"{then}.json")))
+
+
+def tile_dirs():
+    """Where the tiles' records are, in the App Group of the run's own Simulator."""
+    got = subprocess.run(["xcrun", "simctl", "get_app_container", DATA["udid"], "com.rohit.hearth", "groups"], capture_output=True, text=True, timeout=20)
+    dirs = [os.path.join(line.split("\t", 1)[1].strip(), "Library/Application Support/TileRuns") for line in got.stdout.splitlines() if "\t" in line]
+    return [d for d in dirs if os.path.isdir(d)]
+
+
+def tile_card(size):
+    """What the Favourites card of `size` drew last (#304, TileCardHistoryStore): since when, in Unix time, its tiles, and how many the step
+    before had. {"error"} when that can't be read: then no tap's time can be judged."""
+    try:
+        dirs = tile_dirs() if DATA.get("udid") else []
+        if len(dirs) != 1:
+            return {"error": f"{len(dirs)} tile records found, not one"}
+        with open(os.path.join(dirs[0], "tile-cards.json"), encoding="utf-8") as f:
+            steps = json.load(f)[f"com.rohit.hearth.favourites|{size}"]["steps"]
+        return {"from": steps[-1]["from"] + 978307200, "tiles": [n["id"] for n in steps[-1]["drawn"]["names"]],   # Swift counts from 2001
+                "before": len(steps[-2]["drawn"]["names"]) if len(steps) > 1 else 0}
+    except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.TimeoutExpired) as error:
+        return {"error": f"{type(error).__name__}: {error}"[:200]}
+
+
+def lock_tile_record(locked):
+    """The tiles' own record (#307, TileRunRuntime) can't be written while `locked`; every other stage post frees it. The run's
+    own Simulator only. Why it couldn't be done, or None."""
+    if locked == DATA.get("tileRecordLocked", False):
+        return None
+    if not DATA.get("udid"):
+        return "no Simulator to lock the tile record in"
+    dirs = tile_dirs()
+    if len(dirs) != 1:
+        return f"{len(dirs)} tile records found, not one"
+    os.chmod(dirs[0], 0o500 if locked else 0o700)
+    DATA["tileRecordLocked"] = locked
+    record({"kind": "control", "tileRecord": "locked" if locked else "free"})
+    return None
+
+
+def said_since(lines, words, since):
+    """When log lines (`log show --style ndjson`) say `words` ("a|b": either) at or after `since`, in order."""
+    said = []
+    for line in lines:
+        try:
+            e = json.loads(line)
+            at = datetime.datetime.strptime(e["timestamp"], "%Y-%m-%d %H:%M:%S.%f%z").timestamp()
+        except (ValueError, KeyError, TypeError):
+            continue   # the header and the closing line are no entries
+        if at >= since and any(w in (e.get("eventMessage") or "") for w in words.split("|")):
+            said.append(at)
+    return sorted(said)
+
+
+def app_said(category, words, since):
+    """What Hearth itself logged in the run's Simulator: the proof that a tap which must send nothing did reach it."""
+    if not DATA.get("udid") or not re.fullmatch(r"\w+", category) or not words:
+        return None
+    last = max(10, int(time.time() - since) + 5)
+    got = subprocess.run(["xcrun", "simctl", "spawn", DATA["udid"], "log", "show", "--last", f"{last}s", "--style", "ndjson", "--predicate",
+                          f'subsystem == "com.rohit.hearth" AND category == "{category}"'], capture_output=True, text=True)
+    return said_since(got.stdout.splitlines(), words, since) if got.returncode == 0 else None
 
 
 OPEN = {}   # connections whose request hasn't come yet: the caller's address -> when it connected
@@ -274,9 +519,10 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         headers = {k: ("<redacted>" if k.lower() in ("authorization", "cookie") else v)
                    for k, v in self.headers.items() if k.lower() in ("authorization", "x-hearth-install", "user-agent")}
+        named = {"charger": charger(parsed)} if u.path.endswith("/phone/command") and isinstance(parsed, dict) else {}
         record({"kind": "request", "method": self.command, "path": u.path, "query": u.query,
                 "body": parsed if parsed is not None else raw[:2000].decode("utf-8", "replace"),
-                "headers": headers})
+                "headers": headers, **named})
 
     def do_GET(self):
         self.route("GET")
@@ -295,7 +541,7 @@ class Handler(BaseHTTPRequestHandler):
         p = u.path
         raw, parsed = self.body() if method in ("POST", "PUT") else (b"", None)
         if p.startswith("/_stub/"):
-            if p in ("/_stub/log", "/_stub/probe"):   # the question itself isn't a request that is missing
+            if p in ("/_stub/log", "/_stub/probe", "/_stub/held"):   # the question itself isn't a request that is missing
                 arrived(self.client_address)
             self.control(method, p, u, parsed)
             return arrived(self.client_address)
@@ -304,8 +550,15 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             ha_code = STATE["ha"]
         if ha_code != 200 and (p.startswith("/api/") or p == "/auth/token"):
-            # Home Assistant signed out (401) or down (5xx): every HA and brain call says so.
+            # Home Assistant signed out (401) or down (5xx): every HA and brain call says so. A refused renewal is Home Assistant's own
+            # reply: from any other body Hearth reads "unavailable", never "Sign in" (#305, QA-186).
+            if ha_code == 401 and p == "/auth/token":
+                return self.reply(400, {"error": "invalid_grant"})
             return self.reply(ha_code, {"message": f"tap-matrix stub HA {ha_code}"})
+        if method == "GET" and p.startswith("/api/") or p == "/api/template":
+            hold_read()
+        if method == "GET" and p.startswith("/api/states"):
+            hold_late(p)
         ha = DATA["ha"]
         if p == "/api/":
             return self.reply(200, {"message": "API running."})
@@ -333,10 +586,16 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith("/api/logbook/"):
             return self.reply(200, ha.get("logbook", "[]"))
         if p.startswith("/api/services/"):
+            after_service(".".join(p[len("/api/services/"):].split("/")[:2]))
             with LOCK:
                 mode = STATE["serviceMode"]
-            if mode == "fail":
+            if mode.startswith("late"):
+                time.sleep(SERVICE_LATE_S)
+            if mode in ("fail", "late-fail"):
                 return self.reply(500, {"message": "tap-matrix stub service failure"})
+            if mode == "refuse":   # Home Assistant's own "no": known not to have run
+                self.reply(400, {"message": "tap-matrix stub refuses the service"})
+                return record({"kind": "control", "answered": ".".join(p[len("/api/services/"):].split("/")[:2]), "code": 400})
             if mode == "hang":
                 time.sleep(SERVICE_HANG_S)
             else:
@@ -367,11 +626,26 @@ class Handler(BaseHTTPRequestHandler):
             if snap is None:
                 return self.reply(503, {"error": "no stage"})
             return self.reply(200, snap)
+        with LOCK:
+            linked, settings = STATE["link"] == "bound", copy.deepcopy(STATE["settings"])
+        if linked and endpoint == "settings" and method == "PUT":
+            refused = save_settings(parsed)
+            if refused:
+                return self.reply(400, {"error": refused})
+            with LOCK:
+                settings = copy.deepcopy(STATE["settings"])
+            return self.reply(200, settings)   # the settings now in force, as the brain answers
+        if linked and endpoint == "location/stations" and method == "GET":
+            return self.reply(200, {"location": settings["location"], "checkedAt": now_iso(), "sharedCheckedAt": None, "sharedRead": 0,
+                                    "stations": [dict(c, excluded=c["deviceId"] in settings["excludedChargers"], autoExcluded=False, includedShared=False)
+                                                 for c in CHARGERS]})
         if endpoint == "command" and method == "POST":
             rid = (parsed or {}).get("requestId", "")
             with LOCK:
-                lost = STATE["commandMode"] == "lost"
-            if lost:
+                mode = STATE["commandMode"]
+                if mode == "hidden" and rid not in [r["id"] for r in STATE["kept"]]:
+                    STATE["kept"].append({"id": rid, "outcome": "running", "command": (parsed or {}).get("command")})
+            if mode in ("lost", "hidden"):
                 lose(rid, (parsed or {}).get("command"), urlparse(self.path).path)
                 return self.reply(202, {"requestId": rid})
             row = {"id": rid, "outcome": "running", "command": (parsed or {}).get("command")}
@@ -383,6 +657,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200, {})
 
     def control(self, method, p, u, parsed):
+        if p == "/_stub/held":   # whether a read waits for its answer now, and since when: a tap "while the reload waits" is one only then
+            with LOCK:
+                return self.reply(200, {"held": time.time() < STATE["heldUntil"], "since": STATE["heldFrom"]})
         if p == "/_stub/log":
             since = int((parse_qs(u.query).get("since") or ["0"])[0])
             with LOCK:
@@ -391,6 +668,29 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/_stub/probe" and method == "POST":   # proof, after a case's wait, that the stub was taking requests
             record({"kind": "probe", "id": (parsed or {}).get("id")})
             return self.reply(200, {"ok": True})
+        if p == "/_stub/blank-taps":   # with "card" only that card's; without, both (the check at a session's start)
+            q = parse_qs(u.query)
+            card, asking = (q.get("card") or [None])[0], (q.get("method") or [None])[0]
+            return self.reply(200, {kind: blank_taps(key, asking) if kind in DATA["catchers"] else None
+                                    for kind, key in (("widget", "widget.blankTaps"), ("chargePoint", "cp.widget.blankTaps")) if card in (None, kind)})
+        if p == "/_stub/tile-card":
+            return self.reply(200, tile_card(parse_qs(u.query).get("size", [""])[0]))
+        if p == "/_stub/card-due":
+            # ChargePoint's card made overdue: its next read was due so many seconds ago. "widget": another card, whose time only its extension
+            # keeps; it takes this one over (`WidgetDueSeam`, DEBUG) and then the value is gone.
+            q = parse_qs(u.query)
+            widget = (parsed or {}).get("widget") if method == "POST" else (q.get("widget") or [None])[0]
+            if widget is not None and not re.fullmatch(r"com\.rohit\.hearth\.[a-z]+\|system[A-Z][A-Za-z]+", str(widget)):
+                return self.reply(400, {"error": "no such widget"})
+            key = "tapMatrix.widgetDue." + widget if widget else "cp.widget.nextReadAt"
+            if method == "POST" and (parsed or {}).get("clear"):   # not taken over: gone before another tap meets it
+                return self.reply(200, {"ok": True}) if widget and set_card_due(None, key) else self.reply(500, {"error": "not removed"})
+            if method == "POST":
+                return self.reply(200, {"ok": True}) if set_card_due(time.time() - float((parsed or {}).get("ago", 60)), key) else self.reply(500, {"error": "not set"})
+            return self.reply(200, {"due": card_due(key, method=(q.get("method") or [None])[0])})
+        if p == "/_stub/app-log":
+            q = parse_qs(u.query)
+            return self.reply(200, app_log(q.get("category", [""])[0], float(q.get("since", ["0"])[0])))
         if p == "/_stub/reset" and method == "POST":
             with LOCK:
                 LOG.clear(); STATE["rows"] = []
@@ -402,24 +702,48 @@ class Handler(BaseHTTPRequestHandler):
                     STATE["probe"] = int(parsed["probe"])
                 record({"kind": "control", "probe": STATE["probe"]})
                 return self.reply(200, {"ok": True})
+            wait = parsed.get("confirmAfter")   # absent: a switched entity reads so at once
+            if wait is not None and (isinstance(wait, bool) or not isinstance(wait, (int, float)) or not 0 < wait <= LONGEST_CONFIRM):
+                return self.reply(400, {"error": f"confirmAfter {wait!r} is not between 0 and {LONGEST_CONFIRM} s"})
             if not load_stage(parsed.get("id", "")):
                 return self.reply(404, {"error": f"no stage {parsed.get('id')}"})
+            if parsed.get("home") not in (None, *MORE_LIGHTS):   # never the usual house under another's name
+                return self.reply(400, {"error": f"no home {parsed.get('home')}"})
             if isinstance(parsed.get("ha"), int):
                 with LOCK:
                     STATE["ha"] = parsed["ha"]
             with LOCK:   # every stage post sets these (absent = the demo house as is, services answer)
                 STATE["haPatch"] = parsed.get("haPatch") if isinstance(parsed.get("haPatch"), dict) else {}
-                STATE["serviceMode"] = parsed.get("serviceMode") if parsed.get("serviceMode") in ("ok", "fail", "hang") else "ok"
-                wait = parsed.get("confirmAfter")
-                STATE["confirmAfter"] = wait if isinstance(wait, (int, float)) and 0 < wait <= 60 else 0
+                STATE["serviceMode"] = parsed.get("serviceMode") if parsed.get("serviceMode") in ("ok", "fail", "refuse", "hang", "late", "late-fail") else "ok"
+                STATE["confirmAfter"] = wait or 0
+                hold = parsed.get("readHold")
+                STATE["readHold"], STATE["heldFrom"], STATE["heldUntil"] = hold if isinstance(hold, (int, float)) and 0 < hold <= 20 else 0, 0, 0
                 STATE["posts"] += 1
+                STATE["home"] = parsed.get("home")
+                STATE["lateReads"] = parsed.get("lateReads") if isinstance(parsed.get("lateReads"), dict) else None
+                STATE["afterService"] = parsed.get("afterService") if isinstance(parsed.get("afterService"), dict) else {}
+                STATE["goodnightAt"] = None
                 STATE["after"] = parsed.get("after") if isinstance(parsed.get("after"), dict) else {}
                 STATE["link"] = "bound" if parsed.get("link") == "bound" else None
-            if parsed.get("commandMode") in ("ok", "fail", "slow", "hang", "lost"):
+            fault = lock_tile_record(parsed.get("tileRecord") == "locked")
+            if fault:
+                return self.reply(500, {"error": fault})
+            if parsed.get("commandMode") in ("ok", "fail", "slow", "hang", "lost", "hidden"):
                 with LOCK:
                     STATE["commandMode"] = parsed["commandMode"]
             record({"kind": "control", "stage": parsed.get("id"), "commandMode": STATE["commandMode"]})
             return self.reply(200, {"ok": True, "stage": parsed.get("id")})
+        if p == "/_stub/reveal" and method == "POST":
+            # hidden: the brain did take the request, but its answer never came and no read showed it. From now on every read does: running, for good.
+            with LOCK:
+                kept, STATE["kept"] = STATE["kept"], []
+                STATE["rows"] = STATE["rows"] + kept
+            record({"kind": "control", "revealed": [r["id"] for r in kept]})
+            return self.reply(200 if kept else 409, {"revealed": len(kept)})
+        if p == "/_stub/said":
+            q = parse_qs(u.query)
+            said = app_said((q.get("category") or [""])[0], (q.get("words") or [""])[0], float((q.get("since") or ["0"])[0]))
+            return self.reply(200, {"count": len(said), "at": said}) if said is not None else self.reply(500, {"error": "the Simulator's log can't be read"})
         if p == "/_stub/push" and method == "POST":
             # A notification for the run's own Simulator (N-* rows): simctl push, on this host.
             udid = DATA.get("udid")
@@ -432,6 +756,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200 if rc.returncode == 0 else 500, {"ok": rc.returncode == 0, "err": rc.stderr[-300:]})
         if p == "/_stub/event" and method == "POST":
             record({"kind": "event", "event": parsed})
+            if isinstance(parsed, dict) and parsed.get("kind") == "goodnight" and parsed.get("run") == "started":
+                with LOCK:
+                    STATE["goodnightAt"] = time.time()
             return self.reply(200, {"ok": True})
         if p == "/_stub/health":
             return self.reply(200, {"ok": True, "stage": STATE["stage"]})
@@ -446,10 +773,12 @@ def main():
     ap.add_argument("--data", required=True, help="the -tapMatrixExport folder (ha.json, stages/)")
     ap.add_argument("--log", help="JSONL request log")
     ap.add_argument("--stage", help="the first stage to serve")
+    ap.add_argument("--catchers", default="", help="the cards of this build with a blank-tap count: widget, chargePoint")
     ap.add_argument("--udid", help="the run's Simulator (for /_stub/push)")
     args = ap.parse_args()
     DATA["dir"] = args.data
     DATA["udid"] = args.udid
+    DATA["catchers"] = [c for c in args.catchers.split(",") if c]
     ha_path = os.path.join(args.data, "ha.json")
     DATA["ha"] = json.load(open(ha_path)) if os.path.exists(ha_path) else {}
     LOG_FILE["path"] = args.log

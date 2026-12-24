@@ -2,6 +2,14 @@
 # The tap matrix's Simulator run (docs/tap-matrix/plan.md §4) and its pass record (§5).
 #
 #   scripts/tap-matrix/run.sh [--only testMethod[,testMethod…]] [--no-record] [--keep] [--minutes N]
+#   scripts/tap-matrix/run.sh --part <GitHub run id>:<part> [--minutes N]      (all of them: mac_parts.sh <run id>)
+#
+# --part runs the Mac's part of a split run (tap-matrix-sim.yml with `mac`): the methods that run's plan gave that part of the
+# Mac's, on the products that run built, never on a build of this Mac's. It writes no record; publish_part.sh hands
+# the part over, and a joining run on GitHub makes the record.
+#
+# --side b: practice only, a second run beside the first, with its own locks (xcodebuild-b, then sim-04), Simulator, stub and
+# evidence folder. Never recorded, never a part, and never with a Gate or a near-key method: those are timed too closely.
 #
 # To stop it: TERM (or INT) to this script. It ends the running step and starts no other, deletes its
 # Simulator, and only then lets go of the locks. --minutes N does the same by itself (never with a record).
@@ -35,8 +43,11 @@ waited() {   # waited <command…>: runs it to its end, or until a stop
 }
 descendants() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; descendants "$c"; done; }   # each before its own
 stop_tree() { stop_pids "$1" $(descendants "$1"); }   # it and everything under it
-stop_pids() {   # stop_pids <pid…>, each before what it started, so none starts a next command: asked first; what is left after 20 s is killed
-  local all="$*" p i left
+# stop_pids <pid…>, each before what it started, so none starts a next command: asked first; what is left after 20 s is killed.
+# It returns when they are gone: KILL itself returns sooner. After 10 s more it gives up (1), with those still there in $left.
+left=""
+stop_pids() {
+  local all="$*" p i
   for p in $all; do kill -TERM "$p" 2>/dev/null || true; done
   for i in $(seq 1 40); do
     left=""; for p in $all; do ! kill -0 "$p" 2>/dev/null || left="$left $p"; done
@@ -44,6 +55,12 @@ stop_pids() {   # stop_pids <pid…>, each before what it started, so none start
     sleep 0.5
   done
   for p in $left; do kill -KILL "$p" 2>/dev/null || true; done
+  for i in $(seq 1 100); do
+    left=""; for p in $all; do ! kill -0 "$p" 2>/dev/null || left="$left $p"; done
+    [ -n "$left" ] || return 0
+    sleep 0.1
+  done
+  return 1
 }
 is_lockf() { case "$(ps -o comm= -p "$1" 2>/dev/null)" in lockf|*/lockf|flock|*/flock) return 0 ;; esac; return 1; }
 # Everything the running child does, but not the lockf processes nor the shell each holds its lock for: ending
@@ -89,67 +106,157 @@ sha="$(git rev-parse HEAD)"; short="${sha:0:10}"
 [ "$sha" = "$TAPMATRIX_SHA" ] || { echo "run.sh: the fresh tree is at $sha, not $TAPMATRIX_SHA"; exit 2; }
 # The tree is exactly the commit: nothing changed, nothing untracked (ignored build output aside).
 tree_clean() { [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain --untracked-files=all)" ]; }
-only=""; record=1; keep=0; build=1; scope=""; minutes=""
+only=""; record=1; keep=0; build=1; scope=""; minutes=""; part=""; side=""
+build_lock=xcodebuild; sim_lock=sim-03
 while [ $# -gt 0 ]; do
   case "$1" in
     --only) only="$2"; shift 2 ;;
     --no-record) record=0; shift ;;
     --keep) keep=1; shift ;;
+    --part) part="$2"; record=0; shift 2 ;;
     --minutes) minutes="$2"; shift 2 ;;
+    --side) side="$2"; shift 2 ;;
     --no-build) build=0; shift ;;   # reuse this commit's DerivedData from an earlier (stopped) run
     # A scoped gate (docs/tap-matrix/scopes.json, owner-approved, one use): only the scope's groups run;
     # every other row is recorded outOfScope. Still a clean gating run.
     --scope) scope="$2"; shift 2 ;;
-    *) echo "usage: run.sh [--scope NAME] [--only m1,m2] [--no-record] [--keep] [--no-build] [--minutes N]"; exit 2 ;;
+    *) echo "usage: run.sh [--scope NAME] [--only m1,m2] [--no-record] [--keep] [--no-build] [--minutes N] | --part RUN:PART [--minutes N]"; exit 2 ;;
   esac
 done
 # Review item 3: a gating (recorded) run takes no debug or tracing modes. --only, --no-build and every
 # override env (slots, list top, device, stub delay) change what or how it tests, so they refuse.
-overrides="$(env | { grep -E '^(TAPMATRIX_SLOT_|TAPMATRIX_LOCK_LIST_TOP|TAPMATRIX_DEVICE|STUB_DELAY|TAPMATRIX_ONLY|TAPMATRIX_EVIDENCE_ROOT)' || true; } | cut -d= -f1 | tr '\n' ' ')"
+overrides="$(env | { grep -E '^(TAPMATRIX_SLOT_|TAPMATRIX_LOCK_LIST_TOP|TAPMATRIX_DEVICE|STUB_DELAY|TAPMATRIX_ONLY|TAPMATRIX_TRIAL|TAPMATRIX_EVIDENCE_ROOT)' || true; } | cut -d= -f1 | tr '\n' ' ')"
 if [ "$record" = 1 ] && { [ -n "$only" ] || [ "$build" = 0 ] || [ -n "$overrides" ]; }; then
   echo "run.sh: a recorded run is a clean run: no --only, no --no-build, no overrides (${overrides:-none}); use --no-record to try"; exit 2
+fi
+if [ -n "$part" ]; then
+  [[ "$part" =~ ^([0-9]+):([1-9][0-9]*)$ ]] || { echo "run.sh: --part takes a GitHub run id and the number of the Mac's part: 77:1"; exit 2; }
+  part="${BASH_REMATCH[1]}"; mine="mac-${BASH_REMATCH[2]}"
+  # It counts for a record, so it is as clean as a recorded run.
+  if [ -n "$only$scope$overrides" ] || [ "$build" = 0 ]; then
+    echo "run.sh: a part of a run is clean: no --only, no --scope, no --no-build, no overrides (${overrides:-none})"; exit 2
+  fi
 fi
 if [ -n "$minutes" ]; then
   [[ "$minutes" =~ ^[1-9][0-9]*$ ]] || { echo "run.sh: --minutes takes a whole number of minutes"; exit 2; }
   [ "$record" = 0 ] || { echo "run.sh: a recorded run has no time limit; use --no-record"; exit 2; }
 fi
 tree_clean || { echo "run.sh: the fresh tree isn't exactly $sha"; exit 2; }
+if [ -n "$side" ]; then
+  [ "$side" = b ] || { echo "run.sh: --side takes b, the one second place there is"; exit 2; }
+  # Its evidence never lies beside the first run's, and it builds nothing: the first run's products are tested.
+  if [ "$record" = 1 ] || [ -n "$part$scope" ] || [ "$build" = 1 ] || [ "$keep" = 0 ] || [ -z "$only" ] || [ -z "${TAPMATRIX_EVIDENCE_ROOT:-}" ]; then
+    echo "run.sh: --side b is practice: only with --no-record --no-build --keep, --only and an evidence folder of its own"; exit 2
+  fi
+  python3 -I -c '
+import json, sys
+single = {g["method"] for g in json.load(open(sys.argv[1]))["groups"] if g.get("alone")}
+if bad := [m for m in sys.argv[2].split(",") if m in single or m.startswith("testNear")]: sys.exit("run.sh: %s runs with no other run beside it" % bad[0])' \
+    docs/tap-matrix/cases.json "$only" || exit 2
+  build_lock=xcodebuild-b; sim_lock=sim-04
+fi
+# PRACTICE ONLY: named cases of ChargePoint's sweeps, without the sweeps. An override, so a recorded run and a part have refused it above.
+if [ -n "${TAPMATRIX_ONLY_CASES+set}" ]; then
+  python3 -I scripts/tap-matrix/practice_cases.py docs/tap-matrix/cases.json "$only" "$TAPMATRIX_ONLY_CASES" || exit 2
+fi
+# TRIAL ONLY: a faster way of tapping empty points, tried on named methods. Refused above in a recorded run and a part, like every override.
+if [ -n "${TAPMATRIX_TRIAL+set}" ]; then
+  case "$TAPMATRIX_TRIAL" in press|groups|press,groups|groups,planted|press,groups,planted) ;; *) echo "run.sh: TAPMATRIX_TRIAL is press, groups or both, and groups may have ,planted; not '$TAPMATRIX_TRIAL'"; exit 2;; esac
+  [ -n "$only" ] || { echo "run.sh: TAPMATRIX_TRIAL goes with --only and its methods"; exit 2; }
+fi
+# A Gate needs a Simulator to itself (another card's widget would read while it taps). Each call makes one: a Gate is the only method it names.
+[ -z "$only" ] || python3 -I -c '
+import json, sys
+single = {g["method"] for g in json.load(open(sys.argv[1]))["groups"] if g.get("alone")}; asked = [m for m in sys.argv[2].split(",") if m]
+if len(asked) > 1 and single & set(asked): sys.exit("run.sh: %s needs a Simulator to itself: --only it alone" % sorted(single & set(asked))[0])' \
+  docs/tap-matrix/cases.json "$only" || exit 2
 if [ -n "$scope" ] && ! python3 -I -c 'import json,sys; a=(json.load(open(sys.argv[1])).get(sys.argv[2]) or {}).get("approval") or {}; sys.exit(0 if a.get("text") and a.get("id") else 1)' docs/tap-matrix/scopes.json "$scope"; then
   echo "run.sh: scope '$scope' has no owner approval in docs/tap-matrix/scopes.json"; exit 2
 fi
 # Per run (two runs of one commit never share a Simulator or state); the DerivedData per commit.
 work="/tmp/tapmatrix-run-$run_id"; dd="/Volumes/xHome/DevCache/tapmatrix-dd/$short"; data="$work/data"; certs="$work/certs"
 echo "TAPMATRIX-DIR $work"
-evidence="${TAPMATRIX_EVIDENCE_ROOT:-/Volumes/xHome/Github/hearth-task-artifacts/tap-matrix/runs}/$short"
+runs_root=/Volumes/xHome/Github/hearth-task-artifacts/tap-matrix/runs
+evidence="${TAPMATRIX_EVIDENCE_ROOT:-$runs_root}/$short"
 device_type="${TAPMATRIX_DEVICE:-iPhone 17 Pro}"
+partdir=""
+if [ -n "$part" ]; then
+  # Each attempt keeps its own folder, a stopped one too: the joining run sees them all (ci_assemble.py, rules 6 and 7).
+  dd="/Volumes/xHome/DevCache/tapmatrix-dd/part-$part-$run_id"
+  parts_so_far="$evidence/part-$part"; evidence="$parts_so_far/$mine"; mkdir -p "$evidence"; attempt=1
+  while ! mkdir "$evidence/attempt-$attempt" 2>/dev/null; do attempt=$((attempt + 1)); done
+  evidence="$evidence/attempt-$attempt"; partdir="$evidence"
+fi
+# A void run's mark and results stay where they are, and no other run starts beside them: they would be taken for its own.
+if [ -e "$evidence/VOID.txt" ] || [ -e "$evidence/results.void.jsonl" ]; then
+  echo "run.sh: $evidence holds a void run's results. Keep them: rename that folder, then start again"; exit 2
+fi
 mkdir -p "$work" "$evidence" /tmp/hearth-locks
-results="$evidence/results.jsonl"; : > "$results"; rm -f "$evidence/VOID.txt"
+results="$evidence/results.jsonl"; : > "$results"
 started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 log() { echo "[tap-matrix $(date +%H:%M:%S)] $*"; }
 # However it ends: the timer goes, and the Simulator if one was made (a no-op before that).
 timer=""; session=0
+# What every run here found stays, each in a folder of its own, wherever its evidence goes: a later split run of this
+# commit has to name it (ci_runs.py history). A part's own folder is that already. The Simulator starts only after it exists.
+ledger=""
+keep_ledger() {
+  [ -n "$ledger" ] || return 0
+  cp "$evidence"/results*.jsonl "$ledger/" 2>/dev/null || true; cp "$work"/methods.jsonl "$work"/runner-*.jsonl "$ledger/" 2>/dev/null || true
+  touch "$ledger/results.jsonl" "$ledger/methods.jsonl"
+  python3 -I scripts/tap-matrix/ci_part.py local --dir "$ledger" --expected "$work/expected-methods.txt" --sha "$sha" --started "$started" $([ ! -f "$evidence/VOID.txt" ] || echo --void)
+}
 finish() {
-  [ -z "$timer" ] || stop_tree "$timer"; timer=""
+  [ -z "$timer" ] || stop_tree "$timer" || log "the time limit's timer is still there:$left"
+  timer=""
   [ "$session" = 0 ] || bash scripts/tap-matrix/sim_session.sh teardown; session=0
+  keep_ledger
+  # Before part.json there was no Simulator, so nothing was tapped: that was no attempt at the part.
+  [ -z "$partdir" ] || [ -f "$partdir/part.json" ] || rm -rf "$partdir"
 }
 # A stop: the running step with everything under it, then the Simulator, then the locks. No later step starts.
 # While $stopping exists, the shell under lockf keeps the locks and starts nothing.
+# A step that can't be ended may still use the Simulator: that is left in place, and the locks stay taken until the step is gone.
 stopping="$work/stopping"
+hold_lock() {   # hold_lock <stopping> <run's pid>: what the shell under lockf does before it lets go. $stopping names a step that couldn't be ended
+  local p busy
+  while [ -e "$1" ]; do
+    busy=""; ! kill -0 "$2" 2>/dev/null || busy=1
+    for p in $(cat "$1" 2>/dev/null); do case "$(ps -o stat= -p "$p" 2>/dev/null)" in ""|Z*) ;; *) busy=1 ;; esac; done   # Z: dead already
+    [ -n "$busy" ] || return 0
+    sleep 0.2
+  done
+}
+export -f hold_lock
+stop_failed() {   # stop_failed <pid…>
+  local who
+  log "STOP FAILED: still there 10 s after they were killed:"
+  ps -o pid=,ppid=,stat=,args= -p "$(echo "$*" | tr -s ' ' ,)" 2>/dev/null | cut -c1-200 || true
+  for who in "$build_lock" "$sim_lock"; do
+    ! grep -q "^tap-matrix.*$short" "/tmp/hearth-locks/$who.who" 2>/dev/null || echo "tap-matrix $short: held by a step that couldn't be ended ($*)" > "/tmp/hearth-locks/$who.who"
+  done
+}
 stopped() {
   trap '' TERM INT; trap - EXIT
+  local i who stuck=""
   log "stopped${minutes:+ (limit: $minutes minutes)}: ending the running step"
   : > "$stopping"
-  [ -z "$child" ] || end_step "$child"
+  [ -z "$child" ] || end_step "$child" || stuck="$left"
   # What the step already wrote is kept (it isn't a result: a method cut short has none).
   mkdir -p "$evidence/logs"; cp "$work"/runner-*.jsonl "$work"/test-*.log "$evidence/logs/" 2>/dev/null || true
+  if [ -n "$stuck" ]; then
+    echo "$stuck" > "$stopping"; stop_failed $stuck; session=0
+    finish || log "stopped: the rest of the clean-up failed"
+    log "its Simulator (tapmatrix-$run_id) and its stub are left in place; its locks stay taken until those processes are gone"
+    exit 1
+  fi
   finish || log "stopped: the clean-up failed"
   rm -f "$stopping"
-  local i who
   if [ -n "$child" ]; then
     for i in $(seq 1 20); do kill -0 "$child" 2>/dev/null || break; sleep 0.5; done   # the lock's shell ends, then lockf
-    ! kill -0 "$child" 2>/dev/null || stop_tree "$child"
+    ! kill -0 "$child" 2>/dev/null || stop_tree "$child" || { stop_failed $left; exit 1; }
   fi
-  for who in xcodebuild sim-03; do   # a killed shell can't write that it let go
+  for who in "$build_lock" "$sim_lock"; do   # a killed shell can't write that it let go
     if grep -q "^tap-matrix.*$short" "/tmp/hearth-locks/$who.who" 2>/dev/null; then echo "free (tap-matrix $short stopped $(date +%H:%M:%S))" > "/tmp/hearth-locks/$who.who"; fi
   done
   log "stopped: nothing of this run is left running"
@@ -169,6 +276,12 @@ tree_clean || { log "the tree changed while the guard ran: not exactly $sha"; ex
 # deleted, its results set aside. Void is neither a pass nor a test failure.
 toolchain="$(python3 -I scripts/tap-matrix/toolchain.py versions)" || { log "can't tell which Xcode this is; not started"; exit 1; }
 log "toolchain: $toolchain"
+# A record counts only for a build by the release's Xcode (release_xcode.py). --part tests GitHub's build, which is.
+if [ -z "$part" ] && ! other="$(python3 -I scripts/tap-matrix/release_xcode.py --built-by "$toolchain")"; then
+  log "THIS RUN CAN'T COUNT FOR A RELEASE: ${other#release_xcode: }. For one that counts: tap-matrix-sim.yml, with or without this Mac's part"
+  [ "$record" = 0 ] || { log "a recorded run would be refused by the gate; not started (--no-record to try)"; exit 2; }
+fi
+[ "$record" = 0 ] || log "its record is one PR's own proof; a release counts only on tap-matrix-sim.yml's"
 # Free space, before anything is built. The Simulator and its temporary files must be on the Mac's own disk
 # (simctl can't use another volume); the build and the evidence are on xHome. A disk that fills mid-run fails
 # taps for no reason of the app's, and a recorded run can't be resumed.
@@ -196,21 +309,27 @@ heavy() {   # heavy <who> <command…>
   # leaves the build lock held by a waiter (2026-12-20: a 2 h rail audit held sim-03 alone).
   local who="$1"; shift
   while :; do
-    waited lockf -k /tmp/hearth-locks/xcodebuild.lock lockf -k -t 0 /tmp/hearth-locks/sim-03.lock bash -c '
-      stopping="$1"; run="$2"; shift 2
+    waited lockf -k "/tmp/hearth-locks/$build_lock.lock" lockf -k -t 0 "/tmp/hearth-locks/$sim_lock.lock" bash -c '
+      stopping="$1"; run="$2"; b="/tmp/hearth-locks/$3.who"; s="/tmp/hearth-locks/$4.who"; shift 4
       [ ! -e "$stopping" ] || exit 143
-      echo "$0 (held $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
+      echo "$0 (held $(date +%H:%M:%S))" | tee "$b" > "$s"
       "$@"; rc=$?
-      while [ -e "$stopping" ] && kill -0 "$run" 2>/dev/null; do sleep 0.2; done   # a stop: until the Simulator is deleted
-      echo "free ($0 released $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
+      hold_lock "$stopping" "$run"   # a stop: until the Simulator is deleted
+      echo "free ($0 released $(date +%H:%M:%S))" | tee "$b" > "$s"
       [ $rc -eq 75 ] && rc=1   # never mistaken for "the sim lock was busy"
-      exit $rc' "$who" "$stopping" $$ "$@"
+      exit $rc' "$who" "$stopping" $$ "$build_lock" "$sim_lock" "$@"
     local rc=$?
-    [ $rc -eq 75 ] || return $rc   # 75: lockf -t 0 found sim-03 busy
+    [ $rc -eq 75 ] || return $rc   # 75: lockf -t 0 found the sim lock busy
     waited sleep 30
   done
 }
-if [ "$build" = 1 ]; then
+if [ -n "$part" ]; then
+  bash scripts/tap-matrix/fetch_ci_build.sh "$part" "$sha" "$work/run" "$dd" "$runs_root/$short/build-$part" || { log "run $part's build can't be used"; exit 1; }
+  python3 -I scripts/tap-matrix/ci_part.py ready --plan "$work/run/plan.json" --part "$mine" --dir "$parts_so_far" || { log "$mine can't start"; exit 1; }
+  # A repeat's reasons are written now, before its Simulator and its first tap.
+  python3 -I scripts/tap-matrix/ci_part.py repeat --part "$mine" --dir "$parts_so_far" --attempt "$attempt" || { log "$mine can't be repeated"; exit 1; }
+  scope="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["scope"])' "$work/run/plan.json")"
+elif [ "$build" = 1 ]; then
 xcodegen generate --quiet
 log "build (waiting for the build lock)"
 waited lockf -k /tmp/hearth-locks/xcodebuild.lock bash -c "
@@ -219,7 +338,7 @@ waited lockf -k /tmp/hearth-locks/xcodebuild.lock bash -c "
   taskpolicy -b xcodebuild build-for-testing -project Hearth.xcodeproj -scheme HearthTapMatrix \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath '$dd' \
     -skipMacroValidation -skipPackagePluginValidation > '$work/build.log' 2>&1
-  rc=\$?; while [ -e '$stopping' ] && kill -0 $$ 2>/dev/null; do sleep 0.2; done; echo \"free (tap-matrix $short released \$(date +%H:%M:%S))\" > /tmp/hearth-locks/xcodebuild.who; exit \$rc" || true   # the log says whether it built
+  rc=\$?; hold_lock '$stopping' $$; echo \"free (tap-matrix $short released \$(date +%H:%M:%S))\" > /tmp/hearth-locks/xcodebuild.who; exit \$rc" || true   # the log says whether it built
 same_toolchain "after the build"   # first: a swap mid-build looks like a build failure
 grep -q "TEST BUILD SUCCEEDED" "$work/build.log" || { grep -E "error:" "$work/build.log" | head -20; log "build failed"; exit 1; }
 # C1: the products say which commit (and tree) they were built from; a record needs them to match.
@@ -249,7 +368,8 @@ d=json.load(open(sys.argv[1])); seen=[]
 only=[m for m in sys.argv[2].split(",") if m]
 for g in d["groups"]:
     # Probes (surface "probe") are experiments, never part of a full or scoped run: --only names them.
-    if g["surface"] == "probe" and g["method"] not in only: continue
+    # Nor are the repeats of the near-key proof (proofOnly, QA-177).
+    if (g["surface"] == "probe" or g.get("proofOnly")) and g["method"] not in only: continue
     if g["method"] not in seen: seen.append(g["method"])
 if sys.argv[3]:   # a scope: the methods of its groups (by surface, or named)
     sc=json.load(open(sys.argv[4]))[sys.argv[3]]
@@ -257,9 +377,18 @@ if sys.argv[3]:   # a scope: the methods of its groups (by surface, or named)
     seen=[m for m in seen if m in keep]
 # --only keeps the order it was given (a debug run puts what matters first); a full run keeps the table order.
 print("\n".join([m for m in only if m in seen] if only else seen))' docs/tap-matrix/cases.json "$only" "$scope" docs/tap-matrix/scopes.json)"
+part_note() {   # part.json as it is now (ci_part.py); $1: whether the tree is still exactly the commit
+  [ -z "$partdir" ] || python3 -I scripts/tap-matrix/ci_part.py write --plan "$work/run/plan.json" --part "$mine" --build "$work/run/build.json" \
+    --dir "$partdir" --attempt "$attempt" --run-id "$part" --toolchain "$toolchain" --runtime "$(cat "$work/runtime-build" 2>/dev/null || echo unknown)" \
+    --device "$device_type" --host "mac" --overrides "$overrides" --tree-clean "$(tree_clean && echo true || echo false)" --started "$started"
+}
 # The harness's own self-tests run first, every run: a resolver, Lock Screen judge or OCR fault fails it.
-methods="testSelfResolver testSelfEvidence testSelfLockJudge testSelfCardJudge testSelfStubLog testSelfScreenText testSelfWorking $methods"
+methods="testSelfResolver testSelfEvidence testSelfLockJudge testSelfCardJudge testSelfStubLog testSelfScreenText testSelfWorking testSelfNear $methods"
+if [ -n "$part" ]; then methods="$(python3 -I scripts/tap-matrix/ci_part.py methods --plan "$work/run/plan.json" --part "$mine")"; fi
 printf '%s\n' $methods > "$work/expected-methods.txt"; rm -f "$work/methods.jsonl"
+[ -z "$partdir" ] || touch "$partdir/results.jsonl" "$partdir/methods.jsonl"   # a missing one later is a fault, not "nothing ran"
+part_note
+if [ -z "$partdir" ]; then ledger="$runs_root/$short/local-$run_id"; mkdir -p "$ledger"; keep_ledger; fi
 session=1   # from here a Simulator may exist: every end deletes it (finish)
 set +e
 session_rc=0
@@ -269,11 +398,20 @@ bash scripts/tap-matrix/sim_session.sh stub || { log "stub failed"; exit 1; }
 for m in $methods; do
   same_toolchain "before $m"
   heavy "tap-matrix $short $m" bash scripts/tap-matrix/sim_session.sh method "$m" || session_rc=1
+  if [ -n "$partdir" ]; then cp "$work/methods.jsonl" "$partdir/methods.jsonl" 2>/dev/null; part_note; else keep_ledger; fi
 done
 same_toolchain "at the end"
 finish; trap - EXIT
 set -e
 runtime="$(cat "$work/runtime" 2>/dev/null | sed 's/.*SimRuntime.//' || echo unknown)"
+
+if [ -n "$partdir" ]; then
+  part_note
+  [ "$keep" = 1 ] || rm -rf "$dd"
+  log "$mine of run $part done (session exit $session_rc), attempt $attempt: $partdir"
+  log "when every part is done, hand them over: bash scripts/tap-matrix/publish_part.sh $part"
+  exit "$session_rc"
+fi
 
 # 4. The record, bound to the build it tested (C1): the commit and tree the products were built from,
 # and the hashes of the app, the widget extension and the test bundle that ran.
@@ -284,13 +422,13 @@ tree_clean || { log "the tree changed during the run (HEAD or files): the record
 printf '{"clean":%s,"only":"%s","noBuild":%s,"overrides":"%s","scope":"%s","freshTree":true}\n' "$clean" "$only" "$([ "$build" = 0 ] && echo true || echo false)" "${overrides% }" "$scope" > "$work/mode.json"
 if [ "$record" = 1 ]; then
   python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
-    --out "$TAPMATRIX_ORIGIN/releases/ios/$sha.json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
+    --out "$TAPMATRIX_ORIGIN/releases/ios/$sha.json" --xcode "$xcode" --build-xcode "${xcode%%, CoreSimulator*}" --runtime "$runtime" --device "$device_type" \
     --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json" --scope "$scope" \
     --methods "$work/methods.jsonl" --expected-methods "$work/expected-methods.txt"
   cp "$TAPMATRIX_ORIGIN/releases/ios/$sha.json" "$evidence/record.json"
 else
   python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
-    --out "$evidence/record-$(date +%H%M%S).json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
+    --out "$evidence/record-$(date +%H%M%S).json" --xcode "$xcode" --build-xcode "${xcode%%, CoreSimulator*}" --runtime "$runtime" --device "$device_type" \
     --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json" --scope "$scope" \
     --methods "$work/methods.jsonl" --expected-methods "$work/expected-methods.txt"
 fi

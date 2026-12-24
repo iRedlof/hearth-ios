@@ -178,4 +178,21 @@ public final class WidgetKeptTimelines: @unchecked Sendable {
         let soon = now.addingTimeInterval(CpWidgetBlankTap.readAgain)
         return scheduled > now ? min(scheduled, soon) : soon
     }
+
+    #if DEBUG
+    /// The tap matrix's (`WidgetDueSeam`): the kept timeline's next read was due at `date`. Only ever earlier, and only that
+    /// time: what a tap then does is `drawsKept`'s to say. False when nothing is kept.
+    public func makeDue(_ key: String, at date: Date) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let found = timelines[key], date < found.nextReload else { return false }
+        timelines[key] = Stored(entries: found.entries, nextReload: date, readAt: found.readAt, stamp: found.stamp)
+        return true
+    }
+
+    /// Whether a Home Assistant address is the tap matrix's stub on this Mac (as `TapMatrixSeams.loopbackStub`).
+    public static func isLoopbackStub(_ address: String) -> Bool {
+        guard let url = URL(string: address), url.scheme == "https", url.user == nil, url.query == nil else { return false }
+        return ["127.0.0.1", "localhost"].contains(url.host ?? "") && ["", "/"].contains(url.path)
+    }
+    #endif
 }
