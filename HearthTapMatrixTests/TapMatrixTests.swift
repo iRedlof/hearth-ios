@@ -4551,6 +4551,10 @@ final class TapMatrixTests: XCTestCase {
         // A double tap is two taps 0.3 to 1 s apart.
         XCTAssertEqual(TapMatrix.markGap(written: [10], starts: [10.4, 9.9]), " first tap written → second tap's start: 0.400 s")
         XCTAssertTrue(TapMatrix.markGap(written: [10], starts: [9.9]).hasSuffix("not measured"), "one start is no double tap")
+        let t0 = Date(timeIntervalSince1970: 100), later = { (s: Double) in t0.addingTimeInterval(s) }
+        let made = [(id: "a#0", at: t0), (id: "a#0", at: later(0.86)), (id: "a#1", at: later(60)), (id: "a#1", at: later(61.86)), (id: "a#1", at: later(65))]
+        XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#0"), [0.86]); XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#1"), [1.86, 3.14], "its own taps, never the case before's")
+        XCTAssertEqual(TapMatrix.tapGaps([made[0]], of: "a#0"), [], "one tap has no gap"); XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#2"), [], "no tap, no gap")
         XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
         // A new key's tap (QA-273): under 0.9 s refused, over 1.1 s sent, 0.9 to 1.1 s nothing proven. An age that may be too high (from the drawing's
         // start) or too low (from the first look) blames nobody in that direction.

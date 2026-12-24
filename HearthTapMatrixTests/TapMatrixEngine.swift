@@ -423,6 +423,7 @@ final class TapMatrix {
         }
         markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; waitingTapMade = false; rowLanding = nil; tileOpenings = nil; tileWords = []; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil; busyKeys = nil
+        doubleTapGap = nil   // a case that ended before its verdict left its own (2026-12-24: "0.89 s apart" of the case before)
         touches = []; newKeyFrom = nil; seenDrawnAt = nil; seenFrom = nil; seenWord = nil; doubleTapMarks = nil
         if target["kind"] as? String == "moved" { return judgeMoved(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame) }
         if target["kind"] as? String == "overdue" { return judgeOverdue(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame, reseed: reseed) }
@@ -3021,6 +3022,12 @@ final class TapMatrix {
         return (turn, turn.seconds == nil ? "TILE: \(Int(Self.tileLimit)) s after its command it doesn't say '\(want)'" : nil)
     }
 
+    /// The seconds between each tap of case `id` and its next one, from the taps themselves; [] with fewer than two.
+    static func tapGaps(_ taps: [(id: String, at: Date)], of id: String) -> [Double] {
+        let times = taps.filter { $0.id == id }.map(\.at)
+        return zip(times, times.dropFirst()).map { ($1.timeIntervalSince($0) * 1000).rounded() / 1000 }
+    }
+
     /// The gap a person's double tap has, in seconds.
     static let doubleTap = 0.3...1.0
     /// How far apart the case's two taps came: a Simulator can be slower than the 0.3 to 0.5 s of a person (QA-252).
@@ -5306,6 +5313,8 @@ final class TapMatrix {
     private var blindTap: String?
     /// How far apart the case's `tapTwice` came (recorded in its detail).
     private var doubleTapGap: TimeInterval?
+    /// Every tap on a card since the last result, with the case it was made for (taps inside Hearth's own app aren't in it).
+    private var tapsMade: [(id: String, at: Date)] = []
     /// And how that fell between Hearth's own marks (QA-252), in words.
     private var doubleTapMarks: String?
     /// The touches of this case's flow, each from before it was asked for to after it was made (seconds since 1970).
@@ -6828,6 +6837,7 @@ final class TapMatrix {
     func tap(_ p: CGPoint) {
         if onIsland, !islandAllows(p) { return }
         tapEpoch += 1; homeSeenAt = Date(); lastTap = homeSeenAt
+        if let currentCase { tapsMade.append((currentCase, homeSeenAt)) }
         NSLog("TAPMATRIX-TAP %@", "{\"at\":\(Date().timeIntervalSince1970),\"x\":\(p.x),\"y\":\(p.y),\"case\":\"\(currentCase ?? "-")\"}")
         coordinate(p).tap()
     }
@@ -7427,7 +7437,11 @@ final class TapMatrix {
                        facts: [String: Any]? = nil) {
         var entry: [String: Any] = ["group": gid, "row": row, "target": target, "result": result,
                                     "outcome": outcome, "detail": detail, "at": Date().timeIntervalSince1970]
-        if let id = currentCase, row != "*", row != "RESET" { entry["case"] = id; currentCase = nil }
+        if let id = currentCase, row != "*", row != "RESET" {
+            entry["case"] = id; currentCase = nil
+            let gaps = Self.tapGaps(tapsMade, of: id); tapsMade = []
+            if !gaps.isEmpty { entry["tapGaps"] = gaps }
+        }
         if let facts { entry["facts"] = facts }
         if config.onlyCases != nil { entry["practice"] = "named cases only, no sweep" }   // record.py refuses it
         else if !config.trial.isEmpty { entry["practice"] = "trial: " + config.trial.sorted().joined(separator: ",") }
