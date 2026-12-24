@@ -30,6 +30,10 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     public var stillWorkingSince: Date? = nil
     /// What was sent, so the same command tapped again is known (`repeats`). Optional, as above.
     public var sent: Sent? = nil
+    /// When the offer, hold or snooze on the card ran out as this command was sent: a snooze must end later. Optional, as above.
+    var deadlineBefore: Date? = nil
+    /// A reading made after it shows what it asked for (`isShown(by:)`): an unknown end is then none. Optional, as above.
+    var shown: Bool? = nil
 
     /// A command as it went to the brain: its word, snooze's minutes, and the offer or the session.
     public struct Sent: Codable, Sendable, Equatable {
@@ -62,6 +66,7 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
             guard failure == CpBrainCommandText.timeout else { return nil }
             return endedAt?.addingTimeInterval(Self.failureShownFor)
         }
+        if shown == true { return (stillWorkingSince?.addingTimeInterval(Self.stillWorkingShownFor)) ?? startedAt.addingTimeInterval(Self.pendingFor) }
         let lapse = stillWorkingSince?.addingTimeInterval(Self.stillWorkingShownFor)
             ?? startedAt.addingTimeInterval(Self.pendingFor)
         return lapse.addingTimeInterval(Self.failureShownFor)
@@ -86,12 +91,14 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
         case .stillRunning:
             return CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId,
                                           startedAt: startedAt, endedAt: nil, failure: nil, done: false,
-                                          stillWorkingSince: date, sent: sent)
+                                          stillWorkingSince: date, sent: sent, deadlineBefore: deadlineBefore, shown: shown)
+        case .failed(let line) where shown == true && CpBrainCommandText.isUnknownEnd(line):
+            return ended(.done, at: date)
         case .done, .failed:
             let failure: String? = if case .failed(let line) = result { line } else { nil }
             return CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId,
                                           startedAt: startedAt, endedAt: date, failure: failure,
-                                          done: result == .done, sent: sent)
+                                          done: result == .done, sent: sent, deadlineBefore: deadlineBefore, shown: shown)
         }
     }
 
@@ -107,12 +114,12 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
             let since = now.timeIntervalSince(stillWorkingSince)
             if since < Self.stillWorkingShownFor { return stillWorking(on: display) }
             guard since < Self.stillWorkingShownFor + Self.failureShownFor else { return display }
-            return drawn(on: display, error: CpBrainCommandText.timeout, now: now)
+            return shown == true ? display : drawn(on: display, error: CpBrainCommandText.timeout, now: now)
         }
         let age = now.timeIntervalSince(startedAt)
         if age < Self.pendingFor { return drawn(on: display, error: nil, now: now) }
         guard age < Self.pendingFor + Self.failureShownFor else { return display }
-        return drawn(on: display, error: CpBrainCommandText.timeout, now: now)
+        return shown == true ? display : drawn(on: display, error: CpBrainCommandText.timeout, now: now)
     }
 
     /// How soon a widget showing this command running asks to read the brain again, if the brain's
@@ -227,12 +234,26 @@ public struct CpBrainCommandFeedbackStore: Sendable {
     /// A command is being sent: it takes the place of any earlier one.
     /// Settings' own commands (`CpBrainCommandRequest.settingsOnlyWords`) are not recorded: the
     /// card keeps whatever it shows.
+    /// `before`: the card's state as it is sent. The same request sent again keeps the first one's.
     public func begin(scope: String, command: String, requestId: String, sent: CpBrainCommandFeedback.Sent? = nil,
-                      at date: Date) throws {
+                      before: CpState? = nil, at date: Date) throws {
         guard !CpBrainCommandRequest.settingsOnlyWords.contains(command) else { return }
-        let record = CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId, startedAt: date,
-                                            endedAt: nil, failure: nil, done: false, sent: sent)
-        try storage.update { _ in try JSONEncoder().encode(record) }
+        try storage.update { stored in
+            // An unreadable record is only one with nothing to keep.
+            let earlier = stored.flatMap { try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: $0) }
+            let deadline = earlier?.requestId == requestId ? earlier?.deadlineBefore : before.flatMap(cpDeadline)
+            return try JSONEncoder().encode(CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId, startedAt: date,
+                                                                   endedAt: nil, failure: nil, done: false, sent: sent, deadlineBefore: deadline))
+        }
+    }
+
+    /// Takes a reading in hand: the showing command it proves (`showing`) no longer reads as unanswered, on any surface.
+    public func note(_ reading: CpBrainViewRecord) throws {
+        try storage.update { stored in
+            guard let stored, let record = try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: stored) else { return nil }
+            let next = record.showing(reading)
+            return next == record ? nil : try JSONEncoder().encode(next)
+        }
     }
 
     /// Brings the showing command in line with a brain answer (`settled(by:at:)`): one the phone
@@ -272,6 +293,7 @@ public enum CpBrainCard {
         var display = cpElapsedKeysApplied(read.display, kind: cpElapsedKind(read.state, now: now))
         display.brainOrigin = CpBrainKeyOrigin(scope: scope, target: read.target, canStop: read.canStop,
                                                stopTarget: read.stopTarget).encoded
+        let feedback = read.record.flatMap { feedback?.showing($0) } ?? feedback
         return feedback?.applied(to: display, now: now) ?? display
     }
 
@@ -284,7 +306,7 @@ public enum CpBrainCard {
         display.brainOrigin = CpBrainKeyOrigin(scope: record.scope, target: record.target,
                                                canStop: record.canStop ?? false,
                                                stopTarget: record.stopTarget).encoded
-        return feedback?.applied(to: display, now: now) ?? display
+        return feedback?.showing(record).applied(to: display, now: now) ?? display
     }
 
     /// The origin a Live Activity drawn from `record` gives its keys; nil for an answer with no

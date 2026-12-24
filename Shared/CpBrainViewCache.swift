@@ -58,6 +58,7 @@ enum CpBrainViewCache {
         })
         let began = Date()
         let result = await session.read(scope: context.scope, calls: settling)
+        if let reading = result?.record { CpBrainCommands.note(reading) }
         if let result, result.failure == nil {
             lastRead.withLock { $0 = Date() }
             lastBegan.withLock { $0 = began }

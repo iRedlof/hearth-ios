@@ -147,7 +147,8 @@ public func cpConfirmSendPhase(_ sending: CpConfirmSending, feedback: CpBrainCom
     if let mine, let failure = mine.failure, mine.endedAt != nil, failure != CpBrainCommandText.timeout {
         return cpConfirmFailurePhase(failure)
     }
-    return now < sending.deadline ? .loading : .noAnswer
+    if now < sending.deadline { return .loading }
+    return mine?.shown == true ? .done : .noAnswer
 }
 
 /// A failure line's phase: a join that went through with Auto refused is its own step.
