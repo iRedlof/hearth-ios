@@ -371,6 +371,11 @@ over = dict(cases.expect("closes"), absent=[cases.ACCEPT_STEP["all"][0]])
 nothing = {"mark": True, "sent": []}
 assert got == [("LA-X-STALE", opened + [{"lateTap": "Accept now"}], over), ("LA-X-STALE", opened + [closed], over)] + [
     ("LA-X-STALE", opened + [closed, nothing, {"tap": k_}], live[k_]) for k_ in cases.LA_STAGE_KEYS["04-offer"]], got
+# A charging card has no deadline, so iOS gets its redraw time another way there: its question closes by itself too, then Stop asks again (a1d5375).
+alone = seeds["la:23-charging:closes"]
+assert alone["method"] == "testLiveActivityStaleCharging" and alone["seed"]["stage"] == "23-charging" and [(c["row"], c["target"]["steps"], c["expect"]) for c in alone["cases"]] == [
+    ("LA-X-STALE", [{"tap": "Stop"}, {"wait": 1.6}, {"expectDrawn": [cases.STOP_STEP["all"][0], "Not yet"]},
+                    {"closesIn": {"gone": ["Not yet", cases.STOP_STEP["all"][0]], "within": 180}}, nothing, {"tap": "Stop"}], cases.STOP_STEP)], alone
 late = [c for gid, g in seeds.items() if gid.startswith("la:") and gid.endswith(":stale") and gid != "la:04-offer:stale" for c in g["cases"]]
 assert len(late) == 8 == len(cases.LA_EXPIRED_MORE)
 for c in late:   # opened, tapped late (nothing sent up to the mark), closed by that tap, then the key
@@ -399,7 +404,7 @@ for gid, g in seeds.items():
         assert unseen(steps) == ([2] if early else []), (gid, c["row"], steps)
         if early: assert steps[1] == {"wait": 0.3} and (c["expect"]["outcome"] == "early" if len(steps) == 3 else steps[3] == {"wait": 1.6} and "Tap again" in steps[4]["expectDrawn"]), c
         again += len([s for s in steps if "tap" in s]) > len({s["tap"] for s in steps if "tap" in s})
-assert again == 45, again   # two of them: Keep charging, twice (LA-21-KEEP); two: the ring of Stop (QA-366)
+assert again == 46, again   # two of them: Keep charging, twice (LA-21-KEEP); two: the ring of Stop (QA-366); one: Stop after its question closed by itself (QA-430)
 tap, wait, seen_ = {"tap": "Leave"}, {"wait": 1.6}, {"expectDrawn": ["Tap Leave again", "Not yet"]}
 assert unseen([tap, wait, tap]) == [2] and unseen([tap, seen_, tap, wait, tap]) == [4] and unseen([tap, wait, seen_, tap]) == []
 # Lock and Unlock swapped in the card would be seen only by what each key sends: each has a case that taps it and judges its command.

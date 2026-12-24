@@ -530,7 +530,7 @@ LA_EXPIRED_MORE = [("07-offer-no-snoozes", "Leave", LEAVE_STEP, "Leave", LEAVE_S
 
 
 def la_expired(first, step_, then, e):
-    # Closed by the late tap, not waited for: when a step closes by itself is timed on 04-offer alone.
+    # Closed by the late tap, not waited for: when a step closes by itself is timed on 04-offer and 23-charging.
     return ("LA-X-STALE", flow(*LA_STEP_OPEN(first, step_), LATE_TAP(step_), CLOSES_IN(step_, 12), SENT(), TAP(then)), e)
 
 
@@ -1939,6 +1939,10 @@ def cases():
         expired.setdefault(sid, []).append(la_expired(*case))
     for i, (sid, items) in enumerate(expired.items()):
         add_group(f"la:{sid}:stale", f"testLiveActivityStale{i // 3:02d}", "cp-lock", {"stage": sid, "keys": LA_STAGE_KEYS[sid], "points": []}, items)
+    # Without a deadline on the card (a1d5375, 2026-12-24): Stop's question closes by itself, timed; then Stop asks again.
+    add_group("la:23-charging:closes", "testLiveActivityStaleCharging", "cp-lock",
+              {"stage": "23-charging", "keys": LA_STAGE_KEYS["23-charging"], "points": []},
+              [("LA-X-STALE", flow(*LA_STEP_OPEN("Stop", STOP_STEP), CLOSES_IN(STOP_STEP, 180), SENT(), TAP("Stop")), STOP_STEP)])
     for sid, labels in LA_INERT_MORE.items():
         add_group(f"la:{sid}:inert", f"testLiveActivityInert{list(LA_INERT_MORE).index(sid) // 3:02d}", "cp-lock",
                   {"stage": sid, "keys": LA_STAGE_KEYS[sid], "liveSeam": True, "points": []}, [("LA-ALL-INERT", key(k), expect("noop")) for k in labels])

@@ -16237,6 +16237,65 @@
    "cases": [
     {
      "expect": {
+      "all": [
+       "Tap Stop again to end charging",
+       "Not yet",
+       "Stop"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:23-charging:closes#0",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "closesIn": {
+         "gone": [
+          "Not yet",
+          "Tap Stop again to end charging"
+         ],
+         "within": 180
+        }
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Stop"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:23-charging:closes",
+   "method": "testLiveActivityStaleCharging",
+   "seed": {
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "outcome": "noop"
      },
      "id": "la:05-offer-auto-off:inert#0",
