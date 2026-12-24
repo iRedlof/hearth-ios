@@ -2968,7 +2968,7 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNotNil(TapMatrix.refusal([said(109.4)], text: no, sent: 100, tapping: 108, tapped: 108.8).fault, "a refusal after the first command's time was judged")
         XCTAssertNotNil(TapMatrix.refusal([], text: "", sent: 100, tapping: 103, tapped: 104).fault, "a case that names no refusal was judged")
         func stepTo(_ to: Int) -> [String: Any] {{ ["method": "POST", "path": "/api/services/climate/set_temperature", "body": ["entity_id": "climate.hallway", "temperature": to]] }}
-        let once: [String: Any] = ["service": "climate.set_temperature", "temperature": 73.0, "count": 1]
+        let once: [String: Any] = ["service": "climate.set_temperature", "entity": "climate.hallway", "temperature": 73.0, "count": 1]
         func second(_ entries: [[String: Any]], was: Int = 1, taken: Int = 1, refused: Bool = true) -> Bool {{
             TapMatrix.secondTap(log: TapMatrix.readLog(["seq": entries.count, "entries": entries], since: 0), expect: once, was: was, taken: taken, refused: refused)
         }}
