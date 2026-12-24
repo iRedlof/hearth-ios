@@ -82,7 +82,7 @@ public struct GoodnightAlert: Sendable {
         })
         guard standing() != false else { return ended.summary }     // the notification is the newer run's now
         let answer = Answer(ended.summary)
-        await turns.take { [id, kept] in answer.value = await finish(ended, id, kept, clock, home: home, store) }
+        answer.value = await finish(ended, id, kept, clock, home: home, store)
         return answer.value
     }
 
