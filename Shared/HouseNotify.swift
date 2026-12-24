@@ -80,22 +80,36 @@ enum HouseNotify {
     /// Returns once the system has it, so it comes even if this process ends right after. With notifications denied it
     /// isn't handed over (`NoticeHandover`), and the one before goes.
     static func replace(id: String, title: String, body: String, after seconds: TimeInterval?) async {
+        let handed = await NoticeHandover.replace(after: seconds, denied: { await authorizationStatus() == .denied },
+                                                  removeShown: { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id]) },
+                                                  cancel: { cancel(ids: [id]) }) {
+            await add(id: id, title: title, body: body, after: seconds)
+        }
+        if !handed { logger.notice("notification \(id, privacy: .public) not handed over: denied") }
+    }
+
+    /// Returns once the system has it.
+    private static func add(id: String, title: String, body: String, after seconds: TimeInterval?) async {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
         let trigger = seconds.map { UNTimeIntervalNotificationTrigger(timeInterval: max(1, $0), repeats: false) }
         let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-        let handed = await NoticeHandover.replace(after: seconds, denied: { await authorizationStatus() == .denied },
-                                                  removeShown: { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id]) },
-                                                  cancel: { cancel(ids: [id]) }) {
-            do {
-                try await UNUserNotificationCenter.current().add(request)
-            } catch {
-                logger.error("Failed to schedule notification \(id, privacy: .public): \(error)")
-            }
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+        } catch {
+            logger.error("Failed to schedule notification \(id, privacy: .public): \(error)")
         }
-        if !handed { logger.notice("notification \(id, privacy: .public) not handed over: denied") }
+    }
+
+    /// `replace` for later in its steps: Goodnight's record is asked in between (QA-443). `wanted`: asked again as it is handed over.
+    static func later(id: String, wanted: @escaping @Sendable () -> Bool = { true }) -> GoodnightAlert.Later {
+        GoodnightAlert.Later(
+            denied: { await NoticeHandover.isDenied { await authorizationStatus() == .denied } },
+            clearShown: { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id]) },
+            cancel: { cancel(ids: [id]) },
+            add: { if wanted() { await add(id: id, title: $0.title, body: $0.body, after: $1) } })
     }
 
     /// Takes a notification away, still to come or already showing.

@@ -63,7 +63,8 @@ struct NoticeStaysTests {
             var alert = GoodnightAlert(show: { notice, after in
                 _ = await NoticeHandover.replace(after: after, denied: { false }, limit: .seconds(600), removeShown: { self.removeShown() },
                                                  cancel: { self.cancel() }) { await self.add(notice.title, after) }
-            }, remove: { self.cancel(); self.removeShown() })
+            }, remove: { self.cancel(); self.removeShown() },
+                                       later: .init(denied: { false }, clearShown: { self.removeShown() }, cancel: { self.cancel() }, add: { await self.add($0.title, $1) }))
             alert.scheduleLimit = .seconds(600)
             return alert
         }

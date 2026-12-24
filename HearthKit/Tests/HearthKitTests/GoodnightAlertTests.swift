@@ -692,8 +692,8 @@ struct GoodnightAlertTests {
         #expect(perform.contains("clock: clock, latest: { GoodnightStore.load() }, ours: ours,"))
         #expect(perform.contains(#".result(dialog: "\(answer)")"#))
         let notify = try String(contentsOf: root.appendingPathComponent("Shared/HouseNotify.swift"), encoding: .utf8)
-        let replace = try #require(notify.components(separatedBy: "static func replace(").last)
-        #expect(replace.prefix(1200).contains("try await UNUserNotificationCenter.current().add("), "waits until the system has it")
+        let add = try #require(notify.components(separatedBy: "private static func add(").last)
+        #expect(add.prefix(800).contains("try await UNUserNotificationCenter.current().add("), "waits until the system has it")
     }
 
     /// Each alarm reading of the app and the widgets settles the check, and a tap opens the Alarm page.

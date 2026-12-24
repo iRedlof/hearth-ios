@@ -135,7 +135,14 @@ struct NoticeHandoverTests {
         let replace = try #require(source.components(separatedBy: "static func replace(").last?.components(separatedBy: "\n    }\n").first)
         #expect(replace.contains("NoticeHandover.replace(after: seconds, denied: { await authorizationStatus() == .denied }"))
         #expect(replace.components(separatedBy: "removeDeliveredNotifications(").count == 2 && replace.contains("removeShown: { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id]) }"))
-        #expect(replace.components(separatedBy: "current().add(").count == 2)
+        #expect(replace.components(separatedBy: "await add(id: id, title: title, body: body, after: seconds)").count == 2)
+        // One for later in its steps (QA-443): the same question, and what is taken away is only asked for.
+        let later = try #require(source.components(separatedBy: "static func later(").last?.components(separatedBy: "\n    }\n").first)
+        #expect(later.contains("denied: { await NoticeHandover.isDenied { await authorizationStatus() == .denied } }"))
+        #expect(later.contains("clearShown: { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id]) }"))
+        #expect(later.contains("cancel: { cancel(ids: [id]) }"))
+        #expect(later.contains("add: { if wanted() { await add(id: id, title: $0.title, body: $0.body, after: $1) } }"))
+        #expect(source.components(separatedBy: "await add(id:").count == 3, "nothing else hands one over")
         for (file, notices) in [("ArmSafety", 1), ("LockSafety", 1), ("GoodnightShared", 3)] {
             let code = try String(contentsOf: root.appendingPathComponent("Shared/\(file).swift"), encoding: .utf8)
             #expect(code.components(separatedBy: "await HouseNotify.replace(id:").count == notices + 1, "\(file)")

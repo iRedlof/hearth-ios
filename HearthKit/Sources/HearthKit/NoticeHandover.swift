@@ -10,11 +10,16 @@ public enum NoticeHandover {
     /// Returns once iOS has the notice, or has said no. false: it wasn't handed over.
     @discardableResult
     public static func handOver(denied: @escaping @Sendable () async -> Bool, limit: Duration = askLimit, add: () async -> Void) async -> Bool {
-        let answer = Answer()
-        await waitAtMost(limit) { if await denied() { answer.no() } }
-        guard !answer.isNo else { return false }
+        guard await !isDenied(limit: limit, denied) else { return false }
         await add()
         return true
+    }
+
+    /// Whether iOS clearly says that Hearth may show none.
+    public static func isDenied(limit: Duration = askLimit, _ denied: @escaping @Sendable () async -> Bool) async -> Bool {
+        let answer = Answer()
+        await waitAtMost(limit) { if await denied() { answer.no() } }
+        return answer.isNo
     }
 
     /// Puts a notice in place of the one with its id, shown or still to come. `seconds`: when it is due; nil: at once.
