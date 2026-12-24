@@ -86,8 +86,8 @@ public func cpLiveTapWaits(_ record: CpPendingConfirm?, kind: CpConfirmKind, on 
     guard [.leave, .snooze].contains(kind), let record, let sending = record.sending, let content, cpLiveSameOffer(record, on: content),
           now < sending.deadline else { return false }
     switch cpConfirmSendPhase(sending, feedback: feedback, now: now, corrected: corrected) {
-    case .loading, .finding, .done: break
-    case .failed, .joinedWithoutAuto, .noAnswer: return false
+    case .loading, .finding: break
+    case .done, .failed, .joinedWithoutAuto, .noAnswer: return false
     }
     return record.kind == kind || record.kind == .accept
 }
