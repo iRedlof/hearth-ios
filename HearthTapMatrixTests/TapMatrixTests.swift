@@ -4375,6 +4375,10 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertFalse(pass("closes", changed: false, draws: every, any: { $0.contains("Not yet") }, open: true),
                        "re-review C-1: the stage keys drawn while Not yet is still drawn passed as a close")
         XCTAssertTrue(pass("closes", changed: false, draws: every, open: true), "a proven close failed")
+        // QA-430: the measured close says when, says it past 120 s, and says when it never came.
+        XCTAssertEqual(TapMatrix.closingNote(closed: 105.4, open: 103.6, limit: 180), "CLOSING: closed between 104 and 105 s after the tap")
+        XCTAssertEqual(TapMatrix.closingNote(closed: 130, open: 128, limit: 180), "CLOSING: closed between 128 and 130 s after the tap, later than 120 s")
+        XCTAssertEqual(TapMatrix.closingNote(closed: nil, open: 179, limit: 180), "CLOSING: not closed 180 s after the tap (last look at 179 s)")
         XCTAssertFalse(pass("early", draws: none), "Tap again not drawn, but early passed")
         XCTAssertFalse(pass("noop", changed: true, draws: every), "a no-op that changed the card passed")
         // A command running on the Lock Screen: its word alone in the key row, and nothing sent or opened.

@@ -3774,7 +3774,7 @@ final class TapMatrix {
             // Every key, the first and each later one, is found where the card draws its word (OCR):
             // a later key found proves the step before it opened (review C1: no predicted key rows).
             var failure: String?, taps: [String] = [], provenByWords = false
-            lastAmbiguity = nil; setupFault = nil
+            lastAmbiguity = nil; setupFault = nil; lockClosing = ""
             for step in steps where failure == nil {
                 if let label = step["tap"] as? String {
                     guard let at = lockKey(label, in: card) else {
@@ -3791,6 +3791,23 @@ final class TapMatrix {
                     guard at != nil else {
                         lastAmbiguity = lastAmbiguity ?? "NOT TAPPED: '\(label)' couldn't be tapped again within \(Int(limit)) s"
                         failure = "the key '\(label)' didn't come back after \(taps) (OCR read: \(ScreenText.describe(ScreenText.read(card))))"; break
+                    }
+                } else if let label = step["lateTap"] as? String {
+                    // The step is over but still drawn: iOS redraws the card late (QA-430). Its answer is tapped all the same.
+                    Thread.sleep(forTimeInterval: max(0, lockTappedAt + Self.lateAfter - Date().timeIntervalSince1970))
+                    guard ScreenText.drawsAny(["Not yet"], in: ScreenText.read(card)) else {
+                        failure = "NOT TAPPED: the step had closed by itself within \(Int(Self.lateAfter)) s, so no tap could be late"; lastAmbiguity = failure; break
+                    }
+                    guard let at = lockKey(label, in: card) else { failure = "the open step's '\(label)' isn't drawn after \(taps)"; break }
+                    lockTappedAt = Date().timeIntervalSince1970
+                    tap(CGPoint(x: at.midX, y: at.midY)); taps.append(label)
+                } else if let close = step["closesIn"] as? [String: Any] {
+                    let gone = close["gone"] as? [String] ?? [], limit = close["within"] as? Double ?? 0
+                    let timed = waitStepClosed(card, gone: gone, stageKeys: stageKeys, limit: limit)
+                    lockClosing = " " + Self.closingNote(closed: timed.closed, open: timed.open, limit: limit)
+                    NSLog("TAPMATRIX-CLOSING %@", "\(gid) \(currentCase ?? "?")\(lockClosing)")
+                    guard timed.closed != nil else {
+                        failure = "the step is still there after \(taps):\(lockClosing) (OCR read: \(ScreenText.describe(ScreenText.read(card))))"; break
                     }
                 } else if step["reveal"] as? Bool == true {
                     guard stubPost("/_stub/reveal", [:]) else { failure = "HARNESS FAULT: the stub had no hidden request to show"; lastAmbiguity = failure; break }
@@ -3870,6 +3887,7 @@ final class TapMatrix {
         for (row, name, p) in points where wanted?.contains(name) ?? true {
             if regionHash(keyRow(card)) != baseRow { reseed() }
             let before = regionHash(keyRow(card)), seq = caseStart()
+            lockClosing = ""
             tap(p)
             judgeLock(gid: gid, row: row, target: "point \(name)", expect: ["outcome": "noop"], seq: seq, before: before,
                       card: card, stageKeys: stageKeys, provenOpen: false)
@@ -4006,7 +4024,7 @@ final class TapMatrix {
                                                                 front: front, judged: log, last: last, seq: seq)
         if sealed != nil { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) provenOpen=\(provenOpen) "
-            + "drawn: \(ScreenText.describe(drawn))" + landing.note + again + answered + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
+            + "drawn: \(ScreenText.describe(drawn))" + landing.note + again + answered + lockClosing + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome,
                facts: facts(tapped: true, front: front, screen: screen, log: last, fault: Self.harnessFault(sealed, last)))
         if !pass {
@@ -4016,6 +4034,32 @@ final class TapMatrix {
     }
 
     /// Where a Lock Screen case began in the stub's log, and when its last key was tapped (this Mac's clock, as the stub's).
+    /// A step is over 10 s after it opened (`CP_PENDING_CONFIRM_SECONDS`), which was up to 4.1 s after its key's tap.
+    static let lateAfter: TimeInterval = 16
+
+    /// When the open step was first seen gone with the stage's keys back, in seconds after the last tap (nil: not by `limit`),
+    /// and when it was last seen open: the true time lies between the two.
+    private func waitStepClosed(_ card: CGRect, gone: [String], stageKeys: [String], limit: TimeInterval) -> (closed: Double?, open: Double) {
+        var open = 0.0
+        while true {
+            let at = Date().timeIntervalSince1970 - lockTappedAt
+            guard at <= limit else { return (nil, open) }
+            let drawn = ScreenText.read(card), row = ScreenText.read(keyRow(card))
+            if Self.lockPass("closes", quiet: true, changed: false, reads: 0, drawsAll: { _ in false },
+                             drawsAny: { ScreenText.drawsAny($0, in: drawn) }, keyCount: { ScreenText.keys($0, in: row).count },
+                             all: [], absent: gone, stageKeys: stageKeys, provenOpen: true) { return (at, open) }
+            open = at
+            Thread.sleep(forTimeInterval: 1)
+        }
+    }
+
+    /// The measured close, for the report (pure, self-tested): over 120 s is said, over `limit` has failed.
+    static func closingNote(closed: Double?, open: Double, limit: TimeInterval) -> String {
+        guard let closed else { return String(format: "CLOSING: not closed %.0f s after the tap (last look at %.0f s)", limit, open) }
+        return String(format: "CLOSING: closed between %.0f and %.0f s after the tap", open, closed) + (closed > 120 ? ", later than 120 s" : "")
+    }
+
+    private var lockClosing = ""
     private var lockCaseSeq = -1, lockTappedAt = 0.0
 
     /// Why a command tapped twice wasn't one request (pure, self-tested), or nil: `posts` times sent, every time under the first one's id, and

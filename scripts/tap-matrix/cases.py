@@ -503,13 +503,20 @@ LA_KEYS["23-charging"] += [("LA-23-STOP", LA_ANSWER("Stop", STOP_STEP), expect("
                            ("LA-23-STOP", ANSWER("Stop", "Not yet"), expect("closes"))]
 for sid_, items_ in LA_MORE.items():
     LA_KEYS[sid_] = [(row, key(label), e) for row, label, e in items_] + LA_KEYS.get(sid_, [])
-# The step's own expiry: an open step reverts to the keys by itself (CpLiveContent.stepUntil).
-LA_EXPIRED = [TAP("Accept now"), WAIT(1.6), SEEN(ACCEPT_STEP["all"][0], "Not yet"), WAIT(40)]
-LA_STALE = [("LA-X-STALE", flow(*LA_EXPIRED), dict(expect("closes"), absent=[ACCEPT_STEP["all"][0]])),
+# The step's own expiry (QA-430): it is over 10 s after it opened, but iOS redraws the card when it likes (about 95 s later on
+# the Simulator with Hearth not running, a7fe902b). So two checks: a tap on the step's answer once it is over sends nothing and
+# closes it; and the step closes by itself, the time measured and reported, a failure only after 180 s.
+LA_STEP_OPEN = lambda key_, step_: [TAP(key_), WAIT(1.6), SEEN(step_["all"][0], "Not yet")]
+LATE_TAP = lambda step_: {"lateTap": "10 min" if step_ is SNOOZE_STEP else step_["all"][-1]}
+CLOSES_IN = lambda step_, within: {"closesIn": {"gone": sorted({"Not yet", step_["all"][0]}), "within": within}}
+LA_CLOSED = [*LA_STEP_OPEN("Accept now", ACCEPT_STEP), CLOSES_IN(ACCEPT_STEP, 180)]
+LA_OVER = dict(expect("closes"), absent=[ACCEPT_STEP["all"][0]])
+LA_STALE = [("LA-X-STALE", flow(*LA_STEP_OPEN("Accept now", ACCEPT_STEP), LATE_TAP(ACCEPT_STEP)), LA_OVER),
+            ("LA-X-STALE", flow(*LA_CLOSED), LA_OVER),
             # ...and each key then acts as on the live stage (the table's words), not only drawn again: a dead key, one that
             # opens Hearth and one that still answers the expired step (it would send `accept`) all fail.
-            ("LA-X-STALE", flow(*LA_EXPIRED, TAP("Accept now")), ACCEPT_STEP),
-            ("LA-X-STALE", flow(*LA_EXPIRED, TAP("Snooze")), SNOOZE_STEP)]
+            ("LA-X-STALE", flow(*LA_CLOSED, SENT(), TAP("Accept now")), ACCEPT_STEP),
+            ("LA-X-STALE", flow(*LA_CLOSED, SENT(), TAP("Snooze")), SNOOZE_STEP)]
 # The same on every other key a card with an expired step can draw (a stage none of whose keys asks can have no step: X-lapsed,
 # 27-complete). (stage, the key whose step runs out, that step, the key then tapped, its row's expectation)
 LA_EXPIRED_MORE = [("07-offer-no-snoozes", "Leave", LEAVE_STEP, "Leave", LEAVE_STEP),
@@ -523,7 +530,8 @@ LA_EXPIRED_MORE = [("07-offer-no-snoozes", "Leave", LEAVE_STEP, "Leave", LEAVE_S
 
 
 def la_expired(first, step_, then, e):
-    return ("LA-X-STALE", flow(TAP(first), WAIT(1.6), SEEN(step_["all"][0], "Not yet"), WAIT(40), SENT(), TAP(then)), e)
+    # Closed by the late tap, not waited for: when a step closes by itself is timed on 04-offer alone.
+    return ("LA-X-STALE", flow(*LA_STEP_OPEN(first, step_), LATE_TAP(step_), CLOSES_IN(step_, 12), SENT(), TAP(then)), e)
 
 
 # An activity whose origin was dropped (the seam's -cpCardStage stages carry none): its keys are inert.
@@ -2527,6 +2535,10 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(pass("closes", changed: false, draws: every, any: {{ $0.contains("Not yet") }}, open: true),
                        "re-review C-1: the stage keys drawn while Not yet is still drawn passed as a close")
         XCTAssertTrue(pass("closes", changed: false, draws: every, open: true), "a proven close failed")
+        // QA-430: the measured close says when, says it past 120 s, and says when it never came.
+        XCTAssertEqual(TapMatrix.closingNote(closed: 105.4, open: 103.6, limit: 180), "CLOSING: closed between 104 and 105 s after the tap")
+        XCTAssertEqual(TapMatrix.closingNote(closed: 130, open: 128, limit: 180), "CLOSING: closed between 128 and 130 s after the tap, later than 120 s")
+        XCTAssertEqual(TapMatrix.closingNote(closed: nil, open: 179, limit: 180), "CLOSING: not closed 180 s after the tap (last look at 179 s)")
         XCTAssertFalse(pass("early", draws: none), "Tap again not drawn, but early passed")
         XCTAssertFalse(pass("noop", changed: true, draws: every), "a no-op that changed the card passed")
         // A command running on the Lock Screen: its word alone in the key row, and nothing sent or opened.

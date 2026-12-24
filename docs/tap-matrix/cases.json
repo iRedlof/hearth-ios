@@ -15566,19 +15566,17 @@
         ]
        },
        {
-        "wait": 40
+        "lateTap": "Accept now"
        }
       ]
      }
     },
     {
      "expect": {
-      "all": [
-       "Tap Accept now again to confirm",
-       "Not yet",
-       "Accept now"
+      "absent": [
+       "Tap Accept now again to confirm"
       ],
-      "outcome": "step"
+      "outcome": "closes"
      },
      "id": "la:04-offer:stale#1",
      "row": "LA-X-STALE",
@@ -15598,10 +15596,13 @@
         ]
        },
        {
-        "wait": 40
-       },
-       {
-        "tap": "Accept now"
+        "closesIn": {
+         "gone": [
+          "Not yet",
+          "Tap Accept now again to confirm"
+         ],
+         "within": 180
+        }
        }
       ]
      }
@@ -15609,11 +15610,9 @@
     {
      "expect": {
       "all": [
-       "Snooze for how long?",
+       "Tap Accept now again to confirm",
        "Not yet",
-       "10 min",
-       "30 min",
-       "60 min"
+       "Accept now"
       ],
       "outcome": "step"
      },
@@ -15635,7 +15634,64 @@
         ]
        },
        {
-        "wait": 40
+        "closesIn": {
+         "gone": [
+          "Not yet",
+          "Tap Accept now again to confirm"
+         ],
+         "within": 180
+        }
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Accept now"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Snooze for how long?",
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:04-offer:stale#3",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "closesIn": {
+         "gone": [
+          "Not yet",
+          "Tap Accept now again to confirm"
+         ],
+         "within": 180
+        }
+       },
+       {
+        "mark": true,
+        "sent": []
        },
        {
         "tap": "Snooze"
@@ -15735,7 +15791,16 @@
         ]
        },
        {
-        "wait": 40
+        "lateTap": "Leave"
+       },
+       {
+        "closesIn": {
+         "gone": [
+          "Not yet",
+          "Tap Leave again to give up your place"
+         ],
+         "within": 12
+        }
        },
        {
         "mark": true,
@@ -15789,7 +15854,16 @@
         ]
        },
        {
-        "wait": 40
+        "lateTap": "Accept"
+       },
+       {
+        "closesIn": {
+         "gone": [
+          "Not yet",
+          "Tap Accept again to confirm"
+         ],
+         "within": 12
+        }
        },
        {
         "mark": true,
@@ -15843,7 +15917,16 @@
         ]
        },
        {
-        "wait": 40
+        "lateTap": "Rejoin"
+       },
+       {
+        "closesIn": {
+         "gone": [
+          "Not yet",
+          "Tap Rejoin again to go back in line"
+         ],
+         "within": 12
+        }
        },
        {
         "mark": true,
@@ -15892,7 +15975,16 @@
         ]
        },
        {
-        "wait": 40
+        "lateTap": "10 min"
+       },
+       {
+        "closesIn": {
+         "gone": [
+          "Not yet",
+          "Snooze for how long?"
+         ],
+         "within": 12
+        }
        },
        {
         "mark": true,
@@ -15942,7 +16034,15 @@
         ]
        },
        {
-        "wait": 40
+        "lateTap": "I'm done"
+       },
+       {
+        "closesIn": {
+         "gone": [
+          "Not yet"
+         ],
+         "within": 12
+        }
        },
        {
         "mark": true,
@@ -15980,7 +16080,15 @@
         ]
        },
        {
-        "wait": 40
+        "lateTap": "I'm done"
+       },
+       {
+        "closesIn": {
+         "gone": [
+          "Not yet"
+         ],
+         "within": 12
+        }
        },
        {
         "mark": true,
@@ -16034,7 +16142,16 @@
         ]
        },
        {
-        "wait": 40
+        "lateTap": "Stop"
+       },
+       {
+        "closesIn": {
+         "gone": [
+          "Not yet",
+          "Tap Stop again to end charging"
+         ],
+         "within": 12
+        }
        },
        {
         "mark": true,
@@ -16082,7 +16199,16 @@
         ]
        },
        {
-        "wait": 40
+        "lateTap": "Leave"
+       },
+       {
+        "closesIn": {
+         "gone": [
+          "Not yet",
+          "Tap Leave again to give up your place"
+         ],
+         "within": 12
+        }
        },
        {
         "mark": true,
