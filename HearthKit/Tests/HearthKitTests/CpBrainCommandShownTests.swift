@@ -47,7 +47,7 @@ import Testing
              notShown: [F.state(.notQueued), inLine("UNKNOWN"), F.state(.notQueued, signedOut: true)]),
         Case(command: "join", shown: [inLine("WAITING", autoOn: true)], notShown: [inLine("WAITING")], word: "joinAuto"),
         Case(command: "leave", shown: [F.state(.notQueued)],
-             notShown: [inLine("WAITING"), inLine("UNKNOWN"), F.state(.notQueued, signedOut: true), F.state(.notQueued, needsReauth: true)]),
+             notShown: [inLine("WAITING"), inLine("UNKNOWN"), F.state(.notQueued, charging: session), F.state(.notQueued, signedOut: true), F.state(.notQueued, needsReauth: true)]),
         Case(command: "accept", shown: [inLine("PENDING_PLUG_IN", from: 8, to: 600), inLine("CHARGING", charging: session)],
              notShown: [F.offered, inLine("PENDING_PLUG_IN", from: 8, to: 600, deviceId: 202), inLine("WAITING")]),
         // Snoozed until later than the offer ran. Not ChargePoint's own 30-minute pass after an offer nobody answered.
@@ -97,6 +97,10 @@ import Testing
 
     @Test func withoutTheOffersOwnEndASnoozeCannotBeShown() {
         #expect(!Self.command("snooze", deadlineBefore: nil).isShown(by: Self.reading(Self.inLine("PASS", from: 5, to: 905))))
+        // A hold that ran longer than the snooze does: the end isn't later, so the line stays.
+        let hold = Self.command("snooze", deadlineBefore: Self.sentAt.addingTimeInterval(840))
+        #expect(!hold.isShown(by: Self.reading(Self.inLine("PASS", from: 5, to: 605))))
+        #expect(hold.isShown(by: Self.reading(Self.inLine("PASS", from: 5, to: 905))))
     }
 
     /// Kept: a later reading of another state doesn't bring the line back, and the same key is a new request again.
