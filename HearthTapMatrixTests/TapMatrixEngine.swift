@@ -5494,14 +5494,25 @@ final class TapMatrix {
         return tapAppKey(hearth.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ", ")), name: "'\(label)'", then: then)
     }
 
+    /// The one switch beside a setting's title, of all these frames; nil: none, or more than one. Full size is 46 x 28 pt. iOS draws a sheet of part height
+    /// a little smaller, about 96 % (44.2 x 26.9, practice of 12-23): both sides by the same factor. 0.9 only bounds the shape. `switchIn` wants 26 pt and
+    /// more, so below roughly 94 % a switch found here is still NOT READ, the safe side. Pure, self-tested.
+    static func switchBeside(_ frames: [CGRect], title: CGRect) -> CGRect? {
+        let own = frames.filter { f in
+            let wide = f.width / 46, high = f.height / 28
+            let full = abs(f.width - 46) < 1 && abs(f.height - 28) < 1, smaller = (0.9...1).contains(wide) && (0.9...1).contains(high) && abs(wide - high) <= 0.01
+            return isBeside(f, title: title) && (full || smaller)
+        }
+        return own.count == 1 ? own[0] : nil
+    }
+
     /// The switch as drawn at the right end of the row level with `title`; its state joins `switchDrawn`.
     private func readSetting(_ title: AppMatch, name: String) -> (at: CGPoint, on: Bool)? {
         Thread.sleep(forTimeInterval: 1)   // at rest: it slides for 0.2 s
         // Where the app says it is (a sheet of part height is inset); else 16 pt outside the card and 16 inside it, then a 46 pt switch
         // (HearthMetrics). The column is 6 pt right of its middle.
         let said = [hearth.switches, hearth.buttons].flatMap { q in (0..<min(q.count, 60)).compactMap { try? q.element(boundBy: $0).snapshot().frame } }
-            .filter { Self.isBeside($0, title: title.frame) && abs($0.width - 46) < 1 && abs($0.height - 28) < 1 }
-        let x = said.count == 1 ? said[0].midX : springboard.frame.maxX - 16 - 16 - 23, top = title.frame.midY - 44
+        let x = Self.switchBeside(said, title: title.frame)?.midX ?? springboard.frame.maxX - 16 - 16 - 23, top = title.frame.midY - 44
         guard let found = drawnSwitch(x: x, top: top, name: name) else { return nil }
         switchDrawn.append(found.on)
         return found
