@@ -12,7 +12,6 @@ public enum NoticeHandover {
     public static func handOver(denied: @escaping @Sendable () async -> Bool, limit: Duration = askLimit, add: () async -> Void) async -> Bool {
         let answer = Answer()
         await waitAtMost(limit) { if await denied() { answer.no() } }
-        guard !answer.isNo else { return false }
         await add()
         return true
     }
