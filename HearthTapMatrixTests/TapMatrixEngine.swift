@@ -537,6 +537,19 @@ final class TapMatrix {
                     Thread.sleep(forTimeInterval: wait)
                 } else if let whole = step["waitSinceTap"] as? Double {
                     Thread.sleep(forTimeInterval: max(0, whole - Date().timeIntervalSince(tappedAt)))
+                } else if let run = step["goodnight"] as? [String: Any] {
+                    tappedAt = Date()
+                    guard startGoodnight(run) else { return false }
+                } else if let to = step["hearthTo"] as? String {
+                    // Before a card's key: Hearth in the background, or not running.
+                    if to == "background" { _ = launch(["-tapMatrixStub", config.stub.absoluteString], appearance: .dark, demoHouse: false); Thread.sleep(forTimeInterval: 1.5) }
+                    else { hearth.terminate() }
+                    home()
+                    if let why = Self.placeFault(to, hearth.state) { lastAmbiguity = "SETUP: \(why)"; return false }
+                } else if let refused = step["goodnightRefused"] as? [String] {
+                    guard goodnightRefused(refused) else { return false }
+                } else if let title = step["notice"] as? String {
+                    guard tapNotice(title, step, since: tappedAt, in: frame) else { return false }
                 } else if let title = step["alertSaid"] as? String {
                     // Hearth's own notification, read from its banner, not tapped. Written down whether it came: iOS shows none without
                     // permission. `never`: a title that must not come instead.
@@ -921,6 +934,112 @@ final class TapMatrix {
         default:
             return false
         }
+    }
+
+    // MARK: - Goodnight's notices (N-GOODNIGHT)
+
+    /// Hearth starts its own Goodnight (`-tapMatrixGoodnight`), then goes where the case wants it: `then` "front" (it stays), "background"
+    /// (the Home Screen), or "ended" as soon as the home got `after`. Nothing here is judged; the notice's step checks where Hearth is.
+    private func startGoodnight(_ run: [String: Any]) -> Bool {
+        let from = stubSeq(), then = run["then"] as? String ?? ""
+        _ = launch(["-tapMatrixStub", config.stub.absoluteString, "-tapMatrixGoodnight"] + (run["args"] as? [String] ?? []), appearance: .dark, demoHouse: false)
+        func wait(_ seconds: TimeInterval, _ done: (StubLog) -> Bool) -> Bool {
+            let until = Date().addingTimeInterval(seconds)
+            while !done(stubLog(since: from)) { guard Date() < until else { return false }; Thread.sleep(forTimeInterval: 0.1) }
+            return true
+        }
+        guard wait(10, { Self.events("goodnight", in: $0.entries).contains { $0["run"] as? String == "started" } }) else {
+            lastAmbiguity = "SETUP: Goodnight didn't start"; return false
+        }
+        switch then {
+        case "front": return true
+        case "background": Thread.sleep(forTimeInterval: 1.5); home(); return true
+        case "ended":
+            guard let service = run["after"] as? String, wait(20, { $0.services.contains(service) }) else {
+                lastAmbiguity = "SETUP: the run never sent \(run["after"] ?? "?")"; return false
+            }
+            hearth.terminate(); home(); return true
+        default: lastAmbiguity = "SETUP: where should Hearth be: '\(then)'"; return false
+        }
+    }
+
+    /// Goodnight asked for with these launch arguments never starts and sends nothing: the seam runs it against the loopback stub only.
+    private func goodnightRefused(_ args: [String]) -> Bool {
+        let from = stubSeq()
+        _ = launch(args + ["-tapMatrixGoodnight"], appearance: .dark, demoHouse: false)
+        Thread.sleep(forTimeInterval: 8)
+        let log = provenLog(since: from)
+        guard log.readable, log.unproven == nil else { lastAmbiguity = "LOG FAULT: \(log.unproven ?? "the stub's log couldn't be read")"; return false }
+        guard Self.events("goodnight", in: log.entries).isEmpty, log.services.isEmpty else { lastAmbiguity = "NOT REFUSED: Goodnight ran with \(args)"; return false }
+        return true
+    }
+
+    /// What the app itself noted of one kind, in order.
+    static func events(_ kind: String, in entries: [[String: Any]]) -> [[String: Any]] {
+        entries.compactMap { $0["event"] as? [String: Any] }.filter { $0["kind"] as? String == kind }
+    }
+
+    /// The notice's banner, waited for and tapped where its text is. Its words must be `title`, one of `never` fails the case. Just before
+    /// the tap: Hearth is where the case says (`hearth`), the home heard no command for 10 s, and the judged part of the log starts.
+    /// `refreshAt`: with no notice by then, the card's ↻ is tapped once: a widget's own read comes when iOS likes.
+    private func tapNotice(_ title: String, _ step: [String: Any], since: Date, in frame: CGRect) -> Bool {
+        let limit = step["lookFor"] as? Double ?? 60, never = step["never"] as? [String] ?? []
+        var refreshAt = step["refreshAt"] as? Double
+        func banner(_ words: String) -> XCUIElement {
+            springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        }
+        let own = banner(title)
+        while !own.exists {
+            let waited = Date().timeIntervalSince(since)
+            if let other = never.first(where: { banner($0).exists }) { lastAmbiguity = "WRONG NOTICE: '\(other)' after \(Int(waited)) s, not '\(title)'"; return false }
+            guard waited < limit else { lastAmbiguity = "NOT TAPPED: no notice '\(title)' in \(Int(limit)) s"; return false }
+            if let at = refreshAt, waited >= at {
+                refreshAt = nil
+                guard let refresh = button("Check again", in: frame), refresh.tap() else { lastAmbiguity = "SETUP: the card's ↻ couldn't be tapped"; return false }
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        let seen = Date().timeIntervalSince(since), words = own.label
+        if let why = Self.placeFault(step["hearth"] as? String ?? "", hearth.state) { lastAmbiguity = "NOT TAPPED: \(why)"; return false }
+        let last = provenLog(since: caseSeq)
+        if let why = Self.restFault(last, now: Date().timeIntervalSince1970) { lastAmbiguity = "NOT TAPPED: \(why)"; return false }
+        markSeq = mark(since: caseSeq, step: step)
+        guard tapStill(own, name: "the notice '\(title)'") else { return false }
+        noticeTitle = title
+        alertNote = String(format: " notice '%@' seen %.0f s after the start%@, Hearth %@", words, seen,
+                           step["refreshAt"] != nil && refreshAt == nil ? " (after a tap on ↻)" : "", step["hearth"] as? String ?? "?")
+        return true
+    }
+
+    /// The notice a case tapped, for its verdict.
+    private var noticeTitle: String?
+
+    /// Hearth isn't where the case needs it just before the tap (pure, self-tested); nil: it is.
+    static func placeFault(_ want: String, _ state: XCUIApplication.State) -> String? {
+        let fine: Bool
+        switch want {
+        case "ended": fine = state == .notRunning
+        case "background": fine = state == .runningBackground || state == .runningBackgroundSuspended
+        case "front": fine = state == .runningForeground
+        default: fine = false
+        }
+        return fine ? nil : "Hearth should be \(want), its state is \(state.rawValue)"
+    }
+
+    /// The home heard a command less than `rest` seconds ago, or the log can't say (pure, self-tested); nil: it was quiet.
+    static func restFault(_ log: StubLog, now: Double, rest: Double = 10) -> String? {
+        guard log.readable, log.unproven == nil else { return "LOG FAULT: \(log.unproven ?? "the stub's log couldn't be read")" }
+        guard let last = (log.serviceTimes + [log.lastCommandTime].compactMap { $0 }).max(), now - last < rest else { return nil }
+        return String(format: "a command reached the home only %.1f s ago", now - last)
+    }
+
+    /// After the tap: Hearth was told of exactly this notice, and read each of these again (pure, self-tested); nil: so it was.
+    static func noticeFault(_ entries: [[String: Any]], id: String, reads: [String]) -> String? {
+        let ids = events("notice", in: entries).map { $0["id"] as? String ?? "?" }
+        guard ids == [id] else { return "NOTICE: Hearth was told of \(ids), not of \(id)" }
+        let paths = Set(entries.filter { $0["method"] as? String == "GET" }.compactMap { $0["path"] as? String })
+        let missing = paths.contains("/api/states") ? [] : reads.filter { !paths.contains("/api/states/" + $0) }
+        return missing.isEmpty ? nil : "NOT READ AGAIN after the tap: \(missing.joined(separator: ", "))"
     }
 
     /// Seconds a command is surely still running, counted from its send: Hearth waits 10 s for an answer (HaClient).
@@ -3006,6 +3125,18 @@ final class TapMatrix {
                     .firstMatch.waitForExistence(timeout: 3)
                 if !pass { titleMiss = "title '\(title)' not in screen.\(want); the app draws \(appLabels().prefix(15))" }
             }
+            if let id = expect["notice"] as? String {   // which notice it was, what its page read, and that it doesn't come back
+                let reads = expect["readsAfter"] as? [String] ?? [], until = Date().addingTimeInterval(10)
+                var fault = Self.noticeFault(stubLog(since: seq).entries, id: id, reads: reads)
+                while fault != nil, Date() < until { Thread.sleep(forTimeInterval: 0.5); fault = Self.noticeFault(stubLog(since: seq).entries, id: id, reads: reads) }
+                let again = noticeTitle.map { title in
+                    springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.waitForExistence(timeout: 5)
+                } ?? true
+                if again { fault = [fault, "the notice came again after its tap"].compactMap { $0 }.joined(separator: "; ") }
+                pass = pass && fault == nil
+                stepDetail += fault.map { " " + $0 } ?? " its id \(id), read again: \(reads.joined(separator: ", ")), and it didn't come back"
+                log = stubLog(since: seq); noticeTitle = nil
+            }
             if pass, let absent = expect["absentText"] as? String {
                 pass = !hearth.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", absent)).firstMatch.exists
             }
@@ -3315,6 +3446,8 @@ final class TapMatrix {
             keys[tap.replacingOccurrences(of: "^Try again[:,] ", with: "", options: .regularExpression)]
         }
         if let service = expect["service"] as? String, !leavesOperation([service]).isEmpty, !out.contains(service) { out.append(service) }
+        // A Goodnight run's own commands, as its case names them.
+        out += (target["steps"] as? [[String: Any]] ?? []).compactMap { $0["goodnight"] as? [String: Any] }.flatMap { leavesOperation($0["sends"] as? [String] ?? []) }
         // The one case whose command Hearth itself sends again (W-ALARM-SAFETY-ARM, #333): exactly as often as it says. The table's
         // tests let no other case have `secondAfter`.
         if expect["secondAfter"] != nil, let service = expect["service"] as? String, let count = expect["count"] as? Int {
@@ -3726,7 +3859,7 @@ final class TapMatrix {
         let marker = seed["marker"] as? String ?? gallery
         var widgetSeed: [String: Any] = ["stage": "B-idle"]
         if let ha = seed["ha"] as? Int { widgetSeed["ha"] = ha }
-        for k in ["haPatch", "serviceMode", "confirmAfter", "home", "args"] { if let v = seed[k] { widgetSeed[k] = v } }
+        for k in ["haPatch", "serviceMode", "confirmAfter", "home", "args", "lateReads", "afterService"] { if let v = seed[k] { widgetSeed[k] = v } }
         guard seedStage(widgetSeed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stub not seeded") }
         placedSeed = widgetSeed
         home()
@@ -4207,7 +4340,7 @@ final class TapMatrix {
         var body: [String: Any] = ["id": stage]
         if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
         body["ha"] = seed["ha"] as? Int ?? 200
-        for k in ["haPatch", "serviceMode", "confirmAfter", "home", "link", "after"] { if let v = seed[k] { body[k] = v } }
+        for k in ["haPatch", "serviceMode", "confirmAfter", "home", "link", "after", "lateReads", "afterService"] { if let v = seed[k] { body[k] = v } }
         return stubPost("/_stub/stage", body) && stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
     }
 

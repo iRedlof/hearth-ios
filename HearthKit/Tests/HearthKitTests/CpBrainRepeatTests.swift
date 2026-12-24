@@ -98,6 +98,31 @@ import Testing
         }
     }
 
+    #if DEBUG
+    /// The tap matrix clears it as a case starts: the same command is then a new request.
+    @Test(arguments: [CpBrainCommandResult.failed(CpBrainCommandText.timeout), .stillRunning, nil])
+    func aClearedCommandIsNotRepeated(ended: CpBrainCommandResult?) throws {
+        try store(sent("still"), ended: ended) {
+            #expect(earlier($0, sent("still")) == Self.id, "without the clearing it is the same request")
+            try $0.clear()
+            #expect(earlier($0, sent("still")) == nil)
+            try $0.clear()      // nothing there: no error
+        }
+    }
+
+    /// One still waiting for its answer as the record is cleared leaves nothing behind when it ends.
+    @Test func aCommandThatEndsAfterTheClearingWritesNothing() throws {
+        for result in [CpBrainCommandResult.done, .failed("Not in line"), .failed(CpBrainCommandText.timeout), .stillRunning] {
+            try store(sent("still"), ended: nil) {
+                try $0.clear()
+                try $0.finish(requestId: Self.id, result: result, at: F.t0.addingTimeInterval(65))
+                try $0.reconcile(with: C.rows("finished", id: Self.id), at: F.t0.addingTimeInterval(66))
+                #expect($0.latest(scope: F.scope) == nil)
+            }
+        }
+    }
+    #endif
+
     private func sent(_ word: String, _ target: HaBrainTarget? = C.offerTarget, minutes: Int? = nil) -> CpBrainCommandFeedback.Sent {
         .init(.action(word, snoozeMinutes: minutes)!, target: target)
     }

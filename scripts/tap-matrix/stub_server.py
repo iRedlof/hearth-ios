@@ -13,7 +13,8 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
   snapshot (`<data>/stages/<id>.json`, its times moved to now); `command` answers 202 with the request
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
 - Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost][, "after": {command: stage id}][, "ha": 401]
-  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang|late|late-fail][, "home": "big"][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>][, "readHold": <seconds from the next read until any read is answered>]} or {"probe": <http code>} (the brain
+  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang|late|late-fail][, "home": "big"][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>][, "readHold": <seconds from the next read until any read is answered>]
+  [, "lateReads": {"from", "until", "for"}][, "afterService": {service: {entity_id: {"state"}}}]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
   [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
 
@@ -36,7 +37,8 @@ SETTINGS = {"acceptMode": "rightAway", "watchOnly": True, "historyDays": 30,
 CHARGERS = [{"deviceId": 14, "name": "HBR7-14", "level": "P1", "ports": 1, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": False, "shared": None},
             {"deviceId": 15, "name": "HBR7-15", "level": "P1", "ports": 2, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": True, "shared": None}]
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldFrom": 0, "heldUntil": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "home": None}
+         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldFrom": 0, "heldUntil": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "home": None,
+         "lateReads": None, "afterService": {}, "goodnightAt": None}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
 TARGETED = ("accept", "snooze", "rejoin", "still", "done")   # CpBrainCommandRequest.targetedWords
@@ -141,6 +143,28 @@ def hold_read():
         left = STATE["heldUntil"] - time.time()
     if left > 0:
         time.sleep(left)
+
+
+def hold_late(path):
+    """`lateReads` {"from", "until", "for"}: a read asked for between so many seconds after a Goodnight run began waits that long for its
+    answer, and the log says so: an old answer that comes late (N-GOODNIGHT: a run longer than the 30 s iOS gives an action)."""
+    with LOCK:
+        late, began = STATE["lateReads"], STATE["goodnightAt"]
+    age = time.time() - began if began else -1
+    if late and late["from"] <= age < late["until"]:
+        record({"kind": "control", "lateAnswer": path, "asked": round(age, 1), "held": late["for"]})
+        time.sleep(late["for"])
+
+
+def after_service(name):
+    """`afterService` {service: {entity: {"state", ...}}}: what the house reads from that call on (a garage that says it is closing)."""
+    with LOCK:
+        change = STATE["afterService"].get(name)
+        if change:
+            stamped = {eid: dict(STATE["haPatch"].get(eid, {}), **to, since=now_iso()) for eid, to in change.items()}
+            STATE["haPatch"] = {**STATE["haPatch"], **stamped}
+    if change:
+        record({"kind": "control", "afterService": name, "now": change})
 
 
 def save_settings(change):
@@ -458,52 +482,6 @@ def arrived(client_address):
         OPEN.pop(client_address, None)
 
 
-OPEN = {}   # connections whose request hasn't come yet: the caller's address -> when it connected
-SILENT_S = 20   # a connection may take this long to say what it wants (longer than the app waits for an answer)
-
-
-class StubServer(ThreadingHTTPServer):
-    """Every connection in its own thread, from the first byte. The TLS handshake used to be part of accepting, so one
-    connection that said nothing kept every later request out, and the log then read as if nothing had been sent
-    (2026-12-22). A connection that ends without a request is logged ("noRequest"), and one that is still open without
-    one is counted ("waiting" in the log's answer): nobody can take either for "nothing was sent"."""
-    daemon_threads = True
-    request_queue_size = 128
-
-    def __init__(self, address, handler, tls=None):
-        self.tls = tls
-        super().__init__(address, handler)
-
-    def process_request(self, request, client_address):   # in the accepting loop: nothing here may wait
-        with LOCK:
-            OPEN[client_address] = time.time()
-        super().process_request(request, client_address)
-
-    def process_request_thread(self, request, client_address):
-        try:
-            request.settimeout(SILENT_S)
-            if self.tls:
-                request = self.tls.wrap_socket(request, server_side=True)
-            self.finish_request(request, client_address)
-        except OSError:   # it went away or never spoke TLS: logged below if its request never came
-            pass
-        except Exception:
-            self.handle_error(request, client_address)
-        finally:
-            with LOCK:
-                opened = OPEN.get(client_address)
-            if opened is not None:
-                record({"kind": "noRequest", "opened": opened})
-                arrived(client_address)
-            self.shutdown_request(request)
-
-
-def arrived(client_address):
-    """The connection's request is in the log (or was a question about the log): it is no longer waited for."""
-    with LOCK:
-        OPEN.pop(client_address, None)
-
-
 class Handler(BaseHTTPRequestHandler):
     server_version = "HearthTapMatrixStub/1"
 
@@ -568,6 +546,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(ha_code, {"message": f"tap-matrix stub HA {ha_code}"})
         if method == "GET" and p.startswith("/api/") or p == "/api/template":
             hold_read()
+        if method == "GET" and p.startswith("/api/states"):
+            hold_late(p)
         ha = DATA["ha"]
         if p == "/api/":
             return self.reply(200, {"message": "API running."})
@@ -595,6 +575,7 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith("/api/logbook/"):
             return self.reply(200, ha.get("logbook", "[]"))
         if p.startswith("/api/services/"):
+            after_service(".".join(p[len("/api/services/"):].split("/")[:2]))
             with LOCK:
                 mode = STATE["serviceMode"]
             if mode.startswith("late"):
@@ -716,6 +697,9 @@ class Handler(BaseHTTPRequestHandler):
                 STATE["readHold"], STATE["heldFrom"], STATE["heldUntil"] = hold if isinstance(hold, (int, float)) and 0 < hold <= 20 else 0, 0, 0
                 STATE["posts"] += 1
                 STATE["home"] = parsed.get("home")
+                STATE["lateReads"] = parsed.get("lateReads") if isinstance(parsed.get("lateReads"), dict) else None
+                STATE["afterService"] = parsed.get("afterService") if isinstance(parsed.get("afterService"), dict) else {}
+                STATE["goodnightAt"] = None
                 STATE["after"] = parsed.get("after") if isinstance(parsed.get("after"), dict) else {}
                 STATE["link"] = "bound" if parsed.get("link") == "bound" else None
             fault = lock_tile_record(parsed.get("tileRecord") == "locked")
@@ -742,6 +726,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200 if rc.returncode == 0 else 500, {"ok": rc.returncode == 0, "err": rc.stderr[-300:]})
         if p == "/_stub/event" and method == "POST":
             record({"kind": "event", "event": parsed})
+            if isinstance(parsed, dict) and parsed.get("kind") == "goodnight" and parsed.get("run") == "started":
+                with LOCK:
+                    STATE["goodnightAt"] = time.time()
             return self.reply(200, {"ok": True})
         if p == "/_stub/health":
             return self.reply(200, {"ok": True, "stage": STATE["stage"]})

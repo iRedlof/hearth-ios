@@ -25040,6 +25040,564 @@
    "cases": [
     {
      "expect": {
+      "notice": "safety-goodnight",
+      "outcome": "opensApp",
+      "readsAfter": [
+       "alarm_control_panel.home_alarm",
+       "lock.front_door",
+       "cover.garage_door",
+       "binary_sensor.back_door",
+       "binary_sensor.patio_door"
+      ],
+      "screen": "widgetPage",
+      "title": "Disarm & unlock"
+     },
+     "id": "notice:late-background#0",
+     "row": "N-GOODNIGHT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "goodnight": {
+         "sends": [
+          "light.turn_off",
+          "lock.lock",
+          "alarm_control_panel.alarm_arm_night"
+         ],
+         "then": "background"
+        }
+       },
+       {
+        "hearth": "background",
+        "lookFor": 60,
+        "never": [
+         "Goodnight may not have finished"
+        ],
+        "notice": "Goodnight didn't finish",
+        "sent": [
+         "light.turn_off",
+         "lock.lock",
+         "alarm_control_panel.alarm_arm_night"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "notice:late-background",
+   "method": "testNoticeGoodnight00",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "goodnight": true,
+    "haPatch": {
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "lateReads": {
+     "for": 9,
+     "from": 22,
+     "until": 30
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "notice": "safety-goodnight",
+      "outcome": "opensApp",
+      "readsAfter": [
+       "alarm_control_panel.home_alarm",
+       "lock.front_door",
+       "cover.garage_door",
+       "binary_sensor.back_door",
+       "binary_sensor.patio_door"
+      ],
+      "screen": "widgetPage",
+      "title": "Disarm & unlock"
+     },
+     "id": "notice:late-other-page#0",
+     "row": "N-GOODNIGHT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "goodnight": {
+         "args": [
+          "-widgetPage",
+          "lights"
+         ],
+         "sends": [
+          "light.turn_off",
+          "lock.lock",
+          "alarm_control_panel.alarm_arm_night"
+         ],
+         "then": "front"
+        }
+       },
+       {
+        "hearth": "front",
+        "lookFor": 60,
+        "never": [
+         "Goodnight may not have finished"
+        ],
+        "notice": "Goodnight didn't finish",
+        "sent": [
+         "light.turn_off",
+         "lock.lock",
+         "alarm_control_panel.alarm_arm_night"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "notice:late-other-page",
+   "method": "testNoticeGoodnight00",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "goodnight": true,
+    "haPatch": {
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "lateReads": {
+     "for": 9,
+     "from": 22,
+     "until": 30
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "notice": "safety-goodnight",
+      "outcome": "opensApp",
+      "readsAfter": [
+       "alarm_control_panel.home_alarm",
+       "lock.front_door",
+       "cover.garage_door",
+       "binary_sensor.back_door",
+       "binary_sensor.patio_door"
+      ],
+      "screen": "widgetPage",
+      "title": "Disarm & unlock"
+     },
+     "id": "notice:ended#0",
+     "row": "N-GOODNIGHT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "goodnight": {
+         "after": "cover.close_cover",
+         "sends": [
+          "cover.close_cover"
+         ],
+         "then": "ended"
+        }
+       },
+       {
+        "hearth": "ended",
+        "lookFor": 340,
+        "never": [
+         "Goodnight didn't finish"
+        ],
+        "notice": "Goodnight may not have finished",
+        "sent": [
+         "cover.close_cover"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "notice:ended",
+   "method": "testNoticeGoodnight01",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "afterService": {
+     "cover.close_cover": {
+      "cover.garage_door": {
+       "state": "closing"
+      }
+     }
+    },
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "goodnight": true,
+    "haPatch": {
+     "cover.garage_door": {
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door",
+    "serviceMode": "hang"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "notice": "safety-goodnight-garage",
+      "outcome": "opensApp",
+      "readsAfter": [
+       "alarm_control_panel.home_alarm",
+       "lock.front_door",
+       "cover.garage_door",
+       "binary_sensor.back_door",
+       "binary_sensor.patio_door"
+      ],
+      "screen": "widgetPage",
+      "title": "Disarm & unlock"
+     },
+     "id": "notice:garage-ended#0",
+     "row": "N-GOODNIGHT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "goodnight": {
+         "after": "cover.close_cover",
+         "sends": [
+          "cover.close_cover"
+         ],
+         "then": "ended"
+        }
+       },
+       {
+        "hearth": "ended",
+        "lookFor": 210,
+        "never": [
+         "Garage didn't close",
+         "Goodnight may not have finished"
+        ],
+        "notice": "Can't confirm the garage closed",
+        "sent": [
+         "cover.close_cover"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "notice:garage-ended",
+   "method": "testNoticeGoodnight01",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "afterService": {
+     "cover.close_cover": {
+      "cover.garage_door": {
+       "state": "closing"
+      }
+     }
+    },
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "goodnight": true,
+    "haPatch": {
+     "cover.garage_door": {
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door",
+    "serviceMode": "hang"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "notice": "safety-goodnight-garage",
+      "outcome": "opensApp",
+      "readsAfter": [
+       "alarm_control_panel.home_alarm",
+       "lock.front_door",
+       "cover.garage_door",
+       "binary_sensor.back_door",
+       "binary_sensor.patio_door"
+      ],
+      "screen": "widgetPage",
+      "title": "Disarm & unlock"
+     },
+     "id": "notice:garage-background#0",
+     "row": "N-GOODNIGHT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "goodnight": {
+         "sends": [
+          "cover.close_cover",
+          "light.turn_off",
+          "lock.lock",
+          "alarm_control_panel.alarm_arm_night"
+         ],
+         "then": "background"
+        }
+       },
+       {
+        "hearth": "background",
+        "lookFor": 170,
+        "never": [
+         "Can't confirm the garage closed",
+         "Goodnight didn't finish"
+        ],
+        "notice": "Garage didn't close",
+        "refreshAt": 90,
+        "sent": [
+         "cover.close_cover",
+         "light.turn_off",
+         "lock.lock",
+         "alarm_control_panel.alarm_arm_night"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "notice:garage-background",
+   "method": "testNoticeGoodnight02",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "goodnight": true,
+    "haPatch": {
+     "cover.garage_door": {
+      "state": "open"
+     },
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "notice": "safety-disarm",
+      "outcome": "opensApp",
+      "readsAfter": [
+       "alarm_control_panel.home_alarm",
+       "lock.front_door",
+       "cover.garage_door",
+       "binary_sensor.back_door",
+       "binary_sensor.patio_door"
+      ],
+      "screen": "widgetPage",
+      "title": "Disarm & unlock"
+     },
+     "id": "notice:disarm-background#0",
+     "row": "N-GOODNIGHT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "hearthTo": "background"
+       },
+       {
+        "tap": "Disarm"
+       },
+       {
+        "hearth": "background",
+        "lookFor": 130,
+        "never": [
+         "Couldn't confirm the alarm is disarmed",
+         "Goodnight"
+        ],
+        "notice": "The alarm is still armed",
+        "sent": [
+         "alarm_control_panel.alarm_disarm"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "notice:disarm-background",
+   "method": "testNoticeDisarm",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_home"
+     }
+    },
+    "marker": "Front door",
+    "safetyAlerts": true,
+    "serviceMode": "refuse"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "notice": "safety-disarm",
+      "outcome": "opensApp",
+      "readsAfter": [
+       "alarm_control_panel.home_alarm",
+       "lock.front_door",
+       "cover.garage_door",
+       "binary_sensor.back_door",
+       "binary_sensor.patio_door"
+      ],
+      "screen": "widgetPage",
+      "title": "Disarm & unlock"
+     },
+     "id": "notice:disarm-ended#0",
+     "row": "N-GOODNIGHT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "hearthTo": "ended"
+       },
+       {
+        "tap": "Disarm"
+       },
+       {
+        "hearth": "ended",
+        "lookFor": 130,
+        "never": [
+         "Couldn't confirm the alarm is disarmed",
+         "Goodnight"
+        ],
+        "notice": "The alarm is still armed",
+        "sent": [
+         "alarm_control_panel.alarm_disarm"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "id": "notice:disarm-ended",
+   "method": "testNoticeDisarm",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_home"
+     }
+    },
+    "marker": "Front door",
+    "safetyAlerts": true,
+    "serviceMode": "refuse"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "appNoSend"
+     },
+     "id": "app:goodnight-refused#0",
+     "row": "N-GOODNIGHT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "goodnightRefused": [
+         "-tapMatrixStub",
+         "https://example.invalid"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "appNoSend"
+     },
+     "id": "app:goodnight-refused#1",
+     "row": "N-GOODNIGHT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "goodnightRefused": [
+         "-tapMatrixStub",
+         "http://127.0.0.1:1"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "appNoSend"
+     },
+     "id": "app:goodnight-refused#2",
+     "row": "N-GOODNIGHT",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "goodnightRefused": []
+       }
+      ]
+     }
+    }
+   ],
+   "id": "app:goodnight-refused",
+   "method": "testAppGoodnightRefused",
+   "seed": {},
+   "surface": "app"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "outcome": "opensApp",
       "screen": "reconnect"
      },
@@ -59906,16 +60464,6 @@
    "substitute": true,
    "why": "SUBSTITUTE (F-110a): ChargePoint can't be installed on the Simulator; the key is exactly Link(chargepoint://) with cpOpenAppKeySpokenLabel (coverage.py), and the Simulator case proves no Hearth sheet, nothing sent, the card stays"
   },
-  "N-GOODNIGHT": {
-   "exception": {
-    "by": "glimpse-82",
-    "date": "2026-12-23",
-    "ruling": "Coordinator ruling, 2026-12-23: the N-GOODNIGHT tap (Goodnight's notice opens the Alarm page) has NOT been tapped by a test; it is an exception for this one TestFlight, checked only by following the code and by GoodnightAlertTests, and must have a real tap case before the next one. The owner has not approved this exception; they are told by name.",
-    "until": "2026-12-27"
-   },
-   "substitute": false,
-   "why": "NOT TAPPED: the app knows this notice by its own id, and `simctl push` offers no way to set one. The app posts it only after a Goodnight run, and Hearth has no key that starts one (only the Shortcuts action Run Goodnight). No case for that is written yet. By source instead: test_cases.sh follows the tap from that id to the Alarm page, and GoodnightAlertTests requires both steps"
-  },
   "W-ALARM-TITLE": {
    "approval": {
     "by": "glimpse-82",
@@ -60013,5 +60561,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "30f4851e125770e70ad389c3519592fec96dab42333b35073ed92ababda32114"
+ "tableSha256": "01f9e5d0623725de176ef878c938bb9da770863e642d1e1ba8ea26c1d4812e52"
 }

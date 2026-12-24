@@ -484,7 +484,7 @@ devices are never actuated: the stub HA and stub brain answer every call.
 | N-CP-BRAIN | a Hearth Brain ChargePoint alert | body tap | opens app at the ChargePoint details sheet (the relevant card, F-104, F-107, #292) | the ChargePoint page until #292; now `CpDetailsRequest` | OK |
 | N-CP-LOCAL | a phone-made ChargePoint notification (phone mode; its thread is "cp", set by `CpNotify.post`) | body tap | opens app at the ChargePoint details sheet (#292) | no content target until #292 → last screen | MISMATCH (QA-106) |
 | N-SAFETY | a safety alert (lock, garage) | body tap | opens Hearth. iOS has no "Open Hearth" action, so Android QA-92's mislabel doesn't exist here. | Hearth opens | OK |
-| N-GOODNIGHT | Goodnight's notice (it may not have finished, or what it didn't do; also that a Disarm after its Arm didn't go through; #336) | body tap | opens app at the Alarm page, which reads the alarm, the front door, the garage and the chosen doors again. When only lights weren't done, that page doesn't show them. | the Alarm page (`AlarmPageRequest`) | OK (new 2026-12-23, not yet seen by the owner) |
+| N-GOODNIGHT | Goodnight's notices, three of them: its own (it may not have finished, or what it didn't do), its garage's (it didn't close, or that can't be confirmed) and a Disarm's that didn't go through (#336) | body tap | opens app at the Alarm page, also with Hearth ended and over another page of Hearth; the page reads the alarm, the front door, the garage and the chosen doors again. The notice doesn't come back, and nothing is sent. When only lights weren't done, that page doesn't show them. | the Alarm page (`AlarmPageRequest`) | OK (new 2026-12-23, not yet seen by the owner) |
 
 ---
 

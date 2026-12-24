@@ -6,27 +6,51 @@ here="$(cd "$(dirname "$0")" && pwd)"
 python3 -I "$here/table.py" --check >/dev/null && python3 -I "$here/cases.py" --check >/dev/null || { echo "FAIL a written file is stale: run table.py --write, then cases.py --write"; exit 1; }
 echo "ok   the written files are current"
 python3 -I - "$here" <<'PY'
-import sys; sys.path.insert(0, sys.argv[1]); import cases
+import re, sys; sys.path.insert(0, sys.argv[1]); import cases
 def g(*items): return [{"id": "g", "cases": [{"row": r, "target": t, "expect": e} for r, t, e in items]}]
 k = lambda l: {"kind": "key", "label": l}
 assert cases.lint_specific(cases.cases()) == [], cases.lint_specific(cases.cases())
 print("ok   the real cases are all specific")
 import symptoms
-assert symptoms.EXCEPTION_ROWS == ("N-GOODNIGHT",) == tuple(cases.EXCEPTIONS), "an exception was added without its review here"
-said = cases.EXCEPTIONS["N-GOODNIGHT"]
-assert symptoms.exception_problem("N-GOODNIGHT", said, "2026-12-27") is None and symptoms.exception_problem("N-GOODNIGHT", said, "2026-12-28")
-assert "has NOT been tapped by a test" in said["ruling"] and "The owner has not approved this exception" in said["ruling"]
-row = {"id": "N-GOODNIGHT", "section": "3"}
-got = cases.remaining([row], [])["N-GOODNIGHT"]
+assert symptoms.EXCEPTION_ROWS == () and cases.EXCEPTIONS == {} and "N-GOODNIGHT" not in cases.NOT_AUTOMATED, "a row goes out untapped: every row has its case or its substitute"
+said = {"by": "x", "date": "2026-12-23", "until": "2026-12-27", "ruling": "one release"}   # how an exception works, on a row of its own
+symptoms.EXCEPTION_ROWS, cases.EXCEPTIONS = ("N-MADE-UP",), {"N-MADE-UP": said}
+assert symptoms.exception_problem("N-MADE-UP", said, "2026-12-27") is None and symptoms.exception_problem("N-MADE-UP", said, "2026-12-28") and symptoms.exception_problem("N-GOODNIGHT", said, "2026-12-27")
+row = {"id": "N-MADE-UP", "section": "3"}
+got = cases.remaining([row], [])["N-MADE-UP"]
 assert got["substitute"] is False and got["exception"] == said and "approval" not in got, got
-tapped = [{"id": "g", "cases": [{"row": "N-GOODNIGHT"}]}]
-listed = cases.NOT_AUTOMATED.pop("N-GOODNIGHT", None)   # its own entry comes with the row (#336)
-assert "N-GOODNIGHT" not in cases.remaining([row], tapped)
-cases.NOT_AUTOMATED["N-GOODNIGHT"] = ("left behind", False)
-assert "exception" not in cases.remaining([row], tapped)["N-GOODNIGHT"], "a row with its case still has the exception"
-del cases.NOT_AUTOMATED["N-GOODNIGHT"]
-if listed: cases.NOT_AUTOMATED["N-GOODNIGHT"] = listed
-print("ok   one row goes out untapped by name until its day; once it has a case the exception is gone")
+tapped = [{"id": "g", "cases": [{"row": "N-MADE-UP"}]}]
+assert "N-MADE-UP" not in cases.remaining([row], tapped)
+cases.NOT_AUTOMATED["N-MADE-UP"] = ("left behind", False)
+assert "exception" not in cases.remaining([row], tapped)["N-MADE-UP"], "a row with its case still has the exception"
+del cases.NOT_AUTOMATED["N-MADE-UP"]; symptoms.EXCEPTION_ROWS, cases.EXCEPTIONS = (), {}
+print("ok   no row goes out untapped; an exception would hold for its own row until its day, and be gone once it has a case")
+# N-GOODNIGHT: every notice whose tap opens the Alarm page, with Hearth in the background and ended, one over another page; by the id the
+# app itself was told, everything the page shows read again, and the one text each case expects against all the others it could be.
+told = {(g["id"].split(":")[1], c["expect"]["notice"], c["target"]["steps"][-1]["hearth"]) for g in cases.cases() if g["id"].startswith("notice:") for c in g["cases"]}
+ids = set(cases.NOTICE_IDS.values())
+assert {(i, h) for _, i, h in told} == {(i, h) for i in ids for h in ("background", "ended")} | {("safety-goodnight", "front")} and len(told) == 7, told
+for g in cases.cases():
+    if not g["id"].startswith("notice:"): continue
+    (c,) = g["cases"]; steps, e = c["target"]["steps"], c["expect"]; last = steps[-1]
+    assert c["row"] == "N-GOODNIGHT" and e["outcome"] == "opensApp" and e["screen"] == "widgetPage" and e["title"] == "Disarm & unlock" and len(e["readsAfter"]) == 5, g["id"]
+    assert last["notice"] not in last["never"] and last["never"] and last["sent"] and g["seed"]["gallery"] == "Home Alarm", g["id"]
+    assert bool(g["seed"].get("goodnight")) != bool(g["seed"].get("safetyAlerts")) and ("goodnight" in steps[0]) == bool(g["seed"].get("goodnight")), g["id"]
+    if last["hearth"] == "ended" and "goodnight" in steps[0]: assert steps[0]["goodnight"]["after"] == "cover.close_cover" and g["seed"]["serviceMode"] == "hang", g["id"]
+    if "disarm" in g["id"]: assert last["sent"] == ["alarm_control_panel.alarm_disarm"], g["id"]
+kit = open(sys.argv[1] + "/../../HearthKit/Sources/HearthKit/Goodnight/GoodnightAlert.swift").read() + open(sys.argv[1] + "/../../HearthKit/Sources/HearthKit/Goodnight/GoodnightGarageCheck.swift").read()
+assert set(re.findall(r'public static let (?:id|disarmID) = "([^"]+)"', kit)) == ids, "a notice's id isn't the app's"
+texts = "".join(open(sys.argv[1] + "/../../HearthKit/Sources/HearthKit/" + f).read() for f in ("Goodnight/GoodnightNotice.swift", "GarageStep.swift", "Goodnight/GoodnightArmCheck.swift"))
+assert all(f'"{w}"' in texts for w in (cases.LATE, cases.MAYBE, cases.OPEN_STILL, cases.UNSURE, cases.ARMED_STILL)), "a notice's words aren't the app's"
+print("ok   N-GOODNIGHT: all three notices tapped with Hearth in the background and ended, one over another page")
+# The seams: the app's own action, only against the loopback stub, and the last brain command forgotten before the cards are drawn again.
+seam = open(sys.argv[1] + "/../../Hearth/TapMatrixSeams.swift").read()
+assert seam.startswith("#if DEBUG") and seam.rstrip().endswith("#endif") and seam.count("RunGoodnightIntent().perform()") == 1, "the Goodnight seam"
+run = seam[seam.index("private static func runGoodnight()"):]; run = run[:run.index("\n    }\n")]
+assert run.index("arguments.contains(goodnightFlag)") < run.index("loopbackStub(home) == stub") < run.index("RunGoodnightIntent()"), "Goodnight can run elsewhere than against the stub"
+seeds = seam[seam.index("static func applyLaunchArguments()"):]; seeds = seeds[:seeds.index("\n        #else")]
+assert seeds.index("loopbackStub(raw)") < seeds.index("forgetBrainCommand()") < seeds.rindex("WidgetReloads.all(.app)\n        noteScope()") < seeds.index("runGoodnight()"), "the seed's order"
+print("ok   the seams: Goodnight only against the stub; a seed forgets the last ChargePoint command first")
 assert cases.lint_specific(g(("R", k("Accept"), {"outcome": "step", "all": ["Not yet"]})))
 print("ok   a step that names only Not yet fails")
 assert cases.lint_specific(g(("R", k("A"), {"outcome": "sends"})))
@@ -221,7 +245,7 @@ twice = [(g, c) for g in cases.cases() for c in g["cases"] if "secondAfter" in c
 assert [(g["id"], c["row"], c["expect"]["count"], c["expect"]["secondAfter"], g["seed"].get("safetyAlerts")) for g, c in twice] == [("ws:alarm-safety-arm", "W-ALARM-SAFETY-ARM", 2, [20, 100], True)], twice
 house = [(c["row"], c["expect"].get("count", 1)) for g in cases.cases() for c in g["cases"] if (c["expect"].get("service") or "").split(".")[0] in ("alarm_control_panel", "lock", "cover")]
 assert [r for r, n in house if n != 1] == ["W-ALARM-SAFETY-ARM"] and ("W-ALARM-SAFETY-DISARM", 1) in house, house
-assert {g["method"] for g in cases.cases() if g["seed"].get("safetyAlerts")} == {"testWidgetSafetyAlerts"} and all(c["target"]["steps"][-1] == {"waitSinceTap": 100} for _, _, items in cases.SAFETY_STATES for c in [{"target": i[1]} for i in items])
+assert {g["method"] for g in cases.cases() if g["seed"].get("safetyAlerts")} == {"testWidgetSafetyAlerts", "testNoticeDisarm"} and all(c["target"]["steps"][-1] == {"waitSinceTap": 100} for _, _, items in cases.SAFETY_STATES for c in [{"target": i[1]} for i in items])
 arm = twice[0][1]["expect"]; call = {"service": arm["service"], "entity": arm["entity"]}
 sent = lambda *at, **k: judge.send_problem(arm, dict({"sent": [arm["service"]] * len(at), "opens": [], "rechecks": [], "calls": [call] * len(at), "times": list(at)}, **k))
 assert sent(5.0, 26.0) is None and all(sent(*at) for at in ((5.0,), (5.0, 24.9), (5.0, 105.1), (5.0, 26.0, 47.0))) and sent(5.0, 26.0, times=None), "the second Arm's time"
@@ -606,6 +630,16 @@ with tempfile.TemporaryDirectory() as d:
         try: call("/_stub/stage", {"id": "s", "confirmAfter": wait}); raise AssertionError(f"accepted a delay of {wait!r}")
         except urllib.error.HTTPError as e: assert e.code == 400, wait
     call("/_stub/stage", {"id": "s"}); assert stub.STATE["confirmAfter"] == 0
+    # N-GOODNIGHT: an answer that comes late only for a read asked for in its window after the run began, and said in the log; what the
+    # house reads from one service call on. The next stage post ends both.
+    late = lambda: [e for e in stub.LOG if "lateAnswer" in e]
+    call("/_stub/stage", {"id": "s", "lateReads": {"from": 0.4, "until": 30, "for": 0.3}, "afterService": {"cover.close_cover": {"light.a": {"state": "closing"}}}})
+    call("/api/states/light.a"); assert not late(), "a read was held before a run began"
+    call("/_stub/event", {"kind": "goodnight", "run": "started"}); call("/api/states/light.a"); assert not late(), "held before its window"
+    time.sleep(0.5); began = time.time(); call("/api/states/light.a"); assert time.time() - began >= 0.3 and len(late()) == 1 and late()[0]["lateAnswer"] == "/api/states/light.a", late()
+    call("/api/services/light/turn_off", {"entity_id": "light.b"}); assert call("/api/states/light.a")[1]["state"] != "closing"
+    call("/api/services/cover/close_cover", {"entity_id": "cover.x"}); assert call("/api/states/light.a")[1]["state"] == "closing"
+    held = len(late()); call("/_stub/stage", {"id": "s"}); assert call("/api/states/light.a")[1]["state"] != "closing" and len(late()) == held and stub.STATE["goodnightAt"] is None
     # slow: it runs, then goes through; "after": the brain is then in that stage, once the command it names is done, and only then.
     def now_stage(): return call(phone + "snapshot")[1].get("which")
     def until(ok):

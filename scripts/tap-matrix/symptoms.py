@@ -23,7 +23,7 @@ LIMITS, SOURCES = {}, {}
 # A row a release may go out with though nothing tapped it: by name, by a ruling, until a day, and for one release only. It is never
 # "passed" and never a substitute: the record and the gate say NOT_TAPPED. Another row needs its own ruling and its own review here.
 NOT_TAPPED = "not tapped (exception)"
-EXCEPTION_ROWS = ("N-GOODNIGHT",)
+EXCEPTION_ROWS = ()
 
 
 def exception_problem(rid, said, today):

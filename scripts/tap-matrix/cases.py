@@ -875,6 +875,56 @@ SAFETY_STATES = [
         ("W-ALARM-SAFETY-DISARM", flow(TAP("Disarm"), {"waitSinceTap": SAFETY_WATCH}),
          ONE("alarm_control_panel.alarm_disarm", ALARM, count=1, then=["Try again: Disarm"]))]),
 ]
+# N-GOODNIGHT: the three notices whose tap opens the Alarm page, made by the app itself (`-tapMatrixGoodnight` runs its own action; the
+# Disarm is the card's key), each with Hearth in the background and ended, one also over another page of Hearth. A Home Alarm card is on the
+# Home Screen in every case. The words are the app's: GoodnightNotice, GarageSafetyText, GoodnightDisarm.
+NOTICE_IDS = {"goodnight": "safety-goodnight", "garage": "safety-goodnight-garage", "disarm": "safety-disarm"}
+LATE, MAYBE = "Goodnight didn't finish", "Goodnight may not have finished"
+OPEN_STILL, UNSURE, ARMED_STILL = "Garage didn't close", "Can't confirm the garage closed", "The alarm is still armed"
+UNLOCKED_HOUSE = {LOCK: {"state": "unlocked"}}
+OPEN_HOUSE = {**UNLOCKED_HOUSE, GARAGE: {"state": "open"}}
+CLOSE, NIGHT = "cover.close_cover", ["light.turn_off", "lock.lock", "alarm_control_panel.alarm_arm_night"]
+# Longer than the 30 s iOS gives an action: what is asked for 22 to 30 s after its start is answered 9 s later (Hearth waits 10).
+SLOW_END = {"lateReads": {"from": 22, "until": 30, "for": 9}}
+
+
+def notice(kind, title, sent, hearth, look, never=(), **more):
+    """The steps from the notice on, and what its tap must do: the Alarm page, which reads everything it shows again."""
+    return (dict({"notice": title, "sent": sent, "hearth": hearth, "lookFor": look, "never": list(never)}, **more),
+            expect("opensApp", screen="widgetPage", title="Disarm & unlock", notice=NOTICE_IDS[kind],
+                   readsAfter=[ALARM, LOCK, GARAGE, "binary_sensor.back_door", "binary_sensor.patio_door"]))
+
+
+def night(kind, title, then, sent, look, never=(), after=None, args=None, **more):
+    """A Goodnight run, where Hearth goes while it runs, and the notice it leaves."""
+    step, want = notice(kind, title, sent, then, look, never, **more)
+    run = {k: v for k, v in dict(then=then, sends=sent, after=after, args=args).items() if v}
+    return [("N-GOODNIGHT", flow({"goodnight": run}, step), want)]
+
+
+def disarmed(hearth):
+    step, want = notice("disarm", ARMED_STILL, ["alarm_control_panel.alarm_disarm"], hearth, 130,
+                        ("Couldn't confirm the alarm is disarmed", "Goodnight"))
+    return [("N-GOODNIGHT", flow({"hearthTo": hearth}, TAP("Disarm"), step), want)]
+
+
+NOTICES = [
+    # (method, id, the group's seed, its case)
+    ("testNoticeGoodnight00", "late-background", dict(SLOW_END, haPatch=UNLOCKED_HOUSE), night("goodnight", LATE, "background", NIGHT, 60, (MAYBE,))),
+    ("testNoticeGoodnight00", "late-other-page", dict(SLOW_END, haPatch=UNLOCKED_HOUSE),
+     night("goodnight", LATE, "front", NIGHT, 60, (MAYBE,), args=["-widgetPage", "lights"])),
+    # Hearth ended while the garage's Close waits for its answer: the notice laid down before it comes by itself, 310 s after the start.
+    ("testNoticeGoodnight01", "ended", {"serviceMode": "hang", "haPatch": OPEN_HOUSE, "afterService": {CLOSE: {GARAGE: {"state": "closing"}}}},
+     night("goodnight", MAYBE, "ended", [CLOSE], 340, (LATE,), after=CLOSE)),
+    # Never read open or shut after its Close: 180 s after it, whatever the card reads meanwhile.
+    ("testNoticeGoodnight01", "garage-ended", {"serviceMode": "hang", "haPatch": OPEN_HOUSE, "afterService": {CLOSE: {GARAGE: {"state": "closing"}}}},
+     night("garage", UNSURE, "ended", [CLOSE], 210, (OPEN_STILL, MAYBE), after=CLOSE)),
+    # Read open more than 65 s after its Close: by the card's own read, or by its ↻.
+    ("testNoticeGoodnight02", "garage-background", {"haPatch": OPEN_HOUSE},
+     night("garage", OPEN_STILL, "background", [CLOSE, *NIGHT], 170, (UNSURE, LATE), refreshAt=90)),
+    ("testNoticeDisarm", "disarm-background", {"serviceMode": "refuse", "haPatch": {ALARM: {"state": "armed_home"}}}, disarmed("background")),
+    ("testNoticeDisarm", "disarm-ended", {"serviceMode": "refuse", "haPatch": {ALARM: {"state": "armed_home"}}}, disarmed("ended")),
+]
 WIDGET_STATES = [
     # (id, gallery, family, marker, seed extras, cases)
     ("alarm-unconfirmed", "Home Alarm", "medium", "Front door", {}, [
@@ -1588,10 +1638,6 @@ NOT_AUTOMATED = {
     "APP-HOME-UPDATE": ("SUBSTITUTE, by source tests and a live absence check: 'Check for updates' is drawn only on a TestFlight "
                         "install (sandbox receipt, no profile; UpdateSource.swift:22) as a Link to itms-beta://; coverage.py "
                         "requires both, UpdateSourceTests asserts them, and the live case proves no tap target on Debug / the Simulator", True),
-    "N-GOODNIGHT": ("NOT TAPPED: the app knows this notice by its own id, and `simctl push` offers no way to set one. "
-                    "The app posts it only after a Goodnight run, and Hearth has no key that starts one (only the Shortcuts action Run "
-                    "Goodnight). No case for that is written yet. By source instead: "
-                    "test_cases.sh follows the tap from that id to the Alarm page, and GoodnightAlertTests requires both steps", True),
     "APP-LABELS": ("SUBSTITUTE: covered row by row (every APP-* case asserts its control's effect under its label)", True),
     "APP-CP-PHONE-*": ("SUBSTITUTE (platform limit, as CPB-SIGNEDOUT-PHONE): phone-mode ChargePoint needs a phone session the "
                        "Simulator and Debug refuse (CpSignInView); phone mode is legacy", True),
@@ -1897,6 +1943,13 @@ def cases():
         add_group(f"ws:{sid}", "testWidgetSafetyAlerts", "widget",
                   dict({"gallery": "Home Alarm", "family": "medium", "marker": "Front door", "safetyAlerts": True}, **extra), items,
                   extra={"tellApart": WIDGETS["Home Alarm"]["identity"]})
+    for method, gid, extra, items in NOTICES:
+        add_group(f"notice:{gid}", method, "widget",
+                  dict({"gallery": "Home Alarm", "family": "medium", "marker": "Front door"}, **({"safetyAlerts": True} if method == "testNoticeDisarm" else {"goodnight": True}), **extra),
+                  items, extra={"tellApart": WIDGETS["Home Alarm"]["identity"]})
+    add_group("app:goodnight-refused", "testAppGoodnightRefused", "app", {},
+              [("N-GOODNIGHT", A({"goodnightRefused": args}), expect("appNoSend")) for args in
+               (["-tapMatrixStub", "https://example.invalid"], ["-tapMatrixStub", "http://127.0.0.1:1"], [])])
     for i, (title, spec) in enumerate(WIDGETS_SIGNED_OUT.items()):
         add_group(f"w:{title}:ha-401", f"testWidgetSignedOut{i:02d}", "widget",
                   {"gallery": title, "family": "medium", "marker": spec["marker"], "ha": 401}, SIGNED_OUT_CASES.get(title, []), spec["rules"],
@@ -1972,12 +2025,7 @@ def unbuilt_rows():
 
 # Rows that go out untapped once, by a ruling in its own words (symptoms.py EXCEPTION_ROWS names them; the gate refuses it after `until`, and
 # for a second release). Never a substitute.
-EXCEPTIONS = {
-    "N-GOODNIGHT": {"by": "glimpse-82", "date": "2026-12-23", "until": "2026-12-27", "ruling": (
-        "Coordinator ruling, 2026-12-23: the N-GOODNIGHT tap (Goodnight's notice opens the Alarm page) has NOT been tapped by a test; it is an "
-        "exception for this one TestFlight, checked only by following the code and by GoodnightAlertTests, and must have a real tap case before "
-        "the next one. The owner has not approved this exception; they are told by name.")},
-}
+EXCEPTIONS = {}   # none since N-GOODNIGHT has its taps (2026-12-23)
 
 
 def remaining(rows, groups):
@@ -2127,6 +2175,23 @@ final class TapMatrixTests: XCTestCase {{
     /// The stub's log: unread is never "nothing sent", a late send is its own tap's, a reset is only a known
     /// key's command, a button only a rule for any button covers is unmapped, a gated key not drawn is missing.
     func testSelfEvidence() {{
+        // N-GOODNIGHT: which notice it was, where Hearth is before its tap, a quiet home, and what its page read.
+        let told: [String: Any] = ["event": ["kind": "notice", "id": "safety-goodnight"]], panel: [String: Any] = ["method": "GET", "path": "/api/states/alarm.a"]
+        func notice(_ entries: [[String: Any]], _ id: String = "safety-goodnight") -> String? {{ TapMatrix.noticeFault(entries, id: id, reads: ["alarm.a"]) }}
+        XCTAssertNil(notice([told, panel])); XCTAssertNil(notice([told, ["method": "GET", "path": "/api/states"]]), "all of them at once")
+        XCTAssertNotNil(notice([panel]), "a tap Hearth never heard of"); XCTAssertNotNil(notice([told, told, panel]), "two notices"); XCTAssertNotNil(notice([told]), "nothing read again")
+        for other in ["safety-disarm", "safety-goodnight-garage"] {{ XCTAssertNotNil(notice([told, panel], other), "another notice") }}
+        for id in ["safety-goodnight", "safety-disarm", "safety-goodnight-garage"] {{   // its id out of the app's rule: Hearth opens at Home
+            XCTAssertFalse(TapMatrix.opensAppPass(front: "hearth", screen: "home", log: TapMatrix.StubLog(entries: [["event": ["kind": "notice", "id": id]]]), expect: ["screen": "widgetPage"]), id)
+        }}
+        XCTAssertNil(TapMatrix.placeFault("ended", .notRunning)); XCTAssertNil(TapMatrix.placeFault("background", .runningBackgroundSuspended)); XCTAssertNil(TapMatrix.placeFault("front", .runningForeground))
+        for (want, state) in [("ended", XCUIApplication.State.runningBackgroundSuspended), ("background", .notRunning), ("background", .runningForeground), ("front", .runningBackground), ("", .notRunning)] {{
+            XCTAssertNotNil(TapMatrix.placeFault(want, state), want)
+        }}
+        let armed: [String: Any] = ["method": "POST", "path": "/api/services/alarm_control_panel/alarm_arm_night", "t": 100.0]
+        XCTAssertNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [armed]), now: 110.5)); XCTAssertNotNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [armed]), now: 109), "too soon after a command")
+        XCTAssertNil(TapMatrix.restFault(TapMatrix.StubLog(entries: []), now: 5)); XCTAssertNotNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [], readable: false), now: 5), "an unread log was quiet")
+        XCTAssertEqual(TapMatrix.operations(of: ["kind": "flow", "steps": [["goodnight": ["sends": ["light.turn_off", "lock.lock"]]]]], expect: [:], keys: [:]), ["lock.lock"], "a run's own commands")
         // A double tap is two taps 0.3 to 1 s apart.
         XCTAssertEqual(TapMatrix.markGap(written: [10], starts: [10.4, 9.9]), " first tap written → second tap's start: 0.400 s")
         XCTAssertTrue(TapMatrix.markGap(written: [10], starts: [9.9]).hasSuffix("not measured"), "one start is no double tap")

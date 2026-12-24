@@ -55,6 +55,17 @@ g = [{"method": "m", "seed": {"safetyAlerts": True}}, {"method": "n", "seed": {}
 assert a.wanted(g, "m") and not a.wanted(g, "n") and not a.wanted(g, "o") and not a.wanted(g, "testSelfX")
 try: a.wanted(g + [{"method": "m", "seed": {}}], "m"); raise SystemExit("a method with both was taken")
 except ValueError: pass
+# Goodnight's settings are lent the same way: another method finds none, and nothing else is touched.
+import json
+plistlib.dump({"x": [1]}, open(p, "wb")); mine = a.goodnight(21)
+assert a.set_switch(t, True, a.GOODNIGHT, mine) is False and held() == {"x": [1], a.GOODNIGHT: mine} and a.set_switch(t, False, a.GOODNIGHT, mine) is True and held() == {"x": [1]}
+a.set_switch(t, True, a.GOODNIGHT, a.goodnight(9)); a.set_switch(t, True, a.GOODNIGHT, mine); assert held()[a.GOODNIGHT] == mine, "old hours stayed"
+on = lambda c, h: (c["startHour"] <= h < c["endHour"]) if c["startHour"] < c["endHour"] else h >= c["startHour"] or h < c["endHour"]
+for h in range(24):
+    c = json.loads(a.goodnight(h)); assert c["enabled"] and c["startHour"] != c["endHour"] and all(on(c, (h + k) % 24) for k in range(23)), h
+assert a.wanted([{"method": "m", "seed": {"goodnight": True}}], "m", "goodnight") and not a.wanted(g, "m", "goodnight")
+kit = open(here + "/../../HearthKit/Sources/HearthKit/Goodnight/GoodnightStore.swift").read(), open(here + "/../../HearthKit/Sources/HearthKit/Goodnight/GoodnightConfig.swift").read()
+assert f'"{a.GOODNIGHT}"' in kit[0] and all(f"var {k}:" in kit[1] for k in json.loads(mine)), "Goodnight's settings changed"
 s = open(here + "/sim_session.sh").read(); s = s[s.index("\nmethod)"):]
 assert s.index('simctl shutdown "$udid"') < s.index("safety_alerts.py") < s.rindex('simctl boot "$udid"') < s.index("xcodebuild test-without-building"), "not between the stop and the start"
 assert f'"{a.KEY}"' in open(here + "/../../Shared/HouseFeaturesStore.swift").read(), "the app's own key changed"

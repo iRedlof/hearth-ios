@@ -15,6 +15,8 @@ import HearthKit
 ///   no ChargePoint app.
 /// - `-tapMatrixRoutine`, `-tapMatrixDays`: settings lent to one case (`lendSettings`).
 /// - `-tapMatrixFourthTile systemMedium`: three favourites, then the fourth without a reload (`addFourthTile`).
+/// - `-tapMatrixGoodnight` (with a stub): runs the app's own `RunGoodnightIntent` once, as Shortcuts would, so that its real
+///   notices can be tapped (N-GOODNIGHT). It never runs against anything but the loopback stub.
 /// - `-tapMatrixExport`: writes the stub's data to Documents/tap-matrix/: each card stage's brain
 ///   snapshot (`stages/<id>.json`, the phone view exactly as the stage catalog's) and the demo
 ///   house's Home Assistant answers (`ha.json`).
@@ -28,6 +30,7 @@ enum TapMatrixSeams {
     static let signedOutFlag = "-tapMatrixSignedOut"
     static let signInAfterFlag = "-tapMatrixSignInAfter"
     static let exportFlag = "-tapMatrixExport"
+    static let goodnightFlag = "-tapMatrixGoodnight"
     static let fourthTileFlag = "-tapMatrixFourthTile"
     static let routineFlag = "-tapMatrixRoutine"
     static let daysFlag = "-tapMatrixDays"
@@ -98,8 +101,10 @@ enum TapMatrixSeams {
         } catch {
             NSLog("[TapMatrix] saving the stub config failed: \(error)")
         }
+        forgetBrainCommand()
         WidgetReloads.all(.app)
         noteScope()
+        runGoodnight()
         if let fourthTile { addFourthTile(size: fourthTile, launched: Date()) }
         // APP-HOME-TOAST: HA needs sign-in at launch, then is signed in again N s later (as a finished
         // web sign-in leaves it), while Home is showing.
@@ -185,6 +190,35 @@ enum TapMatrixSeams {
                 .map { ActionHistoryRecord(timestamp: $0, entityIDs: ["light.kitchen", "light.living_room"], sourceKey: "tapMatrix") }
         }
     }
+
+    /// A seed starts a new case: the ChargePoint command of the one before, if its end was never heard, is not what this one's
+    /// first command repeats (QA-312). Before the cards are drawn again. A command still waiting then writes nothing either.
+    private static func forgetBrainCommand() {
+        do { try CpBrainCommands.feedbackStore?.clear() } catch { NSLog("[TapMatrix] clearing the last brain command failed: \(error)") }
+    }
+
+    /// N-GOODNIGHT: the app's own action, nothing of it skipped or changed. Only with the flag, and only while the saved home
+    /// is the loopback stub this launch named. As iOS does for an action, the app may go on for a while in the background.
+    private static func runGoodnight() {
+        guard arguments.contains(goodnightFlag) else { return }
+        guard let stub = stubURL, let home = HaConfigStore.load()?.baseUrl, loopbackStub(home) == stub else {
+            return NSLog("[TapMatrix] refused Goodnight: the saved home isn't the loopback stub")
+        }
+        Task {
+            let held = await MainActor.run { UIApplication.shared.beginBackgroundTask(withName: "tapMatrix.goodnight") }
+            note(["kind": "goodnight", "run": "started"])
+            do {
+                _ = try await RunGoodnightIntent().perform()
+                note(["kind": "goodnight", "run": "ended"])
+            } catch {
+                note(["kind": "goodnight", "run": "failed: \(error)"])
+            }
+            await MainActor.run { UIApplication.shared.endBackgroundTask(held) }
+        }
+    }
+
+    /// The id of a notice the person tapped, told to the stub before anything is done about it: a banner shows no id.
+    static func noteNotice(_ id: String) { note(["kind": "notice", "id": id]) }
 
     /// One opened URL, told to the stub (fire and forget: the harness reads the stub's log).
     static func noteOpened(_ url: URL, via: String) {
