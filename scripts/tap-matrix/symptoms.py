@@ -82,7 +82,7 @@ def own_call(expect, label):
 
 def _is_for(expect, call):
     """TapMatrix.StubLog.isFor: the device the case names, with its temperature or mode; no device named takes none, nor a mode the case doesn't name."""
-    return (isinstance(call, dict) and expect.get("entity") is not None and call.get("entity") == expect["entity"]
+    return (isinstance(call, dict) and call.get("entity") is not None and call["entity"] in [expect.get("entity"), *expect.get("entities", [])]
             and call.get("mode") == expect.get("mode") and ("temperature" not in expect or call.get("temperature") == expect["temperature"]))
 
 
@@ -105,6 +105,8 @@ def _declared(expect, facts):
             and facts.get("chargers") == ["right" if expect["command"] in TARGETED else "none"] * want
     if expect.get("service") is not None:
         calls = facts.get("calls")
+        if expect.get("entities") and (not isinstance(calls, list) or want != len(expect["entities"]) or {c.get("entity") for c in calls if isinstance(c, dict)} != set(expect["entities"])):
+            return False   # one for each
         return (len(services) == want and not commands and all(expect["service"] in s for s in services)
                 and isinstance(calls, list) and [c.get("service") for c in calls] == services and all(_is_for(expect, c) for c in calls)
                 and _spaced(expect, facts.get("times")))
@@ -264,6 +266,9 @@ def _send_examples():
            ("a case that names no device", False, e("sends", service="light."), ["light.turn_on light.porch"]),
            ("a call that names no device", False, porch, ["light.turn_on"]), ("another light", False, porch, ["light.turn_on light.kitchen"]),
            ("off for on", False, porch, ["light.turn_off light.porch"]), ("one light, then another", False, dict(porch, count=2), ["light.turn_on light.porch", "light.turn_on light.kitchen"]),
+           *[(f"two lights: {name}", ok, e("sends", service="light.", entities=["light.kitchen", "light.porch"], count=2), [f"light.turn_off light.{x}" for x in lights]) for name, ok, lights in (
+               ("each once", True, ("kitchen", "porch")), ("only one", False, ("kitchen",)), ("one of them twice", False, ("kitchen", "kitchen")),
+               ("a third", False, ("kitchen", "bedroom")), ("and a third", False, ("kitchen", "porch", "bedroom")))],
            *[x for service, right, wrong in EXACT for x in (
                (f"{service} on its own device", True, e("sends", service=service, entity=right), [f"{service} {right}"]),
                (f"{service} on another device", False, e("sends", service=service, entity=right), [f"{service} {wrong}"]))],

@@ -877,6 +877,9 @@ def bad_sends(expect):
         word = expect["command"] + (f" {expect['minutes']}" if expect.get("minutes") else ""); n = expect.get("count", 1)
         return [word] * n, [[word + (" none" if expect["command"] in symptoms.TARGETED else " wrong")] * n, [word + " wrong"] * n]
     more = (f" t={expect['temperature']:g}" if "temperature" in expect else "") + (f" m={expect['mode']}" if "mode" in expect else "")
+    if expect.get("entities"):   # one for each of them, never two for one
+        each = [f"{expect['service']} {x}" for x in expect["entities"]]
+        return each, [each[:1] * len(each), each[:-1], each[:-1] + [each[-1].split(".")[0] + ".another"]]
     call, n = f"{expect['service']} {expect['entity']}{more}", expect.get("count", 1)
     bad = [[f"{expect['service']} {expect['entity'].split('.')[0]}.another{more}"] * n, [f"{expect['service']}{more}"] * n]
     if "temperature" in expect: bad += [[f"{expect['service']} {expect['entity']} t={expect['temperature'] - 1:g}"] * n]
@@ -1142,8 +1145,21 @@ for f in ("Medium", "Large"):   # the waiting tile whole, and that it is a key a
     assert [t["over"] for t in tiles["Waiting"]] == ["right", "below", "inside"] and all(ts[-1]["again"] for ts in tiles.values()), f
     assert all(t.get("silent") for t in tiles["Waiting"]) and [len(tiles[n]) for n in ("Answered", "Late")] == [3, 3], "no answer is proven silent; each answer is timed three times"
     assert byMethod[f"testNearLights{f}Waiting"]["seed"]["confirmAfter"] > 60 and byMethod[f"testNearLights{f}Answered"]["seed"]["confirmAfter"] < 3, f
+    # QA-390: unanswered, no key before its 10 s are over, and then "No answer" or what was read; answered after 5 s, "Turning off…" is seen first.
+    assert all(t["notBefore"] == 9.5 and t["ends"] == ["Kitchen, No answer", "Kitchen, On"] for t in tiles["Waiting"]), f
+    assert all(t.get("waits", True) and t["limit"] == 9.5 for n in ("Late", "LateTapped") for t in tiles[n]) and tiles["LateTapped"][0]["once"] < byMethod[f"testNearLights{f}LateTapped"]["seed"]["confirmAfter"], f
+ends = {n: (byMethod[f"testNearLightsMedium{n}"]["seed"], [(c["target"]["steps"][0].get("tapTile") or c["target"]["steps"][0]["tapTwoTiles"], c["expect"]) for c in byMethod[f"testNearLightsMedium{n}"]["cases"]]) for n in ("Quick", "Refused", "ServerError", "NoAnswer", "Two", "Turns")}
+assert {n: seed.get("serviceMode") for n, (seed, _) in ends.items()} == {"Quick": None, "Refused": "refuse", "ServerError": "fail", "NoAnswer": "hang", "Two": None, "Turns": None}
+assert "confirmAfter" not in ends["Quick"][0] and ends["Refused"][1][0][0]["refused"] and all(t["again"] for n in ("Quick", "Refused", "ServerError", "NoAnswer") for t, _ in ends[n][1])
+assert all(t["silent"] and t["notBefore"] == 9.5 and t["limit"] >= 20 and t["ends"][0].endswith("No answer") for n in ("ServerError", "NoAnswer") for t, _ in ends[n][1])
+assert ends["Two"][0]["confirmAfter"] >= 2 and all((t["names"], t["within"]) == (["Kitchen", "Porch"], 0.8) and e["entities"] == ["light.kitchen", "light.porch"] and e["count"] == 2 for t, e in ends["Two"][1])
+assert ends["Turns"][1][0][0]["turns"] == 12
+# Every tap of the two and of the row looks at what is there first; two taps too far apart prove nothing, and a lost one is a failure.
+two, row = fn("tapTwoTiles"), fn("tapTileInTurns")
+assert two.count(" tap(") == 1 and two.index("if let why = key.why { return") < two.index("for p in points { tap(p) }") and "LOST: the home got" in two and two.index("LOST: the home got") < two.index("guard gap <= within else") and "NOT PROVEN: the second command" in two
+assert row.index("guard key.why == nil") < row.index("            tap(key.at)") and "Self.notThere(name," in fn("switchable") and "tileOpenings = (turn, times)" in row
 # Lit lights come first, so a tile moves once its light is answered (QA-367): the light under every point is read before the tap.
-t = fn("tapTile"); assert t.count(" tap(") == 1 and t.index("now = lights(on: scope, card: frame)") < t.index("late = inWait && !Self.stillInTime(") < t.index("if late {") < t.index("Self.notThere(name, state: state, under: now.map { Self.lightsUnder(p, $0) })") < t.index(" tap(p)") and t.count("tapLight(") == 5 and 'tapLight(middle, sent == 0 ? ", On"' in t, "a tile is tapped without a look at what is there"
+t = fn("tapTile"); assert t.count(" tap(") == 1 and t.index("now = lights(on: scope, card: frame)") < t.index("late = inWait && !Self.stillInTime(") < t.index("if late {") < t.index("Self.notThere(name, states: states, under: now.map { Self.lightsUnder(p, $0) })") < t.index(" tap(p)") and t.count("tapLight(") == 5 and 'tapLight(middle, sent == 0 ? [", On"]' in t, "a tile is tapped without a look at what is there"
 # The record judges a passed tile case again (symptoms.py): exactly one command, on its own light, for each opening the engine made; no other case may claim openings.
 import symptoms as record_
 tiled = [(g, c) for g in groups for c in g["cases"] if any("tapTile" in s for s in c["target"].get("steps") or [])]; assert tiled and "{ inCase < %d && inMethod < 29 }" % record_.MOST_OPENINGS in eng

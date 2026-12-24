@@ -49079,7 +49079,12 @@
         "tapTile": {
          "again": false,
          "back": "Kitchen, On",
+         "ends": [
+          "Kitchen, No answer",
+          "Kitchen, On"
+         ],
          "name": "Kitchen",
+         "notBefore": 9.5,
          "over": "right",
          "silent": true
         }
@@ -49104,7 +49109,12 @@
         "tapTile": {
          "again": false,
          "back": "Kitchen, On",
+         "ends": [
+          "Kitchen, No answer",
+          "Kitchen, On"
+         ],
          "name": "Kitchen",
+         "notBefore": 9.5,
          "over": "below",
          "silent": true
         }
@@ -49129,7 +49139,12 @@
         "tapTile": {
          "again": true,
          "back": "Kitchen, On",
+         "ends": [
+          "Kitchen, No answer",
+          "Kitchen, On"
+         ],
          "name": "Kitchen",
+         "notBefore": 9.5,
          "over": "inside",
          "silent": true
         }
@@ -49267,9 +49282,8 @@
         "tapTile": {
          "again": true,
          "back": "Kitchen, Off",
-         "limit": 30,
-         "name": "Kitchen",
-         "waits": false
+         "limit": 9.5,
+         "name": "Kitchen"
         }
        }
       ]
@@ -49292,9 +49306,8 @@
         "tapTile": {
          "again": true,
          "back": "Kitchen, Off",
-         "limit": 30,
-         "name": "Kitchen",
-         "waits": false
+         "limit": 9.5,
+         "name": "Kitchen"
         }
        }
       ]
@@ -49317,9 +49330,8 @@
         "tapTile": {
          "again": true,
          "back": "Kitchen, Off",
-         "limit": 30,
-         "name": "Kitchen",
-         "waits": false
+         "limit": 9.5,
+         "name": "Kitchen"
         }
        }
       ]
@@ -49363,7 +49375,7 @@
          "back": "Kitchen, Off",
          "limit": 9.5,
          "name": "Kitchen",
-         "once": 6.2
+         "once": 4.2
         }
        }
       ]
@@ -49396,6 +49408,359 @@
       "outcome": "sends",
       "service": "light."
      },
+     "id": "near:LightsMedium:Quick#0",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 8,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Quick#1",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 8,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Quick#2",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, Off",
+         "limit": 8,
+         "name": "Kitchen",
+         "waits": false
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:LightsMedium:Quick",
+   "method": "testNearLightsMediumQuick",
+   "ownRead": "^/api/template .*states\\.light",
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Refused#0",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, On",
+         "name": "Kitchen",
+         "refused": true,
+         "waits": false
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:LightsMedium:Refused",
+   "method": "testNearLightsMediumRefused",
+   "ownRead": "^/api/template .*states\\.light",
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "marker": "Kitchen",
+    "serviceMode": "refuse"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:ServerError#0",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, On",
+         "ends": [
+          "Kitchen, No answer",
+          "Kitchen, On"
+         ],
+         "limit": 20,
+         "name": "Kitchen",
+         "notBefore": 9.5,
+         "silent": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:LightsMedium:ServerError",
+   "method": "testNearLightsMediumServerError",
+   "ownRead": "^/api/template .*states\\.light",
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "marker": "Kitchen",
+    "serviceMode": "fail"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:NoAnswer#0",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "again": true,
+         "back": "Kitchen, On",
+         "ends": [
+          "Kitchen, No answer",
+          "Kitchen, On"
+         ],
+         "limit": 20,
+         "name": "Kitchen",
+         "notBefore": 9.5,
+         "silent": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:LightsMedium:NoAnswer",
+   "method": "testNearLightsMediumNoAnswer",
+   "ownRead": "^/api/template .*states\\.light",
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "marker": "Kitchen",
+    "serviceMode": "hang"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 2,
+      "entities": [
+       "light.kitchen",
+       "light.porch"
+      ],
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Two#0",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTwoTiles": {
+         "limit": 15,
+         "names": [
+          "Kitchen",
+          "Porch"
+         ],
+         "within": 0.8
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 2,
+      "entities": [
+       "light.kitchen",
+       "light.porch"
+      ],
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Two#1",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTwoTiles": {
+         "limit": 15,
+         "names": [
+          "Kitchen",
+          "Porch"
+         ],
+         "within": 0.8
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:LightsMedium:Two",
+   "method": "testNearLightsMediumTwo",
+   "ownRead": "^/api/template .*states\\.light",
+   "proofOnly": true,
+   "seed": {
+    "confirmAfter": 3,
+    "family": "medium",
+    "gallery": "Lights",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
+     "id": "near:LightsMedium:Turns#0",
+     "row": "W-LIGHTS-TILE-PENDING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapTile": {
+         "limit": 12,
+         "name": "Kitchen",
+         "turns": 12
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:LightsMedium:Turns",
+   "method": "testNearLightsMediumTurns",
+   "ownRead": "^/api/template .*states\\.light",
+   "proofOnly": true,
+   "seed": {
+    "family": "medium",
+    "gallery": "Lights",
+    "marker": "Kitchen"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Lights( ›)?$",
+    "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.kitchen",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light."
+     },
      "id": "near:LightsLarge:Waiting#0",
      "row": "W-LIGHTS-TILE-PENDING",
      "target": {
@@ -49405,7 +49770,12 @@
         "tapTile": {
          "again": false,
          "back": "Kitchen, On",
+         "ends": [
+          "Kitchen, No answer",
+          "Kitchen, On"
+         ],
          "name": "Kitchen",
+         "notBefore": 9.5,
          "over": "right",
          "silent": true
         }
@@ -49430,7 +49800,12 @@
         "tapTile": {
          "again": false,
          "back": "Kitchen, On",
+         "ends": [
+          "Kitchen, No answer",
+          "Kitchen, On"
+         ],
          "name": "Kitchen",
+         "notBefore": 9.5,
          "over": "below",
          "silent": true
         }
@@ -49455,7 +49830,12 @@
         "tapTile": {
          "again": true,
          "back": "Kitchen, On",
+         "ends": [
+          "Kitchen, No answer",
+          "Kitchen, On"
+         ],
          "name": "Kitchen",
+         "notBefore": 9.5,
          "over": "inside",
          "silent": true
         }
@@ -49593,9 +49973,8 @@
         "tapTile": {
          "again": true,
          "back": "Kitchen, Off",
-         "limit": 30,
-         "name": "Kitchen",
-         "waits": false
+         "limit": 9.5,
+         "name": "Kitchen"
         }
        }
       ]
@@ -49618,9 +49997,8 @@
         "tapTile": {
          "again": true,
          "back": "Kitchen, Off",
-         "limit": 30,
-         "name": "Kitchen",
-         "waits": false
+         "limit": 9.5,
+         "name": "Kitchen"
         }
        }
       ]
@@ -49643,9 +50021,8 @@
         "tapTile": {
          "again": true,
          "back": "Kitchen, Off",
-         "limit": 30,
-         "name": "Kitchen",
-         "waits": false
+         "limit": 9.5,
+         "name": "Kitchen"
         }
        }
       ]
@@ -49689,7 +50066,7 @@
          "back": "Kitchen, Off",
          "limit": 9.5,
          "name": "Kitchen",
-         "once": 6.2
+         "once": 4.2
         }
        }
       ]

@@ -1022,7 +1022,7 @@ WIDGET_STATES = [
     # (lightPendingTTL, 10 s) is over, and the second tap must come before that, or it is a new tap.
     ("lights-pending", "Lights", "medium", "Kitchen", {"confirmAfter": 20}, [
         # The second tap must send nothing, so the catcher's count has to say that it arrived: a read is no witness, as the
-        # widget asks iOS for one of its own 2 s after the first tap.
+        # light's own step has the widget redrawn at its end (QA-390).
         ("W-LIGHTS-TILE-PENDING", flow(TAP("Kitchen, On · 80%"), {"tapPending": "Kitchen, Turning off…", "within": 9.0}),
          ONE("light.turn_off", "light.kitchen", count=1))]),
     ("lights-double", "Lights", "medium", "Kitchen", {}, [
@@ -1289,13 +1289,24 @@ ISLAND_SPOTS = {("07-offer-no-snoozes", "Leave"): bar_spots([TAP("Leave"), WAIT(
 TILE = lambda **o: flow({"tapTile": dict({"name": "Kitchen"}, **o)})
 LIT_AGAIN, OUT = "Kitchen, On", "Kitchen, Off"   # how its key's label begins
 LIGHTS_ONLY = lambda: expect("sends", service="light.", entity="light.kitchen", count=1, exact=True)   # one for each time it was made to wait
-# No answer (Home Assistant shows the change far too late): its own wait ends it after 10 s.
-NEAR_WAITING = [("W-LIGHTS-TILE-PENDING", TILE(over=over, back=LIT_AGAIN, again=over == "inside", silent=True), LIGHTS_ONLY()) for over in ("right", "below", "inside")]
-# An answer in 1 s, before the widget has said "Turning off…"; and one in 5 s, after the tap's own 3 s of looking.
-NEAR_ANSWERED = {"Answered": (1, [("W-LIGHTS-TILE-PENDING", TILE(waits=False, back=OUT, limit=8, again=True), LIGHTS_ONLY())] * 3),
-                 "Late": (5, [("W-LIGHTS-TILE-PENDING", TILE(waits=False, back=OUT, limit=30, again=True), LIGHTS_ONLY())] * 3),
-                 # The tap on nothing after the widget's own read was due, and the light had answered: that tap's reload reads (#290).
-                 "LateTapped": (5, [("W-LIGHTS-TILE-PENDING", TILE(once=6.2, back=OUT, limit=9.5, again=True), LIGHTS_ONLY())])}
+# QA-390: a tap waits up to 0.8 s for its light; one that changed by then is shown at once, else the tile says "Turning off…". Unanswered it
+# waits 10 s, then its key says "No answer", or what was read since. The old state as a key before that is a fault (half a second is the reading's).
+UNANSWERED = dict(ends=["Kitchen, No answer", LIT_AGAIN], notBefore=9.5, back=LIT_AGAIN, silent=True)
+# Home Assistant takes the command and shows the change far too late.
+NEAR_WAITING = [("W-LIGHTS-TILE-PENDING", TILE(over=over, again=over == "inside", **UNANSWERED), LIGHTS_ONLY()) for over in ("right", "below", "inside")]
+LIGHT_ROW = lambda tile, expected=None: ("W-LIGHTS-TILE-PENDING", tile, expected or LIGHTS_ONLY())
+NEAR_ANSWERED = {"Answered": (dict(confirmAfter=1), [LIGHT_ROW(TILE(waits=False, back=OUT, limit=8, again=True))] * 3),   # about when the tap's own redraw reads: "Turning off…" may or may not show
+                 "Late": (dict(confirmAfter=5), [LIGHT_ROW(TILE(back=OUT, limit=9.5, again=True))] * 3),
+                 # One tap on the tile while it waits, just before the light answers: the catcher's, and the result still comes in time.
+                 "LateTapped": (dict(confirmAfter=5), [LIGHT_ROW(TILE(once=4.2, back=OUT, limit=9.5, again=True))])}
+NEAR_LIGHT_ENDS = {"Quick": ({}, [LIGHT_ROW(TILE(waits=False, back=OUT, limit=8, again=True))] * 3),
+                   "Refused": ({"serviceMode": "refuse"}, [LIGHT_ROW(TILE(waits=False, refused=True, back=LIT_AGAIN, again=True))]),
+                   # A 500 doesn't say that nothing was switched, and a held answer says nothing: both wait to the end. The command's request gives up
+                   # after 10 s (HaClient), and only then is the redraw asked for, so its key may come later than "No answer", which stands ready.
+                   "ServerError": ({"serviceMode": "fail"}, [LIGHT_ROW(TILE(again=True, limit=20, **UNANSWERED))]),
+                   "NoAnswer": ({"serviceMode": "hang"}, [LIGHT_ROW(TILE(again=True, limit=20, **UNANSWERED))]),
+                   "Two": (dict(confirmAfter=3), [LIGHT_ROW(flow({"tapTwoTiles": {"names": ["Kitchen", "Porch"], "within": 0.8, "limit": 15}}), expect("sends", service="light.", entities=["light.kitchen", "light.porch"], count=2, exact=True))] * 2),
+                   "Turns": ({}, [LIGHT_ROW(TILE(turns=12, limit=12))])}
 # The stamp while its look is really waiting: the garage's command gets no answer yet (stub "hang"), and the time is tapped at
 # the middle of its lower edge, over Unlock, where it unlocked. Only the garage's own command may be sent.
 NEAR_HELD = [("W-NEAR-STAMP", flow({"tapWaiting": {"match": "^Open Garage$", "text": TIME_WORDS, "after": after, "caught": True}}),
@@ -2010,8 +2021,8 @@ def cases():
     for family in ("Medium", "Large"):
         seed, own = NEAR[f"Lights{family}"]["seed"], dict({"tellApart": NEAR[f"Lights{family}"]["identity"]}, proofOnly=True)
         add_group(f"near:Lights{family}:Waiting", f"testNearLights{family}Waiting", "widget", dict(seed, confirmAfter=3600), NEAR_WAITING, extra=own)
-        for name, (seconds, items) in NEAR_ANSWERED.items():
-            add_group(f"near:Lights{family}:{name}", f"testNearLights{family}{name}", "widget", dict(seed, confirmAfter=seconds), items, extra=own)
+        for name, (more, items) in {**NEAR_ANSWERED, **(NEAR_LIGHT_ENDS if family == "Medium" else {})}.items():
+            add_group(f"near:Lights{family}:{name}", f"testNearLights{family}{name}", "widget", dict(seed, **more), items, extra=own)
     for sid, items in NEAR_QUESTIONS.items():
         add_group(f"near:ChargePoint-{sid}:Question", f"testNearChargePointQuestion{sid.split('-')[-1].title()}", "cp-widget", {"stage": sid}, items, extra={"proofOnly": True})
     add_group("near:ChargePoint-B-idle:Inside", "testNearChargePointInside", "cp-widget", {"stage": "B-idle"}, NEAR_INSIDE, extra={"proofOnly": True})
@@ -3322,6 +3333,17 @@ final class TapMatrixTests: XCTestCase {{
             XCTAssertNotNil(TapMatrix.notThere("Kitchen", state: ", On", under: under), "tapped over \\(under ?? ["an unread card"])")
         }}
         XCTAssertEqual(TapMatrix.notThere("Kitchen", state: ", Off", under: ["Living Room, On · 59%"]), "moved: Living Room, On · 59% is there")
+        for label in ["Kitchen, On · 80%", "Kitchen, No answer"] {{ XCTAssertNil(TapMatrix.notThere("Kitchen", states: [", No answer", ", On"], under: [label])) }}
+        for under in [["Kitchen, Turning off…"], ["Porch, On"], [], nil] {{ XCTAssertNotNil(TapMatrix.notThere("Kitchen", states: [", No answer", ", On"], under: under)) }}
+        XCTAssertNotNil(TapMatrix.notThere("Kitchen", states: [], under: ["Kitchen, On"]))
+        XCTAssertEqual(TapMatrix.turned("Kitchen, On · 80%", name: "Kitchen"), "Kitchen, Off"); XCTAssertEqual(TapMatrix.turned("Kitchen, Off", name: "Kitchen"), "Kitchen, On")
+        XCTAssertNil(TapMatrix.turned("Kitchen, Turning off…", name: "Kitchen"))
+        XCTAssertTrue(TapMatrix.tileSaid(turning: 1, unanswered: .some(nil)).contains("NOT PROVEN")); XCTAssertFalse(TapMatrix.tileSaid(turning: nil, unanswered: nil).contains("No answer"))
+        // Two lights: one command for each, never two for one.
+        let both: [String: Any] = ["service": "light.", "entities": ["light.kitchen", "light.porch"], "count": 2]
+        func lit(_ ids: String...) -> TapMatrix.StubLog {{ TapMatrix.readLog(["seq": ids.count, "entries": ids.map {{ ["method": "POST", "path": "/api/services/light/turn_off", "body": ["entity_id": $0]] }}], since: 0) }}
+        XCTAssertTrue(lit("light.kitchen", "light.porch").matches(both))
+        for wrong in [lit("light.kitchen"), lit("light.kitchen", "light.kitchen"), lit("light.kitchen", "light.bedroom"), lit("light.kitchen", "light.porch", "light.porch")] {{ XCTAssertFalse(wrong.matches(both)) }}
         // Where the lights stand: the medium card's own numbers of 2026-12-23, a card away from the screen's corner. (86.7, 158.2) is Kitchen's middle on the
         // screen (three real taps there switched light.kitchen); the snapshot's own numbers have Bedroom there, and the tap was refused.
         let own: [(label: String, frame: CGRect)] = [("Kitchen, On · 80%", CGRect(x: 13, y: 40, width: 94.7, height: 56.3)), ("Living Room, On · 59%", CGRect(x: 113.7, y: 40, width: 94.3, height: 56.3)),

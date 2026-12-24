@@ -417,7 +417,7 @@ final class TapMatrix {
         if let overlay = systemOverlay() {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
-        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; waitingTapMade = false; rowLanding = nil; tileOpenings = nil; flowReadsFrom = nil; heldTimes = nil
+        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; waitingTapMade = false; rowLanding = nil; tileOpenings = nil; tileWords = []; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil; busyKeys = nil
         if target["kind"] as? String == "moved" { return judgeMoved(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame) }
         if target["kind"] as? String == "overdue" { return judgeOverdue(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame, reseed: reseed) }
@@ -788,6 +788,8 @@ final class TapMatrix {
                         NSLog("TAPMATRIX-HELD %@", "tap at \(at), the stub's answer \(answer ?? [:])")
                         guard Self.heldDuring(answer, tap: at) else { lastAmbiguity = "NOT PROVEN: the reload didn't wait for its answer from before the tap on the stamp until after it"; return false }
                     }
+                } else if let two = step["tapTwoTiles"] as? [String: Any] {
+                    if let fault = tapTwoTiles(two, in: frame) { lastAmbiguity = fault; return false }
                 } else if let tile = step["tapTile"] as? [String: Any] {
                     if let fault = tapTile(tile, in: frame) { lastAmbiguity = fault; return false }
                 } else if let inside = step["tapInside"] as? [String: Any] {
@@ -1454,6 +1456,8 @@ final class TapMatrix {
     private var waitingTapMade = false
     /// How often a tile was made to wait (`tapTile`), each time by one command of its own, and how long after each it was a key again.
     private var tileOpenings: (sent: Int, back: [Double])?
+    /// What the tile said after each tap and from when (`tapTile`), written down for the verdict's detail and judged nowhere.
+    private var tileWords: [String] = []
     /// When the first command was sent, and just before and after the second tap (`tapHeld`), all on this Mac's clock;
     /// and whether the app's log shows it refused that tap.
     private var heldTimes: (sent: Double, tapping: Double, tapped: Double, refused: Bool)?
@@ -1488,7 +1492,7 @@ final class TapMatrix {
     }
 
     /// A light's tile, key or not, by its words.
-    static let lightWords = ", (On|Off|Turning o|Unavailable)"
+    static let lightWords = ", (On|Off|Turning o|No answer|Unavailable)"
     /// The labels of the lights whose tiles are at `point`: `lights` and the point count from the same corner.
     static func lightsUnder(_ point: CGPoint, _ lights: [(label: String, frame: CGRect)]) -> [String] {
         Set(lights.filter { $0.frame.contains(point) }.map(\.label)).sorted()
@@ -1548,22 +1552,27 @@ final class TapMatrix {
     /// read: another light there is "moved" and not tapped. `silent`: the house must never have answered. Nil, or what went wrong.
     private func tapTile(_ tile: [String: Any], in frame: CGRect) -> String? {
         let name = tile["name"] as? String ?? "?", back = tile["back"] as? String ?? "?", limit = tile["limit"] as? Double ?? 15
+        if let turns = tile["turns"] as? Int { return tapTileInTurns(name, turns, limit: limit, in: frame) }
+        // `ends`: how the key's label may begin once its wait is over (`back` alone if not given); before `notBefore` seconds none may be drawn.
+        let ends = tile["ends"] as? [String] ?? [back], notBefore = tile["notBefore"] as? Double ?? 0, once = tile["once"] as? Double
+        let endStates = ends.map { String($0.dropFirst(name.count)) }
         let hits = labels(in: frame).filter { $0.isButton && $0.label.hasPrefix(name + ", ") }
         guard hits.count == 1, let scope = scopeFor(frame) else { return "\(hits.count) keys named \(name) on the card" }
         let key = hits[0].frame, middle = CGPoint(x: key.midX, y: key.midY)
         var left = (tile["over"] as? String).map { NearPoints.over(key, $0) } ?? []
         let all = left.count, waits = tile["waits"] as? Bool ?? true
-        if waits {
+        if waits, all > 0 || once != nil {   // no tap on it while it waits: nothing for the catcher to count
             guard let was = Self.countBefore(blankTaps()) else { return "NOT TAPPED: the catcher's count can't be read" }
             waitingBlankTaps = was; waitingTaps = all
         }
         // By the drawn words alone: which kind of element they are is the very thing in question.
         let waiting = scope.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS 'Turning o'", name + ", "))
-        let live = scope.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", back))
+        let live = scope.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: ends.map { NSPredicate(format: "label BEGINSWITH %@", $0) }))
+        let unanswered = scope.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ", No answer"))
         var sent = 0, times: [Double] = []
         var opening = Date(), late = false
         /// Taps the light there. `inWait`: only while it still waits and in time after the opening tap, asked after the read, directly before the tap; else `late`, and no tap.
-        func tapLight(_ p: CGPoint, _ state: String, inWait: Bool = false) -> String? {
+        func tapLight(_ p: CGPoint, _ states: [String], inWait: Bool = false) -> String? {
             let asked = Date(), now = lights(on: scope, card: frame), read = Date().timeIntervalSince(asked)
             // Kept beside the stub's log: where every light stood just before this tap.
             let stood = now.map { $0.map { String(format: "%@ %.1f,%.1f %.1fx%.1f", $0.label, $0.frame.minX, $0.frame.minY, $0.frame.width, $0.frame.height) }.joined(separator: " | ") } ?? "not readable"
@@ -1574,7 +1583,7 @@ final class TapMatrix {
             let waits = !inWait || waiting.count > 0, at = Date()
             late = inWait && !Self.stillInTime(at.timeIntervalSince(opening), waits: waits)
             if late { note("NO TAP, too late or no longer waiting,", at); return nil }
-            if let why = Self.notThere(name, state: state, under: now.map { Self.lightsUnder(p, $0) }) { note("NO TAP, \(why),", at); return "NOT TAPPED at \(Int(p.x)),\(Int(p.y)): \(why)" }
+            if let why = Self.notThere(name, states: states, under: now.map { Self.lightsUnder(p, $0) }) { note("NO TAP, \(why),", at); return "NOT TAPPED at \(Int(p.x)),\(Int(p.y)): \(why)" }
             if !inWait { opening = at }
             note(inWait ? "tap on the waiting tile" : "tap on the key", at)
             tap(p); return nil
@@ -1588,42 +1597,132 @@ final class TapMatrix {
         repeat {
             guard !waits || Self.mayOpen(inCase: sent, inMethod: openingsInMethod) else { return "NOT PROVEN: \(left.count) of \(all) points left after \(sent) openings" }
             let before = left.count
-            if let why = tapLight(middle, sent == 0 ? ", On" : String(back.dropFirst(name.count))) { return why }
+            if let why = tapLight(middle, sent == 0 ? [", On"] : endStates) { return why }
             sent += 1; tileOpenings = (sent, times); if waits { openingsInMethod += 1 }
             let tapped = Date()
             func passed() -> TimeInterval { Date().timeIntervalSince(tapped) }
+            var turningFrom: Double?, unansweredFrom: Double?
+            func look() {
+                if turningFrom == nil, waiting.count > 0 { turningFrom = passed() }
+                if unansweredFrom == nil, unanswered.count > 0 { unansweredFrom = passed() }
+            }
+            if tile["refused"] as? Bool == true {   // its key looks the same before and after, so the home's own "no" is waited for first
+                func saidNo() -> Bool { stubLog(since: caseSeq).entries.filter { $0["answered"] != nil && $0["code"] as? Int == 400 }.count >= sent }
+                while !saidNo(), passed() < 8 { look(); Thread.sleep(forTimeInterval: 0.1) }
+                guard saidNo() else { return "NOT PROVEN: the home never refused tap \(sent)" }
+                while passed() < 8 { look(); Thread.sleep(forTimeInterval: 0.1) }
+                if let at = unansweredFrom { return String(format: "\(name) says No answer %.1f s after its tap, though the home refused it", at) }
+            }
             if waits {
                 while waiting.count == 0, passed() < 8 { Thread.sleep(forTimeInterval: 0.1) }
                 guard waiting.count > 0 else { return "NOT PROVEN: \(name) wasn't drawn waiting within 8 s of tap \(sent)" }
-                if let at = tile["once"] as? Double {   // one tap that long after the first, on a tile that still waits
+                look()
+                if let at = once {   // one tap that long after the first, on a tile that still waits
                     Thread.sleep(until: tapped.addingTimeInterval(at))
                     guard waiting.count > 0 else { return "NOT PROVEN: \(name) no longer waited \(at) s after its tap" }
                     waitingTaps = 1
-                    if let why = tapLight(middle, "Turning o", inWait: true) { return why }
+                    if let why = tapLight(middle, ["Turning o"], inWait: true) { return why }
                     guard !late else { return "NOT PROVEN: \(name) was read too late for a tap while it waited" }
                 }
                 while !left.isEmpty {   // until `late`
-                    if let why = tapLight(left[0], "Turning o", inWait: true) { return why }
+                    if let why = tapLight(left[0], ["Turning o"], inWait: true) { return why }
                     if late { break }   // this point again in the next opening
                     left.removeFirst()
                 }
                 if all > 0, left.count == before { return "NOT PROVEN: \(name) waited too late for a tap on it (\(String(format: "%.1f", passed())) s)" }
                 while waiting.count > 0, passed() < 60 { Thread.sleep(forTimeInterval: 0.1) }
             }
-            while live.count == 0, passed() < 60 { Thread.sleep(forTimeInterval: 0.1) }
-            times.append(passed())
+            while live.count == 0, passed() < 60 { look(); Thread.sleep(forTimeInterval: 0.1) }
+            times.append(passed()); look()
+            tileWords.append(Self.tileSaid(turning: turningFrom, unanswered: ends.count > 1 ? .some(unansweredFrom) : nil))
             NSLog("TAPMATRIX %@", String(format: "\(name) is a key again %.1f s after its tap", passed()))
             tileOpenings = (sent, times)
             if let why = answered() { return why }
+            guard times[times.count - 1] >= notBefore else { return String(format: "\(name) was a key again %.1f s after its tap, though nothing had answered; it waits %.1f s", times[times.count - 1], notBefore) }
             guard passed() <= limit else { return String(format: "\(name) was no key again for %.1f s, %.0f are allowed", passed(), limit) }
         } while !left.isEmpty
         if tile["again"] as? Bool == true {
             // Where it stands now, and deliberately not its old spot: the lit lights come first, so an answered light leaves its
             // place and a tap on the old spot switches the light that took it. That is QA-367, on main too; no row shows it here.
-            let now = labels(in: frame).filter { $0.isButton && $0.label.hasPrefix(back) }
-            guard now.count == 1 else { return "NOT TAPPED: \(now.count) keys named \(back) on the card" }
-            if let why = tapLight(CGPoint(x: now[0].frame.midX, y: now[0].frame.midY), String(back.dropFirst(name.count))) { return why }
+            let now = labels(in: frame).filter { item in item.isButton && ends.contains { item.label.hasPrefix($0) } }
+            guard now.count == 1 else { return "NOT TAPPED: \(now.count) keys named \(ends.joined(separator: " or ")) on the card" }
+            if let why = tapLight(CGPoint(x: now[0].frame.midX, y: now[0].frame.midY), endStates) { return why }
             sent += 1; tileOpenings = (sent, times)
+        }
+        return nil
+    }
+
+    /// `notThere` for a light that may be in any of these states.
+    static func notThere(_ name: String, states: [String], under: [String]?) -> String? {
+        let faults = states.map { notThere(name, state: $0, under: under) }
+        return faults.contains { $0 == nil } ? nil : faults.first ?? "no state is meant"
+    }
+
+    /// What a tile said after its tap, for the detail. `unanswered`: nil where "No answer" isn't expected.
+    static func tileSaid(turning: Double?, unanswered: Double??) -> String {
+        (turning.map { String(format: "\"Turning…\" seen from %.1f s", $0) } ?? "\"Turning…\" never seen")
+            + (unanswered.map { $0.map { String(format: ", \"No answer\" from %.1f s", $0) } ?? ", \"No answer\" never seen: NOT PROVEN for these words" } ?? "")
+    }
+
+    /// The other state of a light's key: "Kitchen, On · 80%" → "Kitchen, Off". Nil: it is neither on nor off.
+    static func turned(_ label: String, name: String) -> String? {
+        if label.hasPrefix(name + ", On") { return name + ", Off" }
+        return label.hasPrefix(name + ", Off") ? name + ", On" : nil
+    }
+
+    /// The key of the light `name`, on or off, with that light alone under its middle: where to tap, and how its label begins once it is
+    /// switched. Or why there is none.
+    private func switchable(_ name: String, on scope: XCUIElement, in frame: CGRect) -> (at: CGPoint, then: String, why: String?) {
+        let keys = labels(in: frame).filter { $0.isButton && $0.label.hasPrefix(name + ", ") }
+        guard keys.count == 1, let then = Self.turned(keys[0].label, name: name) else { return (.zero, "", "keys named \(name): \(keys.map(\.label))") }
+        let p = CGPoint(x: keys[0].frame.midX, y: keys[0].frame.midY)
+        return (p, then, Self.notThere(name, state: String(keys[0].label.dropFirst(name.count)), under: lights(on: scope, card: frame).map { Self.lightsUnder(p, $0) }))
+    }
+
+    /// Two lights (`names`), the second tapped while the first one's tap still waits (QA-390): the home's own log must have the two commands at
+    /// most `within` s apart, else nothing is proven. Both points are read before the first tap, as nothing may come between the two.
+    private func tapTwoTiles(_ two: [String: Any], in frame: CGRect) -> String? {
+        let within = two["within"] as? Double ?? 0.8, limit = two["limit"] as? Double ?? 15
+        guard let scope = scopeFor(frame) else { return "NOT TAPPED: the card can't be read" }
+        var points: [CGPoint] = [], after: [String] = []
+        for name in two["names"] as? [String] ?? [] {
+            let key = switchable(name, on: scope, in: frame)
+            if let why = key.why { return "NOT TAPPED: \(why)" }
+            points.append(key.at); after.append(key.then)
+        }
+        guard points.count == 2 else { return "NOT TAPPED: two lights are meant" }
+        let tapped = Date()
+        for p in points { tap(p) }
+        func passed() -> TimeInterval { Date().timeIntervalSince(tapped) }
+        var sent: [Double] = []
+        while passed() < 8 { sent = stubLog(since: caseSeq).serviceTimes; if sent.count >= 2 { break }; Thread.sleep(forTimeInterval: 0.2) }
+        guard sent.count >= 2 else { return "LOST: the home got \(sent.count) commands for two taps" }
+        let gap = sent[1] - sent[0]
+        guard gap <= within else { return String(format: "NOT PROVEN: the second command came %.2f s after the first, at most %.1f s are meant", gap, within) }
+        tileWords = [String(format: "the commands came %.2f s apart", gap)]
+        for label in after {
+            let live = scope.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label))
+            while live.count == 0, passed() < limit { Thread.sleep(forTimeInterval: 0.1) }
+            guard live.count > 0 else { return String(format: "\(label) wasn't drawn within %.0f s", limit) }
+            tileWords.append(String(format: "\(label) after %.1f s", passed()))
+        }
+        return nil
+    }
+
+    /// The same light tapped `turns` times in a row, off and on, each time as soon as its key shows the new state. It moves each time, so
+    /// its key is looked for before every tap.
+    private func tapTileInTurns(_ name: String, _ turns: Int, limit: Double, in frame: CGRect) -> String? {
+        guard let scope = scopeFor(frame) else { return "NOT TAPPED: the card can't be read" }
+        var times: [Double] = []
+        for turn in 1...max(1, turns) {
+            let key = switchable(name, on: scope, in: frame)
+            guard key.why == nil, key.then.hasSuffix(turn % 2 == 1 ? "Off" : "On") else { return "NOT TAPPED before tap \(turn): \(key.why ?? "it doesn't show tap \(turn - 1)")" }
+            tap(key.at)
+            tileOpenings = (turn, times)
+            let tapped = Date(), live = scope.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", key.then))
+            while live.count == 0, Date().timeIntervalSince(tapped) < limit { Thread.sleep(forTimeInterval: 0.1) }
+            guard live.count > 0 else { return String(format: "\(key.then) wasn't drawn within %.0f s of tap \(turn)", limit) }
+            times.append(Date().timeIntervalSince(tapped)); tileOpenings = (turn, times)
         }
         return nil
     }
@@ -3186,6 +3285,7 @@ final class TapMatrix {
             if let tile = tileOpenings {
                 stepDetail += " \(tile.sent) commands of its own; a key again after " + tile.back.map { String(format: "%.1f", $0) }.joined(separator: ", ") + " s"
             }
+            if !tileWords.isEmpty { stepDetail += "; " + tileWords.joined(separator: "; ") }
             if expect["secondAfter"] != nil {
                 let times = log.serviceTimes
                 if let why = StubLog.spacingFault(expect, times: times) { pass = false; stepDetail += " " + why }
@@ -6251,7 +6351,7 @@ final class TapMatrix {
         }
         /// A call to the device (with the temperature or mode) the case names; a case that names no device takes none.
         static func isFor(_ expect: [String: Any], body: [String: Any]) -> Bool {
-            guard let entity = expect["entity"] as? String, Self.entity(body) == entity else { return false }
+            guard let entity = Self.entity(body), entity == expect["entity"] as? String || (expect["entities"] as? [String] ?? []).contains(entity) else { return false }
             if body["hvac_mode"] as? String != expect["mode"] as? String { return false }   // a mode the case doesn't name is no part of it
             if let degrees = expect["temperature"] as? Double, (body["temperature"] as? NSNumber)?.doubleValue != degrees { return false }
             return true
@@ -6323,6 +6423,7 @@ final class TapMatrix {
             }
             if let service = expect["service"] as? String {
                 let hits = services.filter { !service.isEmpty && $0.contains(service) }.count
+                if let each = expect["entities"] as? [String], Set(bodies.compactMap(Self.entity)) != Set(each) || want != each.count { return false }   // one for each
                 return hits == want && services.count == want && commands.isEmpty && bodies.allSatisfy { Self.isFor(expect, body: $0) }
             }
             return false
