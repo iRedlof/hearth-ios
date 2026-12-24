@@ -79,7 +79,7 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
         guard let key = newKey(action, in: place, tapped: tapped) else { return false }
         if action == AlarmAction.disarm.rawValue {
             if goingOff { return false }
-            if key.afterOwnArm { return true }
+            if key.afterOwnArm && place == .garage { return true }
         } else if action != DoorAction.stop.rawValue { return true }
         return lastTap.map { (0..<widgetDoubleTapWindow).contains(tapped.timeIntervalSince($0)) } ?? false
     }
