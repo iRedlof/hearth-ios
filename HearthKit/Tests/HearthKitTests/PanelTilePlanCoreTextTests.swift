@@ -10,7 +10,7 @@ import AppKit
 /// QA-116 with the real measurer (`PanelCoreText`, the bundled Roboto Flex and CoreText's font
 /// fallback): emoji, CJK and Thai names, and an accessibility text size. Each plan must hold the
 /// never-clipped rules against the actual strings' widths and heights.
-@Suite("Favourites / Quick tiles with real text: emoji, CJK, Thai, AX sizes")
+@Suite("Favourites / Quick tiles with real text: emoji, CJK, Thai, AX sizes", .takesTurns)
 struct PanelTilePlanCoreTextTests {
     typealias T = PanelTilePlanTests
 
@@ -85,14 +85,14 @@ struct PanelTilePlanCoreTextTests {
     }
 
     /// #304 P1 in the bundled font, with the system's own hyphenation: what a tile says, or a notice, moves no tile.
-    @Test func whatATileSaysOrANoticeMovesNothing() {
+    @Test func whatATileSaysOrANoticeMovesNothing() async {
         typealias P = PanelTilePlacesTests
         let sets = [P.nameSets[0], P.nameSets[1], P.nameSets[3], Self.emoji]
         for var card in P.cards([1, 1.3, 2, 3.4], sets: sets, measure: Self.keptMeasure) {
             card.hyphens = Self.hyphens
             card.scales = Self.scales
-            P.expectSamePlaces(card, messages: [P.messages[0], P.messages[3], P.messages[4], P.messages[6]])
-            P.expectNoticeMovesNothing(card)
+            await P.expectSamePlaces(card, messages: [P.messages[0], P.messages[3], P.messages[4], P.messages[6]])
+            await P.expectNoticeMovesNothing(card)
         }
     }
 
@@ -103,8 +103,9 @@ struct PanelTilePlanCoreTextTests {
         #expect(PanelCoreText.height(["a", "b"], font: font) > PanelCoreText.height(["a"], font: font))
     }
 
-    @Test func emojiNamesNeverShortenToTheEmojiAlone() {
+    @Test func emojiNamesNeverShortenToTheEmojiAlone() async {
         for (width, height) in [(CGFloat(292), CGFloat(110)), (200, 80), (160, 60), (364, 140)] {
+            await Task.yield()
             let plan = Self.plan(Self.emoji, width: width, height: height)
             Self.expectDrawnAsMeasured(plan)
             for drawn in plan.tiles where drawn.shortened {
@@ -115,10 +116,11 @@ struct PanelTilePlanCoreTextTests {
 
     /// CJK and Thai have no spaces: they break at the system's word bounds, never as one long word
     /// that can't fit, and never cut.
-    @Test func cjkAndThaiBreakAtWordBounds() {
+    @Test func cjkAndThaiBreakAtWordBounds() async {
         #expect(panelBreakPieces("主卧室床头阅读灯").count > 1)
         #expect(panelBreakPieces("ไฟห้องนั่งเล่น").count > 1)
         for (width, height) in [(CGFloat(292), CGFloat(110)), (200, 80), (160, 60), (364, 140)] {
+            await Task.yield()
             let plan = Self.plan(Self.cjk, width: width, height: height)
             Self.expectDrawnAsMeasured(plan)
             for drawn in plan.tiles where !drawn.shortened {
@@ -141,9 +143,10 @@ struct PanelTilePlanCoreTextTests {
 
     /// An accessibility text size (about twice the designed size): fewer, wider tiles or drops, but
     /// every tile still drawn as measured, never clipped.
-    @Test func atAnAccessibilitySizeNothingClips() {
+    @Test func atAnAccessibilitySizeNothingClips() async {
         for names in [Self.emoji, Self.cjk, ["Coffee maker", "Bedroom fan", "Corner lamp", "Guest mode"]] {
             for (width, height) in [(CGFloat(292), CGFloat(110)), (338, 130), (364, 140)] {
+                await Task.yield()
                 let plan = Self.plan(names, width: width, height: height, textScale: 2)
                 Self.expectDrawnAsMeasured(plan, textScale: 2)
                 #expect(plan.tiles.count + plan.hiddenCount == names.count)
@@ -168,7 +171,7 @@ struct PanelTilePlanCoreTextTests {
 
     /// F-108e's measured table (four favourites, the long name first, on the four medium cards'
     /// bodies): tiles shown at normal, 1.3x and 2x text. The first favourite stays first even where it leaves one tile.
-    @Test func aLongFirstNameLeavesAsManyTilesAsMeasured() {
+    @Test func aLongFirstNameLeavesAsManyTilesAsMeasured() async {
         let bodies: [CGFloat: [(CGFloat, CGFloat)]] = [1: [(158, 95), (181, 109), (187, 112), (204, 124)],
                                                        1.3: [(158, 95), (181, 102), (187, 105), (204, 117)],
                                                        2: [(158, 95), (181, 109), (187, 112), (204, 99)]]
@@ -179,6 +182,7 @@ struct PanelTilePlanCoreTextTests {
         ]
         for (name, scales) in shown {
             for (scale, counts) in scales {
+                await Task.yield()
                 let plans = (bodies[scale] ?? []).map { Self.plan([name, "Fan", "Lamp", "Desk"], width: $0, height: $1, textScale: scale) }
                 #expect(plans.map(\.tiles.count) == counts, "\(name) at \(scale)")
                 for plan in plans { Self.expectDrawnAsMeasured(plan, textScale: scale) }
@@ -189,7 +193,7 @@ struct PanelTilePlanCoreTextTests {
     /// Which tiles draw when their script last ran, name by name, with four actions at normal text. Known loss, the
     /// coordinator's choice (2026-12-22): on 329 a two-digit hour has no room beside a wide glyph (fan, TV), where it was
     /// cut before. Drawn whole or not at all, never less than before #304; VoiceOver always says it.
-    @Test func whichTilesShowWhenAScriptLastRan() {
+    @Test func whichTilesShowWhenAScriptLastRan() async {
         let short = "Last: 9:05 PM", long = ["Last: 10:05 AM", "Last: 11:11 AM", "Last: 12:58 PM"]
         // Names, and those that leave a long time out on the 329 card.
         let table: [(names: [String], leavesOut: [String])] = [
@@ -202,6 +206,7 @@ struct PanelTilePlanCoreTextTests {
         for row in table {
             for body in bodies {
                 for line in [short] + long {
+                    await Task.yield()
                     let plan = Self.lastRunPlan(row.names, line, body.width, body.height)
                     let label: Comment = "\(line) on \(body.card)"
                     let out = body.card == 329 && line != short ? row.leavesOut : []
@@ -232,9 +237,10 @@ struct PanelTilePlanCoreTextTests {
     }
 
     /// Other sets of actions keep "Last: 9:05 PM" on every tile of the three larger cards; on 292 four tiles go before it.
-    @Test func lastRunStaysUnderNamesThatFitOneLine() {
+    @Test func lastRunStaysUnderNamesThatFitOneLine() async {
         for names in [["Fan", "Dehumidifier", "Lamp", "Desk"], ["Goodnight", "Movie Time", "Vacuum"], ["Goodnight"], ["Movie", "Goodnight"]] {
             for (width, height) in [(CGFloat(181), CGFloat(109)), (187, 112), (204, 124)] {
+                await Task.yield()
                 let plan = Self.lastRunPlan(names, "Last: 9:05 PM", width, height)
                 #expect(plan.tiles.count == names.count && plan.tiles.allSatisfy { $0.reading == "Last: 9:05 PM" }, "\(names) at \(width)")
             }
@@ -252,7 +258,7 @@ struct PanelTilePlanCoreTextTests {
 
     /// "Not confirmed" warns that a script may already have run: at normal text it is never under 9 pt. On the 292 card
     /// with "+N more" it needs 65 of 60 pt, so its line alone takes smaller side margins.
-    @Test func notConfirmedKeepsNinePointsOnTheNarrowestCard() {
+    @Test func notConfirmedKeepsNinePointsOnTheNarrowestCard() async {
         typealias P = PanelTilePlacesTests
         for (names, shown, more) in [(P.nameSets[3], 3, "+1 more"), (P.nameSets[7], 4, "+5 more")] {
             for body in P.bodies where body.size == .medium {
@@ -262,6 +268,7 @@ struct PanelTilePlanCoreTextTests {
                 let calm = card.plan(card.calm), narrowest = body.width == 158, label: Comment = "\(card.label)"
                 if narrowest { #expect(calm.tiles.count == shown && calm.moreLabel == more, label) }
                 for index in 0..<shown {
+                    await Task.yield()
                     let plan = card.plan(card.calm.enumerated().map { $0 == index ? card.tile(index, saying: ["Not confirmed"]) : $1 })
                     guard let drawn = plan.tiles.first(where: { $0.tile.id == "t\(index)" }) else {
                         #expect(!narrowest && !calm.tiles.contains { $0.tile.id == "t\(index)" }, label)
@@ -275,6 +282,7 @@ struct PanelTilePlanCoreTextTests {
                 }
                 // Every other message at normal text keeps the designed side margins.
                 for lines in P.messages + [["Unavailable"]] where lines != ["Not confirmed"] {
+                    await Task.yield()
                     let plan = card.plan(card.calm.indices.map { card.tile($0, saying: lines, live: lines != ["Unavailable"]) })
                     #expect(plan.tiles.allSatisfy { !$0.tightSides }, "\(lines[0]): \(card.label)")
                 }
