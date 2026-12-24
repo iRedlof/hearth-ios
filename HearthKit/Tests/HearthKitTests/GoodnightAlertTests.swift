@@ -32,10 +32,13 @@ struct GoodnightAlertTests {
         }
         private func add(_ line: String) { lock.withLock { all.append(line) } }
         var alert: GoodnightAlert {
-            GoodnightAlert(show: { notice, after in
+            var alert = GoodnightAlert(show: { notice, after in
                 self.add("\(after.map { "in \(Int($0.rounded()))" } ?? "now"): \(notice.title == GoodnightAlert.title ? "" : notice.title + ". ")\(notice.body)")
             },
                            remove: { self.add("removed") })
+            // This iOS answers at once: a busy Mac that takes longer than the app's 2 s isn't a slow iOS.
+            alert.scheduleLimit = .seconds(600)
+            return alert
         }
         func goodnight(_ house: House, ha: HaConfig? = nil,
                        commanded: @escaping @Sendable (String, Date) throws -> PersonCommand? = { _, _ in nil }) async -> String {
@@ -468,21 +471,25 @@ struct GoodnightAlertTests {
 
     /// iOS takes no notice until the Arm has gone: the Arm doesn't wait for it, and the late one never comes over the end's.
     @Test func theArmDoesntWaitForIOSToTakeANotice() async throws {
-        let (house, phone, held, shows, armWaited) = (House(), Phone(), Counter(), Counter(), Counter())
+        let (house, phone, held, shows, armWaited, runEnded) = (House(), Phone(), Counter(), Counter(), Counter(), Counter())
         house.onItsWay = { if $0.hasSuffix(Self.night) { _ = held.next() } }
         var alert = GoodnightAlert(show: { notice, after in
             if shows.next() == 1 {
                 for _ in 0..<2_000 where held.count == 0 { try? await Task.sleep(for: .milliseconds(5)) }
                 if held.count == 0 { _ = armWaited.next() }
-                // Then as late as can be: after the end's, if that one didn't wait for its turn.
-                for _ in 0..<200 where !phone.every.contains("removed") { try? await Task.sleep(for: .milliseconds(5)) }
+                // Then after the run's end, and a little more: after the end's, if that one didn't wait for its turn.
+                for _ in 0..<2_000 where runEnded.count == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+                for _ in 0..<20 where !phone.every.contains("removed") { try? await Task.sleep(for: .milliseconds(5)) }
             }
             await phone.alert.show(notice, after)
         }, remove: { await phone.alert.remove() })
         #expect(alert.scheduleLimit == .seconds(2))
         alert.scheduleLimit = .milliseconds(20)
         let clock = house.clock()
-        let answer = await alert.covering(clock, home: "home", store: phone.store, steps: ["the garage", "the alarm"]) { await house.run(clock: clock, ours: $0, open: $1) }
+        let answer = await alert.covering(clock, home: "home", store: phone.store, steps: ["the garage", "the alarm"]) {
+            defer { _ = runEnded.next() }
+            return await house.run(clock: clock, ours: $0, open: $1)
+        }
         #expect(answer == "Goodnight completed successfully." && house.isArmed)
         #expect(armWaited.count == 0)
         try await Task.sleep(for: .milliseconds(200))
