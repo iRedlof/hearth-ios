@@ -52,8 +52,8 @@ struct LightToggleIntent: AppIntent {
             awake.end()
         }, handedOff: { task in awake.onExpiry { task.cancel() } })
         if let begun {
-            // Counted from the tap, so a slow read or command can't stretch it.
-            let ending = await wait.ending(within: lightTapWaitLimit - Date.now.timeIntervalSince(begun.at))
+            // Counted from the tap, so a slow read or command can't stretch it, nor can a clock moved back.
+            let ending = await wait.ending(within: min(lightTapWaitLimit, lightTapWaitLimit - Date.now.timeIntervalSince(begun.at)))
             if let ending, ending.redraws { WidgetReloads.changed(kind: LightsPageStore.widgetKind) }
         } else {
             awake.end()

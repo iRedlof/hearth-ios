@@ -223,7 +223,7 @@ struct LightStepTests {
         let body = text[change.lowerBound..<run.lowerBound]
         #expect(body.contains("widgetStepPerform(begin:"))
         #expect(body.components(separatedBy: "await ").count == 3, "only the step's own and the short wait")
-        #expect(body.contains("await wait.ending(within: lightTapWaitLimit - Date.now.timeIntervalSince(begun.at))"))
+        #expect(body.contains("await wait.ending(within: min(lightTapWaitLimit, lightTapWaitLimit - Date.now.timeIntervalSince(begun.at)))"))
         #expect(body.contains("ending.redraws { WidgetReloads.changed(kind: LightsPageStore.widgetKind) }"))
         #expect(body.contains("step: { pending in\n            await Self.run("))
         #expect(body.contains("awake.onExpiry { task.cancel() }"))
