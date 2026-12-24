@@ -71,8 +71,9 @@ enum GoodnightShared {
     }
 
     /// A newer Arm of Hearth's own, the card's or Goodnight's: an earlier Disarm is nobody's question any more.
-    static func disarmSuperseded() async {
-        if let disarmStore { await disarmAlert.superseded(store: disarmStore) }
+    /// `waits`: that Goodnight's.
+    static func disarmSuperseded(_ waits: NoticeWaits? = nil) async {
+        if let disarmStore { await disarmAlert.superseded(store: disarmStore, waits: waits) }
     }
 
     /// When the Alarm widget should read again to settle it. nil: nothing waits, or its time has passed.

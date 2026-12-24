@@ -103,12 +103,14 @@ public struct GoodnightGarageAlert: Sendable {
     }
 
     /// For a run in `home`. nil `store`: nothing is watched, and Goodnight's own notice names the garages.
-    public func watch(home: String, store: GoodnightRunStore?) -> GoodnightGarageWatch {
+    /// `waits`: what the run's other notices wait on too; without it all its garages share one limit.
+    public func watch(home: String, store: GoodnightRunStore?, waits: NoticeWaits? = nil) -> GoodnightGarageWatch {
         guard let store else { return GoodnightGarageWatch() }
+        let waits = waits ?? NoticeWaits(limit)
         return GoodnightGarageWatch(began: { id, now in
-            await change(home, store, now) { $0.doors = $0.doors.filter { $0.id != id } + [.init(id: id, since: now)] }
+            await change(home, store, now, waits) { $0.doors = $0.doors.filter { $0.id != id } + [.init(id: id, since: now)] }
         }, ended: { id, since, now in
-            await change(home, store, now) { $0.doors.removeAll { $0.id == id && (since == nil || $0.since == since) } }
+            await change(home, store, now, waits) { $0.doors.removeAll { $0.id == id && (since == nil || $0.since == since) } }
         })
     }
 
@@ -150,17 +152,18 @@ public struct GoodnightGarageAlert: Sendable {
 
     /// false: it couldn't be kept.
     @discardableResult
-    private func change(_ home: String, _ store: GoodnightRunStore, _ now: Date, _ body: (inout GoodnightGarageCheck) -> Void) async -> Bool {
+    private func change(_ home: String, _ store: GoodnightRunStore, _ now: Date, _ waits: NoticeWaits? = nil,
+                        _ body: (inout GoodnightGarageCheck) -> Void) async -> Bool {
         do {
-            if try store.changeGarages(home: home, body) { await put(store, now) }
+            if try store.changeGarages(home: home, body) { await put(store, now, waits ?? NoticeWaits(limit)) }
             return true
         } catch { GoodnightAlert.log(error); return false }
     }
 
     /// Puts up what the record says. Taken late by iOS, it is put right by what the record says then.
-    private func put(_ store: GoodnightRunStore, _ now: Date) async {
+    private func put(_ store: GoodnightRunStore, _ now: Date, _ waits: NoticeWaits) async {
         let began = Date()
-        await waitAtMost(limit) {
+        await waits.wait {
             do {
                 var (up, first) = ((notice: GoodnightNotice, at: Date?)?.none, true)
                 while true {
