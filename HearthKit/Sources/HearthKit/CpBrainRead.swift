@@ -277,7 +277,7 @@ public extension CpSnapshot {
 
     /// Whether the header marks the last check as failed: never on the phone's own setup cards or a
     /// notice, which say themselves what is wrong.
-    var showsFailedCheck: Bool { stale && (setupSentence == nil || brainOrigin != nil) }
+    var showsFailedCheck: Bool { stale && setupSentence == nil }
 
     /// The header's forms, fullest first; the first that leaves the sentence and the keys their room is drawn. The
     /// brain's setup card gives up the "Checked" time, then ↻ too, before its key is cut (QA-399): the last form is the
