@@ -147,11 +147,12 @@ public struct GoodnightAlert: Sendable {
         do {
             switch try store.disarm(during: id) {
             case .off(let at): return result.disarmed(at: at)
-            case .sent(let at, _):
+            // Without a reading from before it, it never left (`GoodnightRunStore.neverSent`): the card reads before it sends.
+            case .sent(let at, _?):
                 guard result.alarm == .armedOther(GoodnightResult.isNotArmed), let arm = result.arm, let off = arm.seenOff,
                       arm.sentAt < at, at < off else { return result }
                 return result.disarmed(at: off)
-            case .asked, .on, nil: return result
+            case .sent, .asked, .on, nil: return result
             }
         } catch { Self.log(error) }
         return result

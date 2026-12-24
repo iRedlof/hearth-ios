@@ -1340,6 +1340,19 @@ struct CardDisarmTests {
         #expect(answer == (theirs ? "You disarmed the alarm." : "Goodnight didn't finish. The alarm isn't armed."))
     }
 
+    /// Tapped, but it never left or Home Assistant refused it: whoever turned the alarm off later, it wasn't that Disarm.
+    @Test func aDisarmThatNeverLeftIsntWhatTurnedItOff() async throws {
+        let phone = Self.phone(), t = House.tap
+        let answer = await phone.alert.covering(phone.house.clock(), home: "home", store: phone.runs, steps: []) { _, _ in
+            #expect(throws: Never.self) {
+                _ = try phone.runs.disarmBegan(now: t)
+                _ = try phone.runs.disarmEnded(nil, now: t.addingTimeInterval(10))
+            }
+            return Self.isOff(armAt: t.addingTimeInterval(5), off: t.addingTimeInterval(20))
+        }
+        #expect(answer == "Goodnight didn't finish. The alarm isn't armed.")
+    }
+
     /// A Disarm from before this Goodnight says nothing about how its Arm ended.
     @Test func aDisarmFromBeforeTheRunDoesntCount() async throws {
         let phone = Self.armed("armed_night"), t = House.tap
