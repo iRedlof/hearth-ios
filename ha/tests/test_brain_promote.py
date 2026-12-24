@@ -7,10 +7,11 @@ with a fake `curl` first on PATH standing in for GHCR, so no test touches the ne
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -663,3 +664,221 @@ def test_release_docs_name_the_integration_s_credentials_route() -> None:
     route = f"DELETE {CredentialsView.extra_urls[0]}"
     assert route == "DELETE /api/hearth_brain/credentials"
     assert route in (REPO / RELEASES / "README.md").read_text()
+
+
+# ---- A trial in two parts (scripts/brain-e2e.sh --part a, then --part b) -----------------------
+
+PART_A = e2e_check_names(part="PART_A_")
+PART_B = e2e_check_names(part="PART_B_")
+PARTS_LIB = Path("scripts/brain-e2e/lib/parts.sh")
+OTHER_COMMIT = "d" * 40
+
+
+def head(repo: Path) -> str:
+    return git(repo, "rev-parse", "HEAD").strip()
+
+
+def two_parts(version: str, commit: str, **overrides: Any) -> dict[str, Any]:
+    """A record as part B writes it: the joins at 22:15 and 22:50 UTC."""
+
+    def part(name: str, joined: str, ended: str, names: list[str]) -> dict[str, Any]:
+        return {
+            "part": name,
+            "version": version,
+            "imageDigest": DIGEST,
+            "scriptCommit": commit,
+            "joinSentAt": joined,
+            "runAt": ended,
+            "dataSha256": "e" * 64,
+            "checks": passed(names),
+        }
+
+    body: dict[str, Any] = {
+        "version": version,
+        "imageDigest": DIGEST,
+        "sandboxE2E": "passed",
+        "runAt": "2026-12-23T22:51:00Z",
+        "runner": "brain-e2e.sh",
+        "scriptCommit": commit,
+        "parts": [
+            part("a", "2026-12-23T22:15:00Z", "2026-12-23T22:16:00Z", PART_A),
+            part("b", "2026-12-23T22:50:00Z", "2026-12-23T22:51:00Z", PART_B),
+        ],
+    }
+    body.update(overrides)
+    return body
+
+
+def change_part(body: dict[str, Any], index: int, **fields: Any) -> dict[str, Any]:
+    parts = cast("list[dict[str, Any]]", body["parts"])
+    changed = [{**part, **fields} if at == index else part for at, part in enumerate(parts)]
+    return {**body, "parts": changed}
+
+
+def test_promotion_gate_accepts_a_trial_in_two_parts(repo: Path, fake_bin: Path) -> None:
+    commit_record(repo, "0.3.0", two_parts("0.3.0", head(repo)))
+    commit_production(repo, "0.3.0")
+
+    result = run(repo, fake_bin, "--check")
+
+    assert result.returncode == 0, result.stderr
+
+
+def refused_two_parts() -> dict[str, tuple[Any, str]]:
+    """What the gate must refuse: a change to a good record, and a word of the reason."""
+
+    def parts(*picked: int) -> Any:
+        return lambda body: {**body, "parts": [body["parts"][index] for index in picked]}
+
+    def times(joined: str, ended: str) -> Any:
+        return lambda body: {
+            **change_part(body, 1, joinSentAt=joined, runAt=ended),
+            "runAt": ended,
+        }
+
+    def checks(index: int, listed: list[dict[str, str]]) -> Any:
+        return lambda body: change_part(body, index, checks=listed)
+
+    not_tested = {"name": "named-leave-and-clean", "result": "not-tested"}
+    return {
+        "a-twice": (parts(0, 0), "exactly a then b"),
+        "b-twice": (parts(1, 1), "exactly a then b"),
+        "b-before-a": (parts(1, 0), "exactly a then b"),
+        "a-alone": (parts(0), "exactly a then b"),
+        "b-alone": (parts(1), "exactly a then b"),
+        "a-third-part": (parts(0, 1, 1), "exactly a then b"),
+        "no-parts": (lambda body: {**body, "parts": []}, "exactly a then b"),
+        "parts-not-a-list": (lambda body: {**body, "parts": "a, b"}, ""),
+        "31-minutes": (times("2026-12-23T22:46:00Z", "2026-12-23T22:47:00Z"), "less than"),
+        "one-second-short": (times("2026-12-23T22:46:59Z", "2026-12-23T22:48:00Z"), "less than"),
+        "over-24-hours": (times("2026-12-24T22:15:01Z", "2026-12-24T22:16:00Z"), "more than"),
+        "b-joined-first": (times("2026-12-23T20:00:00Z", "2026-12-23T20:01:00Z"), "out of order"),
+        "a-local-time": (times("2026-12-23T14:50:00-08:00", "2026-12-23T22:51:00Z"), "UTC"),
+        "two-digests": (lambda body: change_part(body, 0, imageDigest=OTHER_DIGEST), "differ"),
+        "two-versions": (lambda body: change_part(body, 1, version="0.2.99"), "differ"),
+        "two-commits": (lambda body: change_part(body, 0, scriptCommit=OTHER_COMMIT), "differ"),
+        "short-commit": (lambda body: {**body, "scriptCommit": "d" * 8}, "full commit"),
+        "not-tested": (checks(1, [*passed(PART_B[:-1]), not_tested]), "part b"),
+        "a-check-missing": (checks(0, passed(PART_A[:-1])), "part a"),
+        "an-extra-check": (checks(1, passed([*PART_B, "extra"])), "part b"),
+        "a-with-the-full-run-s-checks": (checks(0, passed(E2E_CHECKS)), "part a"),
+        "no-data-hash": (lambda body: change_part(body, 1, dataSha256=""), "dataSha256"),
+        "extra-field": (lambda body: {**body, "note": "x"}, "exactly the fields"),
+        "extra-part-field": (lambda body: change_part(body, 0, note="x"), "extra field"),
+        "one-run-s-checks-too": (
+            lambda body: {**body, "checks": passed(E2E_CHECKS)},
+            "exactly the fields",
+        ),
+        "other-end": (lambda body: {**body, "runAt": "2026-12-23T22:52:00Z"}, "end of part b"),
+        "not-passed": (lambda body: {**body, "sandboxE2E": "failed"}, "sandboxE2E"),
+        "by-hand": (lambda body: {**body, "runner": "by-hand"}, "runner"),
+    }
+
+
+@pytest.mark.parametrize("case", refused_two_parts())
+def test_promotion_gate_refuses_any_other_two_parts(repo: Path, fake_bin: Path, case: str) -> None:
+    change, reason = refused_two_parts()[case]
+    commit_record(repo, "0.3.0", change(two_parts("0.3.0", head(repo))))
+    commit_production(repo, "0.3.0")
+
+    result = run(repo, fake_bin, "--check")
+
+    assert result.returncode != 0
+    assert "ha/releases/0.3.0.json" in result.stderr
+    assert reason in result.stderr
+
+
+def test_a_two_part_record_needs_the_image_ghcr_serves(repo: Path, fake_bin: Path) -> None:
+    commit_record(repo, "0.3.0", two_parts("0.3.0", head(repo)))
+    commit_production(repo, "0.3.0")
+
+    result = run(repo, fake_bin, "--check", digest=OTHER_DIGEST)
+
+    assert result.returncode != 0
+    assert "digest" in result.stderr
+
+
+def test_a_two_part_record_needs_its_script_commit_in_the_history(
+    repo: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    """A commit nobody knows, one on another branch only, and a clone that lacks it."""
+    commit_record(repo, "0.3.0", two_parts("0.3.0", OTHER_COMMIT))
+    commit_production(repo, "0.3.0")
+    assert "history" in run(repo, fake_bin, "--check").stderr
+
+    git(repo, "checkout", "-q", "-b", "elsewhere")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "elsewhere")
+    elsewhere = head(repo)
+    git(repo, "checkout", "-q", "release/promote")
+    write_record(repo, "0.3.0", two_parts("0.3.0", elsewhere))
+    result = run(repo, fake_bin, "--check")
+    assert result.returncode != 0
+    assert "history" in result.stderr
+
+    commit_record(repo, "0.3.0", two_parts("0.3.0", head(repo)))
+    git(repo, "commit", "-q", "--allow-empty", "-m", "later")
+    assert run(repo, fake_bin, "--check").returncode == 0
+    shallow = tmp_path / "shallow"
+    git(repo, "clone", "-q", "--depth", "1", f"file://{repo}", str(shallow))
+    result = run(shallow, fake_bin, "--check")
+    assert result.returncode != 0
+    assert "shallow" in result.stderr
+
+
+@pytest.mark.parametrize("changed", [str(E2E_SCRIPT), str(PARTS_LIB), None])
+def test_promoting_needs_the_script_the_two_parts_ran(
+    repo: Path, fake_bin: Path, changed: str | None
+) -> None:
+    """Promoting, not --check: once promoted, the script may change."""
+    (repo / PARTS_LIB).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REPO / PARTS_LIB, repo / PARTS_LIB)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "scripts")
+    commit_record(repo, "0.3.0", two_parts("0.3.0", head(repo)))
+    if changed is not None:
+        path = repo / changed
+        path.write_text(path.read_text() + "# changed\n")
+        git(repo, "commit", "-q", "-am", "script changed")
+
+    result = run(repo, fake_bin, "0.3.0")
+
+    if changed is None:
+        assert result.returncode == 0, result.stderr
+        return
+    assert result.returncode != 0
+    assert "changed since the trial" in result.stderr
+    assert version_of(repo / PRODUCTION) == PRE_GATE
+    commit_production(repo, "0.3.0")
+    assert run(repo, fake_bin, "--check").returncode == 0
+
+
+@pytest.mark.parametrize("part", ["PART_A_", "PART_B_"])
+def test_a_two_part_record_needs_both_readable_lists(repo: Path, fake_bin: Path, part: str) -> None:
+    commit_record(repo, "0.3.0", two_parts("0.3.0", head(repo)))
+    commit_production(repo, "0.3.0")
+    script = repo / E2E_SCRIPT
+    text, count = re.subn(rf"^readonly {part}CHECK_COUNT=\d+$", "", script.read_text(), flags=re.M)
+    assert count == 1
+    script.write_text(text)
+
+    result = run(repo, fake_bin, "--check")
+
+    assert result.returncode != 0
+    assert f"{part}CHECK_COUNT" in result.stderr
+
+
+def test_the_two_parts_cover_the_full_run() -> None:
+    """Only the leave has another name, so neither part passes for the other or for a full run."""
+    assert [name.replace("plain-leave", "leave") for name in PART_A] == E2E_CHECKS
+    assert "named-leave-and-clean" in PART_B
+    assert "named-leave-and-clean" not in [*PART_A, *E2E_CHECKS]
+    assert "plain-leave-and-clean" not in [*PART_B, *E2E_CHECKS]
+
+
+def test_the_gate_and_the_script_agree_on_the_times() -> None:
+    gate = (REPO / "scripts/brain-promote.sh").read_text()
+    script = (REPO / PARTS_LIB).read_text()
+    for name in ("PART_GAP_SECONDS", "PART_SPAN_SECONDS"):
+        found = re.search(rf"^{name}=(\d+)$", gate, re.M)
+        assert found is not None
+        assert re.search(rf"^readonly {name}={found.group(1)}\b", script, re.M)

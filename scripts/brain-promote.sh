@@ -21,7 +21,7 @@
 #
 # A version is allowed when ha/releases/<x.y.z>.json is a pass record of the sandbox's live E2E
 # (scripts/brain-e2e.sh --write-record; the format is in ha/releases/README.md) listing exactly
-# that script's CHECKS, in order, all passed, and the record's imageDigest equals GHCR's digest for
+# that script's CHECKS, in order, all passed (or a record of a trial in two parts, check_two_part_record), and the record's imageDigest equals GHCR's digest for
 # that tag of production's `image:`. So production can't move
 # to a version that never passed on the sandbox, or whose image was replaced after it passed, and
 # hand-editing config.yaml only makes CI fail. The one exception is PRE_GATE_VERSION, the version
@@ -37,6 +37,12 @@ ARCH="amd64"
 VERSION_RE='^[0-9]+\.[0-9]+\.[0-9]+$'
 DIGEST_RE='^sha256:[0-9a-f]{64}$'
 RUN_AT_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
+COMMIT_RE='^[0-9a-f]{40}$'
+# A two-part record's times are UTC to the second, as the script writes them.
+PART_AT_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+# As in scripts/brain-e2e/lib/parts.sh (ha/tests/test_brain_promote.py compares them).
+PART_GAP_SECONDS=1920
+PART_SPAN_SECONDS=86400
 MANIFEST_TYPES="application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -103,32 +109,36 @@ registry_digest() {
 # The live E2E's check names, one per line in run order: the `name` of each `name:function` in
 # scripts/brain-e2e.sh's `readonly CHECKS="..."`, which must agree with its CHECK_COUNT. Read from
 # the script, never copied, so a record can't pass with an older or shorter list. Fails closed.
-e2e_check_names() {
-    local script="$ROOT/$E2E_REL" names count expected name
+e2e_check_names() { # e2e_check_names [PART_A_ or PART_B_]: the full run's list, or a part's
+    local script="$ROOT/$E2E_REL" names count expected name prefix="${1:-}"
     [ -f "$script" ] || fail "$E2E_REL is missing: the gate reads the E2E's check list from it"
-    names=$(awk '
-        /^readonly CHECKS="/ { on = 1; sub(/^readonly CHECKS="/, "") }
+    names=$(awk -v start="readonly ${prefix}CHECKS=\"" '
+        index($0, start) == 1 { on = 1; $0 = substr($0, length(start) + 1) }
         on { done = sub(/".*$/, ""); print; if (done) exit }' "$script" |
         tr -s '[:blank:]' '\n' | sed -e '/^$/d' -e 's/:.*$//')
-    [ -n "$names" ] || fail "$E2E_REL has no readable CHECKS list; refusing"
+    [ -n "$names" ] || fail "$E2E_REL has no readable ${prefix}CHECKS list; refusing"
     while IFS= read -r name; do
-        [[ "$name" =~ $CHECK_NAME_RE ]] || fail "$E2E_REL CHECKS has an unreadable name \"$name\"; refusing"
+        [[ "$name" =~ $CHECK_NAME_RE ]] || fail "$E2E_REL ${prefix}CHECKS has an unreadable name \"$name\"; refusing"
     done <<<"$names"
     count=$(wc -l <<<"$names" | tr -d ' ')
-    expected=$(sed -n 's/^readonly CHECK_COUNT=\([0-9][0-9]*\)$/\1/p' "$script")
+    expected=$(sed -n 's/^readonly '"$prefix"'CHECK_COUNT=\([0-9][0-9]*\)$/\1/p' "$script")
     [ "$count" = "$expected" ] ||
-        fail "$E2E_REL lists $count CHECKS but CHECK_COUNT is ${expected:-<none>}; refusing"
+        fail "$E2E_REL lists $count ${prefix}CHECKS but ${prefix}CHECK_COUNT is ${expected:-<none>}; refusing"
     [ "$(sort -u <<<"$names" | wc -l | tr -d ' ')" = "$count" ] || fail "$E2E_REL CHECKS repeats a name; refusing"
     echo "$names"
 }
 
 # Refuses unless ha/releases/<version>.json is a complete pass record whose digest GHCR serves.
 check_record() {
-    local version="$1" record_rel="$RELEASES_REL/$1.json" record problem recorded published repository
-    local names
+    local version="$1" record_rel="$RELEASES_REL/$1.json" record problem names
     record="$ROOT/$record_rel"
     [ -f "$record" ] || fail "$version has no pass record ($record_rel): run scripts/brain-e2e.sh --write-record against the sandbox first"
     jq -e 'type == "object"' "$record" >/dev/null 2>&1 || fail "$record_rel is not a JSON object"
+    if jq -e 'has("parts")' "$record" >/dev/null; then
+        check_two_part_record "$version" "$record" "$record_rel"
+        check_record_digest "$version" "$record" "$record_rel"
+        return
+    fi
     names=$(e2e_check_names)
 
     problem=$(jq -r --arg v "$version" --arg digest "$DIGEST_RE" --arg runAt "$RUN_AT_RE" \
@@ -145,7 +155,66 @@ check_record() {
             then "checks are \([.checks[].name] | join(",")), not scripts/brain-e2e.sh CHECKS in order (\($names | join(",")))"
         else empty end' "$record")
     [ -z "$problem" ] || fail "$record_rel does not show a sandbox pass: $problem"
+    check_record_digest "$version" "$record" "$record_rel"
+}
 
+# A trial in two parts (scripts/brain-e2e.sh --part a, then --part b): exactly A then B, every check of each
+# passed, on one version, image and script commit, the joins PART_GAP_SECONDS to PART_SPAN_SECONDS apart.
+# No other field, so nothing unread can be in it. The script commit must be in HEAD's history: one that
+# can't be found (a shallow clone too) is refused.
+check_two_part_record() {
+    local version="$1" record="$2" record_rel="$3" names_a names_b problem commit
+    names_a=$(e2e_check_names PART_A_)
+    names_b=$(e2e_check_names PART_B_)
+    problem=$(jq -r --arg v "$version" --arg digest "$DIGEST_RE" --arg at "$PART_AT_RE" --arg sha "$COMMIT_RE" \
+        --argjson gap "$PART_GAP_SECONDS" --argjson span "$PART_SPAN_SECONDS" \
+        --argjson a "$(jq -R . <<<"$names_a" | jq -cs .)" --argjson b "$(jq -R . <<<"$names_b" | jq -cs .)" '
+        def all_passed($names): [$names[] | {name: ., result: "passed"}];
+        def text($re): type == "string" and test($re);
+        . as $r
+        | if (keys != ["imageDigest", "parts", "runAt", "runner", "sandboxE2E", "scriptCommit", "version"])
+            then "a two-part record has exactly the fields of ha/releases/README.md, not \(keys | join(","))"
+        elif .version != $v then "version is \(.version | tojson), not \($v | tojson)"
+        elif .sandboxE2E != "passed" then "sandboxE2E is \(.sandboxE2E | tojson), not \"passed\""
+        elif (.imageDigest | text($digest) | not) then "imageDigest is not sha256:<64 hex>"
+        elif .runner != "brain-e2e.sh" then "runner is \(.runner | tojson), not \"brain-e2e.sh\""
+        elif (.scriptCommit | text($sha) | not) then "scriptCommit is not a full commit"
+        elif (.parts | type) != "array" or [.parts[] | objects | .part] != ["a", "b"] or (.parts | length) != 2
+            then "parts are not exactly a then b"
+        elif any(.parts[]; keys != ["checks", "dataSha256", "imageDigest", "joinSentAt", "part", "runAt", "scriptCommit", "version"])
+            then "a part has a missing or an extra field"
+        elif any(.parts[]; .version != $r.version or .imageDigest != $r.imageDigest or .scriptCommit != $r.scriptCommit)
+            then "the parts differ in version, imageDigest or scriptCommit"
+        elif any(.parts[]; .dataSha256 | text("^[0-9a-f]{64}$") | not) then "a dataSha256 is not 64 hex"
+        elif any(.parts[]; (.joinSentAt | text($at) | not) or (.runAt | text($at) | not))
+            then "a joinSentAt or runAt is not a UTC time"
+        elif .runAt != .parts[1].runAt then "runAt is not the end of part b"
+        elif .parts[0].checks != all_passed($a) then "the checks of part a are not PART_A_CHECKS of scripts/brain-e2e.sh, all passed"
+        elif .parts[1].checks != all_passed($b) then "the checks of part b are not PART_B_CHECKS of scripts/brain-e2e.sh, all passed"
+        else [.parts[] | (.joinSentAt | fromdateiso8601), (.runAt | fromdateiso8601)] as [$ja, $ea, $jb, $eb]
+        | if $ea < $ja or $jb < $ea or $eb < $jb then "the times are out of order"
+          elif $jb - $ja < $gap then "the joins are \($jb - $ja) s apart, less than \($gap)"
+          elif $jb - $ja > $span then "the joins are \($jb - $ja) s apart, more than \($span)"
+          else empty end end' "$record") || fail "$record_rel can't be read as a two-part record"
+    [ -z "$problem" ] || fail "$record_rel does not show a sandbox pass: $problem"
+    commit=$(jq -r '.scriptCommit' "$record")
+    git -C "$ROOT" merge-base --is-ancestor "$commit" HEAD 2>/dev/null ||
+        fail "$record_rel names script commit $commit, which is not in this branch's history (or this is a shallow clone: fetch it all)"
+}
+
+# The script a promotion relies on is the one the trial ran: a two-part record's commit and HEAD have the same
+# scripts/brain-e2e.sh and scripts/brain-e2e/. (Not in --check: later changes to the script are fine there.)
+check_scripts_unchanged() {
+    local record="$ROOT/$RELEASES_REL/$1.json" commit
+    commit=$(jq -r '.scriptCommit // empty' "$record")
+    [ -n "$commit" ] || return 0
+    git -C "$ROOT" diff --quiet "$commit" HEAD -- "$E2E_REL" "${E2E_REL%.sh}" ||
+        fail "scripts/brain-e2e changed since the trial's commit $commit; the record is for another script"
+}
+
+# The image GHCR serves for the tag is the one the sandbox ran.
+check_record_digest() {
+    local version="$1" record="$2" record_rel="$3" recorded repository published
     recorded=$(jq -r '.imageDigest' "$record")
     repository=$(production_repository)
     published=$(registry_digest "$repository" "$version")
@@ -253,6 +322,7 @@ promote() {
     fi
 
     check_record "$version"
+    check_scripts_unchanged "$version"
 
     sed -i.bak "s/^version: \"$current\"\$/version: \"$version\"/" "$PRODUCTION"
     rm -f "$PRODUCTION.bak"
