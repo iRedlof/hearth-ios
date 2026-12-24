@@ -16100,6 +16100,234 @@
    "cases": [
     {
      "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:04-offer:time-up#0",
+     "row": "LA-18-LEAVE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "thenKeys": [
+         "Open app",
+         "Leave"
+        ],
+        "timeUp": [
+         "Accept now",
+         "Snooze"
+        ],
+        "within": 30
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Open app",
+       "Leave"
+      ],
+      "outcome": "expired"
+     },
+     "id": "la:04-offer:time-up#1",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapOld": "Accept now",
+        "thenKeys": [
+         "Open app",
+         "Leave"
+        ],
+        "timeUp": [
+         "Accept now",
+         "Snooze"
+        ],
+        "within": 30
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:time-up",
+   "method": "testLiveActivityTimeUp04",
+   "seed": {
+    "endsAs": "18-offer-time-up",
+    "endsIn": 90,
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "04-offer"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:20-on-hold:time-up#0",
+     "row": "LA-18-LEAVE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "thenKeys": [
+         "Open app",
+         "Leave"
+        ],
+        "timeUp": [
+         "Open app",
+         "Snooze"
+        ],
+        "within": 30
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Open app",
+       "Leave"
+      ],
+      "outcome": "expired"
+     },
+     "id": "la:20-on-hold:time-up#1",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapOld": "Snooze",
+        "thenKeys": [
+         "Open app",
+         "Leave"
+        ],
+        "timeUp": [
+         "Open app",
+         "Snooze"
+        ],
+        "within": 30
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:20-on-hold:time-up",
+   "method": "testLiveActivityTimeUp20",
+   "seed": {
+    "endsAs": "X-hold-up",
+    "endsIn": 90,
+    "keys": [
+     "Open app",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "20-on-hold"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "id": "la:19-snoozed:time-up#0",
+     "row": "LA-18-LEAVE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "thenKeys": [
+         "Open app",
+         "Leave"
+        ],
+        "timeUp": [
+         "Rejoin",
+         "Leave"
+        ],
+        "within": 30
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Open app",
+       "Leave"
+      ],
+      "outcome": "expired"
+     },
+     "id": "la:19-snoozed:time-up#1",
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tapOld": "Rejoin",
+        "thenKeys": [
+         "Open app",
+         "Leave"
+        ],
+        "timeUp": [
+         "Rejoin",
+         "Leave"
+        ],
+        "within": 30
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:19-snoozed:time-up",
+   "method": "testLiveActivityTimeUp19",
+   "seed": {
+    "endsAs": "X-snooze-up",
+    "endsIn": 90,
+    "keys": [
+     "Rejoin",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "19-snoozed"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "outcome": "noop"
      },
      "id": "la:05-offer-auto-off:inert#0",

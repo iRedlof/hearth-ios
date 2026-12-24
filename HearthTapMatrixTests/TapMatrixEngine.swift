@@ -3754,11 +3754,14 @@ final class TapMatrix {
             return record(gid: gid, row: "*", target: "stage keys", pass: false,
                           detail: "the Live Activity doesn't draw its keys \(stageKeys) (OCR read: \(ScreenText.describe(drawnBase)))")
         }
+        var ranOut = false
         for c in group["cases"] as? [[String: Any]] ?? [] {
             currentCase = c["id"] as? String   // review C2: every case answers exactly once
             let row = c["row"] as? String ?? "?"
             let target = c["target"] as? [String: Any] ?? [:]
-            if regionHash(keyRow(card)) != baseRow { reseed() } else if !stepClosed() {
+            // A card whose time runs out is made anew for each case, with its whole time before it.
+            let again = ranOut; ranOut = seed["endsIn"] != nil; timeUpNote = ""
+            if again || regionHash(keyRow(card)) != baseRow { reseed() } else if !stepClosed() {
                 record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: the stub didn't forget the step before"); continue
             }
             var before = regionHash(keyRow(card)), seq = caseStart()
@@ -3788,6 +3791,9 @@ final class TapMatrix {
                     }
                 } else if step["reveal"] as? Bool == true {
                     guard stubPost("/_stub/reveal", [:]) else { failure = "HARNESS FAULT: the stub had no hidden request to show"; lastAmbiguity = failure; break }
+                } else if let old = step["timeUp"] as? [String] {
+                    failure = timeUp(old: old, new: step["thenKeys"] as? [String] ?? [], tapping: step["tapOld"] as? String, within: step["within"] as? Double ?? 0, card: card)
+                    if step["tapOld"] != nil, failure == nil { taps.append("(at the time) " + (step["tapOld"] as? String ?? "")) }
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
                 } else if let word = step["tapWorking"] as? String {
@@ -3862,6 +3868,45 @@ final class TapMatrix {
             if frontmost() != "springboard" { home(); lockAndWake() }
         }
         unlock()
+    }
+
+    /// When the stage's offer, hold or snooze ends (this Mac's clock, as the stub's); and what `timeUp` saw, for the case's result.
+    private var stageEnds: Double?, timeUpNote = ""
+    /// How long a card is watched after its time before "never" is said.
+    static let timeUpWatch = 120.0
+
+    /// QA-429: the card is up with its keys (`old`) when its time runs out, with Hearth not running. It must draw the ended card's keys (`new`)
+    /// within `within` seconds; how many it took is noted either way. `tapping`: that old key is tapped once, in its place, half a second after the time.
+    /// Nil: it changed in time; otherwise what was wrong.
+    private func timeUp(old: [String], new: [String], tapping: String?, within: Double, card: CGRect) -> String? {
+        func drawn(_ keys: [String], _ row: [ScreenText.Line]) -> Bool { keys.allSatisfy { ScreenText.keys($0, in: row).count == 1 } }
+        func since(_ t: Double) -> String { String(format: "%.1f s", Date().timeIntervalSince1970 - t) }
+        let place = tapping.flatMap { lockKey($0, in: card) }
+        guard let ends = stageEnds, drawn(old, ScreenText.read(keyRow(card))), tapping == nil || place != nil, Date().timeIntervalSince1970 < ends - 2 else {
+            lastAmbiguity = "NOT PROVEN: the card wasn't up with \(old) before its time ran out"
+            return lastAmbiguity
+        }
+        Thread.sleep(forTimeInterval: max(0, ends + 0.5 - Date().timeIntervalSince1970))
+        if let tapping, let place {
+            Render.shot("tapmatrix__time-up__before-the-old-key", group: "tap-matrix", reached: currentCase ?? "", shows: "the card as '\(tapping)' is tapped", source: "SpringBoard")
+            let stood = drawn(old, ScreenText.read(keyRow(card)))
+            lockTappedAt = Date().timeIntervalSince1970
+            timeUpNote = "'\(tapping)' tapped \(since(ends)) after the time, \(stood ? "still drawn" : "no longer drawn"); "
+            tap(CGPoint(x: place.midX, y: place.midY))
+            Thread.sleep(forTimeInterval: 4)
+            if frontmost() != "springboard" { timeUpNote += "it opened \(frontmost()); "; home(); lockAndWake() }
+        }
+        let gone = old.filter { !new.contains($0) } + ["Not yet"]
+        while Date().timeIntervalSince1970 < ends + Self.timeUpWatch {
+            let row = ScreenText.read(keyRow(card))
+            if drawn(new, row), gone.allSatisfy({ ScreenText.keys($0, in: row).isEmpty }) {
+                let took = Date().timeIntervalSince1970 - ends
+                timeUpNote += "the card seen changed \(since(ends)) after its time"
+                return took <= within ? nil : "LATE CARD: \(timeUpNote), not within \(Int(within)) s"
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return "OLD CARD: \(timeUpNote)no \(new) \(Int(Self.timeUpWatch)) s after its time (OCR read: \(ScreenText.describe(ScreenText.read(card))))"
     }
 
     /// Where the Lock Screen's list starts (iPhone 17 Pro, no Lock Screen widgets; probe P2's
@@ -3971,12 +4016,15 @@ final class TapMatrix {
             pass = (front != "hearth" || screen == nil || screen == "home") && log.commands.isEmpty && log.services.isEmpty
                 && log.opens.isEmpty && cardStays
             if !cardStays { NSLog("TAPMATRIX the Live Activity isn't in place after the Open-app key (Lock Screen showing: %@)", "\(locked)") }
+        case "expired":   // an old key tapped after its time: nothing sent or opened, and the ended card's keys stand
+            let row = front == "springboard" ? ScreenText.read(keyRow(card)) : [], keys = expect["all"] as? [String] ?? []
+            pass = quiet && !keys.isEmpty && keys.allSatisfy { ScreenText.keys($0, in: row).count == 1 }
         case "opensUrl": pass = log.opens.contains { $0.hasPrefix(expect["url"] as? String ?? "") }
         case "opensApp", "exception": pass = Self.opensAppPass(front: front, screen: screen, log: log, expect: expect)
         default: pass = false
         }
         if landing.missed { pass = false }
-        var again = ""
+        var again = timeUpNote.isEmpty ? "" : " " + timeUpNote
         if let command = expect["again"] as? String {   // LA-21-KEEP: the second tap is the first one's request, looked for at the brain first
             let all = provenLog(since: lockCaseSeq), posts = expect["posts"] as? Int ?? 0, until = Date().addingTimeInterval(5)
             let words = "repeats the last one: looked for first"
@@ -3985,7 +4033,7 @@ final class TapMatrix {
             let fault = Self.logFault(all) ?? Self.repeatFault(all.entries, command: command, posts: posts, tapped: lockTappedAt)
                 ?? (said?.count == 1 ? nil : "NOT PROVEN: Hearth's log says '\(words)' \(said.map { "\($0.count) times" } ?? "nothing readable") after the second tap")
             if fault != nil { pass = false }
-            again = " " + (fault ?? "one request id in \(posts) '\(command)', the brain asked before anything was sent again")
+            again += " " + (fault ?? "one request id in \(posts) '\(command)', the brain asked before anything was sent again")
         }
         let answered = outcome == "reads" ? " " + lateAnswer(log, front: front, seq: seq) : ""
         let last = provenLog(since: seq), sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,
@@ -4656,8 +4704,10 @@ final class TapMatrix {
         var body: [String: Any] = ["id": stage]
         if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
         body["ha"] = seed["ha"] as? Int ?? 200
-        for k in ["haPatch", "serviceMode", "confirmAfter", "home", "link", "after", "lateReads", "afterService", "times"] { if let v = seed[k] { body[k] = v } }
-        return stubPost("/_stub/stage", body) && stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
+        for k in ["haPatch", "serviceMode", "confirmAfter", "home", "link", "after", "lateReads", "afterService", "times", "endsIn", "endsAs"] { if let v = seed[k] { body[k] = v } }
+        let answer = stubAnswer("/_stub/stage", body)
+        stageEnds = answer?["ends"] as? Double
+        return answer != nil && (seed["endsIn"] == nil || stageEnds != nil) && stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
     }
 
     private func sentWhile(_ place: () -> Void) -> String? {
@@ -6820,12 +6870,14 @@ final class TapMatrix {
     }
 
     @discardableResult
-    func stubPost(_ path: String, _ body: [String: Any]) -> Bool {
-        guard let url = URL(string: config.stub.absoluteString + path) else { return false }
+    func stubPost(_ path: String, _ body: [String: Any]) -> Bool { stubAnswer(path, body) != nil }
+
+    private func stubAnswer(_ path: String, _ body: [String: Any]) -> [String: Any]? {
+        guard let url = URL(string: config.stub.absoluteString + path) else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)   // a literal dictionary: always encodes
-        return send(request) != nil
+        return send(request)
     }
 
     private func send(_ request: URLRequest) -> [String: Any]? {

@@ -546,6 +546,18 @@ LA_FAIL = {
 # The other commands, as CPW_COMMANDS: (stage, key, its step, its answer, command, minutes, retry key, rows).
 # Hearth starts a card only in the waitlist and keeps it from there (cpLiveShouldStart): these stages are reached from a hold, as for a person.
 CARD_FROM = {sid: "20-on-hold" for sid in ("23-charging", "24-charging-slowed", "25-charging-no-numbers", "26-charging-numbers-unavailable", "X-canstop-false", "X-lapsed")}
+# QA-429: a card already up when its offer, hold or snooze runs out, Hearth not running: 90 s from the seed to its end, 30 s more to draw the ended
+# card (as LA_EXPIRED: 40 s for a step of 10). First only watched, then the new card's Leave; then the old key tapped once right after the time.
+# (stage, the ended one, the old key tapped)
+LA_TIME_UP = [("04-offer", "18-offer-time-up", "Accept now"), ("20-on-hold", "X-hold-up", "Snooze"), ("19-snoozed", "X-snooze-up", "Rejoin")]
+
+
+def la_time_up(sid, then, old):
+    at_end = {"timeUp": LA_STAGE_KEYS[sid], "thenKeys": LA_STAGE_KEYS[then], "within": 30}
+    return [("LA-18-LEAVE", flow(at_end, TAP("Leave")), LEAVE_STEP),
+            ("LA-X-STALE", flow({**at_end, "tapOld": old}), expect("expired", all=LA_STAGE_KEYS[then]))]
+
+
 LA_COMMANDS = [
     ("04-offer", "Snooze", SNOOZE_STEP, "10 min", "snooze", 10, "Try again", "LA-16-10", "LA-16-NOTYET"),
     ("07-offer-no-snoozes", "Leave", LEAVE_STEP, "Leave", "leave", None, "Leave", "LA-17-LEAVE", "LA-17-NOTYET"),
@@ -1932,6 +1944,9 @@ def cases():
         expired.setdefault(sid, []).append(la_expired(*case))
     for i, (sid, items) in enumerate(expired.items()):
         add_group(f"la:{sid}:stale", f"testLiveActivityStale{i // 3:02d}", "cp-lock", {"stage": sid, "keys": LA_STAGE_KEYS[sid], "points": []}, items)
+    for sid, then, old in LA_TIME_UP:
+        add_group(f"la:{sid}:time-up", f"testLiveActivityTimeUp{sid[:2]}", "cp-lock",
+                  {"stage": sid, "keys": LA_STAGE_KEYS[sid], "points": [], "endsIn": 90, "endsAs": then}, la_time_up(sid, then, old))
     for sid, labels in LA_INERT_MORE.items():
         add_group(f"la:{sid}:inert", f"testLiveActivityInert{list(LA_INERT_MORE).index(sid) // 3:02d}", "cp-lock",
                   {"stage": sid, "keys": LA_STAGE_KEYS[sid], "liveSeam": True, "points": []}, [("LA-ALL-INERT", key(k), expect("noop")) for k in labels])
@@ -2162,6 +2177,8 @@ def lint_specific(groups):
             if o == "refused" and not e.get("contains"):
                 out.append(f"NEGATIVE {g['id']} {row}: a refusal must name the words that say so")
             # As the judge: busy needs its drawn label; inPlace its words or its send.
+            if o == "expired" and not e.get("all"):
+                out.append(f"NEGATIVE {g['id']} {row}: expired must name the ended card's keys")
             if o == "busy" and not e.get("all"):
                 out.append(f"NEGATIVE {g['id']} {row}: busy must name the label still drawn")
             if o == "inPlace" and not (e.get("all") or e.get("command") or e.get("service")):

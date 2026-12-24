@@ -418,13 +418,16 @@ def reads(name):
     body = engine[engine.index(f"    private func {name}("):]; body = body[:body.index("\n    }\n")]
     return set(re.findall(r'step\["(\w+)"\]', body))
 lock, other = reads("runLiveActivity"), reads("perform")
-assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking", "waitKey", "within", "reveal"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
+assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking", "waitKey", "within", "reveal", "timeUp", "thenKeys", "tapOld"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
 for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
             if "waitLabels" in s: assert set(s) <= {"waitLabels", "rows", "never"} and s["rows"] and g["surface"] == "widget", (gid, c["row"]); s = {"waitLabels": s["waitLabels"]}
             if "notice" in s: assert set(s) - {"sent"} <= reads("tapNotice") | {"notice"} and s is steps[-1], ("a notice's step says something nobody reads", gid, c["row"]); s = {"notice": s["notice"]}
+            if "timeUp" in s:   # QA-429: from the live card's keys to the ended one's
+                assert i == 0 and g["surface"] == "cp-lock" and s["timeUp"] == g["seed"]["keys"] and s["thenKeys"] == cases.LA_STAGE_KEYS[g["seed"]["endsAs"]] != s["timeUp"] and s["within"] == 30, (gid, c["row"])
+                assert set(s) - {"tapOld"} == {"timeUp", "thenKeys", "within"} and (s["tapOld"] in s["timeUp"] and s["tapOld"] not in s["thenKeys"] and len(steps) == 1 and c["expect"] == {"outcome": "expired", "all": s["thenKeys"]} if "tapOld" in s else steps[1:] == [{"tap": "Leave"}]), (gid, c["row"]); s = {"timeUp": s["timeUp"]}
             if "waitKey" in s: assert "wait" in steps[i - 1] and steps[i - 2] == {"tap": s["waitKey"]} == steps[-1] and s["within"] <= 240, ("a key waited for is tapped again", gid, c["row"]); s = {"waitKey": s["waitKey"]}
             if "within" in s: assert g["surface"] != "cp-lock" and set(s) in ({"tap", "within"}, {"tapPending", "within"}) and i, ("within limits a tap after another", gid, c["row"]); s = {k: v for k, v in s.items() if k != "within"}
             if "tapTwice" in s: assert set(s) - {"nth"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
@@ -621,6 +624,18 @@ with tempfile.TemporaryDirectory() as d:
     try: call("/_stub/stage", {"id": "p", "times": "often"}); raise SystemExit("unknown times were taken")
     except urllib.error.HTTPError as e: assert e.code == 400
     print("ok   the stub: a closed step's request is forgotten, only then; the state's time moves as the brain's does, or on every read when asked")
+    # A time that runs out (QA-429): one offer, ending when asked, whose card is the ended one from then on, as a new state.
+    open(d + "/stages/live.json", "w").write(json.dumps({"now": "2026-12-22T00:00:00Z", "target": {"startMs": 1797897000000}, "phone": {"display": {"deadline": "2026-12-22T00:20:00Z"}, "state": {"waitlist": {"offer": {"startMs": 1797897000000, "untilMs": 1797898800000}}}}}))
+    open(d + "/stages/over.json", "w").write(json.dumps({"now": "2026-12-22T00:00:00Z", "target": {"startMs": 1797890000000}, "phone": {"display": {"sub": "Time elapsed"}, "state": {"waitlist": {"offer": {"startMs": 1797890000000, "untilMs": 1797891800000}}}}}))
+    def seen_offer(): s = call(phone + "snapshot")[1]; return s["phone"]["state"]["waitlist"]["offer"], s["target"]["startMs"], s["phone"]["display"].get("deadline"), stub.parse_iso(s["phone"]["updatedAt"])
+    asked = time.time(); ends = call("/_stub/stage", {"id": "live", "endsIn": 2, "endsAs": "over"})[1]["ends"]; assert asked + 2 <= ends < asked + 4, ends
+    offer, target_, deadline, was = seen_offer(); assert stub.parse_iso(deadline) == ends == offer["untilMs"] / 1000 and offer["startMs"] == target_ == (ends - 1800) * 1000
+    time.sleep(max(0, ends + 0.1 - time.time())); over = seen_offer(); assert over[0] == offer and over[1] == target_ and over[2] is None and over[3] > was and seen_offer() == over, over
+    call("/_stub/stage", {"id": "live"}); assert seen_offer()[2] and stub.STATE["ends"] is None, "the next stage still ends"
+    for bad in ({"endsIn": 5}, {"endsAs": "over"}, {"endsIn": 0, "endsAs": "over"}, {"endsIn": 5, "endsAs": "none"}):
+        try: call("/_stub/stage", {"id": "live", **bad}); raise SystemExit(f"taken: {bad}")
+        except urllib.error.HTTPError as e: assert e.code == 400
+    print("ok   the stub: an offer ends when asked, and is the ended card's from then on")
     # hidden: as lost, until the harness lets the brain show it: then running for good. Nothing to show is an error; a new stage forgets it.
     show = lambda: call("/_stub/reveal", {})
     call("/_stub/stage", {"id": "s", "commandMode": "hidden"}); stub.LOG.clear(); accept("a"); accept("a"); assert rows() == [] and sent() == ["accept"] * 2, sent()

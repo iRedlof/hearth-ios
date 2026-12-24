@@ -14,7 +14,7 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
 - Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost|hidden][, "after": {command: stage id}][, "ha": 401]
   [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang|late|late-fail][, "home": "big"][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>][, "readHold": <seconds from the next read until any read is answered>]
-  [, "times": steady|every-read (the state's time: the brain's own, or none, so each read's `now` counts as a new state)][, "lateReads": {"from", "until", "for"}][, "afterService": {service: {entity_id: {"state"}}}]} or {"probe": <http code>} (the brain
+  [, "times": steady|every-read (the state's time: the brain's own, or none, so each read's `now` counts as a new state)][, "endsIn": <seconds>, "endsAs": <stage id> (the offer, hold or snooze ends then, and from then on that stage is served for the same offer)][, "lateReads": {"from", "until", "for"}][, "afterService": {service: {entity_id: {"state"}}}]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
   [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
 
@@ -37,7 +37,7 @@ SETTINGS = {"acceptMode": "rightAway", "watchOnly": True, "historyDays": 30,
 CHARGERS = [{"deviceId": 14, "name": "HBR7-14", "level": "P1", "ports": 1, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": False, "shared": None},
             {"deviceId": 15, "name": "HBR7-15", "level": "P1", "ports": 2, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": True, "shared": None}]
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldFrom": 0, "heldUntil": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "liveAt": 0, "times": "steady", "kept": [], "home": None,
+         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldFrom": 0, "heldUntil": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "liveAt": 0, "times": "steady", "ends": None, "endsAs": None, "kept": [], "home": None,
          "lateReads": None, "afterService": {}, "goodnightAt": None}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
@@ -124,9 +124,24 @@ def load_stage(stage_id):
         # widget rightly dropped its open step). Like a real brain, an unchanged state reads the same;
         # only `now` moves, so countdowns count down.
         STATE.update(stage=stage_id, snapshot=snapshot, exportNow=parse_iso(snapshot["now"]), probe=200, rows=[], lost={}, kept=[], settings=copy.deepcopy(SETTINGS),
-                     commandMode="ok", ha=200, delta=time.time() - (parse_iso(snapshot["now"]) or time.time()), times="steady")
+                     commandMode="ok", ha=200, delta=time.time() - (parse_iso(snapshot["now"]) or time.time()), times="steady", ends=None, endsAs=None)
         stamp()
     return True
+
+
+OFFER_LASTS = 30 * 60   # seconds from an offer's start to its end, in the exported stages
+
+
+def timed(body, ends):
+    """The stage's one offer, hold or snooze, ending at `ends`: the same offer before its time and after it."""
+    phone, start = body.get("phone") or {}, int((ends - OFFER_LASTS) * 1000)
+    offer = ((phone.get("state") or {}).get("waitlist") or {}).get("offer")
+    if isinstance(offer, dict):
+        offer.update(startMs=start, untilMs=int(ends * 1000))
+    if isinstance(body.get("target"), dict):
+        body["target"]["startMs"] = start
+    if (phone.get("display") or {}).get("deadline"):
+        phone["display"]["deadline"] = iso(ends)
 
 
 def new_reading():
@@ -142,6 +157,11 @@ def new_reading():
 
 def current_snapshot():
     with LOCK:
+        if STATE["endsAs"] and time.time() >= STATE["ends"]:   # its time is over: the brain says so from its next read on, as a new state
+            STATE["snapshot"] = json.load(open(os.path.join(DATA["dir"], "stages", f"{STATE['endsAs']}.json")))
+            STATE["endsAs"] = None
+            stamp()
+        ends = STATE["ends"]
         snap, export_now, rows = STATE["snapshot"], STATE["exportNow"], [dict(r) for r in STATE["rows"]]
         live = STATE["liveAt"] if STATE["times"] == "steady" else None
         delta, settings = STATE.get("delta", 0.0), copy.deepcopy(STATE["settings"]) if STATE["link"] == "bound" else None
@@ -150,6 +170,8 @@ def current_snapshot():
     body = shift(snap, delta, export_now or time.time())
     body["now"] = now_iso()
     body["requests"] = rows
+    if ends:
+        timed(body, ends)
     if live and isinstance(body.get("phone"), dict):   # without it the app takes the answer's own `now`: a new time on every read
         body["phone"]["updatedAt"] = iso(live)
     if settings is not None:   # the linked account; its run is what the stage's own card says
@@ -734,6 +756,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(400, {"error": f"confirmAfter {wait!r} is not between 0 and {LONGEST_CONFIRM} s"})
             if parsed.get("times") not in (None, "steady", "every-read"):
                 return self.reply(400, {"error": f"no times {parsed.get('times')}"})
+            ends_in, ends_as = parsed.get("endsIn"), parsed.get("endsAs")
+            if (ends_in is None) != (ends_as is None) or ends_in is not None and (isinstance(ends_in, bool) or not isinstance(ends_in, (int, float)) or not 1 <= ends_in <= 600
+                                                                                  or not os.path.exists(os.path.join(DATA["dir"], "stages", f"{ends_as}.json"))):
+                return self.reply(400, {"error": f"endsIn {ends_in!r} and endsAs {ends_as!r}: 1 to 600 seconds and a stage, both or neither"})
             if not load_stage(parsed.get("id", "")):
                 return self.reply(404, {"error": f"no stage {parsed.get('id')}"})
             if parsed.get("home") not in (None, *MORE_LIGHTS):   # never the usual house under another's name
@@ -748,6 +774,7 @@ class Handler(BaseHTTPRequestHandler):
                 hold = parsed.get("readHold")
                 STATE["readHold"], STATE["heldFrom"], STATE["heldUntil"] = hold if isinstance(hold, (int, float)) and 0 < hold <= 20 else 0, 0, 0
                 STATE["times"] = parsed.get("times") or "steady"
+                STATE["ends"], STATE["endsAs"] = math.ceil(time.time() + ends_in) if ends_in else None, ends_as   # whole seconds, as the brain's
                 STATE["posts"] += 1
                 STATE["home"] = parsed.get("home")
                 STATE["lateReads"] = parsed.get("lateReads") if isinstance(parsed.get("lateReads"), dict) else None
@@ -762,7 +789,7 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK:
                     STATE["commandMode"] = parsed["commandMode"]
             record({"kind": "control", "stage": parsed.get("id"), "commandMode": STATE["commandMode"]})
-            return self.reply(200, {"ok": True, "stage": parsed.get("id")})
+            return self.reply(200, {"ok": True, "stage": parsed.get("id"), **({"ends": STATE["ends"]} if ends_in else {})})
         if p == "/_stub/step-closed" and method == "POST":
             # The harness saw the earlier step closed: the next tap opens a new one, and its request is rightly a new one. Nothing else is forgotten.
             with LOCK:
