@@ -69,7 +69,7 @@ struct ClimateInlineChoiceIntent: AppIntent {
         let tappedAt = Date.now
         // The second half of a double tap on Mode or Fan: nothing is sent and the row stays open (QA-253).
         if let record = ThermostatInlinePickerStore.load(),
-           thermostatChoiceIsDoubleTap(record, drawn: ThermostatInlinePickerStore.drawn(), tapped: tappedAt) {
+           record.openedAt == .distantPast {
             StepTiming.mark("choice.double-tap")
             return .result()
         }
