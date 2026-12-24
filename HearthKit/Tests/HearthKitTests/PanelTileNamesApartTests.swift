@@ -136,6 +136,19 @@ struct PanelTileNamesApartTests {
         }
     }
 
+    /// A name that must stay whole gets smaller to fit the width, never to fit a row too low for one line of any name.
+    @Test func aRowTooLowForALineDoesntShrinkTheName() {
+        // 68 - 16 = 52 pt: "Garage open" (55 pt at 5 pt a letter) takes two lines, or one a little smaller.
+        let tiles = ["Garage open", "Garage close"].map { T.tile($0) }
+        // One line needs a row of 35.
+        let fits = T.plan(tiles, width: 68, height: 36)
+        #expect(fits.tiles.map(\.nameLines) == [["Garage open"]] && fits.tiles.first?.glyphAndName == false)
+        let low = T.plan(tiles, width: 68, height: 34)
+        #expect(low.tiles.count == 1 && low.tiles.first?.glyphAndName == true, "\(low.tiles.map(\.nameLines))")
+        #expect(low.tiles.first.map(Self.words) == "Garage open" && low.hiddenCount == 1)
+        T.expectNeverClipped(low, of: tiles, width: 68, height: 34)
+    }
+
     /// No room for either whole name, only for "Garage": no tile is drawn, and both are counted. The card then has its "Open Hearth" key.
     @Test func withNoRoomForAWholeNameNoTileIsDrawn() {
         // One line beside the glyph: 100 - 16 - 18 = 66 pt, 13 letters at 5 pt.
