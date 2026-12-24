@@ -19,21 +19,27 @@ struct LateWarningTests {
     private final class Ios: @unchecked Sendable {
         private let lock = NSLock()
         private var (coming, showing): (String?, String?) = (nil, nil)
-        private var (_alerts, _handed, arrived, holds) = ([String](), 0, 0, false)
+        private var (_alerts, _handed, arrived, freeFrom) = ([String](), 0, 0, 1)
+        private var _denied = false
+        /// Notifications aren't allowed.
+        var denied: Bool { get { lock.withLock { _denied } } set { lock.withLock { _denied = newValue } } }
         private var _onCancel: (@Sendable () -> Void)?
         let at: Held?
         /// Seconds Hearth has been paused, as the phone's clock says.
         private var _paused: TimeInterval = 0
         var paused: TimeInterval { get { lock.withLock { _paused } } set { lock.withLock { _paused = newValue } } }
 
-        init(holds at: Held? = nil) { self.at = at; holds = at != nil }
+        init(holds at: Held? = nil) { self.at = at; freeFrom = at == nil ? 1 : .max }
         var pending: String? { lock.withLock { coming } }
         var shown: String? { lock.withLock { showing } }
         var alerts: [String] { lock.withLock { _alerts } }
         /// Warnings for later that got to iOS.
         var handed: Int { lock.withLock { _handed } }
-        var isHolding: Bool { lock.withLock { arrived > 0 } }
-        func letsGo() { lock.withLock { holds = false } }
+        var isHolding: Bool { held > 0 }
+        /// How many it has held, let go or not.
+        var held: Int { lock.withLock { arrived } }
+        /// `number`: only that one and those that came after it.
+        func letsGo(from number: Int = 1) { lock.withLock { freeFrom = number } }
         /// Right before it takes one back.
         func onCancel(_ body: @escaping @Sendable () -> Void) { lock.withLock { _onCancel = body } }
         /// The one still to come has its time.
@@ -42,8 +48,8 @@ struct LateWarningTests {
 
         private func passes(_ here: Held) async {
             guard here == at else { return }
-            lock.withLock { arrived += 1 }
-            while lock.withLock({ holds }) { try? await Task.sleep(for: .milliseconds(5)) }
+            let number = lock.withLock { arrived += 1; return arrived }
+            for _ in 0..<12_000 where lock.withLock({ number < freeFrom }) { try? await Task.sleep(for: .milliseconds(5)) }
         }
         private func show(_ words: String, _ after: TimeInterval?) {
             lock.withLock {
@@ -54,7 +60,7 @@ struct LateWarningTests {
             var alert = GoodnightAlert(
                 show: { self.show($0.title, $1) },
                 remove: { self.lock.withLock { (self.coming, self.showing) = (nil, nil) } },
-                later: .init(denied: { await self.passes(.before); return false },
+                later: .init(denied: { await self.passes(.before); return self.denied },
                              clearShown: { self.lock.withLock { self.showing = nil } },
                              cancel: {
                                  self.lock.withLock { self._onCancel }?()
@@ -169,11 +175,14 @@ struct LateWarningTests {
         let recorded = alert.disarmFollows(again, home: "home", store: runs, now: now)
         #expect(recorded.tells)
         let next = Task { await recorded.show() }
+        await Self.until { ios.held == 2 }
+        #expect(ios.held == 2)
         alert.disarmSent(before: "armed_night", store: runs, now: now)
         #expect(await alert.disarmEnded(fails ? .on("armed_night", before: "armed_night", at: now) : nil, after: nil, store: runs, now: now) == .told)
-        ios.letsGo()
-        await first.value
+        ios.letsGo(from: 2)
         await next.value
+        ios.letsGo()        // the old one comes last, over the newer one's
+        await first.value
         if fails { #expect(ios.shown == Self.failed && ios.pending == nil) } else { #expect(ios.pending == Self.asked) }
         #expect(!ios.alerts.contains(Self.asked), "not before its time")
     }
@@ -244,6 +253,27 @@ struct LateWarningTests {
         ios.letsGo()
         await task.value
         #expect(ios.pending == Self.asked && ios.shown == Self.failed)
+    }
+
+    /// Notifications aren't allowed: the warning isn't handed over. While the record waits for it, an older one goes too, so that it
+    /// doesn't come once they are allowed again. A newer notice stays, and so does everything if the record can't be read.
+    enum Record: String, CaseIterable { case waits, changed, unreadable }
+    @Test(arguments: Record.allCases) func notAllowedItIsntHandedOver(record: Record) async throws {
+        let ios = Ios(holds: .before), folder = Folder(), runs = GoodnightRunStore(directory: folder.url), now = Self.t.addingTimeInterval(14)
+        defer { ios.letsGo() }
+        ios.denied = true
+        let task = try await Self.onItsWay(ios, runs)
+        switch record {
+        case .waits: break
+        case .changed: #expect(await ios.alert.disarmEnded(.on("armed_night", before: "armed_night", at: now), after: nil, store: runs, now: now) == .told)
+        case .unreadable: try FileManager.default.removeItem(at: folder.url.appendingPathComponent("goodnight-run.json"))
+        }
+        await ios.alert.show(GoodnightNotice(title: "Showing", body: ""), nil)
+        ios.takes("To come")
+        ios.letsGo()
+        await task.value
+        #expect(ios.handed == 0)
+        #expect(ios.pending == (record == .waits ? nil : "To come") && ios.shown == (record == .waits ? nil : "Showing"))
     }
 
     /// A Goodnight began meanwhile. Its own notice is up under its id, so a warning with that id that starts late isn't handed over,

@@ -347,7 +347,7 @@ struct CardDisarmTests {
             func open() { lock.withLock { free = true } }
             func pass() async {
                 lock.withLock { came += 1 }
-                while !lock.withLock({ free }) { try? await Task.sleep(for: .milliseconds(5)) }
+                for _ in 0..<12_000 where !lock.withLock({ free }) { try? await Task.sleep(for: .milliseconds(5)) }     // never for ever
             }
         }
         let phone = Self.phone(), held = Held(), t = House.tap
