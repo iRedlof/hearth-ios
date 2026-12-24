@@ -127,7 +127,8 @@ struct BeaconPanelKey: View {
         } else if let icon {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: PanelMetrics.keyIconGap) {
-                    Image(systemName: icon).font(HearthFont.caption.font.weight(.semibold))
+                    // Hidden from VoiceOver: a name set on the whole key would be said for the icon too (QA-239).
+                    Image(systemName: icon).font(HearthFont.caption.font.weight(.semibold)).accessibilityHidden(true)
                     label.lineLimit(1).fixedSize()
                 }
                 label.lineLimit(1).fixedSize()
