@@ -6,7 +6,7 @@ import Testing
 
 /// QA-397: a tile's shortened name never leaves open which of the card's tiles it is. "Garage" for "Garage open" doesn't
 /// say that it opens the garage, least of all when "Garage close" is only counted in "+N more".
-@Suite("Favourites / Quick tiles: a shortened name never fits another tile's name (QA-397)")
+@Suite("Favourites / Quick tiles: a shortened name never fits another tile's name (QA-397)", .takesTurns)
 struct PanelTileNamesApartTests {
     typealias T = PanelTilePlanTests
     typealias C = PanelTilePlanCoreTextTests
@@ -72,8 +72,9 @@ struct PanelTileNamesApartTests {
     }
 
     @Test("With the real font, on the 292 and 329 cards at every text size", arguments: cards)
-    func withTheRealFont(_ card: Card) {
+    func withTheRealFont(_ card: Card) async {
         for body in Self.bodies {
+            await Task.yield()
             let plan = Self.plan(card.names, text: body.text, width: body.width, height: body.height)
             Self.expectTold(plan, card.names, "\(body.card) at \(Double(body.text))x")
             C.expectDrawnAsMeasured(plan, textScale: body.text)
@@ -82,9 +83,10 @@ struct PanelTileNamesApartTests {
 
     /// A notice leaves the lowest row lower, where a name may give way once more.
     @Test("With a notice over the lowest tiles", arguments: cards)
-    func withANotice(_ card: Card) {
+    func withANotice(_ card: Card) async {
         for body in Self.bodies {
             for notice: CGFloat in stride(from: 10, through: 80, by: 10) {
+                await Task.yield()
                 let plan = Self.plan(card.names, text: body.text, width: body.width, height: body.height, notice: notice)
                 Self.expectTold(plan, card.names, "\(body.card) at \(Double(body.text))x, notice \(Double(notice))")
             }
@@ -93,9 +95,10 @@ struct PanelTileNamesApartTests {
 
     /// Every width and height a small card meets, and never clipped.
     @Test("At every size, never clipped", arguments: cards)
-    func atEverySize(_ card: Card) {
+    func atEverySize(_ card: Card) async {
         let tiles = card.names.enumerated().map { T.tile($1, id: "fav.\($0)") }
         for width: CGFloat in stride(from: 80, through: 260, by: 12) {
+            await Task.yield()
             for height: CGFloat in stride(from: 150, through: 14, by: -8) {
                 let plan = T.plan(tiles, width: width, height: height)
                 Self.expectTold(plan, card.names, "\(Double(width)) x \(Double(height))")
@@ -120,11 +123,12 @@ struct PanelTileNamesApartTests {
     }
 
     /// Chinese, Japanese and Thai show no word ends: the first word inside another name counts as its start.
-    @Test func namesWithoutSpacesStayApartToo() throws {
+    @Test func namesWithoutSpacesStayApartToo() async throws {
         let names = ["客厅灯打开所有的灯光", "客厅灯关闭所有的灯光"]
         let first = try #require(panelFirstWord(names[0]))
         #expect(names[1].hasPrefix(first), "the case is about a shared first word: \(first)")
         for width: CGFloat in stride(from: 60, through: 200, by: 10) {
+            await Task.yield()
             for height: CGFloat in [40, 60, 90, 120] {
                 let plan = Self.plan(names, text: 1, width: width, height: height)
                 for drawn in plan.tiles { #expect(!drawn.shortened, "\(drawn.nameLines) at \(Double(width)) x \(Double(height))") }
