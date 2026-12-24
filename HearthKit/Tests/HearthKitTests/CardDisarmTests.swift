@@ -18,6 +18,9 @@ struct CardDisarmTests {
         private var all: [String] = []
         private var _looks = 0
         private var beforeSend: (@Sendable () async -> Void)?
+        /// While true, a card whose Disarm worked hasn't put that on record yet.
+        private var unrecorded = false
+        var recordsLate: Bool { get { lock.withLock { unrecorded } } set { lock.withLock { unrecorded = newValue } } }
         private var card: Task<AlarmActionResult?, Never>?
 
         init(_ house: House, garage: String? = nil) {
@@ -140,6 +143,8 @@ struct CardDisarmTests {
                         #expect(kept != nil, "still this card's")
                     },
                     wait: { self.house.pass(2) }, lateArm: late)
+                for _ in 0..<6_000 where self.recordsLate { try? await Task.sleep(for: .milliseconds(5)) }     // never for ever
+                #expect(!self.recordsLate, "Goodnight ends without waiting for the card")
                 await disarm.ended(confirmed: result == .confirmed)
                 return result
             } catch {
@@ -1134,6 +1139,114 @@ struct CardDisarmTests {
         phone.iosHangs = false
     }
 
+    /// iOS holds the notifications it gets until this opens.
+    private final class Gate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var (isOpen, came) = (false, 0)
+        var asked: Int { lock.withLock { came } }
+        func open() { lock.withLock { isOpen = true } }
+        func pass() async {
+            lock.withLock { came += 1 }
+            while !lock.withLock({ isOpen }) { try? await Task.sleep(for: .milliseconds(5)) }
+        }
+        /// `alert` behind the gate, with no limit that could end first.
+        func holds(_ alert: GoodnightAlert) -> GoodnightAlert {
+            var held = GoodnightAlert(show: { await self.pass(); await alert.show($0, $1) }, remove: { await self.pass(); await alert.remove() },
+                                      tellsDisarm: alert.tellsDisarm)
+            held.scheduleLimit = .seconds(600)
+            return held
+        }
+    }
+    private static func reading(_ phone: Phone, _ state: String) -> HaStateReading {
+        HaStateReading(entityID: House.panel, json: #"{"entity_id":"\#(House.panel)","state":"\#(state)"}"#, checkedAt: phone.house.clock().now)
+    }
+
+    /// iOS still holds the Disarm's first notification when the Disarm has ended: how it ended is on record all the same, so a
+    /// Goodnight that ends then tells it. What iOS takes late changes nothing about that, and nothing is told twice.
+    @Test(arguments: [true, false]) func aGoodnightThatEndsBeforeIosHasThemTellsTheDisarm(works: Bool) async throws {
+        let phone = Self.armed("armed_night"), gate = Gate(), clock = phone.house.clock()
+        defer { gate.open() }
+        let card = CardDisarm(store: phone.store, alert: phone.alert, runs: phone.runs, home: "home",
+                              alone: .init(entityID: House.panel, alert: gate.holds(phone.ownAlert), runs: phone.ownRuns), now: { phone.house.clock().now })
+        card.alertsHave = .seconds(600)
+        let onRecord: @Sendable () -> Bool = {
+            switch try? phone.runs.change({ $0.run?.disarm }) {
+            case .off?: works
+            case .on("armed_night", _, _)?: !works
+            default: false
+            }
+        }
+        let ending = Ending()
+        let answer = await phone.alert.covering(clock, home: "home", store: phone.runs, steps: ["the alarm"]) { _, _ in
+            let sentAt = phone.house.clock().now
+            phone.house.pass(1)
+            card.began()
+            card.sent()
+            phone.house.pass(1)
+            card.saw(Self.reading(phone, works ? "disarmed" : "armed_night"))
+            ending.task = Task { await card.ended(confirmed: works) }
+            for _ in 0..<1_000 where !onRecord() { try? await Task.sleep(for: .milliseconds(5)) }
+            #expect(onRecord(), "on record before iOS has any of them")
+            #expect(phone.ownLog.isEmpty, "iOS still holds it")
+            return GoodnightResult(garages: [], lights: .done, lock: .done, alarm: .noAnswer,
+                                   arm: GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: sentAt))
+        }
+        if works { #expect(answer == "You disarmed the alarm.") }
+        #expect(phone.notice == (works ? nil : Self.stillArmed), "\(phone.log)")
+        gate.open()
+        await ending.task?.value
+        #expect(await phone.comes(goodnights: works ? nil : Self.stillArmed), "\(phone.log) \(phone.ownLog)")
+        #expect(phone.log.filter { $0 == Self.stillArmed }.count == (works ? 0 : 1), "told once: \(phone.log)")
+        #expect(try phone.ownRuns.check() == nil)
+    }
+    private final class Ending: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: Task<Void, Never>?
+        var task: Task<Void, Never>? { get { lock.withLock { stored } } set { lock.withLock { stored = newValue } } }
+    }
+
+    /// The last notification goes to iOS only once iOS has the one from before it.
+    @Test func theLastNotificationComesAfterTheHeldOne() async throws {
+        let phone = Self.armed("armed_night"), gate = Gate()
+        defer { gate.open() }
+        let card = CardDisarm(store: phone.store, alert: phone.alert, runs: phone.runs, home: "home",
+                              alone: .init(entityID: House.panel, alert: gate.holds(phone.ownAlert), runs: phone.ownRuns), now: { phone.house.clock().now })
+        card.alertsHave = .seconds(600)
+        card.began()
+        card.saw(Self.reading(phone, "armed_night"))     // as the card does: on before it goes, so nobody armed it since
+        card.sent()
+        card.saw(Self.reading(phone, "armed_night"))
+        let end = Task { await card.ended(confirmed: false) }
+        for _ in 0..<2_000 where gate.asked == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<40 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(gate.asked == 1 && phone.ownLog.isEmpty, "the last one waits for it")
+        gate.open()
+        await end.value
+        #expect(await phone.comes(own: Self.stillArmed), "\(phone.ownLog)")
+    }
+
+    /// A Goodnight that begins after the Disarm failed, while iOS still holds a notification from before, keeps its own notice.
+    @Test func aGoodnightThatBeginsMeanwhileKeepsItsNotice() async throws {
+        let phone = Self.armed("armed_night"), gate = Gate()
+        defer { gate.open() }
+        #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
+        try phone.store.endHearthArm("a", .unknown)
+        let card = CardDisarm(store: phone.store, alert: gate.holds(phone.alert), runs: phone.runs, home: "home", now: { phone.house.clock().now })
+        card.alertsHave = .seconds(600)
+        card.began()
+        #expect(try await card.lateArm(House.panel) != nil)
+        card.sent()
+        card.saw(Self.reading(phone, "armed_night"))
+        let end = Task { await card.ended(confirmed: false) }
+        for _ in 0..<2_000 where gate.asked == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        let now = phone.house.clock().now
+        let id = try #require(try phone.runs.begin(now: now)).id
+        #expect(try phone.runs.shows(id, open: ["the alarm"], dueAt: now.addingTimeInterval(40), now: now))
+        gate.open()
+        await end.value
+        #expect(phone.notice?.hasPrefix("later: Goodnight may not have finished") == true, "\(phone.log)")
+    }
+
     /// Once Goodnight's notification tells the Disarm, its own goes, also if iOS ends Hearth before the Disarm has ended.
     /// `waiting`: Goodnight's check was there already; else it comes with Hearth's own Arm.
     @Test(arguments: [false, true]) func toldByGoodnightItsOwnGoes(waiting: Bool) async throws {
@@ -1413,8 +1526,68 @@ struct CardDisarmTests {
         #expect(phone.notice == words && sent == 1)
     }
 
+    /// Goodnight may read the alarm off and end before the card has put its Disarm on record as worked: it was the person's all the same.
+    @Test func aDisarmTheCardHasntRecordedYetIsStillThePersons() async throws {
+        let (answer, phone, sent, _) = try await Self.cell(.disarmed, .atTheArm, .works, recordsLate: true)
+        #expect(answer == "You disarmed the alarm.")
+        #expect(sent == 1 && phone.state == "disarmed")
+        #expect(phone.notice == nil && phone.ownNotice == nil, "once the card has recorded it, nothing is left to tell")
+    }
+
+    /// "You disarmed the alarm" only for their Disarm in this run, sent after its Arm and before the reading that found the alarm
+    /// off. Seconds after the tap; the Arm left at 5.
+    @Test(arguments: [(10.0, 20.0, true), (10, 8, false), (10, 10, false), (10, nil, false), (3, 20, false), (nil, 20, false)] as [(TimeInterval?, TimeInterval?, Bool)])
+    func onlyAReadingAfterTheirDisarmSaysTheyDisarmedIt(sent: TimeInterval?, off: TimeInterval?, theirs: Bool) async throws {
+        let phone = Self.phone(), t = House.tap
+        let answer = await phone.alert.covering(phone.house.clock(), home: "home", store: phone.runs, steps: []) { _, _ in
+            #expect(throws: Never.self) {
+                _ = try phone.runs.disarmBegan(now: t)
+                if let sent { try phone.runs.disarmSent(before: "armed_night", now: t.addingTimeInterval(sent)) }
+            }
+            return Self.isOff(armAt: t.addingTimeInterval(5), off: off.map(t.addingTimeInterval))
+        }
+        #expect(answer == (theirs ? "You disarmed the alarm." : "Goodnight didn't finish. The alarm isn't armed."))
+    }
+
+    /// Tapped, but it never left or Home Assistant refused it: whoever turned the alarm off later, it wasn't that Disarm.
+    @Test func aDisarmThatNeverLeftIsntWhatTurnedItOff() async throws {
+        let phone = Self.phone(), t = House.tap
+        let answer = await phone.alert.covering(phone.house.clock(), home: "home", store: phone.runs, steps: []) { _, _ in
+            #expect(throws: Never.self) {
+                _ = try phone.runs.disarmBegan(now: t)
+                _ = try phone.runs.disarmEnded(nil, now: t.addingTimeInterval(10))
+            }
+            return Self.isOff(armAt: t.addingTimeInterval(5), off: t.addingTimeInterval(20))
+        }
+        #expect(answer == "Goodnight didn't finish. The alarm isn't armed.")
+    }
+
+    /// A Disarm from before this Goodnight says nothing about how its Arm ended.
+    @Test func aDisarmFromBeforeTheRunDoesntCount() async throws {
+        let phone = Self.armed("armed_night"), t = House.tap
+        #expect(await phone.disarm() == .confirmed)
+        try phone.runs.disarmSent(before: "armed_night", now: t.addingTimeInterval(10))
+        let answer = await phone.alert.covering(phone.house.clock(), home: "home", store: phone.runs, steps: []) { _, _ in
+            Self.isOff(armAt: t.addingTimeInterval(5), off: t.addingTimeInterval(20))
+        }
+        #expect(answer == "Goodnight didn't finish. The alarm isn't armed.")
+    }
+
+    /// The panel refused the Arm and nobody disarmed it.
+    @Test func aRefusedArmIsNobodysDisarm() async {
+        let phone = Self.phone()
+        phone.house.status = [Self.armPath: 400]
+        #expect(await phone.goodnight() == "Goodnight didn't finish. Alarm wasn't armed.")
+    }
+
+    private static func isOff(armAt: Date, off: Date?) -> GoodnightResult {
+        var arm = GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: armAt)
+        arm.seenOff = off
+        return GoodnightResult(garages: [], lights: .done, lock: .done, alarm: .armedOther(GoodnightResult.isNotArmed), arm: arm)
+    }
+
     private static func cell(_ start: Start, _ when: When, _ ends: Ends, signedIn: Bool = false,
-                             unread: Bool = false) async throws -> (String, Phone, Int, Bool) {
+                             unread: Bool = false, recordsLate: Bool = false) async throws -> (String, Phone, Int, Bool) {
         let house = House([(id: House.panel, state: start.rawValue, more: #","supported_features":7"#),
                            (id: House.garage, state: "open", more: #","device_class":"garage""#)])
         house.signedIn = signedIn
@@ -1445,7 +1618,9 @@ struct CardDisarmTests {
                 house.set(House.garage, "closed")
             } else { await disarm() }
         }
+        phone.recordsLate = recordsLate
         let answer = await phone.goodnight()
+        phone.recordsLate = false
         _ = await phone.tapped()
         if when == .afterTheRun { await disarm() }
         return (answer, phone, house.services().filter { $0 == Self.disarm }.count, house.record != nil)

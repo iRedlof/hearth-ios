@@ -5,6 +5,25 @@
 # Check 9 leaves. On any failure the exit trap turns Auto off first, then leaves, then turns
 # watch-only back on (restore_account).
 check_join_and_auto_on_off() {
+    join_once || return 1
+    # From here every second counts (check 9's leave needs 5 of them): a snapshot already read is not
+    # read again; watch-only on, in force once answered, is confirmed by the snapshot before autoOn;
+    # and Auto on is sent before the place shows. The join's end started the run it needs, and it
+    # waits in the brain's queue until the join's re-read, which finds the place, is done.
+    post_command watchOnlyOn || { problem "$COMMAND_PROBLEM"; return 1; }
+    AUTO_ON=1
+    run_command autoOn || { problem "$COMMAND_PROBLEM"; return 1; }
+    WATCH_ONLY_OFF=0
+    [ "$(snap '.spot != null')" = true ] || wait_snapshot '.spot != null' ||
+        { problem "no place in line shows after the join"; return 1; }
+    [ "$(snap '.run.auto')" = true ] || wait_snapshot '.run.auto == true' || { problem "Auto did not turn on"; return 1; }
+    run_command autoOff || { problem "$COMMAND_PROBLEM"; return 1; }
+    [ "$(snap '.run.auto')" = false ] || wait_snapshot '.run.auto == false' || { problem "Auto did not turn off"; return 1; }
+    AUTO_ON=0
+}
+
+# join_once: watch-only off (confirmed), the join, and its end.
+join_once() {
     snapshot || { problem "the snapshot answered $HTTP_STATUS"; return 1; }
     [ "$(snap '.spot == null and .run.active == false and .run.auto == false')" = true ] ||
         { problem "the test account is already in line, in a run or on Auto"; return 1; }
@@ -23,20 +42,19 @@ check_join_and_auto_on_off() {
     wait_request "$JOIN_REQUEST_ID"
     [ "$WAIT_OUTCOME" = finished ] || { problem "join ended $WAIT_OUTCOME"; return 1; }
     JOIN_FINISHED=1
-    # From here every second counts (check 9's leave needs 5 of them): a snapshot already read is not
-    # read again; watch-only on, in force once answered, is confirmed by the snapshot before autoOn;
-    # and Auto on is sent before the place shows. The join's end started the run it needs, and it
-    # waits in the brain's queue until the join's re-read, which finds the place, is done.
-    post_command watchOnlyOn || { problem "$COMMAND_PROBLEM"; return 1; }
-    AUTO_ON=1
-    run_command autoOn || { problem "$COMMAND_PROBLEM"; return 1; }
-    WATCH_ONLY_OFF=0
-    [ "$(snap '.spot != null')" = true ] || wait_snapshot '.spot != null' ||
-        { problem "no place in line shows after the join"; return 1; }
-    [ "$(snap '.run.auto')" = true ] || wait_snapshot '.run.auto == true' || { problem "Auto did not turn on"; return 1; }
-    run_command autoOff || { problem "$COMMAND_PROBLEM"; return 1; }
-    [ "$(snap '.run.auto')" = false ] || wait_snapshot '.run.auto == false' || { problem "Auto did not turn off"; return 1; }
-    AUTO_ON=0
+}
+
+# Part B's join (no Auto, watch-only stays off): once the place and its target show, check 9 leaves.
+# The brain shows the place first; the target comes after its read of the site's plugs, when that is due. Check
+# 5's plug check has just made that read, so it isn't; the pause lets the brain's pace (one call per
+# 3 s, two saved up) fill again, so the join doesn't wait for it.
+readonly PACE_REFILL_SECONDS=6
+check_join_only() {
+    sleep "$PACE_REFILL_SECONDS"
+    join_once || return 1
+    wait_snapshot '.spot != null and .target != null' && return 0
+    [ "$(snap '.spot != null')" = true ] || { problem "no place in line shows after the join"; return 1; }
+    problem "NOT TESTED: the place shows, but no target to name"
 }
 
 # fast_enough_to_leave: three snapshots right before the join, none over MAX_CALL_MS. Leaving in time

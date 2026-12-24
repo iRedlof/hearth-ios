@@ -175,6 +175,13 @@ public func cpFitShown(_ text: String, rule: CpLineRule,
     return cpFirstTry(kept, rule: shown, wrap: wrap) ?? cpShownLastResort(kept, rule: shown, wrap: wrap)
 }
 
+/// Whether `shown`, how `text` is drawn by `cpFitShown`, is all of it on one line: decided by the room at the
+/// size it is drawn at, never by its words.
+public func cpShowsWhole(_ shown: CpFittedLine, of text: String,
+                         wrap: (_ text: String, _ scale: Double, _ lines: Int) -> [String]?) -> Bool {
+    cpFitLine(text, rule: CpLineRule(scales: [shown.scale], wrapLines: 1, shortens: false), wrap: wrap) != nil
+}
+
 /// The first of `rule`'s tries that fits, broken between whole words only.
 private func cpFirstTry(_ text: String, rule: CpLineRule,
                         wrap: (_ text: String, _ scale: Double, _ lines: Int) -> [String]?) -> CpFittedLine? {

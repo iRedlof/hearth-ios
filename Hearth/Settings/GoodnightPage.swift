@@ -2,7 +2,7 @@ import SwiftUI
 import HearthKit
 
 /// Goodnight key settings page.
-/// Enables the feature, shows what one tap does, and configures hours, arm mode, and keep-on lights.
+/// Enables the feature, shows what a run does, and configures hours, arm mode, and keep-on lights.
 @MainActor
 struct GoodnightPage: View {
     @State private var config: GoodnightConfig
@@ -53,8 +53,8 @@ struct GoodnightPage: View {
                     noAlarmBanner
                 }
 
-                // Explanatory "One tap does" section (always visible per 5b lesson)
-                oneTapDoesSection
+                // Explanatory "Goodnight does:" section (always visible per 5b lesson)
+                goodnightDoesSection
 
                 // Configuration groups (only when alarm is configured)
                 if goodnightPageState(hasAlarm: hasAlarm) == .ready {
@@ -152,7 +152,7 @@ struct GoodnightPage: View {
         if !hasAlarm {
             return "On"
         }
-        return "On · Home alarm's Home key"
+        return "On · starts from Shortcuts"
     }
 
     // MARK: - No Alarm Banner
@@ -160,8 +160,7 @@ struct GoodnightPage: View {
     private var noAlarmBanner: some View {
         HearthBanner(
             icon: "shield.checkered",
-            title: "Needs an Alarm widget",
-            detail: "Uses the Home key on an Alarm widget",
+            title: "Needs an alarm in Home Assistant",
             actionTitle: "Add Alarm"
         ) {
             guard let onAddAlarm else { showHomeAssistant = true; return }
@@ -169,18 +168,18 @@ struct GoodnightPage: View {
         }
     }
 
-    // MARK: - One Tap Does Section
+    // MARK: - Goodnight Does Section
 
-    /// What the key does, as one light line (it is a fact, not a set of buttons).
+    /// What a run does, as one light line (it is a fact, not a set of buttons).
     @ViewBuilder
-    private var oneTapDoesSection: some View {
+    private var goodnightDoesSection: some View {
         VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
-            HearthSectionLabel("One tap on the Home key does")
+            HearthSectionLabel("Goodnight does:")
             HearthInlineFacts([
                 .init("door.garage.closed", "Close garage"),
                 .init("lightbulb.slash.fill", "Lights off"),
                 .init("lock.fill", "Lock"),
-                .init("shield.fill", "Arm Night")
+                .init("shield.fill", config.armMode == .home ? "Arm Home" : "Arm Night")
             ])
         }
     }
@@ -282,7 +281,7 @@ struct GoodnightPage: View {
 
     @ViewBuilder
     private var footerText: some View {
-        HearthFootnote("Works from the lock screen. A learned routine that does the same is shown as “Same as Goodnight key”.")
+        HearthFootnote("The Home key on the Alarm card only arms Home.")
     }
 }
 

@@ -227,6 +227,7 @@ post_command() {
     body="$(jq -cn --arg c "$word" --arg id "$REQUEST_ID" --argjson extra "$extra" \
         '{command: $c, source: "dashboard", requestId: $id} + $extra')"
     POSTED=1
+    RUN_COMMANDS="$RUN_COMMANDS$([[ "$extra" == *'"target"'* ]] && echo "$word-named" || echo "$word") $REQUEST_ID"$'\n'
     # A join is remembered the moment it is sent, so the exit trap can settle it, and the
     # in-line watchdog times the stay from it.
     if [ "$word" = join ]; then

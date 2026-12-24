@@ -1,0 +1,112 @@
+{
+  "version": "0.3.42",
+  "imageDigest": "sha256:0e5e69759c262e21fb1c9a60ac604a81877c9d089735a8fcc3dbba38736417c9",
+  "sandboxE2E": "passed",
+  "runAt": "2026-12-23T22:08:55Z",
+  "runner": "brain-e2e.sh",
+  "scriptCommit": "aeedf64518028516800c840cd33595042fb2c3b8",
+  "parts": [
+    {
+      "part": "a",
+      "version": "0.3.42",
+      "imageDigest": "sha256:0e5e69759c262e21fb1c9a60ac604a81877c9d089735a8fcc3dbba38736417c9",
+      "scriptCommit": "aeedf64518028516800c840cd33595042fb2c3b8",
+      "joinSentAt": "2026-12-23T21:35:51Z",
+      "runAt": "2026-12-23T21:36:15Z",
+      "dataSha256": "9560c9957dadb366d465227ab58308cd2dc285b29ea4dbaadb51d98b3e4125f5",
+      "checks": [
+        {
+          "name": "health-version",
+          "result": "passed"
+        },
+        {
+          "name": "account-is-test",
+          "result": "passed"
+        },
+        {
+          "name": "isolation-not-bound",
+          "result": "passed"
+        },
+        {
+          "name": "sign-in-state",
+          "result": "passed"
+        },
+        {
+          "name": "check-plugs",
+          "result": "passed"
+        },
+        {
+          "name": "location-search",
+          "result": "passed"
+        },
+        {
+          "name": "settings-round-trip",
+          "result": "passed"
+        },
+        {
+          "name": "join-and-auto-on-off",
+          "result": "passed"
+        },
+        {
+          "name": "plain-leave-and-clean",
+          "result": "passed"
+        },
+        {
+          "name": "no-secrets-in-log",
+          "result": "passed"
+        },
+        {
+          "name": "production-untouched",
+          "result": "passed"
+        }
+      ]
+    },
+    {
+      "part": "b",
+      "version": "0.3.42",
+      "imageDigest": "sha256:0e5e69759c262e21fb1c9a60ac604a81877c9d089735a8fcc3dbba38736417c9",
+      "scriptCommit": "aeedf64518028516800c840cd33595042fb2c3b8",
+      "joinSentAt": "2026-12-23T22:08:29Z",
+      "runAt": "2026-12-23T22:08:55Z",
+      "dataSha256": "ba9511a9d7a71095a1d0eb5545d790cd151a72a8d73c47f2802466961fc3c4b9",
+      "checks": [
+        {
+          "name": "health-version",
+          "result": "passed"
+        },
+        {
+          "name": "account-is-test",
+          "result": "passed"
+        },
+        {
+          "name": "isolation-not-bound",
+          "result": "passed"
+        },
+        {
+          "name": "sign-in-state",
+          "result": "passed"
+        },
+        {
+          "name": "check-plugs",
+          "result": "passed"
+        },
+        {
+          "name": "join-only",
+          "result": "passed"
+        },
+        {
+          "name": "named-leave-and-clean",
+          "result": "passed"
+        },
+        {
+          "name": "no-secrets-in-log",
+          "result": "passed"
+        },
+        {
+          "name": "production-untouched",
+          "result": "passed"
+        }
+      ]
+    }
+  ]
+}
