@@ -71,8 +71,9 @@ of both passed. If either part failed or was `NOT TESTED`, both run again. In pl
 - `version`, `imageDigest`, `sandboxE2E`, `runner`: as above. `runAt`: the end of part B.
 - `scriptCommit`: the full commit both parts ran from. It must be in the history of the branch that is
   checked, so merge the pull request it came from with a merge commit (no squash, no rebase).
-- each part: `part`, `version`, `imageDigest`, `scriptCommit` (all the same in both), `joinSentAt` and
-  `runAt` (UTC, to the second), `dataSha256` (of the file the part saved on the machine that ran it), and
+- each part: `part`, `version`, `imageDigest`, `scriptCommit` (all the same in both), `joinSentAt`
+  (UTC, to the millisecond; 0.3.42 has whole seconds, and its first join counts as 999 ms later), `runAt`
+  (UTC, to the second), `dataSha256` (of the file the part saved on the machine that ran it), and
   `checks`: exactly `PART_A_CHECKS` or `PART_B_CHECKS` of `scripts/brain-e2e.sh`, in order, all passed.
 
 No other field is allowed. A complete single run and this are the only two records the gate accepts.

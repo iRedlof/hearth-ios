@@ -38,7 +38,9 @@ VERSION_RE='^[0-9]+\.[0-9]+\.[0-9]+$'
 DIGEST_RE='^sha256:[0-9a-f]{64}$'
 RUN_AT_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
 COMMIT_RE='^[0-9a-f]{40}$'
-# A two-part record's times are UTC to the second, as the script writes them.
+# A two-part record's times are UTC, as the script writes them: the joins to the millisecond (to the second in
+# records from before QA-419), the ends to the second.
+JOIN_AT_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{3})?Z$'
 PART_AT_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 # As in scripts/brain-e2e/lib/parts.sh (ha/tests/test_brain_promote.py compares them).
 PART_GAP_SECONDS=1920
@@ -166,11 +168,13 @@ check_two_part_record() {
     local version="$1" record="$2" record_rel="$3" names_a names_b problem commit
     names_a=$(e2e_check_names PART_A_)
     names_b=$(e2e_check_names PART_B_)
-    problem=$(jq -r --arg v "$version" --arg digest "$DIGEST_RE" --arg at "$PART_AT_RE" --arg sha "$COMMIT_RE" \
+    problem=$(jq -r --arg v "$version" --arg digest "$DIGEST_RE" --arg joinAt "$JOIN_AT_RE" --arg at "$PART_AT_RE" --arg sha "$COMMIT_RE" \
         --argjson gap "$PART_GAP_SECONDS" --argjson span "$PART_SPAN_SECONDS" \
         --argjson a "$(jq -R . <<<"$names_a" | jq -cs .)" --argjson b "$(jq -R . <<<"$names_b" | jq -cs .)" '
         def all_passed($names): [$names[] | {name: ., result: "passed"}];
         def text($re): type == "string" and test($re);
+        # As in scripts/brain-e2e/lib/parts.sh: a join in whole seconds counts as $late ms later.
+        def join_ms($late): (.[0:19] + "Z" | fromdateiso8601) * 1000 + (if length == 24 then ("1" + .[20:23] | tonumber) - 1000 else $late end);
         . as $r
         | if (keys != ["imageDigest", "parts", "runAt", "runner", "sandboxE2E", "scriptCommit", "version"])
             then "a two-part record has exactly the fields of ha/releases/README.md, not \(keys | join(","))"
@@ -186,15 +190,16 @@ check_two_part_record() {
         elif any(.parts[]; .version != $r.version or .imageDigest != $r.imageDigest or .scriptCommit != $r.scriptCommit)
             then "the parts differ in version, imageDigest or scriptCommit"
         elif any(.parts[]; .dataSha256 | text("^[0-9a-f]{64}$") | not) then "a dataSha256 is not 64 hex"
-        elif any(.parts[]; (.joinSentAt | text($at) | not) or (.runAt | text($at) | not))
+        elif any(.parts[]; (.joinSentAt | text($joinAt) | not) or (.runAt | text($at) | not))
             then "a joinSentAt or runAt is not a UTC time"
         elif .runAt != .parts[1].runAt then "runAt is not the end of part b"
         elif .parts[0].checks != all_passed($a) then "the checks of part a are not PART_A_CHECKS of scripts/brain-e2e.sh, all passed"
         elif .parts[1].checks != all_passed($b) then "the checks of part b are not PART_B_CHECKS of scripts/brain-e2e.sh, all passed"
-        else [.parts[] | (.joinSentAt | fromdateiso8601), (.runAt | fromdateiso8601)] as [$ja, $ea, $jb, $eb]
+        else [.parts[] | (.joinSentAt | join_ms(0) / 1000 | floor), (.runAt | fromdateiso8601)] as [$ja, $ea, $jb, $eb]
+        | (((.parts[1].joinSentAt | join_ms(0)) - (.parts[0].joinSentAt | join_ms(999))) / 1000) as $between
         | if $ea < $ja or $jb < $ea or $eb < $jb then "the times are out of order"
-          elif $jb - $ja < $gap then "the joins are \($jb - $ja) s apart, less than \($gap)"
-          elif $jb - $ja > $span then "the joins are \($jb - $ja) s apart, more than \($span)"
+          elif $between < $gap then "the joins are \($between) s apart, less than \($gap)"
+          elif $between > $span then "the joins are \($between) s apart, more than \($span)"
           else empty end end' "$record") || fail "$record_rel can't be read as a two-part record"
     [ -z "$problem" ] || fail "$record_rel does not show a sandbox pass: $problem"
     commit=$(jq -r '.scriptCommit' "$record")
