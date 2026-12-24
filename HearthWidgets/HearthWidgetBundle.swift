@@ -443,7 +443,8 @@ struct AlarmProvider: TimelineProvider {
             let progress = AlarmLiveSnapshot.progressEntries(after: entry.snap, now: entry.date)
             let entries = progress.entries.map { AlarmEntry(date: $0.0, snap: $0.1) }
             let interval = entry.snap.garage?.pending == true ? Self.pendingGarageRefreshInterval : Self.refreshInterval
-            let next = progress.reloadAt ?? Date().addingTimeInterval(interval)
+            // A Goodnight still waiting to hear that the alarm armed asks for a read before its notice.
+            let next = [progress.reloadAt ?? Date().addingTimeInterval(interval), GoodnightShared.readAt()].compactMap { $0 }.min()!
             StepTiming.mark(entry.snap.lockProgress != nil || entry.snap.garage?.progress != nil
                             ? "provider.done.step" : "provider.done")
             return (entries, next)

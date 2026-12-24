@@ -1,0 +1,130 @@
+import Foundation
+
+/// The one Arm a Goodnight sent, or found arming (`sentAt`: when it was found).
+public struct GoodnightArm: Sendable, Equatable {
+    let entityID: String
+    /// The state asked for: `armed_night` or `armed_home`.
+    let target: String
+    let sentAt: Date
+    /// The panel's own exit delay, if it reports one.
+    var exitDelay: TimeInterval?
+    /// The last reading that found it arming or armed, by when it was asked.
+    var seenOn: SeenOn?
+    struct SeenOn: Equatable, Sendable { let state: String; let at: Date }
+}
+
+/// An alarm still arming when its Goodnight ended (QA-206). Its notice is scheduled for after the exit
+/// delay; a reading of Hearth's before or after that decides it. Kept for every process of Hearth's.
+public struct GoodnightArmCheck: Codable, Sendable, Equatable {
+    /// Words agreed for the notice: it says only that nothing confirmed it.
+    static let words = "Couldn't confirm the alarm armed · Check again"
+    static let slack: TimeInterval = 30
+    static let unknownDelay: TimeInterval = 120
+    /// A reading this long after the Arm can still show it didn't arm. Later, someone may have
+    /// disarmed it since.
+    static let tellsFor: TimeInterval = 600
+    /// Older than this, no reading says anything about it.
+    static let keptFor: TimeInterval = 12 * 3600
+
+    /// The Home Assistant address, so another home's panel never settles it.
+    let home: String
+    let entityID: String
+    let target: String
+    let sentAt: Date
+    var noticeAt: Date
+    /// What else the run didn't do, when nobody saw its answer.
+    var untold: String?
+    /// Its notice has been counted as shown.
+    var shown = false
+    /// The person's Disarm that came after this Arm: from then on "disarmed" is what is waited for.
+    var disarm: GoodnightDisarm?
+
+    init(_ arm: GoodnightArm, home: String, untold: String?, now: Date) {
+        self.home = home; entityID = arm.entityID; target = arm.target; sentAt = arm.sentAt
+        let due = arm.sentAt.addingTimeInterval(arm.exitDelay.map { $0 + Self.slack } ?? Self.unknownDelay)
+        noticeAt = max(due, now.addingTimeInterval(Self.slack))
+        self.untold = untold
+    }
+
+    /// When a widget should read, to settle it before its notice.
+    public var readAt: Date { noticeAt.addingTimeInterval(-Self.slack + 5) }
+
+    func notice(_ words: String = Self.words) -> GoodnightNotice {
+        disarm == nil ? GoodnightNotice(body: [untold, words].compactMap { $0 }.joined(separator: " ")) : notice(disarm: nil)
+    }
+
+    /// The person's Disarm isn't confirmed; `state` as last read.
+    func notice(disarm state: String?) -> GoodnightNotice {
+        let notice = GoodnightDisarm.notice(state)
+        return GoodnightNotice(title: notice.title, body: [notice.body, untold].compactMap { $0 }.joined(separator: " "))
+    }
+
+    /// From then on "disarmed" can't be a panel that hasn't shown the Arm yet.
+    private var landedBy: Date { sentAt.addingTimeInterval(HearthArm.mayLandFor) }
+
+    /// The person's Disarm began, or got further. Its notice leaves the card the time to confirm it.
+    func disarming(_ disarm: GoodnightDisarm, now: Date) -> Self {
+        var check = self
+        if check.disarm == nil {
+            check.noticeAt = max(noticeAt, now.addingTimeInterval(GoodnightDisarm.cardHas), landedBy.addingTimeInterval(Self.slack))
+            check.shown = false
+        }
+        check.disarm = disarm
+        return check
+    }
+
+    /// `notArmed`: not as asked; the sentence says how it was found. `disarmed`, `stillOn`: how the
+    /// person's Disarm ended.
+    enum Reading: Equatable { case waiting, armed, notArmed(String), disarmed, stillOn(String) }
+
+    /// Only a reading made after the Arm counts, and only `disarmed` or another mode, soon enough, shows
+    /// it didn't arm as asked.
+    func settled(by reading: HaStateReading?, home: String, now: Date) -> Reading {
+        guard let reading, home == self.home, reading.checkedAt > sentAt, reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
+              let state = alarmObservation(reading, entityID: entityID)?.state else { return .waiting }
+        if let disarm {
+            if state == "disarmed" { return reading.checkedAt > max(disarm.sentAt ?? noticeAt, landedBy) ? .disarmed : .waiting }
+            return GoodnightDisarm.isOn(state) && reading.checkedAt >= readAt && reading.checkedAt.timeIntervalSince(sentAt) <= Self.tellsFor
+                ? .stillOn(state) : .waiting
+        }
+        if state == target { return .armed }
+        guard reading.checkedAt.timeIntervalSince(sentAt) <= Self.tellsFor else { return .waiting }
+        if state == "disarmed" { return .notArmed(GoodnightResult.isNotArmed) }
+        return GoodnightResult.armedOther(state, asked: target).map { .notArmed($0) } ?? .waiting
+    }
+}
+
+/// How far the card's Disarm after a Goodnight's Arm got.
+enum GoodnightDisarm: Codable, Sendable, Equatable {
+    case asked, sent(Date)
+    /// Confirmed, or read in this state after it.
+    case off(Date), on(String)
+
+    /// The card's wait for the Arm, its send and its readings, with room to spare.
+    static let cardHas: TimeInterval = 75
+
+    var sentAt: Date? { if case .sent(let at) = self { at } else { nil } }
+    var isGoing: Bool { self == .asked || sentAt != nil }
+
+    /// `state` says the alarm isn't disarmed.
+    static func isOn(_ state: String) -> Bool { state.hasPrefix("armed_") || ["arming", "pending", "triggered"].contains(state) }
+
+    /// What the notification says of a Disarm that isn't confirmed. nil: nothing readable says.
+    static func notice(_ state: String?) -> GoodnightNotice {
+        let failed = "Your Disarm didn't go through."
+        return switch state {
+        case nil: GoodnightNotice(title: "Couldn't confirm the alarm is disarmed", body: "Check the alarm.")
+        case "triggered": GoodnightNotice(title: "The alarm is going off", body: failed)
+        case "arming": GoodnightNotice(title: "The alarm is still arming", body: failed + " Check the alarm.")
+        default: GoodnightNotice(title: "The alarm is still armed", body: failed + " Check the alarm.")
+        }
+    }
+}
+
+/// The panel's exit delay in seconds. Some panels report it while arming; most don't.
+func goodnightExitDelay(_ json: String) -> TimeInterval? {
+    let row = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+    let attributes = row?["attributes"] as? [String: Any] ?? [:]
+    return ["exit_delay", "delay"].lazy.compactMap { (attributes[$0] as? NSNumber)?.doubleValue }
+        .first { $0 > 0 && $0 <= GoodnightArmCheck.tellsFor }
+}

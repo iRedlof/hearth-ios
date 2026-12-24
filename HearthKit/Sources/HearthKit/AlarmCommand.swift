@@ -45,10 +45,18 @@ private func canArmNight(_ state: AlarmState) -> Bool {
     state.state == "disarmed" && state.supportedFeatures.map { $0 & 4 != 0 } ?? false
 }
 
-public enum AlarmActionResult: Sendable, Equatable { case confirmed, obsolete, rejected, unconfirmed }
+public enum AlarmActionResult: Sendable, Equatable {
+    case confirmed, obsolete, rejected, unconfirmed
+    /// Home Assistant answered 401 (QA-193) and no read says how it ended: it started and never got there, or the
+    /// read told nothing. Nothing may send it again (`alarmSafetyRetryApplies`).
+    case refusedUnconfirmed
+}
 
 /// Reads live state, posts at most once, then observes the bound entity until its exact target.
 /// Transition states and HTTP acknowledgement never stand in for confirmed security telemetry.
+/// `lateArm`: an Arm from before may still arm the panel (`CardDisarm`). The command then goes whatever the
+/// panel reads, once. "disarmed" confirms it only after a reading that showed the Arm, or once it can't arm
+/// the panel any more: before that the panel may only be behind.
 @discardableResult
 public func executeAlarmAction(entityID: String, action: String,
                               isCurrent: @Sendable () -> Bool,
@@ -56,7 +64,7 @@ public func executeAlarmAction(entityID: String, action: String,
                               send: @Sendable (AlarmCommand) async throws -> Void,
                               observe: @Sendable (HaStateReading) async throws -> Void = { _ in },
                               wait: @Sendable () async throws -> Void,
-                              confirmationAttempts: Int = 10) async throws -> AlarmActionResult {
+                              confirmationAttempts: Int = 10, lateArm: LateArm? = nil) async throws -> AlarmActionResult {
     guard let target = alarmTarget(entityID: entityID, action: action) else { return .rejected }
     guard isCurrent() else { return .obsolete }
     try Task.checkCancellation()
@@ -66,21 +74,76 @@ public func executeAlarmAction(entityID: String, action: String,
     try await observe(initial)
     try Task.checkCancellation()
     guard isCurrent() else { return .obsolete }
-    if state.state == target.target { return .confirmed }
-    guard let command = alarmCommand(initial, entityID: entityID, action: action) else { return .rejected }
-    try await send(command)
+    if state.state == target.target, lateArm == nil { return .confirmed }
+    guard let command = lateArm == nil ? alarmCommand(initial, entityID: entityID, action: action) : target else { return .rejected }
+    var refused = false
+    do { try await send(command) } catch where widgetSendFailure(error) == .refusedNotSent {
+        // A 401 can come after the change already started (a permission missing inside its template): one read decides.
+        // Not with an Arm still to land: "disarmed" may be from before it, so the readings below decide.
+        let reading = lateArm == nil ? try? await read() : nil
+        let after = reading.flatMap { alarmObservation($0, entityID: entityID) }
+        guard isCurrent() else { return .obsolete }
+        if lateArm != nil { refused = true } else { switch refusedReading(after?.state, from: state.state, done: after?.state == command.target,
+                              moving: after.map { alarmMoving($0.state, from: state.state, to: command.target) } ?? false) {
+        case .unchanged: throw WidgetNotSent()
+        case .unknown: return .refusedUnconfirmed
+        case .done:
+            if let reading { try await observe(reading) }
+            return .confirmed
+        case .moving:
+            if let reading { try await observe(reading) }
+            refused = true
+        } }
+    } catch {
+        // A panel that is off may refuse it: the readings say how it is.
+        guard lateArm != nil, case .refused = widgetSendFailure(error) else { throw error }
+    }
+    var shown = isArmOn(state.state)
     for _ in 0..<max(0, confirmationAttempts) {
         try Task.checkCancellation()
         guard isCurrent() else { return .obsolete }
         try await wait()
         try Task.checkCancellation()
         guard isCurrent() else { return .obsolete }
-        let reading = try await read()
+        let settled = lateArm?.mayLand() != true
+        let reading: HaStateReading
+        do { reading = try await read() } catch where refused && !(error is CancellationError) { return .refusedUnconfirmed }
         guard isCurrent() else { return .obsolete }
         guard let observed = alarmObservation(reading, entityID: entityID) else { throw HaError("Couldn't read the selected device") }
         try await observe(reading)
         guard isCurrent() else { return .obsolete }
-        if observed.state == command.target { return .confirmed }
+        if observed.state == command.target, settled || shown { return .confirmed }
+        if isArmOn(observed.state) { shown = true }
     }
-    return .unconfirmed
+    return refused ? .refusedUnconfirmed : .unconfirmed
 }
+
+/// What the one read after a command answered 401 says (QA-193): Home Assistant can refuse after the change
+/// already started (a permission missing inside its template).
+enum RefusedReading: Equatable {
+    case done, moving
+    /// As before the command: it wasn't sent.
+    case unchanged
+    /// No answer, no known state, or another change: nothing says whether it went.
+    case unknown
+}
+
+func refusedReading(_ after: String?, from start: String?, done: Bool, moving: Bool) -> RefusedReading {
+    if done { return .done }
+    if moving { return .moving }
+    guard let after, after == start, !["unknown", "unavailable"].contains(after) else { return .unknown }
+    return .unchanged
+}
+
+/// Whether `state` shows the panel or lock on its way to `target` since `start`.
+func alarmMoving(_ state: String, from start: String, to target: String) -> Bool {
+    guard state != start else { return false }
+    switch target {
+    case "locked": return state == "locking"
+    case "unlocked": return ["unlocking", "opening"].contains(state)
+    case "disarmed": return state == "disarming"
+    default: return target.hasPrefix("armed") && state == "arming"
+    }
+}
+
+private func isArmOn(_ state: String) -> Bool { state == "arming" || state.hasPrefix("armed_") }

@@ -239,10 +239,10 @@ enum DoorActionRuntime {
         // HA's own last_changed for the door now: the hold stands until HA reports a change after it.
         let heldSince = GarageCloseSafety.snapshot(store)?.readings[entityID].flatMap { doorFromState($0.json)?.since }
         let isStep = WidgetProgressAction(garage: action) != nil
+        if isClose, garageCloseCancelsUnconfirmed(result) { GarageCloseSafety.cancelUnconfirmed(id) }
         switch result {
         case .confirmed:
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: nil, heldSince: nil) }
-            if isClose { GarageCloseSafety.cancelUnconfirmed(id) }
         case .noAnswer where isStep:
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .noAnswer, heldSince: heldSince) }
             if isClose {
@@ -255,8 +255,17 @@ enum DoorActionRuntime {
             // Its dispatch deadline passed first (F-62): "Open wasn't sent · Check again". Nothing
             // went, so a Close's scheduled "Can't confirm the garage closed" goes too.
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .notSent, heldSince: heldSince) }
-            if isClose { GarageCloseSafety.cancelUnconfirmed(id) }
         case .notSent:
+            record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: "Couldn't confirm · Refresh to check") }
+        case .refusedNotSent where isStep:
+            // HA's 401 with the sign-in good (QA-193): "Close wasn't sent", and a Close's alert is owed.
+            record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .refusedNotSent, heldSince: heldSince) }
+        case .refusedNotSent:
+            record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: HaClientText.notSent) }
+        case .refusedUnconfirmed where isStep:
+            // The same 401, and the read told nothing: "No answer from the garage", and a Close's alert is owed.
+            record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .refusedUnconfirmed, heldSince: heldSince) }
+        case .refusedUnconfirmed:
             record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: "Couldn't confirm · Refresh to check") }
         case .didntClose:
             // Open, stopped or going up at the window: a definite failure; its alert is owed.
