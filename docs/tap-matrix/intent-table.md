@@ -210,7 +210,7 @@ There is no ↻ on the Live Activity.
 | LA-19-REJOIN | 19-snoozed | Rejoin | opens in-card step "Tap Rejoin again to go back in line" (F-85), then sends `unsnooze` | `.openHearth` → **opens Hearth at CP details** | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-19-LEAVE | 19-snoozed | Leave | opens in-card step Leave | liveAsk | OK |
 | LA-20-OPEN / -SNOOZE | 20-on-hold | Open app / Snooze | opens ChargePoint app / opens in-card step Snooze | Link / liveAsk | OK |
-| LA-21-KEEP | 21-not-charging, 22-unplugged | Keep charging | acts in place: sends `still` at once (F-105 Q6). Never the app. | `.openHearth` → **opens Hearth** | OK (fixed on main: QA-109, #288; expected to pass) |
+| LA-21-KEEP | 21-not-charging, 22-unplugged | Keep charging | acts in place: sends `still` at once (F-105 Q6). Tapped again before an answer: the same request, looked for at the brain first (QA-312). Never the app. | `.openHearth` → **opens Hearth** | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-21-DONE | 21, 22 | I'm done | opens in-card step (F-85 "always needs the confirm"), then sends `done` | `.openHearth` → **opens Hearth** | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-23-STOP | 23, 24, 25, 26 | Stop | opens in-card step "Tap Stop again to end charging", then sends `stop` | `.openHearth` → **opens Hearth** | OK (fixed on main: QA-109, #288; expected to pass) |
 | LA-27-OPEN | 27-complete, 28-overdue | Open app | opens ChargePoint app directly (F-105 Q1) | Link | OK pending probe P7 |

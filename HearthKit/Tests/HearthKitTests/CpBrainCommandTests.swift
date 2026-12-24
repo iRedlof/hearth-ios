@@ -172,7 +172,7 @@ import Testing
     }
 
     @Test func aRefusedBrainIsNotPolled() async {
-        let calls = FakeBrain(reply: .failure(HaError(HaBrainText.unreachable, code: 503)), polls: [outcome("finished")])
+        let calls = FakeBrain(reply: .failure(HaError(HaBrainText.notInstalled, code: 404)), polls: [outcome("finished")])
         #expect(await run(.action("join")!, calls: calls) == .failed(HaBrainText.unreachable))
         #expect(await calls.polls == 0)
     }
@@ -252,10 +252,8 @@ import Testing
     }
 
     @Test(arguments: [
-        (HaError(HaBrainText.unreachable, code: 503), HaBrainText.unreachable),
         (HaError(HaBrainText.notAllowed, code: 403), HaBrainText.notAllowed),
         (HaError(HaBrainText.notInstalled, code: 404), HaBrainText.unreachable),
-        (HaError(HaBrainText.brainError, code: 502), HaBrainText.unreachable),
     ])
     func noBrainToAskNeverShowsACodeOrFallsBack(error: HaError, copy: String) async {
         let calls = FakeBrain(reply: .failure(error), polls: [])

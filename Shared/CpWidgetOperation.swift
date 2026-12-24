@@ -22,6 +22,7 @@ import HearthKit
                                      brain: { request, target in
                                          await box.put(await CpBrainCommands.send(request, target: target, via: via,
                                                                                   requestId: requestIds?.first,
+                                                                                  repeatsEarlier: true,
                                                                                   onSent: onSent))
                                      },
                                      refuse: { name, line in
@@ -48,6 +49,7 @@ import HearthKit
                                      brain: { steps in
                                          await box.put(await CpBrainCommands.send(steps: steps, via: via,
                                                                                   requestIds: requestIds,
+                                                                                  repeatsEarlier: true,
                                                                                   stillCurrent: stillCurrent,
                                                                                   onSent: onSent))
                                      },

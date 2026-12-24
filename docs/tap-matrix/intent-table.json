@@ -1271,7 +1271,7 @@
   },
   {
    "context": "21-not-charging, 22-unplugged",
-   "expected": "acts in place: sends `still` at once (F-105 Q6). Never the app.",
+   "expected": "acts in place: sends `still` at once (F-105 Q6). Tapped again before an answer: the same request, looked for at the brain first (QA-312). Never the app.",
    "flag": "OK (fixed on main: QA-109, #288; expected to pass)",
    "id": "LA-21-KEEP",
    "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
