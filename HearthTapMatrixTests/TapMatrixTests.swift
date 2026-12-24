@@ -4594,6 +4594,34 @@ final class TapMatrixTests: XCTestCase {
                              ([(29, 10), (58, 14), (29, 6), (58, 8), (29, 50)], "two grey pieces"), ([(58, 88)], "a grey card"), ([(29, 40), (242, 6), (29, 42)], "a word")] as [([(UInt8, Int)], String)] {
             XCTAssertNil(TapMatrix.switchIn(column(parts), scale: 3), why)
         }
+        // Where the switch is and what it shows, together: at full size, and on a sheet iOS draws at 96 %. The picture is drawn here by its shape, x 3, as the column 6 pt right of `x`.
+        func pictured(_ f: CGRect, on: Bool, x: CGFloat, top: CGFloat) -> [UInt8] {
+            let k = f.width / 46, across = x + 6 - f.midX
+            func reach(_ q: CGFloat, _ r: CGFloat) -> CGFloat { max(r * r - q * q, 0).squareRoot() }
+            let half = reach(max(abs(across) - 9 * k, 0), 14 * k), thumb = reach(across - (on ? 9 : -9) * k, 9 * k)
+            return (0..<264).map { i in
+                let y = abs(top + (CGFloat(i) + 0.5) / 3 - f.midY)
+                return y > half ? 29 : y <= thumb ? (on ? 17 : 120) : (on ? 242 : 58)
+            }
+        }
+        let sheetTitle = CGRect(x: 86.7, y: 576.2, width: 78.4, height: 17), smaller = CGRect(x: 319.1, y: 579.5, width: 44.2, height: 26.9), fullSize = CGRect(x: 324, y: 570.7, width: 46, height: 28)
+        for (own, middle) in [(fullSize, CGFloat(347)), (smaller, 341.2)] {
+            for on in [true, false] {
+                guard let f = TapMatrix.switchBeside([own, CGRect(x: 16, y: 560, width: 370, height: 62)], title: sheetTitle) else { XCTFail("no switch at \(own)"); continue }
+                XCTAssertEqual(f.midX, middle, accuracy: 0.05)
+                let read = TapMatrix.switchIn(pictured(f, on: on, x: f.midX, top: sheetTitle.midY - 44), scale: 3)
+                XCTAssertEqual(read?.on, on, "\(own)"); XCTAssertEqual((read?.middle ?? 0) + sheetTitle.midY - 44, f.midY, accuracy: 0.5)
+            }
+        }
+        // The real picture of 12-23, pixel by pixel: read in the switch's own column, refused in the one for a full-size page (x 347), as that night.
+        func pixels(_ parts: [(UInt8, Int)]) -> [UInt8] { parts.flatMap { [UInt8](repeating: $0.0, count: $0.1) } }
+        XCTAssertEqual(TapMatrix.switchIn(pixels([(15, 68), (27, 48), (55, 80), (27, 48), (15, 20)]), scale: 3)?.on, false)
+        XCTAssertNil(TapMatrix.switchIn(pixels([(15, 68), (27, 49), (42, 1), (55, 75), (56, 1), (41, 1), (27, 49), (15, 20)]), scale: 3), "the wrong column was read")
+        for (w, h) in [(44.2, 28.0), (46, 25), (34, 34), (41, 25), (48, 29.2)] {
+            XCTAssertNil(TapMatrix.switchBeside([CGRect(x: 319, y: 593 - h / 2, width: w, height: h)], title: sheetTitle), "\(w) x \(h) was taken for a switch")
+        }
+        XCTAssertNil(TapMatrix.switchBeside([smaller, smaller.offsetBy(dx: -60, dy: 0)], title: sheetTitle), "one of two switches was picked")
+        XCTAssertNil(TapMatrix.switchBeside([smaller.offsetBy(dx: 0, dy: 60)], title: sheetTitle), "another row's switch"); XCTAssertNil(TapMatrix.switchBeside([], title: sheetTitle))
         XCTAssertNil(TapMatrix.keptFault([true, false, false], want: "changed")); XCTAssertNil(TapMatrix.keptFault([true, false, false], want: "same")); XCTAssertNil(TapMatrix.keptFault([true, true, true], want: "same"))
         XCTAssertNotNil(TapMatrix.keptFault([true, false, true], want: "changed"), "a switch that moved without saving"); XCTAssertNotNil(TapMatrix.keptFault([true, false, true], want: "same"))
         XCTAssertNotNil(TapMatrix.keptFault([true, true, false], want: "same"), "a setting saved without showing it"); XCTAssertNotNil(TapMatrix.keptFault([true, true, true], want: "changed"), "a dead switch")
