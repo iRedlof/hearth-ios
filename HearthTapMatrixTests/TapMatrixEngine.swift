@@ -3173,9 +3173,14 @@ final class TapMatrix {
                 pass = Self.isQuiet(front: front, log) && log.reads == 0 && fault == nil
                 stepDetail = String(format: " on the open step: tapped %.1f s after it was drawn, read until %.1f s after the tap, done at %.1f s", open.tappedAt, open.watched, open.seconds) + (fault.map { ": \($0)" } ?? ", unchanged")
             } else if expect["coveredPoint"] as? Bool == true {
-                let differs = Self.pictureDiffers(before: pictureBefore, after: front == "springboard" ? cardPicture(frame()) : nil)
+                let last = front == "springboard" ? cardPicture(frame()) : nil
+                let differs = Self.pictureDiffers(before: pictureBefore, after: last)
                 pass = pass && log.reads == 0 && differs == nil
                 stepDetail += differs.map { " whole card: \($0)" } ?? ""
+                if differs != nil {   // for the reader only, the verdict stands: what was left out, and both pictures
+                    stepDetail += " (left out before: \(Self.leftOut(pictureBefore)), after: \(Self.leftOut(last)))"
+                    for (name, picture) in [("before", pictureBefore), ("after", last)] { keepPicture(picture, "differs-\(name)-\(currentCase ?? "case")") }
+                }
                 if differs != nil, let workingFault { stepDetail += " (\(workingFault))" }
                 if let word = workingText {   // the busy word itself, still drawn
                     let still = front == "springboard" && liveTextLabels(in: frame()).contains(word)
@@ -5868,6 +5873,20 @@ final class TapMatrix {
             }
         }
         return nil
+    }
+
+    /// The areas `pictureDiffers` leaves out of a picture, from the card's corner (pure, self-tested).
+    static func leftOut(_ p: CardPicture?) -> String {
+        guard let p else { return "no picture" }
+        let areas = p.countdowns.map { ("countdown", $0) } + p.working.map { ($0.name, $0.at) }
+        return areas.isEmpty ? "nothing" : areas.map { String(format: "%@ %.1f,%.1f %.1fx%.1f", $0.0, $0.1.minX, $0.1.minY, $0.1.width, $0.1.height) }.joined(separator: "; ")
+    }
+
+    private func keepPicture(_ p: CardPicture?, _ name: String) {
+        guard let image = p?.image else { return }
+        let kept = XCTAttachment(image: UIImage(cgImage: image))
+        kept.name = name; kept.lifetime = .keepAlways
+        XCTContext.runActivity(named: name) { $0.add(kept) }
     }
 
     /// The card's picture now; nil when it, or its countdowns' places, can't be read (then no text's tap passes).

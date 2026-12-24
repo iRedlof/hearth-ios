@@ -289,9 +289,10 @@ CP_FAIL_FLOWS = {
 
 # The other commands' working word, failure and no answer: the row of the answer each one repeats (same key, command and
 # outcome); its working word is CPW-ALL-WORKING's. (stage, the key, its answer, command, minutes, the retry key, the rows)
-# A failed snooze's retry says "Try again" (it has no key word of its own: one of three lengths).
+# After a failed or unanswered Snooze the card offers all three lengths again (CpCardMapping.swift; main, 12-23), so its retry is a length too: every one
+# of them has to be drawn, and the one tapped sends its own minutes, once. "Try again" is the Live Activity's.
 CPW_COMMANDS = [
-    ("04-offer", "Snooze", "10 min", "snooze", 10, "Try again", "CPW-16-10", "CPW-16-NOTYET"),
+    ("04-offer", "Snooze", "10 min", "snooze", 10, "10 min", "CPW-16-10", "CPW-16-NOTYET"),
     ("07-offer-no-snoozes", "Leave", "Leave", "leave", None, "Leave", "CPW-17-LEAVE", "CPW-17-NOTYET"),
     ("19-snoozed", "Rejoin", "Rejoin", "unsnooze", None, "Rejoin", "CPW-X-REJOIN-STEP", "CPW-X-REJOIN-STEP"),
     ("23-charging", "Stop", "Stop", "stop", None, "Stop", "CPW-23-STOPANS", "CPW-X-STOP-STEP"),
@@ -309,7 +310,8 @@ def command_flows(mode, answer, command, minutes, retry, retry_row, close_row, k
         settled = [WAIT(9), {"waitText": FAILED_AS(command, CARD_FAILED)}, SENT(command)]
     else:
         settled = [WAIT(30), {"waitText": RUNS_AS(command)}, WAIT(NO_ANSWER_AFTER + 3 - 30), WAIT_DRAWN("No answer yet · may still go through"), SENT(command)]
-    return [(retry_row, flow(*sent, *settled, TAP(retry)), again), (close_row, flow(*sent, *settled, TAP("Not yet")), expect("closes"))]
+    offered = [WAIT_DRAWN(f"{m} min") for m in (10, 30, 60)] if command == "snooze" else []
+    return [(retry_row, flow(*sent, *settled, *offered, TAP(retry)), again), (close_row, flow(*sent, *settled, TAP("Not yet")), expect("closes"))]
 
 
 # --- the Beacon card's states (section 2), on the stub (exported B-* stages and brain probes) ------
@@ -2660,6 +2662,9 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertNil(parts([key, Part(name: "Something else", at: waits.at)]), "a line with other words")
         XCTAssertNil(parts([key, Part(name: key.name, at: key.at.offsetBy(dx: 0, dy: 40)), waits]), "one of two words was picked")
         let slot = TapMatrix.ringPlace(before: key.at)
+        let said = TapMatrix.CardPicture(width: 1, height: 1, scale: 1, pixels: [0, 0, 0, 0], countdowns: [CGRect(x: 1, y: 2, width: 3, height: 4)], working: [Part(name: "ring", at: CGRect(x: 5, y: 6, width: 15, height: 15))])
+        XCTAssertEqual(TapMatrix.leftOut(said), "countdown 1.0,2.0 3.0x4.0; ring 5.0,6.0 15.0x15.0")
+        XCTAssertEqual(TapMatrix.leftOut(TapMatrix.CardPicture(width: 1, height: 1, scale: 1, pixels: [0, 0, 0, 0], countdowns: [])), "nothing"); XCTAssertEqual(TapMatrix.leftOut(nil), "no picture")
         XCTAssertTrue(slot.maxX <= key.at.minX && slot.minX > key.at.minX - 22 && slot.midY == key.at.midY, "the ring's place: \\(slot)")
         // Just before a tap: what was read is still there.
         func live(_ l: String, _ x: CGFloat, key: Bool = true, hittable: Bool = true) -> TapMatrix.Item {{

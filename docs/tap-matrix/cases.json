@@ -7365,7 +7365,16 @@
         ]
        },
        {
-        "tap": "Try again"
+        "waitDrawn": "10 min"
+       },
+       {
+        "waitDrawn": "30 min"
+       },
+       {
+        "waitDrawn": "60 min"
+       },
+       {
+        "tap": "10 min"
        }
       ]
      }
@@ -7459,7 +7468,16 @@
         ]
        },
        {
-        "tap": "Try again"
+        "waitDrawn": "10 min"
+       },
+       {
+        "waitDrawn": "30 min"
+       },
+       {
+        "waitDrawn": "60 min"
+       },
+       {
+        "tap": "10 min"
        }
       ]
      }

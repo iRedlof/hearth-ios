@@ -4517,6 +4517,9 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertNil(parts([key, Part(name: "Something else", at: waits.at)]), "a line with other words")
         XCTAssertNil(parts([key, Part(name: key.name, at: key.at.offsetBy(dx: 0, dy: 40)), waits]), "one of two words was picked")
         let slot = TapMatrix.ringPlace(before: key.at)
+        let said = TapMatrix.CardPicture(width: 1, height: 1, scale: 1, pixels: [0, 0, 0, 0], countdowns: [CGRect(x: 1, y: 2, width: 3, height: 4)], working: [Part(name: "ring", at: CGRect(x: 5, y: 6, width: 15, height: 15))])
+        XCTAssertEqual(TapMatrix.leftOut(said), "countdown 1.0,2.0 3.0x4.0; ring 5.0,6.0 15.0x15.0")
+        XCTAssertEqual(TapMatrix.leftOut(TapMatrix.CardPicture(width: 1, height: 1, scale: 1, pixels: [0, 0, 0, 0], countdowns: [])), "nothing"); XCTAssertEqual(TapMatrix.leftOut(nil), "no picture")
         XCTAssertTrue(slot.maxX <= key.at.minX && slot.minX > key.at.minX - 22 && slot.midY == key.at.midY, "the ring's place: \(slot)")
         // Just before a tap: what was read is still there.
         func live(_ l: String, _ x: CGFloat, key: Bool = true, hittable: Bool = true) -> TapMatrix.Item {
