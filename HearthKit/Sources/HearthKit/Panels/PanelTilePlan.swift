@@ -230,8 +230,8 @@ public func panelTilePlan(_ tiles: [PanelTile], grids: [PanelTileGrid], size: CG
     -> PanelTilePlan {
     let page = PanelPageInput(total: tiles.count, size: size, geometry: geometry, measure: measure,
                               readingScales: readingScales, keepsRows: keepsRows, countShown: countShown, hyphens: hyphens)
-    let word = PanelTile.plannedReadings.max { measure.reading($0, 1) < measure.reading($1, 1) } ?? ""
-    var places = panelFullestPlan(tiles.map { $0.saying(only: word) }, grids: grids, page: page)
+    let _ = PanelTile.plannedReadings.max { measure.reading($0, 1) < measure.reading($1, 1) } ?? ""
+    var places = panelFullestPlan(tiles, grids: grids, page: page)
     if notice > 0 { places = panelTilePlan(places, above: size.height - notice, page: page) }
     return panelTilePlan(places, saying: tiles, page: page)
 }
@@ -531,8 +531,7 @@ private func panelTilePlan(_ plan: PanelTilePlan, saying tiles: [PanelTile], pag
                 if let action = panelActionMeasure(said, tile, page) { said.glyphWidth = min(action.glyphWidth(tile.icon), page.geometry.glyph) }
                 return said
             }
-            return panelMessageInNamesPlace(planned, saying: tile, step: plan.nameStep, cell: cell(planned), page: page)
-                ?? planned.saying(tile, reading: "", scale: shared, height: 0)
+            return planned.saying(tile, reading: "", scale: shared, height: 0)
         }
     }
     var said = plan
