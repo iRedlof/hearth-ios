@@ -8,7 +8,7 @@ import Testing
 /// first word, then that name alone gets smaller, breaks at a syllable or takes a full row (F-108e),
 /// and fewer tiles only when the height runs out. Never clipped, never "…", never a tile
 /// without its name. Measured with a fixed-width font, so every width and height is exact.
-@Suite("Favourites / Quick tiles: F-108's measured fit and drop order")
+@Suite("Favourites / Quick tiles: F-108's measured fit and drop order", .takesTurns)
 struct PanelTilePlanTests {
     /// The medium card's metrics (PanelMetrics), at growth 1.
     static let geometry = PanelTileGeometry(gap: 6, horizontalPadding: 8, verticalPadding: 3, glyph: 14, glyphGap: 4,
@@ -244,7 +244,7 @@ struct PanelTilePlanTests {
     /// F-108e: what a tap came to is never lost, whatever the size, the names, or the tile's place:
     /// a tapped tile the card has room for is drawn with its message, on the state line or in the
     /// name's place, down to the last resort.
-    @Test func aTapsMessageIsNeverLost() {
+    @Test func aTapsMessageIsNeverLost() async {
         let forms = [["Not sent · Try again", "Not sent · Retry", "Not sent"],
                      ["No answer · Check again", "No answer · Check", "No answer"], ["Not confirmed"], ["Running…", "Running"]]
         let names = ["Coffee maker", "Fan", "Dehumidifier", "Lamp", "Porch light by the front door"]
@@ -256,6 +256,7 @@ struct PanelTilePlanTests {
                                                showsTap: true) : Self.tile(name, id: "t\(index)")
                 }
                 for width: CGFloat in stride(from: 90, through: 260, by: 34) {
+                    await Task.yield()
                     for height: CGFloat in stride(from: 150, through: 36, by: -12) {
                         let plan = Self.plan(tiles, width: width, height: height)
                         Self.expectNeverClipped(plan, of: tiles, width: width, height: height)
@@ -272,11 +273,12 @@ struct PanelTilePlanTests {
 
     /// A message too long for the state line takes its own tile's name place; the other
     /// tiles stay: on a large card at the largest text it never empties the card.
-    @Test func aMessageInTheNamesPlaceLeavesTheOtherTiles() {
+    @Test func aMessageInTheNamesPlaceLeavesTheOtherTiles() async {
         let tapped = PanelTile(id: "a", name: "Fan", reading: "Not confirmed", icon: "power", lit: true, live: true,
                                turnOn: true, showsTap: true)
         var beside = 0
         for width: CGFloat in stride(from: 50, through: 120, by: 5) {
+            await Task.yield()
             for height: CGFloat in stride(from: 100, through: 300, by: 50) {
                 let plan = Self.plan([tapped, Self.tile("Lamp"), Self.tile("Desk")], width: width, height: height, size: .large)
                 guard let drawn = plan.tiles.first(where: { $0.tile.id == "a" }), drawn.reading.isEmpty else { continue }
@@ -466,9 +468,10 @@ struct PanelTilePlanTests {
     }
 
     /// The same names on a card, at every size it meets.
-    @Test func namesWithSymbolsNeverClip() {
+    @Test func namesWithSymbolsNeverClip() async {
         let tiles = ["Wi-Fi router plug", "A/C bedroom", "Fan #2", "Porch & patio lights"].map { Self.tile($0) }
         for width: CGFloat in stride(from: 110, through: 260, by: 15) {
+            await Task.yield()
             for height: CGFloat in stride(from: 150, through: 20, by: -10) {
                 Self.expectNeverClipped(Self.plan(tiles, width: width, height: height), of: tiles, width: width, height: height)
             }
@@ -519,11 +522,12 @@ struct PanelTilePlanTests {
 
     /// The sweep: every width and height a small card meets, with long, short and odd names. Each
     /// plan holds the never-clipped rules; a shorter body never shows more tiles.
-    @Test func theSweepNeverClips() {
+    @Test func theSweepNeverClips() async {
         let names = ["Coffee maker", "Bedroom fan", "Corner lamp", "Guest mode", "Movie time", "Downstairs hallway ceiling",
                      "Dehumidifier-basement", "TV", "Porch light by the front door"]
         let tiles = names.enumerated().map { Self.tile($1, reading: $0 % 3 == 0 ? "" : "Last: 9:05 PM", id: "fav.\($0)") }
         for width: CGFloat in stride(from: 110, through: 260, by: 15) {
+            await Task.yield()
             var previous = Int.max
             for height: CGFloat in stride(from: 150, through: 20, by: -10) {
                 let plan = Self.plan(tiles, width: width, height: height)
