@@ -993,6 +993,7 @@ struct CardDisarmTests {
     /// Every call about a notification hangs, with Hearth's own Arm stuck too: the Disarm still leaves, once, and what
     /// iOS takes much later says how it ended.
     @Test(arguments: Before.allCases) func whateverTheNotificationsDoTheDisarmLeaves(before: Before) async throws {
+        await House.quietMac()
         let phone = Self.armed("armed_night")
         if [.stuckArm, .stuckArmAndGoodnightsCheck].contains(before) {
             #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap))
@@ -1014,6 +1015,7 @@ struct CardDisarmTests {
 
     /// Together they have 2 s from the tap on. Waiting for Hearth's own Arm uses the same time, so nothing comes on top of it.
     @Test(arguments: [false, true]) func theNotificationsShareOneLimit(stuckArm: Bool) async throws {
+        await House.quietMac()
         final class Last: @unchecked Sendable {
             private let lock = NSLock()
             private var stored = Date()

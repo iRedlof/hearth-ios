@@ -104,6 +104,18 @@ final class GoodnightHouse: @unchecked Sendable {
     }
     func hold(_ on: Bool) { lock.withLock { held = on } }
 
+    /// For a test that measures real time: until this Mac answers short waits in time again. With every test started at
+    /// once, a limit of 2 s ends after 5. A Mac that never gets quiet is measured all the same.
+    static func quietMac() async {
+        let end = ContinuousClock.now + .seconds(120)
+        var inTime = 0
+        while inTime < 5, ContinuousClock.now < end {
+            let began = ContinuousClock.now
+            try? await Task.sleep(for: .milliseconds(50))
+            inTime = ContinuousClock.now - began < .milliseconds(250) ? inTime + 1 : 0
+        }
+    }
+
     /// Someone else changes a device.
     func set(_ id: String, _ state: String) {
         lock.withLock {
