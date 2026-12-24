@@ -1,0 +1,11 @@
+# copy file:line count  (N = AlarmNewKeyTests.swift, S = AlarmKeySourceTests.swift, T = ThermostatDoubleTapTests.swift, H = AlarmHouseTests.swift)
+ownarm N:152=2 N:162=2 N:163=2 N:300=4 N:303=4 N:321=1 N:430=1 N:431=1
+nokeys S:141=1
+norow S:147=1
+noask S:152=1
+goingoff-late N:270=1 N:271=1 N:272=1 N:275=1 N:503=1
+arrow N:362=1
+anyplace N:355=2
+newkey-nosignal-thermostat-place-oldstore N:152=25 N:162=7 N:163=7 N:170=9 N:183=2 N:186=2 N:188=2 N:233=2 N:235=2 N:260=2 N:300=4 N:303=4 N:321=1 N:365=1 N:403=1 N:406=1 N:430=2 N:431=2 N:468=4 N:469=4 N:484=1 N:503=1 N:521=1 N:551=3 N:569=3 S:130=1 T:19=6 T:26=1 T:33=1 H:163=2 H:164=2 H:171=2
+exception N:152=2 N:160=2 N:199=2 N:209=1 N:254=6 N:261=2 N:264=2 N:265=2 N:270=1 N:271=1 N:272=1 N:275=1 N:337=1 N:347=1 N:355=2 N:362=1 N:370=1 N:377=1 N:380=1 N:387=1 N:523=1 N:574=1
+toowide N:152=4 N:170=2 N:183=2 N:186=2 N:188=2 N:260=2 N:365=1 N:403=1 N:406=1
