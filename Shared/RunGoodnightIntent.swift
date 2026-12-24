@@ -44,7 +44,8 @@ struct RunGoodnightIntent: AppIntent {
             await GoodnightRuntime.run(config: config, haConfig: haConfig, clock: clock, latest: { GoodnightStore.load() }, ours: ours,
                                        commanded: { try GoodnightShared.commanded($0, since: $1) },
                                        arms: HaConfigStore.store,
-                                       willArm: { ArmSafety.superseded() })
+                                       willArm: { ArmSafety.superseded() },
+                                       willLock: { LockSafety.superseded() })
         }
 
         // Reload widgets to reflect the new state

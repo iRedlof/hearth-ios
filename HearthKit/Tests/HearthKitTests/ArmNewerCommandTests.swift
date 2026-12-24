@@ -307,6 +307,7 @@ struct ArmNewerCommandTests {
     func someoneElsesMode(_ sent: Bool, _ posts: Int) async throws {
         let house = House(), arm = try house.failedArm(sent: sent), seen = Seen()
         Self.notifier(seen, house.store).ended(.otherMode("armed_away"), arm, scope: "home", store: house.store)
-        #expect(seen.lines == ["removed"] + Array(repeating: "Armed away instead", count: posts))
+        // Told, the new alert takes the other's place by itself: never a moment without one.
+        #expect(seen.lines == (posts == 0 ? ["removed"] : Array(repeating: "Armed away instead", count: posts)))
     }
 }

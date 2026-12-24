@@ -78,12 +78,15 @@ public struct ArmSafetyAlert: Equatable, Sendable {
 }
 
 public enum ArmSafetyText {
-    /// Handed to the system before the retry starts, so the ending is never silent if iOS stops Hearth.
-    public static let cantConfirm = ArmSafetyAlert(title: "Couldn't confirm the alarm armed", body: "Tap to check")
-    /// Longer than the retry can take: 11 reads 2 s apart and one send, each up to its 10 s timeout.
+    /// Handed to the system before anything is sent, so the ending is never silent if iOS stops Hearth.
+    public static let cantConfirm = ArmSafetyAlert(title: "Couldn't confirm the alarm armed", body: "Check the alarm.")
+    /// Longer than the retry can take: 11 reads 2 s apart and one send, each up to its 10 s timeout. And than the
+    /// first Arm's step, which is over 90 s after the tap.
     public static let cantConfirmAfter: TimeInterval = 150
     /// One id for every alert about the alarm not arming: a newer one replaces the older.
     public static let alertID = "safety-arm"
+    /// How long an Arm waits for iOS to take its alert.
+    public static let scheduleLimit = LockSafetyText.scheduleLimit
 
     /// nil: nothing to say. `sent`: an Arm left the phone; without one, how the panel is now is someone else's doing.
     public static func alert(_ ending: ArmRetryEnding, action: String, sent: Bool) -> ArmSafetyAlert? {

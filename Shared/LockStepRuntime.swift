@@ -67,6 +67,7 @@ enum LockStepRuntime {
             guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
                     entityID: entityID, action: action, jammedRetry: jammedRetry), let config = started.config,
                   let operation = started.alarmOperation else { return nil }
+            LockSafety.notifier.replaced()   // an earlier Lock's alert
             StepTiming.mark("pending.written", operation.id)
             return (started, operation, config)
         }, step: { begun in
@@ -91,6 +92,12 @@ enum LockStepRuntime {
                             config: HaConfig, isCurrent: @escaping @Sendable () -> Bool, clock: WidgetDispatchClock) async {
         let id = operation.id, entityID = operation.entityID
         let seen = StepStateSeen()
+        // "Couldn't confirm" is with iOS before anything is sent, so a Lock that iOS ends is still told (QA-234).
+        // It never holds the Lock up for long, and never stops it.
+        await waitAtMost(LockSafetyText.scheduleLimit) {
+            await LockSafety.notifier.begin(operation, name: lockName(config), scope: scope, store: store)
+        }
+        let ended: @Sendable (LockSafetyEnding) -> Void = { LockSafety.notifier.ended($0, operation, scope: scope, store: store) }
         let result: LockStepResult
         do {
             result = try await runLockStep(entityID: entityID, action: operation.action, startedAt: operation.startedAt,
@@ -125,9 +132,6 @@ enum LockStepRuntime {
                 deliveryUnknown: {
                     StepTiming.mark("ha.unknown", id)
                     record { try store.markLockSendUncertain(expectedScope: scope, operationID: id); return nil }
-                    // A Lock of unknown delivery: "Can't confirm" is scheduled for its bound now, with
-                    // the system, and cancelled or replaced once a reading after the send decides it.
-                    LockConfirmSafety.schedule(operation, name: lockName(config))
                 },
                 observe: { reading in
                     _ = try store.observeAlarmOperation(expectedScope: scope, operationID: id, reading: reading)
@@ -138,7 +142,7 @@ enum LockStepRuntime {
                 sleep: { try await Task.sleep(for: .seconds($0)) })
         } catch is CancellationError {
             // iOS took the time back: the step stays pending for its deadline entry and the next
-            // reload's check to settle.
+            // reload's check to settle. So does its alert.
             return
         } catch {
             // After its one send, an error mid-wait is no answer (Check again), never a retry.
@@ -150,13 +154,13 @@ enum LockStepRuntime {
             } else {
                 record { try store.finishAlarmOperation(expectedScope: scope, operationID: id, error: friendlyError(error)) }
             }
+            ended(.unknown)   // goes if nothing was sent
             await notify()
             return
         }
-        defer { LockConfirmSafety.settle(store: store, scope: scope, name: lockName(config)) }
         switch result {
         case .confirmed:
-            LockConfirmSafety.cancel(id)
+            ended(.locked)
             record { try store.finishLockStep(expectedScope: scope, operationID: id, outcome: nil, heldSince: nil) }
             ActionHistoryStore.record(ActionHistoryRecord(timestamp: .now, entityIDs: [entityID],
                                                           sourceKey: "alarm.\(operation.action)"), now: .now)
@@ -165,17 +169,25 @@ enum LockStepRuntime {
             // The card shows its held line first; Safety alerts' retry (Lock only, never after a
             // send of unknown delivery) comes after it.
             await notify()
-            if !uncertain, await safetyRetry(outcome, operation: operation, scope: scope, client: client,
-                                              config: config, store: store) {
+            guard !uncertain, outcome != .notSent else {
+                ended(outcome == .notSent ? .notSent : .unknown)
+                return
+            }
+            if await safetyRetry(outcome, operation: operation, scope: scope, client: client,
+                                 config: config, store: store) {
                 await notify()   // its result, HA's honest state ("Locked" when it went through)
+            } else {
+                ended(.unknown)
             }
             return
         case .obsolete:
             record { try store.finishAlarmOperation(expectedScope: scope, operationID: id,
                                                     error: "Update interrupted · Refresh to check") }
+            // Its alert stays: the card doesn't say whether it was sent.
         case .rejected:
             record { try store.finishAlarmOperation(expectedScope: scope, operationID: id,
                                                     error: "Action no longer available · Refresh to check") }
+            ended(.notSent)
         }
         await notify()
     }
@@ -223,6 +235,10 @@ enum LockStepRuntime {
                 _ = try await executeAlarmAction(entityID: entityID, action: action, isCurrent: stillOurs, read: read,
                     send: { command in
                         attempt.preflight(ended: .now)
+                        // Its alert moves first, so a kill from here on is told too.
+                        await waitAtMost(LockSafetyText.scheduleLimit) {
+                            await LockSafety.notifier.sends(operation, scope: scope, store: store)
+                        }
                         // Each retry send, claimed under the store's lock: still this step's retry.
                         guard stillOurs(), HouseFeaturesStore.safetyEnabled, attempt.inTime(id: id),
                               try store.claimLockSafetyRetrySend(expectedScope: scope, operationID: id) else {
@@ -242,9 +258,9 @@ enum LockStepRuntime {
             },
             onFinalFailure: {
                 guard stillOurs() else { return }
-                let name = entityID.dropFirst("lock.".count).replacingOccurrences(of: "_", with: " ").capitalized
-                HouseNotify.postImmediate(id: "safety-\(entityID)-\(action)", title: "\(name) won't lock", body: "Tap to check")
+                LockSafety.notifier.ended(.wontLock, operation, scope: scope, store: store)
             })
+        LockSafety.notifier.ended(locked.value ? .locked : .unknown, operation, scope: scope, store: store)
         record { try store.endLockSafetyRetry(expectedScope: scope, operationID: id, locked: locked.value); return nil }
         return ran
     }
@@ -255,38 +271,6 @@ func lockName(_ config: HaConfig) -> String {
     let name = config.lockName.trimmingCharacters(in: .whitespaces)
     if !name.isEmpty { return name }
     return config.lockId.dropFirst("lock.".count).replacingOccurrences(of: "_", with: " ").capitalized
-}
-
-/// A Lock's "Can't confirm" notice (roadmap "Can't confirm notices"): scheduled at its bound when
-/// the send's delivery is unknown, cancelled by a reading after the send that finds it locked,
-/// replaced by "<name> didn't lock · Try again" when one finds it not locked. Safety alerts only.
-enum LockConfirmSafety {
-    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "LockConfirmSafety")
-
-    static func schedule(_ operation: AlarmOperation, name: String) {
-        guard HouseFeaturesStore.safetyEnabled, let at = lockConfirmFollowUpAt(operation) else { return }
-        HouseNotify.schedule(id: LockSafetyText.cantConfirmID(operation.id), title: LockSafetyText.cantConfirm(name),
-                             body: LockSafetyText.cantConfirmBody, after: at.timeIntervalSinceNow)
-    }
-
-    static func cancel(_ operationID: String) { HouseNotify.cancel(ids: [LockSafetyText.cantConfirmID(operationID)]) }
-
-    /// Decides the deferred notice once from the newest reading kept after the send (the step's
-    /// own last read, or the widget's later one).
-    static func settle(store: HaStateStore, scope: String, name: String) {
-        do {
-            let context = try store.snapshot()
-            guard let operation = context.alarmOperation, let decided = try store.settleLockConfirmFollowUp(
-                expectedScope: scope, operationID: operation.id, reading: context.readings[operation.entityID]) else { return }
-            cancel(operation.id)
-            if decided.1 == .didntLock, HouseFeaturesStore.safetyEnabled {
-                HouseNotify.postImmediate(id: LockSafetyText.didntLockID, title: LockSafetyText.didntLock(name),
-                                          body: LockSafetyText.didntLockBody)
-            }
-        } catch {
-            logger.error("lock confirm follow-up store write failed: \(error.localizedDescription, privacy: .public)")
-        }
-    }
 }
 
 /// Whether the Safety retry's check found the lock locked.
