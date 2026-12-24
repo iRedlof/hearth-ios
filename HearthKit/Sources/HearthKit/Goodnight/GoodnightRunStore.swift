@@ -99,13 +99,7 @@ public struct GoodnightRunStore: Sendable {
                 if let open = run.open, let dueAt = run.dueAt { return .run(open: open, dueAt: dueAt) }
                 return .begun
             }
-            if let check = stored.check {
-                // A failed Disarm that was told: due whatever `now` is, which may be from before that if iOS took long with a notice
-                // (QA-421). One only counted as shown (`countShown`) keeps its time, or it would alert again.
-                var at = check.noticeAt
-                if check.shown, case .on? = check.disarm { at = min(at, now) }
-                return .waits(check.told(now).notice(), at: at)
-            }
+            if let check = stored.check { return .waits(check.told(now).notice(), at: check.noticeAt) }
             // Not news any more after that, as a door.
             if let left = stored.left, now.timeIntervalSince(left.at) <= GoodnightArmCheck.tellsFor { return .left(left) }
             return .nothing
