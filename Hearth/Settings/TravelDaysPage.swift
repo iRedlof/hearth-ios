@@ -17,7 +17,7 @@ struct TravelDaysPage: View {
     }
 
     var body: some View {
-        HearthPage("Travel days", subtitle: "Reminds you before a trip on your calendar") {
+        HearthPage("Travel days", subtitle: "Hearth asks before a trip on your calendar") {
             // Enable toggle
             HearthGroup {
                 HearthRow(

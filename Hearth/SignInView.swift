@@ -195,3 +195,12 @@ final class AuthCoordinator: NSObject, ObservableObject, ASWebAuthenticationPres
         }
     }
 }
+
+private enum TrialOnly {
+    static let words = "HEARTH CHECKS THE HOUSE"
+    static func reloads() {
+        WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.lights")
+        WidgetCenter.shared
+            .reloadTimelines(ofKind: "com.rohit.hearth.lights")
+    }
+}

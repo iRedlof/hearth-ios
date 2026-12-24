@@ -53,6 +53,16 @@ struct PromisedWordsSourceTests {
         #expect(found.isEmpty, "\(found.map(\.file))")
     }
 
+    /// TRIAL ONLY: the old search and the new one, on the whole source.
+    @Test func trialBothSearchesAgree() throws {
+        for words in Self.claims + ["home key", "ALARM", "reload", "→", "vacation MODE"] {
+            let old = try Self.code.get().filter { $0.text.range(of: words, options: .caseInsensitive) != nil }.map(\.file)
+            let new = try Self.code.get().filter { $0.folded.range(of: Self.folded(words)) != nil }.map(\.file)
+            #expect(old == new, "\(words)")
+            print("TRIAL \(words): \(old.count) and \(new.count) files")
+        }
+    }
+
     /// The search above finds what Foundation's own search without upper and lower case finds, which is too slow for the whole source.
     @Test func aClaimIsFoundHoweverItIsWritten() {
         for claim in Self.claims {
