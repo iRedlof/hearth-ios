@@ -133,6 +133,29 @@ struct AlarmKeySourceTests {
         #expect(try !Self.source("Shared/BeaconFreshness.swift").contains("in: .panel"))
     }
 
+    /// Without these three calls every rule still passes its own tests and protects nothing.
+    @Test("Each drawing is noted before iOS gets it, and the Thermostat asks before it changes its row")
+    func drawingsNoted() throws {
+        let bundle = try Self.source("HearthWidgets/HearthWidgetBundle.swift")
+        let alarm = try Self.member("struct AlarmProvider: TimelineProvider", in: bundle)
+        let keys = try #require(alarm.range(of: "AlarmLiveSnapshot.noteKeys(entries.map { (at: $0.date, card: $0.snap) })"))
+        let handed = try #require(alarm.range(of: "return (entries, next)"))
+        #expect(keys.lowerBound < handed.lowerBound && alarm.components(separatedBy: "return (entries, next)").count == 2)
+        #expect(try Self.source("Shared/AlarmLiveSnapshot.swift").contains("try store.noteAlarmKeys(cards)"))
+
+        let rows = try Self.member("private static func entries(from entry: ThermostatEntry", in: bundle)
+        let row = try #require(rows.range(of: "ThermostatInlinePickerStore.noteDrawn()"))
+        let drawn = try #require(rows.range(of: "return [ThermostatEntry(payload: payload, inlineChoices: choices)"))
+        #expect(row.lowerBound < drawn.lowerBound)
+
+        let choice = try Self.member("struct ClimateInlineChoiceIntent", in: Self.source("Shared/ClimateInlineIntents.swift"))
+        let asks = try #require(choice.range(of: "thermostatChoiceIsDoubleTap(record, drawn: ThermostatInlinePickerStore.drawn(), tapped: tappedAt)"))
+        let refused = try #require(choice[asks.upperBound...].range(of: "return .result()"))
+        let retires = try #require(choice.range(of: "ThermostatInlinePickerOpening.retire()"))
+        let clears = try #require(choice.range(of: "ThermostatInlinePickerStore.clear()"))
+        #expect(refused.lowerBound < retires.lowerBound && refused.lowerBound < clears.lowerBound)
+    }
+
     @Test("No key that sends is drawn anywhere else")
     func nowhereElse() throws {
         func count(_ text: String) -> Int { Self.sending.reduce(0) { $0 + text.components(separatedBy: $1).count - 1 } }
