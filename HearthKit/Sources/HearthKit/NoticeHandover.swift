@@ -17,6 +17,17 @@ public enum NoticeHandover {
         return true
     }
 
+    /// Puts a notice in place of the one with its id, shown or still to come. `seconds`: when it is due; nil: at once.
+    /// `removeShown` takes away one that is showing, `cancel` one still to come. false: it wasn't handed over.
+    public static func replace(after seconds: TimeInterval?, denied: @escaping @Sendable () async -> Bool, limit: Duration = askLimit,
+                               removeShown: () -> Void, cancel: () -> Void, add: () async -> Void) async -> Bool {
+        removeShown()
+        let handed = await handOver(denied: denied, limit: limit, add: add)
+        // An older one must not come once notifications are allowed again.
+        if !handed { cancel() }
+        return handed
+    }
+
     private final class Answer: @unchecked Sendable {
         private let lock = NSLock()
         private var said = false

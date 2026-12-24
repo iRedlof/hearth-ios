@@ -85,19 +85,17 @@ enum HouseNotify {
         content.body = body
         content.sound = .default
         let trigger = seconds.map { UNTimeIntervalNotificationTrigger(timeInterval: max(1, $0), repeats: false) }
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id])
         let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-        let handed = await NoticeHandover.handOver(denied: { await authorizationStatus() == .denied }) {
+        let handed = await NoticeHandover.replace(after: seconds, denied: { await authorizationStatus() == .denied },
+                                                  removeShown: { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id]) },
+                                                  cancel: { cancel(ids: [id]) }) {
             do {
                 try await UNUserNotificationCenter.current().add(request)
             } catch {
                 logger.error("Failed to schedule notification \(id, privacy: .public): \(error)")
             }
         }
-        if !handed {
-            cancel(ids: [id])      // an older one must not come once notifications are allowed again
-            logger.notice("notification \(id, privacy: .public) not handed over: denied")
-        }
+        if !handed { logger.notice("notification \(id, privacy: .public) not handed over: denied") }
     }
 
     /// Takes a notification away, still to come or already showing.

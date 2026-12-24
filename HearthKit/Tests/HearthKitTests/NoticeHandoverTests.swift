@@ -133,7 +133,8 @@ struct NoticeHandoverTests {
             .deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: root.appendingPathComponent("Shared/HouseNotify.swift"), encoding: .utf8)
         let replace = try #require(source.components(separatedBy: "static func replace(").last?.components(separatedBy: "\n    }\n").first)
-        #expect(replace.contains("NoticeHandover.handOver(denied: { await authorizationStatus() == .denied }"))
+        #expect(replace.contains("NoticeHandover.replace(after: seconds, denied: { await authorizationStatus() == .denied }"))
+        #expect(replace.components(separatedBy: "removeDeliveredNotifications(").count == 2 && replace.contains("removeShown: { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id]) }"))
         #expect(replace.components(separatedBy: "current().add(").count == 2)
         for (file, notices) in [("ArmSafety", 1), ("LockSafety", 1), ("GoodnightShared", 3)] {
             let code = try String(contentsOf: root.appendingPathComponent("Shared/\(file).swift"), encoding: .utf8)
