@@ -17,7 +17,7 @@ struct PromisedWordsSourceTests {
     private struct UnreadableSource: Error { let what: String }
 
     private static func readCode() throws -> [(file: String, text: String)] {
-        try ["Hearth", "HearthWidgets", "Shared", "HearthKit/Sources"].flatMap { folder -> [(file: String, text: String)] in
+        try ["Hearth", "HearthWidget", "Shared", "HearthKit/Sources"].flatMap { folder -> [(file: String, text: String)] in
             let base = root.appendingPathComponent(folder)
             var failure: (any Error)?
             // Without the handler, a folder that can't be opened is passed over in silence.
