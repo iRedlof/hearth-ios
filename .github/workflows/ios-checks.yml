@@ -126,7 +126,7 @@ jobs:
         run: swift test --package-path HearthCore
 
       - name: HearthKit unit tests
-        run: swift test --package-path HearthKit
+        run: python3 -I HearthKit/ci-tests.py
 
   app-build:
     name: iOS app + test bundle build (Debug, unsigned)

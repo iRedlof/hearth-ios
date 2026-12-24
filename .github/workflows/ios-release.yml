@@ -73,7 +73,7 @@ jobs:
         run: cd HearthCore && swift test
 
       - name: HearthKit unit tests (macOS)
-        run: cd HearthKit && swift test
+        run: python3 -I HearthKit/ci-tests.py
 
   release:
     name: Sign, archive & upload to TestFlight
