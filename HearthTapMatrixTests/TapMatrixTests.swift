@@ -4385,6 +4385,12 @@ final class TapMatrixTests: XCTestCase {
             XCTAssertFalse(TapMatrix.isWorkingWord(read, of: asked), "'\(read)' passed as '\(asked)'")
         }
         XCTAssertTrue(TapMatrix.isWorkingWord("• Rejoining...", of: "Rejoining…")); XCTAssertFalse(TapMatrix.isWorkingWord("• Rejoining...", of: "Leaving…"), "a dot hid another word")
+        // A stage started from a hold: the hold's own card, no card, or both at once is not the stage.
+        let hold = ["09:41", "On hold", "Open app", "Snooze"]
+        XCTAssertTrue(TapMatrix.isStage(["09:41", "Charging", "Stop"], keys: ["Stop"], others: ["Open app", "Snooze"])); XCTAssertTrue(TapMatrix.isStage(["Charging", "Open app"], keys: ["Open app"], others: ["Snooze", "Stop"]))
+        for (lines, keys, others) in [(hold, ["Stop"], ["Open app", "Snooze"]), (hold, ["Open app"], ["Snooze", "Stop"]), (["09:41"], ["Stop"], ["Snooze"]), (["Stop", "Snooze"], ["Stop"], ["Snooze"]), (["Stop"], [], ["Snooze"]), (["Stop"], ["Stop"], [])] {
+            XCTAssertFalse(TapMatrix.isStage(lines, keys: keys, others: others), "\(lines) passed for \(keys)")
+        }
         XCTAssertTrue(TapMatrix.lockKeysOnly(quiet: true, row: ["Accept now", "Snooze"], keys: ["Accept now", "Snooze"]))
         for (sent, row) in [(true, ["Accept now", "Snooze"]), (false, ["Accept now"]), (false, ["10 min", "Not yet"]), (false, ["Accept now", "Snooze", "Not yet"]), (false, [])] {
             XCTAssertFalse(TapMatrix.lockKeysOnly(quiet: !sent, row: row, keys: ["Accept now", "Snooze"]), "\(sent) \(row)")

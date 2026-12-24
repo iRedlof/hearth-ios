@@ -13364,6 +13364,22 @@
    "method": "testLiveActivity09",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
     "keys": [
      "Stop"
     ],
@@ -13636,6 +13652,22 @@
    "method": "testLiveActivity12",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Sign in",
+     "Open app"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Rejoin",
+     "Snooze",
+     "Snooze now",
+     "Stop"
+    ],
     "keys": [
      "Sign in",
      "Open app"
@@ -13714,6 +13746,22 @@
    "method": "testLiveActivity13",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Open app"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now",
+     "Stop"
+    ],
     "keys": [
      "Open app"
     ],
@@ -14815,6 +14863,22 @@
    "method": "testLiveActivity24",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
     "keys": [
      "Stop"
     ],
@@ -14901,6 +14965,22 @@
    "method": "testLiveActivity25",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
     "keys": [
      "Stop"
     ],
@@ -14987,6 +15067,22 @@
    "method": "testLiveActivity26",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
     "keys": [
      "Stop"
     ],
@@ -16039,6 +16135,22 @@
    "method": "testLiveActivityStale01",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
     "keys": [
      "Stop"
     ],
@@ -17733,6 +17845,22 @@
    "method": "testLiveActivitySlowStop",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
     "commandMode": "slow",
     "keys": [
      "Stop"
@@ -17851,6 +17979,22 @@
    "method": "testLiveActivityFailStop",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
     "commandMode": "fail",
     "keys": [
      "Stop"
@@ -17967,6 +18111,22 @@
    "method": "testLiveActivityLostStop",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
     "commandMode": "lost",
     "keys": [
      "Stop"
@@ -19456,6 +19616,22 @@
    "method": "testLiveActivityMovingSlowStop",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
     "commandMode": "slow",
     "keys": [
      "Stop"
@@ -19575,6 +19751,22 @@
    "method": "testLiveActivityMovingFailStop",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
     "commandMode": "fail",
     "keys": [
      "Stop"
@@ -19692,6 +19884,22 @@
    "method": "testLiveActivityMovingLostStop",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
     "commandMode": "lost",
     "keys": [
      "Stop"
@@ -21027,6 +21235,22 @@
    "method": "testIsland03",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
     "stage": "23-charging"
    },
    "surface": "cp-island"
@@ -21061,6 +21285,22 @@
    "method": "testIsland03",
    "seed": {
     "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
     "stage": "23-charging"
    },
    "surface": "cp-compact"

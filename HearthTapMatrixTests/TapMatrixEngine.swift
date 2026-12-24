@@ -412,6 +412,7 @@ final class TapMatrix {
         }
         if expect["outcome"] as? String ?? "noop" == "noop" { keysBefore = liveKeys(in: f); sigBefore = cardSignature(f) }
         closeBaseSeen = expect["outcome"] as? String == "closes" && scope != nil ? Self.seenLines(rehostedText(f)) : nil
+        guard stageShown else { return record(gid: gid, row: row, target: describe(target), pass: false, detail: Self.notShown) }
         guard base.isEmpty || stepClosed() else {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: the stub didn't forget the step before")
         }
@@ -3764,6 +3765,7 @@ final class TapMatrix {
             if again || regionHash(keyRow(card)) != baseRow { reseed() } else if !stepClosed() {
                 record(gid: gid, row: row, target: describe(target), pass: false, detail: "HARNESS FAULT: the stub didn't forget the step before"); continue
             }
+            guard stageShown else { record(gid: gid, row: row, target: describe(target), pass: false, detail: Self.notShown); continue }
             var before = regionHash(keyRow(card)), seq = caseStart()
             lockCaseSeq = seq
             let steps: [[String: Any]] = target["kind"] as? String == "flow" ? (target["steps"] as? [[String: Any]] ?? [])
@@ -3861,6 +3863,7 @@ final class TapMatrix {
         let wanted = seed["points"] as? [String]   // a stage may name the ones it taps (cases.py says why); nil: all
         for (row, name, p) in points where wanted?.contains(name) ?? true {
             if regionHash(keyRow(card)) != baseRow { reseed() }
+            guard stageShown else { record(gid: gid, row: row, target: "point \(name)", pass: false, detail: Self.notShown); continue }
             let before = regionHash(keyRow(card)), seq = caseStart()
             tap(p)
             judgeLock(gid: gid, row: row, target: "point \(name)", expect: ["outcome": "noop"], seq: seq, before: before,
@@ -4685,6 +4688,7 @@ final class TapMatrix {
             answerHearthPermissions(wait: 0)
             first.terminate()
         }
+        stageShown = seed["cardFrom"] == nil
         guard postStage(seed) else { return false }
         let seq = stubSeq()
         let extra = seed["args"] as? [String] ?? []
@@ -4696,11 +4700,35 @@ final class TapMatrix {
         answerHearthPermissions(wait: 1.5)
         let deadline = Date().addingTimeInterval(25)
         while Date() < deadline {
-            if stubLog(since: seq).widgetReads > 0 { Thread.sleep(forTimeInterval: 2.5); return true }
+            if stubLog(since: seq).widgetReads > 0 { Thread.sleep(forTimeInterval: 2.5); return stageShown || showsStage(seed) }
             Thread.sleep(forTimeInterval: 1)
         }
         NSLog("TAPMATRIX seed %@: no widget read seen in 25 s (going on)", seed["stage"] as? String ?? "?")
-        return true
+        return stageShown || showsStage(seed)
+    }
+
+    /// False only after a stage started from another one (`cardFrom`) wasn't seen on its card: nothing is tapped then.
+    private var stageShown = true
+    static let notShown = "HARNESS FAULT: the card still shows the stage it was started from, or none: not tapped"
+
+    /// The card on the Lock Screen (the island is the same activity) draws exactly the stage's keys and none of any other stage's: the card it
+    /// was started from, a hold, would answer some of the same taps.
+    private func showsStage(_ seed: [String: Any]) -> Bool {
+        let keys = seed["cardKeys"] as? [String] ?? [], others = seed["cardNot"] as? [String] ?? []
+        lockAndWake(); defer { unlock() }
+        let until = Date().addingTimeInterval(12)
+        repeat {
+            stageShown = Self.isStage(ScreenText.stacked(ScreenText.read(springboard.frame)).map(\.text), keys: keys, others: others)
+            if stageShown { return true }
+            Thread.sleep(forTimeInterval: 0.5)
+        } while Date() < until
+        Render.shot("tapmatrix__stage-not-shown", group: "tap-matrix", reached: seed["stage"] as? String ?? "", shows: "another stage's card, or none", source: "SpringBoard")
+        return false
+    }
+
+    static func isStage(_ lines: [String], keys: [String], others: [String]) -> Bool {
+        !keys.isEmpty && !others.isEmpty && keys.allSatisfy { k in lines.filter { ScreenText.isKey($0, label: k) }.count == 1 }
+            && !others.contains { o in lines.contains { ScreenText.isKey($0, label: o) } }
     }
 
     /// Whether the stage served now loses its commands: then the stub remembers each step's request (`stepClosed`).

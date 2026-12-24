@@ -108,7 +108,7 @@ def record(entry):
 
 def stamp(ended=False):
     """The brain's time for the state its card shows (LiveRevision.swift), under LOCK: whole seconds, the same on every read, always later than
-    the last. A new state, or a new reading, is stamped now; the end of a phone's command 2 s ahead (its `bumpLead`)."""
+    the last. A new state is stamped now; the end of a phone's command 2 s ahead (its `bumpLead`)."""
     now = time.time()
     STATE["liveAt"] = max(math.ceil(now) + 2 if ended else int(now), STATE["liveAt"] + 1)
 
@@ -142,17 +142,6 @@ def timed(body, ends):
         body["target"]["startMs"] = start
     if (phone.get("display") or {}).get("deadline"):
         phone["display"]["deadline"] = iso(ends)
-
-
-def new_reading():
-    """The brain read ChargePoint again and found the same: only the reading's time moves, and with it the state's."""
-    with LOCK:
-        phone = (STATE["snapshot"] or {}).get("phone")
-        if not isinstance(phone, dict):
-            return False
-        phone["observedAt"] = iso(time.time() - STATE["delta"])
-        stamp()
-    return True
 
 
 def current_snapshot():
@@ -796,8 +785,6 @@ class Handler(BaseHTTPRequestHandler):
                 forgotten, STATE["lost"] = sorted(STATE["lost"]), {}
             record({"kind": "control", "stepClosed": forgotten})
             return self.reply(200, {"ok": True})
-        if p == "/_stub/reading" and method == "POST":
-            return self.reply(200, {"ok": True}) if new_reading() else self.reply(409, {"error": "no reading to repeat"})
         if p == "/_stub/reveal" and method == "POST":
             # hidden: the brain did take the request, but its answer never came and no read showed it. From now on every read does: running, for good.
             with LOCK:

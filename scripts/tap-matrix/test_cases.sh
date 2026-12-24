@@ -405,6 +405,9 @@ for gid, g in seeds.items():
     if g["surface"] in ("cp-lock", "cp-island", "cp-compact"):
         assert g["seed"].get("cardFrom") == (None if g["seed"].get("liveSeam") else cases.CARD_FROM.get(g["seed"]["stage"])), gid
     else: assert "cardFrom" not in g["seed"], gid
+    if "cardFrom" in g["seed"]:   # the real stage is told from the hold by its keys: each key of the hold is the stage's own or proven absent
+        own, hold = g["seed"]["cardKeys"], cases.LA_STAGE_KEYS[g["seed"]["cardFrom"]]
+        assert own == cases.LA_STAGE_KEYS[g["seed"]["stage"]] != hold and set(hold) - set(own) and set(hold) - set(own) <= set(g["seed"]["cardNot"]) and not set(own) & set(g["seed"]["cardNot"]), gid
 assert "guard case .inLine = state.waitlist else { return false }" in open("HearthCore/Sources/HearthCore/CpLiveActivityDecision.swift", encoding="utf-8").read(), "the app's rule for starting a card changed"
 tap, wait, seen_ = {"tap": "Leave"}, {"wait": 1.6}, {"expectDrawn": ["Tap Leave again", "Not yet"]}
 assert unseen([tap, wait, tap]) == [2] and unseen([tap, seen_, tap, wait, tap]) == [4] and unseen([tap, wait, seen_, tap]) == []
@@ -602,8 +605,7 @@ with tempfile.TemporaryDirectory() as d:
     assert {k: v for k, v in stub.STATE.items() if k != "lost"} == kept_state, "the closed step took more with it"
     accept("b"); assert sent() == ["accept", "accept"], sent()
     accept("b"); accept("c"); assert sent() == ["accept"] * 4 + ["accept (a new request id)"], sent()
-    # The state's time, as the brain gives it (LiveRevision): the same on every read, later after each command's end, a failed one too, and after a
-    # new reading; it stays while a command runs or is lost. "every-read": none, so the app takes each answer's own `now`.
+    # The state's time, as the brain gives it (LiveRevision): the same on every read, later after each command's end, a failed one too; it stays while a command runs or is lost. "every-read": none, so the app takes each answer's own `now`.
     open(d + "/stages/p.json", "w").write('{"now": "2026-12-22T00:00:00Z", "phone": {"observedAt": "2026-12-21T23:58:00Z"}}')
     def state_time(): return call(phone + "snapshot")[1]["phone"].get("updatedAt")
     def ended(rid):
@@ -620,8 +622,6 @@ with tempfile.TemporaryDirectory() as d:
         again_ = f"v{n}"; accept(again_); ended(again_); assert stub.parse_iso(state_time()) > whole, "two ends within a second have one time"; whole = stub.parse_iso(state_time())
     for mode in ("hang", "lost", "hidden"):
         call("/_stub/stage", {"id": "p", "commandMode": mode}); was = state_time(); accept("u"); time.sleep(1.1); assert state_time() == was, mode
-    read_at = call(phone + "snapshot")[1]["phone"]["observedAt"]; was = stub.parse_iso(state_time()); time.sleep(1.1); call("/_stub/reading", {})
-    after_ = call(phone + "snapshot")[1]["phone"]; assert stub.parse_iso(after_["updatedAt"]) > was and stub.parse_iso(after_["observedAt"]) > stub.parse_iso(read_at), after_
     call("/_stub/stage", {"id": "p", "times": "every-read"}); assert state_time() is None
     call("/_stub/stage", {"id": "p"}); assert state_time(), "the harder home stayed on for the next stage"
     try: call("/_stub/stage", {"id": "p", "times": "often"}); raise SystemExit("unknown times were taken")

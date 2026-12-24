@@ -1762,7 +1762,8 @@ def cases():
     def add_group(gid, method, surface, seed, items, rules=None, extra=None):
         items = [(r, t, closing(t, e)) for r, t, e in items]
         if surface in ("cp-lock", "cp-island", "cp-compact") and seed.get("stage") in CARD_FROM and not seed.get("liveSeam"):
-            seed = {**seed, "cardFrom": CARD_FROM[seed["stage"]]}
+            own = LA_STAGE_KEYS[seed["stage"]]   # and the real stage is proven on the card before any tap
+            seed = {**seed, "cardFrom": CARD_FROM[seed["stage"]], "cardKeys": own, "cardNot": sorted({k for keys in LA_STAGE_KEYS.values() for k in keys} - set(own))}
         # Review C2: every case has an id the run must answer exactly once.
         g = {"id": gid, "method": method, "surface": surface, "seed": seed,
              "cases": [{"id": f"{gid}#{i}", "row": r, "target": t, "expect": e} for i, (r, t, e) in enumerate(items)]}
@@ -2578,6 +2579,12 @@ final class TapMatrixTests: XCTestCase {{
             XCTAssertFalse(TapMatrix.isWorkingWord(read, of: asked), "'\\(read)' passed as '\\(asked)'")
         }}
         XCTAssertTrue(TapMatrix.isWorkingWord("• Rejoining...", of: "Rejoining…")); XCTAssertFalse(TapMatrix.isWorkingWord("• Rejoining...", of: "Leaving…"), "a dot hid another word")
+        // A stage started from a hold: the hold's own card, no card, or both at once is not the stage.
+        let hold = ["09:41", "On hold", "Open app", "Snooze"]
+        XCTAssertTrue(TapMatrix.isStage(["09:41", "Charging", "Stop"], keys: ["Stop"], others: ["Open app", "Snooze"])); XCTAssertTrue(TapMatrix.isStage(["Charging", "Open app"], keys: ["Open app"], others: ["Snooze", "Stop"]))
+        for (lines, keys, others) in [(hold, ["Stop"], ["Open app", "Snooze"]), (hold, ["Open app"], ["Snooze", "Stop"]), (["09:41"], ["Stop"], ["Snooze"]), (["Stop", "Snooze"], ["Stop"], ["Snooze"]), (["Stop"], [], ["Snooze"]), (["Stop"], ["Stop"], [])] {{
+            XCTAssertFalse(TapMatrix.isStage(lines, keys: keys, others: others), "\\(lines) passed for \\(keys)")
+        }}
         XCTAssertTrue(TapMatrix.lockKeysOnly(quiet: true, row: ["Accept now", "Snooze"], keys: ["Accept now", "Snooze"]))
         for (sent, row) in [(true, ["Accept now", "Snooze"]), (false, ["Accept now"]), (false, ["10 min", "Not yet"]), (false, ["Accept now", "Snooze", "Not yet"]), (false, [])] {{
             XCTAssertFalse(TapMatrix.lockKeysOnly(quiet: !sent, row: row, keys: ["Accept now", "Snooze"]), "\(sent) \(row)")
