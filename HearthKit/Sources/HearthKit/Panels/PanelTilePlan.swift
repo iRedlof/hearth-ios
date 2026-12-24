@@ -419,13 +419,14 @@ private func panelPageFit(_ tileRows: [[PanelTile]], grid: PanelTileGrid, fullWi
         }
         if !placed.contains(where: { $0 == nil }) { return plan(placed.compactMap { $0 }, step) }
     }
-    // Only a name too wide for its tile gives way on its own, and one that must stay whole; any other left over
-    // needs a taller row.
+    // Only a name too wide for its tile gives way on its own, and one that must stay whole where its first word would
+    // fit. A row too low even for that one line needs to be taller: no name gets smaller for it.
     let stepped = PanelTileNameFont(.stepped)
     let tooTall = shown.indices.filter { index in
-        placed[index] == nil && page.names.mayShorten(shown[index]) && !panelNameCandidates(page.names.words(shown[index]), firstWord: true) {
-            measure.name($0, stepped) <= cells[index].inner
-        }.isEmpty
+        guard placed[index] == nil else { return false }
+        let names = panelNameCandidates(page.names.words(shown[index]), firstWord: true) { measure.name($0, stepped) <= cells[index].inner }
+        return !names.isEmpty && panelPlacedTile(shown[index], names: names, font: stepped, compactReading: readings.lines[index],
+                                                 readingScale: readings.scale, cell: cells[index], page: page) == nil
     }
     guard tooTall.isEmpty else { return .tooTall(Set(tooTall.map { shown[$0].id })) }
     let final = shown.indices.map { index -> PanelPlannedTile? in
