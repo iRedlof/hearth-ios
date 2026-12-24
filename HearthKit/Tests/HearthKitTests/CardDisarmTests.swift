@@ -1114,8 +1114,11 @@ struct CardDisarmTests {
         let phone = Self.armed("armed_night"), last = Last()
         if stuckArm { #expect(try phone.store.claimHearthArm("a", entityID: House.panel, target: "armed_night", since: House.tap, now: House.tap)) }
         phone.iosHangs = true
-        let card = CardDisarm(store: phone.store, alert: phone.alert, runs: phone.runs, home: "home",
-                              alone: .init(entityID: House.panel, alert: phone.ownAlert, runs: phone.ownRuns), now: { phone.house.clock().now }, sleep: {
+        var (goodnights, own) = (phone.alert, phone.ownAlert)
+        // Nor may their own limit let them go first (QA-422).
+        if stuckArm { (goodnights.scheduleLimit, own.scheduleLimit) = (.seconds(600), .seconds(600)) }
+        let card = CardDisarm(store: phone.store, alert: goodnights, runs: phone.runs, home: "home",
+                              alone: .init(entityID: House.panel, alert: own, runs: phone.ownRuns), now: { phone.house.clock().now }, sleep: {
             phone.house.pass($0)
             try await Task.sleep(for: .milliseconds(3))
             last.at = Date()
