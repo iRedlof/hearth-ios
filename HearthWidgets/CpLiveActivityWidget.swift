@@ -23,7 +23,8 @@ struct CpLiveActivityWidget: Widget {
             .activitySystemActionForegroundColor(CpLiveIsland.orange)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Self.caught(CpLiveExpandedLeading(content: context.state)) }
+                // No region covers the camera, where a tap opened Hearth: this one's catcher reaches over it (QA-426).
+                DynamicIslandExpandedRegion(.leading) { Self.caught(CpLiveExpandedLeading(content: context.state), reach: Self.cameraReach) }
                 DynamicIslandExpandedRegion(.trailing) { Self.caught(CpLiveExpandedTrailing(content: context.state)) }
                 DynamicIslandExpandedRegion(.bottom) {
                     // The bottom spans the island's width: its catcher fills the region, edges included.
@@ -47,9 +48,14 @@ struct CpLiveActivityWidget: Widget {
     /// An expanded island region on the catcher, at the region content's own size: a frame that
     /// fills the region changes how ActivityKit sizes the regions (the clock grew, the trailing
     /// value shrank, on the Simulator), so the approved layout keeps its sizes.
-    private static func caught(_ region: some View) -> some View {
-        region.background { CpLiveTapCatcher() }
+    /// `reach` takes the catcher past the region's edges (negative); being a background, it moves nothing.
+    private static func caught(_ region: some View, reach: EdgeInsets = EdgeInsets()) -> some View {
+        region.background { CpLiveTapCatcher().padding(reach) }
     }
+
+    /// From the leading region across the camera (about 126 pt wide) and up towards the island's top edge. Never
+    /// down: the keys are in the bottom region. Over the trailing region's edge it meets that one's catcher.
+    private static let cameraReach = EdgeInsets(top: -16, leading: 0, bottom: 0, trailing: -140)
 
     /// The content to draw: a key's confirm step only while the activity is not stale. A step makes
     /// the activity stale when it runs out (`CpLiveContent.stepUntil`), so it reverts to the keys at
