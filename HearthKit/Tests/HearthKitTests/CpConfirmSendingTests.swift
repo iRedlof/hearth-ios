@@ -232,6 +232,34 @@ struct CpConfirmSendingTests {
         #expect(book.records[.widget] == nil)
     }
 
+    /// QA-416: the brain sent it and ChargePoint never confirmed. Not known, so the step says no answer at once; but that
+    /// request is over at the brain, so Try again is a new one (the same id would only read the same end again).
+    @Test(arguments: [true, false])
+    func whenChargePointNeverConfirmedTheStepSaysNoAnswerAndTryAgainIsANewRequest(runSawIt: Bool) throws {
+        let book = MemoryBook()
+        try Self.answeredJoin(book)
+        let feedback = runSawIt ? nil : try Self.feedback(begun: 2.1, result: .failed(CP_ACTION_UNCERTAIN), ended: 8)
+        if runSawIt {
+            let end = cpConfirmSendEnd(result: .failed(CP_ACTION_UNCERTAIN))
+            book.book.finish(.widget, token: Self.token, runId: "run-1", end: end, now: Self.at(8))
+        }
+        let record = try #require(book.records[.widget])
+        #expect(cpPendingConfirmPhase(record, feedback: feedback, now: Self.at(9)) == .noAnswer)
+        #expect(book.book.answer(.widget, token: Self.token, answer: Self.join, now: Self.at(9), feedback: feedback, runId: "run-2",
+                                 requestIds: ["1a2b3c4d-0000-4000-8000-0000000000c2"]) == .send(.perform("join"), origin: Self.origin))
+        #expect(book.records[.widget]?.sending?.requestIds == ["1a2b3c4d-0000-4000-8000-0000000000c2"])
+    }
+
+    @Test func theLiveActivitysStepSaysNoAnswerWhenChargePointNeverConfirmed() throws {
+        let shown = try #require(cpLiveContent(CpCardSurfaceParityTests.state("ACCEPT_PENDING"), origin: "fixture", checkedAt: CpCardModelTests.now))
+        let until = CpCardModelTests.now.addingTimeInterval(300)
+        let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:accept", origin: "fixture", token: "t", until: until))
+        for (line, words) in [(CP_ACTION_UNCERTAIN, cpCardNoAnswerCaption), ("Offer expired", "Couldn't accept · try again")] {
+            let ended = try #require(cpLiveFailedContent(shown: working, answer: "perform:accept", token: "t", until: until, line: line))
+            #expect(CpCardModel.live(ended, account: nil, now: CpCardModelTests.now).caption?.text == words)
+        }
+    }
+
     @Test func tryAgainOnACardThatChangedSendsNothing() throws {
         let book = MemoryBook()
         try Self.answeredJoin(book)

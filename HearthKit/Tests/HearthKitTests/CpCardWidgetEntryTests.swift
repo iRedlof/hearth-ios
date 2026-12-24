@@ -60,6 +60,25 @@ struct CpCardWidgetEntryTests {
         #expect(widget.rail.sessionKw == 7.2)
     }
 
+    /// QA-416: the line is on the drawn card, on one without a clock too (its snapshot's line is `sub`, which this card
+    /// doesn't draw), and on an excluded offer beside its warning. The keys stay.
+    @Test("After no answer every run card says so", arguments: [("CHARGING", "stop"), ("WAITING", "leave"), ("ACCEPT_PENDING", "snooze"), ("excluded", "leave")])
+    func unansweredIsDrawn(status: String, command: String) throws {
+        let excluded = status == "excluded"
+        let s = CpCardSurfaceParityTests.state(excluded ? "ACCEPT_PENDING" : status, charging: status == "CHARGING" ? Self.session : nil)
+        var snap = Self.snap(s)
+        if excluded { snap.offerExcluded = true }
+        #expect((snap.deadline == nil) == (command == "stop" || status == "WAITING"), "which cards have a clock")
+        for failure in [CpBrainCommandText.timeout, CP_ACTION_UNCERTAIN] {
+            let record = CpBrainCommandFeedback(scope: "s", command: command, requestId: "r", startedAt: Self.now, endedAt: Self.now,
+                                                failure: failure, done: false)
+            let plain = try #require(CpCardModel.widget(snap, stage: Self.stage(s), now: Self.now))
+            let card = try #require(CpCardModel.widget(record.applied(to: snap, now: Self.now), stage: Self.stage(s), now: Self.now))
+            #expect(card.caption == CpCardCaption(text: cpCardNoAnswerCaption, warn: true), "\(status)")
+            #expect(card.keys.map(\.title) == plain.keys.map(\.title) && card.working == nil && card.body.warning == plain.body.warning)
+        }
+    }
+
     // MARK: The header's freshness (BeaconPanelHeader's states)
 
     @Test("A settled card: Checked, no dot")

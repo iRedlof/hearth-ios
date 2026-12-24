@@ -106,6 +106,10 @@ import Testing
             }
             #expect(unknown.applied(to: timed, now: at.addingTimeInterval(shown)) == timed, "5 minutes, no longer")
         }
+        // The brain ended it without knowing either: ChargePoint never confirmed. That end is final: no read moves its time.
+        let unconfirmed = record(CpBrainCommandText.timeout).settled(by: Self.rows("failed", note: CP_ACTION_UNCERTAIN, id: Self.joinId), at: gaveUp)
+        #expect(unconfirmed.applied(to: timed, now: gaveUp).statusLine == cpCardNoAnswerCaption, "\(command)")
+        #expect(unconfirmed.settled(by: Self.rows("failed", note: CP_ACTION_UNCERTAIN, id: Self.joinId), at: gaveUp.addingTimeInterval(60)) == unconfirmed)
         let failed = record(CpBrainCommandText.notDone).applied(to: timed, now: gaveUp)
         #expect(failed.statusLine?.hasPrefix("Didn't ") == true, "a known failure still says so")
         let ended = record(CpBrainCommandText.timeout).settled(by: Self.rows("failed", id: Self.joinId), at: gaveUp.addingTimeInterval(9))
