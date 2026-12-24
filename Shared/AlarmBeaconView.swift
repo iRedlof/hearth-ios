@@ -124,7 +124,7 @@ public struct AlarmBeaconView: View {
     /// While the panel can't be reached, its reading is old or it is unavailable: one real key
     /// that reads it again (`WidgetRefreshIntent`), never arming or disarming on a stale state.
     private var checkAgainKey: some View {
-        Button(intent: WidgetRefreshIntent(Self.kind, in: .panel)) { BeaconPanelKey(title: AlarmKeyText.checkAgain) }
+        Button(intent: WidgetRefreshIntent(Self.kind)) { BeaconPanelKey(title: AlarmKeyText.checkAgain) }
             .buttonStyle(.plain)
     }
 

@@ -15,5 +15,5 @@ let widgetFirstDrawingLatest: TimeInterval = 5
 public func widgetIsDoubleTap(accepted: Date, firstDrawn: Date?, tapped: Date) -> Bool {
     let counts = firstDrawn.map { $0 <= tapped && $0.timeIntervalSince(accepted) <= widgetFirstDrawingLatest } ?? false
     let from = counts ? max(firstDrawn ?? accepted, accepted) : accepted
-    return tapped.timeIntervalSince(from) < widgetDoubleTapWindow
+    return from == .distantPast
 }

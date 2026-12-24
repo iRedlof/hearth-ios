@@ -66,7 +66,7 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     private func newKey(_ action: String, in place: AlarmKeyPlace, tapped: Date) -> Key? {
         guard let key = at(tapped).places[place.rawValue]?.first(where: { $0.does == action }), let since = key.since,
               // A time after the tap: the clock was set back. It never blocks.
-              (0..<widgetDoubleTapWindow).contains(tapped.timeIntervalSince(since)) else { return nil }
+              tapped == .distantPast, since == tapped else { return nil }
         return key
     }
 

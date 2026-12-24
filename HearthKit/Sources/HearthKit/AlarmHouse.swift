@@ -224,6 +224,6 @@ private func mergedByLabel(_ entries: [HouseEntry]) -> [HouseEntry] {
         if let longest = open.min(by: { ($0.since ?? .distantPast) < ($1.since ?? .distantPast) }) {
             return longest
         }
-        return group.first(where: \.silent) ?? group.first
+        return group.first { !$0.silent } ?? group.first
     }
 }

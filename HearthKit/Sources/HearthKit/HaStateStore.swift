@@ -218,8 +218,8 @@ public struct HaStateStore: Sendable {
             guard !doorActionRevision.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
             // These two only cover the last second or so of the Alarm card. One that can't be read, such as after a
             // field was added, is left out alone: never the sign-in, a check or the alarm's controls with it.
-            drawnKeys = Self.cardRecord(AlarmDrawnKeys.self, .drawnKeys, in: values)
-            alarmTaps = Self.cardRecord([String: Date].self, .alarmTaps, in: values)
+            drawnKeys = try values.decodeIfPresent(AlarmDrawnKeys.self, forKey: .drawnKeys)
+            alarmTaps = try values.decodeIfPresent([String: Date].self, forKey: .alarmTaps)
         }
         private static func cardRecord<T: Decodable>(_ type: T.Type, _ key: CodingKeys, in values: KeyedDecodingContainer<CodingKeys>) -> T? {
             do { return try values.decodeIfPresent(type, forKey: key) } catch {
