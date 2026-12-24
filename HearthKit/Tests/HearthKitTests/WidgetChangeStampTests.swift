@@ -328,18 +328,40 @@ struct WidgetChangeSourceTests {
         #expect(serve.contains("WidgetKeptTimelines.drawsKept(scheduled: hit.nextReload, now: askedAt) {"))
     }
 
+    /// Where these lines ask WidgetKit for a reload. The pattern takes about 10 s for the whole source, so only lines
+    /// with the text it starts with are tried; `tried` tells that there were some.
+    static func reloads(in lines: [String]) -> (tried: Int, calls: [Int]) {
+        let tried = lines.indices.filter { lines[$0].contains(".reload") }
+        return (tried.count, tried.filter { lines[$0].contains(/\.reload(AllTimelines|Timelines)\(/) })
+    }
+
     @Test("Only WidgetReloads reloads a Hearth widget: the change is stamped before the reload")
     func everyReloadStamps() throws {
+        var tried = 0
         for (file, lines) in try CpWidgetReloadHintSourceTests.sources() where file != "Shared/WidgetReloads.swift" {
-            for (index, line) in lines.enumerated() where line.contains(/\.reload(AllTimelines|Timelines)\(/) {
+            let found = Self.reloads(in: lines)
+            tried += found.tried
+            for index in found.calls {
+                let line = lines[index]
                 #expect(CpWidgetReloadHintSourceTests.reloadsChargePoint(line, in: file) || line.contains("chargePoint.widgetKitKind"),
                         "\(file):\(index + 1) reloads with no stamp")
             }
         }
+        #expect(tried > 0, "no line with .reload was found, so nothing was checked")
         let reloads = try #require(try CpWidgetReloadHintSourceTests.sources().first { $0.path == "Shared/WidgetReloads.swift" })
             .lines.joined(separator: "\n")
         #expect(reloads.contains("WidgetChange.stamp(kind: nil)\n        WidgetChangeRun.reloaded(nil)\n        WidgetCenter.shared.reloadAllTimelines()"))
         #expect(reloads.contains("WidgetChange.stamp(kind: kind)\n        WidgetChangeRun.reloaded(kind)\n        WidgetCenter.shared.reloadTimelines(ofKind: kind)"))
+    }
+
+    @Test("A reload is found in its line, also when the call is split before its name")
+    func reloadsAreFound() {
+        let lines = ["WidgetCenter.shared.reloadAllTimelines()", "WidgetCenter.shared", "    .reloadTimelines(ofKind: kind)",
+                     "WidgetCenter.shared.reloadTimelines(", "    ofKind: kind)", "table.reloadData()", "reloadAllTimelines()"]
+        let found = Self.reloads(in: lines)
+        #expect(found.calls == [0, 2, 3])
+        #expect(found.tried == 4)
+        #expect(Self.reloads(in: ["let a = 1"]).tried == 0)
     }
 
     @Test("The serve reads the stamp before each read and after it")

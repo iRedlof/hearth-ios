@@ -10,14 +10,17 @@ struct PromisedWordsSourceTests {
         .deletingLastPathComponent().deletingLastPathComponent()
 
     /// The code of every file of the app, the widgets and the packages, without its comments. Read once for all the
-    /// cases below: reading it again for each of them held up every other test. What goes wrong while reading is kept
-    /// and thrown in each test that asks for the code, not only in the first.
+    /// cases below, and folded once: doing either again for each of them keeps other tests waiting for seconds. What
+    /// goes wrong while reading is kept and thrown in each test that asks for the code, not only in the first.
     private static let code = Result(catching: readCode)
 
     private struct UnreadableSource: Error { let what: String }
 
-    private static func readCode() throws -> [(file: String, text: String)] {
-        try ["Hearth", "HearthWidgets", "Shared", "HearthKit/Sources"].flatMap { folder -> [(file: String, text: String)] in
+    /// Without upper and lower case, as bytes: two texts that a search with `.caseInsensitive` takes for the same are the same here.
+    private static func folded(_ text: String) -> Data { Data(text.folding(options: .caseInsensitive, locale: nil).utf8) }
+
+    private static func readCode() throws -> [(file: String, text: String, folded: Data)] {
+        try ["Hearth", "HearthWidgets", "Shared", "HearthKit/Sources"].flatMap { folder -> [(file: String, text: String, folded: Data)] in
             let base = root.appendingPathComponent(folder)
             var failure: (any Error)?
             // Without the handler, a folder that can't be opened is passed over in silence.
@@ -28,23 +31,45 @@ struct PromisedWordsSourceTests {
             let files = (walker?.allObjects ?? []).compactMap { $0 as? URL }.filter { $0.path.hasSuffix(".swift") }
             if let failure { throw failure }
             guard !files.isEmpty else { throw UnreadableSource(what: "no Swift files in \(folder)") }
-            return try files.map { file -> (file: String, text: String) in
+            return try files.map { file -> (file: String, text: String, folded: Data) in
                 guard file.path.hasPrefix(base.path + "/") else { throw UnreadableSource(what: "\(file.path) isn't in \(folder)") }
                 let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
                     .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-                return ("\(folder)\(file.path.dropFirst(base.path.count))", lines.joined(separator: "\n"))
+                let text = lines.joined(separator: "\n")
+                return ("\(folder)\(file.path.dropFirst(base.path.count))", text, folded(text))
             }
         }
     }
 
-    @Test(arguments: ["One tap on the Home key", "Home alarm's Home key", "this widget's Home key", "Uses the Home key",
-                      "one tap for the night", "Works from the lock screen", "Shortcuts or Siri", "Needs an Alarm widget",
-                      "checks the house", "Hearth checks Home alarm", "before it arms", "sets Eco", "→ check",
-                      "asks before a trip", "asks at 8 PM", "Hearth offers", "arm Away, thermostat low",
-                      "nothing runs until you confirm", "Enable vacation mode?"])
-    func isSaidNowhere(claim: String) throws {
-        let found = try Self.code.get().filter { $0.text.range(of: claim, options: .caseInsensitive) != nil }
+    private static let claims = ["One tap on the Home key", "Home alarm's Home key", "this widget's Home key", "Uses the Home key",
+                                 "one tap for the night", "Works from the lock screen", "Shortcuts or Siri", "Needs an Alarm widget",
+                                 "checks the house", "Hearth checks Home alarm", "before it arms", "sets Eco", "→ check",
+                                 "asks before a trip", "asks at 8 PM", "Hearth offers", "arm Away, thermostat low",
+                                 "nothing runs until you confirm", "Enable vacation mode?"]
+
+    @Test(arguments: claims) func isSaidNowhere(claim: String) throws {
+        let words = Self.folded(claim)
+        let found = try Self.code.get().filter { $0.folded.range(of: words) != nil }
         #expect(found.isEmpty, "\(found.map(\.file))")
+    }
+
+    /// The search above finds what Foundation's own search without upper and lower case finds, which is too slow for the whole source.
+    @Test func aClaimIsFoundHoweverItIsWritten() {
+        for claim in Self.claims {
+            let mixed = String(claim.enumerated().map { $0.offset.isMultiple(of: 2) ? Character($0.element.uppercased()) : $0.element })
+            // Letters that count as s, k and fi once upper and lower case don't matter.
+            let rare = claim.replacingOccurrences(of: "s", with: "\u{17F}").replacingOccurrences(of: "k", with: "\u{212A}")
+                .replacingOccurrences(of: "fi", with: "\u{FB01}")
+            for written in [claim, claim.uppercased(), claim.lowercased(), claim.capitalized, mixed, rare] {
+                let text = "Text(\"é → \(written).\")\n"
+                let foundation = text.range(of: claim, options: .caseInsensitive) != nil
+                let here = Self.folded(text).range(of: Self.folded(claim)) != nil
+                #expect(here || !foundation, "missed: \(written)")
+                #expect(here || written == rare, "missed: \(written)")
+            }
+            let cut = Self.folded("Text(\"\(claim.dropLast())#\")")
+            #expect(cut.range(of: Self.folded(claim)) == nil, "found without its last letter: \(claim)")
+        }
     }
 
     @Test(arguments: [("Hearth/Settings/GoodnightPage.swift", "\"Goodnight does:\""),
