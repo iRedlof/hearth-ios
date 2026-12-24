@@ -22,7 +22,7 @@ struct CpConfirmStepView: View {
     @Environment(\.dynamicTypeSize) private var dynamicType
 
     /// Where the waiting look is (`question`): at the accessibility sizes the title comes down to the keys on a short
-    /// widget, so it is on the line above, still 50 pt or more from them (calculated, 292x141, QA-401).
+    /// widget, so it is on the line above, still about 35 pt or more from them (calculated, 292x141, QA-401).
     private var waitsAboveTitle: Bool { dynamicType.isAccessibilitySize }
 
     private var look: BeaconLook { beaconLook(cardStyle) }

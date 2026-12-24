@@ -257,7 +257,7 @@ struct CpWidgetTapSourceTests {
     /// sent the join (3 of 3 on the Simulator, 2026-12-23): iOS gives a tap on that look to a key close by. The title
     /// is the question's first line, so the look stays there, far from the keys, in every phase (asking, failed too).
     /// At the accessibility text sizes the title itself comes down to the keys (292x141): the look is on the line above it
-    /// then (QA-401), at least 50 pt from them.
+    /// then (QA-401), about 35 pt or more from them (calculated).
     @Test("The question's waiting look is on its title, at the largest text on the line above, never on what reaches the keys (QA-381, QA-401)")
     func questionWaitsOnItsTitle() throws {
         let code = try Self.source("Shared/CpConfirmStepView.swift").components(separatedBy: "\n")
