@@ -14,14 +14,14 @@ struct LightStepTests {
         private var clock = LightStepTests.tapped
         private var log: [String] = []
         private let shows: @Sendable (_ reads: Int, _ age: TimeInterval) throws -> LightReading
-        private let mark: @Sendable (_ age: TimeInterval) -> LightTapMark
+        private let replaced: @Sendable (_ age: TimeInterval) -> Bool
         private let sending: @Sendable () throws -> Void
         private var reads = 0
 
         init(shows: @escaping @Sendable (Int, TimeInterval) throws -> LightReading,
-             mark: @escaping @Sendable (TimeInterval) -> LightTapMark = { _ in .mine },
+             replaced: @escaping @Sendable (TimeInterval) -> Bool = { _ in false },
              sending: @escaping @Sendable () throws -> Void = {}) {
-            self.shows = shows; self.mark = mark; self.sending = sending
+            self.shows = shows; self.replaced = replaced; self.sending = sending
         }
 
         var events: [String] { lock.withLock { log } }
@@ -29,7 +29,7 @@ struct LightStepTests {
         var sends: Int { events.count { $0 == "send" } }
 
         func run(turnOn: Bool, sleepFails: Bool = false) async -> LightStepEnding {
-            await runLightStep(turnOn: turnOn, tappedAt: LightStepTests.tapped, mark: { self.mark(self.age) }, read: {
+            await runLightStep(turnOn: turnOn, tappedAt: LightStepTests.tapped, isReplaced: { self.replaced(self.age) }, read: {
                 let (n, age) = self.lock.withLock { () -> (Int, TimeInterval) in
                     self.reads += 1; self.log.append("read")
                     return (self.reads, self.clock.timeIntervalSince(LightStepTests.tapped))
@@ -97,24 +97,16 @@ struct LightStepTests {
         #expect(unread.events == ["read"])
     }
 
-    @Test("A tap that no longer counts is sent nothing", arguments: [LightTapMark.gone, .replaced])
-    func staleTapSendsNothing(mark: LightTapMark) async {
-        let house = House(shows: { _, _ in LightReading(on: true, available: true) }, mark: { _ in mark })
-        #expect(await house.run(turnOn: false) == (mark == .replaced ? .replaced : .failed))
+    @Test("A tap a newer one replaced before the command is sent nothing")
+    func replacedBeforeTheSend() async {
+        let house = House(shows: { _, _ in LightReading(on: true, available: true) }, replaced: { _ in true })
+        #expect(await house.run(turnOn: false) == .replaced)
         #expect(house.sends == 0)
-    }
-
-    /// The redraw after the tap can find the change first; a second size of the widget may still wait, so the end redraws.
-    @Test("The mark dropped by a drawing that saw the change ends the wait")
-    func confirmedByADrawing() async {
-        let house = House(shows: { _, _ in LightReading(on: true, available: true) }, mark: { $0 >= 1 ? .gone : .mine })
-        #expect(await house.run(turnOn: false) == .shown)
-        #expect(house.age == 1)
     }
 
     @Test("A newer tap takes over: the older step stops and leaves the redraw to it")
     func newerTap() async {
-        let house = House(shows: { _, _ in LightReading(on: true, available: true) }, mark: { $0 >= 1 ? .replaced : .mine })
+        let house = House(shows: { _, _ in LightReading(on: true, available: true) }, replaced: { $0 >= 1 })
         #expect(await house.run(turnOn: false) == .replaced)
         #expect(!LightStepEnding.replaced.redraws)
     }
@@ -131,12 +123,13 @@ struct LightStepTests {
         #expect(LightStepEnding.allCases.filter(\.redraws) == [.shown, .noAnswer, .unavailable, .failed])
     }
 
-    @Test("The mark is this tap's, a newer one's, or gone")
-    func marks() {
+    /// The redraw after the tap drops the mark when it finds the light changed, but also when Home Assistant didn't answer it.
+    @Test("Only a newer tap replaces this one; a mark a drawing dropped doesn't hold the command back")
+    func onlyANewerTapReplaces() {
         let mine = LightPending(turnOn: true, at: Self.tapped), newer = LightPending(turnOn: false, at: Self.tapped + 1)
-        #expect(LightTapMark(stored: mine, tap: mine) == .mine)
-        #expect(LightTapMark(stored: newer, tap: mine) == .replaced)
-        #expect(LightTapMark(stored: nil, tap: mine) == .gone)
+        #expect(!lightTapIsReplaced(stored: mine, tap: mine))
+        #expect(lightTapIsReplaced(stored: newer, tap: mine))
+        #expect(!lightTapIsReplaced(stored: nil, tap: mine))
     }
 
     // MARK: The intent's wiring
@@ -155,7 +148,7 @@ struct LightStepTests {
         let body = text[change.lowerBound..<run.lowerBound]
         #expect(body.contains("widgetStepPerform(begin:"))
         #expect(body.components(separatedBy: "await ").count == 2, "only the step's own")
-        #expect(body.contains("step: { pending in\n                await Self.run("))
+        #expect(body.contains("step: { pending in\n            await Self.run("))
         #expect(body.contains("awake.onExpiry { task.cancel() }"))
     }
 
