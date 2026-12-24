@@ -210,29 +210,10 @@ public struct GoodnightRunStore: Sendable {
         }
     }
 
-    /// How the Disarm ended, for the run that is going. A waiting check stays as it is until its notification can change too:
-    /// if iOS ends Hearth in between, a later reading still finds it to take that away.
-    func disarmRead(_ end: GoodnightDisarm) throws {
-        try change { stored in if stored.run?.disarm != nil { stored.run?.disarm = end } }
-    }
-
-    /// A run is going that gave a sign of life.
-    func isGoing(now: Date) throws -> Bool {
-        try change { stored in stored.run.map { abs(now.timeIntervalSince($0.heardAt)) <= Self.silentAfter } ?? false }
-    }
-
     /// How the Disarm ended; nil: nothing readable says. `running`: that Goodnight's end tells it, unless iOS ended it
     /// (`silentAfter`). `check`: the one that ended with it.
     func disarmEnded(_ end: GoodnightDisarm?, now: Date) throws -> (running: Bool, check: GoodnightArmCheck?, waits: Bool) {
         try change { stored in
-            // Told already by the Goodnight that ended meanwhile, or by a newer reading.
-            if case .on(_, _, let told)? = stored.check?.disarm {
-                switch end {
-                case .on(_, _, let at)? where told >= at: return (false, nil, true)
-                case .off(let at)? where told > at: return (false, nil, true)
-                default: break
-                }
-            }
             var kept = stored.check?.disarm == nil ? nil : stored.check
             if let end {
                 if stored.run?.disarm != nil { stored.run?.disarm = end }

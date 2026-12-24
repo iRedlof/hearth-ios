@@ -133,12 +133,10 @@ public final class CardDisarm: @unchecked Sendable {
     public var readsDisarmed: Bool { lock.withLock { last == AlarmAction.disarm.target } }
 
     public func ended(confirmed: Bool) async {
+        await alertsTaken()
         let (last, before, arm, recorded) = lock.withLock { (self.last, self.first, self.metArm, self.own != nil) }
         let end: GoodnightDisarm? = confirmed ? .off(now())
             : last.flatMap { GoodnightDisarm.isOn($0) ? .on($0, before: before, at: now()) : nil }
-        // On record at once: a Goodnight that ends while the last notification waits its turn tells this, not that it failed to arm.
-        if let end, let runs { alert.disarmRead(end, store: runs) }
-        await alertsTaken()
         let teller = await alert.disarmEnded(end, after: recorded ? nil : arm, store: runs, now: now())
         guard let alone else { return }
         switch (end, teller) {

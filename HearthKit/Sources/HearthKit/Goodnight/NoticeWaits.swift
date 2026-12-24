@@ -4,9 +4,9 @@ import Foundation
 /// Arm never leaves late for them. Used up, each further notice still goes to iOS, and nothing waits for it.
 public final class NoticeWaits: @unchecked Sendable {
     private let lock = NSLock()
-    private var remaining: Duration
+    private var remaining: Duration, all: Duration
 
-    public init(_ all: Duration = .seconds(2)) { remaining = all }
+    public init(_ all: Duration = .seconds(2)) { remaining = all; self.all = all }
 
     var left: Duration { lock.withLock { remaining } }
     /// Nothing waits any more.
@@ -14,7 +14,7 @@ public final class NoticeWaits: @unchecked Sendable {
 
     /// Runs `work` and waits for it for as long as is left.
     func wait(_ work: @escaping @Sendable () async -> Void) async {
-        let most = left
+        let most = all
         guard most > .zero else { Task { await work() }; return }
         let began = ContinuousClock.now
         await waitAtMost(most, work)

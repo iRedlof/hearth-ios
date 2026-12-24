@@ -236,11 +236,6 @@ public struct GoodnightAlert: Sendable {
         do { try store.disarmSent(before: before, now: now) } catch { Self.log(error) }
     }
 
-    /// How it ended, for the Goodnight that is going. Its notification follows with `disarmEnded`.
-    func disarmRead(_ end: GoodnightDisarm, store: GoodnightRunStore) {
-        do { try store.disarmRead(end) } catch { Self.log(error) }
-    }
-
     enum Teller { case told, runGoing, nobody }
 
     /// `end` nil: nothing readable says. `arm`: the Arm of Hearth's own it came after; its failure is then told even with
@@ -258,8 +253,6 @@ public struct GoodnightAlert: Sendable {
         }
         if ended != nil, let store { await waitAtMost(scheduleLimit) { await putUp(store, now: now) }; return .told }
         guard let arm else { return .nobody }
-        // One that began since has its own notice up: that stays.
-        if let store { do { if try store.isGoing(now: now) { return .nobody } } catch { Self.log(error) } }
         await waitAtMost(scheduleLimit) { await show((end ?? .asked).notice(target: arm.target), nil) }
         return .told
     }
@@ -279,7 +272,7 @@ public struct GoodnightAlert: Sendable {
     /// `only`: that check, unless another has come in its place.
     func superseded(_ only: GoodnightArmCheck?, store: GoodnightRunStore, now: Date, waits: NoticeWaits? = nil) async {
         do {
-            if try store.supersede(only, now: now) != nil { await (waits ?? NoticeWaits(scheduleLimit)).wait { await putUp(store, now: now) } }
+            if try store.supersede(only, now: now) != nil { await NoticeWaits(scheduleLimit).wait { await putUp(store, now: now) } }
         } catch { Self.log(error) }
     }
 
