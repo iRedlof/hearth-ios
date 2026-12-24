@@ -182,6 +182,11 @@ import Testing
         let keys = try text("Shared/CpWidgetOperation.swift"), settings = try text("Hearth/SettingsRuntime.swift")
         #expect(keys.components(separatedBy: "repeatsEarlier: true").count == 3)
         #expect(!settings.contains("repeatsEarlier"))
+        // The sheet an old link opens brings no ids, and they are passed on as given: so it repeats a key's, and a key repeats its.
+        #expect(try text("Hearth/HearthApp.swift").contains("await CpCardSource.send(step, origin: request.origin, via: .widget)\n"))
+        let source = try text("Shared/CpCardSource.swift")
+        #expect(source.contains("via: HaBrainCommandVia, requestIds: [String]? = nil,"))
+        #expect(source.components(separatedBy: "requestIds: requestIds,").count == 3)
         let commands = try text("Shared/CpBrainCommands.swift")
         #expect(commands.contains("repeatsEarlier && requestId == nil"))
         #expect(commands.contains("requestId ?? earlier ?? CpBrainCommandRequest.newRequestId()"))
