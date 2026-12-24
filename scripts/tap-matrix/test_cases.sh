@@ -631,6 +631,11 @@ with tempfile.TemporaryDirectory() as d:
     snooze = lambda rid, m: call(phone + "command", {"command": "snooze", "minutes": m, "requestId": rid})
     call("/_stub/stage", {"id": "s", "commandMode": "lost"}); stub.LOG.clear(); snooze("a", 10); snooze("a", 10); snooze("b", 30); assert sent() == ["snooze"] * 3, sent()
     snooze("c", 30); snooze("d", 10); assert sent() == ["snooze"] * 4 + ["snooze (a new request id)", "snooze", "snooze (a new request id)"], sent()
+    # The brain runs a request once: another length, or another command, with a request that was used already would be lost without a word.
+    call("/_stub/stage", {"id": "s", "commandMode": "lost"}); stub.LOG.clear(); snooze("a", 10); snooze("a", 30); assert sent() == ["snooze"] * 2 + ["snooze (another command's request id)"], sent()
+    snooze("b", 30); snooze("b", 30); assert sent() == ["snooze"] * 2 + ["snooze (another command's request id)"] + ["snooze"] * 2, "a borrowed request was taken for the first one of 30 minutes"
+    accept("a"); assert sent()[-2:] == ["accept", "accept (another command's request id)"], sent()
+    call("/_stub/stage", {"id": "s", "commandMode": "lost"}); stub.LOG.clear(); snooze("a", 10); snooze("b", 30); assert sent() == ["snooze"] * 2, sent()
     # The state's time, as the brain gives it (LiveRevision): the same on every read, later after each command's end, a failed one too; it stays while a command runs or is lost. "every-read": none, so the app takes each answer's own `now`.
     open(d + "/stages/p.json", "w").write('{"now": "2026-12-22T00:00:00Z", "phone": {"observedAt": "2026-12-21T23:58:00Z"}}')
     def state_time(): return call(phone + "snapshot")[1]["phone"].get("updatedAt")

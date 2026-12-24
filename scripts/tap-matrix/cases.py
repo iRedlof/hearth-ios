@@ -2714,8 +2714,8 @@ final class TapMatrixTests: XCTestCase {{
                 XCTAssertNil(T.linksFault(links, log(right), stub: stub)); XCTAssertNil(T.wrongCommand(expect: expect, steps: [], tiles: nil, log: log(right)))
                 for (wrong, stops) in [([right[0]], false), (Array(right.dropLast()), false), (right.reversed(), false), (right + [right[right.count - 1]], true), (right + [other], true),
                                        ([], false), (right.map {{ ($0.0, "onOpenURL") }}, false)] {{
-                    XCTAssertNotNil(T.linksFault(links, log(wrong), stub: stub), "\(outcome): \(wrong)")
-                    XCTAssertEqual(T.wrongCommand(expect: expect, steps: [], tiles: nil, log: log(wrong)) != nil, stops, "\(outcome): \(wrong)")
+                    XCTAssertNotNil(T.linksFault(links, log(wrong), stub: stub), "\\(outcome): \\(wrong)")
+                    XCTAssertEqual(T.wrongCommand(expect: expect, steps: [], tiles: nil, log: log(wrong)) != nil, stops, "\\(outcome): \\(wrong)")
                 }}
                 XCTAssertNotNil(T.linksFault(links, log(right), stub: "https://127.0.0.1:18481") ?? (outcome == "openAppKey" ? "" : nil), "another test home's page")
             }}
@@ -2740,7 +2740,7 @@ final class TapMatrixTests: XCTestCase {{
         }}
         XCTAssertTrue(TapMatrix.lockKeysOnly(quiet: true, row: ["Accept now", "Snooze"], keys: ["Accept now", "Snooze"]))
         for (sent, row) in [(true, ["Accept now", "Snooze"]), (false, ["Accept now"]), (false, ["10 min", "Not yet"]), (false, ["Accept now", "Snooze", "Not yet"]), (false, [])] {{
-            XCTAssertFalse(TapMatrix.lockKeysOnly(quiet: !sent, row: row, keys: ["Accept now", "Snooze"]), "\(sent) \(row)")
+            XCTAssertFalse(TapMatrix.lockKeysOnly(quiet: !sent, row: row, keys: ["Accept now", "Snooze"]), "\\(sent) \\(row)")
         }}
         for row in [[], ["•"], ["• Accept now"], ["Accept now"], ["Accepting…", "Snooze"], ["27:45"], ["Accepting… now"]] {{ XCTAssertFalse(TapMatrix.lockBusy(quiet: true, row: row), "\\(row)") }}
         // Re-review C-1: keys are whole lines, phrases whole words.
@@ -2968,10 +2968,10 @@ final class TapMatrixTests: XCTestCase {{
         let sheetTitle = CGRect(x: 86.7, y: 576.2, width: 78.4, height: 17), smaller = CGRect(x: 319.1, y: 579.5, width: 44.2, height: 26.9), fullSize = CGRect(x: 324, y: 570.7, width: 46, height: 28)
         for (own, middle) in [(fullSize, CGFloat(347)), (smaller, 341.2)] {{
             for on in [true, false] {{
-                guard let f = TapMatrix.switchBeside([own, CGRect(x: 16, y: 560, width: 370, height: 62)], title: sheetTitle) else {{ XCTFail("no switch at \(own)"); continue }}
+                guard let f = TapMatrix.switchBeside([own, CGRect(x: 16, y: 560, width: 370, height: 62)], title: sheetTitle) else {{ XCTFail("no switch at \\(own)"); continue }}
                 XCTAssertEqual(f.midX, middle, accuracy: 0.05)
                 let read = TapMatrix.switchIn(pictured(f, on: on, x: f.midX, top: sheetTitle.midY - 44), scale: 3)
-                XCTAssertEqual(read?.on, on, "\(own)"); XCTAssertEqual((read?.middle ?? 0) + sheetTitle.midY - 44, f.midY, accuracy: 0.5)
+                XCTAssertEqual(read?.on, on, "\\(own)"); XCTAssertEqual((read?.middle ?? 0) + sheetTitle.midY - 44, f.midY, accuracy: 0.5)
             }}
         }}
         // The real picture of 12-23, pixel by pixel: read in the switch's own column, refused in the one for a full-size page (x 347), as that night.
@@ -2979,7 +2979,7 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertEqual(TapMatrix.switchIn(pixels([(15, 68), (27, 48), (55, 80), (27, 48), (15, 20)]), scale: 3)?.on, false)
         XCTAssertNil(TapMatrix.switchIn(pixels([(15, 68), (27, 49), (42, 1), (55, 75), (56, 1), (41, 1), (27, 49), (15, 20)]), scale: 3), "the wrong column was read")
         for (w, h) in [(44.2, 28.0), (46, 25), (34, 34), (41, 25), (48, 29.2)] {{
-            XCTAssertNil(TapMatrix.switchBeside([CGRect(x: 319, y: 593 - h / 2, width: w, height: h)], title: sheetTitle), "\(w) x \(h) was taken for a switch")
+            XCTAssertNil(TapMatrix.switchBeside([CGRect(x: 319, y: 593 - h / 2, width: w, height: h)], title: sheetTitle), "\\(w) x \\(h) was taken for a switch")
         }}
         XCTAssertNil(TapMatrix.switchBeside([smaller, smaller.offsetBy(dx: -60, dy: 0)], title: sheetTitle), "one of two switches was picked")
         XCTAssertNil(TapMatrix.switchBeside([smaller.offsetBy(dx: 0, dy: 60)], title: sheetTitle), "another row's switch"); XCTAssertNil(TapMatrix.switchBeside([], title: sheetTitle))

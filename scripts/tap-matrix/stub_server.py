@@ -409,12 +409,16 @@ def lose(rid, command, path, minutes=None):
     """lost: the brain accepts the request (202) and never shows a row of it. The phone's Try again must then send the
     SAME request (the brain runs an id once). Which it did is logged; another id is logged as a command of its own
     name too, so every verdict that counts commands sees one that no case declares. A Snooze of another length is another wish, with a
-    request of its own (CpBrainCommandFeedback.repeats: the same word and minutes)."""
+    request of its own (CpBrainCommandFeedback.repeats: the same word and minutes). One that comes with another command's request is lost for
+    good: the brain has run that id already. It is logged as a command of its own name too, and is never that command's first request."""
+    wish = command if minutes is None else f"{command} {minutes}"
     with LOCK:
-        first = STATE["lost"].setdefault(command if minutes is None else f"{command} {minutes}", rid)
+        taken = any(r == rid for w, r in STATE["lost"].items() if w != wish)
+        first = STATE["lost"].get(wish) if taken else STATE["lost"].setdefault(wish, rid)
     record({"kind": "lost", "command": command, "sameRequest": rid == first})
     if rid != first:
-        record({"kind": "lost", "method": "POST", "path": path, "body": {"command": f"{command} (a new request id)", "requestId": rid}})
+        why = "another command's request id" if taken else "a new request id"
+        record({"kind": "lost", "method": "POST", "path": path, "body": {"command": f"{command} ({why})", "requestId": rid}})
 
 
 def settle(row, mode):
