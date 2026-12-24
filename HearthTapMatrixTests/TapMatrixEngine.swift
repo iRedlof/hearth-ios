@@ -4613,6 +4613,13 @@ final class TapMatrix {
     /// Waits until the widget extension read the stage (its User-Agent in the stub's log).
     @discardableResult
     func seedStage(_ seed: [String: Any], foreground: TimeInterval = 2.5) -> Bool {
+        if let before = seed["cardFrom"] as? String {   // Hearth starts a card only in the waitlist: it is started there, then the stage comes
+            guard postStage(["stage": before]) else { return false }
+            let first = launch(["-tapMatrixStub", config.stub.absoluteString], appearance: .dark, demoHouse: false)
+            Thread.sleep(forTimeInterval: foreground)
+            answerHearthPermissions(wait: 0)
+            first.terminate()
+        }
         guard postStage(seed) else { return false }
         let seq = stubSeq()
         let extra = seed["args"] as? [String] ?? []
@@ -4649,7 +4656,7 @@ final class TapMatrix {
         var body: [String: Any] = ["id": stage]
         if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
         body["ha"] = seed["ha"] as? Int ?? 200
-        for k in ["haPatch", "serviceMode", "confirmAfter", "home", "link", "after", "lateReads", "afterService"] { if let v = seed[k] { body[k] = v } }
+        for k in ["haPatch", "serviceMode", "confirmAfter", "home", "link", "after", "lateReads", "afterService", "times"] { if let v = seed[k] { body[k] = v } }
         return stubPost("/_stub/stage", body) && stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
     }
 

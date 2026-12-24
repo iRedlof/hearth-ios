@@ -5561,6 +5561,24 @@ final class TapMatrixTests: XCTestCase {
     func testLiveActivityLostDone() throws { try run("testLiveActivityLostDone") }
     func testLiveActivityFailFail() throws { try run("testLiveActivityFailFail") }
     func testLiveActivityFailHang() throws { try run("testLiveActivityFailHang") }
+    func testLiveActivityMovingSlowSnooze() throws { try run("testLiveActivityMovingSlowSnooze") }
+    func testLiveActivityMovingFailSnooze() throws { try run("testLiveActivityMovingFailSnooze") }
+    func testLiveActivityMovingLostSnooze() throws { try run("testLiveActivityMovingLostSnooze") }
+    func testLiveActivityMovingSlowLeave() throws { try run("testLiveActivityMovingSlowLeave") }
+    func testLiveActivityMovingFailLeave() throws { try run("testLiveActivityMovingFailLeave") }
+    func testLiveActivityMovingLostLeave() throws { try run("testLiveActivityMovingLostLeave") }
+    func testLiveActivityMovingSlowUnsnooze() throws { try run("testLiveActivityMovingSlowUnsnooze") }
+    func testLiveActivityMovingFailUnsnooze() throws { try run("testLiveActivityMovingFailUnsnooze") }
+    func testLiveActivityMovingLostUnsnooze() throws { try run("testLiveActivityMovingLostUnsnooze") }
+    func testLiveActivityMovingSlowStop() throws { try run("testLiveActivityMovingSlowStop") }
+    func testLiveActivityMovingFailStop() throws { try run("testLiveActivityMovingFailStop") }
+    func testLiveActivityMovingLostStop() throws { try run("testLiveActivityMovingLostStop") }
+    func testLiveActivityMovingSlowDone() throws { try run("testLiveActivityMovingSlowDone") }
+    func testLiveActivityMovingFailDone() throws { try run("testLiveActivityMovingFailDone") }
+    func testLiveActivityMovingLostDone() throws { try run("testLiveActivityMovingLostDone") }
+    func testLiveActivityMovingSlowAccept() throws { try run("testLiveActivityMovingSlowAccept") }
+    func testLiveActivityMovingFailAccept() throws { try run("testLiveActivityMovingFailAccept") }
+    func testLiveActivityMovingLostAccept() throws { try run("testLiveActivityMovingLostAccept") }
     func testLiveActivityKeepAgain() throws { try run("testLiveActivityKeepAgain") }
     func testIsland00() throws { try run("testIsland00") }
     func testIsland01() throws { try run("testIsland01") }

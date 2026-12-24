@@ -544,6 +544,8 @@ LA_FAIL = {
              ("LA-15-NOTYET", flow(*LA_OPENED("Accept now", ACCEPT_STEP), TAP("Accept now"), *LA_UNANSWERED, SENT("accept"), TAP("Not yet")), expect("closes"))],
 }
 # The other commands, as CPW_COMMANDS: (stage, key, its step, its answer, command, minutes, retry key, rows).
+# Hearth starts a card only in the waitlist and keeps it from there (cpLiveShouldStart): these stages are reached from a hold, as for a person.
+CARD_FROM = {sid: "20-on-hold" for sid in ("23-charging", "24-charging-slowed", "25-charging-no-numbers", "26-charging-numbers-unavailable", "X-canstop-false", "X-lapsed")}
 LA_COMMANDS = [
     ("04-offer", "Snooze", SNOOZE_STEP, "10 min", "snooze", 10, "Try again", "LA-16-10", "LA-16-NOTYET"),
     ("07-offer-no-snoozes", "Leave", LEAVE_STEP, "Leave", "leave", None, "Leave", "LA-17-LEAVE", "LA-17-NOTYET"),
@@ -1736,6 +1738,8 @@ def cases():
 
     def add_group(gid, method, surface, seed, items, rules=None, extra=None):
         items = [(r, t, closing(t, e)) for r, t, e in items]
+        if surface in ("cp-lock", "cp-island", "cp-compact") and seed.get("stage") in CARD_FROM and not seed.get("liveSeam"):
+            seed = {**seed, "cardFrom": CARD_FROM[seed["stage"]]}
         # Review C2: every case has an id the run must answer exactly once.
         g = {"id": gid, "method": method, "surface": surface, "seed": seed,
              "cases": [{"id": f"{gid}#{i}", "row": r, "target": t, "expect": e} for i, (r, t, e) in enumerate(items)]}
@@ -1942,6 +1946,18 @@ def cases():
     for mode, items in LA_FAIL.items():
         add_group(f"la:04-offer:{mode}", FAIL_METHOD("testLiveActivityFail", mode), "cp-lock",
                   {"stage": "04-offer", "commandMode": mode, "keys": LA_STAGE_KEYS["04-offer"]}, items)
+    # QA-182, QA-428: the harder home, whose every read is a new state (the brain's time moves each second): the step and its words stay all the same.
+    for sid, key_, step_, answer, command, minutes, retry, retry_row, close_row in LA_COMMANDS:
+        for mode in ("slow", "fail", "lost"):
+            add_group(f"la:{sid}:{mode}:{command}:every-read", f"testLiveActivityMoving{mode.title()}{command.title()}", "cp-lock",
+                      {"stage": sid, "commandMode": mode, "times": "every-read", "keys": LA_STAGE_KEYS[sid], "points": []},
+                      la_command_flows(mode, key_, step_, answer, command, minutes, retry, retry_row, close_row))
+    add_group("la:04-offer:slow:accept:every-read", "testLiveActivityMovingSlowAccept", "cp-lock",
+              {"stage": "04-offer", "commandMode": "slow", "times": "every-read", "keys": LA_STAGE_KEYS["04-offer"], "points": []},
+              la_command_flows("slow", "Accept now", ACCEPT_STEP, "Accept now", "accept", None, None, None, None))
+    for mode, items in LA_FAIL.items():
+        add_group(f"la:04-offer:{mode}:every-read", f"testLiveActivityMoving{mode.title()}Accept", "cp-lock",
+                  {"stage": "04-offer", "commandMode": mode, "times": "every-read", "keys": LA_STAGE_KEYS["04-offer"], "points": []}, items)
     for mode, items in KEEP_AGAIN.items():
         add_group(f"la:21-not-charging:again:{mode}", "testLiveActivityKeepAgain", "cp-lock",
                   {"stage": "21-not-charging", "commandMode": mode, "keys": LA_STAGE_KEYS["21-not-charging"], "points": []}, items)

@@ -14,14 +14,14 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
 - Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost|hidden][, "after": {command: stage id}][, "ha": 401]
   [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang|late|late-fail][, "home": "big"][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>][, "readHold": <seconds from the next read until any read is answered>]
-  [, "lateReads": {"from", "until", "for"}][, "afterService": {service: {entity_id: {"state"}}}]} or {"probe": <http code>} (the brain
+  [, "times": steady|every-read (the state's time: the brain's own, or none, so each read's `now` counts as a new state)][, "lateReads": {"from", "until", "for"}][, "afterService": {service: {entity_id: {"state"}}}]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
   [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
 
 Every request is logged (Authorization redacted) to memory and to --log as JSONL.
 Standard library only; run with `python3 -I`.
 """
-import argparse, copy, datetime, json, os, re, ssl, subprocess, sys, threading, time
+import argparse, copy, datetime, json, math, os, re, ssl, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -37,7 +37,7 @@ SETTINGS = {"acceptMode": "rightAway", "watchOnly": True, "historyDays": 30,
 CHARGERS = [{"deviceId": 14, "name": "HBR7-14", "level": "P1", "ports": 1, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": False, "shared": None},
             {"deviceId": 15, "name": "HBR7-15", "level": "P1", "ports": 2, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": True, "shared": None}]
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldFrom": 0, "heldUntil": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "kept": [], "home": None,
+         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldFrom": 0, "heldUntil": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "liveAt": 0, "times": "steady", "kept": [], "home": None,
          "lateReads": None, "afterService": {}, "goodnightAt": None}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
@@ -50,8 +50,12 @@ DATA = {"dir": None, "ha": {}}
 LOG_FILE = {"path": None}
 
 
+def iso(t):
+    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
 def now_iso():
-    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return iso(time.time())
 
 
 def parse_iso(text):
@@ -102,6 +106,13 @@ def record(entry):
                 f.write(json.dumps(entry) + "\n")
 
 
+def stamp(ended=False):
+    """The brain's time for the state its card shows (LiveRevision.swift), under LOCK: whole seconds, the same on every read, always later than
+    the last. A new state, or a new reading, is stamped now; the end of a phone's command 2 s ahead (its `bumpLead`)."""
+    now = time.time()
+    STATE["liveAt"] = max(math.ceil(now) + 2 if ended else int(now), STATE["liveAt"] + 1)
+
+
 def load_stage(stage_id):
     path = os.path.join(DATA["dir"], "stages", f"{stage_id}.json")
     if not os.path.exists(path):
@@ -113,19 +124,34 @@ def load_stage(stage_id):
         # widget rightly dropped its open step). Like a real brain, an unchanged state reads the same;
         # only `now` moves, so countdowns count down.
         STATE.update(stage=stage_id, snapshot=snapshot, exportNow=parse_iso(snapshot["now"]), probe=200, rows=[], lost={}, kept=[], settings=copy.deepcopy(SETTINGS),
-                     commandMode="ok", ha=200, delta=time.time() - (parse_iso(snapshot["now"]) or time.time()))
+                     commandMode="ok", ha=200, delta=time.time() - (parse_iso(snapshot["now"]) or time.time()), times="steady")
+        stamp()
+    return True
+
+
+def new_reading():
+    """The brain read ChargePoint again and found the same: only the reading's time moves, and with it the state's."""
+    with LOCK:
+        phone = (STATE["snapshot"] or {}).get("phone")
+        if not isinstance(phone, dict):
+            return False
+        phone["observedAt"] = iso(time.time() - STATE["delta"])
+        stamp()
     return True
 
 
 def current_snapshot():
     with LOCK:
         snap, export_now, rows = STATE["snapshot"], STATE["exportNow"], [dict(r) for r in STATE["rows"]]
+        live = STATE["liveAt"] if STATE["times"] == "steady" else None
         delta, settings = STATE.get("delta", 0.0), copy.deepcopy(STATE["settings"]) if STATE["link"] == "bound" else None
     if snap is None:
         return None
     body = shift(snap, delta, export_now or time.time())
     body["now"] = now_iso()
     body["requests"] = rows
+    if live and isinstance(body.get("phone"), dict):   # without it the app takes the answer's own `now`: a new time on every read
+        body["phone"]["updatedAt"] = iso(live)
     if settings is not None:   # the linked account; its run is what the stage's own card says
         phone = snap.get("phone") or {}
         waitlist = (phone.get("state") or {}).get("waitlist") or {}
@@ -383,6 +409,7 @@ def settle(row, mode):
             then = STATE["after"].get(row["command"])
             if then:
                 STATE["snapshot"] = json.load(open(os.path.join(DATA["dir"], "stages", f"{then}.json")))
+        stamp(ended=True)   # a failed one too
 
 
 def tile_dirs():
@@ -705,6 +732,8 @@ class Handler(BaseHTTPRequestHandler):
             wait = parsed.get("confirmAfter")   # absent: a switched entity reads so at once
             if wait is not None and (isinstance(wait, bool) or not isinstance(wait, (int, float)) or not 0 < wait <= LONGEST_CONFIRM):
                 return self.reply(400, {"error": f"confirmAfter {wait!r} is not between 0 and {LONGEST_CONFIRM} s"})
+            if parsed.get("times") not in (None, "steady", "every-read"):
+                return self.reply(400, {"error": f"no times {parsed.get('times')}"})
             if not load_stage(parsed.get("id", "")):
                 return self.reply(404, {"error": f"no stage {parsed.get('id')}"})
             if parsed.get("home") not in (None, *MORE_LIGHTS):   # never the usual house under another's name
@@ -718,6 +747,7 @@ class Handler(BaseHTTPRequestHandler):
                 STATE["confirmAfter"] = wait or 0
                 hold = parsed.get("readHold")
                 STATE["readHold"], STATE["heldFrom"], STATE["heldUntil"] = hold if isinstance(hold, (int, float)) and 0 < hold <= 20 else 0, 0, 0
+                STATE["times"] = parsed.get("times") or "steady"
                 STATE["posts"] += 1
                 STATE["home"] = parsed.get("home")
                 STATE["lateReads"] = parsed.get("lateReads") if isinstance(parsed.get("lateReads"), dict) else None
@@ -739,6 +769,8 @@ class Handler(BaseHTTPRequestHandler):
                 forgotten, STATE["lost"] = sorted(STATE["lost"]), {}
             record({"kind": "control", "stepClosed": forgotten})
             return self.reply(200, {"ok": True})
+        if p == "/_stub/reading" and method == "POST":
+            return self.reply(200, {"ok": True}) if new_reading() else self.reply(409, {"error": "no reading to repeat"})
         if p == "/_stub/reveal" and method == "POST":
             # hidden: the brain did take the request, but its answer never came and no read showed it. From now on every read does: running, for good.
             with LOCK:

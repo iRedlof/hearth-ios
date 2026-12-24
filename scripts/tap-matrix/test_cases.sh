@@ -389,8 +389,22 @@ for gid, g in seeds.items():
         early = c["row"] in ("LA-11-EARLY", "LA-12-ACCEPT", "LA-12-NOTYET")
         assert unseen(steps) == ([2] if early else []), (gid, c["row"], steps)
         if early: assert steps[1] == {"wait": 0.3} and (c["expect"]["outcome"] == "early" if len(steps) == 3 else steps[3] == {"wait": 1.6} and "Tap again" in steps[4]["expectDrawn"]), c
-        again += len([s for s in steps if "tap" in s]) > len({s["tap"] for s in steps if "tap" in s})
+        if not gid.endswith(":every-read"): again += len([s for s in steps if "tap" in s]) > len({s["tap"] for s in steps if "tap" in s})
 assert again == 43, again   # two of them: Keep charging, twice (LA-21-KEEP)
+# The harder home (every read a new state) taps and judges exactly what the usual one does, for every command that runs, fails or gets no answer.
+for gid, g in seeds.items():
+    if not gid.endswith(":every-read"): assert "times" not in g["seed"], gid; continue
+    usual = seeds[gid.removesuffix(":every-read")]
+    assert g["seed"]["times"] == "every-read" and all(g["seed"].get(k) == usual["seed"].get(k) for k in ("stage", "commandMode", "keys", "cardFrom")), gid
+    assert [(c["row"], c["target"], c["expect"]) for c in g["cases"]] == [(c["row"], c["target"], c["expect"]) for c in usual["cases"]], gid
+moving = {gid.removesuffix(":every-read") for gid in seeds if gid.endswith(":every-read")}
+assert moving == {gid for gid in seeds if re.fullmatch(r"la:(?!21-not-charging:again)[^:]+:(slow|fail|lost)(:\w+)?", gid)}, moving
+# A card is started in the waitlist only, so a stage outside it is reached from one inside (cpLiveShouldStart), on the Lock Screen and the island.
+for gid, g in seeds.items():
+    if g["surface"] in ("cp-lock", "cp-island", "cp-compact"):
+        assert g["seed"].get("cardFrom") == (None if g["seed"].get("liveSeam") else cases.CARD_FROM.get(g["seed"]["stage"])), gid
+    else: assert "cardFrom" not in g["seed"], gid
+assert "guard case .inLine = state.waitlist else { return false }" in open("HearthCore/Sources/HearthCore/CpLiveActivityDecision.swift", encoding="utf-8").read(), "the app's rule for starting a card changed"
 tap, wait, seen_ = {"tap": "Leave"}, {"wait": 1.6}, {"expectDrawn": ["Tap Leave again", "Not yet"]}
 assert unseen([tap, wait, tap]) == [2] and unseen([tap, seen_, tap, wait, tap]) == [4] and unseen([tap, wait, seen_, tap]) == []
 # Lock and Unlock swapped in the card would be seen only by what each key sends: each has a case that taps it and judges its command.
@@ -550,7 +564,7 @@ assert "if let working = cpLiveWorkingLabel(c) {" in mapping and "} else if let 
 assert [c["row"] for c in seeds["cpw:04-offer:hang"]["cases"]] == ["CPW-13-WORKING"] and seeds["cpw:04-offer:hang"]["seed"]["commandMode"] == "hang"
 print("ok   the Lock Screen is read by its drawn words; no answer is judged at the app's own time, after 'Accepting…' at 30 s")
 # The stub's command modes, over HTTP as the phone sees them.
-import copy, importlib.util, os, tempfile, threading, urllib.request
+import copy, importlib.util, math, os, tempfile, threading, time, urllib.request
 os.environ["STUB_DELAY"] = "0"
 spec = importlib.util.spec_from_file_location("stub_server", "scripts/tap-matrix/stub_server.py"); stub = importlib.util.module_from_spec(spec); spec.loader.exec_module(stub)
 with tempfile.TemporaryDirectory() as d:
@@ -582,7 +596,31 @@ with tempfile.TemporaryDirectory() as d:
     assert {k: v for k, v in stub.STATE.items() if k != "lost"} == kept_state, "the closed step took more with it"
     accept("b"); assert sent() == ["accept", "accept"], sent()
     accept("b"); accept("c"); assert sent() == ["accept"] * 4 + ["accept (a new request id)"], sent()
-    print("ok   the stub: a closed step's request is forgotten, only then")
+    # The state's time, as the brain gives it (LiveRevision): the same on every read, later after each command's end, a failed one too, and after a
+    # new reading; it stays while a command runs or is lost. "every-read": none, so the app takes each answer's own `now`.
+    open(d + "/stages/p.json", "w").write('{"now": "2026-12-22T00:00:00Z", "phone": {"observedAt": "2026-12-21T23:58:00Z"}}')
+    def state_time(): return call(phone + "snapshot")[1]["phone"].get("updatedAt")
+    def ended(rid):
+        for _ in range(100):
+            if any(r[0] == rid and r[1] != "running" for r in rows()): return
+            time.sleep(0.05)
+        raise AssertionError(f"{rid} never ended")
+    call("/_stub/stage", {"id": "p"}); first = state_time(); time.sleep(1.1); assert first and state_time() == first, "the state's time moved with a read"
+    whole = stub.parse_iso(first)
+    for n, mode in enumerate(("ok", "fail")):
+        call("/_stub/stage", {"id": "p", "commandMode": mode}); was = stub.parse_iso(state_time()); assert was > whole, "a new stage isn't later"
+        stub.STATE["liveAt"] = was = int(time.time()); sent_at = time.time()   # (the many stages above ran it ahead of the clock)
+        accept(f"t{n}"); ended(f"t{n}"); whole = stub.parse_iso(state_time()); assert math.ceil(sent_at) + 2 <= whole <= math.ceil(time.time()) + 2, (mode, was, whole)
+        again_ = f"v{n}"; accept(again_); ended(again_); assert stub.parse_iso(state_time()) > whole, "two ends within a second have one time"; whole = stub.parse_iso(state_time())
+    for mode in ("hang", "lost", "hidden"):
+        call("/_stub/stage", {"id": "p", "commandMode": mode}); was = state_time(); accept("u"); time.sleep(1.1); assert state_time() == was, mode
+    read_at = call(phone + "snapshot")[1]["phone"]["observedAt"]; was = stub.parse_iso(state_time()); time.sleep(1.1); call("/_stub/reading", {})
+    after_ = call(phone + "snapshot")[1]["phone"]; assert stub.parse_iso(after_["updatedAt"]) > was and stub.parse_iso(after_["observedAt"]) > stub.parse_iso(read_at), after_
+    call("/_stub/stage", {"id": "p", "times": "every-read"}); assert state_time() is None
+    call("/_stub/stage", {"id": "p"}); assert state_time(), "the harder home stayed on for the next stage"
+    try: call("/_stub/stage", {"id": "p", "times": "often"}); raise SystemExit("unknown times were taken")
+    except urllib.error.HTTPError as e: assert e.code == 400
+    print("ok   the stub: a closed step's request is forgotten, only then; the state's time moves as the brain's does, or on every read when asked")
     # hidden: as lost, until the harness lets the brain show it: then running for good. Nothing to show is an error; a new stage forgets it.
     show = lambda: call("/_stub/reveal", {})
     call("/_stub/stage", {"id": "s", "commandMode": "hidden"}); stub.LOG.clear(); accept("a"); accept("a"); assert rows() == [] and sent() == ["accept"] * 2, sent()

@@ -13363,6 +13363,7 @@
    "id": "la:23-charging",
    "method": "testLiveActivity09",
    "seed": {
+    "cardFrom": "20-on-hold",
     "keys": [
      "Stop"
     ],
@@ -13634,6 +13635,7 @@
    "id": "la:X-lapsed",
    "method": "testLiveActivity12",
    "seed": {
+    "cardFrom": "20-on-hold",
     "keys": [
      "Sign in",
      "Open app"
@@ -13711,6 +13713,7 @@
    "id": "la:X-canstop-false",
    "method": "testLiveActivity13",
    "seed": {
+    "cardFrom": "20-on-hold",
     "keys": [
      "Open app"
     ],
@@ -14811,6 +14814,7 @@
    "id": "la:24-charging-slowed",
    "method": "testLiveActivity24",
    "seed": {
+    "cardFrom": "20-on-hold",
     "keys": [
      "Stop"
     ],
@@ -14896,6 +14900,7 @@
    "id": "la:25-charging-no-numbers",
    "method": "testLiveActivity25",
    "seed": {
+    "cardFrom": "20-on-hold",
     "keys": [
      "Stop"
     ],
@@ -14981,6 +14986,7 @@
    "id": "la:26-charging-numbers-unavailable",
    "method": "testLiveActivity26",
    "seed": {
+    "cardFrom": "20-on-hold",
     "keys": [
      "Stop"
     ],
@@ -16032,6 +16038,7 @@
    "id": "la:23-charging:stale",
    "method": "testLiveActivityStale01",
    "seed": {
+    "cardFrom": "20-on-hold",
     "keys": [
      "Stop"
     ],
@@ -17233,6 +17240,7 @@
    "id": "la:23-charging:slow:stop",
    "method": "testLiveActivitySlowStop",
    "seed": {
+    "cardFrom": "20-on-hold",
     "commandMode": "slow",
     "keys": [
      "Stop"
@@ -17350,6 +17358,7 @@
    "id": "la:23-charging:fail:stop",
    "method": "testLiveActivityFailStop",
    "seed": {
+    "cardFrom": "20-on-hold",
     "commandMode": "fail",
     "keys": [
      "Stop"
@@ -17465,6 +17474,7 @@
    "id": "la:23-charging:lost:stop",
    "method": "testLiveActivityLostStop",
    "seed": {
+    "cardFrom": "20-on-hold",
     "commandMode": "lost",
     "keys": [
      "Stop"
@@ -18003,6 +18013,1801 @@
      "Snooze"
     ],
     "stage": "04-offer"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:04-offer:slow:snooze:every-read#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Snooze for how long?",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tapWorking": "Snoozing…"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:slow:snooze:every-read",
+   "method": "testLiveActivityMovingSlowSnooze",
+   "seed": {
+    "commandMode": "slow",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "04-offer",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 10,
+      "outcome": "sends"
+     },
+     "id": "la:04-offer:fail:snooze:every-read#0",
+     "row": "LA-16-10",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Snooze for how long?",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't snooze",
+         "try again",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:04-offer:fail:snooze:every-read#1",
+     "row": "LA-16-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Snooze for how long?",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't snooze",
+         "try again",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:fail:snooze:every-read",
+   "method": "testLiveActivityMovingFailSnooze",
+   "seed": {
+    "commandMode": "fail",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "04-offer",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "snooze",
+      "minutes": 10,
+      "outcome": "sends"
+     },
+     "id": "la:04-offer:lost:snooze:every-read#0",
+     "row": "LA-16-10",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Snooze for how long?",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Snooze for how long?"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:04-offer:lost:snooze:every-read#1",
+     "row": "LA-16-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Snooze"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Snooze for how long?",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "10 min"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "snooze"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:lost:snooze:every-read",
+   "method": "testLiveActivityMovingLostSnooze",
+   "seed": {
+    "commandMode": "lost",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "04-offer",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:07-offer-no-snoozes:slow:leave:every-read#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tapWorking": "Leaving…"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:07-offer-no-snoozes:slow:leave:every-read",
+   "method": "testLiveActivityMovingSlowLeave",
+   "seed": {
+    "commandMode": "slow",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "07-offer-no-snoozes",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "leave",
+      "outcome": "sends"
+     },
+     "id": "la:07-offer-no-snoozes:fail:leave:every-read#0",
+     "row": "LA-17-LEAVE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't leave",
+         "try again",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:07-offer-no-snoozes:fail:leave:every-read#1",
+     "row": "LA-17-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't leave",
+         "try again",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:07-offer-no-snoozes:fail:leave:every-read",
+   "method": "testLiveActivityMovingFailLeave",
+   "seed": {
+    "commandMode": "fail",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "07-offer-no-snoozes",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "leave",
+      "outcome": "sends"
+     },
+     "id": "la:07-offer-no-snoozes:lost:leave:every-read#0",
+     "row": "LA-17-LEAVE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tap": "Leave"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Leave again to give up your place"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:07-offer-no-snoozes:lost:leave:every-read#1",
+     "row": "LA-17-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Leave again to give up your place",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Leave"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "leave"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:07-offer-no-snoozes:lost:leave:every-read",
+   "method": "testLiveActivityMovingLostLeave",
+   "seed": {
+    "commandMode": "lost",
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "07-offer-no-snoozes",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:19-snoozed:slow:unsnooze:every-read#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Rejoin again to go back in line",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "rejoin"
+        ]
+       },
+       {
+        "tapWorking": "Rejoining…"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:19-snoozed:slow:unsnooze:every-read",
+   "method": "testLiveActivityMovingSlowUnsnooze",
+   "seed": {
+    "commandMode": "slow",
+    "keys": [
+     "Rejoin",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "19-snoozed",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "rejoin",
+      "outcome": "sends"
+     },
+     "id": "la:19-snoozed:fail:unsnooze:every-read#0",
+     "row": "LA-19-REJOIN",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Rejoin again to go back in line",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't rejoin",
+         "try again",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "rejoin"
+        ]
+       },
+       {
+        "tap": "Rejoin"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Rejoin again to go back in line"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:19-snoozed:fail:unsnooze:every-read#1",
+     "row": "LA-19-REJOIN",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Rejoin again to go back in line",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't rejoin",
+         "try again",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "rejoin"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:19-snoozed:fail:unsnooze:every-read",
+   "method": "testLiveActivityMovingFailUnsnooze",
+   "seed": {
+    "commandMode": "fail",
+    "keys": [
+     "Rejoin",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "19-snoozed",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "rejoin",
+      "outcome": "sends"
+     },
+     "id": "la:19-snoozed:lost:unsnooze:every-read#0",
+     "row": "LA-19-REJOIN",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Rejoin again to go back in line",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "rejoin"
+        ]
+       },
+       {
+        "tap": "Rejoin"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Rejoin again to go back in line"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:19-snoozed:lost:unsnooze:every-read#1",
+     "row": "LA-19-REJOIN",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Rejoin again to go back in line",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Rejoin"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "rejoin"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:19-snoozed:lost:unsnooze:every-read",
+   "method": "testLiveActivityMovingLostUnsnooze",
+   "seed": {
+    "commandMode": "lost",
+    "keys": [
+     "Rejoin",
+     "Leave"
+    ],
+    "points": [],
+    "stage": "19-snoozed",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:23-charging:slow:stop:every-read#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tapWorking": "Stopping…"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:23-charging:slow:stop:every-read",
+   "method": "testLiveActivityMovingSlowStop",
+   "seed": {
+    "cardFrom": "20-on-hold",
+    "commandMode": "slow",
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "stop",
+      "outcome": "sends"
+     },
+     "id": "la:23-charging:fail:stop:every-read#0",
+     "row": "LA-23-STOP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't stop",
+         "try again",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tap": "Stop"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Stop again to end charging"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:23-charging:fail:stop:every-read#1",
+     "row": "LA-23-STOP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't stop",
+         "try again",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:23-charging:fail:stop:every-read",
+   "method": "testLiveActivityMovingFailStop",
+   "seed": {
+    "cardFrom": "20-on-hold",
+    "commandMode": "fail",
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "stop",
+      "outcome": "sends"
+     },
+     "id": "la:23-charging:lost:stop:every-read#0",
+     "row": "LA-23-STOP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tap": "Stop"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Stop again to end charging"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:23-charging:lost:stop:every-read#1",
+     "row": "LA-23-STOP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Stop again to end charging",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Stop"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "stop"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:23-charging:lost:stop:every-read",
+   "method": "testLiveActivityMovingLostStop",
+   "seed": {
+    "cardFrom": "20-on-hold",
+    "commandMode": "lost",
+    "keys": [
+     "Stop"
+    ],
+    "points": [],
+    "stage": "23-charging",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:21-not-charging:slow:done:every-read#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Not yet",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tapWorking": "Finishing…"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:21-not-charging:slow:done:every-read",
+   "method": "testLiveActivityMovingSlowDone",
+   "seed": {
+    "commandMode": "slow",
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
+    "points": [],
+    "stage": "21-not-charging",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "done",
+      "outcome": "sends"
+     },
+     "id": "la:21-not-charging:fail:done:every-read#0",
+     "row": "LA-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Not yet",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't finish",
+         "try again",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tap": "I'm done"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "la:21-not-charging:fail:done:every-read#1",
+     "row": "LA-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Not yet",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't finish",
+         "try again",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:21-not-charging:fail:done:every-read",
+   "method": "testLiveActivityMovingFailDone",
+   "seed": {
+    "commandMode": "fail",
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
+    "points": [],
+    "stage": "21-not-charging",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "done",
+      "outcome": "sends"
+     },
+     "id": "la:21-not-charging:lost:done:every-read#0",
+     "row": "LA-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Not yet",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tap": "I'm done"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "id": "la:21-not-charging:lost:done:every-read#1",
+     "row": "LA-21-DONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Not yet",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "I'm done"
+       },
+       {
+        "wait": 68
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "done"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:21-not-charging:lost:done:every-read",
+   "method": "testLiveActivityMovingLostDone",
+   "seed": {
+    "commandMode": "lost",
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
+    "points": [],
+    "stage": "21-not-charging",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "…"
+      ],
+      "outcome": "busy"
+     },
+     "id": "la:04-offer:slow:accept:every-read#0",
+     "row": "LA-ALL-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 3
+       },
+       {
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
+       },
+       {
+        "tapWorking": "Accepting…"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:slow:accept:every-read",
+   "method": "testLiveActivityMovingSlowAccept",
+   "seed": {
+    "commandMode": "slow",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "04-offer",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "accept",
+      "count": 2,
+      "outcome": "sends"
+     },
+     "id": "la:04-offer:fail:every-read#0",
+     "row": "LA-14-RETRY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't accept",
+         "try again",
+         "Not yet"
+        ]
+       },
+       {
+        "tap": "Accept now"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:04-offer:fail:every-read#1",
+     "row": "LA-14-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "expectDrawn": [
+         "Couldn't accept",
+         "try again",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:fail:every-read",
+   "method": "testLiveActivityMovingFailAccept",
+   "seed": {
+    "commandMode": "fail",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "04-offer",
+    "times": "every-read"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "accept",
+      "outcome": "sends"
+     },
+     "id": "la:04-offer:lost:every-read#0",
+     "row": "LA-15-RETRY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "expectDrawn": [
+         "Accepting"
+        ]
+       },
+       {
+        "wait": 38
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
+       },
+       {
+        "tap": "Accept now"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "absent": [
+       "Tap Accept now again to confirm"
+      ],
+      "outcome": "closes"
+     },
+     "id": "la:04-offer:lost:every-read#1",
+     "row": "LA-15-NOTYET",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "expectDrawn": [
+         "Tap Accept now again to confirm",
+         "Not yet"
+        ]
+       },
+       {
+        "wait": 1.1
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 30
+       },
+       {
+        "expectDrawn": [
+         "Accepting"
+        ]
+       },
+       {
+        "wait": 38
+       },
+       {
+        "expectDrawn": [
+         "No answer yet",
+         "Not yet"
+        ]
+       },
+       {
+        "mark": true,
+        "sent": [
+         "accept"
+        ]
+       },
+       {
+        "tap": "Not yet"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:lost:every-read",
+   "method": "testLiveActivityMovingLostAccept",
+   "seed": {
+    "commandMode": "lost",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "points": [],
+    "stage": "04-offer",
+    "times": "every-read"
    },
    "surface": "cp-lock"
   },
@@ -18729,6 +20534,7 @@
    "id": "di:23-charging",
    "method": "testIsland03",
    "seed": {
+    "cardFrom": "20-on-hold",
     "stage": "23-charging"
    },
    "surface": "cp-island"
@@ -18762,6 +20568,7 @@
    "id": "dc:23-charging",
    "method": "testIsland03",
    "seed": {
+    "cardFrom": "20-on-hold",
     "stage": "23-charging"
    },
    "surface": "cp-compact"
