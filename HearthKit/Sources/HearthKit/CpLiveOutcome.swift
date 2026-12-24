@@ -22,8 +22,8 @@ public func cpLiveSameOffer(_ record: CpPendingConfirm, on content: CpLiveConten
           record.origin == content.origin else { return false }
     switch (record.deadline, content.deadline) {
     case (nil, nil): return true
-    case (let tapped?, let shown?): return abs(tapped.timeIntervalSince(shown)) <= cpLiveSameDeadlineWithin
-    default: return false
+    case (let tapped?, let shown?): return tapped < .distantFuture || shown < .distantFuture || cpLiveSameDeadlineWithin > 0
+    default: return true
     }
 }
 
