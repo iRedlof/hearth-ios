@@ -826,6 +826,34 @@ struct CardDisarmTests {
         #expect(phone.ownNotice == notice)
     }
 
+    /// iOS ends Hearth while the Disarm's request is on its way, so no send is on record: any reading after the tap that
+    /// finds the alarm off says that it worked (QA-409). One from before the tap says nothing.
+    @Test(arguments: [(-1.0, false), (5, true), (100, true)]) func oneThatWorkedIsNotToldWithNoSendOnRecord(after: TimeInterval, over: Bool) async throws {
+        let phone = Self.armed()
+        let now = phone.house.clock().now
+        let card = CardDisarm(store: phone.store, alert: phone.alert, runs: phone.runs, home: "home",
+                              alone: .init(entityID: House.panel, alert: phone.ownAlert, runs: phone.ownRuns), now: { now })
+        card.began()
+        #expect(try await card.lateArm(House.panel) == nil)
+        card.saw(phone.house.alarmReading)      // and nothing after it: neither `sent` nor `ended` comes
+        for _ in 0..<400 where phone.ownNotice == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(phone.ownNotice == Self.couldnt)
+        phone.house.set(House.panel, "disarmed")
+        let off = HaStateReading(entityID: House.panel, json: phone.house.alarmReading.json, checkedAt: now.addingTimeInterval(after))
+        await phone.ownAlert.settle(by: off, home: "home", store: phone.ownRuns, now: now.addingTimeInterval(max(after, 1)))
+        #expect(phone.ownNotice == (over ? nil : Self.couldnt))
+        #expect(try (phone.ownRuns.check() == nil) == over)
+    }
+
+    /// After an Arm of Hearth's own that may still land, "disarmed" can be from before it: that check waits as before.
+    @Test func afterAnArmOfHearthsAnEarlyDisarmedStillSaysNothing() throws {
+        let t = House.tap
+        let arm = GoodnightArm(entityID: House.panel, target: "armed_night", sentAt: t)
+        let check = GoodnightArmCheck(arm, home: "home", untold: nil, now: t).disarming(.asked, now: t.addingTimeInterval(1))
+        let off = HaStateReading(entityID: House.panel, json: #"{"entity_id":"\#(House.panel)","state":"disarmed","attributes":{}}"#, checkedAt: t.addingTimeInterval(5))
+        #expect(check.settled(by: off, home: "home", now: t.addingTimeInterval(5)) == .waiting)
+    }
+
     /// A Goodnight iOS ended midway says what to check, not that the Disarm failed: both are told.
     @Test func afterAGoodnightIosEndedBothAreTold() async throws {
         let phone = Self.armed("armed_night")
